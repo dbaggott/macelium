@@ -4,9 +4,10 @@
 
 ## Why Macelium?
 
-* **Change your Mac normally:** Install apps, tweak System Settings, and edit dotfiles as you always do. Background checks alert you to drift and guide you through capturing it into your repo—no need to remember what you changed.
+* **Change your Mac normally:** Make changes as you always do. Scheduled checks catch drift and guide you through updating your repo.
 * **Onboard the Mac you have:** Captures your current state instead of assuming you're starting from scratch.
-* **More than dotfiles:** Keep Homebrew packages, macOS settings, and per-app setup in sync alongside your dotfiles.
+* **More than dotfiles:** Keep Homebrew packages, macOS settings, global `mise` tools, and per-app settings in sync alongside your dotfiles.
+* **Built for multiple Macs:** Share one repo across machines while keeping machine-specific overrides out of Git.
 * **Zero lock-in:** Your state lives in a plain Git repo backed by `chezmoi` and a `Brewfile`. If you uninstall Macelium, your repo still works on its own.
 
 ## Install
@@ -15,7 +16,7 @@ Set up a new Mac or onboard your current one with a single command—it walks yo
 
 **Without Homebrew:**
 ```bash
-curl -fsSL https://github.com | bash
+curl -fsSL https://github.com/dbaggott/macelium/releases/latest/download/install.sh | bash
 ```
 
 **With Homebrew:**
@@ -23,16 +24,11 @@ curl -fsSL https://github.com | bash
 brew install dbaggott/tap/macelium && macelium setup
 ```
 
-*(Already a Macelium user? Either command above handles that too!)*
-
 ## How it works
 
-Macelium keeps your dotfiles, Homebrew packages, macOS settings, and (optionally) `mise` in sync:
-
 1. **Onboard (once):** Capture your current Mac into a Git repo, automatically scanned for secrets with [gitleaks](https://github.com) before anything is pushed.
-2. **Watch & sync (ongoing):** A scheduled Homebrew service checks for drift and notifies you when your Mac and repo diverge, guiding you to bring them back in line.
-3. **Replicate (new Mac):** Run the install command on a fresh machine to configure it from your repo.
-
+2. **Watch & sync (ongoing):** A scheduled Homebrew service checks for drift and notifies you when your Mac and repo diverge, allowing you to resolve the differences.
+3. **Bootstrap (new Mac):** Run the install command on a fresh machine to configure it from your repo.
 
 ---
 
