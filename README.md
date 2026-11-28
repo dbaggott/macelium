@@ -4,19 +4,18 @@
 
 ## Why Macelium?
 
-* **Nothing new to remember:** Keep changing your Mac the way you already do (installing apps, adjusting System Settings, editing dotfiles). Macelium notices; you don't have to record anything.
-* **Start from the Mac you have:** No writing config from scratch. Your current setup becomes the starting point.
-* **More than dotfiles:** Homebrew packages, macOS settings and per-app setup are tracked alongside your dotfiles.
-* **A new Mac in one step:** Point a fresh machine at your repo and it ends up like the old one.
-* **Zero lock-in:** Your state is a plain git repo built on `chezmoi` and a `Brewfile`. Stop using Macelium and it still works.
+* **Change your Mac normally:** Install apps, tweak System Settings, and edit dotfiles as you always do. Background checks alert you to drift and guide you through capturing it into your repo—no need to remember what you changed.
+* **Onboard the Mac you have:** Captures your current state instead of assuming you're starting from scratch.
+* **More than dotfiles:** Keep Homebrew packages, macOS settings, and per-app setup in sync alongside your dotfiles.
+* **Zero lock-in:** Your state lives in a plain Git repo backed by `chezmoi` and a `Brewfile`. If you uninstall Macelium, your repo still works on its own.
 
-## Adopt
+## Install
 
-Bootstrap or capture your environment with a single command:
+Set up a new Mac or onboard your current one with a single command—it walks you through the rest:
 
 **Without Homebrew:**
 ```bash
-curl -fsSL https://github.com/dbaggott/macelium/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com | bash
 ```
 
 **With Homebrew:**
@@ -28,10 +27,12 @@ brew install dbaggott/tap/macelium && macelium setup
 
 ## How it works
 
-1. **Capture:** `macelium setup` snapshots your apps, dotfiles and macOS settings into a git state repo. It scans the snapshot for secrets with [gitleaks](https://github.com/gitleaks/gitleaks) and pushes only when you say so.
-2. **Detect:** A background service periodically runs `macelium plan --notify` and notifies you when your Mac and the repo have drifted apart.
-3. **Reconcile:** `macelium apply` brings them back in line: packages, settings, dotfiles and app hooks.
-4. **Replicate:** On a new Mac, the same Adopt command (or `macelium bootstrap`) sets it up from your repo.
+Macelium keeps your dotfiles, Homebrew packages, macOS settings, and (optionally) `mise` in sync:
+
+1. **Onboard (once):** Capture your current Mac into a Git repo, automatically scanned for secrets with [gitleaks](https://github.com) before anything is pushed.
+2. **Watch & sync (ongoing):** A scheduled Homebrew service checks for drift and notifies you when your Mac and repo diverge, guiding you to bring them back in line.
+3. **Replicate (new Mac):** Run the install command on a fresh machine to configure it from your repo.
+
 
 ---
 
