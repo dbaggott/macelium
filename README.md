@@ -4,16 +4,15 @@
 
 ## Why Macelium?
 
-Macelium streamlines macOS setup and dotfile management:
+* **Change your Mac normally:** Make changes as you always do. Scheduled checks catch drift and guide you through updating your repo.
+* **Onboard the Mac you have:** Captures your current state instead of assuming you're starting from scratch.
+* **More than dotfiles:** Keep Homebrew packages, macOS settings, global `mise` tools, and per-app settings in sync alongside your dotfiles.
+* **Built for multiple Macs:** Share one repo across machines while keeping machine-specific overrides out of Git.
+* **Zero lock-in:** Your state lives in a plain Git repo backed by `chezmoi` and a `Brewfile`. If you uninstall Macelium, your repo still works on its own.
 
-* **Edit normally:** Make changes and let scheduled checks track drift.
-* **Adopt your current Mac:** Run `macelium setup` to snapshot your environment and scan for secrets via [gitleaks](https://github.com).
-* **Smart macOS settings:** `macos.sh` monitors real system state and safely handles service restarts.
-* **Zero lock-in:** Built on standard tools like `chezmoi` and `Brewfile`.
+## Install
 
-## Adopt
-
-Bootstrap or capture your environment with a single command:
+Set up a new Mac or onboard your current one with a single command—it walks you through the rest:
 
 **Without Homebrew:**
 ```bash
@@ -27,9 +26,9 @@ brew install dbaggott/tap/macelium && macelium setup
 
 ## How it works
 
-1. **Use your Mac normally:** Make direct changes to your setup.
-2. **Automatic drift detection:** Scheduled background checks run `macelium plan --notify` to catch discrepancies.
-3. **Sync on demand:** Run `macelium apply` to align your machine and repo, or `macelium bootstrap` to replicate your setup onto a new Mac.
+1. **Onboard (once):** Capture your current Mac into a Git repo, automatically scanned for secrets with [gitleaks](https://github.com) before anything is pushed.
+2. **Watch & sync (ongoing):** A scheduled Homebrew service checks for drift and notifies you when your Mac and repo diverge, allowing you to resolve the differences.
+3. **Bootstrap (new Mac):** Run the install command on a fresh machine to configure it from your repo.
 
 ---
 
