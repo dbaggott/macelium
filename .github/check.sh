@@ -2,6 +2,7 @@
 # The checks behind the ci-required job, all but the example's bootstrap,
 # runnable locally from any checkout:
 #   - gitleaks over the commits in a range (default origin/main..HEAD)
+#   - mise.toml's Go pin against go.mod's major.minor
 #   - shellcheck over every shell script in the repo
 #   - golangci-lint and gofmt over the Go, its test build's included
 #   - the Go tests, then the shell tests, tests/run.sh
@@ -37,6 +38,16 @@ is_shell_script() {
   esac
   head -n 1 "$1" | grep -Eq '^#!.*[/ ](ba|da|k)?sh([[:space:]]|$)'
 }
+
+echo "== go version pin"
+gomod_go=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)
+mise_go=$(sed -nE 's/^go = "([^"]*)"/\1/p' mise.toml)
+if [[ -n $gomod_go && $mise_go == "$gomod_go" ]]; then
+  echo "ok: go $gomod_go"
+else
+  echo "mise.toml pins go \"$mise_go\", go.mod needs go $gomod_go" >&2
+  failed+=("go version pin")
+fi
 
 echo "== shellcheck"
 while IFS= read -r -d '' f; do
