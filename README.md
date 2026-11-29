@@ -7,8 +7,8 @@
 * **Change your Mac normally:** Make changes as you always do. Scheduled checks catch drift and guide you through updating your repo.
 * **Onboard the Mac you have:** Captures your current state instead of assuming you're starting from scratch.
 * **More than dotfiles:** Keep Homebrew packages, macOS settings, global `mise` tools, and per-app settings in sync alongside your dotfiles.
-* **Built for multiple Macs:** Share one repo across machines while keeping machine-specific overrides out of Git.
-* **Zero lock-in:** Your state lives in a plain Git repo backed by `chezmoi` and a `Brewfile`. If you uninstall Macelium, your repo still works on its own.
+* **Built for multiple Macs:** Share one repo across machines while keeping machine-specific overrides out of git.
+* **Zero lock-in:** Your state lives in a plain git repo backed by `chezmoi` and a `Brewfile`. If you uninstall Macelium, your repo still works on its own.
 
 ## Install
 
@@ -26,7 +26,7 @@ brew install dbaggott/tap/macelium && macelium setup
 
 ## How it works
 
-1. **Onboard (once):** Capture your current Mac into a Git repo, automatically scanned for secrets with [gitleaks](https://github.com) before anything is pushed.
+1. **Onboard (once):** Capture your current Mac into a git repo, automatically scanned for secrets with [gitleaks](https://github.com/gitleaks/gitleaks) before anything is pushed.
 2. **Watch & sync (ongoing):** A scheduled Homebrew service checks for drift and notifies you when your Mac and repo diverge, allowing you to resolve the differences.
 3. **Bootstrap (new Mac):** Run the install command on a fresh machine to configure it from your repo.
 
@@ -37,7 +37,7 @@ brew install dbaggott/tap/macelium && macelium setup
 | Command | What it does |
 | :--- | :--- |
 | `macelium setup [<owner>/<repo>\|<git URL>] [<path>]` | Locates or creates a state repository to set up or capture your Mac, handling secret scans and resuming where it left off. |
-| `macelium init [--public] <path>` | Initializes a new state repository with your current Homebrew apps, dotfiles, and settings. |
+| `macelium init [--public] <path>` | Initializes a new state repository with your current Homebrew packages, dotfiles, and settings. |
 | `macelium bootstrap [<checkout>]` | Configures a Mac using an existing state repository. |
 | `macelium plan [--notify]` | Compares your Mac against your state repo to report drift, with optional macOS notifications. |
 | `macelium apply` | Applies updates to packages, settings, dotfiles, and app hooks to resolve drift. |
@@ -57,7 +57,7 @@ apps/<app>/          Per-app post-apply hooks, file watches, and manual steps
 
 ### Shared values, machine overrides, and secrets
 * **Shared across Macs:** Personal values like your name and email live in `home/.chezmoidata.toml` (populated by `macelium init`) and render into templates like `dot_gitconfig.tmpl`.
-* **Machine-specific overrides:** Keep work emails or machine-only shell tweaks out of the repo in `~/.gitconfig.local` and `~/.zshrc.local`. `macelium init` automatically wires `[include]` and `source` hooks into your managed configs.
+* **Machine-specific overrides:** Keep work identities or machine-only shell tweaks out of the repo in `~/.gitconfig.local` and `~/.zshrc.local`. `macelium init` automatically wires `[include]` and `source` hooks into your managed configs.
 * **Never commit secrets:** Even in a private repo, secrets end up on every machine and backup. Resolve secrets on demand via a password manager or macOS Keychain—never inside a chezmoi template, as background `plan --notify` runs will block or fail on interactive prompts.
 
 ## Configuration reference
@@ -98,7 +98,7 @@ Declarative macOS settings, one per line (`\` supported for line continuation). 
 
 Each app folder can include:
 * `after-apply` — Idempotent bash script run after `apply`, and re-run whenever the hook or any watched file changes. Failures are logged without blocking other hooks.
-* `watches` — Git pathspecs (one per line, relative to repo root) whose matching files trigger `after-apply` when modified.
+* `watches` — git pathspecs (one per line, relative to repo root) whose matching files trigger `after-apply` when modified.
 * `manual-steps` — Checklist items printed at the end of `macelium bootstrap`.
 </details>
 
