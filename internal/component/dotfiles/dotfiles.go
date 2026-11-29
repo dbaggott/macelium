@@ -26,6 +26,8 @@ type Component struct {
 	diff        string
 }
 
+var _ component.Restorer = (*Component)(nil)
+
 func New() component.Component { return &Component{} }
 
 func (*Component) Name() string           { return name }

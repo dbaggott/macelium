@@ -52,6 +52,10 @@ type Component struct {
 	touchIDDeclined bool
 }
 
+var (
+	_ component.Restorer = (*Component)(nil)
+)
+
 func New() component.Component { return NewComponent() }
 
 // NewComponent returns the component as its own type, for the commands
@@ -137,7 +141,7 @@ func key(s settings.Setting) string {
 // scripts may have written the keys.
 func (c *Component) Check(env *component.Env, _ bool) {
 	c.macos = component.Check{Name: "macos"}
-	c.differing, c.notes = nil, nil
+	c.list, c.differing, c.notes = nil, nil, nil
 	list := c.File
 	if list == "" {
 		if env.Repo == "" {

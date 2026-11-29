@@ -40,8 +40,13 @@ type Component struct {
 	// plan does.
 	full          bool
 	updateWarning string
-	afterBoot     bool
 }
+
+var (
+	_ component.Restorer     = (*Component)(nil)
+	_ component.Preparer     = (*Component)(nil)
+	_ component.SelfUpgrader = (*Component)(nil)
+)
 
 func New() component.Component { return &Component{} }
 
@@ -86,7 +91,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.unlisted = component.Check{Name: "brew"}
 	c.missing = component.Check{Name: "missing"}
 	c.outdated = component.Check{Name: "outdated", Advisory: true}
-	c.full, c.updateWarning, c.afterBoot = full, "", env.AfterBootstrap
+	c.full, c.updateWarning = full, ""
 	if env.Repo == "" {
 		for _, check := range c.Checks() {
 			check.Fail(env.RepoDetail)
@@ -180,15 +185,23 @@ func (c *Component) checkUnlisted(env *component.Env) {
 	}
 }
 
-// source returns the Brewfile that lists pkg, and whether it is this Mac's
-// own: the local one when it names pkg in quotes, as each of its entries
-// does, else the state repo's.
-func source(env *component.Env, pkg string) (string, bool) {
+// sources tells which Brewfile lists a package: the local one when it
+// names the package in quotes, as each of its entries does, else the state
+// repo's.
+type sources struct{ shared, local, localText string }
+
+func newSources(env *component.Env) sources {
 	local := LocalBrewfile(env.Home)
-	if data, err := os.ReadFile(local); err == nil && strings.Contains(string(data), `"`+pkg+`"`) {
-		return local, true
+	data, _ := os.ReadFile(local)
+	return sources{env.Brewfile, local, string(data)}
+}
+
+// of returns the Brewfile that lists pkg, and whether it is this Mac's own.
+func (s sources) of(pkg string) (string, bool) {
+	if strings.Contains(s.localText, `"`+pkg+`"`) {
+		return s.local, true
 	}
-	return env.Brewfile, false
+	return s.shared, false
 }
 
 // checkMissing lists what either Brewfile lists that the machine lacks.
@@ -210,6 +223,7 @@ func (c *Component) checkMissing(env *component.Env) {
 		c.missing.Result = component.Clean
 	case status == 1 && unmetEntry.MatchString(out):
 		var items []component.Item
+		src := newSources(env)
 		for _, line := range strings.Split(out, "\n") {
 			rest, ok := strings.CutPrefix(line, "→ ")
 			if !ok {
@@ -224,7 +238,7 @@ func (c *Component) checkMissing(env *component.Env) {
 				kind, pkg := splitEntry(m[1])
 				item.Key = "brew:" + kind + ":" + pkg
 				item.Current = "not " + m[2]
-				item.Source, item.Local = source(env, pkg)
+				item.Source, item.Local = src.of(pkg)
 			}
 			items = append(items, item)
 		}
@@ -277,9 +291,10 @@ func (c *Component) checkOutdated(env *component.Env) {
 		return
 	}
 	items := make([]component.Item, len(entries))
+	sources := newSources(env)
 	for i, entry := range entries {
 		kind, pkg := splitEntry(entry)
-		src, local := source(env, pkg)
+		src, local := sources.of(pkg)
 		items[i] = component.Item{
 			Component: name, Kind: component.Outdated, Key: "brew:" + kind + ":" + pkg,
 			Current: "installed", Declared: "its newest release", Source: src, Local: local, Summary: entry,
@@ -291,7 +306,7 @@ func (c *Component) checkOutdated(env *component.Env) {
 func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 	sections := []component.Section{
 		{Text: component.List("Homebrew: listed but not installed", component.Summaries(c.missing.Items))},
-		{Text: c.unlistedText()},
+		{Text: c.unlistedText(env.AfterBootstrap)},
 		{Text: component.List("Homebrew: upgrades available", component.Summaries(c.outdated.Items)), Advisory: true},
 	}
 	var warnings []string
@@ -324,13 +339,13 @@ func keepRemove(heading, remove string, lines []string) string {
 // remove it. A tap comes after the packages from it: brew untap refuses
 // while one is installed, and listing one keeps the tap, so the tap's own
 // fate follows theirs.
-func (c *Component) unlistedText() string {
+func (c *Component) unlistedText(afterBootstrap bool) string {
 	if len(c.unlisted.Items) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("\nHomebrew: installed but not listed — keep or remove each\n")
-	if c.afterBoot {
+	if afterBootstrap {
 		b.WriteString("  They were on this Mac before the bootstrap: the state repo doesn't list them.\n")
 	}
 	type entry struct{ kind, name string }

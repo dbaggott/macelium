@@ -19,8 +19,8 @@ func TestItemsCarryEveryField(t *testing.T) {
 		key, declared, source string
 		local                 bool
 	}{
-		{"mise:node", "22.1.0", "~/.config/mise/config.local.toml", true},
-		{"mise:go", "1.23.0", "~/.config/mise/config.toml", false},
+		{"mise:node@22.1.0", "22.1.0", "~/.config/mise/config.local.toml", true},
+		{"mise:go@1.23.0", "1.23.0", "~/.config/mise/config.toml", false},
 	} {
 		componenttest.AssertItem(t, items[i], "mise", component.Missing)
 		if items[i].Key != want.key || items[i].Declared != want.declared || items[i].Source != want.source || items[i].Local != want.local || !items[i].Offers(component.Restore) {

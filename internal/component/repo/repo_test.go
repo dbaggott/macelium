@@ -35,7 +35,7 @@ func TestBehindItemsCarryEveryFieldAndUpdatePullsThem(t *testing.T) {
 		t.Fatalf("items %+v, check %+v", items, c.Checks()[0])
 	}
 	componenttest.AssertItem(t, items[0], "repo", component.Behind)
-	if !strings.HasPrefix(items[0].Key, "repo:commit:") || !strings.HasSuffix(items[0].Summary, " second") || items[0].Declared != "in origin/main" {
+	if len(items[0].Key) != len("repo:commit:")+40 || !strings.HasSuffix(items[0].Summary, " second") || items[0].Declared != "in origin/main" {
 		t.Errorf("item %+v", items[0])
 	}
 	if got := c.Summary(); got != " Behind origin/main by 1 commit." {

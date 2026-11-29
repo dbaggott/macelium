@@ -16,6 +16,8 @@ type Component struct {
 	mise component.Check
 }
 
+var _ component.Restorer = (*Component)(nil)
+
 func New() component.Component { return &Component{} }
 
 func (*Component) Name() string                 { return name }
@@ -34,7 +36,7 @@ func item(line string) component.Item {
 		Resolutions: []component.Resolution{component.Restore},
 	}
 	if len(fields) >= 2 {
-		it.Key, it.Declared = "mise:"+fields[0], fields[1]
+		it.Key, it.Declared = "mise:"+fields[0]+"@"+fields[1], fields[1]
 	}
 	if len(fields) >= 4 && fields[2] == "(missing)" {
 		it.Source = fields[3]

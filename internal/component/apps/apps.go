@@ -29,6 +29,8 @@ type Component struct {
 	hooks component.Check
 }
 
+var _ component.Restorer = (*Component)(nil)
+
 func New() component.Component { return NewComponent() }
 
 // NewComponent returns the component as its own type, for bootstrap, which

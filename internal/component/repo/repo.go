@@ -25,6 +25,11 @@ type Component struct {
 	upstream string
 }
 
+var (
+	_ component.Updater    = (*Component)(nil)
+	_ component.Summarizer = (*Component)(nil)
+)
+
 func New() component.Component { return &Component{} }
 
 func (*Component) Name() string                 { return name }
@@ -81,10 +86,18 @@ func (c *Component) checkBehind(env *component.Env) {
 	}
 	var items []component.Item
 	if out != "" {
-		for _, line := range strings.Split(out, "\n") {
-			hash, _, _ := strings.Cut(line, " ")
+		// The full hashes key the items: an abbreviation lengthens as the
+		// repo grows.
+		hashes, status := run.Capture(nil, "git", "-C", env.Repo, "rev-list", "HEAD..@{upstream}")
+		lines := strings.Split(out, "\n")
+		full := strings.Split(hashes, "\n")
+		if status != 0 || len(full) != len(lines) {
+			c.behind.Fail(run.Failure("git rev-list HEAD..@{upstream}", hashes, status))
+			return
+		}
+		for i, line := range lines {
 			items = append(items, component.Item{
-				Component: name, Kind: component.Behind, Key: "repo:commit:" + hash,
+				Component: name, Kind: component.Behind, Key: "repo:commit:" + full[i],
 				Current: "not in HEAD", Declared: "in " + c.upstream, Source: env.Repo, Summary: line,
 			})
 		}
