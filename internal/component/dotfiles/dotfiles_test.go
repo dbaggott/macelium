@@ -10,6 +10,8 @@ import (
 func TestItemsCarryEveryField(t *testing.T) {
 	componenttest.Stub(t, "chezmoi", `[ "$1" = status ] && printf 'MM .zshrc\n A .config/new\n R .chezmoiscripts/run.sh\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'`)
 	repo := t.TempDir()
+	componenttest.Write(t, repo+"/.chezmoiroot", "home\n")
+	source := repo + "/home"
 	c := New()
 	c.Check(&component.Env{Repo: repo}, false)
 	want := []struct {
@@ -28,7 +30,7 @@ func TestItemsCarryEveryField(t *testing.T) {
 	}
 	for i, w := range want {
 		componenttest.AssertItem(t, items[i], "dotfiles", w.kind)
-		if items[i].Key != w.key || items[i].Offers(component.Restore) != w.restore || items[i].Source != repo {
+		if items[i].Key != w.key || items[i].Offers(component.Restore) != w.restore || items[i].Source != source {
 			t.Errorf("item %+v, want %+v", items[i], w)
 		}
 	}

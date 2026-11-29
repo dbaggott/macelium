@@ -4,7 +4,9 @@ package dotfiles
 
 import (
 	"errors"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -84,6 +86,17 @@ func staleConfig(source string) component.Item {
 	}
 }
 
+// sourceDir returns the directory chezmoi reads the state repo's dotfiles
+// from: the one its .chezmoiroot names, else the checkout itself.
+func sourceDir(repo string) string {
+	if root, err := os.ReadFile(filepath.Join(repo, ".chezmoiroot")); err == nil {
+		if dir := strings.TrimSpace(string(root)); dir != "" {
+			return filepath.Join(repo, dir)
+		}
+	}
+	return repo
+}
+
 // Check takes full to diff the targets chezmoi status lists.
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
@@ -95,10 +108,11 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 	// Of the warnings, only the config template's means the machine differs
 	// from the repo: its config file was rendered from an older template.
+	source := sourceDir(env.Repo)
 	var items []component.Item
 	for _, line := range strings.Split(out, "\n") {
 		if statusLine.MatchString(line) {
-			items = append(items, item(line, env.Repo))
+			items = append(items, item(line, source))
 		}
 		if strings.HasPrefix(line, "warning: config file template has changed") {
 			c.configStale = true
@@ -106,7 +120,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 	targets := len(items)
 	if c.configStale {
-		items = append(items, staleConfig(env.Repo))
+		items = append(items, staleConfig(source))
 	}
 	c.chezmoi.Found(items)
 	if full && targets > 0 {

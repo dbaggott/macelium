@@ -120,12 +120,39 @@ func updateHomebrew() string {
 	return "brew update failed, so the Homebrew sections are as of its last update: " + lines[len(lines)-1]
 }
 
+// entry is a Brewfile entry: its kind, as brew bundle names it, and its
+// name.
+type entry struct{ kind, name string }
+
+func (e entry) String() string { return e.kind + " " + e.name }
+
+// key returns the entry's item key: its kind lower-cased, its words joined
+// by hyphens, and its name.
+func (e entry) key() string {
+	return "brew:" + strings.ReplaceAll(strings.ToLower(e.kind), " ", "-") + ":" + e.name
+}
+
+// checkLabels are the kinds brew bundle check names in more than one word.
+// Any other kind is one word.
+var checkLabels = []string{"VSCode Extension", "WinGet Package", "Cargo Package", "Krew Plugin", "Go Package", "npm Package", "uv Tool"}
+
+// checkEntry splits an entry as brew bundle check names it, "<kind> <name>".
+func checkEntry(s string) entry {
+	for _, label := range checkLabels {
+		if name, ok := strings.CutPrefix(s, label+" "); ok {
+			return entry{label, name}
+		}
+	}
+	kind, name, _ := strings.Cut(s, " ")
+	return entry{kind, name}
+}
+
 // unlistedEntries takes brew bundle cleanup's output and returns each entry
-// under its "Would uninstall" and "Would untap" headings as "<kind> <name>".
-// Any other line starting "Would " opens a list that is not of entries, such
-// as the cache files `brew cleanup` would remove.
-func unlistedEntries(out string) []string {
-	var entries []string
+// under its "Would uninstall" and "Would untap" headings. Any other line
+// starting "Would " opens a list that is not of entries, such as the cache
+// files `brew cleanup` would remove.
+func unlistedEntries(out string) []entry {
+	var entries []entry
 	kind := ""
 	for _, line := range strings.Split(out, "\n") {
 		switch {
@@ -140,17 +167,10 @@ func unlistedEntries(out string) []string {
 		case strings.HasPrefix(line, "Would ") || strings.HasPrefix(line, "Run `brew bundle cleanup"):
 			kind = ""
 		case kind != "" && strings.TrimSpace(line) != "":
-			entries = append(entries, kind+" "+line)
+			entries = append(entries, entry{kind, line})
 		}
 	}
 	return entries
-}
-
-// splitEntry splits "<kind> <name>" into the kind, lower-cased, and the
-// name.
-func splitEntry(entry string) (string, string) {
-	kind, rest, _ := strings.Cut(entry, " ")
-	return strings.ToLower(kind), rest
 }
 
 // checkUnlisted lists what Homebrew has that neither Brewfile lists.
@@ -172,11 +192,10 @@ func (c *Component) checkUnlisted(env *component.Env) {
 		c.unlisted.Result = component.Clean
 	case status == 1 && unlistedEntry.MatchString(out):
 		var items []component.Item
-		for _, entry := range unlistedEntries(out) {
-			kind, pkg := splitEntry(entry)
+		for _, e := range unlistedEntries(out) {
 			items = append(items, component.Item{
-				Component: name, Kind: component.Unlisted, Key: "brew:" + kind + ":" + pkg,
-				Current: "installed", Declared: "not listed", Source: env.Brewfile, Summary: entry,
+				Component: name, Kind: component.Unlisted, Key: e.key(),
+				Current: "installed", Declared: "not listed", Source: env.Brewfile, Summary: e.String(),
 			})
 		}
 		c.unlisted.Found(items)
@@ -235,10 +254,10 @@ func (c *Component) checkMissing(env *component.Env) {
 				Resolutions: []component.Resolution{component.Restore},
 			}
 			if m := bundleEntry.FindStringSubmatch(rest); m != nil {
-				kind, pkg := splitEntry(m[1])
-				item.Key = "brew:" + kind + ":" + pkg
+				e := checkEntry(m[1])
+				item.Key = e.key()
 				item.Current = "not " + m[2]
-				item.Source, item.Local = src.of(pkg)
+				item.Source, item.Local = src.of(e.name)
 			}
 			items = append(items, item)
 		}
@@ -292,12 +311,12 @@ func (c *Component) checkOutdated(env *component.Env) {
 	}
 	items := make([]component.Item, len(entries))
 	sources := newSources(env)
-	for i, entry := range entries {
-		kind, pkg := splitEntry(entry)
-		src, local := sources.of(pkg)
+	for i, text := range entries {
+		e := checkEntry(text)
+		src, local := sources.of(e.name)
 		items[i] = component.Item{
-			Component: name, Kind: component.Outdated, Key: "brew:" + kind + ":" + pkg,
-			Current: "installed", Declared: "its newest release", Source: src, Local: local, Summary: entry,
+			Component: name, Kind: component.Outdated, Key: e.key(),
+			Current: "installed", Declared: "its newest release", Source: src, Local: local, Summary: text,
 		}
 	}
 	c.outdated.Found(items)

@@ -12,7 +12,11 @@ import (
 func TestUnlistedEntriesTakesOnlyWhatCleanupWouldRemove(t *testing.T) {
 	out := "Would uninstall formulae:\nhello\nme/tap/tool\nWould uninstall casks:\nfirefox\nWould untap:\nme/tap\nWould uninstall vscode extensions:\nx.y\nWould `brew cleanup`:\n/cache/file\nRun `brew bundle cleanup --force` to make these changes."
 	want := "formula hello\nformula me/tap/tool\ncask firefox\ntap me/tap\nvscode extensions x.y"
-	if got := strings.Join(unlistedEntries(out), "\n"); got != want {
+	var got []string
+	for _, e := range unlistedEntries(out) {
+		got = append(got, e.String())
+	}
+	if got := strings.Join(got, "\n"); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
@@ -24,6 +28,7 @@ case "$2" in
 cleanup) printf 'Would uninstall formulae:\nhello\nWould uninstall casks:\nfirefox\n'; exit 1 ;;
 check)
   echo '→ Formula jq needs to be installed.'
+  echo '→ VSCode Extension ms-python.python needs to be installed.'
   case " $* " in *" --no-upgrade "*) ;; *) echo '→ Formula wget needs to be installed or updated.' ;; esac
   exit 1 ;;
 esac`
@@ -33,7 +38,7 @@ func TestItemsCarryEveryField(t *testing.T) {
 	home := t.TempDir()
 	env := &component.Env{Home: home, Repo: home, Brewfile: filepath.Join(home, "Brewfile")}
 	componenttest.Write(t, env.Brewfile, "brew \"wget\"\ncask \"other\"\n")
-	componenttest.Write(t, LocalBrewfile(home), "brew \"jq\"\n")
+	componenttest.Write(t, LocalBrewfile(home), "brew \"jq\"\nvscode \"ms-python.python\"\n")
 	c := New()
 	c.Check(env, true)
 	checks := c.Checks()
@@ -50,6 +55,7 @@ func TestItemsCarryEveryField(t *testing.T) {
 		{component.Unlisted, "brew:formula:hello", false, env.Brewfile, false},
 		{component.Unlisted, "brew:cask:firefox", false, env.Brewfile, false},
 		{component.Missing, "brew:formula:jq", true, LocalBrewfile(home), true},
+		{component.Missing, "brew:vscode-extension:ms-python.python", true, LocalBrewfile(home), true},
 		{component.Outdated, "brew:formula:wget", false, env.Brewfile, false},
 	}
 	items := componenttest.Items(c)
