@@ -1,0 +1,466 @@
+// Package brew is the component for what Homebrew installs from the state
+// repo's Brewfile and this Mac's Brewfile.local.
+package brew
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/run"
+)
+
+const name = "brew"
+
+// SelfFormula is how brew bundle check names macelium in a state repo's
+// Brewfile.
+const SelfFormula = "dbaggott/tap/macelium"
+
+var (
+	unmetEntry    = regexp.MustCompile(`(?m)^→ .* needs to be `)
+	unlistedEntry = regexp.MustCompile(`(?m)^Would (uninstall|untap)`)
+	bundleEntry   = regexp.MustCompile(`^(?:→ )?(.*) needs to be (.*?)\.?$`)
+)
+
+// LocalBrewfile returns this Mac's own Brewfile, which macelium reads after
+// the state repo's.
+func LocalBrewfile(home string) string {
+	return filepath.Join(home, ".config/macelium/Brewfile.local")
+}
+
+type Component struct {
+	unlisted, missing, outdated component.Check
+	// Whether the last Check ran the outdated check, which only the full
+	// plan does.
+	full          bool
+	updateWarning string
+	afterBoot     bool
+}
+
+func New() component.Component { return &Component{} }
+
+func (*Component) Name() string           { return name }
+func (*Component) Stage() component.Stage { return component.Machine }
+
+func (c *Component) Checks() []*component.Check {
+	checks := []*component.Check{&c.unlisted, &c.missing}
+	if c.full {
+		checks = append(checks, &c.outdated)
+	}
+	return checks
+}
+
+func (c *Component) Warnings() []string {
+	if c.updateWarning == "" {
+		return nil
+	}
+	return []string{c.updateWarning}
+}
+
+// Brewfiles returns the state repo's Brewfile and then the machine's local
+// one, when it has one.
+func Brewfiles(env *component.Env) string {
+	data, _ := os.ReadFile(env.Brewfile)
+	// A Brewfile without a final newline would otherwise join the next one.
+	all := string(data) + "\n"
+	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
+		data, _ := os.ReadFile(local)
+		all += string(data)
+	}
+	return all
+}
+
+func bundle(env *component.Env, args ...string) (string, int) {
+	return run.Capture(strings.NewReader(Brewfiles(env)), "brew", append([]string{"bundle"}, args...)...)
+}
+
+// Check runs the unlisted and missing checks, and with full updates
+// Homebrew first and runs the outdated check after.
+func (c *Component) Check(env *component.Env, full bool) {
+	c.unlisted = component.Check{Name: "brew"}
+	c.missing = component.Check{Name: "missing"}
+	c.outdated = component.Check{Name: "outdated", Advisory: true}
+	c.full, c.updateWarning, c.afterBoot = full, "", env.AfterBootstrap
+	if env.Repo == "" {
+		for _, check := range c.Checks() {
+			check.Fail(env.RepoDetail)
+		}
+		return
+	}
+	if full && paths.Exists(env.Brewfile) {
+		c.updateWarning = updateHomebrew()
+	}
+	c.checkUnlisted(env)
+	c.checkMissing(env)
+	if full {
+		c.checkOutdated(env)
+	}
+}
+
+// updateHomebrew runs brew update, returning the warning a failed one
+// gives: upgrades are only shown, so the Homebrew checks then read the
+// metadata the last update left.
+func updateHomebrew() string {
+	out, status := run.Capture(nil, "brew", "update", "--quiet")
+	if status == 0 {
+		return ""
+	}
+	lines := strings.Split(out, "\n")
+	return "brew update failed, so the Homebrew sections are as of its last update: " + lines[len(lines)-1]
+}
+
+// unlistedEntries takes brew bundle cleanup's output and returns each entry
+// under its "Would uninstall" and "Would untap" headings as "<kind> <name>".
+// Any other line starting "Would " opens a list that is not of entries, such
+// as the cache files `brew cleanup` would remove.
+func unlistedEntries(out string) []string {
+	var entries []string
+	kind := ""
+	for _, line := range strings.Split(out, "\n") {
+		switch {
+		case line == "Would uninstall casks:":
+			kind = "cask"
+		case line == "Would uninstall formulae:":
+			kind = "formula"
+		case line == "Would untap:":
+			kind = "tap"
+		case strings.HasPrefix(line, "Would uninstall ") && strings.HasSuffix(line, ":"):
+			kind = strings.TrimSuffix(strings.TrimPrefix(line, "Would uninstall "), ":")
+		case strings.HasPrefix(line, "Would ") || strings.HasPrefix(line, "Run `brew bundle cleanup"):
+			kind = ""
+		case kind != "" && strings.TrimSpace(line) != "":
+			entries = append(entries, kind+" "+line)
+		}
+	}
+	return entries
+}
+
+// splitEntry splits "<kind> <name>" into the kind, lower-cased, and the
+// name.
+func splitEntry(entry string) (string, string) {
+	kind, rest, _ := strings.Cut(entry, " ")
+	return strings.ToLower(kind), rest
+}
+
+// checkUnlisted lists what Homebrew has that neither Brewfile lists.
+// Without --force, brew bundle cleanup lists what it would remove and exits
+// 1 only when that includes something to uninstall or untap. Its list of
+// cache files `brew cleanup` would remove leaves the exit status 0, so the
+// status is the signal. The Brewfiles arrive on stdin, so stdin is never a
+// terminal and cleanup cannot ask to go ahead. --formula --cask --tap keeps
+// it to what Homebrew installs, leaving out the package managers it also
+// covers by default (npm, uv, cargo, go, VS Code extensions).
+func (c *Component) checkUnlisted(env *component.Env) {
+	if !paths.Exists(env.Brewfile) {
+		c.unlisted.Result = component.Skipped
+		return
+	}
+	out, status := bundle(env, "cleanup", "--formula", "--cask", "--tap", "--file=-")
+	switch {
+	case status == 0:
+		c.unlisted.Result = component.Clean
+	case status == 1 && unlistedEntry.MatchString(out):
+		var items []component.Item
+		for _, entry := range unlistedEntries(out) {
+			kind, pkg := splitEntry(entry)
+			items = append(items, component.Item{
+				Component: name, Kind: component.Unlisted, Key: "brew:" + kind + ":" + pkg,
+				Current: "installed", Declared: "not listed", Source: env.Brewfile, Summary: entry,
+			})
+		}
+		c.unlisted.Found(items)
+	default:
+		c.unlisted.Fail(run.Failure("brew bundle cleanup", out, status))
+	}
+}
+
+// source returns the Brewfile that lists pkg, and whether it is this Mac's
+// own: the local one when it names pkg in quotes, as each of its entries
+// does, else the state repo's.
+func source(env *component.Env, pkg string) (string, bool) {
+	local := LocalBrewfile(env.Home)
+	if data, err := os.ReadFile(local); err == nil && strings.Contains(string(data), `"`+pkg+`"`) {
+		return local, true
+	}
+	return env.Brewfile, false
+}
+
+// checkMissing lists what either Brewfile lists that the machine lacks.
+// brew bundle check exits 1 both for an entry the machine does not meet
+// and for a Brewfile it cannot read, so the output tells them apart:
+// --verbose prints a line per unmet entry, whatever it lacks (not
+// installed, not tapped, not linked, a service not started). Without
+// --no-upgrade an installed package with a newer release counts as unmet.
+// check has no filter by entry type, so it covers every kind of entry a
+// Brewfile holds.
+func (c *Component) checkMissing(env *component.Env) {
+	if !paths.Exists(env.Brewfile) {
+		c.missing.Result = component.Skipped
+		return
+	}
+	out, status := bundle(env, "check", "--no-upgrade", "--verbose", "--file=-")
+	switch {
+	case status == 0:
+		c.missing.Result = component.Clean
+	case status == 1 && unmetEntry.MatchString(out):
+		var items []component.Item
+		for _, line := range strings.Split(out, "\n") {
+			rest, ok := strings.CutPrefix(line, "→ ")
+			if !ok {
+				continue
+			}
+			item := component.Item{
+				Component: name, Kind: component.Missing, Key: "brew:" + rest,
+				Current: "not as listed", Declared: "listed", Source: env.Brewfile, Summary: rest,
+				Resolutions: []component.Resolution{component.Restore},
+			}
+			if m := bundleEntry.FindStringSubmatch(rest); m != nil {
+				kind, pkg := splitEntry(m[1])
+				item.Key = "brew:" + kind + ":" + pkg
+				item.Current = "not " + m[2]
+				item.Source, item.Local = source(env, pkg)
+			}
+			items = append(items, item)
+		}
+		c.missing.Found(items)
+	default:
+		c.missing.Fail(run.Failure("brew bundle check --no-upgrade", out, status))
+	}
+}
+
+// bundleEntries returns the entries in brew bundle check's messages: the
+// text before " needs to be ", which is the same with and without
+// --no-upgrade.
+func bundleEntries(lines []string) map[string]bool {
+	entries := map[string]bool{}
+	for _, line := range lines {
+		if m := bundleEntry.FindStringSubmatch(line); m != nil {
+			entries[m[1]] = true
+		}
+	}
+	return entries
+}
+
+// checkOutdated lists the upgrades brew bundle would make. Without
+// --no-upgrade, brew bundle check also reports an installed entry with a
+// newer release, so an entry it reports that checkMissing did not is one
+// brew bundle would upgrade. With HOMEBREW_BUNDLE_NO_UPGRADE set, check
+// reads it as --no-upgrade and finds none, as brew bundle then upgrades
+// none.
+func (c *Component) checkOutdated(env *component.Env) {
+	switch c.missing.Result {
+	case component.Error:
+		c.outdated.Fail("needs check 'missing', which failed")
+		return
+	case component.Skipped:
+		c.outdated.Result = component.Skipped
+		return
+	}
+	out, status := bundle(env, "check", "--verbose", "--file=-")
+	var entries []string
+	if status == 1 && unmetEntry.MatchString(out) {
+		missing := bundleEntries(component.Summaries(c.missing.Items))
+		for entry := range bundleEntries(strings.Split(out, "\n")) {
+			if !missing[entry] {
+				entries = append(entries, entry)
+			}
+		}
+		sort.Strings(entries)
+	} else if status != 0 {
+		c.outdated.Fail(run.Failure("brew bundle check", out, status))
+		return
+	}
+	items := make([]component.Item, len(entries))
+	for i, entry := range entries {
+		kind, pkg := splitEntry(entry)
+		src, local := source(env, pkg)
+		items[i] = component.Item{
+			Component: name, Kind: component.Outdated, Key: "brew:" + kind + ":" + pkg,
+			Current: "installed", Declared: "its newest release", Source: src, Local: local, Summary: entry,
+		}
+	}
+	c.outdated.Found(items)
+}
+
+func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
+	sections := []component.Section{
+		{Text: component.List("Homebrew: listed but not installed", component.Summaries(c.missing.Items))},
+		{Text: c.unlistedText()},
+		{Text: component.List("Homebrew: upgrades available", component.Summaries(c.outdated.Items)), Advisory: true},
+	}
+	var warnings []string
+	if paths.IsFile(LocalBrewfile(env.Home)) && !paths.Exists(env.Brewfile) {
+		warnings = append(warnings, "macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile, and "+env.Brewfile+" does not exist: its packages are not checked or installed")
+	}
+	return sections, warnings
+}
+
+// keepRemove returns an unlisted entry with the commands that keep or
+// remove it: its heading, the command that removes it, and the Brewfile
+// lines that keep it.
+func keepRemove(heading, remove string, lines []string) string {
+	quoted := ""
+	for _, l := range lines {
+		quoted += " '" + l + "'"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n  %s\n", heading)
+	fmt.Fprintf(&b, "    keep, this machine:   %s\n", "mkdir -p ~/.config/macelium && printf '%s\\n'"+quoted+" >> ~/.config/macelium/Brewfile.local")
+	fmt.Fprintf(&b, "    keep, every machine:  add to the repo's Brewfile, through a PR:\n")
+	for _, l := range lines {
+		fmt.Fprintf(&b, "                            %s\n", l)
+	}
+	fmt.Fprintf(&b, "    remove:               %s\n", remove)
+	return b.String()
+}
+
+// unlistedText returns each unlisted entry with the commands that keep or
+// remove it. A tap comes after the packages from it: brew untap refuses
+// while one is installed, and listing one keeps the tap, so the tap's own
+// fate follows theirs.
+func (c *Component) unlistedText() string {
+	if len(c.unlisted.Items) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nHomebrew: installed but not listed — keep or remove each\n")
+	if c.afterBoot {
+		b.WriteString("  They were on this Mac before the bootstrap: the state repo doesn't list them.\n")
+	}
+	type entry struct{ kind, name string }
+	var list []entry
+	taps := map[string]bool{}
+	for _, item := range c.unlisted.Items {
+		fields := strings.Fields(item.Summary)
+		if len(fields) == 0 {
+			continue
+		}
+		e := entry{fields[0], strings.Join(fields[1:], " ")}
+		list = append(list, e)
+		if e.kind == "tap" {
+			taps[e.name] = true
+		}
+	}
+	for _, e := range list {
+		if e.kind == "tap" {
+			continue
+		}
+		var lines []string
+		tap := ""
+		if strings.Count(e.name, "/") >= 2 {
+			tap = e.name[:strings.LastIndex(e.name, "/")]
+		}
+		if tap != "" && taps[tap] {
+			lines = append(lines, `tap "`+tap+`"`)
+		}
+		var line, remove string
+		switch e.kind {
+		case "formula":
+			// A formula from a third-party tap needs trusting before brew
+			// loads it.
+			line, remove = `brew "`+e.name+`"`, "brew uninstall "+e.name
+			if tap != "" {
+				line += ", trusted: true"
+			}
+		case "cask":
+			line, remove = `cask "`+e.name+`"`, "brew uninstall --cask "+e.name
+		default:
+			fmt.Fprintf(&b, "\n  %s %s\n", e.kind, e.name)
+			continue
+		}
+		b.WriteString(keepRemove(e.kind+" "+e.name, remove, append(lines, line)))
+	}
+	for _, e := range list {
+		if e.kind != "tap" {
+			continue
+		}
+		var from []string
+		for _, other := range list {
+			if strings.HasPrefix(other.name, e.name+"/") {
+				from = append(from, other.name)
+			}
+		}
+		if len(from) > 0 {
+			fmt.Fprintf(&b, "\n  tap %s\n", e.name)
+			fmt.Fprintf(&b, "    kept along with any formula or cask from it that you keep\n")
+			fmt.Fprintf(&b, "    remove:               brew untap %s, after removing %s\n", e.name, strings.Join(from, ", "))
+		} else {
+			b.WriteString(keepRemove("tap "+e.name, "brew untap "+e.name, []string{`tap "` + e.name + `"`}))
+		}
+	}
+	return b.String()
+}
+
+// Install runs brew bundle over each Brewfile, each a logged step of its
+// own. A step that fails stops those after it when stop is set. It returns
+// the name of the step that stopped them, or of the last that failed.
+func Install(x component.Executor, env *component.Env, stop bool) string {
+	if !paths.Exists(env.Brewfile) {
+		return ""
+	}
+	type step struct{ name, file string }
+	steps := []step{{"brew bundle, the state repo's Brewfile", env.Brewfile}}
+	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
+		steps = append(steps, step{"brew bundle, this machine's Brewfile.local", local})
+	}
+	failed := ""
+	for _, st := range steps {
+		if x.LoggedStep(st.name, "brew", "bundle", "--file="+st.file) == 0 {
+			continue
+		}
+		failed = st.name
+		if stop {
+			return failed
+		}
+	}
+	return failed
+}
+
+// Restore runs brew bundle over each Brewfile, which installs whatever is
+// missing and so covers any items chosen.
+func (c *Component) Restore(x component.Executor, env *component.Env, _ []component.Item) error {
+	if failed := Install(x, env, true); failed != "" {
+		return errors.New(failed + " failed")
+	}
+	return nil
+}
+
+// PrepareRestore keeps every step from upgrading when the plan has no
+// upgrade, a state repo's chezmoi script that runs brew bundle included.
+func (c *Component) PrepareRestore() {
+	if len(c.outdated.Items) == 0 {
+		os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
+	}
+}
+
+func (c *Component) UpgradesSelf() bool {
+	for _, item := range c.outdated.Items {
+		if item.Summary == "Formula "+SelfFormula {
+			return true
+		}
+	}
+	return false
+}
+
+// UpgradeSelf upgrades macelium, and returns the upgraded binary under brew
+// --prefix: this process's path can name the old keg, which the upgrade
+// replaced.
+func (c *Component) UpgradeSelf(x component.Executor) (string, string) {
+	x.Heading("brew upgrade macelium")
+	if x.Interactive("brew", "upgrade", "macelium") != 0 {
+		fmt.Fprintln(x.Out(), "No changes made.")
+		return "", ""
+	}
+	prefix, status := run.Output("brew", "--prefix")
+	upgraded := filepath.Join(prefix, "bin", "macelium")
+	if info, err := os.Stat(upgraded); status != 0 || err != nil || info.Mode()&0o111 == 0 {
+		return "", "macelium was upgraded, but not found under brew --prefix to run"
+	}
+	return upgraded, ""
+}

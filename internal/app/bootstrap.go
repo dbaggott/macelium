@@ -13,6 +13,12 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/apps"
+	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/component/macos"
+	"github.com/dbaggott/macelium/internal/component/mise"
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
 	"github.com/dbaggott/macelium/internal/term"
@@ -45,7 +51,7 @@ func terminalApp() string {
 // be read.
 func (s *Session) appsToAdopt() ([]string, string) {
 	cmd := exec.Command("brew", "bundle", "list", "--cask", "--file=-")
-	cmd.Stdin = strings.NewReader(s.brewfiles())
+	cmd.Stdin = strings.NewReader(brew.Brewfiles(s.env()))
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -99,7 +105,7 @@ func (s *Session) appsToAdopt() ([]string, string) {
 				}
 			}
 			name = name[strings.LastIndex(name, "/")+1:]
-			if isDir("/Applications/" + name) {
+			if paths.IsDir("/Applications/" + name) {
 				apps = append(apps, "/Applications/"+name)
 			}
 		}
@@ -131,15 +137,17 @@ func (s *Session) mayChangeApp(app string, problem func(string)) bool {
 }
 
 // checkPreflight changes nothing. It returns what needs fixing before the
-// bootstrap can run, each problem and its fix a paragraph.
-func (s *Session) checkPreflight() string {
+// bootstrap can run, each problem and its fix a paragraph, and the settings
+// list when it loads.
+func (s *Session) checkPreflight() (string, *settings.List) {
+	var list *settings.List
 	var problems []string
 	problem := func(p string) { problems = append(problems, p+"\n") }
 	terminal := terminalApp()
 	if !run.Lookable("chezmoi") {
 		problem("chezmoi is not installed: `brew install chezmoi`.")
 	}
-	if exists(s.stateBrewfile) {
+	if paths.Exists(s.stateBrewfile) {
 		if apps, why := s.appsToAdopt(); why != "" {
 			problem("Could not list the apps Homebrew would take over, to check that it may:\n" + why)
 		} else {
@@ -157,12 +165,12 @@ func (s *Session) checkPreflight() string {
 			}
 		}
 	}
-	if exists(s.stateSettings) {
+	if paths.Exists(s.stateSettings) {
 		l, why := settings.Load(s.stateSettings)
 		if l == nil {
 			problem(why)
 		} else {
-			s.list = l
+			list = l
 			var sandboxed []string
 			for _, sb := range l.Sandboxes {
 				sandboxed = append(sandboxed, sb.App)
@@ -173,7 +181,7 @@ func (s *Session) checkPreflight() string {
 			}
 		}
 	}
-	return strings.Join(problems, "\n")
+	return strings.Join(problems, "\n"), list
 }
 
 // checkFileVault says so, at once and among the warnings at the end, when
@@ -195,9 +203,10 @@ func (s *Session) checkFileVault() {
 // startSudo asks for the password once for macelium's own steps, and keeps
 // sudo's credentials fresh until the bootstrap ends, returning what stops
 // the keeping. Homebrew discards them the first time a brew process needs
-// sudo, so a cask that runs sudo asks again.
-func (s *Session) startSudo() (func(), bool) {
-	s.enableTouchIDSudo()
+// sudo, so a cask that runs sudo asks again. First, m offers Touch ID for
+// sudo as the settings list declares it.
+func (s *Session) startSudo(m *macos.Component, list *settings.List) (func(), bool) {
+	m.OfferTouchID(s.executor(), list)
 	s.println()
 	s.println("Macelium will now configure your computer according to your specifications. This")
 	s.println("includes installing your Homebrew-managed applications and, depending on what you")
@@ -244,7 +253,7 @@ func (s *Session) startSudo() (func(), bool) {
 // printInitNotes prints the state repo's notes on chezmoi init's questions,
 // before chezmoi asks them on a machine that has no chezmoi config yet.
 func (s *Session) printInitNotes() {
-	if s.stateInitNotes == "" || !isFile(s.stateInitNotes) || s.chezmoiConfigFile() != "" {
+	if s.stateInitNotes == "" || !paths.IsFile(s.stateInitNotes) || s.chezmoiConfigFile() != "" {
 		return
 	}
 	data, _ := os.ReadFile(s.stateInitNotes)
@@ -276,21 +285,17 @@ func (s *Session) remaining() []string {
 	// The shell that ran the bootstrap started before chezmoi wrote its
 	// config.
 	steps := []string{"Run `exec zsh -l`, so this shell reads its new config."}
-	if exists(s.stateSettings) {
+	if paths.Exists(s.stateSettings) {
 		if l, _ := settings.Load(s.stateSettings); l != nil {
-			s.list = l
-			s.probeSandboxes()
-			if s.macosNotes != "" {
-				for _, note := range strings.Split(s.macosNotes, "\n") {
-					steps = append(steps, note+".")
-				}
+			for _, note := range macos.SandboxNotes(s.home, l) {
+				steps = append(steps, note+".")
 			}
 		}
 	}
 	steps = append(steps, "Open each newly installed app once, granting the permissions it asks for.")
 	files, _ := filepath.Glob(filepath.Join(s.stateApps, "*", "manual-steps"))
 	for _, f := range files {
-		if !isFile(f) {
+		if !paths.IsFile(f) {
 			continue
 		}
 		data, _ := os.ReadFile(f)
@@ -305,14 +310,16 @@ func (s *Session) remaining() []string {
 
 // settingsStep writes the settings as a step of its own, with its warnings
 // and why it stopped in the step's output.
-func settingsStep(s *Session) bool {
-	if !s.writeSettings(false) {
+func settingsStep(m *macos.Component, env *component.Env) step {
+	return step{label: "settings_step", fn: func(s *Session) bool {
+		err := m.Write(s.executor(), env, false)
 		s.printWarnings()
-		fmt.Fprintf(s.Err, "stopped: %s\n", s.macos.detail)
-		return false
-	}
-	s.printWarnings()
-	return true
+		if err != nil {
+			fmt.Fprintf(s.Err, "stopped: %s\n", err)
+			return false
+		}
+		return true
+	}}
 }
 
 // findBrew puts Homebrew on PATH when it is installed but not there, as a
@@ -356,7 +363,7 @@ func (s *Session) Bootstrap(checkout string) int {
 		if err == nil {
 			abs, err = filepath.EvalSymlinks(abs)
 		}
-		if err != nil || !isDir(abs) {
+		if err != nil || !paths.IsDir(abs) {
 			s.printError("no directory " + checkout)
 			return 1
 		}
@@ -377,13 +384,15 @@ func (s *Session) Bootstrap(checkout string) int {
 	}
 
 	s.println("Checking what the bootstrap needs from macOS...")
-	if problems := s.checkPreflight(); problems != "" {
+	problems, list := s.checkPreflight()
+	if problems != "" {
 		fmt.Fprintf(s.Err, "\n%s", problems)
 		return 1
 	}
 	s.checkFileVault()
 
-	stopKeeper, ok := s.startSudo()
+	settingsWriter := macos.NewComponent()
+	stopKeeper, ok := s.startSudo(settingsWriter, list)
 	if !ok {
 		s.printStopped("sudo failed")
 		return 1
@@ -407,19 +416,22 @@ func (s *Session) Bootstrap(checkout string) int {
 		}
 		s.runLoggedStep(script, command("chezmoi", "apply", "--source", s.repo, filepath.Join(s.home, script)))
 	}
-	s.runInstallSteps(false)
-	if exists(s.stateSettings) {
-		s.runLoggedStep("macOS settings", step{fn: settingsStep, label: "settings_step"})
+	env := s.env()
+	brew.Install(s.executor(), env, false)
+	mise.Install(s.executor(), env)
+	if paths.Exists(s.stateSettings) {
+		s.runLoggedStep("macOS settings", settingsStep(settingsWriter, env))
 	}
 	// Hooks that ran on an earlier bootstrap are skipped, as a finished step.
-	s.checkHooks()
-	switch s.hooks.result {
-	case "drift":
-		s.runLoggedStep("Apps hooks", step{fn: (*Session).runAppsHooks, label: "run_apps_hooks"})
-	case "error":
+	hooks := apps.NewComponent()
+	hooks.Check(env, false)
+	switch hooks.Hooks().Result {
+	case component.Drift:
+		s.runLoggedStep("Apps hooks", step{label: "run_apps_hooks", fn: func(c *Session) bool { return apps.Run(c.executor(), env) }})
+	case component.Error:
 		s.recordStep("Apps hooks", "failed")
 		s.heading("Apps hooks")
-		s.println(s.hooks.detail)
+		s.println(hooks.Hooks().Detail)
 	}
 
 	s.heading("Differences from the state repo (macelium plan)")
@@ -434,7 +446,7 @@ func (s *Session) Bootstrap(checkout string) int {
 	if plan.repo != s.repo {
 		s.printf("Skipped: this bootstrap ran from %s, and macelium plan only checks %s.\n", s.repo, plan.repo)
 	} else {
-		plan.unlistedNote = "They were on this Mac before the bootstrap: the state repo doesn't list them."
+		plan.afterBootstrap = true
 		plan.Plan(false)
 	}
 

@@ -1,0 +1,378 @@
+// Package macos is the component for the macOS settings the state repo's
+// settings list declares.
+package macos
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/settings"
+)
+
+const name = "macos"
+
+// Apple's /etc/pam.d/sudo_local.template carries this line commented out;
+// /etc/pam.d/sudo includes sudo_local, which survives system updates.
+const pamTIDLine = "auth       sufficient     pam_tid.so"
+
+const activateSettings = "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings"
+
+var (
+	pamTID     = regexp.MustCompile(`(?m)^[[:space:]]*auth[[:space:]]+sufficient[[:space:]]+pam_tid\.so`)
+	enrolledRe = regexp.MustCompile(`[1-9][0-9]* biometric template`)
+)
+
+type Component struct {
+	// File is the settings list to read in place of the state repo's.
+	File string
+	// SudoLocal is the PAM file Touch ID for sudo goes in.
+	SudoLocal string
+
+	macos component.Check
+	// The settings list as the last check read it, the indexes of the
+	// settings that differ, and the notes on sandboxed apps whose settings
+	// were not compared.
+	list      *settings.List
+	differing []int
+	notes     []string
+	// Whether the last write had a key to write.
+	written bool
+	// Set when the operator declines Touch ID for sudo, so a run offers it
+	// once.
+	touchIDDeclined bool
+}
+
+func New() component.Component { return NewComponent() }
+
+// NewComponent returns the component as its own type, for the commands
+// that write the settings outside a plan.
+func NewComponent() *Component { return &Component{SudoLocal: "/etc/pam.d/sudo_local"} }
+
+func (*Component) Name() string                 { return name }
+func (*Component) Stage() component.Stage       { return component.Machine }
+func (c *Component) Checks() []*component.Check { return []*component.Check{&c.macos} }
+func (c *Component) Warnings() []string         { return c.notes }
+
+// Skipped reports whether the last check found no settings list.
+func (c *Component) Skipped() bool { return c.macos.Result == component.Skipped }
+
+// Written reports whether the last write had a key to write.
+func (c *Component) Written() bool { return c.written }
+
+// SandboxNotes sets each of the list's sandboxed apps' state, and returns
+// why the settings of those that cannot be compared are not, a line each.
+// The container is visible without Full Disk Access, and listing its
+// preferences is what fails, while defaults export prints an empty domain
+// either way.
+func SandboxNotes(home string, l *settings.List) []string {
+	var notes []string
+	for i := range l.Sandboxes {
+		sb := &l.Sandboxes[i]
+		container := filepath.Join(home, "Library/Containers", sb.Domain)
+		switch {
+		case !paths.IsDir(container):
+			sb.State = "absent"
+			notes = append(notes, fmt.Sprintf("%s has not run yet, so its settings wait: open %s once, then run `macelium settings`", sb.App, sb.App))
+		case func() bool {
+			_, err := os.ReadDir(filepath.Join(container, "Data/Library/Preferences"))
+			return err == nil
+		}():
+			sb.State = "readable"
+		default:
+			sb.State = "unreadable"
+			notes = append(notes, sb.App+"'s settings were not checked: reading them needs Full Disk Access for the terminal (System Settings → Privacy & Security → Full Disk Access)")
+		}
+	}
+	return notes
+}
+
+// exportDomain returns a domain's preferences as defaults exports them, or
+// why it could not.
+func exportDomain(currentHost bool, domain string) (settings.Domain, string) {
+	var args []string
+	if currentHost {
+		args = append(args, "-currentHost")
+	}
+	args = append(args, "export", domain, "-")
+	cmd := exec.Command("defaults", args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	status := run.Status(cmd.Run())
+	if status != 0 {
+		return nil, run.Failure("defaults "+strings.Join(args[:len(args)-1], " "), strings.TrimRight(stderr.String(), "\n"), status)
+	}
+	d, err := settings.ParseDomain(stdout.Bytes())
+	if err != nil {
+		return nil, fmt.Sprintf("defaults %s printed no plist: %v", strings.Join(args[:len(args)-1], " "), err)
+	}
+	return d, ""
+}
+
+// key returns a setting's item key: its domain and key, the current host's
+// marked, and a hotkey's id.
+func key(s settings.Setting) string {
+	k := "macos:"
+	if s.CurrentHost {
+		k += "currentHost:"
+	}
+	k += s.Domain + ":" + s.Key
+	if s.Type == "hotkey" {
+		k += ":" + s.Values[0]
+	}
+	return k
+}
+
+// Check compares the settings the list declares with the machine's. Each
+// comparison exports afresh: apply's runs after chezmoi apply, whose
+// scripts may have written the keys.
+func (c *Component) Check(env *component.Env, _ bool) {
+	c.macos = component.Check{Name: "macos"}
+	c.differing, c.notes = nil, nil
+	list := c.File
+	if list == "" {
+		if env.Repo == "" {
+			c.macos.Fail(env.RepoDetail)
+			return
+		}
+		list = env.Settings
+		if !paths.Exists(list) {
+			c.macos.Result = component.Skipped
+			return
+		}
+	}
+	l, detail := settings.Load(list)
+	if l == nil {
+		c.macos.Fail(detail)
+		return
+	}
+	c.list = l
+	c.notes = SandboxNotes(env.Home, l)
+	type domainKey struct {
+		host   bool
+		domain string
+	}
+	exports := map[domainKey]settings.Domain{}
+	var items []component.Item
+	for i, setting := range l.Settings {
+		if sb := l.SandboxOf(setting.Domain); sb >= 0 && l.Sandboxes[sb].State != "readable" {
+			continue
+		}
+		k := domainKey{setting.CurrentHost, setting.Domain}
+		d, ok := exports[k]
+		if !ok {
+			var why string
+			if d, why = exportDomain(setting.CurrentHost, setting.Domain); d == nil {
+				c.macos.Fail(why)
+				c.differing = nil
+				return
+			}
+			exports[k] = d
+		}
+		current, same := setting.Compare(d)
+		if same {
+			continue
+		}
+		c.differing = append(c.differing, i)
+		items = append(items, component.Item{
+			Component: name, Kind: component.Modified, Key: key(setting),
+			Current: current, Declared: setting.Declared(), Source: list,
+			Summary:     fmt.Sprintf("%s: %s → %s", setting.Name(), current, setting.Declared()),
+			Resolutions: []component.Resolution{component.Restore},
+		})
+	}
+	c.macos.Found(items)
+}
+
+func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
+	return []component.Section{{Text: component.List("macOS settings", component.Summaries(c.macos.Items))}}, nil
+}
+
+// Restore writes the settings that differ, when the plan found any.
+func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	x.Heading("macOS settings")
+	if err := c.Write(x, env, false); err != nil {
+		return err
+	}
+	if !c.written {
+		fmt.Fprintln(x.Out(), "No macOS settings differ any more.")
+	}
+	return nil
+}
+
+// enableTouchIDSudo offers to turn on Touch ID for sudo, when the list
+// declares touch_id_sudo, the Mac has a finger enrolled and sudo does not
+// take it already.
+func (c *Component) enableTouchIDSudo(x component.Executor) {
+	if c.list == nil || !c.list.TouchID || c.touchIDDeclined {
+		return
+	}
+	current, _ := os.ReadFile(c.SudoLocal)
+	if pamTID.Match(current) {
+		return
+	}
+	// A Mac without Touch ID, or with no finger enrolled, has nothing to
+	// offer.
+	enrolled, _ := run.Output("bioutil", "-c")
+	if !enrolledRe.MatchString(enrolled) {
+		return
+	}
+	// chezmoi apply can run with no terminal; that counts as declining.
+	if !x.HasTerminal() {
+		x.Warn("no terminal, so Touch ID for sudo was skipped: run `macelium settings` in a terminal to be asked again")
+		return
+	}
+	if !x.Confirm("Enable Touch ID for sudo in "+c.SudoLocal+"? This uses sudo.", false) {
+		c.touchIDDeclined = true
+		x.Warn("Touch ID for sudo was skipped: run `macelium settings` to be asked again")
+		return
+	}
+	// An existing file's last line may lack its newline; the line goes on
+	// one of its own.
+	line := pamTIDLine + "\n"
+	if len(current) > 0 && current[len(current)-1] != '\n' {
+		line = "\n" + line
+	}
+	cmd := exec.Command("sudo", "tee", "-a", c.SudoLocal)
+	cmd.Stdin = strings.NewReader(line)
+	cmd.Stderr = x.Err()
+	if cmd.Run() != nil {
+		x.Warn("could not write " + c.SudoLocal + ", so Touch ID for sudo was skipped")
+	}
+}
+
+// OfferTouchID offers Touch ID for sudo as l declares it, before any
+// setting is written.
+func (c *Component) OfferTouchID(x component.Executor, l *settings.List) {
+	c.list = l
+	c.enableTouchIDSudo(x)
+}
+
+func (c *Component) writeSetting(x component.Executor, i int) bool {
+	return x.Interactive("defaults", c.list.Settings[i].WriteArgs()...) == 0
+}
+
+func running(app string) bool {
+	return exec.Command("pgrep", "-xq", app).Run() == nil
+}
+
+// writeSandboxed writes those of a sandboxed app's settings that differ,
+// leaving the app alone when none does. A failed write warns, and the rest
+// still run.
+func (c *Component) writeSandboxed(x component.Executor, sb int) {
+	box := c.list.Sandboxes[sb]
+	var keys []int
+	for _, i := range c.differing {
+		if c.list.Settings[i].Domain == box.Domain {
+			keys = append(keys, i)
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	wasRunning := running(box.App)
+	if wasRunning {
+		_ = exec.Command("killall", box.App).Run()
+		for range 50 {
+			if !running(box.App) {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	failed := false
+	for _, i := range keys {
+		if !c.writeSetting(x, i) {
+			x.Warn("could not write " + c.list.Settings[i].Name() + ", skipped it")
+			failed = true
+		}
+	}
+	if failed {
+		x.Warn("to write " + box.App + "'s settings, give the terminal Full Disk Access (System Settings → Privacy & Security → Full Disk Access), quit and reopen it, then run `macelium settings`")
+	}
+	if wasRunning {
+		_ = exec.Command("open", "-ga", box.App).Run()
+	}
+}
+
+// Write compares the settings again, writes those that differ, then
+// restarts the apps that read them. A failed write stops it, but for a
+// sandboxed app's, which warns. alwaysTouchID offers Touch ID for sudo on a
+// run that has no key to write too.
+func (c *Component) Write(x component.Executor, env *component.Env, alwaysTouchID bool) error {
+	c.Check(env, false)
+	if c.macos.Result == component.Error {
+		return errors.New("could not read the macOS settings: " + c.macos.Detail)
+	}
+	x.Warn(strings.Join(c.notes, "\n"))
+	c.written = false
+	if len(c.differing) == 0 {
+		if alwaysTouchID {
+			c.enableTouchIDSudo(x)
+		}
+		return nil
+	}
+	c.written = true
+	fmt.Fprintln(x.Out(), "Writing:")
+	fmt.Fprintln(x.Out(), component.Indent(strings.Join(component.Summaries(c.macos.Items), "\n")))
+	var apps []string
+	hotkeys := false
+	failed := ""
+	for _, i := range c.differing {
+		setting := c.list.Settings[i]
+		if c.list.SandboxOf(setting.Domain) >= 0 {
+			continue
+		}
+		if !c.writeSetting(x, i) {
+			failed = setting.Name()
+			break
+		}
+		if setting.Type == "hotkey" {
+			hotkeys = true
+		}
+		apps = append(apps, c.list.RestartsFor(setting.Domain)...)
+	}
+	if failed == "" {
+		for sb := range c.list.Sandboxes {
+			c.writeSandboxed(x, sb)
+		}
+	}
+	// The keys written before a failed write still take effect.
+	// activateSettings, a private tool, applies the keyboard shortcut
+	// changes without a logout.
+	if hotkeys && x.Interactive(activateSettings, "-u") != 0 {
+		x.Warn("could not activate the keyboard shortcuts: log out and in to apply them")
+	}
+	// One that is not running is skipped.
+	var restarted []string
+	seen := map[string]bool{}
+	for _, app := range apps {
+		if seen[app] {
+			continue
+		}
+		seen[app] = true
+		if exec.Command("killall", app).Run() == nil {
+			restarted = append(restarted, app)
+		}
+	}
+	if len(restarted) > 0 {
+		fmt.Fprintln(x.Out(), "Restarted: "+strings.Join(restarted, " "))
+	}
+	if failed != "" {
+		return errors.New("could not write " + failed)
+	}
+	c.enableTouchIDSudo(x)
+	return nil
+}

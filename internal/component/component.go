@@ -1,0 +1,236 @@
+// Package component is the model every kind of state macelium manages is
+// built on: a component runs named checks, reports what differs as drift
+// items, and restores the items chosen to be restored. The ordered registry
+// of built-in components is internal/app's.
+package component
+
+import (
+	"io"
+	"strings"
+)
+
+// Kind is what sort of difference a drift item is.
+type Kind string
+
+const (
+	// Unlisted is on this Mac but declared nowhere.
+	Unlisted Kind = "unlisted"
+	// Missing is declared but absent from this Mac.
+	Missing Kind = "missing"
+	// Modified is on this Mac with a value other than the declared one.
+	Modified Kind = "modified"
+	// Outdated is installed, with a newer release available.
+	Outdated Kind = "outdated"
+	// Behind is a commit the checkout lacks.
+	Behind Kind = "behind"
+	// Pending is work the state repo declares that has not run on this Mac.
+	Pending Kind = "pending"
+)
+
+// Resolution is a way an item can be resolved.
+type Resolution string
+
+// Restore brings this Mac in line with the declared value.
+const Restore Resolution = "restore"
+
+// Item is one difference a check found.
+type Item struct {
+	// The component that found it.
+	Component string
+	Kind      Kind
+	// Key names the item stably across runs, such as brew:cask:firefox.
+	Key string
+	// The value on this Mac, and the value declared.
+	Current, Declared string
+	// Source is the file or directory the declared value came from, and
+	// Local whether it is this Mac's own rather than the state repo's.
+	Source string
+	Local  bool
+	// Summary is the item on one line, as plan lists it.
+	Summary string
+	// Resolutions are the ways the item can be resolved. An item with none
+	// is undecided: plan says what to do about it.
+	Resolutions []Resolution
+}
+
+// Offers reports whether the item can be resolved by r.
+func (i Item) Offers(r Resolution) bool {
+	for _, have := range i.Resolutions {
+		if have == r {
+			return true
+		}
+	}
+	return false
+}
+
+// Result is how a check ended.
+type Result string
+
+const (
+	Clean Result = "clean"
+	Drift Result = "drift"
+	Error Result = "error"
+	// Skipped is a check of a part the state repo does not have.
+	Skipped Result = "skipped"
+)
+
+// Check is one named check and what it found. On error, Detail says why: a
+// line naming what failed, then whatever the failing command printed.
+type Check struct {
+	// Name is the check's key in plan --notify's log line.
+	Name   string
+	Result Result
+	Detail string
+	Items  []Item
+	// Advisory is a check whose drift only informs: it counts toward no
+	// exit status, and plan lists it after every other check.
+	Advisory bool
+}
+
+// Fail ends the check in error, for why.
+func (c *Check) Fail(why string) { c.Result, c.Detail = Error, why }
+
+// Found ends the check with the items it found: drift with any, clean
+// without.
+func (c *Check) Found(items []Item) {
+	c.Items = items
+	c.Result = Clean
+	if len(items) > 0 {
+		c.Result = Drift
+	}
+}
+
+// Summaries returns the summary of each item, in order.
+func Summaries(items []Item) []string {
+	lines := make([]string, len(items))
+	for i, item := range items {
+		lines[i] = item.Summary
+	}
+	return lines
+}
+
+// Stage is when a component checks: the checkout before this Mac, so that
+// apply can bring the checkout up to date first.
+type Stage int
+
+const (
+	Checkout Stage = iota
+	Machine
+)
+
+// Env is what a component reads about the run: where the home directory,
+// the checkout and the parts of the state repo its manifest names are.
+type Env struct {
+	Home string
+	// Repo is the checkout, or "" with RepoDetail saying why there is none.
+	Repo, RepoDetail string
+	// The parts of the state repo the manifest names, each an absolute path
+	// that may not exist. A missing one skips its part.
+	Brewfile, Settings, Apps string
+	// StateDir is where macelium keeps what it records about this Mac.
+	StateDir string
+	// Color is whether the output is a terminal, for a command whose own
+	// output can be in color.
+	Color bool
+	// Unattended is a run no one is watching: plan --notify's.
+	Unattended bool
+	// AfterBootstrap is a plan run straight after a bootstrap.
+	AfterBootstrap bool
+}
+
+// Executor is what a component's resolutions run through: the command's
+// output, its prompts and its steps.
+type Executor interface {
+	Out() io.Writer
+	Err() io.Writer
+	// Heading prints a step's or a section's name as a heading.
+	Heading(name string)
+	// Warn takes warnings, a line each, which the command gives at its end.
+	Warn(lines string)
+	// Confirm asks a yes-or-no question on the terminal, which HasTerminal
+	// says there is.
+	Confirm(question string, def bool) bool
+	HasTerminal() bool
+	// Interactive runs a command on the terminal and returns its exit
+	// status.
+	Interactive(name string, args ...string) int
+	// LoggedStep runs a command as a step with its output in the step log,
+	// records the step, and returns its exit status.
+	LoggedStep(name string, argv ...string) int
+}
+
+// Component is one kind of state macelium manages. A session has its own
+// instance of each, which keeps what its last Check found.
+type Component interface {
+	Name() string
+	Stage() Stage
+	// Check runs the component's checks, replacing what any earlier run
+	// found. full also runs what only the full plan shows. Components
+	// check at once, each in its own goroutine.
+	Check(env *Env, full bool)
+	// Checks returns the checks the last Check ran, in log line order.
+	Checks() []*Check
+	// Warnings returns what the last Check needs the operator to know, a
+	// line each, such as what it could not compare.
+	Warnings() []string
+	// Plan returns plan's sections for what the last Check found, and the
+	// warnings about them.
+	Plan(env *Env) ([]Section, []string)
+}
+
+// Section is a part of plan's output: its text, from a blank line on, and
+// whether it is advisory, which plan prints after every other section.
+type Section struct {
+	Text     string
+	Advisory bool
+}
+
+// List returns a section listing lines under heading, and "" for no lines.
+func List(heading string, lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n" + heading + "\n" + Indent(strings.Join(lines, "\n")) + "\n"
+}
+
+// Indent indents each line of s two spaces.
+func Indent(s string) string {
+	lines := strings.Split(s, "\n")
+	for i := range lines {
+		lines[i] = "  " + lines[i]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Restorer is a component that brings this Mac in line with the state repo
+// for the items chosen Restore. apply runs each restorer in registry order,
+// stopping at the first that fails, with the error saying why.
+type Restorer interface {
+	Restore(x Executor, env *Env, items []Item) error
+}
+
+// Preparer is a component with something to set before any restore runs.
+type Preparer interface {
+	PrepareRestore()
+}
+
+// Updater is a checkout-stage component that offers to bring the checkout
+// up to date before this Mac is compared with it. It reports whether the
+// checkout changed, and fails when the update did.
+type Updater interface {
+	Update(x Executor, env *Env) (changed, ok bool)
+}
+
+// SelfUpgrader is a component whose plan can hold an upgrade of macelium
+// itself, which apply makes before anything else.
+type SelfUpgrader interface {
+	UpgradesSelf() bool
+	// UpgradeSelf upgrades macelium and returns the upgraded binary. On
+	// failure it returns "", with why when the failure is not already shown.
+	UpgradeSelf(x Executor) (binary, why string)
+}
+
+// Summarizer is a component that adds a sentence to plan's summary line.
+type Summarizer interface {
+	Summary() string
+}

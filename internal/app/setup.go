@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
 )
@@ -130,7 +131,7 @@ func dirname(p string) string {
 func (u *setup) defaultPath() string {
 	base := u.repoPath[strings.LastIndex(u.repoPath, "/")+1:]
 	for _, dir := range []string{"Developer", "git", "src", "code", "Projects"} {
-		if isDir(filepath.Join(u.home, dir)) {
+		if paths.IsDir(filepath.Join(u.home, dir)) {
 			return u.home + "/" + dir + "/" + base
 		}
 	}
@@ -143,11 +144,11 @@ func (u *setup) defaultPath() string {
 // it; else other. A repo counts only at its top level.
 func (u *setup) readPathState() {
 	u.pathState = "other"
-	if !exists(u.path) || emptyDir(u.path) {
+	if !paths.Exists(u.path) || paths.EmptyDir(u.path) {
 		u.pathState = "empty"
 		return
 	}
-	if !isDir(u.path) {
+	if !paths.IsDir(u.path) {
 		return
 	}
 	top, status := run.Output("git", "-C", u.path, "rev-parse", "--show-toplevel")
@@ -163,7 +164,7 @@ func (u *setup) readPathState() {
 		if u.names(remote) {
 			u.pathState = "named"
 		}
-	} else if isFile(filepath.Join(u.path, "macelium.conf")) {
+	} else if paths.IsFile(filepath.Join(u.path, "macelium.conf")) {
 		u.pathState = "unpushed"
 	}
 }
@@ -238,7 +239,7 @@ func (u *setup) askPath(question string) bool {
 		}
 		u.path = path
 		parent := dirname(path)
-		if isDir(parent) {
+		if paths.IsDir(parent) {
 			return true
 		}
 		yes, ok := u.askYes("The path "+parent+" does not exist, should I create it?", true)

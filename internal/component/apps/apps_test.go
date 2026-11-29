@@ -1,0 +1,96 @@
+package apps
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/componenttest"
+)
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// stateRepo makes a state repo of files, committing those in commit.
+func stateRepo(t *testing.T, files map[string]string, commit ...string) string {
+	t.Helper()
+	repo, _ := filepath.EvalSymlinks(t.TempDir())
+	for path, content := range files {
+		componenttest.Write(t, filepath.Join(repo, path), content)
+	}
+	git(t, repo, "init", "-q")
+	git(t, repo, append([]string{"add"}, commit...)...)
+	git(t, repo, "commit", "-q", "-m", "state")
+	return repo
+}
+
+// The hash a machine keeps must be the one the shell version of macelium
+// recorded, or every machine reruns its hooks on upgrading.
+func TestHashIsTheShellVersions(t *testing.T) {
+	repo := stateRepo(t, map[string]string{
+		"apps/one/after-apply": "echo one\n",
+		"apps/one/watches":     "config/one\n  spaced/path  \n",
+		"apps/two/after-apply": "echo two\n",
+		"config/one/a":         "first\n",
+		"config/one/b c":       "second\n",
+		"spaced/path":          "x",
+		"unwatched":            "y",
+	}, "apps", "config/one/a")
+	got, ok := Hash(&component.Env{Repo: repo, Apps: repo + "/apps"})
+	if !ok {
+		t.Fatal(got)
+	}
+	// What the shell version ran, on the same files.
+	listed, err := exec.Command("git", "-C", repo, "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard", "--",
+		"apps/*/after-apply", "apps/*/watches", "config/one", "spaced/path").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The shell version hashed each listed path, a line each.
+	paths := strings.Split(strings.TrimRight(string(listed), "\n"), "\n")
+	script := `cd "$1" && shift && shasum -a 256 -- "$@" | shasum -a 256 | cut -d ' ' -f 1`
+	want, err := exec.Command("/bin/bash", append([]string{"-c", script, "_", repo}, paths...)...).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != strings.TrimSpace(string(want)) {
+		t.Errorf("hash %s, the shell version's %s", got, want)
+	}
+}
+
+func TestItemsCarryEveryField(t *testing.T) {
+	repo := stateRepo(t, map[string]string{"apps/one/after-apply": "true\n"}, "apps")
+	env := &component.Env{Repo: repo, Apps: repo + "/apps", StateDir: t.TempDir()}
+	c := NewComponent()
+	for _, recorded := range []string{"", "an older hash\n"} {
+		if recorded != "" {
+			componenttest.Write(t, filepath.Join(env.StateDir, "apps-hooks.sha256"), recorded)
+		}
+		c.Check(env, false)
+		items := componenttest.Items(c)
+		if len(items) != 1 {
+			t.Fatalf("items %+v, want 1", items)
+		}
+		componenttest.AssertItem(t, items[0], "apps", component.Pending)
+		if !items[0].Offers(component.Restore) || items[0].Source != env.Apps {
+			t.Errorf("%+v: want a restore, from %s", items[0], env.Apps)
+		}
+	}
+	if !Run(&componenttest.Executor{}, env) {
+		t.Fatal("the hook failed")
+	}
+	if c.Check(env, false); c.Hooks().Result != component.Clean {
+		t.Errorf("after a run, %+v", c.Hooks())
+	}
+	if _, err := os.Stat(filepath.Join(env.StateDir, "apps-hooks.sha256")); err != nil {
+		t.Error(err)
+	}
+}

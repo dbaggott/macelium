@@ -3,67 +3,83 @@ package app
 import (
 	"fmt"
 	"strings"
-	"sync"
 
+	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
-type namedCheck struct {
-	name string
-	*check
-}
-
-// checkTable returns each check that ran, in the order plan prints them.
-func (s *Session) checkTable() []namedCheck {
-	table := []namedCheck{
-		{"chezmoi", &s.chezmoi}, {"brew", &s.brew}, {"missing", &s.missing}, {"behind", &s.behind},
-		{"mise", &s.mise}, {"macos", &s.macos}, {"hooks", &s.hooks},
+// checkTable returns each check that ran, in the order plan prints them:
+// registry order, the advisory checks last.
+func (s *Session) checkTable() []*component.Check {
+	var table, advisory []*component.Check
+	for _, c := range s.components {
+		for _, check := range c.Checks() {
+			if check.Advisory {
+				advisory = append(advisory, check)
+			} else {
+				table = append(table, check)
+			}
+		}
 	}
-	if s.outdated.result != "" {
-		table = append(table, namedCheck{"outdated", &s.outdated})
-	}
-	return table
+	return append(table, advisory...)
 }
 
 func (s *Session) failedChecks() string {
 	var failed []string
 	for _, c := range s.checkTable() {
-		if c.result == "error" {
-			failed = append(failed, c.name)
+		if c.Result == component.Error {
+			failed = append(failed, c.Name)
 		}
 	}
 	return strings.Join(failed, ", ")
 }
 
-func commitsPhrase(n int) string {
-	if n == 1 {
-		return "1 commit"
+// tally counts the plan's items: those a restore changes, the upgrades,
+// those left undecided, and the commits the checkout lacks.
+type tally struct{ change, upgrade, undecided, commits int }
+
+func (s *Session) tally() tally {
+	var t tally
+	for _, c := range s.checkTable() {
+		for _, item := range c.Items {
+			switch {
+			case item.Kind == component.Behind:
+				t.commits++
+			case item.Kind == component.Outdated:
+				t.upgrade++
+			case item.Offers(component.Restore):
+				t.change++
+			default:
+				t.undecided++
+			}
+		}
 	}
-	return fmt.Sprintf("%d commits", n)
+	return t
 }
 
-func (s *Session) itemsToChange() int {
-	return countLines(s.chezmoi.items) + countLines(s.missing.items) + countLines(s.mise.items) + countLines(s.macos.items) + countLines(s.hooks.items)
-}
-
-func (s *Session) itemsUndecided() int {
-	n := countLines(s.brew.items)
-	if s.chezmoiConfigStale {
-		n++
+// restorable returns the items of c's checks that a restore resolves.
+func restorable(c component.Component) []component.Item {
+	var items []component.Item
+	for _, check := range c.Checks() {
+		for _, item := range check.Items {
+			if item.Offers(component.Restore) {
+				items = append(items, item)
+			}
+		}
 	}
-	return n
+	return items
 }
 
 // planStatus is 0 when nothing differs, 2 when anything does, 1 when a check
-// failed, whatever the others found. The outdated check only shows
-// upgrades, so its drift does not count.
+// failed, whatever the others found. An advisory check's drift does not
+// count.
 func (s *Session) planStatus() int {
 	drift := false
 	for _, c := range s.checkTable() {
-		if c.result == "error" {
+		if c.Result == component.Error {
 			return 1
 		}
-		if c.result == "drift" && c.name != "outdated" {
+		if c.Result == component.Drift && !c.Advisory {
 			drift = true
 		}
 	}
@@ -73,149 +89,50 @@ func (s *Session) planStatus() int {
 	return 0
 }
 
-// printSection prints a heading and the section's items, and nothing when
-// it has none.
-func (s *Session) printSection(heading, items string) {
-	if items == "" {
-		return
-	}
-	s.printf("\n%s\n%s\n", heading, indent(items))
-}
-
-// printKeepRemove prints an unlisted entry with the commands that keep or
-// remove it: its heading, the command that removes it, and the Brewfile
-// lines that keep it.
-func (s *Session) printKeepRemove(heading, remove string, lines []string) {
-	quoted := ""
-	for _, l := range lines {
-		quoted += " '" + l + "'"
-	}
-	s.printf("\n  %s\n", heading)
-	s.printf("    keep, this machine:   %s\n", "mkdir -p ~/.config/macelium && printf '%s\\n'"+quoted+" >> ~/.config/macelium/Brewfile.local")
-	s.printf("    keep, every machine:  add to the repo's Brewfile, through a PR:\n")
-	for _, l := range lines {
-		s.printf("                            %s\n", l)
-	}
-	s.printf("    remove:               %s\n", remove)
-}
-
-// printUnlisted prints each unlisted entry, "<kind> <name>" a line, with the
-// commands that keep or remove it. A tap comes after the packages from it:
-// brew untap refuses while one is installed, and listing one keeps the tap,
-// so the tap's own fate follows theirs.
-func (s *Session) printUnlisted(entries string) {
-	if entries == "" {
-		return
-	}
-	s.printf("\n%s\n", "Homebrew: installed but not listed — keep or remove each")
-	if s.unlistedNote != "" {
-		s.printf("  %s\n", s.unlistedNote)
-	}
-	type entry struct{ kind, name string }
-	var list []entry
-	taps := map[string]bool{}
-	for _, line := range strings.Split(entries, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		e := entry{fields[0], strings.Join(fields[1:], " ")}
-		list = append(list, e)
-		if e.kind == "tap" {
-			taps[e.name] = true
-		}
-	}
-	for _, e := range list {
-		if e.kind == "tap" {
-			continue
-		}
-		var lines []string
-		tap := ""
-		if strings.Count(e.name, "/") >= 2 {
-			tap = e.name[:strings.LastIndex(e.name, "/")]
-		}
-		if tap != "" && taps[tap] {
-			lines = append(lines, `tap "`+tap+`"`)
-		}
-		var line, remove string
-		switch e.kind {
-		case "formula":
-			// A formula from a third-party tap needs trusting before brew
-			// loads it.
-			line, remove = `brew "`+e.name+`"`, "brew uninstall "+e.name
-			if tap != "" {
-				line += ", trusted: true"
-			}
-		case "cask":
-			line, remove = `cask "`+e.name+`"`, "brew uninstall --cask "+e.name
-		default:
-			s.printf("\n  %s %s\n", e.kind, e.name)
-			continue
-		}
-		s.printKeepRemove(e.kind+" "+e.name, remove, append(lines, line))
-	}
-	for _, e := range list {
-		if e.kind != "tap" {
-			continue
-		}
-		var from []string
-		for _, other := range list {
-			if strings.HasPrefix(other.name, e.name+"/") {
-				from = append(from, other.name)
-			}
-		}
-		if len(from) > 0 {
-			s.printf("\n  tap %s\n", e.name)
-			s.printf("    kept along with any formula or cask from it that you keep\n")
-			s.printf("    remove:               brew untap %s, after removing %s\n", e.name, strings.Join(from, ", "))
-		} else {
-			s.printKeepRemove("tap "+e.name, "brew untap "+e.name, []string{`tap "` + e.name + `"`})
-		}
-	}
-}
-
 func (s *Session) printPlan() {
-	files := s.chezmoi.items
-	if s.chezmoiConfigStale {
-		if files != "" {
-			files += "\n"
+	env := s.env()
+	var main, advisory []string
+	var warnings []string
+	for _, stage := range []component.Stage{component.Checkout, component.Machine} {
+		for _, c := range s.components {
+			if c.Stage() != stage {
+				continue
+			}
+			sections, w := c.Plan(env)
+			warnings = append(warnings, w...)
+			for _, section := range sections {
+				if section.Advisory {
+					advisory = append(advisory, section.Text)
+				} else {
+					main = append(main, section.Text)
+				}
+			}
 		}
-		files += "chezmoi's config is from an older config template (undecided: `chezmoi init` regenerates it)"
 	}
-	s.printSection("Repo: commits the checkout lacks", s.behind.items)
-	s.printSection("Files", files)
-	if s.chezmoiDiff != "" {
-		s.printf("\n%s\n", s.chezmoiDiff)
+	for _, text := range append(main, advisory...) {
+		s.printf("%s", text)
 	}
-	s.printSection("Homebrew: listed but not installed", s.missing.items)
-	s.printUnlisted(s.brew.items)
-	s.printSection("Runtimes", s.mise.items)
-	s.printSection("macOS settings", s.macos.items)
-	s.printSection("Apps hooks", s.hooks.items)
-	s.printSection("Homebrew: upgrades available", s.outdated.items)
 
 	for _, c := range s.checkTable() {
-		if c.result != "error" {
+		if c.Result != component.Error {
 			continue
 		}
-		lines := strings.Split(c.detail, "\n")
-		fmt.Fprintf(s.Err, "\nCheck '%s' failed: %s\n", c.name, lines[0])
+		lines := strings.Split(c.Detail, "\n")
+		fmt.Fprintf(s.Err, "\nCheck '%s' failed: %s\n", c.Name, lines[0])
 		if len(lines) > 1 {
-			fmt.Fprintln(s.Err, indent(strings.Join(lines[1:], "\n")))
+			fmt.Fprintln(s.Err, component.Indent(strings.Join(lines[1:], "\n")))
 		}
 	}
 	// A warning counts toward nothing.
-	s.warn(s.macosNotes)
-	if isFile(s.localBrewfile()) && !exists(s.stateBrewfile) {
-		s.warn("macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile, and " + s.stateBrewfile + " does not exist: its packages are not checked or installed")
+	for _, w := range warnings {
+		s.warn(w)
 	}
 	s.printWarnings()
 
-	change, undecided := s.itemsToChange(), s.itemsUndecided()
-	upgrade, commits := countLines(s.outdated.items), countLines(s.behind.items)
+	t := s.tally()
 	failed := s.failedChecks()
 	s.println()
-	if change+upgrade+undecided+commits == 0 && failed == "" {
+	if t.change+t.upgrade+t.undecided+t.commits == 0 && failed == "" {
 		s.println("No changes. This machine matches the state repo.")
 		return
 	}
@@ -223,9 +140,11 @@ func (s *Session) printPlan() {
 	if failed != "" {
 		line = "Partial plan (error)"
 	}
-	line += fmt.Sprintf(": %d to change, %d to upgrade, %d undecided.", change, upgrade, undecided)
-	if commits > 0 {
-		line += fmt.Sprintf(" Behind %s by %s.", s.upstream, commitsPhrase(commits))
+	line += fmt.Sprintf(": %d to change, %d to upgrade, %d undecided.", t.change, t.upgrade, t.undecided)
+	for _, c := range s.components {
+		if sum, ok := c.(component.Summarizer); ok {
+			line += sum.Summary()
+		}
 	}
 	s.println(line)
 }
@@ -263,9 +182,9 @@ func (s *Session) printLogLine(status int) {
 	line := timestamp()
 	errors := ""
 	for _, c := range s.checkTable() {
-		line += " " + c.name + "=" + c.result
-		if c.detail != "" {
-			errors += " " + c.name + "_error=" + shellQuote(detailLine(c.detail))
+		line += " " + c.Name + "=" + string(c.Result)
+		if c.Detail != "" {
+			errors += " " + c.Name + "_error=" + shellQuote(detailLine(c.Detail))
 		}
 	}
 	line += " notified=" + notified + errors
@@ -358,16 +277,14 @@ func (s *Session) Plan(notifyMode bool) int {
 	if notifyMode {
 		// No one is watching, so the fetch, which may wait out its retries,
 		// runs beside the checks.
-		var wg sync.WaitGroup
-		wg.Go(func() { s.fetchAndCheckBehind(notifyFetchAttempts) })
-		s.checkMachine(false)
-		wg.Wait()
+		s.unattended = true
+		s.runChecks(false, component.Checkout, component.Machine)
 		status := s.planStatus()
 		s.printLogLine(status)
 		return status
 	}
-	s.withSpinner("Fetching the state repo", func() { s.fetchAndCheckBehind(1) })
-	s.withSpinner("Comparing this machine with the state repo", func() { s.checkMachine(true) })
+	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
+	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
 	s.printPlan()
 	return s.planStatus()
 }

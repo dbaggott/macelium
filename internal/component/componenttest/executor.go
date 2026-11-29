@@ -1,0 +1,43 @@
+// Package componenttest is what the components' tests share.
+package componenttest
+
+import (
+	"bytes"
+	"io"
+	"os/exec"
+
+	"github.com/dbaggott/macelium/internal/run"
+)
+
+// Executor is a component.Executor writing to a buffer. It answers each
+// question with Answer, recording it, keeps the warnings, and runs commands
+// off the terminal.
+type Executor struct {
+	Output   bytes.Buffer
+	Terminal bool
+	Answer   bool
+	Asked    []string
+	Warnings []string
+}
+
+func (x *Executor) Out() io.Writer      { return &x.Output }
+func (x *Executor) Err() io.Writer      { return &x.Output }
+func (x *Executor) Heading(name string) { x.Output.WriteString("\n==> " + name + "\n") }
+func (x *Executor) Warn(lines string) {
+	if lines != "" {
+		x.Warnings = append(x.Warnings, lines)
+	}
+}
+func (x *Executor) HasTerminal() bool { return x.Terminal }
+func (x *Executor) Confirm(question string, _ bool) bool {
+	x.Asked = append(x.Asked, question)
+	return x.Answer
+}
+func (x *Executor) Interactive(name string, args ...string) int {
+	cmd := exec.Command(name, args...)
+	cmd.Stdout, cmd.Stderr = &x.Output, &x.Output
+	return run.Status(cmd.Run())
+}
+func (x *Executor) LoggedStep(_ string, argv ...string) int {
+	return x.Interactive(argv[0], argv[1:]...)
+}

@@ -227,33 +227,3 @@ func logOrDiscard(f *os.File) io.Writer {
 	}
 	return f
 }
-
-// runInstallSteps runs brew bundle over each Brewfile, then mise install,
-// each a logged step of its own. A step that fails stops those after it
-// when stop is set. It returns the name of the step that stopped them, or
-// of the last that failed.
-func (s *Session) runInstallSteps(stop bool) string {
-	type install struct {
-		name string
-		st   step
-	}
-	var steps []install
-	if exists(s.stateBrewfile) {
-		steps = append(steps, install{"brew bundle, the state repo's Brewfile", command("brew", "bundle", "--file="+s.stateBrewfile)})
-		if isFile(s.localBrewfile()) {
-			steps = append(steps, install{"brew bundle, this machine's Brewfile.local", command("brew", "bundle", "--file="+s.localBrewfile())})
-		}
-	}
-	steps = append(steps, install{"mise install", command("mise", "-C", s.home, "install")})
-	failed := ""
-	for _, i := range steps {
-		if s.runLoggedStep(i.name, i.st) == 0 {
-			continue
-		}
-		failed = i.name
-		if stop {
-			return failed
-		}
-	}
-	return failed
-}

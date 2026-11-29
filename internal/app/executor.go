@@ -1,0 +1,27 @@
+package app
+
+import (
+	"io"
+
+	"github.com/dbaggott/macelium/internal/component"
+)
+
+// executor is a session as the components' resolutions run through it.
+type executor struct{ s *Session }
+
+var _ component.Executor = executor{}
+
+func (s *Session) executor() executor { return executor{s} }
+
+func (x executor) Out() io.Writer                  { return x.s.Out }
+func (x executor) Err() io.Writer                  { return x.s.Err }
+func (x executor) Heading(name string)             { x.s.heading(name) }
+func (x executor) Warn(lines string)               { x.s.warn(lines) }
+func (x executor) HasTerminal() bool               { return x.s.hasTerminal() }
+func (x executor) Confirm(q string, def bool) bool { return x.s.confirm(q, def) == 0 }
+func (x executor) Interactive(name string, args ...string) int {
+	return x.s.interactive(name, args...)
+}
+func (x executor) LoggedStep(name string, argv ...string) int {
+	return x.s.runLoggedStep(name, command(argv...))
+}
