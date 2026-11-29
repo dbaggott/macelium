@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
 	"github.com/dbaggott/macelium/internal/term"
@@ -63,7 +65,7 @@ func askValue(question, def string) (string, bool) {
 // with macelium's own line in place of the one brew bundle dump writes, or
 // last when it writes none.
 func initBrewfile() (string, bool) {
-	own := `brew "` + SelfFormula + `", trusted: true, restart_service: :always`
+	own := `brew "` + brew.SelfFormula + `", trusted: true, restart_service: :always`
 	dump, status := runStdout("brew", "bundle", "dump", "--formula", "--cask", "--tap", "--file=-")
 	if status != 0 {
 		return "", false
@@ -72,7 +74,7 @@ func initBrewfile() (string, bool) {
 	found := false
 	if dump != "" {
 		for _, line := range strings.Split(dump, "\n") {
-			if strings.HasPrefix(line, `brew "`+SelfFormula+`"`) {
+			if strings.HasPrefix(line, `brew "`+brew.SelfFormula+`"`) {
 				line, found = own, true
 			}
 			lines = append(lines, line)
@@ -313,7 +315,7 @@ func (s *Session) capture(public bool, path string) (string, string, bool) {
 	if !s.refuseForeignChezmoi() {
 		return "", "", false
 	}
-	if (exists(path) && !isDir(path)) || (isDir(path) && !emptyDir(path)) {
+	if (paths.Exists(path) && !paths.IsDir(path)) || (paths.IsDir(path) && !paths.EmptyDir(path)) {
 		s.printError(path + " exists and is not empty: name a new or empty directory")
 		return "", "", false
 	}
@@ -338,12 +340,12 @@ func (s *Session) capture(public bool, path string) (string, string, bool) {
 	}
 
 	var gitconfig, zshrc, mise, gitconfigMoved, zshrcMoved string
-	if isFile(filepath.Join(s.home, ".gitconfig")) && s.offerCapture(".gitconfig", public, "") {
+	if paths.IsFile(filepath.Join(s.home, ".gitconfig")) && s.offerCapture(".gitconfig", public, "") {
 		var kept string
 		kept, gitconfigMoved = s.offerMove(true, ".gitconfig", ".gitconfig.local")
 		gitconfig = gitconfigTemplate(kept)
 	}
-	if isFile(filepath.Join(s.home, ".zshrc")) && s.offerCapture(".zshrc", public,
+	if paths.IsFile(filepath.Join(s.home, ".zshrc")) && s.offerCapture(".zshrc", public,
 		"Secrets are better kept in a password manager or the Keychain, read by the command that needs them.") {
 		zshrc, zshrcMoved = s.offerMove(false, ".zshrc", ".zshrc.local")
 		lastLine := ""
@@ -356,7 +358,7 @@ func (s *Session) capture(public bool, path string) (string, string, bool) {
 			zshrc += "\n" + zshrcLocalLine
 		}
 	}
-	if isFile(filepath.Join(s.home, ".config/mise/config.toml")) && s.offerCapture(".config/mise/config.toml", public, "") {
+	if paths.IsFile(filepath.Join(s.home, ".config/mise/config.toml")) && s.offerCapture(".config/mise/config.toml", public, "") {
 		mise = readTrimmed(filepath.Join(s.home, ".config/mise/config.toml"))
 	}
 

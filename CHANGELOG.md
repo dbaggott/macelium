@@ -13,6 +13,14 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.11.2
+
+- Each kind of state macelium checks is now a component, and one ordered
+  registry of them drives `plan`'s sections, counts and exit status, `plan
+  --notify`'s log line and the order `apply` restores in. Nothing a user sees
+  changed: the commands, their output, exit statuses and the log line's keys
+  are as before.
+
 ## 0.11.1
 
 - When `brew bundle` fails because macOS refused a change to an app in

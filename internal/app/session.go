@@ -10,29 +10,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dbaggott/macelium/internal/settings"
+	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/term"
 )
-
-// SelfFormula is how brew bundle check names macelium in a state repo's
-// Brewfile.
-const SelfFormula = "dbaggott/tap/macelium"
 
 // KnownContract is the manifest contract this macelium reads.
 const KnownContract = 1
 
-// check is one check's result: clean, drift, error, or skipped when the
-// state repo lacks the part it checks; on error, why: a line naming what
-// failed, then whatever the failing command printed; and on drift, what
-// differs, one item per line.
-type check struct {
-	result, detail, items string
-}
-
-func (c *check) fail(detail string) { c.result, c.detail = "error", detail }
-
 // Session is one run of a command: where it writes, the state repo it
-// found, what its checks found, and the warnings it gives at its end.
+// found, its components, and the warnings it gives at its end.
 type Session struct {
 	// The command being run, which its messages name.
 	Sub     string
@@ -54,32 +40,12 @@ type Session struct {
 	// The parts of the state repo the manifest names, each an absolute path
 	// that may not exist. A missing one skips its part.
 	stateBrewfile, stateSettings, stateApps, stateInitNotes string
-	upstream                                                string
 
-	chezmoi, brew, missing, behind, mise, macos, hooks check
-	// Run only for the full plan, and never drift for plan's exit status.
-	outdated check
-	// Whether chezmoi's config was rendered from an older config template,
-	// and the diff of the targets chezmoi status lists.
-	chezmoiConfigStale bool
-	chezmoiDiff        string
-
-	// The settings list as check_macos last read it, the indexes of the
-	// settings that differ, and the notes on sandboxed apps whose settings
-	// were not compared.
-	list         *settings.List
-	differing    []int
-	macosNotes   string
-	settingsFile string
-	// Whether write_settings had a key to write.
-	settingsWritten bool
-	// Set when the operator declines Touch ID for sudo, so a run offers it
-	// once.
-	touchIDDeclined bool
-
-	// Said under the heading of the packages installed but not listed, when
-	// set: bootstrap says where they came from.
-	unlistedNote string
+	// An instance of each registered component, in registry order.
+	components []component.Component
+	// Set on the plan a bootstrap runs at its end, and on plan --notify's,
+	// which no one watches.
+	afterBootstrap, unattended bool
 
 	// The log a logged step's output goes to, and each step and how it
 	// ended.
@@ -89,11 +55,9 @@ type Session struct {
 	tick time.Duration
 
 	// confirm asks a yes-or-no question on the terminal, which hasTerminal
-	// says there is; sudoLocal is the PAM file Touch ID for sudo goes in.
-	// Tests replace them.
+	// says there is. Tests replace them.
 	confirm     func(question string, def bool) int
 	hasTerminal func() bool
-	sudoLocal   string
 }
 
 type stepResult struct{ name, result string }
@@ -104,7 +68,8 @@ func NewSession(sub, version string) *Session {
 	return &Session{
 		Sub: sub, Version: version, Out: os.Stdout, Err: os.Stderr,
 		home: os.Getenv("HOME"), tick: 5 * time.Second,
-		confirm: term.Confirm, hasTerminal: term.Usable, sudoLocal: "/etc/pam.d/sudo_local",
+		confirm: term.Confirm, hasTerminal: term.Usable,
+		components: newComponents(),
 	}
 }
 
@@ -116,10 +81,6 @@ func (s *Session) child(w io.Writer) *Session {
 	c.warnings = append([]string(nil), s.warnings...)
 	c.stepResults = append([]stepResult(nil), s.stepResults...)
 	return &c
-}
-
-func (s *Session) localBrewfile() string {
-	return filepath.Join(s.home, ".config/macelium/Brewfile.local")
 }
 
 func (s *Session) stateDir() string {
@@ -233,44 +194,6 @@ func detailLine(detail string) string {
 	return first + " " + last
 }
 
-// countLines counts the lines of a list, a line an item.
-func countLines(s string) int {
-	if s == "" {
-		return 0
-	}
-	return strings.Count(s, "\n") + 1
-}
-
-// indent indents each line of s two spaces.
-func indent(s string) string {
-	lines := strings.Split(s, "\n")
-	for i := range lines {
-		lines[i] = "  " + lines[i]
-	}
-	return strings.Join(lines, "\n")
-}
-
 func timestamp() string {
 	return time.Now().Format("2006-01-02T15:04:05-0700")
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
-}
-
-func isDir(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
-}
-
-// emptyDir reports whether path is a directory holding nothing.
-func emptyDir(path string) bool {
-	entries, err := os.ReadDir(path)
-	return err == nil && len(entries) == 0
 }

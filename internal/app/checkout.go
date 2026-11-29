@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/declare"
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -73,7 +74,7 @@ func (s *Session) chezmoiConfigDir() string {
 func (s *Session) chezmoiConfigFile() string {
 	for _, ext := range []string{"toml", "yaml", "json", "jsonc"} {
 		config := filepath.Join(s.chezmoiConfigDir(), "chezmoi."+ext)
-		if exists(config) {
+		if paths.Exists(config) {
 			return config
 		}
 	}
@@ -96,12 +97,12 @@ func (s *Session) refuseForeignChezmoi() bool {
 		switch {
 		case !ok:
 			reason = found + " names no source in a git checkout: " + out + "\nIf it named a macelium checkout that has moved or been removed, run `chezmoi init --source <checkout>` to name the checkout instead."
-		case !isFile(filepath.Join(out, "macelium.conf")):
+		case !paths.IsFile(filepath.Join(out, "macelium.conf")):
 			reason = found + " names a source in " + out + ", which has no macelium.conf"
 		default:
 			return true
 		}
-	} else if isDir(sourceDir) && !emptyDir(sourceDir) {
+	} else if paths.IsDir(sourceDir) && !paths.EmptyDir(sourceDir) {
 		reason = sourceDir + " holds a chezmoi source, and there is no chezmoi config"
 	} else {
 		return true

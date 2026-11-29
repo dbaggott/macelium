@@ -1,0 +1,29 @@
+# shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, sandbox, out and status
+# plan against the contract 1 fixture, a copy of example/ as it stood at
+# 2b3b488, before the checks moved onto components.
+
+# Makes the state repo a copy of the fixture.
+contract1_state() {
+  cp -R "$root/tests/fixtures/contract1-example" "$sandbox/state"
+  make_state
+}
+
+# The keys of plan --notify's line, in order, after its timestamp, compared
+# with those a 2b3b488 build printed for the same fixture.
+test_plan_notify_on_contract1_keeps_the_log_lines_keys() {
+  contract1_state
+  run plan --notify
+  assert_status 2
+  local keys
+  keys=$(head -n 1 "$out" | tr ' ' '\n' | tail -n +2 | cut -d = -f 1 | paste -sd ' ' -)
+  [[ $keys == "$(cat "$root/tests/fixtures/contract1-notify-keys")" ]] || fail "keys: $keys"
+}
+
+test_plan_on_contract1_lists_its_drift() {
+  contract1_state
+  run plan
+  assert_status 2
+  assert_contains "$out" "com.example.macelium-example greeting: (not set) → hello"
+  assert_contains "$out" "run example (not run on this machine yet)"
+  assert_contains "$out" "Plan: 3 to change, 0 to upgrade, 0 undecided."
+}
