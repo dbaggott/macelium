@@ -98,3 +98,27 @@ PLIST`)
 		t.Errorf("item %+v", items[0])
 	}
 }
+
+// defaults exports every domain empty, so each declared setting differs.
+func TestAnItemNamesTheListItsDeclarationCameFrom(t *testing.T) {
+	componenttest.Stub(t, "defaults", `cat <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict/></plist>
+PLIST`)
+	home := t.TempDir()
+	list := filepath.Join(home, "macos.sh")
+	componenttest.Write(t, list, "setting NSGlobalDomain KeyRepeat int 2\nsetting NSGlobalDomain InitialKeyRepeat int 15\n")
+	componenttest.Write(t, settings.LocalList(home), "setting -g KeyRepeat int 1\n")
+	c := New()
+	c.Check(&component.Env{Home: home, Repo: home, Settings: list}, true)
+	items := componenttest.Items(c)
+	if len(items) != 2 {
+		t.Fatalf("items %+v, want 2; check %+v", items, c.Checks()[0])
+	}
+	if items[0].Declared != "1" || items[0].Source != settings.LocalList(home) || !items[0].Local {
+		t.Errorf("overridden %+v: want 1, from %s", items[0], settings.LocalList(home))
+	}
+	if items[1].Source != list || items[1].Local {
+		t.Errorf("shared %+v: want from %s", items[1], list)
+	}
+}

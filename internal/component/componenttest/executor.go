@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io"
 	"os/exec"
+	"strings"
 
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -40,4 +41,10 @@ func (x *Executor) Interactive(name string, args ...string) int {
 }
 func (x *Executor) LoggedStep(_ string, argv ...string) int {
 	return x.Interactive(argv[0], argv[1:]...)
+}
+func (x *Executor) LoggedStepInput(_, input string, argv ...string) int {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdin = strings.NewReader(input)
+	cmd.Stdout, cmd.Stderr = &x.Output, &x.Output
+	return run.Status(cmd.Run())
 }

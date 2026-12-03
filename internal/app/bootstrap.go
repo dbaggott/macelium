@@ -47,11 +47,15 @@ func terminalApp() string {
 
 // appsToAdopt returns the path of each app brew bundle would adopt: one in
 // /Applications that a cask either Brewfile lists would install, while
-// Homebrew has not installed that cask. It returns why when the casks cannot
-// be read.
+// Homebrew has not installed that cask. It returns why when the Brewfiles
+// or the casks cannot be read.
 func (s *Session) appsToAdopt() ([]string, string) {
+	brewfiles, err := brew.Brewfiles(s.env())
+	if err != nil {
+		return nil, err.Error()
+	}
 	cmd := exec.Command("brew", "bundle", "list", "--cask", "--file=-")
-	cmd.Stdin = strings.NewReader(brew.Brewfiles(s.env()))
+	cmd.Stdin = strings.NewReader(brewfiles)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -166,7 +170,7 @@ func (s *Session) checkPreflight() (string, *settings.List) {
 		}
 	}
 	if paths.Exists(s.stateSettings) {
-		l, why := settings.Load(s.stateSettings)
+		l, why := settings.Load(s.stateSettings, settings.LocalList(s.home))
 		if l == nil {
 			problem(why)
 		} else {
@@ -286,7 +290,7 @@ func (s *Session) remaining() []string {
 	// config.
 	steps := []string{"Run `exec zsh -l`, so this shell reads its new config."}
 	if paths.Exists(s.stateSettings) {
-		if l, _ := settings.Load(s.stateSettings); l != nil {
+		if l, _ := settings.Load(s.stateSettings, settings.LocalList(s.home)); l != nil {
 			for _, note := range macos.SandboxNotes(s.home, l) {
 				steps = append(steps, note+".")
 			}

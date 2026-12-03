@@ -68,21 +68,25 @@ func (c *Component) Warnings() []string {
 	return []string{c.updateWarning}
 }
 
-// Brewfiles returns the state repo's Brewfile and then the machine's local
-// one, when it has one.
-func Brewfiles(env *component.Env) string {
-	data, _ := os.ReadFile(env.Brewfile)
+// Brewfiles returns the state repo's Brewfile, less the entries this Mac
+// excludes, and then the machine's local one, when it has one.
+func Brewfiles(env *component.Env) (string, error) {
+	shared, err := SharedBrewfile(env)
+	if err != nil {
+		return "", err
+	}
 	// A Brewfile without a final newline would otherwise join the next one.
-	all := string(data) + "\n"
+	all := shared + "\n"
 	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
 		data, _ := os.ReadFile(local)
 		all += string(data)
 	}
-	return all
+	return all, nil
 }
 
-func bundle(env *component.Env, args ...string) (string, int) {
-	return run.Capture(strings.NewReader(Brewfiles(env)), "brew", append([]string{"bundle"}, args...)...)
+// bundle runs brew bundle with the Brewfiles on stdin.
+func bundle(brewfiles string, args ...string) (string, int) {
+	return run.Capture(strings.NewReader(brewfiles), "brew", append([]string{"bundle"}, args...)...)
 }
 
 // Check runs the unlisted and missing checks, and with full updates
@@ -98,13 +102,26 @@ func (c *Component) Check(env *component.Env, full bool) {
 		}
 		return
 	}
-	if full && paths.Exists(env.Brewfile) {
+	if !paths.Exists(env.Brewfile) {
+		for _, check := range c.Checks() {
+			check.Result = component.Skipped
+		}
+		return
+	}
+	brewfiles, err := Brewfiles(env)
+	if err != nil {
+		for _, check := range c.Checks() {
+			check.Fail(err.Error())
+		}
+		return
+	}
+	if full {
 		c.updateWarning = updateHomebrew()
 	}
-	c.checkUnlisted(env)
-	c.checkMissing(env)
+	c.checkUnlisted(env, brewfiles)
+	c.checkMissing(env, brewfiles)
 	if full {
-		c.checkOutdated(env)
+		c.checkOutdated(env, brewfiles)
 	}
 }
 
@@ -181,12 +198,8 @@ func unlistedEntries(out string) []entry {
 // terminal and cleanup cannot ask to go ahead. --formula --cask --tap keeps
 // it to what Homebrew installs, leaving out the package managers it also
 // covers by default (npm, uv, cargo, go, VS Code extensions).
-func (c *Component) checkUnlisted(env *component.Env) {
-	if !paths.Exists(env.Brewfile) {
-		c.unlisted.Result = component.Skipped
-		return
-	}
-	out, status := bundle(env, "cleanup", "--formula", "--cask", "--tap", "--file=-")
+func (c *Component) checkUnlisted(env *component.Env, brewfiles string) {
+	out, status := bundle(brewfiles, "cleanup", "--formula", "--cask", "--tap", "--file=-")
 	switch {
 	case status == 0:
 		c.unlisted.Result = component.Clean
@@ -231,12 +244,8 @@ func (s sources) of(pkg string) (string, bool) {
 // --no-upgrade an installed package with a newer release counts as unmet.
 // check has no filter by entry type, so it covers every kind of entry a
 // Brewfile holds.
-func (c *Component) checkMissing(env *component.Env) {
-	if !paths.Exists(env.Brewfile) {
-		c.missing.Result = component.Skipped
-		return
-	}
-	out, status := bundle(env, "check", "--no-upgrade", "--verbose", "--file=-")
+func (c *Component) checkMissing(env *component.Env, brewfiles string) {
+	out, status := bundle(brewfiles, "check", "--no-upgrade", "--verbose", "--file=-")
 	switch {
 	case status == 0:
 		c.missing.Result = component.Clean
@@ -286,16 +295,12 @@ func bundleEntries(lines []string) map[string]bool {
 // brew bundle would upgrade. With HOMEBREW_BUNDLE_NO_UPGRADE set, check
 // reads it as --no-upgrade and finds none, as brew bundle then upgrades
 // none.
-func (c *Component) checkOutdated(env *component.Env) {
-	switch c.missing.Result {
-	case component.Error:
+func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
+	if c.missing.Result == component.Error {
 		c.outdated.Fail("needs check 'missing', which failed")
 		return
-	case component.Skipped:
-		c.outdated.Result = component.Skipped
-		return
 	}
-	out, status := bundle(env, "check", "--verbose", "--file=-")
+	out, status := bundle(brewfiles, "check", "--verbose", "--file=-")
 	var entries []string
 	if status == 1 && unmetEntry.MatchString(out) {
 		missing := bundleEntries(component.Summaries(c.missing.Items))
@@ -432,25 +437,30 @@ func (c *Component) unlistedText(afterBootstrap bool) string {
 }
 
 // Install runs brew bundle over each Brewfile, each a logged step of its
-// own. A step that fails stops those after it when stop is set. It returns
-// the name of the step that stopped them, or of the last that failed.
+// own: the state repo's, less the entries this Mac excludes, on stdin, then
+// the local one. A step that fails stops those after it when stop is set. It
+// returns the name of the step that stopped them, or of the last that
+// failed.
 func Install(x component.Executor, env *component.Env, stop bool) string {
 	if !paths.Exists(env.Brewfile) {
 		return ""
 	}
-	type step struct{ name, file string }
-	steps := []step{{"brew bundle, the state repo's Brewfile", env.Brewfile}}
-	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
-		steps = append(steps, step{"brew bundle, this machine's Brewfile.local", local})
-	}
 	failed := ""
-	for _, st := range steps {
-		if x.LoggedStep(st.name, "brew", "bundle", "--file="+st.file) == 0 {
-			continue
-		}
-		failed = st.name
-		if stop {
-			return failed
+	const sharedStep = "brew bundle, the state repo's Brewfile"
+	if shared, err := SharedBrewfile(env); err != nil {
+		x.Heading(sharedStep)
+		fmt.Fprintln(x.Err(), "Failed: "+err.Error())
+		failed = sharedStep
+	} else if x.LoggedStepInput(sharedStep, shared, "brew", "bundle", "--file=-") != 0 {
+		failed = sharedStep
+	}
+	if failed != "" && stop {
+		return failed
+	}
+	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
+		const localStep = "brew bundle, this machine's Brewfile.local"
+		if x.LoggedStep(localStep, "brew", "bundle", "--file="+local) != 0 {
+			failed = localStep
 		}
 	}
 	return failed

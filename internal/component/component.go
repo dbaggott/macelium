@@ -157,6 +157,8 @@ type Executor interface {
 	// LoggedStep runs a command as a step with its output in the step log,
 	// records the step, and returns its exit status.
 	LoggedStep(name string, argv ...string) int
+	// LoggedStepInput is LoggedStep with input on the command's stdin.
+	LoggedStepInput(name, input string, argv ...string) int
 }
 
 // Component is one kind of state macelium manages. A session has its own

@@ -1,17 +1,23 @@
 #!/bin/bash
-# Records the call, reading any Brewfile on stdin. `bundle cleanup` lists $STUB_BREW_UNLISTED, a formula a
-# line, as installed but not listed; `bundle check` without --no-upgrade lists $STUB_BREW_OUTDATED, an entry
-# a line as brew bundle check names it ("Formula <name>"), as having an upgrade; every other check finds
-# nothing. A plain `bundle --file=<path>` prints $STUB_BREW_BUNDLE_OUTPUT, then fails when
-# $STUB_BREW_BUNDLE_FAILS is set. `upgrade` fails when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints
-# $STUB_BREW_PREFIX, `--cache` prints $STUB_BREW_CACHE, and `bundle dump` prints $STUB_BREW_DUMP.
+# Records the call, and appends any Brewfile it reads on stdin to $STUB_BREW_STDIN after a line naming the
+# call. `bundle cleanup` lists $STUB_BREW_UNLISTED, a formula a line, as installed but not listed; `bundle check`
+# without --no-upgrade lists $STUB_BREW_OUTDATED, an entry a line as brew bundle check names it ("Formula
+# <name>"), as having an upgrade; every other check finds nothing. A plain `bundle --file=<path>` or `bundle
+# --file=-` prints $STUB_BREW_BUNDLE_OUTPUT, then fails when $STUB_BREW_BUNDLE_FAILS is set. `upgrade` fails
+# when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--cache` prints $STUB_BREW_CACHE,
+# and `bundle dump` prints $STUB_BREW_DUMP.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
   [[ -n ${STUB_BREW_DUMP:-} ]] && printf '%s\n' "$STUB_BREW_DUMP"
   exit 0
 fi
 for arg in "$@"; do
-  if [[ $arg == --file=- ]]; then cat >/dev/null; fi
+  if [[ $arg == --file=- ]]; then
+    {
+      echo "==> brew $*"
+      cat
+    } >>"$STUB_BREW_STDIN"
+  fi
 done
 case ${1:-} in
   --prefix)

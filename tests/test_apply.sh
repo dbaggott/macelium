@@ -15,7 +15,7 @@ test_apply_runs_steps_in_order() {
   assert_contains "$out" "Apply complete"
   assert_order "$STUB_LOG" \
     "chezmoi apply --force" \
-    "brew bundle --file=$state/Brewfile" \
+    "brew bundle --file=-" \
     "brew bundle --file=$HOME/.config/macelium/Brewfile.local" \
     "mise -C $HOME install" \
     "defaults write com.example.macelium-test greeting -string hello" \
@@ -45,7 +45,7 @@ test_apply_logs_its_brew_bundle_and_mise_install_steps() {
   assert_contains "$out" "Tapping some/tap"
   assert_not_contains "$out" "Using hello"
   assert_not_contains "$out" "Downloading tree.tar.gz"
-  assert_contains "$log" "brew bundle --file=$state/Brewfile"
+  assert_contains "$log" "brew bundle --file=-"
   assert_contains "$log" "mise -C $HOME install"
   assert_contains "$log" "Using hello"
   assert_contains "$log" "Downloading tree.tar.gz"
@@ -144,7 +144,7 @@ test_apply_after_a_self_upgrade_leaves_macelium_to_brew_bundle() {
   assert_contains "$out" "Apply complete"
   assert_not_contains "$STUB_LOG" "brew upgrade macelium"
   assert_not_contains "$STUB_LOG" "upgraded macelium"
-  assert_contains "$STUB_LOG" "brew bundle --file=$state/Brewfile"
+  assert_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_apply_stops_when_the_self_upgrade_fails() {
@@ -177,7 +177,7 @@ test_apply_with_another_formula_outdated_does_not_upgrade_itself() {
   assert_contains "$out" "Apply complete"
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_not_contains "$STUB_LOG" "upgraded macelium"
-  assert_contains "$STUB_LOG" "brew bundle --file=$state/Brewfile"
+  assert_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_apply_stops_when_the_upgraded_macelium_is_not_under_the_prefix() {
