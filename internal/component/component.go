@@ -30,8 +30,18 @@ const (
 // Resolution is a way an item can be resolved.
 type Resolution string
 
-// Restore brings this Mac in line with the declared value.
-const Restore Resolution = "restore"
+const (
+	// AdoptAll takes this Mac's value into the state repo, for every Mac.
+	AdoptAll Resolution = "adopt-all"
+	// AdoptLocal takes this Mac's value into its local overlay, for this
+	// Mac only.
+	AdoptLocal Resolution = "adopt-local"
+	// Restore brings this Mac in line with the declared value.
+	Restore Resolution = "restore"
+	// Skip leaves the item as it is, to show again at the next plan. Every
+	// item offers it, so no item lists it.
+	Skip Resolution = "skip"
+)
 
 // Item is one difference a check found.
 type Item struct {
@@ -48,13 +58,20 @@ type Item struct {
 	Local  bool
 	// Summary is the item on one line, as plan lists it.
 	Summary string
-	// Resolutions are the ways the item can be resolved. An item with none
-	// is undecided: plan says what to do about it.
+	// Resolutions are the ways the item can be resolved, besides Skip. An
+	// item with no restore, or only a destructive one, is undecided: plan
+	// says what to do about it, and apply asks about it on its own.
 	Resolutions []Resolution
+	// Destructive is an item whose restore removes something from this
+	// Mac, which restoring all never chooses.
+	Destructive bool
 }
 
 // Offers reports whether the item can be resolved by r.
 func (i Item) Offers(r Resolution) bool {
+	if r == Skip {
+		return true
+	}
 	for _, have := range i.Resolutions {
 		if have == r {
 			return true
@@ -211,6 +228,45 @@ func Indent(s string) string {
 // stopping at the first that fails, with the error saying why.
 type Restorer interface {
 	Restore(x Executor, env *Env, items []Item) error
+}
+
+// LocalAdopter is a component whose items can be adopted for this Mac
+// only: written into its local overlay, with mode 0600. It returns the
+// files it wrote, and the items it would not write line by line.
+type LocalAdopter interface {
+	AdoptLocal(env *Env, items []Item) (written []string, refused []Refusal, err error)
+}
+
+// StateWriter is the change set to the state repo that an adoption for
+// every Mac writes through. Each writer edits under the root it is given,
+// never the checkout itself.
+type StateWriter interface {
+	// Edit runs an in-process writer, which returns the paths it changed,
+	// relative to the root.
+	Edit(write func(root string) ([]string, error)) error
+	// Run runs an external writer: what it changed is every path that was
+	// clean before it ran and is changed after.
+	Run(write func(root string) error) error
+}
+
+// Adopter is a component whose items can be adopted for every Mac: written
+// into the state repo through one change set, with every other adoption.
+type Adopter interface {
+	// Touches returns the paths, relative to the checkout, that adopting
+	// items writes, which must have no uncommitted changes first.
+	Touches(env *Env, items []Item) []string
+	// Adopt writes items under w's root. It returns the items it would not
+	// write line by line.
+	Adopt(w StateWriter, env *Env, items []Item) (refused []Refusal, err error)
+}
+
+// Refusal is an item a writer would not edit line by line, since its
+// declaration is not one simple line: Path is the file to edit by hand,
+// relative to the writer's root for an adoption for every Mac, and Why
+// says what is in the way.
+type Refusal struct {
+	Item      Item
+	Path, Why string
 }
 
 // Preparer is a component with something to set before any restore runs.
