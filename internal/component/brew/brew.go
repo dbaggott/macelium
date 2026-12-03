@@ -26,7 +26,29 @@ var (
 	unmetEntry    = regexp.MustCompile(`(?m)^→ .* needs to be `)
 	unlistedEntry = regexp.MustCompile(`(?m)^Would (uninstall|untap)`)
 	bundleEntry   = regexp.MustCompile(`^(?:→ )?(.*) needs to be (.*?)\.?$`)
+	// A line starting an entry whose name is a Ruby string. One whose
+	// argument starts with no quote, such as a block's variable, is not.
+	quotedEntryStart = regexp.MustCompile(`^\s*(brew|cask|tap)\s+["']`)
 )
+
+// CheckEntries re-parses the simple entries of the Brewfile at path, the
+// lines that start brew, cask or tap and a quote, failing on the first
+// whose name is not a whole quoted string, naming its line.
+func CheckEntries(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	for i, line := range strings.Split(string(data), "\n") {
+		if !quotedEntryStart.MatchString(line) {
+			continue
+		}
+		if m := entryLine.FindStringSubmatch(line); m == nil || m[2]+m[3] == "" {
+			return fmt.Errorf("%s:%d: not a simple Brewfile entry: %s", path, i+1, line)
+		}
+	}
+	return nil
+}
 
 // LocalBrewfile returns this Mac's own Brewfile, which macelium reads after
 // the state repo's.

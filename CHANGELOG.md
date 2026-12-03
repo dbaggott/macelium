@@ -13,6 +13,30 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.13.0
+
+- Every write macelium makes to the state repo takes one path: it checks the
+  checkout first, stages exactly the paths the write changed, shows the
+  staged diff for review, scans what is staged with `gitleaks git
+  --pre-commit --staged`, commits, then scans the commits the remote lacks
+  before it pushes. `init` and `setup` take it now.
+- Deliberate changes to `setup`:
+  - A secret gitleaks finds stops the commit and the push, whatever you
+    answer. Before, "Push ... now?" defaulted to no after a finding but took
+    yes. It now offers three remedies: remove the secret, move it to this
+    Mac's `~/.zshrc.local` or `~/.gitconfig.local`, or add its fingerprint to
+    the repo's `.gitleaksignore`, which joins the same commit and is reviewed
+    and scanned again.
+  - The review comes before the scan, and shows the staged diff, where it
+    pushes and the repo's visibility, in place of inviting you to inspect the
+    files in another terminal. An edit made while it waits stays out of the
+    commit. The scan reads what is staged, not the directory (`gitleaks dir`).
+  - The review defaults to no for a public repo.
+- `init` refuses to commit when gitleaks finds a secret in what it captured,
+  and needs gitleaks installed.
+- Commits run the state repo's own git hooks, but not hooks set for every
+  repo in the global git config.
+
 ## 0.12.0
 
 - `~/.config/macelium/macos.local.sh` is this Mac's own settings list, read

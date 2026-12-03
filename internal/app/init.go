@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
+	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -240,33 +242,32 @@ func appendLocal(path, lines string) bool {
 	return err == nil && os.Chmod(path, 0o600) == nil
 }
 
-// Init captures this Mac into a new state repo at path, then says what to
-// do next.
+// Init captures this Mac into a new state repo at path, commits it, then
+// says what to do next.
 func (s *Session) Init(public bool, path string) int {
+	if !run.Lookable("gitleaks") {
+		s.printError("needs gitleaks to scan the state repo for secrets: brew install gitleaks")
+		return 1
+	}
 	name, email, ok := captureMac(s, public, path)
 	if !ok {
 		return 1
 	}
-	if !s.commitCapture(path, name, email) {
-		s.printError("committing " + path + " failed: remove it and run macelium init again")
+	// Nothing is published, so there is no review: setup reviews the
+	// capture before its first push.
+	_, err := s.commitCapture(path, &staterepo.Author{Name: name, Email: email}, nil,
+		"run macelium setup to commit and push it")
+	switch {
+	case errors.Is(err, staterepo.ErrFound):
+		s.printError("gitleaks found what look like secrets in " + path + ", so nothing was committed")
+		return 1
+	case err != nil:
+		s.printError("committing " + path + " failed: " + err.Error())
 		return 1
 	}
 	s.printf("\nState repo: %s, with one commit and no remote.\n", path)
 	s.println("Next, push it to a new repo, then run macelium bootstrap " + path + ".")
 	return 0
-}
-
-// commitCapture commits everything in a repo captureMac wrote, authored by
-// name and email, amending the commit there is when there is one, so a repo
-// not yet pushed always has one commit.
-func (s *Session) commitCapture(path, name, email string) bool {
-	args := []string{"-C", path, "-c", "user.name=" + name, "-c", "user.email=" + email, "-c", "commit.gpgsign=false",
-		"commit", "-q", "--no-verify"}
-	if _, status := run.Capture(nil, "git", "-C", path, "rev-parse", "-q", "--verify", "HEAD"); status == 0 {
-		args = append(args, "--amend")
-	}
-	args = append(args, "-m", "Capture this Mac with macelium init")
-	return s.interactive("git", "-C", path, "add", "-A") == 0 && s.interactive("git", args...) == 0
 }
 
 // defaultAuthor returns the name and email to offer: git's, or else the

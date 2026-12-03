@@ -36,8 +36,8 @@ brew install dbaggott/tap/macelium && macelium setup
 
 | Command | What it does |
 | :--- | :--- |
-| `macelium setup [<owner>/<repo>\|<git URL>] [<path>]` | Locates or creates a state repository to set up or capture your Mac, handling secret scans and resuming where it left off. |
-| `macelium init [--public] <path>` | Initializes a new state repository with your current Homebrew packages, dotfiles, and settings. |
+| `macelium setup [<owner>/<repo>\|<git URL>] [<path>]` | Locates or creates a state repository to set up or capture your Mac, resuming where it left off. Before the first push it shows the staged diff for review, then scans what it commits and what it pushes for secrets. |
+| `macelium init [--public] <path>` | Initializes a new state repository with your current Homebrew packages, dotfiles, and settings, and commits it once a secret scan of what it commits finds nothing. |
 | `macelium bootstrap [<checkout>]` | Configures a Mac using an existing state repository. |
 | `macelium plan [--notify]` | Compares your Mac against your state repo to report drift, with optional macOS notifications. |
 | `macelium apply` | Applies updates to packages, settings, dotfiles, and app hooks to resolve drift. |
@@ -59,6 +59,7 @@ apps/<app>/          Per-app post-apply hooks, file watches, and manual steps
 * **Shared across Macs:** Personal values like your name and email live in `home/.chezmoidata.toml` (populated by `macelium init`) and render into templates like `dot_gitconfig.tmpl`.
 * **Machine-specific overrides:** Keep work identities or machine-only shell tweaks out of the repo in `~/.gitconfig.local` and `~/.zshrc.local`. `macelium init` automatically wires `[include]` and `source` hooks into your managed configs.
 * **This Mac only:** Packages and settings that differ on one Mac live in its own files under `~/.config/macelium/`, which never enter the state repo: `Brewfile.local` adds packages, `Brewfile.exclude` leaves out entries of the state repo's `Brewfile`, and `macos.local.sh` overrides settings or leaves them unmanaged (see [Configuration reference](#configuration-reference)).
+* **Every write is scanned:** Each commit macelium makes to the state repo is scanned with gitleaks, as is each push, and a finding stops it however you answer. Remove the secret, move it to `~/.zshrc.local` or `~/.gitconfig.local`, or, for a false positive, add its fingerprint to the repo's `.gitleaksignore`, which joins the same commit, shows in the review, and is scanned again.
 * **Never commit secrets:** Even in a private repo, secrets end up on every machine and backup. Resolve secrets on demand via a password manager or macOS Keychain—never inside a chezmoi template, as background `plan --notify` runs will block or fail on interactive prompts.
 
 ## Configuration reference
