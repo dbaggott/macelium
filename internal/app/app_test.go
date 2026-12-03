@@ -103,8 +103,8 @@ func TestValidateStateFilesReparsesWhatTheManifestNames(t *testing.T) {
 		}
 	}
 	write("macelium.conf", "contract 1\nbrewfile Brewfile.mac\n")
-	write("Brewfile.mac", "brew jq\n")
-	write("Brewfile", "brew jq\n")
+	write("Brewfile.mac", "brew \"jq\n")
+	write("Brewfile", "brew \"jq\n")
 	write("macos.sh", "echo hi\n")
 	if err := validateStateFiles(root, []string{"Brewfile"}); err != nil {
 		t.Errorf("a Brewfile the manifest does not name: %v", err)

@@ -330,3 +330,60 @@ func TestAllowlistChanges(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func edited(t *testing.T, root string, u *ui) *ChangeSet {
+	t.Helper()
+	c, err := Open(u, root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Edit(func(root string) ([]string, error) {
+		write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
+		return []string{"Brewfile"}, nil
+	})
+	return c
+}
+
+func TestTheCommitRefusesWhatElseIsStaged(t *testing.T) {
+	root, _ := sandbox(t)
+	write(t, filepath.Join(root, "notes.txt"), "mine\n")
+	git(t, root, "add", "notes.txt")
+	c := edited(t, root, &ui{})
+	err := c.Commit(Commit{Message: "m", Author: author()})
+	if err == nil || !strings.HasSuffix(err.Error(), "has staged changes outside this change: notes.txt") {
+		t.Errorf("err %v", err)
+	}
+	if got := git(t, root, "diff", "--cached", "--name-only"); got != "notes.txt" {
+		t.Errorf("staged %q", got)
+	}
+}
+
+// gitleaks reads an ignored .gitleaksignore too, which the commit would
+// not hold.
+func TestGate1RefusesAnAllowlistTheCommitDoesNotHold(t *testing.T) {
+	root, log := sandbox(t)
+	write(t, filepath.Join(root, ".gitignore"), ".gitleaks*\n")
+	git(t, root, "add", ".gitignore")
+	git(t, root, "commit", "-q", "-m", "ignore")
+	write(t, filepath.Join(root, ".gitleaksignore"), "home/dot_zshrc:generic-api-key:1\n")
+	write(t, log, "")
+	c := edited(t, root, &ui{})
+	err := c.Commit(Commit{Message: "m", Author: author()})
+	if err == nil || !strings.Contains(err.Error(), "allowlist that are not staged") {
+		t.Errorf("err %v", err)
+	}
+	if strings.Contains(read(t, log), "gitleaks") {
+		t.Errorf("scanned: %s", read(t, log))
+	}
+}
+
+func TestAnAmendTakesTheAuthorGiven(t *testing.T) {
+	root, _ := sandbox(t)
+	c := edited(t, root, &ui{})
+	if err := c.Commit(Commit{Message: "m", Author: author(), Amend: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "log", "-1", "--format=%an <%ae>"); got != "Ann Lee <ann@example.com>" {
+		t.Errorf("author %q", got)
+	}
+}

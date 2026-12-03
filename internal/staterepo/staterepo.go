@@ -131,7 +131,7 @@ func changed(root string, paths ...string) ([]string, error) {
 		}
 		names = append(names, e[3:])
 		// A rename's entry is followed by the name it had.
-		if e[0] == 'R' || e[0] == 'C' {
+		if e[0] == 'R' || e[0] == 'C' || e[1] == 'R' || e[1] == 'C' {
 			i++
 		}
 	}
@@ -285,6 +285,9 @@ func (c *ChangeSet) Commit(opts Commit) error {
 			c.unstage()
 		}
 	}()
+	if err := c.nothingElseStaged(); err != nil {
+		return err
+	}
 	for {
 		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
 			return fmt.Errorf("git add in %s failed", c.Root)
@@ -342,13 +345,36 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	}
 	args = append(args, "commit", "-q")
 	if opts.Amend {
-		args = append(args, "--amend")
+		args = append(args, "--amend", "--reset-author")
 	}
 	args = append(args, "-m", opts.Message)
 	if c.ui.Interactive("git", args...) != 0 {
 		return fmt.Errorf("git commit in %s failed", c.Root)
 	}
 	committed = true
+	return nil
+}
+
+// nothingElseStaged fails when the index holds changes to paths outside
+// the change set, which its commit would otherwise take.
+func (c *ChangeSet) nothingElseStaged() error {
+	out, status := run.Output("git", "-C", c.Root, "diff", "--cached", "--name-only", "-z")
+	if status != 0 {
+		return fmt.Errorf("git diff --cached in %s failed", c.Root)
+	}
+	ours := map[string]bool{}
+	for _, p := range c.paths {
+		ours[p] = true
+	}
+	var other []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" && !ours[p] {
+			other = append(other, p)
+		}
+	}
+	if len(other) > 0 {
+		return fmt.Errorf("%s has staged changes outside this change: %s", c.Root, strings.Join(other, ", "))
+	}
 	return nil
 }
 
@@ -466,7 +492,7 @@ func allowlistChanges(diff string) []string {
 // from the index: gitleaks reads the working tree's, so gate 1 would scan
 // with an allowlist the commit does not hold.
 func (c *ChangeSet) allowlistStaged() error {
-	out, status := run.Output("git", append([]string{"-C", c.Root, "status", "--porcelain", "--"}, allowlistFiles...)...)
+	out, status := run.Output("git", append([]string{"-C", c.Root, "status", "--porcelain", "--ignored", "--"}, allowlistFiles...)...)
 	if status != 0 {
 		return fmt.Errorf("git status in %s failed", c.Root)
 	}
@@ -485,7 +511,7 @@ func (c *ChangeSet) allowlistStaged() error {
 // allowlistCommitted fails when an allowlist file in the working tree
 // differs from HEAD, for gate 2, which scans what is committed.
 func (c *ChangeSet) allowlistCommitted() error {
-	out, status := run.Output("git", append([]string{"-C", c.Root, "status", "--porcelain", "--"}, allowlistFiles...)...)
+	out, status := run.Output("git", append([]string{"-C", c.Root, "status", "--porcelain", "--ignored", "--"}, allowlistFiles...)...)
 	if status != 0 {
 		return fmt.Errorf("git status in %s failed", c.Root)
 	}

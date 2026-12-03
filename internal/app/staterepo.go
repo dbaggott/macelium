@@ -59,8 +59,8 @@ func (s *Session) commitCapture(path string, author *staterepo.Author, review *s
 
 // validateStateFiles re-parses each of the paths, relative to the state
 // repo at root, that macelium has a parser for: the manifest, the settings
-// list and the simple entries of the Brewfile, where the manifest names
-// them.
+// list and the simple entries of the Brewfile, where a manifest that reads
+// names them.
 func validateStateFiles(root string, paths []string) error {
 	parts, why := readManifest(root)
 	for _, p := range paths {
@@ -68,8 +68,10 @@ func validateStateFiles(root string, paths []string) error {
 			return errors.New(why)
 		}
 	}
+	// With no manifest to say which files are the Brewfile and the
+	// settings list, there is nothing more to re-parse.
 	if why != "" {
-		parts = map[string]string{"brewfile": root + "/Brewfile", "settings": root + "/macos.sh"}
+		return nil
 	}
 	for _, p := range paths {
 		abs := filepath.Join(root, p)

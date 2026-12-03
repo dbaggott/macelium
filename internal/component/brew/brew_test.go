@@ -78,14 +78,14 @@ func TestItemsCarryEveryField(t *testing.T) {
 	}
 }
 
-func TestCheckEntriesRefusesASimpleEntryWithNoQuotedName(t *testing.T) {
+func TestCheckEntriesRefusesAnUnterminatedName(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Brewfile")
-	componenttest.Write(t, path, "# taps\ntap \"a/b\"\nbrew 'jq', link: false\ncask \"firefox\" if OS.mac?\nmas \"Xcode\", id: 1\n")
+	componenttest.Write(t, path, "# taps\ntap \"a/b\"\nbrew 'jq', link: false\ncask \"firefox\" if OS.mac?\nmas \"Xcode\", id: 1\n%w[jq tree].each do |pkg|\n  brew pkg\nend\n")
 	if err := CheckEntries(path); err != nil {
 		t.Errorf("err %v", err)
 	}
-	componenttest.Write(t, path, "brew \"jq\"\n  cask firefox\n")
-	if err := CheckEntries(path); err == nil || !strings.HasSuffix(err.Error(), ":2: not a simple Brewfile entry:   cask firefox") {
+	componenttest.Write(t, path, "brew \"jq\"\n  cask \"firefox\n")
+	if err := CheckEntries(path); err == nil || !strings.HasSuffix(err.Error(), ":2: not a simple Brewfile entry:   cask \"firefox") {
 		t.Errorf("err %v", err)
 	}
 }
