@@ -58,6 +58,7 @@ apps/<app>/          Per-app post-apply hooks, file watches, and manual steps
 ### Shared values, machine overrides, and secrets
 * **Shared across Macs:** Personal values like your name and email live in `home/.chezmoidata.toml` (populated by `macelium init`) and render into templates like `dot_gitconfig.tmpl`.
 * **Machine-specific overrides:** Keep work identities or machine-only shell tweaks out of the repo in `~/.gitconfig.local` and `~/.zshrc.local`. `macelium init` automatically wires `[include]` and `source` hooks into your managed configs.
+* **This Mac only:** Packages and settings that differ on one Mac live in its own files under `~/.config/macelium/`, which never enter the state repo: `Brewfile.local` adds packages, `Brewfile.exclude` leaves out entries of the state repo's `Brewfile`, and `macos.local.sh` overrides settings or leaves them unmanaged (see [Configuration reference](#configuration-reference)).
 * **Never commit secrets:** Even in a private repo, secrets end up on every machine and backup. Resolve secrets on demand via a password manager or macOS Keychain—never inside a chezmoi template, as background `plan --notify` runs will block or fail on interactive prompts.
 
 ## Configuration reference
@@ -91,6 +92,26 @@ Declarative macOS settings, one per line (`\` supported for line continuation). 
 * `restart_on_change <domain> <app>` — App to restart after modifying `<domain>` (defaults to restarting Dock, Finder, SystemUIServer, and ControlCenter).
 * `sandboxed_app <domain> <app>` — Manages preferences in `~/Library/Containers/<domain>` (requires Full Disk Access; quits and reopens the app if running).
 * `touch_id_sudo` — Offers to enable Touch ID for `sudo` in `/etc/pam.d/sudo_local` when Touch ID is enrolled.
+</details>
+
+<details>
+<summary><strong><code>~/.config/macelium/</code> (This Mac's overlays)</strong></summary>
+
+Files on one Mac that change what the state repo declares for it alone. They are never committed.
+
+* `Brewfile.local` — A Brewfile of this Mac's own packages, checked and installed after the state repo's `Brewfile` (and only when the state repo has one).
+* `Brewfile.exclude` — Entries of the state repo's `Brewfile` to leave out on this Mac, one `brew "x"`, `cask "x"` or `tap "x"` line each, spelled as the `Brewfile` spells them (`#` comments allowed). An excluded entry is neither reported missing nor installed, nor reported unlisted when it is installed. Only an entry whose whole statement is on its own line can be excluded; an exclusion matching none makes `plan` exit 1, naming it.
+* `macos.local.sh` — This Mac's settings list, read after `macos.sh` by `plan`, `apply` and `settings`. It takes every `macos.sh` declaration, and the last declaration of a setting wins; `restart_on_change` and `sandboxed_app` from both lists combine, and `touch_id_sudo` in either turns it on. Two declarations are valid only here:
+  * `unmanaged [--current-host] <domain> <key>` — Neither compares nor writes the setting on this Mac.
+  * `unmanaged_hotkey <id>` — Neither compares nor writes the disabled hotkey on this Mac.
+
+  An `unmanaged` or `unmanaged_hotkey` naming nothing either list declares makes `plan` exit 1, naming it.
+
+```sh
+# ~/.config/macelium/macos.local.sh
+setting -g KeyRepeat int 1
+unmanaged com.apple.dock autohide
+```
 </details>
 
 <details>

@@ -21,11 +21,12 @@ import (
 // progress.
 var shownLine = regexp.MustCompile(`^(Tapping|Installing|Upgrading) |has failed!$`)
 
-// step is a logged step's command: a program and its arguments, or a
-// function run in a copy of the session writing to the step's output, with
-// the name its log gives it.
+// step is a logged step's command: a program and its arguments, with what
+// it reads on stdin when not the terminal's, or a function run in a copy of
+// the session writing to the step's output, with the name its log gives it.
 type step struct {
 	argv  []string
+	stdin io.Reader
 	fn    func(*Session) bool
 	label string
 }
@@ -104,6 +105,9 @@ func (s *Session) runLoggedStep(name string, st step) int {
 	} else {
 		cmd := exec.Command(st.argv[0], st.argv[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, w, w
+		if st.stdin != nil {
+			cmd.Stdin = st.stdin
+		}
 		err := cmd.Start()
 		w.Close()
 		if err != nil {

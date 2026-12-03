@@ -109,7 +109,7 @@ func load(t *testing.T, content string) (*List, string, string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	l, why := Load(path)
+	l, why := Load(path, "")
 	return l, why, path
 }
 
@@ -175,10 +175,164 @@ touch_id_sudo yes
 }
 
 func TestLoadNamesAListItCannotRead(t *testing.T) {
-	if _, why := Load(filepath.Join(t.TempDir(), "missing.sh")); !strings.HasPrefix(why, "cannot read the settings list ") {
+	if _, why := Load(filepath.Join(t.TempDir(), "missing.sh"), ""); !strings.HasPrefix(why, "cannot read the settings list ") {
 		t.Errorf("got %q", why)
 	}
-	if _, why := Load("-h"); why != "cannot read the settings list ./-h" {
+	if _, why := Load("-h", ""); why != "cannot read the settings list ./-h" {
 		t.Errorf("got %q", why)
+	}
+}
+
+// loadBoth writes the state repo's list and this Mac's own, and loads them.
+func loadBoth(t *testing.T, shared, local string) (*List, string, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	sharedPath, localPath := filepath.Join(dir, "macos.sh"), filepath.Join(dir, "macos.local.sh")
+	for path, content := range map[string]string{sharedPath: shared, localPath: local} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, why := Load(sharedPath, localPath)
+	return l, why, sharedPath, localPath
+}
+
+func TestLoadTakesTheLastDeclarationOfEachSetting(t *testing.T) {
+	l, why, shared, local := loadBoth(t, `setting -g KeyRepeat int 2
+setting --current-host -g KeyRepeat int 5
+setting d k string first
+setting d k string second
+disabled_hotkey 64 65535 49 1048576
+disabled_hotkey 65 65535 49 1572864
+`, `setting NSGlobalDomain KeyRepeat int 1
+disabled_hotkey 64 32 49 262144
+`)
+	if l == nil {
+		t.Fatal(why)
+	}
+	type got struct {
+		name, value, source string
+		local               bool
+	}
+	want := []got{
+		{"NSGlobalDomain KeyRepeat", "1", local, true},
+		{"NSGlobalDomain KeyRepeat (current host)", "5", shared, false},
+		{"d k", "second", shared, false},
+		{"com.apple.symbolichotkeys AppleSymbolicHotKeys.64.enabled", "32", local, true},
+		{"com.apple.symbolichotkeys AppleSymbolicHotKeys.65.enabled", "65535", shared, false},
+	}
+	if len(l.Settings) != len(want) {
+		t.Fatalf("settings %+v", l.Settings)
+	}
+	for i, w := range want {
+		s := l.Settings[i]
+		// A hotkey's value here is its character, which tells the
+		// declarations apart.
+		value := s.Values[0]
+		if s.Type == "hotkey" {
+			value = s.Values[1]
+		}
+		if g := (got{s.Name(), value, s.Source, s.Local}); g != w {
+			t.Errorf("setting %d: %+v, want %+v", i, g, w)
+		}
+	}
+}
+
+func TestLoadLeavesOutWhatTheLocalListLeavesUnmanaged(t *testing.T) {
+	l, why, _, _ := loadBoth(t, `setting -g KeyRepeat int 2
+setting --current-host -g KeyRepeat int 5
+setting d k string kept
+disabled_hotkey 64 65535 49 1048576
+disabled_hotkey 65 65535 49 1048576
+`, `unmanaged -g KeyRepeat
+unmanaged_hotkey 64
+setting d gone string x
+unmanaged d gone
+`)
+	if l == nil {
+		t.Fatal(why)
+	}
+	var names []string
+	for _, s := range l.Settings {
+		names = append(names, s.Name())
+	}
+	want := []string{"NSGlobalDomain KeyRepeat (current host)", "d k", "com.apple.symbolichotkeys AppleSymbolicHotKeys.65.enabled"}
+	if !reflect.DeepEqual(names, want) {
+		t.Errorf("settings %q, want %q", names, want)
+	}
+}
+
+func TestLoadCombinesRestartsSandboxesAndTouchID(t *testing.T) {
+	l, why, _, _ := loadBoth(t, "restart_on_change d A\nsandboxed_app s.one One\nsandboxed_app s.two Two\n",
+		"restart_on_change d B\nsandboxed_app s.three Three\nsandboxed_app s.one Renamed\ntouch_id_sudo\n")
+	if l == nil {
+		t.Fatal(why)
+	}
+	if got := l.RestartsFor("d"); !reflect.DeepEqual(got, []string{"A", "B"}) {
+		t.Errorf("restarts %q", got)
+	}
+	want := []Sandbox{{Domain: "s.one", App: "Renamed"}, {Domain: "s.two", App: "Two"}, {Domain: "s.three", App: "Three"}}
+	if !reflect.DeepEqual(l.Sandboxes, want) || !l.TouchID {
+		t.Errorf("list %+v", l)
+	}
+	if l, _, _, _ := loadBoth(t, "touch_id_sudo\n", "setting d k int 1\n"); l == nil || !l.TouchID {
+		t.Error("touch_id_sudo in the state repo's list alone")
+	}
+}
+
+func TestLoadTakesUnmanagedOnlyFromTheLocalList(t *testing.T) {
+	_, why, shared, _ := loadBoth(t, "setting d k int 1\nunmanaged d k\nunmanaged_hotkey 64\n", "")
+	want := "the settings list declares something wrongly:\n" +
+		shared + ":2: unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh\n" +
+		shared + ":3: unmanaged_hotkey is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
+	if why != want {
+		t.Errorf("got:\n%s\nwant:\n%s", why, want)
+	}
+	_, why, _, local := loadBoth(t, "", "unmanaged d\nunmanaged_hotkey x\n")
+	want = "the settings list declares something wrongly:\n" +
+		local + ":1: unmanaged takes a domain and a key\n" +
+		local + ":2: unmanaged_hotkey takes a hotkey id"
+	if why != want {
+		t.Errorf("got:\n%s\nwant:\n%s", why, want)
+	}
+}
+
+func TestLoadNamesAnUnmanagedThatNamesNoDeclaredSetting(t *testing.T) {
+	_, why, _, local := loadBoth(t, "setting d k int 1\ndisabled_hotkey 64 65535 49 1048576\n",
+		"unmanaged d k\nunmanaged --current-host d k\nunmanaged d kk\nunmanaged_hotkey 64\nunmanaged_hotkey 065\n")
+	want := "the settings list leaves unmanaged what no list declares:\n" +
+		local + ":2: unmanaged --current-host d k\n" +
+		local + ":3: unmanaged d kk\n" +
+		local + ":5: unmanaged_hotkey 065"
+	if why != want {
+		t.Errorf("got:\n%s\nwant:\n%s", why, want)
+	}
+}
+
+func TestLoadNamesALocalListItCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	shared, local := filepath.Join(dir, "macos.sh"), filepath.Join(dir, "macos.local.sh")
+	if err := os.WriteFile(shared, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(local, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, why := Load(shared, local); why != "cannot read the settings list "+local {
+		t.Errorf("got %q", why)
+	}
+}
+
+func TestASettingsSourceIsItsListAsGiven(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("list.sh", []byte("setting d k int 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, why := Load("list.sh", "")
+	if l == nil {
+		t.Fatal(why)
+	}
+	if l.Settings[0].Source != "list.sh" {
+		t.Errorf("source %q", l.Settings[0].Source)
 	}
 }

@@ -13,6 +13,30 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.12.0
+
+- `~/.config/macelium/macos.local.sh` is this Mac's own settings list, read
+  after the state repo's. It takes every declaration the settings list takes,
+  plus `unmanaged [--current-host] <domain> <key>` and `unmanaged_hotkey
+  <id>`, which leave a setting neither compared nor written on this Mac and
+  are refused in the state repo's list, naming the line; one that names no
+  setting either list declares makes `plan` exit 1, naming it. The last
+  declaration of a setting wins, in one list as across the two, so a setting
+  the state repo's list declares twice is now compared and written once, as
+  its last declaration has it. `restart_on_change` and `sandboxed_app` from
+  both lists combine, and `touch_id_sudo` in either turns it on. `macelium
+  settings` reads it too, with `--file` or without.
+- `~/.config/macelium/Brewfile.exclude` lists entries of the state repo's
+  Brewfile to leave out on this Mac, as `brew "x"`, `cask "x"` and `tap "x"`
+  lines spelled as the Brewfile spells them. An excluded entry is neither
+  reported missing nor installed, and one installed is not reported as
+  unlisted. An exclusion that matches no entry whose
+  statement is on one line of the Brewfile makes `plan` exit 1, naming it.
+- `apply` and `bootstrap` install the state repo's Brewfile from stdin, as
+  `brew bundle --file=-` rather than `brew bundle --file=<state>/Brewfile`,
+  so that it goes without the excluded entries; the step and its label are as
+  before, and `Brewfile.local` is still installed from its path.
+
 ## 0.11.2
 
 - Each kind of state macelium checks is now a component, and one ordered

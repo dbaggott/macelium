@@ -1,5 +1,5 @@
 // Package macos is the component for the macOS settings the state repo's
-// settings list declares.
+// settings list declares, as this Mac's own list overrides them.
 package macos
 
 import (
@@ -154,7 +154,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 			return
 		}
 	}
-	l, detail := settings.Load(list)
+	l, detail := settings.Load(list, settings.LocalList(env.Home))
 	if l == nil {
 		c.macos.Fail(detail)
 		return
@@ -189,7 +189,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 		c.differing = append(c.differing, i)
 		items = append(items, component.Item{
 			Component: name, Kind: component.Modified, Key: key(setting),
-			Current: current, Declared: setting.Declared(), Source: list,
+			Current: current, Declared: setting.Declared(), Source: setting.Source, Local: setting.Local,
 			Summary:     fmt.Sprintf("%s: %s → %s", setting.Name(), current, setting.Declared()),
 			Resolutions: []component.Resolution{component.Restore},
 		})
@@ -197,8 +197,12 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	c.macos.Found(items)
 }
 
-func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
-	return []component.Section{{Text: component.List("macOS settings", component.Summaries(c.macos.Items))}}, nil
+func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
+	var warnings []string
+	if c.Skipped() && paths.IsFile(settings.LocalList(env.Home)) {
+		warnings = append(warnings, "macelium reads ~/.config/macelium/macos.local.sh only with the state repo's settings list, and "+env.Settings+" does not exist: its settings are not checked or written")
+	}
+	return []component.Section{{Text: component.List("macOS settings", component.Summaries(c.macos.Items))}}, warnings
 }
 
 // Restore writes the settings that differ, when the plan found any.

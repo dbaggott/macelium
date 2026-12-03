@@ -24,6 +24,18 @@
 //	touch_id_sudo
 //	  Offer to turn on Touch ID for sudo, when the Mac has a finger enrolled
 //	  and sudo does not take it already.
+//
+// This Mac's own list, ~/.config/macelium/macos.local.sh, is read after the
+// state repo's. It takes every declaration above, and two only it takes:
+//
+//	unmanaged [--current-host] <domain> <key>
+//	unmanaged_hotkey <id>
+//	  The setting, or the disabled hotkey, is neither compared nor written
+//	  on this Mac, whichever list declares it.
+//
+// The last declaration of a setting wins, restart_on_change and
+// sandboxed_app declarations from both lists combine, and touch_id_sudo in
+// either turns it on.
 package settings
 
 import (
@@ -32,6 +44,8 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -48,7 +62,13 @@ import (
 // restarts.
 var FallbackRestarts = []string{"Dock", "Finder", "SystemUIServer", "ControlCenter"}
 
-var declarations = []string{"setting", "disabled_hotkey", "restart_on_change", "sandboxed_app", "touch_id_sudo"}
+var declarations = []string{"setting", "disabled_hotkey", "restart_on_change", "sandboxed_app", "touch_id_sudo", "unmanaged", "unmanaged_hotkey"}
+
+// LocalList returns this Mac's own settings list, which Load reads after the
+// state repo's.
+func LocalList(home string) string {
+	return filepath.Join(home, ".config/macelium/macos.local.sh")
+}
 
 // Setting is one setting the list declares. A disabled hotkey is a setting
 // of type hotkey, whose values are its id, character, key code and
@@ -58,6 +78,20 @@ type Setting struct {
 	Domain, Key string
 	Type        string
 	Values      []string
+	// Source is the list that declares it, and Local whether that is this
+	// Mac's own.
+	Source string
+	Local  bool
+}
+
+// id names the setting a later declaration replaces and unmanaged leaves
+// out: its host, domain and key, and a hotkey's id.
+func (s Setting) id() string {
+	id := fmt.Sprintf("%t\x00%s\x00%s", s.CurrentHost, s.Domain, s.Key)
+	if s.Type == "hotkey" {
+		id += "\x00" + s.Values[0]
+	}
+	return id
 }
 
 // Restart is a restart_on_change.
@@ -84,9 +118,37 @@ var (
 	unsignedRe = regexp.MustCompile(`^[0-9]+$`)
 )
 
-// Load reads the list at path. It returns why, as the plan says it, when
-// the list cannot be read or declares something wrongly.
-func Load(path string) (*List, string) {
+// Load reads the list at path, then this Mac's own list at local when there
+// is a file there, and merges them. It returns why, as the plan says it, when
+// either cannot be read or declares something wrongly, or an unmanaged names
+// no setting either declares.
+func Load(path, local string) (*List, string) {
+	r := &reading{List: &List{}, unmanaged: map[string]string{}}
+	if why := r.read(path, false); why != "" {
+		return nil, why
+	}
+	if _, err := os.Stat(local); !errors.Is(err, fs.ErrNotExist) {
+		if why := r.read(local, true); why != "" {
+			return nil, why
+		}
+	}
+	return r.merged()
+}
+
+// reading is a list as its files are read: every setting each declares, in
+// order, and the ids of those the local list leaves unmanaged, each with
+// where it does.
+type reading struct {
+	*List
+	source    string
+	local     bool
+	line      int
+	unmanaged map[string]string
+}
+
+// read reads one list's declarations into r.
+func (r *reading) read(path string, local bool) string {
+	r.source, r.local = path, local
 	// A path with no slash is shown as the shell's source would take it.
 	if !strings.Contains(path, "/") {
 		path = "./" + path
@@ -94,28 +156,78 @@ func Load(path string) (*List, string) {
 	f, errs, err := declare.Read(path, declarations)
 	var notRead *fs.PathError
 	if errors.As(err, &notRead) {
-		return nil, "cannot read the settings list " + path
+		return "cannot read the settings list " + path
 	}
 	if err != nil {
-		return nil, "the settings list does not parse: " + err.Error()
+		return "the settings list does not parse: " + err.Error()
 	}
 	if len(f.Stray) > 0 {
-		return nil, "the settings list holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n")
+		return "the settings list holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n")
 	}
-	l := &List{}
 	for _, d := range f.Declarations {
-		if msg := l.declare(d.Name, d.Args); msg != "" {
+		r.line = d.Line
+		if msg := r.declare(d.Name, d.Args); msg != "" {
 			errs = append(errs, fmt.Sprintf("%s:%d: %s", path, d.Line, msg))
 		}
 	}
 	if len(errs) > 0 {
-		return nil, "the settings list declares something wrongly:\n" + strings.Join(errs, "\n")
+		return "the settings list declares something wrongly:\n" + strings.Join(errs, "\n")
 	}
-	return l, ""
+	return ""
+}
+
+// merged returns the list with each setting as its last declaration has it,
+// where its first stood, leaving out those unmanaged, and each sandboxed
+// domain's app as its last declaration names it. It returns why when an
+// unmanaged names no setting either list declares, which would otherwise
+// leave a misspelt one managed.
+func (r *reading) merged() (*List, string) {
+	l := *r.List
+	l.Settings, l.Sandboxes = nil, nil
+	at := map[string]int{}
+	matched := map[string]bool{}
+	for _, s := range r.Settings {
+		id := s.id()
+		if _, ok := r.unmanaged[id]; ok {
+			matched[id] = true
+			continue
+		}
+		if i, ok := at[id]; ok {
+			l.Settings[i] = s
+			continue
+		}
+		at[id] = len(l.Settings)
+		l.Settings = append(l.Settings, s)
+	}
+	for _, sb := range r.Sandboxes {
+		if i := l.SandboxOf(sb.Domain); i >= 0 {
+			l.Sandboxes[i] = sb
+		} else {
+			l.Sandboxes = append(l.Sandboxes, sb)
+		}
+	}
+	var unmatched []string
+	for id, where := range r.unmanaged {
+		if !matched[id] {
+			unmatched = append(unmatched, where)
+		}
+	}
+	if len(unmatched) > 0 {
+		sort.Strings(unmatched)
+		return nil, "the settings list leaves unmanaged what no list declares:\n" + strings.Join(unmatched, "\n")
+	}
+	return &l, ""
+}
+
+// unmanage records that the setting id names is unmanaged, at the
+// declaration being read.
+func (r *reading) unmanage(id, declaration string) {
+	r.unmanaged[id] = fmt.Sprintf("%s:%d: %s", r.source, r.line, declaration)
 }
 
 // declare records a declaration, or returns what it gets wrong.
-func (l *List) declare(name string, args []string) string {
+func (r *reading) declare(name string, args []string) string {
+	l := r.List
 	switch name {
 	case "setting":
 		host := false
@@ -151,7 +263,7 @@ func (l *List) declare(name string, args []string) string {
 		if domain == "-g" {
 			domain = "NSGlobalDomain"
 		}
-		l.Settings = append(l.Settings, Setting{host, domain, key, typ, values})
+		l.Settings = append(l.Settings, Setting{CurrentHost: host, Domain: domain, Key: key, Type: typ, Values: values, Source: r.source, Local: r.local})
 	case "disabled_hotkey":
 		if len(args) != 4 {
 			return "disabled_hotkey takes an id, a character, a key code and modifiers"
@@ -161,7 +273,7 @@ func (l *List) declare(name string, args []string) string {
 				return fmt.Sprintf("disabled_hotkey %s: '%s' is not a number", args[0], a)
 			}
 		}
-		l.Settings = append(l.Settings, Setting{false, "com.apple.symbolichotkeys", "AppleSymbolicHotKeys", "hotkey", args})
+		l.Settings = append(l.Settings, hotkey(args, r.source, r.local))
 	case "restart_on_change":
 		if len(args) != 2 {
 			return "restart_on_change takes a domain and an app"
@@ -177,8 +289,39 @@ func (l *List) declare(name string, args []string) string {
 			return "touch_id_sudo takes no arguments"
 		}
 		l.TouchID = true
+	case "unmanaged":
+		if !r.local {
+			return "unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
+		}
+		declaration := strings.Join(append([]string{name}, args...), " ")
+		host := false
+		if len(args) > 0 && args[0] == "--current-host" {
+			host, args = true, args[1:]
+		}
+		if len(args) != 2 {
+			return "unmanaged takes a domain and a key"
+		}
+		domain := args[0]
+		if domain == "-g" {
+			domain = "NSGlobalDomain"
+		}
+		r.unmanage(Setting{CurrentHost: host, Domain: domain, Key: args[1]}.id(), declaration)
+	case "unmanaged_hotkey":
+		if !r.local {
+			return "unmanaged_hotkey is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
+		}
+		if len(args) != 1 || !unsignedRe.MatchString(args[0]) {
+			return "unmanaged_hotkey takes a hotkey id"
+		}
+		r.unmanage(hotkey(args, "", false).id(), "unmanaged_hotkey "+args[0])
 	}
 	return ""
+}
+
+// hotkey returns a disabled hotkey as a setting, from its id and, when
+// declared, its key combination.
+func hotkey(args []string, source string, local bool) Setting {
+	return Setting{Domain: "com.apple.symbolichotkeys", Key: "AppleSymbolicHotKeys", Type: "hotkey", Values: args, Source: source, Local: local}
 }
 
 // SandboxOf returns the index of the sandboxed app a domain belongs to, or

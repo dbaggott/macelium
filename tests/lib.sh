@@ -19,7 +19,7 @@ setup_sandbox() {
   # pwd -P, since macOS's temporary directory is under a symlink.
   sandbox=$(cd "$(mktemp -d)" && pwd -P)
   trap 'rm -rf "$sandbox"' EXIT
-  export HOME=$sandbox/home STUB_LOG=$sandbox/calls.log STUB_MACELIUM=$harness
+  export HOME=$sandbox/home STUB_LOG=$sandbox/calls.log STUB_BREW_STDIN=$sandbox/brew-stdin.log STUB_MACELIUM=$harness
   mkdir -p "$HOME" "$sandbox/bin"
   cp "$root"/tests/stubs/* "$sandbox/bin/"
   export PATH=$sandbox/bin:$PATH
@@ -27,6 +27,7 @@ setup_sandbox() {
     STUB_BREW_UPGRADE_FAILS STUB_BREW_BUNDLE_OUTPUT STUB_BREW_BUNDLE_FAILS STUB_BREW_PREFIX STUB_BREW_CACHE STUB_BREW_DUMP STUB_SUDO_ASKS STUB_FDESETUP_STATUS STUB_FDESETUP_FAILS GIT_CONFIG_GLOBAL MACELIUM_UPGRADED_FROM \
     STUB_GITLEAKS_FINDS STUB_GITLEAKS_FAILS STUB_CHEZMOI_DATA STUB_MACELIUM_NO_SETUP STUB_MACELIUM_STATUS STUB_MACELIUM_LATEST
   : >"$STUB_LOG"
+  : >"$STUB_BREW_STDIN"
 }
 
 # Takes the state repo's files as pairs of a path and its content. Makes it a
