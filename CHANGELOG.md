@@ -32,6 +32,10 @@ macelium refuses a state repo written to a newer contract than its own.
 - Every Mac upgraded from an earlier release reports `guard` drift, and
   `plan --notify` notifies once, until the next `apply` installs the hooks.
   This is intended.
+- Two cases stop you until you act, each naming its remedy. When a hook
+  that is not macelium's must move aside and `<hook>.local` already exists,
+  `apply` stops until you merge the two. A hook refuses every commit or push
+  when it cannot find gitleaks on `PATH` or in either Homebrew prefix.
 
 ## 0.13.0
 
