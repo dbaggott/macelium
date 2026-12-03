@@ -1,0 +1,160 @@
+package guard
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/componenttest"
+)
+
+// newRepo returns a new repo's work tree, with git's global config empty.
+func newRepo(t *testing.T) string {
+	t.Helper()
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "gitconfig"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	repo := filepath.Join(dir, "repo")
+	git(t, dir, "init", "-q", repo)
+	return repo
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func check(t *testing.T, repo string) (*Component, []component.Item) {
+	t.Helper()
+	c := NewComponent()
+	c.Check(&component.Env{Repo: repo}, false)
+	if c.Guard().Result == component.Error {
+		t.Fatalf("check failed: %s", c.Guard().Detail)
+	}
+	return c, componenttest.Items(c)
+}
+
+func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
+	repo := newRepo(t)
+	hooks := filepath.Join(repo, ".git", "hooks")
+	c, items := check(t, repo)
+	if len(items) != 2 {
+		t.Fatalf("items %+v", items)
+	}
+	for _, item := range items {
+		componenttest.AssertItem(t, item, "guard", component.Missing)
+		if !item.Offers(component.Restore) {
+			t.Errorf("%+v offers no restore", item)
+		}
+	}
+	x := &componenttest.Executor{}
+	if err := c.Restore(x, &component.Env{Repo: repo}, items); err != nil {
+		t.Fatal(err)
+	}
+	if _, items := check(t, repo); len(items) != 0 {
+		t.Fatalf("after the restore: %+v", items)
+	}
+
+	path := filepath.Join(hooks, "pre-push")
+	for change, want := range map[string]string{
+		"unmarked": "not macelium's",
+		"version":  "macelium-guard v0",
+		"content":  "changed",
+	} {
+		text := Script("pre-push")
+		switch change {
+		case "unmarked":
+			text = "#!/bin/sh\nexit 0\n"
+		case "version":
+			text = strings.Replace(text, markerPrefix+"1", markerPrefix+"0", 1)
+		case "content":
+			text += "exit 0\n"
+		}
+		componenttest.Write(t, path, text)
+		c, items := check(t, repo)
+		if len(items) != 1 || items[0].Current != want || items[0].Key != "guard:hook:pre-push" {
+			t.Fatalf("%s: items %+v", change, items)
+		}
+		componenttest.AssertItem(t, items[0], "guard", component.Modified)
+		if err := c.Restore(x, &component.Env{Repo: repo}, items); err != nil {
+			t.Fatalf("%s: %v", change, err)
+		}
+		_ = os.Remove(path + ".local")
+	}
+}
+
+func TestReinstallingMovesAHookNotMaceliumsAsideOnce(t *testing.T) {
+	repo := newRepo(t)
+	path := filepath.Join(repo, ".git", "hooks", "pre-commit")
+	componenttest.Write(t, path, "#!/bin/sh\necho own\n")
+	x := &componenttest.Executor{}
+	if err := NewComponent().Install(x, &component.Env{Repo: repo}); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path + ".local"); string(data) != "#!/bin/sh\necho own\n" {
+		t.Errorf("pre-commit.local %q", data)
+	}
+	if data, _ := os.ReadFile(path); string(data) != Script("pre-commit") {
+		t.Errorf("pre-commit %q", data)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("pre-commit's mode: %v %v", info, err)
+	}
+	// Another of the operator's own, with a pre-commit.local there already.
+	componenttest.Write(t, path, "#!/bin/sh\necho another\n")
+	err := NewComponent().Install(x, &component.Env{Repo: repo})
+	if err == nil || !strings.Contains(err.Error(), "merge them into "+path+".local") {
+		t.Errorf("err %v", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "#!/bin/sh\necho another\n" {
+		t.Errorf("pre-commit changed: %q", data)
+	}
+}
+
+func TestHooksDir(t *testing.T) {
+	repo := newRepo(t)
+	outside := filepath.Join(filepath.Dir(repo), "outside")
+	for _, tc := range []struct {
+		name, scope, value, path, foreign string
+	}{
+		{"unset", "", "", filepath.Join(repo, ".git", "hooks"), ""},
+		{"local, outside", "--local", outside, outside, ""},
+		{"local, inside", "--local", ".githooks", filepath.Join(repo, ".githooks"), "inside the work tree"},
+		{"global", "--global", outside, outside, "git's global config"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Unset in each, failing when it was not set.
+			_ = exec.Command("git", "-C", repo, "config", "--local", "--unset-all", "core.hooksPath").Run()
+			_ = exec.Command("git", "-C", repo, "config", "--global", "--unset-all", "core.hooksPath").Run()
+			if tc.scope != "" {
+				git(t, repo, "config", tc.scope, "core.hooksPath", tc.value)
+			}
+			d, err := HooksDir(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d.Path != tc.path || (tc.foreign == "") != (d.Foreign == "") || !strings.Contains(d.Foreign, tc.foreign) {
+				t.Errorf("%+v", d)
+			}
+			_, items := check(t, repo)
+			for _, item := range items {
+				if item.Offers(component.Restore) == (tc.foreign != "") {
+					t.Errorf("%+v", item)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckWithoutACheckoutFails(t *testing.T) {
+	c := NewComponent()
+	c.Check(&component.Env{RepoDetail: "no checkout"}, false)
+	if c.Guard().Result != component.Error || c.Guard().Detail != "no checkout" {
+		t.Errorf("%+v", c.Guard())
+	}
+}

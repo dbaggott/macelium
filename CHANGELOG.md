@@ -13,6 +13,26 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.14.0
+
+- `bootstrap` installs guard hooks in the state repo's checkout: a
+  `pre-commit` hook that scans what each commit takes with `gitleaks git
+  --pre-commit --staged`, and a `pre-push` hook that scans the commits each
+  push sends that the remote lacks. A commit or push made by hand is then
+  refused when gitleaks finds a secret, as macelium's own are. The hooks
+  call gitleaks themselves, and scan the tree they run in, so a push from a
+  worktree reads that worktree's `.gitleaksignore`. A hook that was already
+  there moves to `pre-commit.local` or `pre-push.local`, and runs first.
+- A new check, `guard`, reports a hook that is missing, is not macelium's,
+  or differs from what this macelium writes, and `apply` reinstalls it.
+  `plan --notify`'s line gains `guard=` after `hooks=` and before
+  `notified=`. When `core.hooksPath` is set in the global or system git
+  config, or locally to a directory inside the work tree, macelium writes no
+  hooks there, and the check reports them as undecided.
+- Every Mac upgraded from an earlier release reports `guard` drift, and
+  `plan --notify` notifies once, until the next `apply` installs the hooks.
+  This is intended.
+
 ## 0.13.0
 
 - Every write macelium makes to the state repo takes one path: it checks the

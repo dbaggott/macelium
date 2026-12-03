@@ -52,6 +52,10 @@ func init() {
 			},
 		}
 		spinner.Flags().SetInterspersed(false)
-		return []*cobra.Command{banner, step, spinner}
+		installGuard := &cobra.Command{
+			Use: "__install-guard <checkout>", Hidden: true, Args: cobra.ExactArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error { return app.HarnessInstallGuard(args[0]) },
+		}
+		return []*cobra.Command{banner, step, spinner, installGuard}
 	}
 }

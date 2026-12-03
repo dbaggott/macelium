@@ -42,7 +42,8 @@ func (c *harnessComponent) Plan(*component.Env) ([]component.Section, []string) 
 }
 
 // harnessSession is a session in a sandbox: the shell tests' stubs first on
-// PATH, and an empty state repo with an upstream that chezmoi names.
+// PATH, and an empty state repo with an upstream that chezmoi names and the
+// guard hooks installed.
 func harnessSession(t *testing.T) (*Session, *bytes.Buffer) {
 	t.Helper()
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
@@ -76,6 +77,9 @@ func harnessSession(t *testing.T) (*Session, *bytes.Buffer) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+	if err := HarnessInstallGuard(state); err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	s := NewSession("plan", "test")
 	s.Out, s.Err = &out, &out
@@ -104,7 +108,7 @@ func TestARegisteredComponentShowsInTheLogLine(t *testing.T) {
 	if line == nil {
 		t.Fatalf("no log line:\n%s", out)
 	}
-	if want := regexp.MustCompile(`^chezmoi=\w+ brew=\w+ missing=\w+ behind=\w+ mise=\w+ macos=\w+ hooks=\w+ harness=drift notified=`); !want.MatchString(line[1]) {
+	if want := regexp.MustCompile(`^chezmoi=\w+ brew=\w+ missing=\w+ behind=\w+ mise=\w+ macos=\w+ hooks=\w+ guard=clean harness=drift notified=`); !want.MatchString(line[1]) {
 		t.Errorf("log line %q", line[1])
 	}
 }

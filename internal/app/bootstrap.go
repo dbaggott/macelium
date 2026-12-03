@@ -16,6 +16,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/component/mise"
 	"github.com/dbaggott/macelium/internal/paths"
@@ -434,6 +435,15 @@ func (s *Session) Bootstrap(checkout string) int {
 		s.recordStep("Apps hooks", "failed")
 		s.heading("Apps hooks")
 		s.println(hooks.Hooks().Detail)
+	}
+
+	// The hooks scan commits and pushes made by hand in the checkout.
+	s.heading("Guard hooks")
+	if err := guard.NewComponent().Install(s.executor(), env); err != nil {
+		s.recordStep("Guard hooks", "failed")
+		s.println("Failed: " + err.Error())
+	} else {
+		s.recordStep("Guard hooks", "ok")
 	}
 
 	s.heading("Differences from the state repo (macelium plan)")

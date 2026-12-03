@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -68,4 +70,11 @@ func HarnessLoggedStep(name, log string, tick time.Duration, argv []string) (int
 		results = append(results, r.name+"\t"+r.result)
 	}
 	return status, strings.Join(results, "\n")
+}
+
+// HarnessInstallGuard installs the guard hooks into the checkout at repo,
+// as bootstrap does, for the tests' state repos, which no bootstrap makes.
+func HarnessInstallGuard(repo string) error {
+	s := NewSession("", "")
+	return guard.NewComponent().Install(s.executor(), &component.Env{Repo: repo})
 }

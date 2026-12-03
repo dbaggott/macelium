@@ -32,7 +32,7 @@ setup_sandbox() {
 
 # Takes the state repo's files as pairs of a path and its content. Makes it a
 # clone of a bare repo, so it has an upstream, at $state, which the chezmoi
-# stub names as its source path.
+# stub names as its source path, with the guard hooks installed.
 make_state() {
   state=$sandbox/state
   git init -q --bare "$sandbox/state.git"
@@ -46,6 +46,8 @@ make_state() {
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m state
   git -C "$state" remote add origin "$sandbox/state.git"
   git -C "$state" push -q -u origin HEAD 2>/dev/null
+  # As a bootstrap would.
+  "$harness" __install-guard "$state" >/dev/null
   export STUB_SOURCE_PATH=$state
 }
 
