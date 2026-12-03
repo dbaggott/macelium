@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -91,5 +92,30 @@ func TestBrewFailureHintsNameAppManagementAndTheLeftoverCopy(t *testing.T) {
 				t.Errorf("%s: hint %q lacks %q", c.name, got[i], w)
 			}
 		}
+	}
+}
+
+func TestValidateStateFilesReparsesWhatTheManifestNames(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("macelium.conf", "contract 1\nbrewfile Brewfile.mac\n")
+	write("Brewfile.mac", "brew jq\n")
+	write("Brewfile", "brew jq\n")
+	write("macos.sh", "echo hi\n")
+	if err := validateStateFiles(root, []string{"Brewfile"}); err != nil {
+		t.Errorf("a Brewfile the manifest does not name: %v", err)
+	}
+	for _, p := range []string{"Brewfile.mac", "macos.sh"} {
+		if err := validateStateFiles(root, []string{p}); err == nil {
+			t.Errorf("%s: no error", p)
+		}
+	}
+	write("macelium.conf", "contract 1\nnonsense\n")
+	if err := validateStateFiles(root, []string{"macelium.conf"}); err == nil || !strings.Contains(err.Error(), "holds more than declarations") {
+		t.Errorf("macelium.conf: %v", err)
 	}
 }

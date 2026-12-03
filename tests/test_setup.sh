@@ -430,8 +430,10 @@ test_setup_guided_creates_a_private_github_repo_the_first_time_then_resumes_at_t
 test_setup_guided_creates_a_public_github_repo() {
   guided_mac
   export STUB_GH_LOGIN=me
-  run_tty '' me 1 '' 2 '' -- macelium-setup
+  run_tty '' me 1 '' 2 y -- macelium-setup
   assert_status 0
+  assert_order "$out" "Visibility: PUBLIC. Anyone can read me/macelium-state, and everything this pushes." \
+    "Commit this and push it to me/macelium-state? [y/N]"
   assert_order "$STUB_LOG" "macelium init --public $HOME/macelium-state tty=yes" \
     "gh repo create me/macelium-state --public --source $HOME/macelium-state --push" \
     "macelium bootstrap $HOME/macelium-state tty=yes"
@@ -512,7 +514,7 @@ test_setup_guided_confirms_an_empty_public_github_repo_before_capturing_into_it(
   guided_mac
   export STUB_GH_LOGIN=me
   github_repo me/macelium-state public empty
-  run_tty '' me '' '' '' -- macelium-setup
+  run_tty '' me '' '' y -- macelium-setup
   assert_status 0
   assert_contains "$out" "Found https://github.com/me/macelium-state, with nothing in it yet."
   assert_contains "$out" "Capture this Mac into it? [Y/n]"
@@ -779,18 +781,21 @@ test_setup_guided_says_what_init_records_before_it_runs() {
 
 # The secret scan and the review before the push.
 
-test_setup_guided_scans_for_secrets_and_asks_before_the_push() {
+test_setup_guided_reviews_the_staged_diff_then_scans_it_and_the_push() {
   guided_mac
   export STUB_GH_LOGIN=me
   run_tty '' me 1 '' '' '' -- macelium-setup
   assert_status 0
-  assert_order "$out" "==> Scanning $HOME/macelium-state for secrets (gitleaks)" \
-    "No secrets detected in $HOME/macelium-state." \
-    "The new state repo is at $HOME/macelium-state." \
-    "Push $HOME/macelium-state to me/macelium-state now? (You can inspect the files in another terminal first) [Y/n]"
+  assert_order "$out" "==> Review: what this commits to me/macelium-state" "+contract 1" \
+    "Publishes to me/macelium-state, branch main, by push." "Visibility: PRIVATE." \
+    "Commit this and push it to me/macelium-state? [Y/n]" \
+    "==> Scanning the staged changes in $HOME/macelium-state for secrets (gitleaks)" \
+    "No secrets detected in the staged changes." "==> Committing $HOME/macelium-state" \
+    "==> Scanning the commits me/macelium-state lacks for secrets (gitleaks)" "No secrets detected in the commits to push."
+  assert_not_contains "$out" "inspect the files"
   assert_order "$STUB_LOG" "macelium init $HOME/macelium-state" \
-    "gitleaks dir $HOME/macelium-state --no-banner --redact" "chezmoi data --source $HOME/macelium-state" \
-    "gh repo create" "macelium bootstrap"
+    "gitleaks git --pre-commit --staged --no-banner --redact" "chezmoi data --source $HOME/macelium-state" \
+    "gitleaks git --log-opts=HEAD --no-banner --redact" "gh repo create" "macelium bootstrap"
   [[ $(git -C "$HOME/macelium-state" log -1 --format='%an <%ae>') == "Ann Lee <ann@example.com>" ]] ||
     fail "author: $(git -C "$HOME/macelium-state" log -1 --format='%an <%ae>')"
   [[ $(git -C "$HOME/macelium-state" rev-list --count HEAD) == 1 ]] || fail "more than one commit"
@@ -806,20 +811,16 @@ test_setup_guided_asks_the_commit_author_when_chezmoi_data_names_none() {
     fail "author: $(git -C "$HOME/macelium-state" log -1 --format='%an <%ae>')"
 }
 
-test_setup_guided_shows_secrets_found_and_pushes_nothing_by_default_then_resumes_at_the_scan() {
+test_setup_guided_commits_nothing_on_a_secret_found_then_resumes_at_the_review() {
   guided_mac
   export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
-  run_tty '' me 1 '' '' '' -- macelium-setup
-  assert_status 0
-  assert_order "$out" "Finding:     export API_TOKEN=REDACTED" \
-    "Warning: gitleaks found what look like secrets in $HOME/macelium-state, shown above redacted." \
-    "Push $HOME/macelium-state to me/macelium-state now? (You can inspect the files in another terminal first) [y/N]" \
-    "Run macelium setup again (or install.sh) to go on"
-  assert_contains "$out" "Nothing was committed or pushed."
-  # shellcheck disable=SC2088 # the message's ~
-  assert_contains "$out" "~/.zshrc.local or ~/.gitconfig.local"
-  assert_contains "$out" "Nothing is committed until you say to push."
+  run_tty '' me 1 '' '' '' 1 -- macelium-setup
+  assert_status 1
+  assert_order "$out" "Commit this and push it to me/macelium-state? [Y/n]" "Finding:     export API_TOKEN=REDACTED" \
+    "gitleaks found what look like secrets, shown above redacted." "Which remedy?" \
+    "macelium setup: stopped: gitleaks found what look like secrets in $HOME/macelium-state, so nothing was committed or pushed"
   [[ -z $(git -C "$HOME/macelium-state" rev-list --all) ]] || fail "it committed"
+  [[ -z $(git -C "$HOME/macelium-state" diff --cached --name-only) ]] || fail "it left the capture staged"
   assert_not_contains "$STUB_LOG" "gh repo create"
   assert_not_contains "$STUB_LOG" "macelium bootstrap"
   [[ ! -e $sandbox/github/me/macelium-state.git ]] || fail "created the repo"
@@ -829,9 +830,9 @@ test_setup_guided_shows_secrets_found_and_pushes_nothing_by_default_then_resumes
   run_tty '' '' 1 '' '' '' -- macelium-setup
   assert_status 0
   assert_contains "$out" "==> macelium init: $HOME/macelium-state already holds the new state repo"
-  assert_contains "$out" "No secrets detected in $HOME/macelium-state."
+  assert_contains "$out" "No secrets detected in the staged changes."
   assert_not_contains "$STUB_LOG" "macelium init"
-  assert_order "$STUB_LOG" "gitleaks dir $HOME/macelium-state" "gh repo create me/macelium-state --private" \
+  assert_order "$STUB_LOG" "gitleaks git --pre-commit --staged" "gh repo create me/macelium-state --private" \
     "macelium bootstrap $HOME/macelium-state tty=yes"
   assert_pushed "$sandbox/github/me/macelium-state.git"
 }
@@ -844,6 +845,7 @@ test_setup_guided_pushes_nothing_when_the_review_is_declined() {
   assert_contains "$out" "Nothing was committed or pushed."
   assert_not_contains "$STUB_LOG" "gh repo create"
   assert_not_contains "$STUB_LOG" "macelium bootstrap"
+  assert_not_contains "$STUB_LOG" "gitleaks"
 }
 
 test_setup_guided_stops_at_end_of_file_on_the_review() {
@@ -871,10 +873,10 @@ test_setup_needs_gitleaks_before_anything_else() {
 test_setup_guided_stops_when_gitleaks_fails() {
   guided_mac
   export STUB_GH_LOGIN=me STUB_GITLEAKS_FAILS=1
-  run_tty '' me 1 '' '' -- macelium-setup
+  run_tty '' me 1 '' '' '' -- macelium-setup
   assert_status 1
-  assert_order "$out" "FTL stat" "macelium setup: stopped: gitleaks failed scanning $HOME/macelium-state, so nothing was pushed"
-  assert_not_contains "$out" "Push $HOME/macelium-state"
+  assert_order "$out" "FTL stat" "macelium setup: stopped: gitleaks failed scanning $HOME/macelium-state, so nothing was committed or pushed"
+  assert_not_contains "$out" "==> Committing"
   assert_not_contains "$STUB_LOG" "gh repo create"
 }
 

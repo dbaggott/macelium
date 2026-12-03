@@ -68,7 +68,7 @@ func harnessSession(t *testing.T) (*Session, *bytes.Buffer) {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{
-		{"add", "-A"},
+		{"add", "macelium.conf"},
 		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "state"},
 		{"push", "-q", "-u", "origin", "HEAD"},
 	} {

@@ -122,11 +122,23 @@ func (s *Session) refuseForeignChezmoi() bool {
 // loadManifest sets the state repo's paths from the checkout's
 // macelium.conf, or fails with repoDetail set to why the manifest refused.
 func (s *Session) loadManifest(checkout string) bool {
+	paths, why := readManifest(checkout)
+	if why != "" {
+		s.repoDetail = why
+		return false
+	}
+	s.stateBrewfile, s.stateSettings = paths["brewfile"], paths["settings"]
+	s.stateApps, s.stateInitNotes = paths["apps"], paths["init_notes"]
+	return true
+}
+
+// readManifest returns the state repo's paths that the checkout's
+// macelium.conf names, by declaration, or why the manifest refused.
+func readManifest(checkout string) (map[string]string, string) {
 	manifest := checkout + "/macelium.conf"
 	data, err := os.ReadFile(manifest)
 	if err != nil {
-		s.repoDetail = "no macelium.conf in " + checkout
-		return false
+		return nil, "no macelium.conf in " + checkout
 	}
 	// The contract is read first, so a manifest for a newer macelium, which
 	// may make declarations this one does not know, asks for an upgrade
@@ -141,21 +153,17 @@ func (s *Session) loadManifest(checkout string) bool {
 		}
 	}
 	if !contractRe.MatchString(declared) {
-		s.repoDetail = manifest + " has no `contract <n>` line naming the contract it is written to"
-		return false
+		return nil, manifest + " has no `contract <n>` line naming the contract it is written to"
 	}
 	if n, err := strconv.Atoi(declared); err != nil || n > KnownContract {
-		s.repoDetail = fmt.Sprintf("%s is written to contract %s, and this macelium reads contract %d: upgrade macelium (`brew upgrade macelium`)", manifest, declared, KnownContract)
-		return false
+		return nil, fmt.Sprintf("%s is written to contract %s, and this macelium reads contract %d: upgrade macelium (`brew upgrade macelium`)", manifest, declared, KnownContract)
 	}
 	f, errs, err := declare.Read(manifest, manifestDeclarations)
 	if err != nil {
-		s.repoDetail = manifest + " does not parse: " + err.Error()
-		return false
+		return nil, manifest + " does not parse: " + err.Error()
 	}
 	if len(f.Stray) > 0 {
-		s.repoDetail = manifest + " holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n")
-		return false
+		return nil, manifest + " holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n")
 	}
 	paths := map[string]string{
 		"brewfile": checkout + "/Brewfile", "settings": checkout + "/macos.sh",
@@ -187,10 +195,7 @@ func (s *Session) loadManifest(checkout string) bool {
 		paths[d.Name] = checkout + "/" + arg
 	}
 	if len(errs) > 0 {
-		s.repoDetail = manifest + " declares something wrongly:\n" + strings.Join(errs, "\n")
-		return false
+		return nil, manifest + " declares something wrongly:\n" + strings.Join(errs, "\n")
 	}
-	s.stateBrewfile, s.stateSettings = paths["brewfile"], paths["settings"]
-	s.stateApps, s.stateInitNotes = paths["apps"], paths["init_notes"]
-	return true
+	return paths, ""
 }

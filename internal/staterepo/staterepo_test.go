@@ -1,0 +1,332 @@
+package staterepo
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/macelium/internal/component/componenttest"
+)
+
+// ui answers the review with yes, unless no is set, running before first,
+// and the remedy with choice. It records each review's default.
+type ui struct {
+	componenttest.Executor
+	no       bool
+	before   func()
+	choice   int
+	defaults []bool
+}
+
+func (u *ui) Ask(_ string, def bool) (bool, bool) {
+	u.defaults = append(u.defaults, def)
+	if u.before != nil {
+		u.before()
+	}
+	return !u.no, true
+}
+func (u *ui) Value(_, def string) (string, bool)  { return def, true }
+func (u *ui) Choose(string, []string) (int, bool) { return u.choice, true }
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimRight(string(out), "\n")
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	componenttest.Write(t, path, content)
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// sandbox puts the gitleaks stub, and a git that records each git add,
+// first on PATH, with $STUB_LOG their log, and returns a checkout with one
+// commit, pushed to the bare repo it clones, and the log.
+func sandbox(t *testing.T) (root, log string) {
+	t.Helper()
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub, err := filepath.Abs("../../tests/stubs/gitleaks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	write(t, filepath.Join(bin, "gitleaks"), read(t, stub))
+	write(t, filepath.Join(bin, "git"), "#!/bin/bash\nfor a; do [[ $a != add ]] || echo \"git $*\" >>\"$STUB_LOG\"; done\nexec "+realGit+" \"$@\"\n")
+	for _, f := range []string{"gitleaks", "git"} {
+		if err := os.Chmod(filepath.Join(bin, f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log = filepath.Join(dir, "calls.log")
+	t.Setenv("STUB_LOG", log)
+	t.Setenv("STUB_GITLEAKS_FINDS", "")
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "gitconfig"))
+	bare, root := filepath.Join(dir, "state.git"), filepath.Join(dir, "state")
+	git(t, dir, "init", "-q", "--bare", "-b", "main", bare)
+	git(t, dir, "clone", "-q", bare, root)
+	write(t, filepath.Join(root, "macelium.conf"), "contract 1\n")
+	write(t, filepath.Join(root, "Brewfile"), "brew \"jq\"\n")
+	git(t, root, "add", "macelium.conf", "Brewfile")
+	git(t, root, "commit", "-q", "-m", "state")
+	git(t, root, "push", "-q", "-u", "origin", "HEAD")
+	write(t, log, "")
+	return root, log
+}
+
+func author() *Author { return &Author{"Ann Lee", "ann@example.com"} }
+
+// An edit made while the review waits is in neither the commit nor what
+// gate 1 scanned, and nothing is staged between the review and gate 1.
+func TestAnEditDuringTheReviewStaysOutOfTheCommit(t *testing.T) {
+	root, log := sandbox(t)
+	brewfile := filepath.Join(root, "Brewfile")
+	u := &ui{before: func() {
+		f, _ := os.OpenFile(os.Getenv("STUB_LOG"), os.O_APPEND|os.O_WRONLY, 0)
+		_, _ = f.WriteString("review\n")
+		_ = f.Close()
+		write(t, brewfile, "brew \"jq\"\nbrew \"tree\"\nbrew \"late\"\n")
+	}}
+	c, err := Open(u, root, []string{"Brewfile"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Edit(func(root string) ([]string, error) {
+		write(t, filepath.Join(root, "Brewfile"), "brew \"jq\"\nbrew \"tree\"\n")
+		return []string{"Brewfile"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); err != nil {
+		t.Fatalf("%v\n%s", err, u.Output.String())
+	}
+	if got := git(t, root, "show", "HEAD:Brewfile"); got != "brew \"jq\"\nbrew \"tree\"" {
+		t.Errorf("committed %q", got)
+	}
+	if got := git(t, root, "status", "--porcelain"); got != " M Brewfile" {
+		t.Errorf("status %q", got)
+	}
+	calls := strings.Split(strings.TrimSpace(read(t, log)), "\n")
+	want := []string{"git -C " + root + " add -- Brewfile", "review"}
+	if len(calls) < 3 || !reflect.DeepEqual(calls[:2], want) || !strings.HasPrefix(calls[2], "gitleaks git --pre-commit --staged ") {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+func TestGate2ScansWhatNoRemoteBranchHas(t *testing.T) {
+	root, log := sandbox(t)
+	c, err := Open(&ui{}, root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Publish(func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	want := "gitleaks git --log-opts=HEAD --not --remotes=origin --no-banner --redact --verbose --log-level warn --exit-code 3 --gitleaks-ignore-path " + root + " "
+	if got := read(t, log); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " "+root+"\n") {
+		t.Errorf("calls %q", got)
+	}
+}
+
+func TestOpenRefusesUncommittedChangesToWhatItTouches(t *testing.T) {
+	root, _ := sandbox(t)
+	write(t, filepath.Join(root, "Brewfile"), "brew \"other\"\n")
+	_, err := Open(&ui{}, root, []string{"Brewfile", "macelium.conf"})
+	if err == nil || !strings.HasSuffix(err.Error(), "uncommitted changes to what this change touches: Brewfile") {
+		t.Errorf("err %v", err)
+	}
+	if _, err := Open(&ui{}, root, []string{"macelium.conf"}); err != nil {
+		t.Errorf("untouched path refused: %v", err)
+	}
+}
+
+func TestOpenRefusesADetachedHead(t *testing.T) {
+	root, _ := sandbox(t)
+	git(t, root, "checkout", "-q", "--detach")
+	if _, err := Open(&ui{}, root, nil); err == nil || !strings.Contains(err.Error(), "not on a branch") {
+		t.Errorf("err %v", err)
+	}
+}
+
+// Behind its upstream, the checkout is offered the pull, and refused when
+// the pull is declined.
+func TestOpenOffersThePullWhenBehind(t *testing.T) {
+	root, _ := sandbox(t)
+	other := filepath.Join(filepath.Dir(root), "other")
+	git(t, filepath.Dir(root), "clone", "-q", filepath.Join(filepath.Dir(root), "state.git"), other)
+	git(t, other, "commit", "-q", "--allow-empty", "-m", "ahead")
+	git(t, other, "push", "-q")
+	if _, err := Open(&ui{}, root, nil); err == nil || !strings.Contains(err.Error(), "behind its upstream") {
+		t.Errorf("declined: err %v", err)
+	}
+	u := &ui{}
+	u.Answer = true
+	if _, err := Open(u, root, nil); err != nil {
+		t.Errorf("pulled: err %v\n%s", err, u.Output.String())
+	}
+	if len(u.Asked) != 1 || u.Asked[0] != "Pull them first?" {
+		t.Errorf("asked %q", u.Asked)
+	}
+}
+
+// A re-parse that fails discards the edits, a changed file and a new one,
+// leaving git status as it was.
+func TestAFailedReparseLeavesTheRepoAsItWas(t *testing.T) {
+	root, log := sandbox(t)
+	before := git(t, root, "status", "--porcelain", "--untracked-files=all")
+	c, err := Open(&ui{}, root, []string{"Brewfile", "macos.sh"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Edit(func(root string) ([]string, error) {
+		write(t, filepath.Join(root, "Brewfile"), "brew jq\n")
+		write(t, filepath.Join(root, "macos.sh"), "x\n")
+		return []string{"Brewfile", "macos.sh"}, nil
+	})
+	err = c.Commit(Commit{Message: "m", Author: author(), Validate: func(string, []string) error { return errors.New("Brewfile:1: bad") }})
+	if err == nil || err.Error() != "Brewfile:1: bad; the change was discarded" {
+		t.Errorf("err %v", err)
+	}
+	if after := git(t, root, "status", "--porcelain", "--untracked-files=all"); after != before {
+		t.Errorf("status %q, was %q", after, before)
+	}
+	if read(t, log) != "" {
+		t.Errorf("ran: %s", read(t, log))
+	}
+}
+
+// An external writer's change set is what was clean before it ran and is
+// changed after.
+func TestRunTakesWhatTheWriterChanged(t *testing.T) {
+	root, _ := sandbox(t)
+	write(t, filepath.Join(root, "notes"), "the operator's\n")
+	c, err := Open(&ui{}, root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.Run(func(root string) error {
+		write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
+		write(t, filepath.Join(root, "apps/x/settings.json"), "{}\n")
+		write(t, filepath.Join(root, "notes"), "changed again\n")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Paths(); !reflect.DeepEqual(got, []string{"Brewfile", "apps/x/settings.json"}) {
+		t.Errorf("paths %q", got)
+	}
+}
+
+// A finding stops the commit; the fingerprint remedy adds .gitleaksignore
+// to the same commit.
+func TestAFindingStopsTheCommitUntilItsFingerprintJoinsIt(t *testing.T) {
+	root, _ := sandbox(t)
+	t.Setenv("STUB_GITLEAKS_FINDS", "1")
+	edit := func(c *ChangeSet) {
+		_ = c.Edit(func(root string) ([]string, error) {
+			write(t, filepath.Join(root, "home/dot_zshrc"), "export API_TOKEN=abc\n")
+			return []string{"home/dot_zshrc"}, nil
+		})
+	}
+	u := &ui{choice: 0}
+	c, _ := Open(u, root, nil)
+	edit(c)
+	if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); !errors.Is(err, ErrFound) {
+		t.Errorf("err %v", err)
+	}
+	if got := git(t, root, "status", "--porcelain", "--untracked-files=all"); got != "?? home/dot_zshrc" {
+		t.Errorf("status %q", got)
+	}
+
+	u = &ui{choice: 2}
+	c, _ = Open(u, root, nil)
+	c.Include("home/dot_zshrc")
+	if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); err != nil {
+		t.Fatalf("%v\n%s", err, u.Output.String())
+	}
+	if got := git(t, root, "show", "--format=", "--name-only", "HEAD"); got != ".gitleaksignore\nhome/dot_zshrc" {
+		t.Errorf("committed %q", got)
+	}
+	if !strings.Contains(u.Output.String(), "This change edits the secret scan's allowlist: .gitleaksignore.\n") {
+		t.Errorf("no allowlist line:\n%s", u.Output.String())
+	}
+}
+
+func TestTheReviewDefaultsToNoForAPublicRepo(t *testing.T) {
+	root, _ := sandbox(t)
+	u := &ui{no: true}
+	c, _ := Open(u, root, nil)
+	_ = c.Edit(func(root string) ([]string, error) {
+		write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
+		return []string{"Brewfile"}, nil
+	})
+	err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state", Visibility: "PUBLIC"}})
+	if !errors.Is(err, ErrDeclined) || !reflect.DeepEqual(u.defaults, []bool{false}) {
+		t.Errorf("err %v, defaults %v", err, u.defaults)
+	}
+	if !strings.Contains(u.Output.String(), "Visibility: PUBLIC.") {
+		t.Errorf("output:\n%s", u.Output.String())
+	}
+	if got := git(t, root, "diff", "--cached", "--name-only"); got != "" {
+		t.Errorf("left staged %q", got)
+	}
+}
+
+// The commit runs the repo's own hooks, and none set for every repo.
+func TestTheCommitRunsTheReposOwnHooks(t *testing.T) {
+	root, _ := sandbox(t)
+	global := filepath.Join(filepath.Dir(root), "global-hooks")
+	write(t, filepath.Join(global, "pre-commit"), "#!/bin/sh\nexit 1\n")
+	_ = os.Chmod(filepath.Join(global, "pre-commit"), 0o755)
+	git(t, root, "config", "--global", "core.hooksPath", global)
+	commit := func(entry string) error {
+		c, _ := Open(&ui{}, root, nil)
+		_ = c.Edit(func(root string) ([]string, error) {
+			write(t, filepath.Join(root, "Brewfile"), "brew \""+entry+"\"\n")
+			return []string{"Brewfile"}, nil
+		})
+		return c.Commit(Commit{Message: "m", Author: author()})
+	}
+	if err := commit("tree"); err != nil {
+		t.Errorf("a global hook ran: %v", err)
+	}
+	own := filepath.Join(root, ".git/hooks/pre-commit")
+	write(t, own, "#!/bin/sh\nexit 1\n")
+	_ = os.Chmod(own, 0o755)
+	if err := commit("wget"); err == nil {
+		t.Error("the repo's own hook did not run")
+	}
+}
+
+func TestAllowlistChanges(t *testing.T) {
+	diff := "diff --git a/.gitleaksignore b/.gitleaksignore\n+++ b/.gitleaksignore\n+x\n" +
+		"diff --git a/home/dot_zshrc b/home/dot_zshrc\n--- a/home/dot_zshrc\n+export A=b # gitleaks:allow\n"
+	if got := allowlistChanges(diff); !reflect.DeepEqual(got, []string{".gitleaksignore", "a gitleaks:allow comment"}) {
+		t.Errorf("got %q", got)
+	}
+	if got := allowlistChanges("diff --git a/Brewfile b/Brewfile\n+brew \"x\"\n"); got != nil {
+		t.Errorf("got %q", got)
+	}
+}

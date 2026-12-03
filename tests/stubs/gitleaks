@@ -1,17 +1,31 @@
 #!/bin/bash
 # Records the call. Finds nothing, unless $STUB_GITLEAKS_FINDS is set, when it
-# prints a redacted finding and exits with the status --exit-code names, or
-# $STUB_GITLEAKS_FAILS is, when it fails as on a path it can't scan.
+# prints a redacted finding, writes it to the JSON report --report-path names,
+# and exits with the status --exit-code names, or $STUB_GITLEAKS_FAILS is, when
+# it fails as on a path it can't scan. A finding whose fingerprint the
+# .gitleaksignore in the --gitleaks-ignore-path directory lists is not found.
 echo "gitleaks $*" >>"$STUB_LOG"
 if [[ -n ${STUB_GITLEAKS_FAILS:-} ]]; then
-  echo "FTL stat $2: no such file or directory" >&2
+  echo "FTL stat ${!#}: no such file or directory" >&2
   exit 1
 fi
 [[ -n ${STUB_GITLEAKS_FINDS:-} ]] || exit 0
-code=1
+code=1 report='' ignore=.
 while (($#)); do
-  [[ $1 != --exit-code ]] || code=$2
+  case $1 in
+    --exit-code) code=$2 ;;
+    --report-path) report=$2 ;;
+    --gitleaks-ignore-path) ignore=$2 ;;
+  esac
   shift
 done
-printf '%s\n' 'Finding:     export API_TOKEN=REDACTED' 'Secret:      REDACTED' 'RuleID:      generic-api-key' 'File:        home/dot_zshrc'
+fingerprint=home/dot_zshrc:generic-api-key:1
+if [[ -f $ignore/.gitleaksignore ]] && grep -qxF "$fingerprint" "$ignore/.gitleaksignore"; then
+  exit 0
+fi
+printf '%s\n' 'Finding:     export API_TOKEN=REDACTED' 'Secret:      REDACTED' 'RuleID:      generic-api-key' 'File:        home/dot_zshrc' \
+  "Fingerprint: $fingerprint"
+if [[ -n $report ]]; then
+  printf '[{"RuleID": "generic-api-key", "File": "home/dot_zshrc", "StartLine": 1, "Fingerprint": "%s"}]\n' "$fingerprint" >"$report"
+fi
 exit "$code"

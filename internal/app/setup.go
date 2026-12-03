@@ -1,7 +1,7 @@
 package app
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,12 +11,14 @@ import (
 
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
 // setup finds the state repo and sets this Mac up from it, or, when there
-// is none, captures this Mac into a new one, scans it for secrets and pushes
-// it once the operator says to, then sets this Mac up from it. Each step is
+// is none, captures this Mac into a new one, and commits and pushes it
+// through a state repo change set, reviewed and scanned for secrets, then
+// sets this Mac up from it. Each step is
 // skipped when what it leaves is already there, so running it again goes on
 // from where it stopped.
 //
@@ -25,10 +27,6 @@ import (
 // question and takes no at an offer, rather than guess.
 
 const signInNeeds = "needs a personal access token or a registered SSH key, since account passwords are refused over HTTPS; git asks for what it needs"
-
-// The exit status gitleaks is told to give when it finds a secret, apart
-// from the 1 it gives when it fails.
-const gitleaksFoundStatus = 3
 
 var (
 	gitURLRe   = regexp.MustCompile(`^(https|ssh)://([^/@]+@)?([^/@:]+)(:[0-9]+)?/(.*)$`)
@@ -113,7 +111,6 @@ type setup struct {
 	wentOn             bool
 	found              string
 	public             bool
-	secretsFound       bool
 }
 
 // dirname returns the directory part of a path, as dirname(1) does.
@@ -173,7 +170,7 @@ func (u *setup) readPathState() {
 // the reply, or the default when the reply is empty. At end-of-file, it
 // says the run stopped. Unlike askValue, it never takes the default at
 // end-of-file, and an empty default allows an empty reply.
-func (u *setup) ask(question, def string) (string, bool) {
+func (s *Session) ask(question, def string) (string, bool) {
 	hint := ""
 	if def != "" {
 		hint = " [" + def + "]"
@@ -181,7 +178,7 @@ func (u *setup) ask(question, def string) (string, bool) {
 	answer, ok := term.Prompt(question + hint + ": ")
 	if !ok {
 		term.WriteTTY("\n")
-		u.printStopped("no answer")
+		s.printStopped("no answer")
 		return "", false
 	}
 	if answer == "" {
@@ -190,32 +187,43 @@ func (u *setup) ask(question, def string) (string, bool) {
 	return answer, true
 }
 
-// choose asks a question with two choices, and the number of the default
-// one or "", until the reply is 1 or 2, or empty with a default.
-func (u *setup) choose(question, def, one, two string) (string, bool) {
-	term.WriteTTY(fmt.Sprintf("%s\n  1) %s\n  2) %s\n", question, one, two))
+// choose asks a question with numbered choices, and the number of the
+// default one or "", until the reply is one of the numbers, or empty with a
+// default.
+func (s *Session) choose(question, def string, choices ...string) (string, bool) {
+	var b strings.Builder
+	b.WriteString(question + "\n")
+	numbers := make([]string, len(choices))
+	for i, c := range choices {
+		numbers[i] = fmt.Sprint(i + 1)
+		fmt.Fprintf(&b, "  %d) %s\n", i+1, c)
+	}
+	term.WriteTTY(b.String())
+	prompt := "Choose " + strings.Join(numbers[:len(numbers)-1], ", ") + " or " + numbers[len(numbers)-1]
 	for {
-		answer, ok := u.ask("Choose 1 or 2", def)
+		answer, ok := s.ask(prompt, def)
 		if !ok {
 			return "", false
 		}
-		if answer == "1" || answer == "2" {
-			return answer, true
+		for _, n := range numbers {
+			if answer == n {
+				return answer, true
+			}
 		}
 	}
 }
 
 // askYes asks a yes-or-no question, as confirm does. At end-of-file, it
 // says the run stopped.
-func (u *setup) askYes(question string, def bool) (yes, ok bool) {
-	switch u.confirm(question, def) {
+func (s *Session) askYes(question string, def bool) (yes, ok bool) {
+	switch s.confirm(question, def) {
 	case 0:
 		return true, true
 	case 1:
 		return false, true
 	}
 	term.WriteTTY("\n")
-	u.printStopped("no answer")
+	s.printStopped("no answer")
 	return false, false
 }
 
@@ -455,107 +463,6 @@ func (u *setup) cloneAskedPath(askFirst bool) int {
 	return 1
 }
 
-// scanForSecrets scans the files at the path, which are what the commit
-// before the push takes, for secrets with gitleaks, and says what it found,
-// showing any secret redacted. It fails when gitleaks fails.
-func (u *setup) scanForSecrets() bool {
-	u.secretsFound = false
-	u.heading("Scanning " + u.path + " for secrets (gitleaks)")
-	var output string
-	var status int
-	u.withSpinner("Scanning "+u.path+" for secrets", func() {
-		output, status = run.Capture(nil, "gitleaks", "dir", u.path, "--no-banner", "--redact", "--verbose", "--log-level", "warn",
-			"--exit-code", fmt.Sprint(gitleaksFoundStatus))
-	})
-	switch status {
-	case 0:
-		u.println("No secrets detected in " + u.path + ".")
-	case gitleaksFoundStatus:
-		u.secretsFound = true
-		u.printf("%s\n\n", output)
-		fmt.Fprintln(u.Err, "Warning: gitleaks found what look like secrets in "+u.path+", shown above redacted. Pushing sends them to "+u.name+", and from there to every Mac set up from it. Remove each from its file, or move it to ~/.zshrc.local or ~/.gitconfig.local, which stay on this Mac. Nothing is committed until you say to push.")
-	default:
-		fmt.Fprintln(u.Err, output)
-		u.printStopped("gitleaks failed scanning " + u.path + ", so nothing was pushed")
-		return false
-	}
-	return true
-}
-
-// reviewBeforePush shows the path, and asks whether to push it, no by
-// default when the scan found secrets. On a no, it says how to go on.
-func (u *setup) reviewBeforePush() (yes, ok bool) {
-	u.printf("\nThe new state repo is at %s.\n", u.path)
-	yes, ok = u.askYes("Push "+u.path+" to "+u.name+" now? (You can inspect the files in another terminal first)", !u.secretsFound)
-	if !ok || yes {
-		return
-	}
-	u.println("Nothing was committed or pushed. Change the files in " + u.path + " as you need to.")
-	u.println("Run macelium setup again (or install.sh) to go on: it finds " + u.path + " already captured, and scans it and asks again before it commits and pushes.")
-	return
-}
-
-// captureAuthor returns the name and email the state repo at the path
-// gives every machine, in its chezmoi data, which author its commit. It
-// asks for either it lacks.
-func (u *setup) captureAuthor() (name, email string, ok bool) {
-	// A config file that does not exist keeps this Mac's chezmoi config
-	// out.
-	data, _ := run.Output("chezmoi", "data", "--source", u.path, "--config", u.path+"/.git/no-chezmoi-config.toml", "--format", "json")
-	var values map[string]any
-	_ = json.Unmarshal([]byte(data), &values)
-	str := func(k string) string {
-		switch v := values[k].(type) {
-		case string:
-			return v
-		case nil, bool:
-			return ""
-		default:
-			return fmt.Sprint(v)
-		}
-	}
-	name, email = str("name"), str("email")
-	if name == "" || email == "" {
-		u.println("The state repo's chezmoi data names no author for its commit.")
-	}
-	for name == "" {
-		def, _ := run.Output("git", "config", "--global", "--includes", "user.name")
-		if name, ok = u.ask("Name", def); !ok {
-			return
-		}
-	}
-	for email == "" {
-		def, _ := run.Output("git", "config", "--global", "--includes", "user.email")
-		if email, ok = u.ask("Email", def); !ok {
-			return
-		}
-	}
-	return name, email, true
-}
-
-// commitStateRepo commits what the path holds, which the scan and the
-// review saw.
-func (u *setup) commitStateRepo() bool {
-	u.heading("Committing " + u.path)
-	name, email, ok := u.captureAuthor()
-	if !ok || !u.commitCapture(u.path, name, email) {
-		u.printStopped("committing " + u.path + " failed, so nothing was pushed")
-		return false
-	}
-	return true
-}
-
-// pushStateRepo pushes the state repo's branch to its remote, setting its
-// upstream.
-func (u *setup) pushStateRepo() bool {
-	u.heading("Pushing " + u.path + " to " + u.name)
-	if u.interactive("git", "-C", u.path, "push", "-u", "origin", "HEAD") != 0 {
-		u.printStopped("git push to " + u.name + " failed")
-		return false
-	}
-	return true
-}
-
 // ghRepoCreate creates the state repo on GitHub from the path, pushing it,
 // with visibility --private or --public.
 func (u *setup) ghRepoCreate(visibility string) bool {
@@ -566,30 +473,28 @@ func (u *setup) ghRepoCreate(visibility string) bool {
 // createOnGitHub creates the state repo on GitHub from the path and pushes
 // it. A private repo GitHub refuses is offered as a public one, no by
 // default.
-func (u *setup) createOnGitHub() bool {
+func (u *setup) createOnGitHub() error {
 	visibility := "--private"
 	if u.public {
 		visibility = "--public"
 	}
 	if u.ghRepoCreate(visibility) {
-		return true
+		return nil
 	}
 	if _, status := run.Capture(nil, "gh", "repo", "view", u.repoPath); status == 0 {
-		u.printStopped("gh created " + u.repoPath + " but did not push to it; run macelium setup again to push")
-		return false
+		return errors.New("gh created " + u.repoPath + " but did not push to it; run macelium setup again to push")
 	}
 	if visibility == "--private" &&
 		u.confirm("GitHub did not create a private repo, for the reason above. Create a public one, which anyone can read, everything captured in it included?", false) == 0 &&
 		u.ghRepoCreate("--public") {
-		return true
+		return nil
 	}
-	u.printStopped("gh repo create " + u.repoPath + " failed")
-	return false
+	return errors.New("gh repo create " + u.repoPath + " failed")
 }
 
 // createStateRepo, for a GitHub repo to create (create) or a repo with no
-// refs, asks the path, captures this Mac there with init, scans it for
-// secrets, pushes it once the operator says to, and bootstraps it, each step
+// refs, asks the path, captures this Mac there with init, commits and
+// publishes it once the operator says to, and bootstraps it, each step
 // skipped when the path shows it done.
 func (u *setup) createStateRepo(create bool) int {
 	if u.github && !u.signInToGitHub() {
@@ -641,36 +546,58 @@ func (u *setup) createStateRepo(create bool) int {
 		u.heading("macelium init: " + u.path + " already holds the new state repo")
 	}
 
-	if !u.scanForSecrets() {
-		return 1
-	}
-	yes, ok := u.reviewBeforePush()
-	if !ok {
-		return 1
-	}
-	if !yes {
-		return 0
-	}
-	if !u.commitStateRepo() {
-		return 1
-	}
-
-	if create {
-		if !u.createOnGitHub() {
-			return 1
-		}
-	} else {
-		if u.pathState != "named" && u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
-			u.printStopped("git remote add origin " + u.url + " failed")
-			return 1
-		}
-		if !u.pushStateRepo() {
-			return 1
-		}
+	if status, ok := u.commitAndPublish(create); !ok {
+		return status
 	}
 
 	u.heading("macelium bootstrap " + u.path)
 	return bootstrapCheckout(u.Session, u.path)
+}
+
+// commitAndPublish commits the capture at the path through a change set,
+// reviewed, then publishes it: by creating the repo on GitHub from it
+// (create), or by pushing it to the state repo, its remote. On a no at the
+// review it ends the run with status 0, and on any other stop with 1.
+func (u *setup) commitAndPublish(create bool) (int, bool) {
+	review := &staterepo.Review{Target: u.name}
+	if u.github {
+		review.Visibility = "PRIVATE"
+		if u.public {
+			review.Visibility = "PUBLIC"
+		}
+	}
+	c, err := u.commitCapture(u.path, nil, review, "run macelium setup again")
+	switch {
+	case errors.Is(err, staterepo.ErrDeclined):
+		u.println("Nothing was committed or pushed. Change the files in " + u.path + " as you need to.")
+		u.println("Run macelium setup again (or install.sh) to go on: it finds " + u.path + " already captured, and reviews and scans it again before it commits and pushes.")
+		return 0, false
+	case errors.Is(err, staterepo.ErrNoAnswer):
+		return 1, false
+	case errors.Is(err, staterepo.ErrFound):
+		u.printStopped("gitleaks found what look like secrets in " + u.path + ", so nothing was committed or pushed")
+		return 1, false
+	case err != nil:
+		u.printStopped(err.Error() + ", so nothing was committed or pushed")
+		return 1, false
+	}
+
+	var publish func() error
+	if create {
+		publish = u.createOnGitHub
+	} else if u.pathState != "named" && u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
+		u.printStopped("git remote add origin " + u.url + " failed")
+		return 1, false
+	}
+	switch err := c.Publish(publish); {
+	case errors.Is(err, staterepo.ErrFound):
+		u.printStopped("gitleaks found what look like secrets in the commits to push, so nothing was pushed")
+		return 1, false
+	case err != nil:
+		u.printStopped(err.Error())
+		return 1, false
+	}
+	return 0, true
 }
 
 // goOnFromFound goes on from what findRepo found. then is what to do with a
