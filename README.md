@@ -26,9 +26,9 @@ brew install dbaggott/tap/macelium && macelium setup
 
 ## How it works
 
-1. **Onboard (once):** Capture your current Mac into a git repo, automatically scanned for secrets with [gitleaks](https://github.com/gitleaks/gitleaks) before anything is pushed.
-2. **Watch & sync (ongoing):** A scheduled Homebrew service checks for drift and notifies you when your Mac and repo diverge, allowing you to resolve the differences.
-3. **Bootstrap (new Mac):** Run the install command on a fresh machine to configure it from your repo.
+1. **Onboard (once):** Captures your Mac's setup into a personal Git state repository, scanning for secrets via [gitleaks](https://github.com/gitleaks/gitleaks) prior to pushing.
+2. **Watch & sync (ongoing):** Schedules a Homebrew service to watch for drift and notifies you when your Mac and state repo diverge, allowing you to resolve the differences.
+3. **Bootstrap (new Mac):** Configures a fresh machine directly from your state repo using a single install command.
 
 ---
 
