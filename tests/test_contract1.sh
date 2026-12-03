@@ -9,14 +9,16 @@ contract1_state() {
 }
 
 # The keys of plan --notify's line, in order, after its timestamp, compared
-# with those a 2b3b488 build printed for the same fixture.
+# with those a 2b3b488 build printed for the same fixture: a new check's key
+# goes only after the last of them and before notified=.
 test_plan_notify_on_contract1_keeps_the_log_lines_keys() {
   contract1_state
   run plan --notify
   assert_status 2
-  local keys
+  local keys want
   keys=$(head -n 1 "$out" | tr ' ' '\n' | tail -n +2 | cut -d = -f 1 | paste -sd ' ' -)
-  [[ $keys == "$(cat "$root/tests/fixtures/contract1-notify-keys")" ]] || fail "keys: $keys"
+  want=$(sed 's/ notified$/ guard notified/' "$root/tests/fixtures/contract1-notify-keys")
+  [[ $want == *" hooks guard notified" && $keys == "$want" ]] || fail "keys: $keys"
 }
 
 test_plan_on_contract1_lists_its_drift() {

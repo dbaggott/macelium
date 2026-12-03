@@ -5,6 +5,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/component/mise"
 	"github.com/dbaggott/macelium/internal/component/repo"
@@ -20,6 +21,7 @@ var registry = []func() component.Component{
 	mise.New,
 	macos.New,
 	apps.New,
+	guard.New,
 }
 
 func newComponents() []component.Component {
