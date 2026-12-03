@@ -100,10 +100,12 @@ Declarative macOS settings, one per line (`\` supported for line continuation). 
 Files on one Mac that change what the state repo declares for it alone. They are never committed.
 
 * `Brewfile.local` — A Brewfile of this Mac's own packages, checked and installed after the state repo's `Brewfile` (and only when the state repo has one).
-* `Brewfile.exclude` — Entries of the state repo's `Brewfile` to leave out on this Mac, one `brew "x"`, `cask "x"` or `tap "x"` line each, spelled as the `Brewfile` spells them (`#` comments allowed). An excluded entry is neither reported missing nor installed. Only an entry whose whole statement is on its own line can be excluded; an exclusion matching none makes `plan` exit 1, naming it.
+* `Brewfile.exclude` — Entries of the state repo's `Brewfile` to leave out on this Mac, one `brew "x"`, `cask "x"` or `tap "x"` line each, spelled as the `Brewfile` spells them (`#` comments allowed). An excluded entry is neither reported missing nor installed, nor reported unlisted when it is installed. Only an entry whose whole statement is on its own line can be excluded; an exclusion matching none makes `plan` exit 1, naming it.
 * `macos.local.sh` — This Mac's settings list, read after `macos.sh` by `plan`, `apply` and `settings`. It takes every `macos.sh` declaration, and the last declaration of a setting wins; `restart_on_change` and `sandboxed_app` from both lists combine, and `touch_id_sudo` in either turns it on. Two declarations are valid only here:
   * `unmanaged [--current-host] <domain> <key>` — Neither compares nor writes the setting on this Mac.
   * `unmanaged_hotkey <id>` — Neither compares nor writes the disabled hotkey on this Mac.
+
+  An `unmanaged` or `unmanaged_hotkey` naming nothing either list declares makes `plan` exit 1, naming it.
 
 ```sh
 # ~/.config/macelium/macos.local.sh
