@@ -5,7 +5,7 @@
 
 # The guided setup's fakes, guided_mac and the rest, without test_setup.sh's
 # tests, which run from that file.
-# shellcheck source=tests/test_setup.sh
+# shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/test_setup.sh"
 # shellcheck disable=SC2046 # one function name a word
 unset -f $(declare -F | awk '$3 ~ /^test_setup/ { print $3 }')
