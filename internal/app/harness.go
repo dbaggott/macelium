@@ -76,5 +76,6 @@ func HarnessLoggedStep(name, log string, tick time.Duration, argv []string) (int
 // as bootstrap does, for the tests' state repos, which no bootstrap makes.
 func HarnessInstallGuard(repo string) error {
 	s := NewSession("", "")
-	return guard.NewComponent().Install(s.executor(), &component.Env{Repo: repo})
+	_, err := guard.NewComponent().Install(s.executor(), &component.Env{Repo: repo})
+	return err
 }

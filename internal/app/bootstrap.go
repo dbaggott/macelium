@@ -439,10 +439,13 @@ func (s *Session) Bootstrap(checkout string) int {
 
 	// The hooks scan commits and pushes made by hand in the checkout.
 	s.heading("Guard hooks")
-	if err := guard.NewComponent().Install(s.executor(), env); err != nil {
+	switch skipped, err := guard.NewComponent().Install(s.executor(), env); {
+	case err != nil:
 		s.recordStep("Guard hooks", "failed")
 		s.println("Failed: " + err.Error())
-	} else {
+	case skipped:
+		s.recordStep("Guard hooks", "skipped")
+	default:
 		s.recordStep("Guard hooks", "ok")
 	}
 

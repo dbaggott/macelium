@@ -9,6 +9,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/paths"
 )
 
 // newRepo returns a new repo's work tree, with git's global config empty.
@@ -62,9 +63,11 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 
 	path := filepath.Join(hooks, "pre-push")
 	for change, want := range map[string]string{
-		"unmarked": "not macelium's",
-		"version":  "macelium-guard v0",
-		"content":  "changed",
+		"unmarked":       "not macelium's",
+		"version":        "macelium-guard v0",
+		"damaged marker": "macelium-guard v1-local",
+		"content":        "changed",
+		"mode":           "not executable",
 	} {
 		text := Script("pre-push")
 		switch change {
@@ -72,10 +75,19 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 			text = "#!/bin/sh\nexit 0\n"
 		case "version":
 			text = strings.Replace(text, markerPrefix+"1", markerPrefix+"0", 1)
+		case "damaged marker":
+			text = strings.Replace(text, markerPrefix+"1", markerPrefix+"1-local", 1)
 		case "content":
 			text += "exit 0\n"
 		}
 		componenttest.Write(t, path, text)
+		mode := os.FileMode(0o755)
+		if change == "mode" {
+			mode = 0o644
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
 		c, items := check(t, repo)
 		if len(items) != 1 || items[0].Current != want || items[0].Key != "guard:hook:pre-push" {
 			t.Fatalf("%s: items %+v", change, items)
@@ -84,7 +96,33 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 		if err := c.Restore(x, &component.Env{Repo: repo}, items); err != nil {
 			t.Fatalf("%s: %v", change, err)
 		}
+		// Only a hook without the marker is the operator's, to keep.
+		if paths.Exists(path+".local") != (change == "unmarked") {
+			t.Errorf("%s: pre-push.local exists: %v", change, paths.Exists(path+".local"))
+		}
 		_ = os.Remove(path + ".local")
+		if _, items := check(t, repo); len(items) != 0 {
+			t.Errorf("%s: after the restore: %+v", change, items)
+		}
+	}
+}
+
+// A symlink that leads nowhere is the operator's, as any other hook there.
+func TestReinstallingMovesADanglingSymlinkAside(t *testing.T) {
+	repo := newRepo(t)
+	path := filepath.Join(repo, ".git", "hooks", "pre-commit")
+	if err := os.Symlink(filepath.Join(repo, "gone"), path); err != nil {
+		t.Fatal(err)
+	}
+	_, items := check(t, repo)
+	if len(items) != 2 || items[0].Current != "not macelium's" {
+		t.Fatalf("items %+v", items)
+	}
+	if _, err := NewComponent().Install(&componenttest.Executor{}, &component.Env{Repo: repo}); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(path + ".local"); err != nil || target != filepath.Join(repo, "gone") {
+		t.Errorf("pre-commit.local: %q, %v", target, err)
 	}
 }
 
@@ -93,7 +131,7 @@ func TestReinstallingMovesAHookNotMaceliumsAsideOnce(t *testing.T) {
 	path := filepath.Join(repo, ".git", "hooks", "pre-commit")
 	componenttest.Write(t, path, "#!/bin/sh\necho own\n")
 	x := &componenttest.Executor{}
-	if err := NewComponent().Install(x, &component.Env{Repo: repo}); err != nil {
+	if _, err := NewComponent().Install(x, &component.Env{Repo: repo}); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(path + ".local"); string(data) != "#!/bin/sh\necho own\n" {
@@ -107,9 +145,12 @@ func TestReinstallingMovesAHookNotMaceliumsAsideOnce(t *testing.T) {
 	}
 	// Another of the operator's own, with a pre-commit.local there already.
 	componenttest.Write(t, path, "#!/bin/sh\necho another\n")
-	err := NewComponent().Install(x, &component.Env{Repo: repo})
+	_, err := NewComponent().Install(x, &component.Env{Repo: repo})
 	if err == nil || !strings.Contains(err.Error(), "merge them into "+path+".local") {
 		t.Errorf("err %v", err)
+	}
+	if _, items := check(t, repo); len(items) != 1 || !strings.Contains(items[0].Summary, "merge them into "+path+".local") {
+		t.Errorf("items %+v", items)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "#!/bin/sh\necho another\n" {
 		t.Errorf("pre-commit changed: %q", data)
@@ -125,6 +166,7 @@ func TestHooksDir(t *testing.T) {
 		{"unset", "", "", filepath.Join(repo, ".git", "hooks"), ""},
 		{"local, outside", "--local", outside, outside, ""},
 		{"local, inside", "--local", ".githooks", filepath.Join(repo, ".githooks"), "inside the work tree"},
+		{"local, the git directory's", "--local", ".git/hooks", filepath.Join(repo, ".git", "hooks"), ""},
 		{"global", "--global", outside, outside, "git's global config"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

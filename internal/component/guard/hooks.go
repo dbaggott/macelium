@@ -2,7 +2,6 @@ package guard
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -32,6 +31,10 @@ set -u
 PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
 here=$(dirname "$0")
 root=$(git rev-parse --show-toplevel) || exit
+if ! command -v gitleaks >/dev/null; then
+  echo "macelium-guard: gitleaks is not installed, or not on PATH, so the %[4]s is refused: brew install gitleaks" >&2
+  exit 1
+fi
 
 # Takes gitleaks's arguments. Scans the tree, reading its allowlist, and
 # exits when gitleaks finds a secret or fails.
@@ -95,14 +98,13 @@ func Script(name string) string {
 	panic("guard: no hook " + name)
 }
 
-// marker returns the version a hook's marker line names, and whether it
-// has one.
-func marker(text string) (int, bool) {
+// marker returns the version a hook's marker line names, as written, and
+// whether it has the line, which makes it macelium's.
+func marker(text string) (string, bool) {
 	for _, line := range strings.Split(text, "\n") {
 		if v, ok := strings.CutPrefix(line, markerPrefix); ok {
-			n, err := strconv.Atoi(strings.TrimSpace(v))
-			return n, err == nil
+			return v, true
 		}
 	}
-	return 0, false
+	return "", false
 }

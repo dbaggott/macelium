@@ -126,7 +126,8 @@ test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
     run_tty y -- "$tool" apply
     assert_status 0
     assert_order "$out" "==> Guard hooks" "Installed $dir/pre-push" "Apply complete"
-    # The marker gone, the hook moved aside; once there, it is replaced.
+    # Reinstalling over the unmarked hook moved it aside, where it would run
+    # first and keep the next change from starting from macelium's alone.
     rm -f "$dir/pre-push.local"
     run plan
     assert_status 0
@@ -153,6 +154,8 @@ test_guard_writes_nothing_where_core_hooks_path_is_set_globally() {
   mkdir -p "$HOME/hooks"
   git config --global core.hooksPath "$HOME/hooks"
   assert_guard_writes_nothing_in "$HOME/hooks" "core.hooksPath is set in git's global config"
+  run_tty -- "$tool" bootstrap "$state"
+  assert_order "$out" "==> Guard hooks" "Not installed: pre-commit: missing from $HOME/hooks" "Steps:" "skipped Guard hooks"
 }
 
 test_guard_writes_nothing_where_core_hooks_path_is_inside_the_work_tree() {

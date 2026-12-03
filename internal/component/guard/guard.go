@@ -73,7 +73,12 @@ func HooksDir(repo string) (Dir, error) {
 	if status != 0 {
 		return Dir{}, errors.New(run.Failure("git rev-parse --show-toplevel", top, status))
 	}
-	if within(resolve(d.Path), resolve(top)) {
+	gitDir, status := run.Capture(nil, "git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if status != 0 {
+		return Dir{}, errors.New(run.Failure("git rev-parse --git-common-dir", gitDir, status))
+	}
+	// The git directory may sit inside the work tree, but is no part of it.
+	if path := resolve(d.Path); within(path, resolve(top)) && !within(path, resolve(gitDir)) {
 		d.Foreign = "core.hooksPath is set to a directory inside the work tree, which only macelium's commits change"
 	}
 	return d, nil
@@ -130,30 +135,35 @@ func compare(dir Dir, hook string) (component.Item, bool, error) {
 		Component: name, Key: "guard:hook:" + hook, Source: path,
 		Declared: fmt.Sprintf("macelium-guard v%d", Version),
 	}
-	data, err := os.ReadFile(path)
-	text := string(data)
+	text, exists, err := read(path)
+	if err != nil {
+		return item, false, err
+	}
+	info, _ := os.Stat(path)
+	v, ours := marker(text)
+	item.Kind = component.Modified
 	switch {
-	case errors.Is(err, os.ErrNotExist):
+	case !exists:
 		item.Kind, item.Current = component.Missing, "missing"
 		item.Summary = hook + ": missing from " + dir.Path
-	case err != nil:
-		return item, false, err
-	case text == Script(hook):
-		return item, false, nil
+	case !ours && paths.Exists(path+".local"):
+		item.Current = "not macelium's"
+		item.Summary = fmt.Sprintf("%s: %s is not macelium's, and %s.local exists too: merge them into %s.local and remove %s before reinstalling", hook, path, path, path, path)
+	case !ours:
+		item.Current = "not macelium's"
+		item.Summary = fmt.Sprintf("%s: %s is not macelium's; reinstalling moves it to %s.local, which runs first", hook, path, hook)
+	case v != fmt.Sprint(Version):
+		item.Current = "macelium-guard v" + v
+		item.Summary = fmt.Sprintf("%s: macelium-guard v%s, and this macelium writes v%d", hook, v, Version)
+	case text != Script(hook):
+		item.Current = "changed"
+		item.Summary = hook + ": differs from what this macelium writes"
+	case info == nil || info.Mode().Perm()&0o111 == 0:
+		// git skips a hook it cannot execute.
+		item.Current = "not executable"
+		item.Summary = hook + ": " + path + " is not executable, so git does not run it"
 	default:
-		item.Kind = component.Modified
-		v, ok := marker(text)
-		switch {
-		case !ok:
-			item.Current = "not macelium's"
-			item.Summary = fmt.Sprintf("%s: %s is not macelium's; reinstalling moves it to %s.local, which runs first", hook, path, hook)
-		case v != Version:
-			item.Current = fmt.Sprintf("macelium-guard v%d", v)
-			item.Summary = fmt.Sprintf("%s: macelium-guard v%d, and this macelium writes v%d", hook, v, Version)
-		default:
-			item.Current = "changed"
-			item.Summary = hook + ": differs from what this macelium writes"
-		}
+		return item, false, nil
 	}
 	if dir.Foreign != "" {
 		// Nothing to restore: skipping is the only choice.
@@ -198,12 +208,31 @@ func installItems(x component.Executor, env *component.Env, items []component.It
 	return nil
 }
 
+// read returns the hook's text, and whether anything is at its path: a
+// symlink that leads nowhere is there, with no text.
+func read(path string) (string, bool, error) {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	} else if err != nil {
+		return "", false, err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", true, err
+	}
+	return string(data), true, nil
+}
+
 // install writes the hook into dir. A hook there that is not macelium's
 // moves to <hook>.local first, for macelium's to run.
 func install(dir, hook string) error {
 	path := filepath.Join(dir, hook)
-	if data, err := os.ReadFile(path); err == nil {
-		if _, ours := marker(string(data)); !ours {
+	text, exists, err := read(path)
+	if err != nil {
+		return err
+	}
+	if exists {
+		if _, ours := marker(text); !ours {
 			local := path + ".local"
 			if paths.Exists(local) {
 				return fmt.Errorf("%s is not macelium's, and %s exists too: merge them into %s and remove %s, then run macelium apply again", path, local, local, path)
@@ -212,8 +241,6 @@ func install(dir, hook string) error {
 				return err
 			}
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -239,23 +266,25 @@ func install(dir, hook string) error {
 }
 
 // Install checks the hooks, then installs each that differs from what this
-// macelium writes, where macelium may write it, as bootstrap does.
-func (c *Component) Install(x component.Executor, env *component.Env) error {
+// macelium writes, where macelium may write it, as bootstrap does. It
+// reports whether it left any out for that.
+func (c *Component) Install(x component.Executor, env *component.Env) (skipped bool, err error) {
 	c.Check(env, false)
 	if c.guard.Result == component.Error {
-		return errors.New(c.guard.Detail)
+		return false, errors.New(c.guard.Detail)
 	}
 	if len(c.guard.Items) == 0 {
 		fmt.Fprintln(x.Out(), "Installed already.")
-		return nil
+		return false, nil
 	}
 	var restore []component.Item
 	for _, item := range c.guard.Items {
 		if item.Offers(component.Restore) {
 			restore = append(restore, item)
 		} else {
+			skipped = true
 			fmt.Fprintln(x.Out(), "Not installed: "+item.Summary)
 		}
 	}
-	return installItems(x, env, restore)
+	return skipped, installItems(x, env, restore)
 }
