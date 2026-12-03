@@ -263,14 +263,16 @@ unmanaged d gone
 }
 
 func TestLoadCombinesRestartsSandboxesAndTouchID(t *testing.T) {
-	l, why, _, _ := loadBoth(t, "restart_on_change d A\nsandboxed_app s.one One\n", "restart_on_change d B\nsandboxed_app s.two Two\ntouch_id_sudo\n")
+	l, why, _, _ := loadBoth(t, "restart_on_change d A\nsandboxed_app s.one One\nsandboxed_app s.two Two\n",
+		"restart_on_change d B\nsandboxed_app s.three Three\nsandboxed_app s.one Renamed\ntouch_id_sudo\n")
 	if l == nil {
 		t.Fatal(why)
 	}
 	if got := l.RestartsFor("d"); !reflect.DeepEqual(got, []string{"A", "B"}) {
 		t.Errorf("restarts %q", got)
 	}
-	if l.SandboxOf("s.one") != 0 || l.SandboxOf("s.two") != 1 || !l.TouchID {
+	want := []Sandbox{{Domain: "s.one", App: "Renamed"}, {Domain: "s.two", App: "Two"}, {Domain: "s.three", App: "Three"}}
+	if !reflect.DeepEqual(l.Sandboxes, want) || !l.TouchID {
 		t.Errorf("list %+v", l)
 	}
 	if l, _, _, _ := loadBoth(t, "touch_id_sudo\n", "setting d k int 1\n"); l == nil || !l.TouchID {
@@ -292,5 +294,45 @@ func TestLoadTakesUnmanagedOnlyFromTheLocalList(t *testing.T) {
 		local + ":2: unmanaged_hotkey takes a hotkey id"
 	if why != want {
 		t.Errorf("got:\n%s\nwant:\n%s", why, want)
+	}
+}
+
+func TestLoadNamesAnUnmanagedThatNamesNoDeclaredSetting(t *testing.T) {
+	_, why, _, local := loadBoth(t, "setting d k int 1\ndisabled_hotkey 64 65535 49 1048576\n",
+		"unmanaged d k\nunmanaged --current-host d k\nunmanaged d kk\nunmanaged_hotkey 64\nunmanaged_hotkey 065\n")
+	want := "the settings list leaves unmanaged what no list declares:\n" +
+		local + ":2: unmanaged --current-host d k\n" +
+		local + ":3: unmanaged d kk\n" +
+		local + ":5: unmanaged_hotkey 065"
+	if why != want {
+		t.Errorf("got:\n%s\nwant:\n%s", why, want)
+	}
+}
+
+func TestLoadNamesALocalListItCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	shared, local := filepath.Join(dir, "macos.sh"), filepath.Join(dir, "macos.local.sh")
+	if err := os.WriteFile(shared, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(local, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, why := Load(shared, local); why != "cannot read the settings list "+local {
+		t.Errorf("got %q", why)
+	}
+}
+
+func TestASettingsSourceIsItsListAsGiven(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("list.sh", []byte("setting d k int 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, why := Load("list.sh", "")
+	if l == nil {
+		t.Fatal(why)
+	}
+	if l.Settings[0].Source != "list.sh" {
+		t.Errorf("source %q", l.Settings[0].Source)
 	}
 }

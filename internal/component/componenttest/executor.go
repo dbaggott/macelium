@@ -42,6 +42,10 @@ func (x *Executor) Interactive(name string, args ...string) int {
 func (x *Executor) LoggedStep(_ string, argv ...string) int {
 	return x.Interactive(argv[0], argv[1:]...)
 }
+func (x *Executor) FailedStep(name, why string) {
+	x.Heading(name)
+	x.Output.WriteString("Failed: " + why + "\n")
+}
 func (x *Executor) LoggedStepInput(_, input string, argv ...string) int {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin = strings.NewReader(input)

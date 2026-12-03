@@ -132,3 +132,29 @@ func TestInstallSendsTheSharedBrewfileLessItsExclusions(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestTheUnlistedCheckCountsAnExcludedEntryListed(t *testing.T) {
+	read := filepath.Join(t.TempDir(), "read")
+	componenttest.Stub(t, "brew", `case "$2" in cleanup) cat >"`+read+`" ;; *) cat >/dev/null ;; esac`)
+	env := excludeEnv(t, "brew \"hello\"\nbrew \"wget\"\n", "brew \"wget\"\n")
+	New().Check(env, false)
+	data, err := os.ReadFile(read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `brew "wget"`) {
+		t.Errorf("cleanup read %q, without the excluded entry", data)
+	}
+}
+
+func TestInstallFailsTheSharedStepWhenAnExclusionCannotApply(t *testing.T) {
+	componenttest.Stub(t, "brew", "exit 0")
+	env := excludeEnv(t, "brew \"hello\"\n", "brew \"wget\"\n")
+	x := &componenttest.Executor{}
+	if failed := Install(x, env, true); failed != "brew bundle, the state repo's Brewfile" {
+		t.Errorf("failed %q", failed)
+	}
+	if !strings.Contains(x.Output.String(), "Failed: these exclusions match no simple single-line entry") {
+		t.Errorf("output %q", x.Output.String())
+	}
+}

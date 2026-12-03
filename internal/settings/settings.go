@@ -120,35 +120,39 @@ var (
 
 // Load reads the list at path, then this Mac's own list at local when there
 // is a file there, and merges them. It returns why, as the plan says it, when
-// either cannot be read or declares something wrongly.
+// either cannot be read or declares something wrongly, or an unmanaged names
+// no setting either declares.
 func Load(path, local string) (*List, string) {
-	// A path with no slash is shown as the shell's source would take it.
-	if !strings.Contains(path, "/") {
-		path = "./" + path
-	}
-	r := &reading{List: &List{}, unmanaged: map[string]bool{}}
+	r := &reading{List: &List{}, unmanaged: map[string]string{}}
 	if why := r.read(path, false); why != "" {
 		return nil, why
 	}
-	if _, err := os.Stat(local); err == nil {
+	if _, err := os.Stat(local); !errors.Is(err, fs.ErrNotExist) {
 		if why := r.read(local, true); why != "" {
 			return nil, why
 		}
 	}
-	return r.merged(), ""
+	return r.merged()
 }
 
 // reading is a list as its files are read: every setting each declares, in
-// order, and the ids of those the local list leaves unmanaged.
+// order, and the ids of those the local list leaves unmanaged, each with
+// where it does.
 type reading struct {
 	*List
 	source    string
 	local     bool
-	unmanaged map[string]bool
+	line      int
+	unmanaged map[string]string
 }
 
 // read reads one list's declarations into r.
 func (r *reading) read(path string, local bool) string {
+	r.source, r.local = path, local
+	// A path with no slash is shown as the shell's source would take it.
+	if !strings.Contains(path, "/") {
+		path = "./" + path
+	}
 	f, errs, err := declare.Read(path, declarations)
 	var notRead *fs.PathError
 	if errors.As(err, &notRead) {
@@ -160,8 +164,8 @@ func (r *reading) read(path string, local bool) string {
 	if len(f.Stray) > 0 {
 		return "the settings list holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n")
 	}
-	r.source, r.local = path, local
 	for _, d := range f.Declarations {
+		r.line = d.Line
 		if msg := r.declare(d.Name, d.Args); msg != "" {
 			errs = append(errs, fmt.Sprintf("%s:%d: %s", path, d.Line, msg))
 		}
@@ -173,14 +177,19 @@ func (r *reading) read(path string, local bool) string {
 }
 
 // merged returns the list with each setting as its last declaration has it,
-// where its first stood, leaving out those unmanaged.
-func (r *reading) merged() *List {
+// where its first stood, leaving out those unmanaged, and each sandboxed
+// domain's app as its last declaration names it. It returns why when an
+// unmanaged names no setting either list declares, which would otherwise
+// leave a misspelt one managed.
+func (r *reading) merged() (*List, string) {
 	l := *r.List
-	l.Settings = nil
+	l.Settings, l.Sandboxes = nil, nil
 	at := map[string]int{}
+	matched := map[string]bool{}
 	for _, s := range r.Settings {
 		id := s.id()
-		if r.unmanaged[id] {
+		if _, ok := r.unmanaged[id]; ok {
+			matched[id] = true
 			continue
 		}
 		if i, ok := at[id]; ok {
@@ -190,7 +199,30 @@ func (r *reading) merged() *List {
 		at[id] = len(l.Settings)
 		l.Settings = append(l.Settings, s)
 	}
-	return &l
+	for _, sb := range r.Sandboxes {
+		if i := l.SandboxOf(sb.Domain); i >= 0 {
+			l.Sandboxes[i] = sb
+		} else {
+			l.Sandboxes = append(l.Sandboxes, sb)
+		}
+	}
+	var unmatched []string
+	for id, where := range r.unmanaged {
+		if !matched[id] {
+			unmatched = append(unmatched, where)
+		}
+	}
+	if len(unmatched) > 0 {
+		sort.Strings(unmatched)
+		return nil, "the settings list leaves unmanaged what no list declares:\n" + strings.Join(unmatched, "\n")
+	}
+	return &l, ""
+}
+
+// unmanage records that the setting id names is unmanaged, at the
+// declaration being read.
+func (r *reading) unmanage(id, declaration string) {
+	r.unmanaged[id] = fmt.Sprintf("%s:%d: %s", r.source, r.line, declaration)
 }
 
 // declare records a declaration, or returns what it gets wrong.
@@ -261,6 +293,7 @@ func (r *reading) declare(name string, args []string) string {
 		if !r.local {
 			return "unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
 		}
+		declaration := strings.Join(append([]string{name}, args...), " ")
 		host := false
 		if len(args) > 0 && args[0] == "--current-host" {
 			host, args = true, args[1:]
@@ -272,7 +305,7 @@ func (r *reading) declare(name string, args []string) string {
 		if domain == "-g" {
 			domain = "NSGlobalDomain"
 		}
-		r.unmanaged[Setting{CurrentHost: host, Domain: domain, Key: args[1]}.id()] = true
+		r.unmanage(Setting{CurrentHost: host, Domain: domain, Key: args[1]}.id(), declaration)
 	case "unmanaged_hotkey":
 		if !r.local {
 			return "unmanaged_hotkey is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
@@ -280,7 +313,7 @@ func (r *reading) declare(name string, args []string) string {
 		if len(args) != 1 || !unsignedRe.MatchString(args[0]) {
 			return "unmanaged_hotkey takes a hotkey id"
 		}
-		r.unmanaged[hotkey(args, "", false).id()] = true
+		r.unmanage(hotkey(args, "", false).id(), "unmanaged_hotkey "+args[0])
 	}
 	return ""
 }

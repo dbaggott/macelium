@@ -75,13 +75,19 @@ func Brewfiles(env *component.Env) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return withLocal(env, shared), nil
+}
+
+// withLocal returns shared, a state repo's Brewfile, then the machine's
+// local one, when it has one.
+func withLocal(env *component.Env, shared string) string {
 	// A Brewfile without a final newline would otherwise join the next one.
 	all := shared + "\n"
 	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
 		data, _ := os.ReadFile(local)
 		all += string(data)
 	}
-	return all, nil
+	return all
 }
 
 // bundle runs brew bundle with the Brewfiles on stdin.
@@ -118,7 +124,10 @@ func (c *Component) Check(env *component.Env, full bool) {
 	if full {
 		c.updateWarning = updateHomebrew()
 	}
-	c.checkUnlisted(env, brewfiles)
+	// An excluded entry still counts as listed, so one installed is not
+	// reported unlisted, with advice to list what is listed.
+	unfiltered, _ := os.ReadFile(env.Brewfile)
+	c.checkUnlisted(env, withLocal(env, string(unfiltered)))
 	c.checkMissing(env, brewfiles)
 	if full {
 		c.checkOutdated(env, brewfiles)
@@ -337,6 +346,9 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 	if paths.IsFile(LocalBrewfile(env.Home)) && !paths.Exists(env.Brewfile) {
 		warnings = append(warnings, "macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile, and "+env.Brewfile+" does not exist: its packages are not checked or installed")
 	}
+	if paths.IsFile(ExcludeFile(env.Home)) && !paths.Exists(env.Brewfile) {
+		warnings = append(warnings, "macelium reads ~/.config/macelium/Brewfile.exclude only with the state repo's Brewfile, and "+env.Brewfile+" does not exist: its exclusions apply to nothing")
+	}
 	return sections, warnings
 }
 
@@ -448,8 +460,7 @@ func Install(x component.Executor, env *component.Env, stop bool) string {
 	failed := ""
 	const sharedStep = "brew bundle, the state repo's Brewfile"
 	if shared, err := SharedBrewfile(env); err != nil {
-		x.Heading(sharedStep)
-		fmt.Fprintln(x.Err(), "Failed: "+err.Error())
+		x.FailedStep(sharedStep, err.Error())
 		failed = sharedStep
 	} else if x.LoggedStepInput(sharedStep, shared, "brew", "bundle", "--file=-") != 0 {
 		failed = sharedStep

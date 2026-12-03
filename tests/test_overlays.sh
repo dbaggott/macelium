@@ -97,3 +97,22 @@ test_an_exclusion_that_is_not_an_entry_is_a_plan_error() {
   assert_status 1
   assert_contains "$err" "$HOME/.config/macelium/Brewfile.exclude:1: brew \"hello\", args: []"
 }
+
+test_an_overlay_without_its_state_repo_file_is_warned_about() {
+  make_state macelium.conf $'contract 1\n'
+  local_file macos.local.sh $'setting -g KeyRepeat int 1\n'
+  local_file Brewfile.exclude $'brew "hello"\n'
+  run plan
+  assert_status 0
+  assert_contains "$err" "Warning: macelium reads ~/.config/macelium/macos.local.sh only with the state repo's settings list, and $state/macos.sh does not exist: its settings are not checked or written"
+  assert_contains "$err" "Warning: macelium reads ~/.config/macelium/Brewfile.exclude only with the state repo's Brewfile, and $state/Brewfile does not exist: its exclusions apply to nothing"
+}
+
+test_bootstrap_preflight_names_an_exclusion_that_cannot_apply() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  local_file Brewfile.exclude $'cask "absent"\n'
+  run_tty -- "$tool" bootstrap "$state"
+  assert_status 1
+  assert_contains "$out" "$HOME/.config/macelium/Brewfile.exclude:1: cask \"absent\""
+  assert_not_contains "$out" "Could not list the apps Homebrew would take over"
+}

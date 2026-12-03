@@ -197,8 +197,12 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	c.macos.Found(items)
 }
 
-func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
-	return []component.Section{{Text: component.List("macOS settings", component.Summaries(c.macos.Items))}}, nil
+func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
+	var warnings []string
+	if c.Skipped() && paths.IsFile(settings.LocalList(env.Home)) {
+		warnings = append(warnings, "macelium reads ~/.config/macelium/macos.local.sh only with the state repo's settings list, and "+env.Settings+" does not exist: its settings are not checked or written")
+	}
+	return []component.Section{{Text: component.List("macOS settings", component.Summaries(c.macos.Items))}}, warnings
 }
 
 // Restore writes the settings that differ, when the plan found any.

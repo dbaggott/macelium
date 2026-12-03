@@ -46,14 +46,10 @@ func terminalApp() string {
 }
 
 // appsToAdopt returns the path of each app brew bundle would adopt: one in
-// /Applications that a cask either Brewfile lists would install, while
-// Homebrew has not installed that cask. It returns why when the Brewfiles
-// or the casks cannot be read.
-func (s *Session) appsToAdopt() ([]string, string) {
-	brewfiles, err := brew.Brewfiles(s.env())
-	if err != nil {
-		return nil, err.Error()
-	}
+// /Applications that a cask brewfiles lists would install, while
+// Homebrew has not installed that cask. It returns why when the casks cannot
+// be read.
+func (s *Session) appsToAdopt(brewfiles string) ([]string, string) {
 	cmd := exec.Command("brew", "bundle", "list", "--cask", "--file=-")
 	cmd.Stdin = strings.NewReader(brewfiles)
 	var stderr strings.Builder
@@ -152,7 +148,9 @@ func (s *Session) checkPreflight() (string, *settings.List) {
 		problem("chezmoi is not installed: `brew install chezmoi`.")
 	}
 	if paths.Exists(s.stateBrewfile) {
-		if apps, why := s.appsToAdopt(); why != "" {
+		if brewfiles, err := brew.Brewfiles(s.env()); err != nil {
+			problem(err.Error())
+		} else if apps, why := s.appsToAdopt(brewfiles); why != "" {
 			problem("Could not list the apps Homebrew would take over, to check that it may:\n" + why)
 		} else {
 			blocked := ""
