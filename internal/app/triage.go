@@ -327,10 +327,13 @@ type decided struct {
 }
 
 // noEdit reports whether no edit by hand can resolve a refusal of an
-// adopted item: it names no file, or the item is adopted for this Mac only
-// and the file is the state repo's, whose edit would be for every Mac.
-func noEdit(r decided) bool {
-	return r.Path == "" || (r.choice == component.AdoptLocal && !filepath.IsAbs(r.Path))
+// adopted item: it names no file; or the file is the state repo's, and the
+// item is adopted for this Mac only, whose edit would be for every Mac, or
+// the adoption publishes by pr, whose edit is in a worktree that no restore
+// on this Mac reads.
+func (s *Session) noEdit(r decided) bool {
+	shared := r.Path != "" && !filepath.IsAbs(r.Path)
+	return r.Path == "" || shared && (r.choice == component.AdoptLocal || s.publish == staterepo.PR)
 }
 
 // refusalLine returns a refusal on one line: its item, then why.
@@ -369,7 +372,7 @@ func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet)
 		var ran bool
 		var err error
 		switch {
-		case noEdit(r):
+		case s.noEdit(r):
 			r.Path = ""
 			_, err = s.offerEditor(notAdopted, r.Refusal, "", nil)
 		case filepath.IsAbs(r.Path):
@@ -449,6 +452,11 @@ func (s *Session) execute(decisions []decision) int {
 		if cs, err = open(s.changeSetUI(), s.repo, touches); err != nil {
 			s.printStopped(err.Error())
 			return 1
+		}
+		// The pull request goes to the repo the branch is pushed to, not
+		// the one gh would pick from the checkout's remotes.
+		if host, path, ok := parseGitURL(pushURL(cs)); ok && cs.Mode == staterepo.PR {
+			cs.PRRepo = host + "/" + path
 		}
 		defer func() {
 			if err := cs.Close(); err != nil {
@@ -760,13 +768,7 @@ func (s *Session) dropAdoptedOverrides(adopting []component.Component, adopted [
 // insteadOf rewrites it, and, on github.com, its visibility as gh reports
 // it. Off GitHub, or when gh fails, it shows none and defaults to no.
 func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review {
-	remote, _ := run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".pushurl")
-	if remote == "" {
-		remote, _ = run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".url")
-	}
-	if remote == "" {
-		remote = cs.Remote
-	}
+	remote := pushURL(cs)
 	r := &staterepo.Review{Target: remote, KnownOnly: true}
 	if host, path, ok := parseGitURL(remote); ok && strings.EqualFold(host, "github.com") {
 		// The host, as gh otherwise takes GH_HOST's.
@@ -775,6 +777,20 @@ func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review {
 		}
 	}
 	return r
+}
+
+// pushURL returns the URL cs's remote pushes to as configured, its pushurl
+// else its url, before any insteadOf rewrites it, or the remote's name when
+// it has neither.
+func pushURL(cs *staterepo.ChangeSet) string {
+	remote, _ := run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".pushurl")
+	if remote == "" {
+		remote, _ = run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".url")
+	}
+	if remote == "" {
+		remote = cs.Remote
+	}
+	return remote
 }
 
 // adoptLocallyInstead offers, for each adopted item that offers it, to

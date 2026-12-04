@@ -29,8 +29,12 @@ import (
 // merged: the pull request's URL, and whether this Mac's override of the
 // item is removed once it merges.
 type pendingRecord struct {
-	PR           string `json:"pr"`
-	DropOverride bool   `json:"drop_override,omitempty"`
+	PR string `json:"pr"`
+	// Kind is the item's, since items of one key from different checks,
+	// such as a package unlisted and the same package outdated, are
+	// different items.
+	Kind         component.Kind `json:"kind"`
+	DropOverride bool           `json:"drop_override,omitempty"`
 }
 
 // pendingFile holds the pending records, by item key.
@@ -90,7 +94,7 @@ func (s *Session) recordPending(url string, adopting []component.Component, adop
 				}
 			}
 		}
-		records[item.Key] = pendingRecord{PR: url, DropOverride: drop}
+		records[item.Key] = pendingRecord{PR: url, Kind: item.Kind, DropOverride: drop}
 	}
 	return writePending(path, records)
 }
@@ -100,8 +104,9 @@ func (s *Session) recordPending(url string, adopting []component.Component, adop
 // found. With write, as plan and apply have it but not plan --notify, it
 // drops the other records, first removing this Mac's overrides that the
 // merged ones wait on and checking this Mac again, with full as the checks
-// ran. Without, it writes nothing, and the items of the records it would
-// drop show as they are.
+// ran. Without, it writes nothing: a record it would drop shows its item as
+// it is, but for a merged one whose override is still to be removed, which
+// stays held.
 func (s *Session) settlePending(write, full bool) {
 	path := s.pendingFile()
 	records, err := readPending(path)
@@ -119,18 +124,20 @@ func (s *Session) settlePending(write, full bool) {
 		}
 	}
 	behind := s.behindUpstream()
-	held := map[string]string{}
+	held := map[string]pendingRecord{}
 	var merged []string
 	dropped := false
 	for key, r := range records {
 		switch state := states[r.PR]; {
 		case state == "CLOSED":
-		case state == "MERGED" && !behind:
+		case state == "MERGED" && !behind && (write || !r.DropOverride):
 			if r.DropOverride {
 				merged = append(merged, key)
 			}
 		default:
-			held[key] = r.PR
+			// Without write, a merged record whose override is still to be
+			// removed stays held, since the item differs until then.
+			held[key] = r
 			continue
 		}
 		delete(records, key)
@@ -143,6 +150,22 @@ func (s *Session) settlePending(write, full bool) {
 		}
 	}
 	s.hold(held)
+}
+
+// pendingKeys returns the keys of the items recorded as awaiting a pull
+// request, whatever its state, none when it cannot read them, with a
+// warning.
+func (s *Session) pendingKeys() map[string]bool {
+	records, err := readPending(s.pendingFile())
+	if err != nil {
+		s.warn("could not read the adoptions awaiting a pull request: " + err.Error())
+		return nil
+	}
+	keys := map[string]bool{}
+	for key := range records {
+		keys[key] = true
+	}
+	return keys
 }
 
 // prState returns the state gh reports of the pull request at url, OPEN,
@@ -198,11 +221,14 @@ func (s *Session) dropMergedOverrides(keys []string, full bool) {
 	s.runChecks(full, component.Machine)
 }
 
-// hold moves the items held, by key, out of what the checks found, a check
-// with nothing else found ending clean, and keeps, by key, the pull request
-// each awaits, which plan lists them under.
-func (s *Session) hold(held map[string]string) {
-	s.awaiting = held
+// hold moves the items the records held name, by key and kind, out of
+// what the checks found, a check with nothing else found ending clean, and
+// keeps, by key, the pull request each awaits, which plan lists them under.
+func (s *Session) hold(held map[string]pendingRecord) {
+	s.awaiting = map[string]string{}
+	for key, r := range held {
+		s.awaiting[key] = r.PR
+	}
 	if len(held) == 0 {
 		return
 	}
@@ -210,7 +236,7 @@ func (s *Session) hold(held map[string]string) {
 		for _, check := range c.Checks() {
 			var keep []component.Item
 			for _, item := range check.Items {
-				if _, ok := held[item.Key]; ok {
+				if r, ok := held[item.Key]; ok && r.Kind == item.Kind {
 					check.Held = append(check.Held, item)
 				} else {
 					keep = append(keep, item)

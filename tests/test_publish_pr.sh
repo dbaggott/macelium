@@ -265,3 +265,66 @@ test_publish_pr_converges_no_dotfile_and_shows_it_as_drift_after_the_merge() {
   [[ $(cat "$HOME/.config/app/plain") == $'shared\nmine' ]] || fail "the live file: $(cat "$HOME/.config/app/plain")"
   [[ ! -e $(pending) ]] || fail "pending.json: $(cat "$(pending)")"
 }
+
+test_publish_pr_settings_leaves_a_setting_awaiting_its_pr() {
+  pr_repo
+  adopt_all
+  : >"$STUB_LOG"
+  run settings
+  assert_status 0
+  assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed"
+}
+
+# The edit that would keep brew bundle off an adopted entry is in the
+# worktree, which brew bundle does not read, so apply stops before the
+# go-ahead.
+test_publish_pr_stops_before_the_go_ahead_on_an_adopted_entry_spanning_lines() {
+  make_state macelium.conf $'contract 2\npublish pr\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  export_author
+  export STUB_BREW_MISSING='Formula wget'
+  run_tty e 1 -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "adopted with no edit that can stop it"
+  assert_not_contains "$out" "Go ahead?"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  [[ -z $(pushed_branches) ]] || fail "pushed $(pushed_branches)"
+}
+
+# gh opens the pull request in the repo the branch is pushed to.
+test_publish_pr_opens_the_pr_in_the_repo_pushed_to() {
+  pr_repo
+  git -C "$state" remote set-url origin https://github.com/example/state.git
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state.git
+  adopt_all
+  assert_contains "$STUB_LOG" "--repo github.com/example/state"
+}
+
+# An item that shares the adopted one's key but is of another kind, such as
+# the same package's upgrade, is not held.
+test_publish_pr_holds_only_the_adopted_kind_of_a_key() {
+  make_state macelium.conf $'contract 2\npublish pr\n' Brewfile $'brew "hello"\n'
+  export_author
+  pr_state OPEN
+  export STUB_BREW_UNLISTED_CASKS=firefox
+  run_tty 1 y y -- "$tool" apply
+  assert_status 0
+  export STUB_BREW_OUTDATED='Cask firefox'
+  run plan
+  assert_order "$out" "Adopted, awaiting $url" "brew: cask firefox" "Homebrew: upgrades available" "  Cask firefox"
+  grep -qF '"kind": "unlisted"' "$(pending)" || fail "pending.json: $(cat "$(pending)")"
+}
+
+test_publish_pr_plan_notify_holds_a_merged_item_whose_override_is_still_to_go() {
+  pr_repo
+  mkdir -p "$HOME/.config/macelium"
+  printf '# Mine\nsetting com.example.mac speed int 3 # local\n' >"$(local_list)"
+  adopt_all
+  merge_pr merge
+  pr_state MERGED
+  git -C "$state" pull -q
+  local before
+  before=$(shasum "$(pending)" "$(local_list)")
+  run plan --notify
+  assert_status 0
+  [[ $(shasum "$(pending)" "$(local_list)") == "$before" ]] || fail "plan --notify wrote"
+}

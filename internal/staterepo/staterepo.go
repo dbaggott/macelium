@@ -57,10 +57,11 @@ type UI interface {
 // ChangeSet is one write to the state repo. Root is its working root, the
 // tree every writer edits under and every git command and scan runs in: the
 // checkout, or in PR mode a temporary worktree of it, whose branch is
-// Branch. PRURL is the pull request a PR mode change set opened.
+// Branch. PRRepo, when set, is the [HOST/]OWNER/REPO a PR mode change set
+// opens its pull request in, and PRURL the pull request it opened.
 type ChangeSet struct {
 	Root, Branch, Remote, Mode string
-	PRURL                      string
+	PRRepo, PRURL              string
 
 	ui UI
 	// paths are what the commit takes, relative to the root; edited are
@@ -765,8 +766,11 @@ func (c *ChangeSet) Publish(publish func() error) error {
 func (c *ChangeSet) openPR() error {
 	c.ui.Heading("Opening a pull request of " + c.Branch + " into " + c.base)
 	title, body, _ := strings.Cut(c.message, "\n")
-	out, status := run.CaptureIn(c.Root, nil, "gh", "pr", "create", "--head", c.Branch, "--base", c.base,
-		"--title", title, "--body", strings.TrimSpace(body))
+	args := []string{"pr", "create", "--head", c.Branch, "--base", c.base, "--title", title, "--body", strings.TrimSpace(body)}
+	if c.PRRepo != "" {
+		args = append(args, "--repo", c.PRRepo)
+	}
+	out, status := run.CaptureIn(c.Root, nil, "gh", args...)
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, "https://") {
 			c.PRURL = strings.TrimSpace(line)

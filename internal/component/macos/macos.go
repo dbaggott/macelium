@@ -50,6 +50,9 @@ type Component struct {
 	// The keys of the items a restore writes, or nil for every setting
 	// that differs.
 	only map[string]bool
+	// Leave holds the keys of the settings Write never writes, such as
+	// those whose adoption for every Mac awaits a pull request.
+	Leave map[string]bool
 	// Set when the operator declines Touch ID for sudo, so a run offers it
 	// once.
 	touchIDDeclined bool
@@ -346,8 +349,8 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 	}
 }
 
-// Write compares the settings again, writes those that differ, then
-// restarts the apps that read them. A failed write stops it, but for a
+// Write compares the settings again, writes those that differ, but for
+// those Leave holds, then restarts the apps that read them. A failed write stops it, but for a
 // sandboxed app's, which warns. alwaysTouchID offers Touch ID for sudo on a
 // run that has no key to write too.
 func (c *Component) Write(x component.Executor, env *component.Env, alwaysTouchID bool) error {
@@ -357,11 +360,12 @@ func (c *Component) Write(x component.Executor, env *component.Env, alwaysTouchI
 	}
 	x.Warn(strings.Join(c.notes, "\n"))
 	summaries := component.Summaries(c.macos.Items)
-	if c.only != nil {
+	if c.only != nil || len(c.Leave) > 0 {
 		var differing []int
 		summaries = nil
 		for n, i := range c.differing {
-			if c.only[key(c.list.Settings[i])] {
+			k := key(c.list.Settings[i])
+			if (c.only == nil || c.only[k]) && !c.Leave[k] {
 				differing = append(differing, i)
 				summaries = append(summaries, c.macos.Items[n].Summary)
 			}
