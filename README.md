@@ -130,7 +130,7 @@ unmanaged com.apple.dock autohide
 <details>
 <summary><strong><code>apps/&lt;app&gt;/</code> (App hooks & manual steps)</strong></summary>
 
-Each app folder can include the files below, each optional. The scripts run with bash, from the state repo's root unless said otherwise. A macelium older than 0.18.0 ignores all but the first three.
+Each app folder can include the files below, each optional. The scripts run with bash: `check`, `adopt-local` and `drop-local` from the state repo's root, `adopt` from the change set's root, and `after-apply` from wherever macelium was run, so it should find its own files from its own path, as the example's do with `${BASH_SOURCE[0]}`. A macelium older than 0.18.0 ignores all but the first three.
 * `after-apply` — Idempotent bash script run after `apply`, and re-run whenever the hook or any watched file changes. Failures are logged without blocking other hooks. It is also the restore of the app's own items.
 * `watches` — git pathspecs (one per line, relative to repo root) whose matching files trigger `after-apply` when modified.
 * `manual-steps` — Checklist items printed at the end of `macelium bootstrap`.
