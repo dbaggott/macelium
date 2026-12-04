@@ -124,6 +124,29 @@ test_triage_apps_runs_the_hooks_watching_what_an_adoption_for_all_macs_changed_a
   assert_status 0
 }
 
+test_triage_apps_runs_no_hook_and_leaves_them_pending_when_an_adoption_deletes_a_file() {
+  watching_apps
+  export_author
+  run_tty y -- "$tool" apply
+  assert_status 0
+  # One's adopt also deletes what two watches.
+  echo 'rm config/two' >>"$state/apps/one/adopt"
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -qam "adopt deletes"
+  git -C "$state" push -q
+  run_tty y -- "$tool" apply
+  assert_status 0
+  echo mine >"$HOME/one"
+  : >"$STUB_LOG"
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 0
+  [[ -z $(git --git-dir="$sandbox/state.git" show HEAD:config/two 2>/dev/null) ]] || fail "config/two was not deleted"
+  assert_not_contains "$STUB_LOG" "hook one ran"
+  assert_not_contains "$STUB_LOG" "hook two ran"
+  run plan
+  assert_status 2
+  assert_contains "$out" "run one, two (a hook, or a file one watches, changed since they last ran)"
+}
+
 test_triage_apps_leaves_hooks_pending_before_an_adoption_pending_after_it() {
   watching_apps
   export_author

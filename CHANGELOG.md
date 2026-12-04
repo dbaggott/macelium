@@ -22,8 +22,9 @@ macelium refuses a state repo written to a newer contract than its own.
   runs the `after-apply` of each app whose hook, `watches` list or watched
   files the adoption changed, and records the hooks as run, so the next
   `plan` no longer lists them as pending. When a hook was already pending
-  before the adoption, none runs, and they stay pending as before. A hook
-  that fails is a warning, and the hooks show as pending at the next `plan`.
+  before the adoption, or the adoption deleted a file, none runs, and they
+  stay pending as before. A hook that fails is a warning, and the hooks show
+  as pending at the next `plan`.
   With `publish pr`, the hooks show as pending once the pull request merges
   and is pulled, as before.
 

@@ -265,12 +265,20 @@ func Current(env *component.Env) (bool, error) {
 
 // Converge runs the hooks of the apps whose hook, watches list or a file it
 // names is among changed, paths relative to the state repo's root, then
-// records the hash. The caller calls it only when no hook was pending
-// before those paths changed (Current), so the other apps' hooks have
-// nothing to run for.
+// records the hash, which also takes in whatever else changed that no hook
+// watches. The caller calls it only when no hook was pending before those
+// paths changed (Current), so the other apps' hooks have nothing to run
+// for. A changed path that no longer exists may be one a hook watched,
+// which git can no longer match, so then nothing runs and the hooks stay
+// pending.
 func Converge(x component.Executor, env *component.Env, changed []string) error {
 	if env.Repo == "" || !paths.IsDir(env.Apps) {
 		return nil
+	}
+	for _, p := range changed {
+		if !paths.Exists(filepath.Join(env.Repo, p)) {
+			return nil
+		}
 	}
 	rel := strings.TrimPrefix(env.Apps, env.Repo+"/")
 	var hooks []string
@@ -285,16 +293,15 @@ func Converge(x component.Executor, env *component.Env, changed []string) error 
 			hooks = append(hooks, hook)
 		}
 	}
-	if len(hooks) == 0 {
-		return nil
-	}
 	hash, ok := Hash(env)
 	if !ok {
 		return errors.New("could not hash the apps hooks: " + hash)
 	}
-	x.Heading("Apps hooks")
-	if !runHooks(x, hooks) {
-		return errors.New("an apps hook failed")
+	if len(hooks) > 0 {
+		x.Heading("Apps hooks")
+		if !runHooks(x, hooks) {
+			return errors.New("an apps hook failed")
+		}
 	}
 	return record(env, hash)
 }
