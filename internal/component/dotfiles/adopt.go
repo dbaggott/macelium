@@ -131,7 +131,8 @@ func localLines(env *component.Env, item component.Item) ([]string, bool) {
 
 // AdoptLocal moves the lines a target adds to its source into the target's
 // companion, created with mode 0600, then restores the target with chezmoi
-// apply, leaving the shared source as it is.
+// apply, leaving the shared source as it is. When the restore fails, it puts
+// the companion back, so the lines stay only in the target.
 func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
 	var written []string
 	var refused []component.Refusal
@@ -147,29 +148,38 @@ func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items [
 			continue
 		}
 		path := filepath.Join(env.Home, companion)
-		if err := appendLines(path, added); err != nil {
+		undo, err := appendLines(path, added)
+		if err != nil {
 			return written, refused, err
 		}
-		written = append(written, path)
 		x.Heading("chezmoi apply")
 		if x.Interactive("chezmoi", "apply", "--force", target) != 0 {
-			return written, refused, errors.New("chezmoi apply failed on " + target)
+			why := "chezmoi apply failed on " + target + ", so " + path + " is as it was"
+			if err := undo(); err != nil {
+				why = "chezmoi apply failed on " + target + ", and " + path + " could not be put back: " + err.Error()
+			}
+			return written, refused, errors.New(why)
 		}
+		written = append(written, path)
 	}
 	return written, refused, nil
 }
 
 // appendLines appends lines to the file at path, creating it with mode
-// 0600.
-func appendLines(path string, added []string) error {
+// 0600. It returns what puts the file back as it was.
+func appendLines(path string, added []string) (undo func() error, err error) {
 	text, err := os.ReadFile(path)
 	created := errors.Is(err, os.ErrNotExist)
 	if err != nil && !created {
-		return err
+		return nil, err
+	}
+	undo = func() error { return os.Remove(path) }
+	if !created {
+		undo = func() error { return os.WriteFile(path, text, 0o600) }
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	block := strings.Join(added, "\n") + "\n"
 	if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
@@ -177,15 +187,17 @@ func appendLines(path string, added []string) error {
 	}
 	if _, err := f.WriteString(block); err != nil {
 		_ = f.Close()
-		return err
+		return nil, errors.Join(err, undo())
 	}
 	if err := f.Close(); err != nil {
-		return err
+		return nil, errors.Join(err, undo())
 	}
 	if created {
-		return os.Chmod(path, 0o600)
+		if err := os.Chmod(path, 0o600); err != nil {
+			return nil, errors.Join(err, undo())
+		}
 	}
-	return nil
+	return undo, nil
 }
 
 // inCheckout reports whether path is inside the checkout, as a source must

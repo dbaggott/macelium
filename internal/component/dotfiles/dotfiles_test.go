@@ -1,6 +1,8 @@
 package dotfiles
 
 import (
+	"errors"
+	"os"
 	"slices"
 	"testing"
 
@@ -94,3 +96,31 @@ func TestAddedLines(t *testing.T) {
 		})
 	}
 }
+
+func TestAdoptLocalPutsTheCompanionBackWhenTheRestoreFails(t *testing.T) {
+	for name, before := range map[string]*string{"existing": ptr("export OLD=1\n"), "new": nil} {
+		t.Run(name, func(t *testing.T) {
+			componenttest.Stub(t, "chezmoi", "exit 1")
+			home := t.TempDir()
+			componenttest.Write(t, home+"/.zshrc", "shared\nsource ~/.zshrc.local\nexport A=1\n")
+			componenttest.Write(t, home+"/source", "shared\nsource ~/.zshrc.local\n")
+			if before != nil {
+				componenttest.Write(t, home+"/.zshrc.local", *before)
+			}
+			item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
+			written, _, err := New().(*Component).AdoptLocal(&componenttest.Executor{}, &component.Env{Home: home}, []component.Item{item})
+			if err == nil || len(written) != 0 {
+				t.Fatalf("written %v, err %v", written, err)
+			}
+			got, rerr := os.ReadFile(home + "/.zshrc.local")
+			switch {
+			case before == nil && !errors.Is(rerr, os.ErrNotExist):
+				t.Errorf("the companion it created is still there: %q", got)
+			case before != nil && string(got) != *before:
+				t.Errorf("the companion is %q, want %q", got, *before)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }
