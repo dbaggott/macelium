@@ -1,7 +1,7 @@
 # The ci-required job is the check the account's branch protection requires.
 # Its job id is the check name, so it takes no `name:`, and the workflow takes
 # no `paths` filter so the check reports on every pull request. It passes when
-# the checks and e2e jobs, which run at once, both pass.
+# the checks job and the two end-to-end jobs, which run at once, all pass.
 #
 # The checks but the example's bootstrap and the installer's runs are in
 # .github/check.sh, which runs locally too.
@@ -53,7 +53,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: .github/check.sh "$BASE_SHA..$HEAD_SHA"
 
-  e2e:
+  # The example's bootstrap, then its triage and publishing, on one runner,
+  # since the triage runs on the state repo the bootstrap sets up.
+  e2e-bootstrap:
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: macos-latest
     defaults:
@@ -348,6 +350,34 @@ jobs:
           echo "hello from the macelium example" >"$greeting"
           defaults write "$domain" greeting -string hello
 
+      # Each bootstrap step's output goes to its log, not the job's.
+      - name: Print the bootstrap log
+        if: failure()
+        run: cat ~/Library/Logs/macelium-bootstrap.log
+
+  # install.sh, then install.sh with no argument, on one runner, since the
+  # second starts from the chezmoi config the first leaves.
+  e2e-install:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # What macelium needs from Homebrew.
+      - name: Install chezmoi, mise and gitleaks
+        run: brew install chezmoi mise gitleaks
+
+      - name: Build macelium
+        run: make build
+
       # install.sh installs the tap's macelium, then hands over to the
       # macelium on PATH, so this branch's goes first, for its setup to run.
       - name: Put this branch's macelium first on PATH
@@ -356,12 +386,12 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/macelium" "$RUNNER_TEMP/branch-bin/macelium"
           echo "$RUNNER_TEMP/branch-bin" >>"$GITHUB_PATH"
 
-      # install.sh as a new Mac runs it, after the step above has bootstrapped
-      # a clean runner with this branch's macelium. The Brewfile installed the
-      # published macelium there, so it is removed first, for the installer to
-      # install. The example's GitHub URL resolves to a local copy, which the
-      # installer clones, and git reads it without a sign-in. The runner has
-      # Homebrew. A second run must skip every step but the bootstrap.
+      # install.sh as a new Mac runs it, on a runner with no macelium
+      # installed; one that has it, as after a bootstrap, has it removed
+      # first, for the installer to install. The example's GitHub URL resolves
+      # to a local copy, which the installer clones, and git reads it without
+      # a sign-in. The runner has Homebrew. A second run must skip every step
+      # but the bootstrap.
       #
       # expect answers install.sh's prompts by their text: under script, only
       # the first read of the terminal gets end-of-file. It declines the
@@ -380,8 +410,10 @@ jobs:
           HOMEBREW_NO_ASK: 1
         run: |
           set -euo pipefail
-          brew services stop macelium
-          brew uninstall macelium
+          if brew list --formula macelium &>/dev/null; then
+            brew services stop macelium
+            brew uninstall macelium
+          fi
 
           src="$RUNNER_TEMP/example-src" remote="$RUNNER_TEMP/example.git"
           git init -q --bare "$remote"
@@ -550,7 +582,7 @@ jobs:
         run: cat ~/Library/Logs/macelium-bootstrap.log
 
   ci-required:
-    needs: [checks, e2e]
+    needs: [checks, e2e-bootstrap, e2e-install]
     # !cancelled(), so a failed job above fails this check rather than skipping
     # it, which branch protection would take as a pass, while a run a newer
     # push cancelled stays cancelled.
@@ -560,7 +592,8 @@ jobs:
       - name: Require the checks and the end-to-end runs
         env:
           CHECKS: ${{ needs.checks.result }}
-          E2E: ${{ needs.e2e.result }}
+          E2E_BOOTSTRAP: ${{ needs.e2e-bootstrap.result }}
+          E2E_INSTALL: ${{ needs.e2e-install.result }}
         run: |
-          echo "checks: $CHECKS, e2e: $E2E"
-          [[ $CHECKS == success && $E2E == success ]]
+          echo "checks: $CHECKS, e2e-bootstrap: $E2E_BOOTSTRAP, e2e-install: $E2E_INSTALL"
+          [[ $CHECKS == success && $E2E_BOOTSTRAP == success && $E2E_INSTALL == success ]]

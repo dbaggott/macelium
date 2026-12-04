@@ -293,7 +293,7 @@ test_triage_asks_the_scope_again_on_an_answer_it_does_not_know_and_names_the_upg
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_OUTDATED='Formula hello'
-  run_tty ye y -- "$tool" apply
+  run_tty --after "or go through each? [Y/e/n]" ye y -- "$tool" apply
   assert_status 0
   assert_order "$out" "The 1 upgrade runs with y or e." "[Y/e/n] ye" "Apply complete"
   [[ $(grep -c "or go through each?" "$out") == 2 ]] || fail "did not ask again"
@@ -488,7 +488,7 @@ test_triage_asks_before_upgrading_when_every_item_offers_only_skip() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   skip_only_items
   export STUB_BREW_OUTDATED='Formula hello'
-  run_tty n -- "$tool" apply
+  run_tty --after "Apply the 1 to upgrade? [y/N]" n -- "$tool" apply
   assert_status 0
   assert_order "$out" "Skipped: macelium has nothing to do about it." "Apply the 1 to upgrade? [y/N]" "No changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
