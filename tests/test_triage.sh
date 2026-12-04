@@ -114,12 +114,16 @@ test_triage_refuses_an_entry_inside_a_ruby_block_and_offers_the_editor() {
   export_author
   export STUB_BREW_MISSING='Formula wget'
   # The editor deletes the block, as the operator would.
-  printf '#!/bin/bash\necho "edit $1" >>"$STUB_LOG"\nprintf '"'"'brew "hello"\\n'"'"' >"$1"\n' >"$sandbox/bin/edit"
+  cat >"$sandbox/bin/edit" <<'EOF'
+#!/bin/bash
+echo "edit $1" >>"$STUB_LOG"
+echo 'brew "hello"' >"$1"
+EOF
   chmod +x "$sandbox/bin/edit"
   export EDITOR=edit
   run_tty e 1 y y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "macelium won't edit Formula wget needs to be installed. line by line: Brewfile: its line 3 is inside a Ruby block." \
+  assert_order "$out" "Not adopted: Formula wget needs to be installed." "Brewfile: its line 3 is inside a Ruby block, so macelium won't edit it line by line." \
     "Open $state/Brewfile in your editor to make the change yourself? [y/N]" "Apply complete"
   assert_contains "$STUB_LOG" "edit $state/Brewfile"
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == 'brew "hello"' ]] || fail "pushed: $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile)"

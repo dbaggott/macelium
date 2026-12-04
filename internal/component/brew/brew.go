@@ -317,7 +317,8 @@ func (c *Component) checkMissing(env *component.Env, brewfiles string) {
 // One that comes from Brewfile.local is adopted only there.
 func missingResolutions(item component.Item, needs string) []component.Resolution {
 	restore := []component.Resolution{component.Restore}
-	if _, _, ok := itemEntry(item); !ok || !(strings.HasPrefix(needs, "installed") || needs == "tapped") {
+	absent := strings.HasPrefix(needs, "installed") || needs == "tapped"
+	if _, _, ok := itemEntry(item); !ok || !absent {
 		return restore
 	}
 	if item.Local {

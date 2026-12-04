@@ -423,7 +423,7 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 // offers to open it in $EDITOR, through cs when the file is in the state
 // repo, whose root is root. It reports whether the editor ran and exited 0.
 func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.ChangeSet) bool {
-	s.printf("macelium won't edit %s line by line: %s.\n", r.Item.Summary, r.Why)
+	s.printf("Not adopted: %s\n  %s, so macelium won't edit it line by line.\n", r.Item.Summary, r.Why)
 	if r.Path == "" {
 		return false
 	}
