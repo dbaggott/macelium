@@ -48,6 +48,11 @@ macelium refuses a state repo written to a newer contract than its own.
   not installed is not installed.
 - A mise item's declared value is now the request as the config writes it,
   such as `22`, rather than the version it resolves to.
+- Known limitation: a mise request under an alias key, such as `nodejs` for
+  `node`, is not found by the name `mise ls --missing` lists. A local one is
+  not treated as an override, offering Restore and Adopt for this Mac only;
+  one in `config.toml` is not adopted for all Macs, and `apply` says why;
+  and a shared request under an alias shows as not declared.
 
 ## 0.19.0
 
