@@ -127,7 +127,7 @@ jobs:
           }
 
           # Takes a log. Runs macelium apply, answering each prompt, and
-          # exits with its status. $RULES holds a line per item it expects,
+          # exits with its status, its output in the log with no colors. $RULES holds a line per item it expects,
           # a regular expression its "(n of m)" line matches, then " => ",
           # then the label of the choice to make. $REMEDY is the remedy to
           # choose on a gitleaks finding.
@@ -168,13 +168,14 @@ jobs:
                 eof
               }
               exit [lindex [wait] 3]
-            ' | tr -d '\r' | tee "$1"
+            ' | tr -d '\r' | sed -E "s/$(printf '\033')\\[[0-9;]*m//g" | tee "$1"
           }
 
-          # Takes a log. Runs plan, and prints its exit status.
+          # Takes a log. Runs plan, its output in the log with no colors, and
+          # prints its exit status.
           plan_status() {
             local status=0
-            script -q /dev/null "$MACELIUM" plan </dev/null | tr -d '\r' >"$1" || status=$?
+            script -q /dev/null "$MACELIUM" plan </dev/null | tr -d '\r' | sed -E "s/$(printf '\033')\\[[0-9;]*m//g" >"$1" || status=$?
             echo "$status"
           }
 
