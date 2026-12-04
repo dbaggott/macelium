@@ -79,6 +79,7 @@ func TestAddedLines(t *testing.T) {
 		{"removed", ".zshrc", "a\nb\n", "a\nx\n", []string{"x", "b"}, false},
 		{"unchanged", ".zshrc", "a\n", "a\n", nil, false},
 		{"gitconfig section", ".gitconfig", "[user]\n\tname = me\n[core]\n", "[user]\n\tname = me\n\temail = e\n[core]\n", []string{"[user]", "\temail = e"}, true},
+		{"gitconfig before any section", ".gitconfig", "[user]\n", "x = 1\n[user]\n", nil, false},
 		{"gitconfig new section", ".gitconfig", "[user]\n", "[user]\n[alias]\n\tst = status\n", []string{"[alias]", "\tst = status"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

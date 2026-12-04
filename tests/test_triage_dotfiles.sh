@@ -72,16 +72,19 @@ test_triage_dotfiles_offers_to_edit_a_modify_script_again_while_its_target_still
   export_author
   editor_stub
   export STUB_CHEZMOI_RECHECK='MM .config/app/merged'
-  run_tty e 1 y y n y -- "$tool" apply
+  local before
+  before=$(remote_commits)
+  run_tty e 1 y y n -- "$tool" apply
   assert_status 0
   [[ $(grep -c . "$sandbox/edited") == 2 ]] || fail "the editor ran: $(cat "$sandbox/edited")"
   assert_contains "$out" "$HOME/.config/app/merged still differs from its edited source (MM .config/app/merged). Edit it again? [Y/n]"
-  assert_contains "$out" "$HOME/.config/app/merged still differs from its source, so plan shows it again"
-  assert_contains "$out" "Apply complete"
+  assert_order "$out" "Not adopted: MM .config/app/merged" "$HOME/.config/app/merged still differs from its edited source." \
+    "Nothing to commit: no adoption for all Macs was written." "Apply complete"
+  [[ $(remote_commits) == "$before" ]] || fail "it committed"
 }
 
 test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_mac_only() {
-  dotfile .zshrc dot_zshrc $'shared\nmore\n' $'shared\nexport A=1\nmore\nexport B=2\n'
+  dotfile .zshrc dot_zshrc $'shared\nsource ~/.zshrc.local\n' $'shared\nexport A=1\nsource ~/.zshrc.local\nexport B=2\n'
   local before
   before=$(git -C "$state" rev-parse HEAD)
   run_tty e 2 y -- "$tool" apply
@@ -90,24 +93,31 @@ test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_ma
   [[ $(cat "$HOME/.zshrc.local") == $'export A=1\nexport B=2' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/.zshrc.local")"
   assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.zshrc"
-  [[ $(cat "$state/home/dot_zshrc") == $'shared\nmore' ]] || fail "the source changed: $(cat "$state/home/dot_zshrc")"
+  [[ $(cat "$state/home/dot_zshrc") == $'shared\nsource ~/.zshrc.local' ]] || fail "the source changed: $(cat "$state/home/dot_zshrc")"
   [[ $(git -C "$state" rev-parse HEAD) == "$before" ]] || fail "it committed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
 }
 
 test_triage_dotfiles_keeps_a_gitconfig_line_in_its_section_when_moving_it_to_the_local_companion() {
-  dotfile .gitconfig dot_gitconfig $'[user]\n\tname = Me\n[core]\n\teditor = vi\n' \
-    $'[user]\n\tname = Me\n\temail = me@example.com\n[core]\n\teditor = vi\n'
-  printf '[include]\n' >"$HOME/.gitconfig.local"
+  dotfile .gitconfig dot_gitconfig $'[user]\n\tname = Me\n[include]\n\tpath = ~/.gitconfig.local\n' \
+    $'[user]\n\tname = Me\n\temail = me@example.com\n[include]\n\tpath = ~/.gitconfig.local\n'
+  printf '[core]\n' >"$HOME/.gitconfig.local"
   chmod 644 "$HOME/.gitconfig.local"
   run_tty e 2 y -- "$tool" apply
   assert_status 0
-  [[ $(cat "$HOME/.gitconfig.local") == $'[include]\n[user]\n\temail = me@example.com' ]] || fail ".gitconfig.local: $(cat "$HOME/.gitconfig.local")"
+  [[ $(cat "$HOME/.gitconfig.local") == $'[core]\n[user]\n\temail = me@example.com' ]] || fail ".gitconfig.local: $(cat "$HOME/.gitconfig.local")"
   [[ $(stat -f %Lp "$HOME/.gitconfig.local") == 644 ]] || fail "it changed the mode of a file it did not create"
 }
 
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_a_line_was_removed() {
-  dotfile .zshrc dot_zshrc $'shared\nmore\n' $'shared\nexport A=1\n'
+  dotfile .zshrc dot_zshrc $'shared\nsource ~/.zshrc.local\n' $'shared\nexport A=1\n'
+  run_tty e 3 n -- "$tool" apply
+  assert_order "$out" "1) Adopt for all Macs" "2) Restore this Mac" "3) Skip"
+  assert_not_contains "$out" "Adopt for this Mac only"
+}
+
+test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_the_source_does_not_read_the_companion() {
+  dotfile .zshrc dot_zshrc $'shared\n' $'shared\nexport A=1\n'
   run_tty e 3 n -- "$tool" apply
   assert_order "$out" "1) Adopt for all Macs" "2) Restore this Mac" "3) Skip"
   assert_not_contains "$out" "Adopt for this Mac only"
@@ -132,7 +142,7 @@ test_triage_dotfiles_asks_about_a_stale_config_on_its_own_and_restores_it_with_c
   run_tty y 1 y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Restore all 1 to match the repo, or go through each? [Y/e/n]" \
-    "(1 of 1) dotfiles: chezmoi's config is from an older config template" "1) Restore this Mac" "2) Skip" "Choose 1 or 2 [1]:" \
+    "(1 of 1) dotfiles: chezmoi's config is from an older config template" "1) Restore this Mac" "2) Skip" "Choose 1 or 2 [2]:" \
     "Restore this Mac (2):" "Go ahead? [Y/n]" "Apply complete"
   assert_order "$STUB_LOG" "chezmoi init" "chezmoi apply --force"
 }

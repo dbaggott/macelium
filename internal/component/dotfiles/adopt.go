@@ -45,8 +45,8 @@ func sourceKind(path string) kind {
 }
 
 // companions are the targets that can be adopted for this Mac only, each
-// with the file that holds this Mac's own lines, which the state repo's
-// version of the target is to read.
+// with the file that holds this Mac's own lines, which the target's source
+// is to read.
 var companions = map[string]string{
 	".zshrc":     ".zshrc.local",
 	".gitconfig": ".gitconfig.local",
@@ -68,7 +68,8 @@ func isSection(line string) bool {
 // addedLines returns the lines an item's target has that its plain source
 // does not, and whether the target only adds lines: the source's are all in
 // it, in order. In a gitconfig, a run of added lines inside a section
-// starts with that section's line, so it means the same on its own.
+// starts with that section's line, so it means the same on its own, and a
+// line added before the first section, which has none, is not only adding.
 func addedLines(env *component.Env, item component.Item) ([]string, bool) {
 	target, err := os.ReadFile(targetPath(env, item))
 	if err != nil {
@@ -87,7 +88,10 @@ func addedLines(env *component.Env, item component.Item) ([]string, bool) {
 			matched++
 			inRun = false
 		} else {
-			if gitconfig && !inRun && !isSection(line) && section != "" {
+			if gitconfig && !isSection(line) && section == "" {
+				return nil, false
+			}
+			if gitconfig && !inRun && !isSection(line) {
 				added = append(added, section)
 			}
 			added = append(added, line)
@@ -98,6 +102,31 @@ func addedLines(env *component.Env, item component.Item) ([]string, bool) {
 		}
 	}
 	return added, matched == len(want) && len(added) > 0
+}
+
+// localLines returns the lines adopting an item for this Mac only moves
+// into its companion, and whether it can: the target is one with a
+// companion, its source names the companion, so it reads it, the target
+// only adds lines, and none of them names the companion.
+func localLines(env *component.Env, item component.Item) ([]string, bool) {
+	companion, ok := companions[strings.TrimPrefix(item.Key, "dotfile:~/")]
+	if !ok {
+		return nil, false
+	}
+	source, err := os.ReadFile(item.Source)
+	if err != nil || !strings.Contains(string(source), companion) {
+		return nil, false
+	}
+	added, ok := addedLines(env, item)
+	if !ok {
+		return nil, false
+	}
+	for _, line := range added {
+		if strings.Contains(line, companion) {
+			return nil, false
+		}
+	}
+	return added, true
 }
 
 // AdoptLocal moves the lines a target adds to its source into the target's
@@ -112,9 +141,9 @@ func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items [
 		if !ok {
 			continue
 		}
-		added, ok := addedLines(env, item)
+		added, ok := localLines(env, item)
 		if !ok {
-			refused = append(refused, component.Refusal{Item: item, Why: target + " no longer only adds lines to its source"})
+			refused = append(refused, component.Refusal{Item: item, Why: target + " no longer only adds lines to a source that reads ~/" + companion})
 			continue
 		}
 		path := filepath.Join(env.Home, companion)
@@ -159,6 +188,13 @@ func appendLines(path string, added []string) error {
 	return nil
 }
 
+// inCheckout reports whether path is inside the checkout, as a source must
+// be for its adoption to go through the change set.
+func inCheckout(env *component.Env, path string) bool {
+	rel, err := filepath.Rel(env.Repo, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+}
+
 // sourcePath returns an item's source relative to the checkout.
 func sourcePath(env *component.Env, item component.Item) (string, error) {
 	return filepath.Rel(env.Repo, item.Source)
@@ -169,6 +205,9 @@ func sourcePath(env *component.Env, item component.Item) (string, error) {
 func (c *Component) Touches(env *component.Env, items []component.Item) []string {
 	var paths []string
 	for _, item := range items {
+		if !inCheckout(env, item.Source) {
+			continue
+		}
 		if rel, err := sourcePath(env, item); err == nil {
 			paths = append(paths, rel)
 		}
@@ -183,12 +222,17 @@ func (c *Component) Touches(env *component.Env, items []component.Item) []string
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
 	var plain []string
 	var edited []component.Item
+	var refused []component.Refusal
 	for _, item := range items {
-		switch sourceKind(item.Source) {
-		case plainFile:
+		switch {
+		case !inCheckout(env, item.Source):
+			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is outside the checkout"})
+		case sourceKind(item.Source) == plainFile:
 			plain = append(plain, targetPath(env, item))
-		case editedFile:
+		case sourceKind(item.Source) == editedFile:
 			edited = append(edited, item)
+		default:
+			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is no longer a file chezmoi can adopt"})
 		}
 	}
 	if len(plain) > 0 {
@@ -204,20 +248,23 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		}
 	}
 	for _, item := range edited {
-		if err := editSource(x, w, env, item); err != nil {
+		r, err := editSource(x, w, env, item)
+		if err != nil {
 			return nil, err
 		}
+		refused = append(refused, r...)
 	}
-	return nil, nil
+	return refused, nil
 }
 
 // editSource opens an item's source under w's root in $EDITOR, then asks
-// chezmoi, reading that source, whether the target still differs, offering
-// to edit again while it does.
-func editSource(x component.Executor, w component.StateWriter, env *component.Env, item component.Item) error {
+// chezmoi, reading that source, whether apply would still change the
+// target, offering to edit again while it would. An item left differing is
+// refused, so the commit does not name it.
+func editSource(x component.Executor, w component.StateWriter, env *component.Env, item component.Item) ([]component.Refusal, error) {
 	rel, err := sourcePath(env, item)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	target := targetPath(env, item)
 	for {
@@ -228,21 +275,23 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			if x.Interactive(argv[0], argv[1:]...) != 0 {
 				return errors.New("the editor failed on " + path)
 			}
-			out, status := run.Capture(nil, "chezmoi", "--source", sourceDir(root), "status", target)
-			switch {
-			case status != 0:
+			out, status := run.Output("chezmoi", "--source", sourceDir(root), "status", target)
+			if status != 0 {
 				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", out, status))
-			case out != "":
-				differs = out
+				return nil
+			}
+			for _, line := range strings.Split(out, "\n") {
+				if statusLine.MatchString(line) && line[1] != ' ' {
+					differs = line
+				}
 			}
 			return nil
 		})
 		if err != nil || differs == "" {
-			return err
+			return nil, err
 		}
-		if !x.Confirm(target+" still differs from its edited source ("+strings.TrimSpace(differs)+"). Edit it again?", true) {
-			x.Warn(target + " still differs from its source, so plan shows it again")
-			return nil
+		if !x.Confirm(target+" still differs from its edited source ("+differs+"). Edit it again?", true) {
+			return []component.Refusal{{Item: item, Why: target + " still differs from its edited source"}}, nil
 		}
 	}
 }

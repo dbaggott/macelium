@@ -85,18 +85,17 @@ func item(env *component.Env, line, source string) component.Item {
 	if line[:2] != "MM" {
 		return it
 	}
-	out, status := run.Capture(nil, "chezmoi", "source-path", filepath.Join(env.Home, target))
-	if status != 0 {
+	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
+	out, status := run.Output("chezmoi", "source-path", filepath.Join(env.Home, target))
+	if status != 0 || !inCheckout(env, out) {
 		return it
 	}
 	it.Source = out
 	switch sourceKind(it.Source) {
 	case plainFile:
 		it.Resolutions = append(it.Resolutions, component.AdoptAll)
-		if _, ok := companions[target]; ok {
-			if _, ok := addedLines(env, it); ok {
-				it.Resolutions = append(it.Resolutions, component.AdoptLocal)
-			}
+		if _, ok := localLines(env, it); ok {
+			it.Resolutions = append(it.Resolutions, component.AdoptLocal)
 		}
 	case editedFile:
 		it.Resolutions = append(it.Resolutions, component.AdoptAll)
@@ -116,7 +115,7 @@ func staleConfig(source string) component.Item {
 		Component: name, Kind: component.Modified, Key: staleConfigKey,
 		Current: "rendered from an older config template", Declared: "the config template as it is",
 		Source:      source,
-		Summary:     "chezmoi's config is from an older config template (undecided: `chezmoi init` regenerates it)",
+		Summary:     "chezmoi's config is from an older config template (undecided: Restore runs `chezmoi init`, which can ask the template's questions)",
 		Resolutions: []component.Resolution{component.Restore}, Prompts: true,
 	}
 }

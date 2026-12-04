@@ -166,7 +166,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, a
 		label := choiceLabel(r)
 		if r == component.Restore && item.Destructive {
 			label += " (removes it)"
-		} else if r == component.Restore {
+		} else if r == component.Restore && !item.Prompts {
 			def = i + 1
 		}
 		numbers[i] = strconv.Itoa(i + 1)
@@ -618,10 +618,11 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 // repo, whose root is root. It reports whether the editor ran, and fails
 // when it did and exited non-zero.
 func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.ChangeSet) (bool, error) {
-	s.printf("Not adopted: %s\n  %s, so macelium won't edit it line by line.\n", r.Item.Summary, r.Why)
 	if r.Path == "" {
+		s.printf("Not adopted: %s\n  %s.\n", r.Item.Summary, r.Why)
 		return false, nil
 	}
+	s.printf("Not adopted: %s\n  %s, so macelium won't edit it line by line.\n", r.Item.Summary, r.Why)
 	path := r.Path
 	if cs != nil {
 		path = filepath.Join(root, r.Path)
