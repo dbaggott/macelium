@@ -3,6 +3,7 @@
 package brew
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -61,8 +62,11 @@ type Component struct {
 	unlisted, missing, outdated component.Check
 	// Whether the last Check ran the outdated check, which only the full
 	// plan does.
-	full          bool
-	updateWarning string
+	full bool
+	// Why brew update failed, when it did, and whether macelium is held
+	// back from this run's upgrades.
+	updateFailed string
+	heldBack     bool
 	// edits are the option edits that keep what this Mac has, by the key
 	// of the item they adopt.
 	edits map[string]optionEdit
@@ -88,11 +92,13 @@ func (c *Component) Checks() []*component.Check {
 	return checks
 }
 
+// Warnings warns that the outdated check read the metadata the last
+// update left, when brew update failed.
 func (c *Component) Warnings() []string {
-	if c.updateWarning == "" {
+	if c.updateFailed == "" || !c.full {
 		return nil
 	}
-	return []string{c.updateWarning}
+	return []string{"brew update failed, so the Homebrew sections are as of its last update: " + c.updateFailed}
 }
 
 // Brewfiles returns the state repo's Brewfile, less the entries this Mac
@@ -122,13 +128,13 @@ func bundle(brewfiles string, args ...string) (string, int) {
 	return run.Capture(strings.NewReader(brewfiles), "brew", append([]string{"bundle"}, args...)...)
 }
 
-// Check runs the unlisted and missing checks, and with full updates
-// Homebrew first and runs the outdated check after.
+// Check runs the unlisted and missing checks, and with full the outdated
+// check after.
 func (c *Component) Check(env *component.Env, full bool) {
 	c.unlisted = component.Check{Name: "brew"}
 	c.missing = component.Check{Name: "missing"}
 	c.outdated = component.Check{Name: "outdated", Advisory: true}
-	c.full, c.updateWarning = full, ""
+	c.full = full
 	c.edits = map[string]optionEdit{}
 	if env.Repo == "" {
 		for _, check := range c.Checks() {
@@ -149,9 +155,6 @@ func (c *Component) Check(env *component.Env, full bool) {
 		}
 		return
 	}
-	if full {
-		c.updateWarning = updateHomebrew()
-	}
 	// An excluded entry still counts as listed, so one installed is not
 	// reported unlisted, with advice to list what is listed.
 	unfiltered, _ := os.ReadFile(env.Brewfile)
@@ -162,16 +165,20 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 }
 
-// updateHomebrew runs brew update, returning the warning a failed one
-// gives: upgrades are only shown, so the Homebrew checks then read the
-// metadata the last update left.
-func updateHomebrew() string {
+// UpdateReleases runs brew update, returning the last line of a failed
+// one's output: a newer release then goes unseen, and the outdated check
+// reads the metadata the last update left.
+func (c *Component) UpdateReleases() string {
 	out, status := run.Capture(nil, "brew", "update", "--quiet")
-	if status == 0 {
-		return ""
+	c.updateFailed = ""
+	if status != 0 {
+		lines := strings.Split(out, "\n")
+		c.updateFailed = lines[len(lines)-1]
+		if c.updateFailed == "" {
+			c.updateFailed = fmt.Sprintf("it exited %d", status)
+		}
 	}
-	lines := strings.Split(out, "\n")
-	return "brew update failed, so the Homebrew sections are as of its last update: " + lines[len(lines)-1]
+	return c.updateFailed
 }
 
 // entry is a Brewfile entry: its kind, as brew bundle names it, and its
@@ -575,7 +582,7 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 		}
 		missing := bundleEntries(component.Summaries(unmet))
 		for entry := range bundleEntries(strings.Split(out, "\n")) {
-			if !missing[entry] {
+			if !missing[entry] && (!c.heldBack || !isSelf(entry)) {
 				entries = append(entries, entry)
 			}
 		}
@@ -963,27 +970,66 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 
 // PrepareRestore keeps every step from upgrading when the plan has no
 // upgrade, a state repo's chezmoi script that runs brew bundle included.
+// With macelium held back, it also leaves macelium out of every brew
+// bundle, which matches its skip list against an entry's name as the
+// Brewfile writes it and its full name.
 func (c *Component) PrepareRestore() {
 	if len(c.outdated.Items) == 0 {
 		os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
 	}
+	if c.heldBack {
+		skip := strings.TrimSpace(os.Getenv("HOMEBREW_BUNDLE_BREW_SKIP") + " " + selfName + " " + SelfFormula)
+		os.Setenv("HOMEBREW_BUNDLE_BREW_SKIP", skip)
+	}
 }
 
-func (c *Component) UpgradesSelf() bool {
-	for _, item := range c.outdated.Items {
-		if item.Summary == "Formula "+SelfFormula {
-			return true
-		}
+// selfName is macelium's formula's short name, which a Brewfile may write
+// in place of SelfFormula.
+const selfName = "macelium"
+
+// isSelf reports whether an entry, as brew bundle check names it, is
+// macelium's formula.
+func isSelf(entry string) bool {
+	return entry == "Formula "+SelfFormula || entry == "Formula "+selfName
+}
+
+func (c *Component) HoldSelfBack() { c.heldBack = true }
+
+// SelfRelease asks brew outdated about macelium's formula alone. Named, it
+// exits 1 when the formula is outdated, so its JSON, on exit 0 or 1, is the
+// answer: no formula listed is up to date, and the one listed carries its
+// pin, which brew outdated does not leave it out for. Anything else, such
+// as a macelium Homebrew did not install, is a failure.
+func (c *Component) SelfRelease() (component.Release, error) {
+	args := []string{"outdated", "--json=v2", SelfFormula}
+	out, errs, status := run.Split("brew", args...)
+	var parsed struct {
+		Formulae []struct {
+			InstalledVersions []string `json:"installed_versions"`
+			CurrentVersion    string   `json:"current_version"`
+			Pinned            bool     `json:"pinned"`
+		} `json:"formulae"`
 	}
-	return false
+	if (status != 0 && status != 1) || json.Unmarshal([]byte(out), &parsed) != nil || parsed.Formulae == nil {
+		return component.Release{}, errors.New(run.Failure("brew "+strings.Join(args, " "), strings.TrimSpace(errs+"\n"+out), status))
+	}
+	if len(parsed.Formulae) == 0 {
+		return component.Release{}, nil
+	}
+	f := parsed.Formulae[0]
+	installed := ""
+	if n := len(f.InstalledVersions); n > 0 {
+		installed = f.InstalledVersions[n-1]
+	}
+	return component.Release{Installed: installed, Newer: f.CurrentVersion, Pinned: f.Pinned}, nil
 }
 
 // UpgradeSelf upgrades macelium, and returns the upgraded binary under brew
 // --prefix: this process's path can name the old keg, which the upgrade
 // replaced.
 func (c *Component) UpgradeSelf(x component.Executor) (string, string) {
-	x.Heading("brew upgrade macelium")
-	if x.Interactive("brew", "upgrade", "macelium") != 0 {
+	x.Heading("brew upgrade " + SelfFormula)
+	if x.Interactive("brew", "upgrade", SelfFormula) != 0 {
 		fmt.Fprintln(x.Out(), "No changes made.")
 		return "", ""
 	}

@@ -46,6 +46,19 @@ func Output(name string, args ...string) (string, int) {
 	return strings.TrimRight(string(out), "\n"), Status(err)
 }
 
+// Split runs a command with nothing on stdin, and returns its output and
+// its errors apart, each without trailing newlines, and its exit status.
+func Split(name string, args ...string) (stdout, stderr string, status int) {
+	cmd := exec.Command(name, args...)
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrNotFound) {
+		return "", name + ": command not found", 127
+	}
+	return strings.TrimRight(out.String(), "\n"), strings.TrimRight(errs.String(), "\n"), Status(err)
+}
+
 // Status returns the exit status a command's error stands for: 0 for none,
 // 128 plus the signal for one killed by a signal, and 127 for one that could
 // not start.

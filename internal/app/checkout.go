@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -130,9 +131,10 @@ func (s *Session) refuseForeignChezmoi() bool {
 // loadManifest sets the state repo's paths from the checkout's
 // macelium.conf, or fails with repoDetail set to why the manifest refused.
 func (s *Session) loadManifest(checkout string) bool {
-	paths, why := readManifest(checkout)
-	if why != "" {
-		s.repoDetail = why
+	paths, err := readManifest(checkout)
+	if err != nil {
+		s.repoDetail = err.Error()
+		s.newerContract = errors.As(err, new(newerContractError))
 		return false
 	}
 	s.stateBrewfile, s.stateSettings = paths["brewfile"], paths["settings"]
@@ -141,14 +143,20 @@ func (s *Session) loadManifest(checkout string) bool {
 	return true
 }
 
+// newerContractError is the manifest's refusal for being written to a
+// newer contract than this macelium reads, which an upgrade may resolve.
+type newerContractError struct{ msg string }
+
+func (e newerContractError) Error() string { return e.msg }
+
 // readManifest returns the state repo's paths that the checkout's
 // macelium.conf names, by declaration, and its publish mode, under
 // "publish", or why the manifest refused.
-func readManifest(checkout string) (map[string]string, string) {
+func readManifest(checkout string) (map[string]string, error) {
 	manifest := checkout + "/macelium.conf"
 	data, err := os.ReadFile(manifest)
 	if err != nil {
-		return nil, "no macelium.conf in " + checkout
+		return nil, errors.New("no macelium.conf in " + checkout)
 	}
 	// The contract is read first, so a manifest for a newer macelium, which
 	// may make declarations this one does not know, asks for an upgrade
@@ -163,18 +171,18 @@ func readManifest(checkout string) (map[string]string, string) {
 		}
 	}
 	if !contractRe.MatchString(declared) {
-		return nil, manifest + " has no `contract <n>` line naming the contract it is written to"
+		return nil, errors.New(manifest + " has no `contract <n>` line naming the contract it is written to")
 	}
 	contract, err := strconv.Atoi(declared)
 	if err != nil || contract > KnownContract {
-		return nil, fmt.Sprintf("%s is written to contract %s, and this macelium reads contract %d: upgrade macelium (`brew upgrade macelium`)", manifest, declared, KnownContract)
+		return nil, newerContractError{fmt.Sprintf("%s is written to contract %s, and this macelium reads contract %d: upgrade macelium (`brew upgrade macelium`)", manifest, declared, KnownContract)}
 	}
 	f, errs, err := declare.Read(manifest, manifestDeclarations[contract])
 	if err != nil {
-		return nil, manifest + " does not parse: " + err.Error()
+		return nil, errors.New(manifest + " does not parse: " + err.Error())
 	}
 	if len(f.Stray) > 0 {
-		return nil, manifest + " holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n")
+		return nil, errors.New(manifest + " holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n"))
 	}
 	paths := map[string]string{
 		"brewfile": checkout + "/Brewfile", "settings": checkout + "/macos.sh",
@@ -214,7 +222,7 @@ func readManifest(checkout string) (map[string]string, string) {
 		paths[d.Name] = checkout + "/" + arg
 	}
 	if len(errs) > 0 {
-		return nil, manifest + " declares something wrongly:\n" + strings.Join(errs, "\n")
+		return nil, errors.New(manifest + " declares something wrongly:\n" + strings.Join(errs, "\n"))
 	}
-	return paths, ""
+	return paths, nil
 }

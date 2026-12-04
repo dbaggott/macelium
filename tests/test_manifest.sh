@@ -10,10 +10,6 @@ test_newer_contract_asks_for_an_upgrade_and_runs_nothing() {
   assert_contains "$err" "is written to contract 3, and this macelium reads contract 2: upgrade macelium"
   assert_not_contains "$err" "holds more than declarations"
 
-  run_tty y -- "$tool" apply
-  assert_status 1
-  assert_contains "$out" "upgrade macelium"
-
   run_tty -- "$tool" bootstrap "$state"
   assert_status 1
   assert_contains "$out" "upgrade macelium"
@@ -21,6 +17,14 @@ test_newer_contract_asks_for_an_upgrade_and_runs_nothing() {
   # Each run asked chezmoi where the checkout is, and ran nothing else.
   if grep -v '^chezmoi source-path$' "$STUB_LOG" | grep -q .; then
     fail "ran more than chezmoi source-path: $(cat "$STUB_LOG")"
+  fi
+
+  # apply also asks Homebrew for a newer macelium (test_apply.sh).
+  run_tty y -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "upgrade macelium"
+  if grep -v -e '^chezmoi source-path$' -e '^brew update --quiet$' -e '^brew outdated --json=v2 dbaggott/tap/macelium$' "$STUB_LOG" | grep -q .; then
+    fail "ran more than chezmoi source-path and the check for a newer macelium: $(cat "$STUB_LOG")"
   fi
 }
 
@@ -56,7 +60,10 @@ test_missing_parts_drop_their_sections() {
   assert_contains "$out" "No changes."
   assert_not_contains "$out" "Homebrew"
   assert_not_contains "$err" "failed"
-  assert_not_contains "$STUB_LOG" "brew"
+  # Only the check for a newer macelium asked Homebrew anything.
+  if grep '^brew ' "$STUB_LOG" | grep -v -e '^brew update --quiet$' -e '^brew outdated --json=v2 dbaggott/tap/macelium$' | grep -q .; then
+    fail "ran Homebrew's checks: $(cat "$STUB_LOG")"
+  fi
 }
 
 test_default_parts_are_read() {

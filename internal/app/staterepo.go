@@ -62,15 +62,15 @@ func (s *Session) commitCapture(path string, author *staterepo.Author, review *s
 // list and the simple entries of the Brewfile, where a manifest that reads
 // names them.
 func validateStateFiles(root string, paths []string) error {
-	parts, why := readManifest(root)
+	parts, err := readManifest(root)
 	for _, p := range paths {
-		if p == "macelium.conf" && why != "" {
-			return errors.New(why)
+		if p == "macelium.conf" && err != nil {
+			return err
 		}
 	}
 	// With no manifest to say which files are the Brewfile and the
 	// settings list, there is nothing more to re-parse.
-	if why != "" {
+	if err != nil {
 		return nil
 	}
 	for _, p := range paths {
