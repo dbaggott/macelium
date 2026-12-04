@@ -226,7 +226,8 @@ jobs:
           head=$(git --git-dir="$remote" rev-parse main)
           token >>"$plain"
           line=$(wc -l <"$plain" | tr -d ' ')
-          export RULES='dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs'
+          export RULES='dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs
+          apps: run example => Restore this Mac'
           REMEDY=1 apply_with "$RUNNER_TEMP/a2-found.log" || true
           [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(git --git-dir="$remote" rev-parse main) == "$head" ]] ||
             fail "A2: the finding did not stop the commit and the push"
