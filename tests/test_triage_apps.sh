@@ -53,6 +53,13 @@ test_triage_apps_a_check_line_of_neither_shape_is_a_check_error() {
   assert_contains "$err" "apps/one/check printed a line that is neither"
 }
 
+test_triage_apps_a_key_printed_twice_is_a_check_error() {
+  apps_state apps/one/check $'printf \'k\\ta\\nk\\tb\\n\'\nexit 2\n'
+  run plan
+  assert_status 1
+  assert_contains "$err" 'apps/one/check printed the key "k" twice'
+}
+
 test_triage_apps_a_clean_check_reports_nothing() {
   apps_state apps/one/check $'exit 0\n'
   run plan
@@ -100,6 +107,16 @@ test_triage_apps_adopts_for_this_mac_only_with_adopt_local_and_commits_nothing()
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
 }
 
+test_triage_apps_refuses_to_adopt_for_all_macs_over_an_uncommitted_change() {
+  adopting_app
+  export_author
+  echo edited >"$state/config/one"
+  run_tty 1 y -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "has uncommitted changes to what this change touches"
+  assert_not_contains "$STUB_LOG" "adopt thing"
+}
+
 test_triage_apps_stops_with_no_commit_when_adopt_fails() {
   apps_state apps/one/check $'printf \'thing\\tthe thing differs\\n\'\nexit 2\n' \
     apps/one/adopt $'echo half >config/one\nexit 3\n' \
@@ -145,6 +162,17 @@ test_triage_apps_adopts_a_listed_target_for_all_macs_with_the_apps_adopt() {
   assert_not_contains "$STUB_LOG" "re-add"
   [[ $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD) == config ]] ||
     fail "the commit holds: $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)"
+}
+
+test_triage_apps_a_target_listed_by_an_app_with_no_adopt_stays_a_dotfile() {
+  target_app
+  rm "$state/apps/one/adopt"
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am "no adopt"
+  git -C "$state" push -q
+  run plan
+  assert_status 2
+  assert_order "$out" "Files" "  MM .config/app/greeting"
+  assert_not_contains "$out" "  one: MM"
 }
 
 test_triage_apps_restores_a_listed_target_with_chezmoi_apply_on_it() {
@@ -300,4 +328,14 @@ test_example_app_adopts_the_greeting_into_the_chezmoi_data() {
     fail "the commit holds: $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)"
   git --git-dir="$sandbox/state.git" show HEAD:home/.chezmoidata.toml >"$sandbox/data"
   assert_contains "$sandbox/data" 'greeting = "hi there"'
+}
+
+test_triage_apps_offers_no_adoption_for_all_macs_of_an_overridden_value_without_drop_local() {
+  apps_state apps/one/check $'printf \'k\\tk differs\\tred\\tblue\\tgreen\\n\'\nexit 2\n' \
+    apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' apps/one/after-apply $'true\n'
+  run_tty e 2 3 -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "(2 of 2) apps: one: k differs" "  This Mac: red" "  Local:    green" "  Shared:   blue ($state/apps/one)" \
+    "1) Keep this Mac's value, for this Mac only" "2) Restore the local value" "3) Skip"
+  assert_not_contains "$out" "for all Macs"
 }

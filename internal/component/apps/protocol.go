@@ -53,9 +53,9 @@ type Target struct {
 	App, Listed, Path string
 }
 
-// Targets returns the dotfile targets the apps list, by path. A line is a
-// path, from the home directory when it starts ~/ or is relative; blank
-// lines and those starting # are left out.
+// Targets returns the dotfile targets the apps that have an adopt list, by
+// path. A line is a path, from the home directory when it starts ~/ or is
+// relative; blank lines and those starting # are left out.
 func Targets(env *component.Env) map[string]Target {
 	out := map[string]Target{}
 	if env.Apps == "" {
@@ -68,6 +68,9 @@ func Targets(env *component.Env) map[string]Target {
 			continue
 		}
 		app := filepath.Base(filepath.Dir(f))
+		if _, ok := script(env.Apps, app, "adopt"); !ok {
+			continue
+		}
 		for _, l := range strings.Split(string(data), "\n") {
 			l = strings.TrimSpace(l)
 			if l == "" || strings.HasPrefix(l, "#") {
@@ -140,6 +143,7 @@ func runCheck(env *component.Env, app string) ([]line, error) {
 		return nil, errors.New(run.Failure(name, printed, status))
 	}
 	var lines []line
+	seen := map[string]bool{}
 	for _, text := range strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n") {
 		fields := strings.Split(text, "\t")
 		switch {
@@ -150,6 +154,12 @@ func runCheck(env *component.Env, app string) ([]line, error) {
 		default:
 			return nil, fmt.Errorf("%s printed a line that is neither <key>\\t<summary> nor <key>\\t<summary>\\t<current>\\t<shared>\\t<local>: %q", name, text)
 		}
+	}
+	for _, l := range lines {
+		if seen[l.key] {
+			return nil, fmt.Errorf("%s printed the key %q twice", name, l.key)
+		}
+		seen[l.key] = true
 	}
 	if len(lines) == 0 {
 		return nil, fmt.Errorf("%s exited 2 but printed no item", name)
@@ -245,7 +255,8 @@ func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
 // item returns an app's item: the line its check printed, or chezmoi's
 // status line for a target it lists, or both. Each resolution is the
 // app's script for it: Adopt for all Macs is adopt, for a target only when
-// it is a file edited on this Mac; Adopt for this Mac only is adopt-local,
+// it is a file edited on this Mac, and for an overridden value only with a
+// drop-local; Adopt for this Mac only is adopt-local,
 // for a target only when the check reports it; Restore is after-apply, or
 // for a target chezmoi apply; and Restore the shared value is drop-local
 // then the restore, offered when the check reports a local value and a
@@ -267,7 +278,10 @@ func (c *Component) item(env *component.Env, app string, l *line, target *Target
 	}
 	it.Key = "app:" + app + ":" + meta.key
 	restores := target != nil || has("after-apply")
-	if has("adopt") && (target == nil || strings.HasPrefix(status, "MM")) {
+	overridden := l != nil && l.values && l.local != ""
+	// An adoption for all Macs of an overridden value then drops the
+	// override, which takes drop-local.
+	if has("adopt") && (target == nil || strings.HasPrefix(status, "MM")) && (!overridden || has("drop-local")) {
 		it.Resolutions = append(it.Resolutions, component.AdoptAll)
 	}
 	if has("adopt-local") && l != nil {
@@ -279,7 +293,7 @@ func (c *Component) item(env *component.Env, app string, l *line, target *Target
 	if l != nil && l.values {
 		it.Current = valueOr(l.current, "not set")
 		it.Declared = valueOr(l.shared, "not declared")
-		if l.local != "" {
+		if overridden {
 			// The declared value is this Mac's own, which Restore restores.
 			it.Declared, it.Source, it.Local = l.local, "", true
 			it.Override = &component.Override{Shared: l.shared}
@@ -319,9 +333,9 @@ func runScript(x component.Executor, path, dir, key string, env ...string) error
 	return nil
 }
 
-// Touches returns no path: what an app's adopt writes is what changed
-// while it ran.
-func (c *Component) Touches(*component.Env, []component.Item) []string { return nil }
+// Touches returns the whole checkout: an app's adopt can write any path,
+// and one already changed before it ran would be left out of the commit.
+func (c *Component) Touches(*component.Env, []component.Item) []string { return []string{"."} }
 
 // Adopt runs each item's app's adopt <key> from w's root, with
 // MACELIUM_REPO naming the root. One that fails stops the adoption, since
