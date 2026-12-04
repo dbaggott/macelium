@@ -134,7 +134,11 @@ case $1 in
 target-path) shift; for s in "$@"; do echo "`+home+`/${s#`+root+`/home/}" | sed 's/dot_/./'; done ;;
 managed) printf '.config\n.config/mise\n.config/mise/config.toml\n' ;;
 esac`)
-	got, err := Deployed(&component.Env{Home: home}, root, []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "macos.sh"})
+	for _, p := range []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "macos.sh"} {
+		componenttest.Write(t, filepath.Join(root, p), "x\n")
+	}
+	// home/dot_gone is a source the change set deleted.
+	got, err := Deployed(&component.Env{Home: home}, root, []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "home/dot_gone", "macos.sh"})
 	want := []string{filepath.Join(home, ".config/mise/config.toml")}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("Deployed = %v, %v; want %v", got, err, want)

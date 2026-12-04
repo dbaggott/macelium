@@ -22,7 +22,8 @@ macelium refuses a state repo written to a newer contract than its own.
   changes until the push. `--path` is used rather than `unuse -g`, which
   also removes an identical request from `config.local.toml`. The runtime
   is not adopted, and `apply` says why, when the source is a template, when
-  the request is not one version, or when `unuse` removes nothing. Adopted
+  the source requests it as something other than one version, such as a
+  table, which `unuse` would remove whole, or when `unuse` removes nothing. Adopted
   for this Mac only, the whole tool, every version of it, is added to
   `disable_tools` under `[settings]` in `~/.config/mise/config.local.toml`,
   created with mode 0600 when absent, with nothing else in the file

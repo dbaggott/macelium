@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -88,13 +89,17 @@ func requested(home, path, tool string) (string, error) {
 	if !paths.Exists(path) {
 		return "", nil
 	}
-	out, status := run.Capture(nil, "mise", "-C", home, "config", "get", "--file", path, "tools."+quoteKey(tool))
-	if status != 0 {
-		if strings.Contains(out, "Key not found") {
+	// stdout alone is the value; stderr can carry warnings.
+	cmd := exec.Command("mise", "-C", home, "config", "get", "--file", path, "tools."+quoteKey(tool))
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if status := run.Status(cmd.Run()); status != 0 {
+		if strings.Contains(stderr.String(), "Key not found") {
 			return "", nil
 		}
-		return "", errors.New(run.Failure("mise config get", out, status))
+		return "", errors.New(run.Failure("mise config get", strings.TrimSpace(stdout.String()+stderr.String()), status))
 	}
+	out := stdout.String()
 	var parts []string
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
 		if line = strings.TrimSpace(line); line != "" {
@@ -122,13 +127,22 @@ func simple(request string) bool {
 // global one requests, if anything: it offers to restore that, removing
 // the local request, and, with nothing requested there, removing the local
 // request is all leaving it uninstalled could mean, so it offers no
-// adoption for all Macs.
+// adoption for all Macs. A local request under a key other than the name
+// mise lists, such as the alias nodejs for node, is not one macelium can
+// find, so the item is not an override: disable_tools still turns it off.
 func resolve(env *component.Env, it *component.Item) error {
 	it.Resolutions = append(it.Resolutions, component.AdoptLocal)
 	switch expand(env.Home, it.Source) {
 	case sharedConfig(env.Home):
 		it.Resolutions = append(it.Resolutions, component.AdoptAll)
 	case localConfig(env.Home):
+		local, err := component.ReadText(localConfig(env.Home))
+		if err != nil {
+			return err
+		}
+		if i, why := request(local, tool(*it)); i < 0 && why == "" {
+			return nil
+		}
 		request, err := requested(env.Home, sharedConfig(env.Home), tool(*it))
 		if err != nil {
 			return err
@@ -302,27 +316,14 @@ func (c *Component) Touches(env *component.Env, items []component.Item) []string
 	return []string{rel}
 }
 
-// unuseRequest returns what mise unuse takes to remove an item's request
-// from the global config: the request as written there, or "" when it is
-// not one version.
-func unuseRequest(item component.Item) string {
-	request := item.Declared
-	if item.Override != nil {
-		request = item.Override.Shared
-	}
-	if !simple(request) {
-		return ""
-	}
-	return tool(item) + "@" + request
-}
-
 // Adopt leaves each item's runtime uninstalled on all Macs: it removes the
 // item's request from the global config's source under w's root with mise
 // unuse --no-prune --path, which edits that one file and uninstalls
 // nothing, so this Mac changes only once apply brings its deployed files in
 // line after the publish. It refuses every item when that source is not a
-// plain file, such as a template, and an item whose request is not one
-// version, or whose unuse removed nothing, as mise reports that only as a
+// plain file, such as a template, and an item whose request there, as mise
+// reads it, is not one version, such as a table, which unuse would remove
+// whole, or whose unuse removed nothing, as mise reports that only as a
 // warning.
 func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
 	var refused []component.Refusal
@@ -344,11 +345,19 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 			return err
 		}
 		for _, item := range items {
-			spec := unuseRequest(item)
-			if spec == "" {
-				refused = append(refused, component.Refusal{Item: item, Why: rel + " requests " + tool(item) + " as something other than one version"})
+			request, err := requested(env.Home, path, tool(item))
+			if err != nil {
+				return err
+			}
+			if !simple(request) {
+				why := rel + " requests " + tool(item) + " as something other than one version"
+				if request == "" {
+					why = rel + " does not request " + tool(item) + " under that name"
+				}
+				refused = append(refused, component.Refusal{Item: item, Why: why})
 				continue
 			}
+			spec := tool(item) + "@" + request
 			if out, status := run.Capture(nil, "mise", "-C", env.Home, "unuse", "--no-prune", "--path", path, spec); status != 0 {
 				return errors.New(run.Failure("mise unuse "+spec, out, status))
 			}

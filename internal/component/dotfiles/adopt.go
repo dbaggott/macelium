@@ -363,6 +363,11 @@ func Deployed(env *component.Env, root string, paths []string) ([]string, error)
 	var sources []string
 	for _, p := range paths {
 		abs := filepath.Join(root, p)
+		// A source the change set deleted has no target to map: chezmoi
+		// target-path fails on it.
+		if _, err := os.Lstat(abs); err != nil {
+			continue
+		}
 		if rel, err := filepath.Rel(source, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
 			sources = append(sources, abs)
 		}

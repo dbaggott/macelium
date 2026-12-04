@@ -41,6 +41,9 @@ func TestItemsCarryEveryField(t *testing.T) {
 	}
 }
 
+// localConfigText is config.local.toml in resolutions' home.
+var localConfigText = "[tools]\nnode = \"22\"\n"
+
 func resolutions(t *testing.T, missing, shared string, sharedConfigExists bool) component.Item {
 	t.Helper()
 	stubMise(t, missing, shared)
@@ -48,6 +51,7 @@ func resolutions(t *testing.T, missing, shared string, sharedConfigExists bool) 
 	if sharedConfigExists {
 		componenttest.Write(t, filepath.Join(home, ".config/mise/config.toml"), "[tools]\n")
 	}
+	componenttest.Write(t, filepath.Join(home, ".config/mise/config.local.toml"), localConfigText)
 	c := New()
 	c.Check(&component.Env{Home: home}, false)
 	items := componenttest.Items(c)
@@ -86,22 +90,6 @@ func TestALocalRequestAloneOffersNeitherTheSharedRequestNorAllMacs(t *testing.T)
 	}
 }
 
-func TestUnuseRequestTakesOnlyOneVersion(t *testing.T) {
-	for _, tc := range []struct {
-		item component.Item
-		want string
-	}{
-		{component.Item{Key: "mise:go@1.23.0", Declared: "1.23"}, "go@1.23"},
-		{component.Item{Key: "mise:npm:prettier@3.0.0", Declared: "3"}, "npm:prettier@3"},
-		{component.Item{Key: "mise:node@22.1.0", Declared: "22", Override: &component.Override{Shared: "20"}}, "node@20"},
-		{component.Item{Key: "mise:node@22.1.0", Declared: "22", Override: &component.Override{Shared: `version = "20"; postinstall = "x"`}}, ""},
-	} {
-		if got := unuseRequest(tc.item); got != tc.want {
-			t.Errorf("unuseRequest(%+v) = %q, want %q", tc.item, got, tc.want)
-		}
-	}
-}
-
 func TestDropOverridesRefusesARequestMiseReadsAndTheWriterCannot(t *testing.T) {
 	stubMise(t, "", "22")
 	home := t.TempDir()
@@ -123,5 +111,15 @@ func TestDropOverridesTakesARequestGoneAlreadyAsDropped(t *testing.T) {
 	written, refused, err := New().(component.Overrider).DropOverrides(&componenttest.Executor{}, &component.Env{Home: home}, []component.Item{item})
 	if err != nil || len(written) != 0 || len(refused) != 0 {
 		t.Errorf("written %v, refused %+v, err %v", written, refused, err)
+	}
+}
+
+func TestALocalRequestUnderAnotherKeyIsNoOverride(t *testing.T) {
+	localConfigText = "[tools]\nnodejs = \"22\"\n"
+	t.Cleanup(func() { localConfigText = "[tools]\nnode = \"22\"\n" })
+	item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "20", true)
+	want := []component.Resolution{component.Restore, component.AdoptLocal}
+	if !slices.Equal(item.Resolutions, want) || item.Override != nil {
+		t.Errorf("item %+v, override %+v", item, item.Override)
 	}
 }

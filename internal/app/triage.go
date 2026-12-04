@@ -668,13 +668,16 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 // rolled back, and what it left shows again at the next plan.
 func (s *Session) converge(cs *staterepo.ChangeSet, differing map[string]bool, recordErr error) {
 	const later = ", so this Mac's dotfiles that differ from what was published show at the next plan"
-	if recordErr != nil {
-		s.warn("could not tell which dotfiles matched their sources before the adoption: " + recordErr.Error() + later)
-		return
-	}
 	targets, err := dotfiles.Deployed(s.env(), cs.Root, cs.Paths())
 	if err != nil {
 		s.warn("could not find the dotfiles the adoption changed: " + err.Error() + later)
+		return
+	}
+	if len(targets) == 0 {
+		return
+	}
+	if recordErr != nil {
+		s.warn("could not tell which dotfiles matched their sources before the adoption: " + recordErr.Error() + later)
 		return
 	}
 	var force []string

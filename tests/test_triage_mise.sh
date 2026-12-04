@@ -106,14 +106,24 @@ test_triage_mise_adopts_for_all_macs_but_leaves_a_global_config_differing_from_i
 }
 
 test_triage_mise_refuses_a_runtime_whose_unuse_removes_nothing() {
-  runtimes dot_config/mise/config.toml $'[tools]\ngo = "1.24"\n' \
-    $'go  1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n'
+  missing_go
+  export STUB_MISE_UNUSE_NOOP=1
   run_tty e 1 y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23"
   assert_contains "$out" "mise unuse found no request go@1.23 in home/dot_config/mise/config.toml."
   assert_contains "$out" "Nothing to commit"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
+}
+
+test_triage_mise_refuses_a_runtime_whose_shared_request_is_a_table() {
+  runtimes dot_config/mise/config.toml $'[tools]\njq = { version = "1.6", os = ["macos"] }\n' \
+    $'jq  1.6 (missing)  ~/.config/mise/config.toml  1.6\n'
+  run_tty e 1 y -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "home/dot_config/mise/config.toml requests jq as something other than one version."
+  assert_not_contains "$STUB_LOG" "unuse"
+  [[ $(cat "$(shared_source)") == $'[tools]\njq = { version = "1.6", os = ["macos"] }' ]] || fail "the source: $(cat "$(shared_source)")"
 }
 
 test_triage_mise_leaves_both_configs_and_every_install_when_the_push_fails() {
