@@ -26,8 +26,8 @@ type Component struct {
 }
 
 var (
-	_ component.Restorer  = (*Component)(nil)
-	_ component.Describer = (*Component)(nil)
+	_ component.Restorer     = (*Component)(nil)
+	_ component.Describer    = (*Component)(nil)
 	_ component.RestoreNamer = (*Component)(nil)
 )
 

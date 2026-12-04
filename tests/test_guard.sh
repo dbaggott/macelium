@@ -160,7 +160,7 @@ assert_guard_writes_nothing_in() {
   assert_contains "$out" "Plan: 0 to change, 0 to upgrade, 2 undecided."
   run_tty -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Guard hooks (2)" "where macelium writes no hooks" "(skipped)" "No changes made."
+  assert_order "$out" "── Guard hooks (2)" "put the hook in $dir yourself) (skipped)" "No changes made."
   [[ ! -e $dir/pre-commit && ! -e $dir/pre-push ]] || fail "it wrote in $dir"
 }
 
@@ -228,7 +228,7 @@ test_guard_skips_a_hook_it_cannot_install_and_still_commits_an_adoption() {
   run_tty 2 y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (1)" "merge them into $dir/pre-push.local and remove $dir/pre-push before reinstalling (skipped)" \
-    "Put in the repo, all Macs" "Skip for now" "Go ahead? [Y/n]" "Apply complete"
+    "Put in the repo, all Macs   brew: cask firefox" "Skip for now                pre-push hook (secret scan)" "Go ahead? [Y/n]" "Apply complete"
   assert_not_contains "$out" "==> Guard hooks"
   [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == $((before + 1)) ]] || fail "the adoption was not pushed"
   grep -qF 'own' "$dir/pre-push" || fail "the hook was replaced"
