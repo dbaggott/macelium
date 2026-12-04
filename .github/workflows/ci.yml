@@ -13,7 +13,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   # A run on main records the installer against the release the tap holds.
   push:
-    branches: [main, e2e-triage-ci]
+    branches: [main]
 
 permissions:
   contents: read
@@ -46,11 +46,7 @@ jobs:
       - name: Install chezmoi, mise, gitleaks, shellcheck and golangci-lint
         run: brew install chezmoi mise gitleaks shellcheck golangci-lint
 
-      - name: WIP build
-        run: make build
-
       - name: Run the checks
-        if: false
         timeout-minutes: 15
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -225,7 +221,7 @@ jobs:
           macos: com\.example\.macelium-example colors: => Restore this Mac' \
             apply_with "$RUNNER_TEMP/a1.log"
 
-          [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 2 ]] ||
+          [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] ||
             fail "A1: the remote has $(git --git-dir="$remote" rev-list --count "$head..main") new commits, expected 1"
           changed=$(git --git-dir="$remote" diff --name-only "$head" main)
           [[ $changed == $'Brewfile\nhome/.chezmoidata.toml\n'"$plain_source" ]] || fail "A1: the commit changes: $changed"
@@ -349,7 +345,6 @@ jobs:
       # its own pattern. It leaves the line break in the buffer, where the
       # patterns that start with \n need it.
       - name: Install from the example with install.sh, then again
-        if: false
         timeout-minutes: 15
         env:
           # On a terminal, brew install asks before installing; expect's
@@ -407,7 +402,6 @@ jobs:
       # text, as above, and `macelium init`'s too, capturing what the runner
       # has.
       - name: Install with no argument, an existing repo on another host (A2) and a new one (A1)
-        if: false
         timeout-minutes: 30
         env:
           HOMEBREW_NO_ASK: 1
