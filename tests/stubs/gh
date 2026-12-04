@@ -7,7 +7,7 @@
 # state --jq .state` gives it, and fails when there is none. Every other call
 # fails.
 echo "gh $*" >>"$STUB_LOG"
-case ${1:-} ${2:-} in
+case "${1:-} ${2:-}" in
   'repo view')
     if [[ -n ${STUB_GH_VISIBILITY:-} ]]; then
       echo "$STUB_GH_VISIBILITY"

@@ -74,7 +74,7 @@ type ChangeSet struct {
 	// message, which titles the pull request, and whether the commit was
 	// made and pushed.
 	checkout, base, tempDir, message string
-	committed, pushed               bool
+	committed, pushed                bool
 }
 
 // Open checks the preconditions for a change set at root that will touch
@@ -723,7 +723,8 @@ func (c *ChangeSet) author() (name, email string, ok bool) {
 
 // Publish scans the commits the remote lacks and, when they hold no
 // secret, publishes them: with publish, by running it, and otherwise by
-// pushing the branch to the remote, setting its upstream, then in PR mode
+// pushing the branch to the remote, setting its upstream but in PR mode,
+// then in PR mode
 // opening a pull request for it with gh pr create, setting PRURL.
 func (c *ChangeSet) Publish(publish func() error) error {
 	if err := c.allowlistCommitted(); err != nil {
@@ -743,7 +744,12 @@ func (c *ChangeSet) Publish(publish func() error) error {
 		return publish()
 	}
 	c.ui.Heading("Pushing " + c.Where() + " to " + c.target)
-	if c.ui.Interactive("git", "-C", c.Root, "push", "-u", c.Remote, "HEAD") != 0 {
+	// A PR mode branch is removed once pushed, so it takes no upstream.
+	args := []string{"-C", c.Root, "push", "-u", c.Remote, "HEAD"}
+	if c.Mode == PR {
+		args = []string{"-C", c.Root, "push", c.Remote, "HEAD"}
+	}
+	if c.ui.Interactive("git", args...) != 0 {
 		return errors.New("git push to " + c.target + " failed")
 	}
 	c.pushed = true
