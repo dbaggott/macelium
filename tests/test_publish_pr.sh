@@ -33,11 +33,10 @@ pr_state() {
   echo "$1" >"$STUB_GH_PR_STATE"
 }
 
-# A state repo publishing by pr, whose one setting differs on this Mac, and
-# the files after it, as pairs of a path and its content.
+# A state repo publishing by pr, one of whose settings differs on this Mac.
 pr_repo() {
   make_state macelium.conf $'contract 2\npublish pr\n' \
-    macos.sh $'setting com.example.mac speed int 2 # shared\nsetting com.example.mac other int 1\n' "$@"
+    macos.sh $'setting com.example.mac speed int 2 # shared\nsetting com.example.mac other int 1\n'
   prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>1</integer>'
   export_author
   pr_state OPEN
