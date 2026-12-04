@@ -354,7 +354,7 @@ test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty e '' 4 -- "$tool" apply
   assert_status 1
-  assert_order "$out" "A restore would still change these, which were not chosen Restore:" \
+  assert_order "$out" "A restore would still change these, which were skipped:" \
     'Formula wget needs to be installed — brew "wget" is not on a single line of its own in the Brewfile or Brewfile.local' \
     "macelium apply: stopped: no changes made"
   assert_not_contains "$out" "Go ahead?"
@@ -374,13 +374,66 @@ test_triage_stops_on_an_entry_one_brewfile_lists_on_a_single_line_and_the_other_
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
-# Adopting the entry would delete or exclude its line only after brew bundle
-# had installed it, so an adoption stops as a Skip does.
-test_triage_stops_on_adopting_a_missing_entry_that_spans_lines() {
+# Takes the file's new content. Makes $EDITOR a stub that records its call
+# and writes that content, as the operator would.
+editor_writes() {
+  printf '#!/bin/bash\necho "edit $1" >>"$STUB_LOG"\nprintf "%%s" "$NEW" >"$1"\n' >"$sandbox/bin/edit"
+  chmod +x "$sandbox/bin/edit"
+  export EDITOR=edit NEW=$1
+}
+
+# An adopted entry brew bundle cannot be kept from gets its edit by hand
+# after the go-ahead and before any restore, so brew bundle never installs it.
+test_triage_offers_the_editor_on_adopting_a_missing_entry_that_spans_lines_before_any_restore() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  export_author
+  export STUB_BREW_MISSING='Formula wget'
+  editor_writes $'brew "hello"\n'
+  run_tty e 1 y y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Decisions:" "Not adopted: Formula wget needs to be installed" \
+    "Open $state/Brewfile in your editor to make the change yourself?" "==> brew bundle" "Review: what this commits" "Apply complete"
+  assert_order "$STUB_LOG" "edit $state/Brewfile" "brew bundle --file=-"
+  [[ $(grep -c "^edit " "$STUB_LOG") == 1 ]] || fail "the editor ran more than once"
+  [[ $(brew_bundle_stdin 1) != *wget* ]] || fail "brew bundle read wget: $(brew_bundle_stdin 1)"
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == 'brew "hello"' ]] || fail "pushed: $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile)"
+  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%B HEAD) == *"brew:formula:wget"* ]] || fail "the commit does not name it"
+}
+
+test_triage_stops_with_no_restore_when_the_editor_is_declined_for_an_adopted_entry() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
-  run_tty e 1 -- "$tool" apply
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  run_tty e '' 1 y n -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "A restore would still change these, which were not chosen Restore:"
+  assert_order "$out" "brew bundle would still install these, which were adopted, so nothing is restored:" \
+    'installed — brew "wget" is not on a single line of its own' "macelium apply: stopped: no changes restored"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
+}
+
+test_triage_stops_when_the_edit_still_leaves_an_adopted_entry_spanning_lines() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  export STUB_BREW_MISSING='Formula wget'
+  editor_writes $'brew "hello"\nbrew "wget",\n  args: ["y"]\n'
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "stopped: no changes restored"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the edit was not reverted: $(git -C "$state" status --porcelain)"
+}
+
+test_triage_edits_brewfile_local_directly_for_an_entry_adopted_for_this_mac_only() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  mkdir -p "$HOME/.config/macelium"
+  printf 'brew "wget",\n  args: ["x"]\nbrew "jq"\n' >"$(overlay Brewfile.local)"
+  export STUB_BREW_MISSING='Formula wget'
+  editor_writes $'brew "jq"\n'
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "edit $(overlay Brewfile.local)"
+  [[ $(cat "$(overlay Brewfile.local)") == 'brew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
+  [[ $(brew_bundle_stdin 2) == 'brew "jq"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
+  assert_contains "$out" "Written on this Mac only: $(overlay Brewfile.local)"
 }

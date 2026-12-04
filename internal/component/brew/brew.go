@@ -557,40 +557,53 @@ func leaveOut(text string, leave []entryRef, left map[entryRef]bool) string {
 
 var _ component.SkipChecker = (*Component)(nil)
 
-// CannotSkip names each missing entry of items that brew bundle would still
-// install: one macelium cannot tell the Brewfile line of, one no Brewfile
-// lists on a single line, or one a Brewfile also lists in a form it cannot
-// leave out, such as spanning lines.
-func (c *Component) CannotSkip(env *component.Env, items []component.Item) []string {
+// CannotSkip refuses each missing entry of items that brew bundle would
+// still install: one macelium cannot tell the Brewfile line of, one a
+// Brewfile names but on no single line of its own, such as in a loop, or one
+// a Brewfile also lists in a form it cannot leave out, such as spanning
+// lines. The file to edit is the one
+// that lists it so, Brewfile.local first, else the state repo's Brewfile.
+func (c *Component) CannotSkip(env *component.Env, items []component.Item) []component.Refusal {
 	shared, err := SharedBrewfile(env)
 	if err != nil {
 		return nil
 	}
-	local, _ := readText(LocalBrewfile(env.Home))
-	var why []string
+	sharedPath, _ := brewfilePath(env)
+	localPath := LocalBrewfile(env.Home)
+	local, _ := readText(localPath)
+	var refused []component.Refusal
 	for _, item := range items {
 		if item.Kind != component.Missing {
 			continue
 		}
-		summary := strings.TrimSuffix(item.Summary, ".")
 		word, name, ok := leaveEntry(item)
 		if !ok {
-			why = append(why, summary+" — macelium cannot tell which Brewfile line it is")
+			refused = append(refused, component.Refusal{Item: item, Why: "macelium cannot tell which Brewfile line it is"})
 			continue
 		}
 		e := entryRef{word, name}
-		left, stuck := false, false
-		for _, text := range []string{shared, local} {
+		left, path := false, ""
+		for _, f := range []struct{ text, path string }{{local, localPath}, {shared, sharedPath}} {
 			dropped := map[entryRef]bool{}
-			kept := leaveOut(text, []entryRef{e}, dropped)
+			kept := leaveOut(f.text, []entryRef{e}, dropped)
 			left = left || dropped[e]
-			stuck = stuck || mentions(kept, e)
+			if path == "" && mentions(kept, e) {
+				path = f.path
+			}
 		}
-		if !left || stuck {
-			why = append(why, summary+" — "+word+` "`+name+`" is not on a single line of its own in the Brewfile or Brewfile.local`)
+		// An entry neither Brewfile names any more, such as one deleted by
+		// hand, is not installed.
+		gone := !strings.Contains(shared, name) && !strings.Contains(local, name)
+		if (left || gone) && path == "" {
+			continue
 		}
+		if path == "" {
+			path = sharedPath
+		}
+		refused = append(refused, component.Refusal{Item: item, Path: path,
+			Why: word + ` "` + name + `" is not on a single line of its own in the Brewfile or Brewfile.local`})
 	}
-	return why
+	return refused
 }
 
 // mentions reports whether a Brewfile's text has a line starting the entry,

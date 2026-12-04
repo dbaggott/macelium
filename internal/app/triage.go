@@ -245,27 +245,90 @@ func (s *Session) printDecisions(decisions []decision, upgrades int) {
 	}
 }
 
-// cannotSkip returns why each item not chosen Restore would still be
-// changed by a restore, a line each, from the components that say.
-func (s *Session) cannotSkip(decisions []decision) []string {
+// cannotSkip returns the refusals of the components that say a restore
+// would still change an item chosen one of choices, with each item's
+// decision.
+func (s *Session) cannotSkip(decisions []decision, choices ...component.Resolution) []decided {
 	env := s.env()
-	var why []string
+	var out []decided
 	for _, c := range s.components {
 		sc, ok := c.(component.SkipChecker)
 		if !ok {
 			continue
 		}
+		choice := map[string]component.Resolution{}
 		var items []component.Item
 		for _, d := range decisions {
-			if d.c == c && d.choice != component.Restore {
+			if d.c == c && slices.Contains(choices, d.choice) {
 				items = append(items, d.item)
+				choice[d.item.Key] = d.choice
 			}
 		}
-		if len(items) > 0 {
-			why = append(why, sc.CannotSkip(env, items)...)
+		if len(items) == 0 {
+			continue
+		}
+		for _, r := range sc.CannotSkip(env, items) {
+			out = append(out, decided{r, choice[r.Item.Key]})
 		}
 	}
-	return why
+	return out
+}
+
+// decided is a refusal with the choice made for its item.
+type decided struct {
+	component.Refusal
+	choice component.Resolution
+}
+
+// refusalLine returns a refusal on one line: its item, then why.
+func refusalLine(r component.Refusal) string {
+	return strings.TrimSuffix(r.Item.Summary, ".") + " — " + r.Why
+}
+
+// editUnskippable offers, for each item adopted that a restore would still
+// change, to edit the file that lists it so: through cs for the state
+// repo's, directly for this Mac's own. An item adopted for this Mac only
+// from the state repo's file has no edit for this Mac alone. It then checks
+// again, and returns the keys of the items it edited for, or ok false, said
+// why, when one still cannot be left out.
+func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet) (edited map[string]bool, overlays []string, ok bool) {
+	refused := s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal)
+	if len(refused) == 0 {
+		return nil, nil, true
+	}
+	edited = map[string]bool{}
+	for _, r := range refused {
+		var ran bool
+		var err error
+		switch {
+		case r.Path == "" || (r.choice == component.AdoptLocal && !filepath.IsAbs(r.Path)):
+			r.Path = ""
+			_, err = s.offerEditor(r.Refusal, "", nil)
+		case filepath.IsAbs(r.Path):
+			if ran, err = s.offerEditor(r.Refusal, filepath.Dir(r.Path), nil); ran {
+				overlays = append(overlays, r.Path)
+			}
+		default:
+			ran, err = s.offerEditor(r.Refusal, cs.Root, cs)
+		}
+		if err != nil {
+			s.println(err.Error())
+		}
+		if ran && err == nil {
+			edited[r.Item.Key] = true
+		}
+	}
+	still := s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal)
+	if len(still) == 0 {
+		return edited, overlays, true
+	}
+	lines := make([]string, len(still))
+	for i, r := range still {
+		lines[i] = refusalLine(r.Refusal)
+	}
+	s.println("\nbrew bundle would still install these, which were adopted, so nothing is restored:")
+	s.println(component.Indent(strings.Join(lines, "\n")))
+	return nil, overlays, false
 }
 
 // chosen returns the items each component was chosen r for.
@@ -305,6 +368,19 @@ func (s *Session) execute(decisions []decision) int {
 			return 1
 		}
 	}
+	// An adopted item a restore would still change gets its edit by hand
+	// first, so the restores never install what was adopted away.
+	edited, overlays, ok := s.editUnskippable(decisions, cs)
+	if !ok {
+		why := "no changes restored"
+		if cs != nil {
+			if err := cs.Discard(); err != nil {
+				why += "; " + err.Error()
+			}
+		}
+		s.stopKeeping(why, overlays)
+		return 1
+	}
 	for _, c := range s.components {
 		if p, ok := c.(component.Preparer); ok {
 			p.PrepareRestore()
@@ -313,7 +389,6 @@ func (s *Session) execute(decisions []decision) int {
 	s.useStepLog(s.applyLog())
 
 	// 1. This Mac's overlays.
-	var overlays []string
 	for _, c := range s.components {
 		a, ok := c.(component.LocalAdopter)
 		items := chosen(decisions, c, component.AdoptLocal)
@@ -327,6 +402,9 @@ func (s *Session) execute(decisions []decision) int {
 			s.println("Wrote " + w)
 		}
 		for _, r := range refused {
+			if edited[r.Item.Key] {
+				continue
+			}
 			if _, eerr := s.offerEditor(r, filepath.Dir(r.Path), nil); eerr != nil {
 				s.warn(eerr.Error())
 			}
@@ -351,7 +429,7 @@ func (s *Session) execute(decisions []decision) int {
 
 	// 3. One change set for every adoption for every Mac.
 	if cs != nil {
-		if !s.adopt(cs, decisions, adopting, overlays) {
+		if !s.adopt(cs, decisions, adopting, overlays, edited) {
 			return 1
 		}
 	}
@@ -365,9 +443,10 @@ func (s *Session) execute(decisions []decision) int {
 }
 
 // adopt writes the adoptions for every Mac through cs, then commits and
-// pushes them. On a stop it reverts what the change set's writers changed,
-// says why, and returns false.
-func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting []component.Component, overlays []string) bool {
+// pushes them. An item edited for by hand already, which the writer then
+// finds nothing to do for, counts as adopted. On a stop it reverts what the
+// change set's writers changed, says why, and returns false.
+func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting []component.Component, overlays []string, edited map[string]bool) bool {
 	env := s.env()
 	var adopted []component.Item
 	fail := func(why string) bool {
@@ -386,11 +465,14 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		}
 		out := map[string]bool{}
 		for _, r := range refused {
-			edited, err := s.offerEditor(r, cs.Root, cs)
+			if edited[r.Item.Key] {
+				continue
+			}
+			ran, err := s.offerEditor(r, cs.Root, cs)
 			if err != nil {
 				return fail(err.Error())
 			}
-			if !edited {
+			if !ran {
 				out[r.Item.Key] = true
 			}
 		}

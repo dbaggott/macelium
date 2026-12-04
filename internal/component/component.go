@@ -270,11 +270,12 @@ type Refusal struct {
 }
 
 // SkipChecker is a component whose restore of some items would still change
-// others not chosen Restore. CannotSkip returns why, a line for each of
-// items, those not chosen Restore, that it would change, so apply can stop
-// before anything runs.
+// others not chosen Restore. CannotSkip returns a refusal for each of items,
+// those not chosen Restore, that it would change: Path is the file to edit
+// so it would not, relative to the checkout for a file of the state repo
+// and absolute for this Mac's own, or "" when no edit can.
 type SkipChecker interface {
-	CannotSkip(env *Env, items []Item) []string
+	CannotSkip(env *Env, items []Item) []Refusal
 }
 
 // Preparer is a component with something to set before any restore runs.
