@@ -2,6 +2,7 @@ package brew
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,11 +20,11 @@ var brewfileWords = map[string]string{"formula": "brew", "cask": "cask", "tap": 
 
 // leaveWords are the Brewfile words for the kinds of entry brew bundle
 // check names, beyond the writer's, that a restore can leave out: a
-// service's line is its formula's.
+// service's line is its formula's, and a pin's its package's.
 var leaveWords = map[string]string{
 	"service": "brew", "vscode-extension": "vscode", "go-package": "go", "cargo-package": "cargo",
 	"npm-package": "npm", "uv-tool": "uv", "krew-plugin": "krew", "winget-package": "winget",
-	"flatpak": "flatpak", "app": "mas",
+	"flatpak": "flatpak", "app": "mas", "formula-pin": "brew", "cask-pin": "cask",
 }
 
 // leaveEntry returns the Brewfile word and the name of the entry a missing
@@ -170,4 +171,150 @@ func entryLines(word, name string, have *brewfile) [][2]string {
 		line += ", trusted: true"
 	}
 	return append(lines, [2]string{word, line})
+}
+
+// optionEdit changes an entry's options to say what this Mac has: it
+// removes the options named in remove, then sets set, a key and its
+// value, when it has one.
+type optionEdit struct {
+	remove []string
+	set    [2]string
+}
+
+// optionKey is an option of a Brewfile entry, `key: value` or
+// `:key => value`.
+var optionKey = regexp.MustCompile(`^(?:(\w+):|:(\w+)\s*=>)\s*`)
+
+// editOptions returns line, a simple single-line entry, with edit made to
+// its options, keeping its spacing and comment, or why it cannot.
+func editOptions(line string, edit optionEdit) (string, string) {
+	m := anyEntryLine.FindStringSubmatch(line)
+	if _, _, ok := simpleAnyEntry(line); !ok {
+		return "", "it is not a single line holding the whole entry"
+	}
+	head := line[:len(line)-len(m[4])]
+	code, comment := splitComment(m[4])
+	gap := code[len(strings.TrimRight(code, " \t")):]
+	code = strings.TrimSpace(code)
+	var options []string
+	if code != "" {
+		for _, o := range splitOptions(strings.TrimPrefix(code, ",")) {
+			o = strings.TrimSpace(o)
+			k := optionKey.FindStringSubmatch(o)
+			if k == nil {
+				return "", "its option " + o + " is not a key and a value"
+			}
+			if !slices.Contains(edit.remove, k[1]+k[2]) && k[1]+k[2] != edit.set[0] {
+				options = append(options, o)
+			}
+		}
+	}
+	if edit.set[0] != "" {
+		options = append(options, edit.set[0]+": "+edit.set[1])
+	}
+	out := head
+	for _, o := range options {
+		out += ", " + o
+	}
+	if comment != "" {
+		if gap == "" {
+			gap = " "
+		}
+		out += gap + comment
+	}
+	return out, ""
+}
+
+// splitComment splits the rest of a Brewfile line at a comment outside its
+// strings.
+func splitComment(s string) (code, comment string) {
+	quote, escaped := rune(0), false
+	for i, r := range s {
+		switch {
+		case quote != 0:
+			if escaped {
+				escaped = false
+			} else if r == '\\' {
+				escaped = true
+			} else if r == quote {
+				quote = 0
+			}
+		case r == '"' || r == '\'':
+			quote = r
+		case r == '#':
+			return s[:i], s[i:]
+		}
+	}
+	return s, ""
+}
+
+// splitOptions splits an entry's options at the commas outside its strings
+// and brackets.
+func splitOptions(s string) []string {
+	var parts []string
+	quote, escaped, depth, start := rune(0), false, 0, 0
+	for i, r := range s {
+		switch {
+		case quote != 0:
+			if escaped {
+				escaped = false
+			} else if r == '\\' {
+				escaped = true
+			} else if r == quote {
+				quote = 0
+			}
+		case r == '"' || r == '\'':
+			quote = r
+		case r == '(' || r == '[' || r == '{':
+			depth++
+		case r == ')' || r == ']' || r == '}':
+			depth--
+		case r == ',' && depth == 0:
+			parts = append(parts, s[start:i])
+			start = i + 1
+		}
+	}
+	return append(parts, s[start:])
+}
+
+// option returns the value of an entry's option key, and whether the line,
+// a simple single-line entry, has it.
+func option(line, key string) (string, bool) {
+	m := anyEntryLine.FindStringSubmatch(line)
+	if m == nil {
+		return "", false
+	}
+	code, _ := splitComment(m[4])
+	for _, o := range splitOptions(strings.TrimPrefix(strings.TrimSpace(code), ",")) {
+		o = strings.TrimSpace(o)
+		if k := optionKey.FindStringSubmatch(o); k != nil && k[1]+k[2] == key {
+			return strings.TrimSpace(o[len(k[0]):]), true
+		}
+	}
+	return "", false
+}
+
+// line returns the text of the simple, top-level line that is the entry,
+// or "".
+func (b *brewfile) line(word, name string) string {
+	if i, _ := b.find(word, name); i >= 0 {
+		return b.lines[i]
+	}
+	return ""
+}
+
+// edit rewrites the options of the entry's own line, or returns why it
+// cannot. It reports whether the line changed.
+func (b *brewfile) edit(word, name string, edit optionEdit) (bool, string) {
+	i, why := b.find(word, name)
+	if i < 0 {
+		return false, why
+	}
+	edited, why := editOptions(b.lines[i], edit)
+	if why != "" {
+		return false, "its line " + strconv.Itoa(i+1) + ": " + why
+	}
+	changed := edited != b.lines[i]
+	b.lines[i] = edited
+	return changed, ""
 }

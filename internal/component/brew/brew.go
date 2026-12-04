@@ -63,12 +63,16 @@ type Component struct {
 	// plan does.
 	full          bool
 	updateWarning string
+	// edits are the option edits that keep what this Mac has, by the key
+	// of the item they adopt.
+	edits map[string]optionEdit
 }
 
 var (
 	_ component.Restorer     = (*Component)(nil)
 	_ component.Preparer     = (*Component)(nil)
 	_ component.SelfUpgrader = (*Component)(nil)
+	_ component.Overrider    = (*Component)(nil)
 )
 
 func New() component.Component { return &Component{} }
@@ -125,6 +129,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.missing = component.Check{Name: "missing"}
 	c.outdated = component.Check{Name: "outdated", Advisory: true}
 	c.full, c.updateWarning = full, ""
+	c.edits = map[string]optionEdit{}
 	if env.Repo == "" {
 		for _, check := range c.Checks() {
 			check.Fail(env.RepoDetail)
@@ -270,6 +275,35 @@ func (s sources) of(pkg string) (string, bool) {
 	return s.shared, false
 }
 
+// declarations is what the two Brewfiles declare, for the items of the
+// missing check: the state repo's Brewfile as it is, this Mac's own, and
+// the lines of the state repo's that this Mac's own overrides.
+type declarations struct {
+	shared, local *brewfile
+	overridden    map[entryRef]string
+}
+
+// overrides returns what the state repo declares of an entry this Mac's
+// own Brewfile overrides, or nil when it overrides none.
+func (d declarations) overrides(env *component.Env, e entryRef) *component.Override {
+	line, ok := d.overridden[e]
+	if !ok {
+		return nil
+	}
+	return &component.Override{Shared: strings.TrimSpace(line), Source: env.Brewfile}
+}
+
+// changesShared reports whether edit would change the state repo's simple,
+// top-level line for e.
+func (d declarations) changesShared(e entryRef, edit optionEdit) bool {
+	line := d.shared.line(e.word, e.name)
+	if line == "" {
+		return false
+	}
+	edited, why := editOptions(line, edit)
+	return why == "" && edited != line
+}
+
 // checkMissing lists what either Brewfile lists that the machine lacks.
 // brew bundle check exits 1 both for an entry the machine does not meet
 // and for a Brewfile it cannot read, so the output tells them apart:
@@ -277,14 +311,30 @@ func (s sources) of(pkg string) (string, bool) {
 // installed, not tapped, not linked, a service not started). Without
 // --no-upgrade an installed package with a newer release counts as unmet.
 // check has no filter by entry type, so it covers every kind of entry a
-// Brewfile holds.
+// Brewfile holds. It never compares a pin, so the entries with pin: true
+// that brew has installed but not pinned are found apart.
 func (c *Component) checkMissing(env *component.Env, brewfiles string) {
+	sharedText, err := component.ReadText(env.Brewfile)
+	if err != nil {
+		c.missing.Fail(err.Error())
+		return
+	}
+	localText, err := component.ReadText(LocalBrewfile(env.Home))
+	if err != nil {
+		c.missing.Fail(err.Error())
+		return
+	}
+	_, overridden, err := sharedBrewfile(env)
+	if err != nil {
+		c.missing.Fail(err.Error())
+		return
+	}
+	d := declarations{parseBrewfile(sharedText), parseBrewfile(localText), overridden}
 	out, status := bundle(brewfiles, "check", "--no-upgrade", "--verbose", "--file=-")
+	var items []component.Item
 	switch {
 	case status == 0:
-		c.missing.Result = component.Clean
 	case status == 1 && unmetEntry.MatchString(out):
-		var items []component.Item
 		src := newSources(env)
 		for _, line := range strings.Split(out, "\n") {
 			rest, ok := strings.CutPrefix(line, "→ ")
@@ -302,13 +352,168 @@ func (c *Component) checkMissing(env *component.Env, brewfiles string) {
 				item.Current = "not " + m[2]
 				item.Source, item.Local = src.of(e.name)
 				item.Resolutions = missingResolutions(item, m[2])
+				c.overriddenItem(env, d, &item, m[2])
 			}
 			items = append(items, item)
 		}
-		c.missing.Found(items)
 	default:
 		c.missing.Fail(run.Failure("brew bundle check --no-upgrade", out, status))
+		return
 	}
+	pins, why := c.unpinned(env, d, brewfiles, items)
+	if why != "" {
+		c.missing.Fail(why)
+		return
+	}
+	c.missing.Found(append(items, pins...))
+}
+
+// overriddenItem makes item, which brew bundle check says needs to be
+// needs, one with D12's choices when this Mac's own Brewfile overrides the
+// state repo's entry for it: an entry not installed can be kept so for
+// this Mac (deleting the local entry and excluding the shared one) or for
+// every Mac (deleting the shared entry, and the local one once that is
+// published); a link or a service this Mac lacks, by rewriting the
+// entry's option, offered for every Mac only when that changes the state
+// repo's line.
+func (c *Component) overriddenItem(env *component.Env, d declarations, item *component.Item, needs string) {
+	word, name, ok := leaveEntry(*item)
+	if !ok {
+		return
+	}
+	e := entryRef{word, name}
+	override := d.overrides(env, e)
+	if override == nil {
+		return
+	}
+	item.Override = override
+	item.Source, item.Local = LocalBrewfile(env.Home), true
+	item.Declared = strings.TrimSpace(d.local.line(word, name))
+	if item.Declared == "" {
+		item.Declared = "listed"
+	}
+	item.Resolutions = []component.Resolution{component.Restore, component.RestoreShared}
+	if _, _, writable := itemEntry(*item); writable && (strings.HasPrefix(needs, "installed") || needs == "tapped") {
+		item.Resolutions = append(item.Resolutions, component.AdoptLocal, component.AdoptAll)
+		return
+	}
+	edit, ok := keepEdit(*item, needs)
+	if !ok {
+		return
+	}
+	c.edits[item.Key] = edit
+	item.Resolutions = append(item.Resolutions, component.AdoptLocal)
+	if d.changesShared(e, edit) {
+		item.Resolutions = append(item.Resolutions, component.AdoptAll)
+	}
+}
+
+// keepEdit returns the option edit that makes an entry say what this Mac
+// has, for what brew bundle check says it needs to be: a formula linked,
+// unlinked, or its service started.
+func keepEdit(item component.Item, needs string) (optionEdit, bool) {
+	kind, _, _ := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
+	switch {
+	case kind == "formula" && needs == "linked":
+		return optionEdit{set: [2]string{"link", "false"}}, true
+	case kind == "formula" && needs == "unlinked":
+		return optionEdit{set: [2]string{"link", "true"}}, true
+	case kind == "service" && needs == "started":
+		return optionEdit{remove: []string{"start_service", "restart_service"}}, true
+	}
+	return optionEdit{}, false
+}
+
+// unpinEdit makes an entry declare nothing about pinning.
+var unpinEdit = optionEdit{remove: []string{"pin"}}
+
+// pinWords are the Brewfile words of the entries pin: true pins, by the
+// kind their pin items' keys name, and the flag brew pin takes for each.
+var pinWords = map[string][2]string{"formula-pin": {"brew", "--formula"}, "cask-pin": {"cask", "--cask"}}
+
+// pinEntries returns the simple, top-level brew and cask entries of
+// brewfiles with pin: true.
+func pinEntries(brewfiles string) []entryRef {
+	var entries []entryRef
+	b := parseBrewfile(brewfiles)
+	for i, line := range b.lines {
+		word, name, ok := simpleEntry(line)
+		if !ok || b.depth[i] > 0 || (word != "brew" && word != "cask") {
+			continue
+		}
+		if v, _ := option(line, "pin"); v == "true" {
+			entries = append(entries, entryRef{word, name})
+		}
+	}
+	return entries
+}
+
+// unpinned returns an item for each entry of brewfiles with pin: true
+// whose package is installed but not pinned, as brew list --pinned says,
+// or why it could not tell. An entry brew bundle check found not installed
+// is left to that item. A package pinned with no pin: true is no item: an
+// entry without pin: declares nothing about pinning, and brew bundle never
+// unpins.
+func (c *Component) unpinned(env *component.Env, d declarations, brewfiles string, found []component.Item) ([]component.Item, string) {
+	entries := pinEntries(brewfiles)
+	if len(entries) == 0 {
+		return nil, ""
+	}
+	absent := map[string]bool{}
+	for _, item := range found {
+		if strings.HasPrefix(item.Current, "not installed") {
+			absent[item.Key] = true
+		}
+	}
+	pinned := map[string]map[string]bool{}
+	var items []component.Item
+	for _, e := range entries {
+		kind, flag := "formula", "--formula"
+		if e.word == "cask" {
+			kind, flag = "cask", "--cask"
+		}
+		if absent[entry{kind, e.name}.key()] {
+			continue
+		}
+		if pinned[kind] == nil {
+			out, status := run.Capture(nil, "brew", "list", "--pinned", flag)
+			if status != 0 {
+				return nil, run.Failure("brew list --pinned "+flag, out, status)
+			}
+			pinned[kind] = map[string]bool{}
+			for _, line := range strings.Fields(out) {
+				pinned[kind][line] = true
+			}
+		}
+		// brew list names a package without its tap.
+		if pinned[kind][e.name[strings.LastIndex(e.name, "/")+1:]] {
+			continue
+		}
+		label := map[string]string{"formula": "Formula", "cask": "Cask"}[kind]
+		item := component.Item{
+			Component: name, Kind: component.Modified, Key: "brew:" + kind + "-pin:" + e.name,
+			Current: "not pinned", Declared: "pin: true", Source: env.Brewfile,
+			Summary: label + " " + e.name + " needs to be pinned.",
+		}
+		c.edits[item.Key] = unpinEdit
+		local := d.local.line(e.word, e.name) != ""
+		switch override := d.overrides(env, e); {
+		case override != nil:
+			item.Override, item.Source, item.Local = override, LocalBrewfile(env.Home), true
+			item.Declared = strings.TrimSpace(d.local.line(e.word, e.name))
+			item.Resolutions = []component.Resolution{component.Restore, component.RestoreShared, component.AdoptLocal}
+			if d.changesShared(e, unpinEdit) {
+				item.Resolutions = append(item.Resolutions, component.AdoptAll)
+			}
+		case local:
+			item.Source, item.Local = LocalBrewfile(env.Home), true
+			item.Resolutions = []component.Resolution{component.Restore, component.AdoptLocal}
+		default:
+			item.Resolutions = []component.Resolution{component.Restore, component.AdoptLocal, component.AdoptAll}
+		}
+		items = append(items, item)
+	}
+	return items, ""
 }
 
 // missingResolutions returns the ways a missing entry can be resolved,
@@ -354,7 +559,13 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 	out, status := bundle(brewfiles, "check", "--verbose", "--file=-")
 	var entries []string
 	if status == 1 && unmetEntry.MatchString(out) {
-		missing := bundleEntries(component.Summaries(c.missing.Items))
+		var unmet []component.Item
+		for _, item := range c.missing.Items {
+			if item.Kind == component.Missing {
+				unmet = append(unmet, item)
+			}
+		}
+		missing := bundleEntries(component.Summaries(unmet))
 		for entry := range bundleEntries(strings.Split(out, "\n")) {
 			if !missing[entry] {
 				entries = append(entries, entry)
@@ -379,8 +590,17 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 }
 
 func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
+	var unmet, unpinned []component.Item
+	for _, item := range c.missing.Items {
+		if item.Kind == component.Modified {
+			unpinned = append(unpinned, item)
+		} else {
+			unmet = append(unmet, item)
+		}
+	}
 	sections := []component.Section{
-		{Text: component.List("Homebrew: listed but not installed", component.Summaries(c.missing.Items))},
+		{Text: component.List("Homebrew: listed but not installed", component.Summaries(unmet))},
+		{Text: component.List("Homebrew: listed with pin: true but not pinned", component.Summaries(unpinned))},
 		{Text: c.unlistedText(env.AfterBootstrap)},
 		{Text: component.List("Homebrew: upgrades available", component.Summaries(c.outdated.Items)), Advisory: true},
 	}
@@ -573,7 +793,7 @@ func (c *Component) CannotSkip(env *component.Env, items []component.Item) []com
 	local, _ := component.ReadText(localPath)
 	var refused []component.Refusal
 	for _, item := range items {
-		if item.Kind != component.Missing {
+		if item.Kind != component.Missing && item.Kind != component.Modified {
 			continue
 		}
 		word, name, ok := leaveEntry(item)
@@ -636,26 +856,37 @@ func mentions(text string, e entryRef) bool {
 }
 
 // Restore runs brew bundle over each Brewfile, leaving out every missing
-// entry not chosen, then makes each destructive restore chosen: uninstalls
-// the unlisted packages, then untaps the unlisted taps.
+// entry not chosen, then pins each entry chosen whose package is not
+// pinned and that the Brewfiles still list with pin: true, then makes each
+// destructive restore chosen: uninstalls the unlisted packages, then
+// untaps the unlisted taps. An item chosen to restore the shared value has
+// had this Mac's override removed already, so the Brewfiles say whether
+// its entry is still pinned.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	chosen := map[string]bool{}
+	named := map[entryRef]bool{}
 	for _, item := range items {
 		chosen[item.Key] = true
+		if word, name, ok := leaveEntry(item); ok {
+			named[entryRef{word, name}] = true
+		}
 	}
 	var leave []entryRef
 	for _, item := range c.missing.Items {
 		if chosen[item.Key] {
 			continue
 		}
-		if word, name, ok := leaveEntry(item); ok {
-			leave = append(leave, entryRef{word, name})
-		} else {
+		if word, name, ok := leaveEntry(item); !ok {
 			x.Warn(item.Summary + " was not chosen to restore, but macelium cannot tell which Brewfile line it is, so brew bundle was not kept from it")
+		} else if !named[entryRef{word, name}] {
+			leave = append(leave, entryRef{word, name})
 		}
 	}
 	if failed := install(x, env, true, leave); failed != "" {
 		return errors.New(failed + " failed")
+	}
+	if err := pin(x, env, items); err != nil {
+		return err
 	}
 	for _, taps := range []bool{false, true} {
 		for _, item := range items {
@@ -674,6 +905,41 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 			if x.LoggedStep(step, argv...) != 0 {
 				return errors.New(step + " failed")
 			}
+		}
+	}
+	return nil
+}
+
+// pin runs brew pin for each pin item of items whose entry the Brewfiles
+// still list with pin: true.
+func pin(x component.Executor, env *component.Env, items []component.Item) error {
+	type pinning struct {
+		entry entryRef
+		flag  string
+	}
+	var pins []pinning
+	for _, item := range items {
+		kind, name, _ := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
+		if w, ok := pinWords[kind]; ok {
+			pins = append(pins, pinning{entryRef{w[0], name}, w[1]})
+		}
+	}
+	if len(pins) == 0 {
+		return nil
+	}
+	brewfiles, err := Brewfiles(env)
+	if err != nil {
+		return err
+	}
+	listed := pinEntries(brewfiles)
+	for _, p := range pins {
+		if !slices.Contains(listed, p.entry) {
+			continue
+		}
+		argv := []string{"brew", "pin", p.flag, p.entry.name}
+		step := strings.Join(argv, " ")
+		if x.LoggedStep(step, argv...) != 0 {
+			return errors.New(step + " failed")
 		}
 	}
 	return nil

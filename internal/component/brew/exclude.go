@@ -31,18 +31,34 @@ type exclusion struct {
 }
 
 // SharedBrewfile returns the state repo's Brewfile with the entries the
-// exclusion file names left out. It fails when the Brewfile cannot be read,
-// or the exclusion file names a line that is not an entry, or an entry that
-// is no simple single-line entry of the Brewfile.
+// exclusion file names, and those Brewfile.local overrides, left out. It
+// fails when either Brewfile cannot be read, or the exclusion file names a
+// line that is not an entry, or an entry that is no simple single-line
+// entry of the Brewfile.
 func SharedBrewfile(env *component.Env) (string, error) {
+	text, _, err := sharedBrewfile(env)
+	return text, err
+}
+
+// sharedBrewfile is SharedBrewfile, also returning the lines Brewfile.local
+// overrides, by entry: each simple single-line entry of the Brewfile, not
+// excluded, of the kind and name of a simple, top-level entry of
+// Brewfile.local, which brew then reads in its place.
+func sharedBrewfile(env *component.Env) (string, map[entryRef]string, error) {
 	data, err := os.ReadFile(env.Brewfile)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	exclusions, err := readExclusions(ExcludeFile(env.Home))
-	if err != nil || len(exclusions) == 0 {
-		return string(data), err
+	if err != nil {
+		return "", nil, err
 	}
+	local, err := component.ReadText(LocalBrewfile(env.Home))
+	if err != nil {
+		return "", nil, err
+	}
+	overriding := topLevelEntries(local)
+	overridden := map[entryRef]string{}
 	var kept []string
 	for _, line := range strings.Split(string(data), "\n") {
 		kind, name, ok := simpleEntry(line)
@@ -52,9 +68,14 @@ func SharedBrewfile(env *component.Env) (string, error) {
 				exclusions[i].matched, excluded = true, true
 			}
 		}
-		if !excluded {
-			kept = append(kept, line)
+		if excluded {
+			continue
 		}
+		if word, name, ok := simpleAnyEntry(line); ok && overriding[entryRef{word, name}] {
+			overridden[entryRef{word, name}] = line
+			continue
+		}
+		kept = append(kept, line)
 	}
 	var unmatched []string
 	for _, e := range exclusions {
@@ -63,9 +84,22 @@ func SharedBrewfile(env *component.Env) (string, error) {
 		}
 	}
 	if len(unmatched) > 0 {
-		return "", fmt.Errorf("these exclusions match no simple single-line entry of %s:\n%s", env.Brewfile, strings.Join(unmatched, "\n"))
+		return "", nil, fmt.Errorf("these exclusions match no simple single-line entry of %s:\n%s", env.Brewfile, strings.Join(unmatched, "\n"))
 	}
-	return strings.Join(kept, "\n"), nil
+	return strings.Join(kept, "\n"), overridden, nil
+}
+
+// topLevelEntries returns the simple entries of a Brewfile's text that are
+// in no Ruby block, of any kind.
+func topLevelEntries(text string) map[entryRef]bool {
+	entries := map[entryRef]bool{}
+	b := parseBrewfile(text)
+	for i, line := range b.lines {
+		if word, name, ok := simpleAnyEntry(line); ok && b.depth[i] == 0 {
+			entries[entryRef{word, name}] = true
+		}
+	}
+	return entries
 }
 
 // readExclusions reads the exclusion file, when there is one. Blank lines
