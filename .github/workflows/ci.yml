@@ -189,9 +189,18 @@ jobs:
             echo "$status"
           }
 
-          # Prints a planted token, in gitleaks' generic-api-key form.
+          # Prints a line planting a token, in gitleaks' generic-api-key
+          # form, that gitleaks finds.
           token() {
-            printf 'api_key = "%s"\n' "$(openssl rand -base64 33 | tr -dc 'A-Za-z0-9')"
+            local line attempt
+            for attempt in 1 2 3 4 5; do
+              line="api_key = \"$(openssl rand -base64 33 | tr -dc 'A-Za-z0-9')\""
+              if ! gitleaks stdin --no-banner --log-level error <<<"$line" >/dev/null; then
+                echo "$line"
+                return
+              fi
+            done
+            fail "gitleaks found none of $attempt tokens"
           }
 
           mkdir -p "$overlays"
@@ -255,6 +264,7 @@ jobs:
           token >"$state/planted"
           git -C "$state" add planted
           if git -C "$state" -c user.name=ci -c user.email=ci@example.com commit -q -m planted 2>"$RUNNER_TEMP/a2-hook.log"; then
+            cat "$RUNNER_TEMP/a2-hook.log"
             fail "A2: the guard hook let a commit of a token through"
           fi
           grep -qF "macelium-guard: gitleaks found what look like secrets, so the commit is refused" "$RUNNER_TEMP/a2-hook.log" ||
