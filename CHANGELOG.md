@@ -13,6 +13,37 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.18.0
+
+- `Brewfile.local` overrides the state repo's `Brewfile`. Where both
+  list a package as a simple single-line entry of the same kind and name,
+  the local entry outside any Ruby block, macelium leaves the state repo's
+  line out of what brew reads, for the checks and for `apply`'s install, as
+  it does an excluded one. Before, brew read both entries.
+- A `brew` or `cask` entry with `pin: true` whose package is installed but
+  not pinned (`brew list --pinned`) is drift, which `brew bundle check`
+  does not report. `plan` lists it under "Homebrew: listed with pin: true
+  but not pinned", counted in the `missing` check. Restore runs `brew pin`.
+  Adopted for all Macs, `pin: true` is removed from the `Brewfile` entry.
+  Adopted for this Mac only, it is removed from the `Brewfile.local` entry,
+  or, for an entry only the `Brewfile` lists, a copy of that entry without
+  `pin:` is added to `Brewfile.local`, which then overrides it. A package
+  pinned with no `pin: true` in either file is not drift.
+- An entry `Brewfile.local` overrides that this Mac does not meet shows its
+  state on this Mac, the local entry and the shared one. It offers keeping
+  this Mac's state for this Mac only, or for all Macs, which rewrites the
+  `Brewfile` entry and removes the local one once the adoption is pushed;
+  restoring the local entry; restoring the shared entry, which removes the
+  local one first; and Skip. For a link (`link:`), a service
+  (`start_service:`, `restart_service:`) or a pin (`pin:`), keeping this
+  Mac's state rewrites that option of the entry in place, keeping the rest
+  of its line, such as a comment. For a package not installed, keeping that
+  state for this Mac deletes the local entry and excludes the shared one in
+  `Brewfile.exclude`. A difference in an option the Mac does not record,
+  such as `args:`, is not drift. An entry inside a Ruby block, spanning
+  lines, or with an option that is not a key and a value is not edited:
+  `apply` offers to open the file in `$EDITOR` instead.
+
 ## 0.17.0
 
 - macOS settings resolutions. A changed setting adopted for all Macs has its

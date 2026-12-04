@@ -293,12 +293,13 @@ func (d declarations) overrides(env *component.Env, e entryRef) *component.Overr
 	return &component.Override{Shared: strings.TrimSpace(line), Source: env.Brewfile}
 }
 
-// changesShared reports whether edit would change the state repo's simple,
-// top-level line for e.
+// changesShared reports whether edit would change the state repo's line
+// for e. A line that is not a simple, top-level one may: adopting it then
+// offers the editor.
 func (d declarations) changesShared(e entryRef, edit optionEdit) bool {
 	line := d.shared.line(e.word, e.name)
 	if line == "" {
-		return false
+		return true
 	}
 	edited, why := editOptions(line, edit)
 	return why == "" && edited != line
@@ -397,11 +398,11 @@ func (c *Component) overriddenItem(env *component.Env, d declarations, item *com
 		item.Resolutions = append(item.Resolutions, component.AdoptLocal, component.AdoptAll)
 		return
 	}
-	edit, ok := keepEdit(*item, needs)
+	edit, current, ok := keepEdit(*item, needs)
 	if !ok {
 		return
 	}
-	c.edits[item.Key] = edit
+	c.edits[item.Key], item.Current = edit, current
 	item.Resolutions = append(item.Resolutions, component.AdoptLocal)
 	if d.changesShared(e, edit) {
 		item.Resolutions = append(item.Resolutions, component.AdoptAll)
@@ -409,19 +410,19 @@ func (c *Component) overriddenItem(env *component.Env, d declarations, item *com
 }
 
 // keepEdit returns the option edit that makes an entry say what this Mac
-// has, for what brew bundle check says it needs to be: a formula linked,
-// unlinked, or its service started.
-func keepEdit(item component.Item, needs string) (optionEdit, bool) {
+// has, and what that is, for what brew bundle check says it needs to be: a
+// formula linked, unlinked, or its service started.
+func keepEdit(item component.Item, needs string) (optionEdit, string, bool) {
 	kind, _, _ := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
 	switch {
 	case kind == "formula" && needs == "linked":
-		return optionEdit{set: [2]string{"link", "false"}}, true
+		return optionEdit{set: [2]string{"link", "false"}}, "unlinked", true
 	case kind == "formula" && needs == "unlinked":
-		return optionEdit{set: [2]string{"link", "true"}}, true
+		return optionEdit{set: [2]string{"link", "true"}}, "linked", true
 	case kind == "service" && needs == "started":
-		return optionEdit{remove: []string{"start_service", "restart_service"}}, true
+		return optionEdit{remove: []string{"start_service", "restart_service"}}, "not started", true
 	}
-	return optionEdit{}, false
+	return optionEdit{}, "", false
 }
 
 // unpinEdit makes an entry declare nothing about pinning.
