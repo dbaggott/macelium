@@ -230,15 +230,14 @@ jobs:
           [[ $(cat "$greeting") == "howdy from CI" ]] || fail "A1: the greeting was reverted"
           [[ $(defaults read "$domain" greeting) == howdy ]] || fail "A1: the greeting setting was reverted"
           status=$(plan_status "$RUNNER_TEMP/a1-plan.log")
-          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a1-plan.log"; echo "WIP NONFATAL A1: plan exited $status"; }
+          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a1-plan.log"; fail "A1: plan exited $status"; }
 
           # A2: a planted token stops the adoption until its fingerprint is
           # in .gitleaksignore; one committed by hand is refused by the hook.
           head=$(git --git-dir="$remote" rev-parse main)
           token >>"$plain"
           line=$(wc -l <"$plain" | tr -d ' ')
-          export RULES='dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs
-          apps: run example => Restore this Mac'
+          export RULES='dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs'
           # At the remedy, nothing is committed or pushed.
           AT_REMEDY="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]" \
             REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
@@ -295,9 +294,14 @@ jobs:
           git -C "$RUNNER_TEMP/merge" push -q origin main
           echo MERGED >"$STUB_GH_PR_STATE"
           git -C "$state" pull -q --ff-only
+          # The merge changed what the example app watches, so its hook shows
+          # as pending, as after any pull that does.
           status=$(plan_status "$RUNNER_TEMP/a3-merged.log")
-          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a3-merged.log"; fail "A3: after the merge, plan exited $status"; }
-          if grep -qF "Adopted, awaiting" "$RUNNER_TEMP/a3-merged.log"; then fail "A3: after the merge, the item still awaits"; fi
+          [[ $status != 1 ]] || { cat "$RUNNER_TEMP/a3-merged.log"; fail "A3: after the merge, a check failed"; }
+          if grep -qF -e "Adopted, awaiting" -e "macelium-example/plain" "$RUNNER_TEMP/a3-merged.log"; then
+            cat "$RUNNER_TEMP/a3-merged.log"
+            fail "A3: after the merge, the item is not clean"
+          fi
           [[ ! -e ~/.local/state/macelium/pending.json ]] || fail "A3: the pending record stays: $(cat ~/.local/state/macelium/pending.json)"
 
           # This Mac's files as the step above left them, with no planted
