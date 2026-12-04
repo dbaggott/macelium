@@ -13,6 +13,34 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.20.0
+
+- mise resolutions for a missing runtime. Adopted for all Macs, its request
+  is removed from `~/.config/mise/config.toml` with
+  `mise unuse --path ~/.config/mise/config.toml <tool>@<request>`, and the
+  file is written into the state repo with `chezmoi re-add`, in the
+  adoption's commit. This is `--path` rather than the `unuse -g` the design
+  first named: `-g` also removes an identical request from
+  `config.local.toml`, before the commit is pushed. The runtime is not
+  adopted, and `apply` says why, when the file's source is a template, when
+  the file has changes its source does not, which `re-add` would commit
+  with it, when the request is not one version, or when `unuse` removes
+  nothing. Adopted for this Mac only, the whole tool, every version of it,
+  is added to `disable_tools` under `[settings]` in
+  `~/.config/mise/config.local.toml`, created with mode 0600 when absent,
+  with nothing else in the file changed.
+- A runtime `config.local.toml` requests shows the local and the shared
+  requests, and offers: leave it uninstalled on all Macs, as above, then,
+  once the adoption is pushed, remove the local request; leave it
+  uninstalled on this Mac only, adding it to `disable_tools` in place of the
+  local request; install the local request; install the shared request,
+  removing the local one first; and Skip. With no shared request, neither
+  installing it nor all Macs is offered. A request or a `disable_tools`
+  setting that is not one simple line in its table is never edited:
+  `apply` offers to open `config.local.toml` in `$EDITOR` instead.
+- A mise item's declared value is now the request as the config writes it,
+  such as `22`, rather than the version it resolves to.
+
 ## 0.19.0
 
 - `Brewfile.local` overrides the state repo's `Brewfile`. Where both

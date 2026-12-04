@@ -248,14 +248,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		}
 	}
 	if len(plain) > 0 {
-		err := w.Run(func(root string) error {
-			args := append([]string{"--source", sourceDir(root), "re-add"}, plain...)
-			if out, status := run.Capture(nil, "chezmoi", args...); status != 0 {
-				return errors.New(run.Failure("chezmoi re-add", out, status))
-			}
-			return nil
-		})
-		if err != nil {
+		if err := ReAdd(w, plain); err != nil {
 			return nil, err
 		}
 	}
@@ -267,6 +260,40 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		refused = append(refused, r...)
 	}
 	return refused, nil
+}
+
+// ReAdd writes targets, each a file on this Mac whose source is a plain
+// file in the checkout, into their sources under w's root with chezmoi
+// re-add.
+func ReAdd(w component.StateWriter, targets []string) error {
+	return w.Run(func(root string) error {
+		args := append([]string{"--source", sourceDir(root), "re-add"}, targets...)
+		if out, status := run.Capture(nil, "chezmoi", args...); status != 0 {
+			return errors.New(run.Failure("chezmoi re-add", out, status))
+		}
+		return nil
+	})
+}
+
+// PlainSource returns the source of target, a file on this Mac, when it is
+// a plain file in the checkout, which ReAdd writes; else why not, naming
+// the target and any source.
+func PlainSource(env *component.Env, target string) (source, why string) {
+	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
+	out, status := run.Output("chezmoi", "source-path", target)
+	switch {
+	case status != 0:
+		return "", target + " is not a file chezmoi manages"
+	case !inCheckout(env, out):
+		return "", target + "'s source " + out + " is outside the checkout"
+	}
+	switch sourceKind(out) {
+	case plainFile:
+		return out, ""
+	case editedFile:
+		return "", target + "'s source " + out + " is a template or a modify_ script, which chezmoi re-add skips"
+	}
+	return "", target + "'s source " + out + " is not a file chezmoi re-add writes"
 }
 
 // editSource opens an item's source under w's root in $EDITOR, then asks

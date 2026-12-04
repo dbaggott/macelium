@@ -1,4 +1,38 @@
 #!/bin/bash
-# Records the call, and finds no runtime missing.
+# Records the call. ls --missing prints $STUB_MISE_MISSING, else finds no
+# runtime missing. config get --file <file> tools."<tool>" prints the
+# request a `<tool> = "<request>"` line in the file makes, failing as mise
+# does when there is none. unuse --path <file> <tool>@<request> deletes
+# that line from the file, or, as mise does, warns and exits 0 when there
+# is none.
 echo "mise $*" >>"$STUB_LOG"
+if [[ ${1:-} == -C ]]; then shift 2; fi
+
+# Takes a file and a tool. Prints the request of the tool's line.
+request_of() {
+  sed -n "s/^\"\{0,1\}$2\"\{0,1\} *= *\"\([^\"]*\)\".*/\1/p" "$1" 2>/dev/null | head -n 1
+}
+
+case "${1:-} ${2:-}" in
+  "ls --missing") printf '%s' "${STUB_MISE_MISSING:-}" ;;
+  "config get")
+    file=$4 key=${5#tools.}
+    key=${key#\"} key=${key%\"}
+    found=$(request_of "$file" "$key")
+    if [[ -z $found ]]; then
+      echo "mise ERROR Key not found: $5 in $file" >&2
+      exit 1
+    fi
+    printf '%s\n' "$found"
+    ;;
+  "unuse --path")
+    file=$3 tool=${4%@*} version=${4##*@}
+    if [[ $(request_of "$file" "$tool") != "$version" ]]; then
+      echo "mise WARN no matching tool request found for $4 in $file; nothing was removed" >&2
+      exit 0
+    fi
+    grep -v "^\"\{0,1\}$tool\"\{0,1\} *= *\"$version\"" "$file" >"$file.new"
+    mv "$file.new" "$file"
+    ;;
+esac
 exit 0
