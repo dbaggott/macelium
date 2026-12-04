@@ -280,6 +280,13 @@ type decided struct {
 	choice component.Resolution
 }
 
+// noEdit reports whether no edit by hand can resolve a refusal of an
+// adopted item: it names no file, or the item is adopted for this Mac only
+// and the file is the state repo's, whose edit would be for every Mac.
+func noEdit(r decided) bool {
+	return r.Path == "" || (r.choice == component.AdoptLocal && !filepath.IsAbs(r.Path))
+}
+
 // refusalLine returns a refusal on one line: its item, then why.
 func refusalLine(r component.Refusal) string {
 	return strings.TrimSuffix(r.Item.Summary, ".") + " — " + r.Why
@@ -294,7 +301,8 @@ func editKey(r component.Refusal) string { return r.Item.Key + "\x00" + r.Path }
 // repo's, directly for this Mac's own. An item adopted for this Mac only
 // from the state repo's file has no edit for this Mac alone. It then checks
 // again, and returns the edits made, by editKey, and this Mac's files
-// edited. When an item still cannot be left out, or an editor fails, it
+// edited. apply stops before the go-ahead on a refusal with no edit
+// (noEdit), so one reaching here is one the files changed into since. When an item still cannot be left out, or an editor fails, it
 // puts this Mac's files back as they were and returns ok false, having said
 // why.
 func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet) (edited map[string]bool, overlays []string, ok bool) {
@@ -315,7 +323,7 @@ func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet)
 		var ran bool
 		var err error
 		switch {
-		case r.Path == "" || (r.choice == component.AdoptLocal && !filepath.IsAbs(r.Path)):
+		case noEdit(r):
 			r.Path = ""
 			_, err = s.offerEditor(r.Refusal, "", nil)
 		case filepath.IsAbs(r.Path):

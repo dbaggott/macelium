@@ -354,7 +354,7 @@ test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty e '' 4 -- "$tool" apply
   assert_status 1
-  assert_order "$out" "A restore would still change these, which were skipped:" \
+  assert_order "$out" "A restore would still change these, which were skipped, or adopted with no edit that can stop it:" \
     'Formula wget needs to be installed — brew "wget" is not on a single line of its own in the Brewfile or Brewfile.local' \
     "macelium apply: stopped: no changes made"
   assert_not_contains "$out" "Go ahead?"
@@ -456,4 +456,20 @@ test_triage_puts_back_brewfile_local_when_a_later_edit_is_declined() {
   [[ $(cat "$(overlay Brewfile.local)") == $'brew "wget",\n  args: ["x"]\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
+}
+
+# An entry of the state repo's Brewfile adopted for this Mac only needs an
+# exclusion, which only an edit for every Mac could make match: apply stops
+# before the go-ahead, never offering the editor.
+test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_only_that_no_exclusion_matches() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  export STUB_BREW_MISSING='Formula wget'
+  run_tty e 2 -- "$tool" apply
+  assert_status 1
+  assert_order "$out" "which were skipped, or adopted with no edit that can stop it:" \
+    'installed — brew "wget" is not on a single line of its own' "macelium apply: stopped: no changes made"
+  assert_not_contains "$out" "Go ahead?"
+  assert_not_contains "$out" "in your editor"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  [[ ! -e $(overlay Brewfile.exclude) ]] || fail "it wrote an exclusion"
 }

@@ -129,12 +129,20 @@ func (s *Session) Apply() int {
 			s.println("\nNo changes made.")
 			return 0
 		}
-		if refused := s.cannotSkip(decisions, component.Skip); len(refused) > 0 {
+		// A skipped item a restore would still change, or an adopted one no
+		// edit can stop it changing, stops apply before anything runs.
+		refused := s.cannotSkip(decisions, component.Skip)
+		for _, r := range s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal) {
+			if noEdit(r) {
+				refused = append(refused, r)
+			}
+		}
+		if len(refused) > 0 {
 			lines := make([]string, len(refused))
 			for i, r := range refused {
 				lines[i] = refusalLine(r.Refusal)
 			}
-			s.println("\nA restore would still change these, which were skipped:")
+			s.println("\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:")
 			s.println(component.Indent(strings.Join(lines, "\n")))
 			s.println("brew bundle cannot be kept from them. Choose Restore for them, or edit the Brewfile yourself, then run macelium apply again.")
 			s.printStopped("no changes made")

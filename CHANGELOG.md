@@ -59,7 +59,9 @@ macelium refuses a state repo written to a newer contract than its own.
   from `Brewfile.local`, `apply` offers `$EDITOR` on its file right after the
   go-ahead, before any restore, then checks again; if it still cannot be left
   out, or the editor is declined, `apply` stops with nothing restored and the
-  state repo's edits reverted.
+  state repo's edits reverted. One of the state repo's `Brewfile` adopted for
+  this Mac only, which no exclusion can match, stops `apply` before the
+  go-ahead, as a skipped one does: no edit for this Mac alone can fix it.
 - When gitleaks finds a secret in the adoptions, nothing is committed, the
   state repo's edits are reverted, and the overlay writes already made stay,
   listed. Choosing to move the secret to this Mac's local overlay offers to
