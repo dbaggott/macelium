@@ -16,7 +16,14 @@ import (
 // returns its output and errors together, without trailing newlines, and its
 // exit status.
 func Capture(stdin io.Reader, name string, args ...string) (string, int) {
+	return CaptureIn("", stdin, name, args...)
+}
+
+// CaptureIn is Capture with dir as the command's working directory, or
+// this process's when dir is "".
+func CaptureIn(dir string, stdin io.Reader, name string, args ...string) (string, int) {
 	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
 	cmd.Stdin = stdin
 	var out bytes.Buffer
 	cmd.Stdout = &out

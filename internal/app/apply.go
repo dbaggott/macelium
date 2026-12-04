@@ -83,6 +83,7 @@ func (s *Session) Apply() int {
 		}
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
+	s.settlePending(true, true)
 	s.printPlan()
 	if s.failedChecks() != "" {
 		s.println("No changes made.")

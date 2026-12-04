@@ -4,7 +4,9 @@
 # and exits with the status --exit-code names, or $STUB_GITLEAKS_FAILS is, when
 # it fails as on a path it can't scan. A finding whose fingerprint the
 # .gitleaksignore in the --gitleaks-ignore-path directory lists is not found.
+# The line after the call's records the directory it ran in.
 echo "gitleaks $*" >>"$STUB_LOG"
+echo "gitleaks-cwd $(pwd -P)" >>"$STUB_LOG"
 if [[ -n ${STUB_GITLEAKS_FAILS:-} ]]; then
   echo "FTL stat ${!#}: no such file or directory" >&2
   exit 1

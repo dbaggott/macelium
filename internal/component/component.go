@@ -125,6 +125,16 @@ type Check struct {
 	// Advisory is a check whose drift only informs: it counts toward no
 	// exit status, and plan lists it after every other check.
 	Advisory bool
+	// Held are the items found that apply leaves alone, since their
+	// adoption for every Mac awaits a pull request: they are out of Items,
+	// so nothing lists, counts or triages them. A restore of every item
+	// in Items is then not a restore of every item found.
+	Held []Item
+}
+
+// All returns every item the check found: Items, then Held.
+func (c *Check) All() []Item {
+	return append(append([]Item(nil), c.Items...), c.Held...)
 }
 
 // Fail ends the check in error, for why.
@@ -133,7 +143,7 @@ func (c *Check) Fail(why string) { c.Result, c.Detail = Error, why }
 // Found ends the check with the items it found: drift with any, clean
 // without.
 func (c *Check) Found(items []Item) {
-	c.Items = items
+	c.Items, c.Held = items, nil
 	c.Result = Clean
 	if len(items) > 0 {
 		c.Result = Drift

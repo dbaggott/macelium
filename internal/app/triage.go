@@ -441,11 +441,20 @@ func (s *Session) execute(decisions []decision) int {
 	// take the adoptions stops apply before anything changes.
 	var cs *staterepo.ChangeSet
 	if len(adopting) > 0 {
+		open := staterepo.Open
+		if s.publish == staterepo.PR {
+			open = staterepo.OpenPR
+		}
 		var err error
-		if cs, err = staterepo.Open(s.changeSetUI(), s.repo, touches); err != nil {
+		if cs, err = open(s.changeSetUI(), s.repo, touches); err != nil {
 			s.printStopped(err.Error())
 			return 1
 		}
+		defer func() {
+			if err := cs.Close(); err != nil {
+				s.printError(err.Error())
+			}
+		}()
 	}
 	// An adopted item a restore would still change gets its edit by hand
 	// first, so the restores never install what was adopted away.
@@ -579,7 +588,9 @@ func (s *Session) wrote(overlays, written []string) []string {
 // adopt writes the adoptions for every Mac through cs, then commits and
 // pushes them, and once they are pushed removes this Mac's overrides of
 // the items adopted and brings the dotfiles the push changed in line
-// (converge), returning overlays with the files that wrote. An item
+// (converge), returning overlays with the files that wrote. In PR mode it
+// records the items as awaiting the pull request instead, which holds the
+// override removal until it merges. An item
 // edited for by hand already, which the writer then finds nothing to do
 // for, counts as adopted. On a stop it reverts what the change set's
 // writers changed, says why, and returns false, with no override removed.
@@ -648,13 +659,25 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		return overlays, false
 	}
 	if err := cs.Publish(nil); err != nil {
-		s.stopKeeping("committed in "+cs.Root+", but not pushed: "+err.Error(), overlays)
+		why := "committed in " + cs.Where() + ", but not pushed: " + err.Error()
+		if cs.Pushed() {
+			why = err.Error() + "; until the branch merges, what it adopts shows as drift, which a restore would undo on this Mac"
+		}
+		s.stopKeeping(why, overlays)
 		return overlays, false
 	}
-	overlays = s.dropAdoptedOverrides(adopting, adopted, overlays)
-	if cs.Mode == staterepo.Push {
-		s.converge(cs, differing, recordErr)
+	if cs.Mode == staterepo.PR {
+		// The overrides go, and the deployed files catch up as drift, once
+		// the pull request merges (pending.go).
+		if err := s.recordPending(cs.PRURL, adopting, adopted); err != nil {
+			s.warn("could not record what " + cs.PRURL + " adopts as awaiting it: " + err.Error() + "; until it merges, what it adopts shows as drift, which a restore would undo on this Mac")
+		} else {
+			s.println("\nUntil " + cs.PRURL + " merges, plan lists what it adopts as awaiting it, and apply leaves that as it is on this Mac.")
+		}
+		return overlays, true
 	}
+	overlays = s.dropAdoptedOverrides(adopting, adopted, overlays)
+	s.converge(cs, differing, recordErr)
 	return overlays, true
 }
 

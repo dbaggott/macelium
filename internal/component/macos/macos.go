@@ -227,14 +227,15 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 }
 
 // Restore writes the settings items name, when the plan found any: every
-// setting that differs when every item is chosen, else only those.
+// setting that differs when every item found, held ones included, is
+// chosen, else only those.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	if len(items) == 0 {
 		return nil
 	}
 	x.Heading("macOS settings")
 	c.only = nil
-	if len(items) < len(c.macos.Items) {
+	if len(items) < len(c.macos.All()) {
 		c.only = map[string]bool{}
 		for _, item := range items {
 			c.only[item.Key] = true

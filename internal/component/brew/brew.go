@@ -864,7 +864,7 @@ func mentions(text string, e entryRef) bool {
 }
 
 // Restore runs brew bundle over each Brewfile, leaving out the entry of
-// every missing item not chosen, then pins each entry chosen whose package
+// every missing item not chosen, held ones included, then pins each entry chosen whose package
 // is not pinned and that the Brewfiles still list with pin: true, then
 // makes each
 // destructive restore chosen: uninstalls the unlisted packages, then
@@ -878,7 +878,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	}
 	var leave []entryRef
 	skipped := map[entryRef]string{}
-	for _, item := range c.missing.Items {
+	for _, item := range c.missing.All() {
 		if chosen[item.Key] {
 			continue
 		}

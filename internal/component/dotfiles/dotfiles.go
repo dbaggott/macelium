@@ -183,7 +183,8 @@ func (c *Component) Check(env *component.Env, full bool) {
 
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 	text := component.List("Files", component.Summaries(c.chezmoi.Items))
-	if c.diff != "" {
+	// The diff is of every target, so it is shown only with one listed.
+	if c.diff != "" && (len(c.chezmoi.Items) > 0 || c.appTargets) {
 		text += "\n" + c.diff + "\n"
 	}
 	return []component.Section{{Text: text}}, nil
@@ -191,8 +192,8 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 
 // Restore regenerates a stale config with chezmoi init, then runs chezmoi
 // apply over the targets items name: over every target when every target
-// item is chosen and no target is an app's, as before triage, else naming
-// only theirs.
+// item found, held ones included, is chosen and no target is an app's, as
+// before triage, else naming only theirs.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	var targets []component.Item
 	for _, item := range items {
@@ -209,7 +210,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		return nil
 	}
 	args := []string{"apply", "--force"}
-	if c.appTargets || len(targets) < len(targetItems(c.chezmoi.Items)) {
+	if c.appTargets || len(targets) < len(targetItems(c.chezmoi.All())) {
 		for _, item := range targets {
 			args = append(args, targetPath(env, item))
 		}

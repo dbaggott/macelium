@@ -1,10 +1,28 @@
 #!/bin/bash
 # Records the call. `repo view` prints $STUB_GH_VISIBILITY, as `--json
 # visibility --jq .visibility` gives it, and fails when it is unset, as gh
-# does signed out; every other call fails.
+# does signed out. `pr create` prints the URL of the pull request it opens,
+# https://github.com/example/state/pull/1. `pr view` prints the state the
+# file $STUB_GH_PR_STATE holds, such as OPEN, MERGED or CLOSED, as `--json
+# state --jq .state` gives it, and fails when there is none. Every other call
+# fails.
 echo "gh $*" >>"$STUB_LOG"
-if [[ ${1:-} == repo && ${2:-} == view && -n ${STUB_GH_VISIBILITY:-} ]]; then
-  echo "$STUB_GH_VISIBILITY"
-  exit 0
-fi
+case ${1:-} ${2:-} in
+  'repo view')
+    if [[ -n ${STUB_GH_VISIBILITY:-} ]]; then
+      echo "$STUB_GH_VISIBILITY"
+      exit 0
+    fi
+    ;;
+  'pr create')
+    echo https://github.com/example/state/pull/1
+    exit 0
+    ;;
+  'pr view')
+    if [[ -n ${STUB_GH_PR_STATE:-} && -f $STUB_GH_PR_STATE ]]; then
+      cat "$STUB_GH_PR_STATE"
+      exit 0
+    fi
+    ;;
+esac
 exit 1

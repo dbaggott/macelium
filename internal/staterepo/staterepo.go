@@ -14,15 +14,20 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/repo"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
-// Push is the publish mode that pushes the change set's branch to its
-// remote.
-const Push = "push"
+// The publish modes: Push pushes the change set's branch to its remote,
+// and PR builds the change set on a new branch in a temporary worktree,
+// pushes that branch and opens a pull request for it.
+const (
+	Push = "push"
+	PR   = "pr"
+)
 
 var (
 	// ErrDeclined is a change set the operator declined at the review.
@@ -50,9 +55,12 @@ type UI interface {
 }
 
 // ChangeSet is one write to the state repo. Root is its working root, the
-// tree every writer edits under and every git command and scan runs in.
+// tree every writer edits under and every git command and scan runs in: the
+// checkout, or in PR mode a temporary worktree of it, whose branch is
+// Branch. PRURL is the pull request a PR mode change set opened.
 type ChangeSet struct {
 	Root, Branch, Remote, Mode string
+	PRURL                      string
 
 	ui UI
 	// paths are what the commit takes, relative to the root; edited are
@@ -61,6 +69,12 @@ type ChangeSet struct {
 	// resume says how to go on once a remedy is made, and target names
 	// where the change set publishes to.
 	resume, target string
+	// In PR mode: the checkout the worktree is of, the branch the pull
+	// request merges into, the directory holding the worktree, the commit
+	// message, which titles the pull request, and whether the commit was
+	// made and pushed.
+	checkout, base, tempDir, message string
+	committed, pushed               bool
 }
 
 // Open checks the preconditions for a change set at root that will touch
@@ -94,6 +108,85 @@ func Open(ui UI, root string, touches []string) (*ChangeSet, error) {
 		}
 	}
 	return c, nil
+}
+
+// OpenPR opens a PR mode change set on the checkout: Open's
+// preconditions on the checkout, which must have an upstream, then a new
+// branch, macelium/<short hostname>-<yyyymmdd-hhmmss>, from the upstream,
+// in a temporary worktree that is the change set's root. The checkout's
+// HEAD, index and working tree are left as they are. Close removes the
+// worktree.
+func OpenPR(ui UI, checkout string, touches []string) (*ChangeSet, error) {
+	c, err := Open(ui, checkout, touches)
+	if err != nil {
+		return nil, err
+	}
+	upstream, status := run.Output("git", "-C", checkout, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+	if status != 0 {
+		return nil, fmt.Errorf("%s's branch %s has no upstream, which publish pr opens its pull request against", checkout, c.Branch)
+	}
+	base, ok := strings.CutPrefix(upstream, c.Remote+"/")
+	if !ok {
+		return nil, fmt.Errorf("%s's upstream %s is not a branch of its remote %s", checkout, upstream, c.Remote)
+	}
+	host, _ := os.Hostname()
+	host, _, _ = strings.Cut(host, ".")
+	branch := "macelium/" + host + "-" + time.Now().Format("20060102-150405")
+	dir, err := os.MkdirTemp("", "macelium-pr-")
+	if err != nil {
+		return nil, err
+	}
+	// The worktree's path as git and its commands see it, since the
+	// temporary directory may be under a symlink.
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		return nil, err
+	}
+	root := filepath.Join(dir, "state")
+	if out, status := run.Capture(nil, "git", "-C", checkout, "worktree", "add", "-q", "--no-track", "-b", branch, root, upstream); status != 0 {
+		_ = os.RemoveAll(dir)
+		return nil, errors.New(run.Failure("git worktree add", out, status))
+	}
+	c.Root, c.Branch, c.Mode = root, branch, PR
+	c.checkout, c.base, c.tempDir = checkout, base, dir
+	return c, nil
+}
+
+// Close removes a PR mode change set's worktree, and its branch unless it
+// holds a commit not pushed, which stays in the checkout. It does nothing
+// in push mode.
+func (c *ChangeSet) Close() error {
+	if c.Mode != PR || c.tempDir == "" {
+		return nil
+	}
+	var failed []string
+	if out, status := run.Capture(nil, "git", "-C", c.checkout, "worktree", "remove", "--force", c.Root); status != 0 {
+		failed = append(failed, run.Failure("git worktree remove", out, status))
+	}
+	if !c.committed || c.pushed {
+		if out, status := run.Capture(nil, "git", "-C", c.checkout, "branch", "-q", "-D", c.Branch); status != 0 {
+			failed = append(failed, run.Failure("git branch -D", out, status))
+		}
+	}
+	if err := os.RemoveAll(c.tempDir); err != nil {
+		failed = append(failed, err.Error())
+	}
+	c.tempDir = ""
+	if len(failed) > 0 {
+		return errors.New("removing the worktree of " + c.Branch + " failed: " + strings.Join(failed, "; "))
+	}
+	return nil
+}
+
+// Pushed reports whether Publish pushed the change set's branch.
+func (c *ChangeSet) Pushed() bool { return c.pushed }
+
+// Where names where the change set's commit is: its root in push mode, and
+// in PR mode its branch in the checkout, since the worktree is removed.
+func (c *ChangeSet) Where() string {
+	if c.Mode == PR {
+		return "branch " + c.Branch + " of " + c.checkout
+	}
+	return c.Root
 }
 
 // upToDate fetches the checkout and, when it is behind its upstream, offers
@@ -357,6 +450,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 		return fmt.Errorf("git commit in %s failed", c.Root)
 	}
 	committed = true
+	c.committed, c.message = true, opts.Message
 	return nil
 }
 
@@ -601,8 +695,13 @@ func appendLines(path string, lines []string) error {
 // every machine, asking for either it lacks, offering git's global config.
 func (c *ChangeSet) author() (name, email string, ok bool) {
 	// A config file that does not exist keeps this Mac's chezmoi config
-	// out.
-	data, _ := run.Output("chezmoi", "data", "--source", c.Root, "--config", c.Root+"/.git/no-chezmoi-config.toml", "--format", "json")
+	// out. It is in the git directory, which a worktree's .git file only
+	// names.
+	gitDir, status := run.Output("git", "-C", c.Root, "rev-parse", "--absolute-git-dir")
+	if status != 0 {
+		gitDir = filepath.Join(c.Root, ".git")
+	}
+	data, _ := run.Output("chezmoi", "data", "--source", c.Root, "--config", gitDir+"/no-chezmoi-config.toml", "--format", "json")
 	name, email = chezmoiString(data, "name"), chezmoiString(data, "email")
 	if name == "" || email == "" {
 		fmt.Fprintln(c.ui.Out(), "The state repo's chezmoi data names no author for its commit.")
@@ -624,7 +723,8 @@ func (c *ChangeSet) author() (name, email string, ok bool) {
 
 // Publish scans the commits the remote lacks and, when they hold no
 // secret, publishes them: with publish, by running it, and otherwise by
-// pushing the branch to the remote, setting its upstream.
+// pushing the branch to the remote, setting its upstream, then in PR mode
+// opening a pull request for it with gh pr create, setting PRURL.
 func (c *ChangeSet) Publish(publish func() error) error {
 	if err := c.allowlistCommitted(); err != nil {
 		return err
@@ -642,9 +742,33 @@ func (c *ChangeSet) Publish(publish func() error) error {
 	if publish != nil {
 		return publish()
 	}
-	c.ui.Heading("Pushing " + c.Root + " to " + c.target)
+	c.ui.Heading("Pushing " + c.Where() + " to " + c.target)
 	if c.ui.Interactive("git", "-C", c.Root, "push", "-u", c.Remote, "HEAD") != 0 {
 		return errors.New("git push to " + c.target + " failed")
 	}
+	c.pushed = true
+	if c.Mode != PR {
+		return nil
+	}
+	return c.openPR()
+}
+
+// openPR opens the pull request of the branch pushed, into the base, titled
+// and described by the commit's message, and sets PRURL to the URL gh
+// prints.
+func (c *ChangeSet) openPR() error {
+	c.ui.Heading("Opening a pull request of " + c.Branch + " into " + c.base)
+	title, body, _ := strings.Cut(c.message, "\n")
+	out, status := run.CaptureIn(c.Root, nil, "gh", "pr", "create", "--head", c.Branch, "--base", c.base,
+		"--title", title, "--body", strings.TrimSpace(body))
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "https://") {
+			c.PRURL = strings.TrimSpace(line)
+		}
+	}
+	if status != 0 || c.PRURL == "" {
+		return fmt.Errorf("pushed %s to %s, but no pull request was opened: %s", c.Branch, c.target, run.Failure("gh pr create", out, status))
+	}
+	fmt.Fprintln(c.ui.Out(), "Opened "+c.PRURL)
 	return nil
 }

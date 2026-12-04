@@ -48,9 +48,13 @@ func ScanUnpushed(root, remote string) (*Findings, error) {
 	return scan(root, "--log-opts="+logOpts)
 }
 
-// scan runs gitleaks git with mode's arguments on root, reading the
-// allowlist at root, and returns its findings, or nil for none.
+// scan runs gitleaks git with mode's arguments on root, from root and
+// reading the allowlist at root, and returns its findings, or nil for none.
 func scan(root string, mode ...string) (*Findings, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
 	dir, err := os.MkdirTemp("", "macelium-gitleaks-")
 	if err != nil {
 		return nil, err
@@ -61,7 +65,7 @@ func scan(root string, mode ...string) (*Findings, error) {
 	args = append(args, "--no-banner", "--redact", "--verbose", "--log-level", "warn",
 		"--exit-code", fmt.Sprint(foundStatus), "--gitleaks-ignore-path", root,
 		"--report-format", "json", "--report-path", report, root)
-	out, status := run.Capture(nil, "gitleaks", args...)
+	out, status := run.CaptureIn(root, nil, "gitleaks", args...)
 	switch status {
 	case 0:
 		return nil, nil

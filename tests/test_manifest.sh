@@ -3,11 +3,11 @@
 # declare, and a part it names that is missing is skipped.
 
 test_newer_contract_asks_for_an_upgrade_and_runs_nothing() {
-  make_state macelium.conf $'contract 2\nsomething_newer yes\n' \
+  make_state macelium.conf $'contract 3\nsomething_newer yes\n' \
     Brewfile $'brew "hello"\n'
   run plan
   assert_status 1
-  assert_contains "$err" "is written to contract 2, and this macelium reads contract 1: upgrade macelium"
+  assert_contains "$err" "is written to contract 3, and this macelium reads contract 2: upgrade macelium"
   assert_not_contains "$err" "holds more than declarations"
 
   run_tty y -- "$tool" apply
@@ -70,7 +70,7 @@ test_default_parts_are_read() {
 }
 
 test_notify_on_a_refused_manifest_logs_and_notifies_and_checks_nothing() {
-  make_state macelium.conf $'contract 2\n'
+  make_state macelium.conf $'contract 3\n'
   run plan --notify
   assert_status 1
   assert_contains "$out" "manifest=error notified=yes manifest_error="
@@ -79,4 +79,29 @@ test_notify_on_a_refused_manifest_logs_and_notifies_and_checks_nothing() {
   if grep -v -e '^chezmoi source-path$' -e '^osascript ' "$STUB_LOG" | grep -q .; then
     fail "ran a check: $(cat "$STUB_LOG")"
   fi
+}
+
+test_publish_is_stray_under_contract_1() {
+  make_state macelium.conf $'contract 1\npublish pr\n'
+  run plan
+  assert_status 1
+  assert_contains "$err" "holds more than declarations and comments:"
+  assert_contains "$err" "macelium.conf:2: publish pr"
+}
+
+test_publish_is_read_under_contract_2() {
+  local mode
+  for mode in push pr; do
+    make_state macelium.conf "contract 2"$'\n'"publish $mode"$'\n'
+    run plan
+    assert_status 0
+    rm -rf "$sandbox/state" "$sandbox/state.git"
+  done
+}
+
+test_publish_takes_only_push_or_pr() {
+  make_state macelium.conf $'contract 2\npublish merge\n'
+  run plan
+  assert_status 1
+  assert_contains "$err" "publish merge: not push or pr"
 }

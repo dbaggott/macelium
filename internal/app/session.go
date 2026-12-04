@@ -14,8 +14,13 @@ import (
 	"github.com/dbaggott/macelium/internal/term"
 )
 
-// KnownContract is the manifest contract this macelium reads.
-const KnownContract = 1
+// KnownContract is the newest manifest contract this macelium reads.
+// Contract 2 adds the publish declaration. A manifest that declares
+// nothing newer is written to contract 1, which any macelium reads.
+const (
+	KnownContract = 2
+	baseContract  = 1
+)
 
 // Session is one run of a command: where it writes, the state repo it
 // found, its components, and the warnings it gives at its end.
@@ -40,6 +45,12 @@ type Session struct {
 	// The parts of the state repo the manifest names, each an absolute path
 	// that may not exist. A missing one skips its part.
 	stateBrewfile, stateSettings, stateApps, stateInitNotes string
+	// How an adoption for every Mac publishes, as the manifest's publish
+	// declares: staterepo.Push or staterepo.PR.
+	publish string
+	// The items held out of what the checks found, by key, and the pull
+	// request each awaits (pending.go).
+	awaiting map[string]string
 
 	// An instance of each registered component, in registry order.
 	components []component.Component
