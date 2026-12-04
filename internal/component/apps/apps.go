@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -83,29 +84,16 @@ func Hash(env *component.Env) (string, bool) {
 	specs := []string{rel + "/*/after-apply", rel + "/*/watches"}
 	watches, _ := filepath.Glob(filepath.Join(env.Apps, "*", "watches"))
 	for _, w := range watches {
-		if !paths.IsFile(w) {
-			continue
-		}
-		data, _ := os.ReadFile(w)
-		for _, line := range strings.Split(string(data), "\n") {
-			if line = strings.TrimSpace(line); line != "" {
-				specs = append(specs, line)
-			}
-		}
+		specs = append(specs, watchSpecs(w)...)
 	}
-	cmd := exec.Command("git", append([]string{"-C", env.Repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}, specs...)...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if status := run.Status(cmd.Run()); status != 0 {
-		return run.Failure("git ls-files", strings.TrimRight(stdout.String()+stderr.String(), "\n"), status), false
+	files, err := listFiles(env, specs)
+	if err != nil {
+		return err.Error(), false
 	}
 	// Each line pairs a path with its content's hash, so a rename changes
 	// the combined hash too.
 	var lines bytes.Buffer
-	for _, path := range strings.Split(stdout.String(), "\x00") {
-		if path == "" || !paths.IsFile(filepath.Join(env.Repo, path)) {
-			continue
-		}
+	for _, path := range files {
 		data, err := os.ReadFile(filepath.Join(env.Repo, path))
 		if err != nil {
 			return err.Error(), false
@@ -115,6 +103,41 @@ func Hash(env *component.Env) (string, bool) {
 	}
 	sum := sha256.Sum256(lines.Bytes())
 	return hex.EncodeToString(sum[:]), true
+}
+
+// watchSpecs returns the pathspecs a watches list holds, none when it is
+// not a file.
+func watchSpecs(watches string) []string {
+	if !paths.IsFile(watches) {
+		return nil
+	}
+	data, _ := os.ReadFile(watches)
+	var specs []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			specs = append(specs, line)
+		}
+	}
+	return specs
+}
+
+// listFiles returns the files, relative to the state repo's root, that
+// specs match and git lists as tracked or untracked and not ignored, and
+// that still exist.
+func listFiles(env *component.Env, specs []string) ([]string, error) {
+	cmd := exec.Command("git", append([]string{"-C", env.Repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}, specs...)...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if status := run.Status(cmd.Run()); status != 0 {
+		return nil, errors.New(run.Failure("git ls-files", strings.TrimRight(stdout.String()+stderr.String(), "\n"), status))
+	}
+	var files []string
+	for _, path := range strings.Split(stdout.String(), "\x00") {
+		if path != "" && paths.IsFile(filepath.Join(env.Repo, path)) {
+			files = append(files, path)
+		}
+	}
+	return files, nil
 }
 
 // shasumLine returns the line shasum prints for a file: its hash, two
@@ -216,15 +239,64 @@ func Run(x component.Executor, env *component.Env) bool {
 	if !runHooks(x, appsHooks(env)) {
 		return false
 	}
-	err := os.MkdirAll(env.StateDir, 0o755)
-	if err == nil {
-		err = os.WriteFile(hashFile(env), []byte(hash+"\n"), 0o644)
-	}
-	if err != nil {
+	if err := record(env, hash); err != nil {
 		fmt.Fprintln(x.Err(), err)
 		return false
 	}
 	return true
+}
+
+func record(env *component.Env, hash string) error {
+	if err := os.MkdirAll(env.StateDir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(hashFile(env), []byte(hash+"\n"), 0o644)
+}
+
+// Current reports whether no hook is pending: there is none, or the hash
+// recorded is the current one.
+func Current(env *component.Env) (bool, error) {
+	if env.Repo == "" || !paths.IsDir(env.Apps) {
+		return true, nil
+	}
+	item, err := pendingItem(env)
+	return item == nil && err == nil, err
+}
+
+// Converge runs the hooks of the apps whose hook, watches list or a file it
+// names is among changed, paths relative to the state repo's root, then
+// records the hash. Recording it is right only when no hook was pending
+// before changed changed (Current), which the caller checks: the other
+// apps' hooks then have nothing to run for.
+func Converge(x component.Executor, env *component.Env, changed []string) error {
+	if env.Repo == "" || !paths.IsDir(env.Apps) {
+		return nil
+	}
+	rel := strings.TrimPrefix(env.Apps, env.Repo+"/")
+	var hooks []string
+	for _, hook := range appsHooks(env) {
+		dir := rel + "/" + hookApp(hook)
+		watches := filepath.Join(filepath.Dir(hook), "watches")
+		files, err := listFiles(env, append([]string{dir + "/after-apply", dir + "/watches"}, watchSpecs(watches)...))
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(files, func(f string) bool { return slices.Contains(changed, f) }) {
+			hooks = append(hooks, hook)
+		}
+	}
+	if len(hooks) == 0 {
+		return nil
+	}
+	hash, ok := Hash(env)
+	if !ok {
+		return errors.New("could not hash the apps hooks: " + hash)
+	}
+	x.Heading("Apps hooks")
+	if !runHooks(x, hooks) {
+		return errors.New("an apps hook failed")
+	}
+	return record(env, hash)
 }
 
 // runHooks runs hooks, each with bash, saying which failed. One that fails

@@ -95,6 +95,49 @@ test_triage_apps_adopts_for_all_macs_with_adopt_in_one_commit_of_what_it_changed
   assert_contains "$sandbox/message" "app:one:thing"
 }
 
+# Two apps with hooks, each watching a file of its own. One's check reports
+# when ~/one differs from config/one, and its adopt copies it there.
+watching_apps() {
+  apps_state apps/one/check $'[[ $(cat "$HOME/one") == $(cat config/one) ]] && exit 0\nprintf \'thing\\tthe thing differs\\n\'\nexit 2\n' \
+    apps/one/adopt $'cp "$HOME/one" config/one\n' \
+    apps/one/after-apply $'echo "hook one ran" >>"$STUB_LOG"\n' \
+    apps/one/watches $'config/one\n' \
+    apps/two/after-apply $'echo "hook two ran" >>"$STUB_LOG"\n' \
+    apps/two/watches $'config/two\n' \
+    config/one $'shared\n' config/two $'two\n'
+  echo shared >"$HOME/one"
+}
+
+test_triage_apps_runs_the_hooks_watching_what_an_adoption_for_all_macs_changed_after_the_push() {
+  watching_apps
+  export_author
+  run_tty y -- "$tool" apply
+  assert_status 0
+  echo mine >"$HOME/one"
+  : >"$STUB_LOG"
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Pushing" "==> Apps hooks" "Apply complete"
+  assert_contains "$STUB_LOG" "hook one ran"
+  assert_not_contains "$STUB_LOG" "hook two ran"
+  run plan
+  assert_status 0
+}
+
+test_triage_apps_leaves_hooks_pending_before_an_adoption_pending_after_it() {
+  watching_apps
+  export_author
+  echo mine >"$HOME/one"
+  run_tty e 2 1 y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "(1 of 2) apps: run one, two (not run on this machine yet)" "(2 of 2) apps: one: the thing differs"
+  assert_not_contains "$STUB_LOG" "hook one ran"
+  assert_not_contains "$STUB_LOG" "hook two ran"
+  run plan
+  assert_status 2
+  assert_contains "$out" "run one, two (not run on this machine yet)"
+}
+
 test_triage_apps_adopts_for_this_mac_only_with_adopt_local_and_commits_nothing() {
   adopting_app
   local before
