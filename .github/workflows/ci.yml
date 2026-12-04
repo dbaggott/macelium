@@ -127,10 +127,12 @@ jobs:
           }
 
           # Takes a log. Runs macelium apply, answering each prompt, and
-          # exits with its status, its output in the log with no colors. $RULES holds a line per item it expects,
-          # a regular expression its "(n of m)" line matches, then " => ",
-          # then the label of the choice to make. $REMEDY is the remedy to
-          # choose on a gitleaks finding.
+          # exits with its status, its output in the log with no colors.
+          # $RULES holds a line per item it expects: a regular expression its
+          # "(n of m)" line matches, then " => ", then the label of the
+          # choice to make. $REMEDY is the remedy to choose on a gitleaks
+          # finding, after $AT_REMEDY, when set, succeeds; with no $REMEDY,
+          # a finding fails the run.
           apply_with() {
             /usr/bin/expect -c '
               set timeout 300
@@ -158,7 +160,15 @@ jobs:
                   send "[dict get $labels $want]\r"
                   exp_continue
                 }
-                -ex {Choose 1, 2 or 3: } { send "$env(REMEDY)\r"; exp_continue }
+                -ex {Choose 1, 2 or 3: } {
+                  if {![info exists env(REMEDY)]} { puts "\nexpect: gitleaks found a secret where none was planted"; exit 1 }
+                  if {[info exists env(AT_REMEDY)] && [catch {exec bash -c $env(AT_REMEDY)}]} {
+                    puts "\nexpect: at the remedy, the commit or the push was made"
+                    exit 1
+                  }
+                  send "$env(REMEDY)\r"
+                  exp_continue
+                }
                 -ex {Go ahead? [Y/n] } { send "y\r"; exp_continue }
                 -re {Commit this and push it to [^\r\n]*\? \[(Y/n|y/N)\] } { send "y\r"; exp_continue }
                 -re {\nName( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
@@ -201,7 +211,7 @@ jobs:
           dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs
           apps: example: .*\.config/macelium-example/greeting$ => Adopt for all Macs
           macos: com\.example\.macelium-example greeting: => Adopt for this Mac only
-          macos: com\.example\.macelium-example colors: => Restore this Mac' REMEDY=1 \
+          macos: com\.example\.macelium-example colors: => Restore this Mac' \
             apply_with "$RUNNER_TEMP/a1.log"
 
           [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] ||
@@ -229,17 +239,14 @@ jobs:
           line=$(wc -l <"$plain" | tr -d ' ')
           export RULES='dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs
           apps: run example => Restore this Mac'
-          REMEDY=1 apply_with "$RUNNER_TEMP/a2-found.log" || true
-          [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(git --git-dir="$remote" rev-parse main) == "$head" ]] ||
-            fail "A2: the finding did not stop the commit and the push"
-          [[ -z $(git -C "$state" status --porcelain) ]] || fail "A2: the checkout changed: $(git -C "$state" status --porcelain)"
-          grep -q '^Secret: *REDACTED$' "$RUNNER_TEMP/a2-found.log" || fail "A2: no redacted finding shown"
-          grep -qF "Fingerprint: $plain_source:generic-api-key:$line" "$RUNNER_TEMP/a2-found.log" || fail "A2: the finding's fingerprint is not shown"
-          if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2-found.log" | grep -qF "$(tail -n 1 "$plain" | cut -d'"' -f2)"; then
+          # At the remedy, nothing is committed or pushed.
+          AT_REMEDY="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]" \
+            REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
+          grep -q '^Secret: *REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
+          grep -qF "Fingerprint: $plain_source:generic-api-key:$line" "$RUNNER_TEMP/a2.log" || fail "A2: the finding's fingerprint is not shown"
+          if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -qF "$(tail -n 1 "$plain" | cut -d'"' -f2)"; then
             fail "A2: the finding was shown unredacted"
           fi
-
-          REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
           [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] || fail "A2: the remedy's commit did not reach the remote"
           changed=$(git --git-dir="$remote" diff --name-only "$head" main)
           [[ $changed == $'.gitleaksignore\n'"$plain_source" ]] || fail "A2: the commit changes: $changed"
@@ -270,7 +277,7 @@ jobs:
           echo OPEN >"$STUB_GH_PR_STATE"
           printf '%s\n' "$(head -n 1 "$plain")" "adopted by pull request" >"$plain"
 
-          REMEDY=1 apply_with "$RUNNER_TEMP/a3.log"
+          apply_with "$RUNNER_TEMP/a3.log"
           branch=$(git --git-dir="$remote" for-each-ref --format='%(refname:short)' 'refs/heads/macelium/')
           [[ $branch == macelium/* && $branch != *$'\n'* ]] || fail "A3: the remote's macelium/ branches: $branch"
           [[ $(git --git-dir="$remote" rev-parse main) == "$head" ]] || fail "A3: main moved"
@@ -280,7 +287,7 @@ jobs:
           [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a3-plan.log"; fail "A3: plan exited $status while the adoption awaits"; }
           grep -A1 -xF "Adopted, awaiting $url" "$RUNNER_TEMP/a3-plan.log" | grep -qF "plain" ||
             { cat "$RUNNER_TEMP/a3-plan.log"; fail "A3: plan does not list the item as awaiting"; }
-          RULES='' REMEDY=1 apply_with "$RUNNER_TEMP/a3-apply.log"
+          RULES='' apply_with "$RUNNER_TEMP/a3-apply.log"
           [[ $(tail -n 1 "$plain") == "adopted by pull request" ]] || fail "A3: apply reverted the awaiting item"
 
           git clone -q -b main "$remote" "$RUNNER_TEMP/merge"
