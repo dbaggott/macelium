@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/run"
@@ -29,26 +28,9 @@ func (s *Session) interactive(name string, args ...string) int {
 	return run.Status(err)
 }
 
-// upgradeSelf upgrades macelium through u, then replaces this process with
-// the upgraded command's apply, which plans and asks again, so what gets
-// applied is what the version applying it showed. It returns, having
-// changed nothing else, only when the upgrade fails. MACELIUM_UPGRADED_FROM
-// stops the new apply doing the same again.
-func (s *Session) upgradeSelf(u component.SelfUpgrader) {
-	upgraded, why := u.UpgradeSelf(s.executor())
-	if upgraded == "" {
-		if why != "" {
-			s.printStopped(why)
-		}
-		return
-	}
-	os.Setenv("MACELIUM_UPGRADED_FROM", s.Version)
-	err := syscall.Exec(upgraded, []string{upgraded, "apply"}, os.Environ())
-	s.printStopped("could not run the upgraded macelium: " + err.Error())
-}
-
-// Apply prints the plan, asks what to do about each item, then carries out
-// the decisions (triage.go).
+// Apply offers a newer macelium first (selfupgrade.go), then prints the
+// plan, asks what to do about each item, and carries out the decisions
+// (triage.go).
 func (s *Session) Apply() int {
 	if !s.requireTerminal() {
 		return 1
@@ -59,8 +41,7 @@ func (s *Session) Apply() int {
 	}
 	s.findCheckout()
 	if s.manifestFailed {
-		s.printError(s.repoDetail)
-		return 1
+		return s.refuseManifest(upgradedFrom)
 	}
 	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
 	x := s.executor()
@@ -77,9 +58,13 @@ func (s *Session) Apply() int {
 			// The update may change the manifest.
 			s.useCheckout(s.repo)
 			if s.manifestFailed {
-				s.printError(s.repoDetail)
-				return 1
+				return s.refuseManifest(upgradedFrom)
 			}
+		}
+	}
+	if upgradedFrom == "" {
+		if status, stop := s.offerSelfUpgrade(""); stop {
+			return status
 		}
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
@@ -93,21 +78,6 @@ func (s *Session) Apply() int {
 	upgrades := s.tally().upgrade
 	if len(entries)+upgrades == 0 {
 		return 0
-	}
-	// An upgrade of macelium comes first, and the upgraded apply plans and
-	// asks again, so it is asked about before any item.
-	if upgradedFrom == "" {
-		for _, c := range s.components {
-			if u, ok := c.(component.SelfUpgrader); ok && u.UpgradesSelf() {
-				s.println()
-				if s.confirm("macelium itself has an upgrade, which comes first; the upgraded apply then plans and asks again. Upgrade it now?", true) != 0 {
-					s.println("No changes made.")
-					return 0
-				}
-				s.upgradeSelf(u)
-				return 1
-			}
-		}
 	}
 	var decisions []decision
 	if len(entries) == 0 {

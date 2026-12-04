@@ -334,13 +334,28 @@ type Updater interface {
 	Update(x Executor, env *Env) (changed, ok bool)
 }
 
-// SelfUpgrader is a component whose plan can hold an upgrade of macelium
-// itself, which apply makes before anything else.
+// SelfUpgrader is the component through which macelium upgrades itself,
+// which apply offers before it compares this Mac with the state repo.
 type SelfUpgrader interface {
-	UpgradesSelf() bool
+	// UpdateReleases updates what is known of new releases, once a command,
+	// before the checks, which read it. When that fails, it returns why, and
+	// the component's checks warn that they read what was known before.
+	UpdateReleases() (failed string)
+	// SelfRelease returns macelium's own release, or why it could not tell.
+	SelfRelease() (Release, error)
+	// HoldSelfBack keeps macelium out of this run's upgrades, in its plan
+	// and in its restores.
+	HoldSelfBack()
 	// UpgradeSelf upgrades macelium and returns the upgraded binary. On
 	// failure it returns "", with why when the failure is not already shown.
 	UpgradeSelf(x Executor) (binary, why string)
+}
+
+// Release is the version of macelium installed, the newer one available or
+// "" when there is none, and whether it is pinned at the installed one.
+type Release struct {
+	Installed, Newer string
+	Pinned           bool
 }
 
 // Summarizer is a component that adds a sentence to plan's summary line.
