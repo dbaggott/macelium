@@ -454,9 +454,11 @@ func (s *Session) execute(decisions []decision) int {
 			return 1
 		}
 		// The pull request goes to the repo the branch is pushed to, not
-		// the one gh would pick from the checkout's remotes.
-		if host, path, ok := parseGitURL(pushURL(cs)); ok && cs.Mode == staterepo.PR {
-			cs.PRRepo = host + "/" + path
+		// the one gh would pick from the checkout's remotes. Only a
+		// github.com URL names it as gh takes it: an ssh host alias or an
+		// insteadOf shorthand is left to gh, which resolves those itself.
+		if host, path, ok := parseGitURL(pushURL(cs)); ok && cs.Mode == staterepo.PR && strings.EqualFold(host, "github.com") {
+			cs.PRRepo = "github.com/" + path
 		}
 		defer func() {
 			if err := cs.Close(); err != nil {

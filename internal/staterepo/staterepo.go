@@ -724,9 +724,9 @@ func (c *ChangeSet) author() (name, email string, ok bool) {
 
 // Publish scans the commits the remote lacks and, when they hold no
 // secret, publishes them: with publish, by running it, and otherwise by
-// pushing the branch to the remote, setting its upstream but in PR mode,
-// then in PR mode
-// opening a pull request for it with gh pr create, setting PRURL.
+// pushing the branch to the remote, setting its upstream in push mode, and
+// in PR mode then opening a pull request for it with gh pr create, setting
+// PRURL.
 func (c *ChangeSet) Publish(publish func() error) error {
 	if err := c.allowlistCommitted(); err != nil {
 		return err

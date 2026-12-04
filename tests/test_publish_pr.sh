@@ -296,7 +296,19 @@ test_publish_pr_opens_the_pr_in_the_repo_pushed_to() {
   git -C "$state" remote set-url origin https://github.com/example/state.git
   git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state.git
   adopt_all
-  assert_contains "$STUB_LOG" "--repo github.com/example/state"
+  assert_contains "$STUB_LOG" " --repo github.com/example/state"
+}
+
+# A push URL that only ssh config or insteadOf resolves, such as an ssh
+# host alias, is left to gh to resolve: it names no --repo.
+test_publish_pr_leaves_an_aliased_push_url_to_gh() {
+  pr_repo
+  git -C "$state" remote set-url origin git@github-work:example/state.git
+  git config --global url."file://$sandbox/state.git".insteadOf git@github-work:example/state.git
+  adopt_all
+  local create
+  create=$(grep '^gh pr create ' "$STUB_LOG")
+  [[ -n $create && $create != *" --repo "* ]] || fail "gh pr create: $create"
 }
 
 # An item that shares the adopted one's key but is of another kind, such as
