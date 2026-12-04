@@ -22,9 +22,9 @@ macelium refuses a state repo written to a newer contract than its own.
   line what differs, such as `3 files differ · guard hooks need installing ·
   16 Homebrew upgrades`, prints the plan's warnings and the adoptions
   awaiting their pull requests, then goes through one section per
-  component with items. Each section lists its items and asks `r` to use
-  the repo's version of each that has a safe one, `e` to go through each,
-  or `s` to skip them all for now, in place of the one "Restore all N to
+  component with items. Each section lists its items and offers numbered
+  choices: use the repo's version of each that has a safe one, go through
+  each, or skip them all for now, in place of the one "Restore all N to
   match the repo, or go through each?" question. An item with no safe
   restore is asked about on its own unless its section is skipped. A
   failed check is reported as before, and `apply` stops before any
@@ -38,9 +38,9 @@ macelium refuses a state repo written to a newer contract than its own.
   columns (edited on this Mac, edited on both sides, changed in the repo,
   new in the repo, removed in the repo, deleted on this Mac, script to
   run), and how many lines the repo's version adds and removes. Its screen
-  shows its own diff, headed `--- this Mac` / `+++ repo`, cut short past 30
-  lines, with `d` to show it all. An app's item for a chezmoi target shows
-  its diff too.
+  shows its own diff in a gutter, headed `--- this Mac` / `+++ repo`, cut
+  short past 30 lines, with `d` to show it all and then the choices again.
+  An app's item for a chezmoi target shows its diff too.
 - A guard hook that is missing, an older version or not executable is
   reinstalled on the go-ahead without a question. One that isn't
   macelium's, or was edited, is asked about on its own. One that isn't

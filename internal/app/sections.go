@@ -11,7 +11,6 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/staterepo"
-	"github.com/dbaggott/macelium/internal/term"
 )
 
 // apply goes through what differs a section at a time: one per component
@@ -141,6 +140,17 @@ func rule(title string) string {
 	return "── " + title + " " + strings.Repeat("─", n)
 }
 
+// printRule prints a heading after a blank line, in bold when the output
+// is a terminal.
+func (s *Session) printRule(title string) {
+	s.println()
+	if s.env().Color {
+		s.println("\033[1m" + rule(title) + "\033[0m")
+		return
+	}
+	s.println(rule(title))
+}
+
 // describe returns an item's short name and how it differs, from its
 // component's Describer, or false when it has none.
 func (s *Session) describe(e entry) (name, status string, ok bool) {
@@ -266,8 +276,7 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 			askable = append(askable, e)
 		}
 	}
-	s.println()
-	s.println(rule(fmt.Sprintf("%s (%d)", sec.title, len(sec.entries))))
+	s.printRule(fmt.Sprintf("%s (%d)", sec.title, len(sec.entries)))
 	rows := make([][]string, len(sec.entries))
 	for i, e := range sec.entries {
 		cols := s.listLine(e)
@@ -294,23 +303,23 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	if len(restorable) > 0 {
 		use := "Use the repo's version of all " + strconv.Itoa(len(restorable))
 		if len(restorable) == 1 && len(askable) == 1 {
-			use = "Use the repo's version"
+			use = "Use the repo's version of it"
 		}
 		if len(alone) > 0 {
 			use = fmt.Sprintf("Use the repo's version of %d, and go through the other %d", len(restorable), len(alone))
 		}
-		s.println("  r  " + use + "   e  Go through each   s  Skip these for now")
-		answer, ok := s.askLetter("[r/e/s] ", "r", "e", "s")
+		s.println()
+		answer, ok := s.askNumber("", use, "Go through each", "Skip these for now")
 		if !ok {
 			return nil, false
 		}
 		switch answer {
-		case "r":
+		case 1:
 			for _, e := range restorable {
 				decisions = append(decisions, decision{e, component.Restore})
 			}
 			ask = alone
-		case "s":
+		case 3:
 			for _, e := range askable {
 				decisions = append(decisions, decision{e, component.Skip})
 			}
@@ -327,18 +336,20 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	return decisions, true
 }
 
-// askLetter asks a question until the reply is one of letters. At
+// askNumber lists numbered choices and asks for one until the reply is
+// one of their numbers, or empty with def, the default's number or "". At
 // end-of-file, it says the run stopped.
-func (s *Session) askLetter(question string, letters ...string) (string, bool) {
+func (s *Session) askNumber(def string, choices ...string) (int, bool) {
+	for i, c := range choices {
+		s.printf("  %d) %s\n", i+1, c)
+	}
 	for {
-		answer, ok := s.prompt(question)
+		answer, ok := s.ask(fmt.Sprintf("Choose 1–%d", len(choices)), def)
 		if !ok {
-			term.WriteTTY("\n")
-			s.printStopped("no answer")
-			return "", false
+			return 0, false
 		}
-		if a := strings.ToLower(strings.TrimSpace(answer)); slices.Contains(letters, a) {
-			return a, true
+		if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(choices) {
+			return i, true
 		}
 	}
 }
@@ -358,11 +369,13 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 		more = len(lines) - limit
 		lines = lines[:limit]
 	}
+	// The gutter keeps a diff's lines apart from the headings and choices
+	// around it.
 	for _, line := range lines {
-		s.println(colorDiffLine(line, color))
+		s.println("  │ " + colorDiffLine(line, color))
 	}
 	if more > 0 {
-		s.printf("… %d more lines (d to show all)\n", more)
+		s.printf("  │ … %d more lines (d to show all)\n", more)
 	}
 	return more > 0
 }
@@ -397,8 +410,10 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	} else {
 		heading += sectionTitle(e.c)
 	}
+	// A second blank line sets an item apart from the long diff that may
+	// end the one before it.
 	s.println()
-	s.println(rule(heading))
+	s.printRule(heading)
 	// A described dotfile's heading says what its summary, chezmoi's status
 	// line, would.
 	d, hasDiff := s.diffOf(e)
@@ -412,16 +427,22 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	}
 	choices := e.choices()
 	def := len(choices)
-	s.println()
+	labels := make([]string, len(choices))
 	for i, r := range choices {
-		label := itemChoiceLabel(e, r)
+		labels[i] = itemChoiceLabel(e, r)
 		if r == component.Restore && item.Destructive {
-			label += " (removes it)"
+			labels[i] += " (removes it)"
 		} else if r == component.Restore && !item.Prompts {
 			def = i + 1
 		}
-		s.printf("  %d) %s\n", i+1, label)
 	}
+	printChoices := func() {
+		s.println()
+		for i, label := range labels {
+			s.printf("  %d) %s\n", i+1, label)
+		}
+	}
+	printChoices()
 	question := fmt.Sprintf("Choose 1–%d", len(choices))
 	for {
 		q := question
@@ -436,6 +457,8 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 			s.println()
 			s.printDiff(d, 0)
 			truncated = false
+			// The whole diff has scrolled the choices away.
+			printChoices()
 			continue
 		}
 		if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(choices) {
@@ -468,8 +491,7 @@ func (s *Session) printValues(item component.Item) {
 // askUpgrades lists the upgrades and asks whether to run them, defaulting
 // to no. ok is false at end-of-file, having said the run stopped.
 func (s *Session) askUpgrades(items []component.Item) (yes, ok bool) {
-	s.println()
-	s.println(rule(fmt.Sprintf("Homebrew upgrades (%d)", len(items))))
+	s.printRule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
 	var kinds []string
 	names := map[string][]string{}
 	for _, item := range items {
@@ -586,8 +608,7 @@ func (s *Session) printReady(decisions []decision, upgrades int) {
 			rows = append(rows, []string{label, name})
 		}
 	}
-	s.println()
-	s.println(rule("Ready to apply"))
+	s.printRule("Ready to apply")
 	for _, line := range columns(rows) {
 		s.println("  " + line)
 	}

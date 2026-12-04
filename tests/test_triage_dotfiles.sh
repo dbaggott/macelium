@@ -39,9 +39,9 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
   export_author
   local before
   before=$(remote_commits)
-  run_tty e 2 y y -- "$tool" apply
+  run_tty 2 2 y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1) Use the repo's version" "2) Keep this Mac's version, and put it in the repo for all Macs" \
+  assert_order "$out" "2) Keep this Mac's version, and put it in the repo for all Macs" \
     "Put in the repo, all Macs   ~/.config/app/plain   (commits to state)" "Apply complete"
   assert_not_contains "$out" "on this Mac only"
   assert_contains "$STUB_LOG" "chezmoi --source $state/home re-add $HOME/.config/app/plain"
@@ -58,7 +58,7 @@ test_triage_dotfiles_adopts_a_template_for_all_macs_by_editing_its_source_then_r
   dotfile .config/app/greeting dot_config/app/greeting.tmpl $'{{ .greeting }}\n' $'hi there\n'
   export_author
   editor_stub
-  run_tty e 2 y y -- "$tool" apply
+  run_tty 2 2 y y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Apply complete"
   [[ $(cat "$sandbox/edited") == "$state/home/dot_config/app/greeting.tmpl" ]] || fail "the editor got: $(cat "$sandbox/edited")"
@@ -75,7 +75,7 @@ test_triage_dotfiles_offers_to_edit_a_modify_script_again_while_its_target_still
   export STUB_CHEZMOI_RECHECK='MM .config/app/merged'
   local before
   before=$(remote_commits)
-  run_tty e 2 y y n -- "$tool" apply
+  run_tty 2 2 y y n -- "$tool" apply
   assert_status 0
   [[ $(grep -c . "$sandbox/edited") == 2 ]] || fail "the editor ran: $(cat "$sandbox/edited")"
   assert_contains "$out" "$HOME/.config/app/merged still differs from its edited source (MM .config/app/merged). Edit it again? [Y/n]"
@@ -88,9 +88,9 @@ test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_ma
   dotfile .zshrc dot_zshrc $'shared\nsource ~/.zshrc.local\n' $'shared\nexport A=1\nsource ~/.zshrc.local\nexport B=2\n'
   local before
   before=$(git -C "$state" rev-parse HEAD)
-  run_tty e 3 y -- "$tool" apply
+  run_tty 2 3 y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1) Use the repo's version" "2) Keep this Mac's version, and put it in the repo for all Macs" \
+  assert_order "$out" "2) Keep this Mac's version, and put it in the repo for all Macs" \
     "3) Keep this Mac's version on this Mac only" "Keep on this Mac only   ~/.zshrc" "Apply complete"
   [[ $(cat "$HOME/.zshrc.local") == $'export A=1\nexport B=2' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/.zshrc.local")"
@@ -105,7 +105,7 @@ test_triage_dotfiles_keeps_a_gitconfig_line_in_its_section_when_moving_it_to_the
     $'[user]\n\tname = Me\n\temail = me@example.com\n[include]\n\tpath = ~/.gitconfig.local\n'
   printf '[core]\n' >"$HOME/.gitconfig.local"
   chmod 644 "$HOME/.gitconfig.local"
-  run_tty e 3 y -- "$tool" apply
+  run_tty 2 3 y -- "$tool" apply
   assert_status 0
   [[ $(cat "$HOME/.gitconfig.local") == $'[core]\n[user]\n\temail = me@example.com' ]] || fail ".gitconfig.local: $(cat "$HOME/.gitconfig.local")"
   [[ $(stat -f %Lp "$HOME/.gitconfig.local") == 644 ]] || fail "it changed the mode of a file it did not create"
@@ -113,16 +113,16 @@ test_triage_dotfiles_keeps_a_gitconfig_line_in_its_section_when_moving_it_to_the
 
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_a_line_was_removed() {
   dotfile .zshrc dot_zshrc $'shared\nsource ~/.zshrc.local\n' $'shared\nexport A=1\n'
-  run_tty e 3 -- "$tool" apply
-  assert_order "$out" "1) Use the repo's version" "2) Keep this Mac's version, and put it in the repo for all Macs" "3) Skip for now" \
+  run_tty 2 3 -- "$tool" apply
+  assert_order "$out" "2) Keep this Mac's version, and put it in the repo for all Macs" "3) Skip for now" \
     "No changes made."
   assert_not_contains "$out" "on this Mac only"
 }
 
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_the_source_does_not_read_the_companion() {
   dotfile .zshrc dot_zshrc $'shared\n' $'shared\nexport A=1\n'
-  run_tty e 3 -- "$tool" apply
-  assert_order "$out" "1) Use the repo's version" "2) Keep this Mac's version, and put it in the repo for all Macs" "3) Skip for now" \
+  run_tty 2 3 -- "$tool" apply
+  assert_order "$out" "2) Keep this Mac's version, and put it in the repo for all Macs" "3) Skip for now" \
     "No changes made."
   assert_not_contains "$out" "on this Mac only"
 }
@@ -133,9 +133,9 @@ test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write
   export STUB_CHEZMOI_STATUS=$'MM .secret\nMM .external\n R setup.sh\nMD .old\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
   # The external's source path names no file, as chezmoi's does.
   export STUB_CHEZMOI_SOURCES=$'.secret\tencrypted_dot_secret.age\n.external\tdot_external\nsetup.sh\trun_setup.sh\n.old\tdot_old'
-  run_tty e 2 2 2 2 2 -- "$tool" apply
+  run_tty 2 2 2 2 2 2 -- "$tool" apply
   assert_status 0
-  [[ $(grep -c "1) Use the repo's version" "$out") == 5 ]] || fail "$(grep -c "1) Use the repo's version" "$out") items offer it first"
+  [[ $(grep -cx "  1) Use the repo's version" "$out") == 5 ]] || fail "$(grep -cx "  1) Use the repo's version" "$out") items offer it first"
   [[ $(grep -c "2) Skip for now" "$out") == 5 ]] || fail "$(grep -c "2) Skip for now" "$out") items offer Skip second"
   assert_not_contains "$out" "Keep this Mac's version"
 }
@@ -143,11 +143,11 @@ test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write
 test_triage_dotfiles_asks_about_a_stale_config_on_its_own_and_restores_it_with_chezmoi_init() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$' M .zshrc\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
-  run_tty r 1 y -- "$tool" apply
+  run_tty 1 1 y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1.   ~/.zshrc           changed in the repo" "2.   chezmoi's config   from an older config template (asked on its own)" "r  Use the repo's version of 1, and go through the other 1" \
+  assert_order "$out" "1.   ~/.zshrc           changed in the repo" "2.   chezmoi's config   from an older config template (asked on its own)" "1) Use the repo's version of 1, and go through the other 1" \
     "1 of 1 · chezmoi's config · from an older config template" "rendered from an older config template → the config template as it is" \
-    "1) Use the repo's version" "2) Skip for now" "Choose 1–2 [2]:" "Ready to apply" "Use the repo's version   ~/.zshrc" "                         chezmoi's config" \
+    "2) Skip for now" "Choose 1–2 [2]:" "Ready to apply" "Use the repo's version   ~/.zshrc" "                         chezmoi's config" \
     "Go ahead? [Y/n]" "Apply complete"
   assert_order "$STUB_LOG" "chezmoi init" "chezmoi apply --force"
 }

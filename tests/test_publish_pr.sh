@@ -45,7 +45,7 @@ pr_repo() {
 # Adopts the setting for all Macs: its choice is 2, after the repo's
 # version, or the one given, such as 3 for an overridden setting.
 adopt_all() {
-  run_tty e "${1:-2}" y y -- "$tool" apply
+  run_tty 2 "${1:-2}" y y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Put in the repo, all Macs"
   assert_contains "$out" "(a pull request to state)"
@@ -147,7 +147,7 @@ test_publish_pr_restores_the_rest_leaving_the_awaiting_item_out() {
   adopt_all
   prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>9</integer>'
   : >"$STUB_LOG"
-  run_tty r y -- "$tool" apply
+  run_tty 1 y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 macOS setting differs" "Adopted, awaiting $url" "── macOS settings (1)" "com.example.mac other: 9 → 1"
   assert_contains "$STUB_LOG" "defaults write com.example.mac other"
@@ -251,7 +251,7 @@ test_publish_pr_converges_no_dotfile_and_shows_it_as_drift_after_the_merge() {
   export STUB_CHEZMOI_STATUS=$'MM .config/app/plain\n' STUB_CHEZMOI_SOURCES=$'.config/app/plain\tdot_config/app/plain'
   export_author
   pr_state OPEN
-  run_tty e 2 y y -- "$tool" apply
+  run_tty 2 2 y y -- "$tool" apply
   assert_status 0
   local tree
   tree=$(grep -m 1 '^gitleaks git --pre-commit --staged ' "$STUB_LOG" | awk '{ print $NF }')
@@ -288,7 +288,7 @@ test_publish_pr_stops_before_the_go_ahead_on_an_adopted_entry_spanning_lines() {
   make_state macelium.conf $'contract 2\npublish pr\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export_author
   export STUB_BREW_MISSING='Formula wget'
-  run_tty e 2 -- "$tool" apply
+  run_tty 2 2 -- "$tool" apply
   assert_status 1
   assert_contains "$out" "adopted with no edit that can stop it"
   assert_not_contains "$out" "Go ahead?"

@@ -92,7 +92,7 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   assert_order "$out" "── Guard hooks (2)" "pre-commit hook (secret scan)   not macelium's" \
     "── 1 of 2 · pre-commit hook (secret scan) · not macelium's" "1) Reinstall macelium's hook" "2) Skip for now" "Choose 1–2 [1]:" \
     "── 2 of 2 · pre-push hook (secret scan) · not macelium's" "Install   pre-commit hook (secret scan)" "Go ahead? [Y/n]"
-  assert_not_contains "$out" "[r/e/s]"
+  assert_not_contains "$out" "Go through each"
   grep -qx '# macelium-guard v[0-9]*' "$dir/pre-commit" || fail "pre-commit is not macelium's"
   grep -qF 'own pre-commit' "$dir/pre-commit.local" || fail "pre-commit.local is not the own hook"
   : >"$STUB_LOG"
