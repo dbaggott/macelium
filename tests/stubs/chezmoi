@@ -4,16 +4,58 @@
 # prints $STUB_CHEZMOI_DATA, else {}. With
 # $STUB_CHEZMOI_APPLY_READS set, apply reads a line from stdin and from fd 3,
 # as a script might, and records each it gets.
+#
+# $STUB_CHEZMOI_SOURCES maps targets to sources, a line each: the target
+# relative to $HOME, a tab, then its source relative to the source
+# directory, which is --source's, else $STUB_SOURCE_PATH and its
+# .chezmoiroot. source-path <target> names a mapped target's source, re-add
+# copies each target to its source, and --source <dir> status <target>
+# prints $STUB_CHEZMOI_RECHECK.
 echo "chezmoi $*" >>"$STUB_LOG"
+source_dir= recheck=
+if [[ ${1:-} == --source ]]; then
+  source_dir=$2 recheck=1
+  shift 2
+elif [[ -n ${STUB_SOURCE_PATH:-} ]]; then
+  source_dir=$STUB_SOURCE_PATH
+  if [[ -f $source_dir/.chezmoiroot ]]; then source_dir+=/$(cat "$source_dir/.chezmoiroot"); fi
+fi
+
+# Takes a target's path. Prints its source's, failing for a target not
+# mapped.
+source_of() {
+  local target=${1#"$HOME"/} line
+  while IFS= read -r line; do
+    if [[ ${line%%$'\t'*} == "$target" ]]; then
+      printf '%s/%s\n' "$source_dir" "${line#*$'\t'}"
+      return 0
+    fi
+  done <<<"${STUB_CHEZMOI_SOURCES:-}"
+  echo "chezmoi: $1: not managed" >&2
+  return 1
+}
+
 case ${1:-} in
   source-path)
-    if [[ -z ${STUB_SOURCE_PATH:-} ]]; then
+    if [[ -n ${2:-} ]]; then
+      source_of "$2" || exit 1
+    elif [[ -z ${STUB_SOURCE_PATH:-} ]]; then
       echo "chezmoi: no source directory" >&2
       exit 1
+    else
+      printf '%s\n' "$STUB_SOURCE_PATH"
     fi
-    printf '%s\n' "$STUB_SOURCE_PATH"
     ;;
-  status) printf '%s' "${STUB_CHEZMOI_STATUS:-}" ;;
+  re-add)
+    shift
+    for target in "$@"; do
+      source=$(source_of "$target") || exit 1
+      cp "$target" "$source"
+    done
+    ;;
+  status)
+    if [[ -n $recheck ]]; then printf '%s' "${STUB_CHEZMOI_RECHECK:-}"; else printf '%s' "${STUB_CHEZMOI_STATUS:-}"; fi
+    ;;
   managed) printf '%s' "${STUB_CHEZMOI_MANAGED:-}" ;;
   data) if [[ -n ${STUB_CHEZMOI_DATA:-} ]]; then printf "%s\n" "$STUB_CHEZMOI_DATA"; else echo "{}"; fi ;;
   init) echo "STUB chezmoi init" ;;

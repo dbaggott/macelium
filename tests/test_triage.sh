@@ -18,6 +18,13 @@ overlay() {
   echo "$HOME/.config/macelium/$1"
 }
 
+# Makes items that offer only Skip: the guard hooks, with core.hooksPath set
+# in git's global config, where macelium writes none.
+skip_only_items() {
+  mkdir -p "$HOME/hooks"
+  git config --global core.hooksPath "$HOME/hooks"
+}
+
 test_triage_restore_all_never_uninstalls_and_asks_about_an_unlisted_entry_defaulting_to_skip() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
@@ -295,7 +302,8 @@ test_triage_asks_the_scope_again_on_an_answer_it_does_not_know_and_names_the_upg
 
 test_triage_takes_restore_all_as_the_go_ahead_when_the_rest_offer_only_skip() {
   make_state macelium.conf $'contract 1\n'
-  export STUB_CHEZMOI_STATUS=$' M .zshrc\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  skip_only_items
   run_tty y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Skipped: macelium has nothing to do about it."
@@ -478,7 +486,7 @@ test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_onl
 # as before triage.
 test_triage_asks_before_upgrading_when_every_item_offers_only_skip() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
-  export STUB_CHEZMOI_STATUS=$'warning: config file template has changed, run chezmoi init to regenerate config file\n'
+  skip_only_items
   export STUB_BREW_OUTDATED='Formula hello'
   run_tty n -- "$tool" apply
   assert_status 0

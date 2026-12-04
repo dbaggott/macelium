@@ -66,9 +66,11 @@ var toApply = map[byte]string{
 var kinds = map[byte]component.Kind{'A': component.Missing, 'R': component.Pending}
 
 // item returns the drift item of a status line, whose target's source is
-// under the directory source. Only a file chezmoi apply would change, the
-// second column's M, can be adopted, and how depends on its source: other
-// codes are scripts and deletions, whose adoption has no clear meaning.
+// under the directory source. Only a file edited on this Mac that chezmoi
+// apply would change, MM, can be adopted, and how depends on its source.
+// Other codes are scripts and deletions, whose adoption has no clear
+// meaning, or, for " M", a source changed in the repo that adopting would
+// revert.
 func item(env *component.Env, line, source string) component.Item {
 	target := line[3:]
 	kind, ok := kinds[line[1]]
@@ -80,7 +82,7 @@ func item(env *component.Env, line, source string) component.Item {
 		Current: lastWritten[line[0]], Declared: toApply[line[1]], Source: source,
 		Summary: line, Resolutions: []component.Resolution{component.Restore},
 	}
-	if line[1] != 'M' {
+	if line[:2] != "MM" {
 		return it
 	}
 	out, status := run.Capture(nil, "chezmoi", "source-path", filepath.Join(env.Home, target))
@@ -113,8 +115,8 @@ func staleConfig(source string) component.Item {
 	return component.Item{
 		Component: name, Kind: component.Modified, Key: staleConfigKey,
 		Current: "rendered from an older config template", Declared: "the config template as it is",
-		Source:  source,
-		Summary: "chezmoi's config is from an older config template (undecided: `chezmoi init` regenerates it)",
+		Source:      source,
+		Summary:     "chezmoi's config is from an older config template (undecided: `chezmoi init` regenerates it)",
 		Resolutions: []component.Resolution{component.Restore}, Prompts: true,
 	}
 }
