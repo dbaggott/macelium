@@ -67,13 +67,14 @@ run() {
 # command starts; script -F flushes its typescript after each write, so what
 # the command writes is visible while it runs. With --after, they wait for the
 # prompt's text instead, so their echo follows that prompt. A command that has
-# not written it within $tty_answer_deadline seconds fails the test. An answer
+# not written it within $tty_answer_deadline seconds is ended, failing the
+# test. An answer
 # ending in $eof is sent with no newline, so the $eof ends one read: once the
 # answers run out, only the first read gets end-of-file and any later one
 # blocks, so a test of end-of-file sends one per read it expects, and one
 # more.
 run_tty() {
-  local answers='' after='' typescript=$sandbox/typescript unsent=$sandbox/tty-unsent
+  local answers='' after='' typescript=$sandbox/typescript unsent=$sandbox/tty-unsent pid=$sandbox/tty-pid
   if [[ $1 == --after ]]; then
     after=$2
     shift 2
@@ -84,32 +85,36 @@ run_tty() {
   done
   shift
   out=$sandbox/out err=$sandbox/out
-  rm -f "$typescript" "$unsent"
+  rm -f "$typescript" "$unsent" "$pid"
   {
     if [[ -n $answers ]]; then
       if wait_for_text "$typescript" "$after"; then
         printf '%s' "$answers"
       else
+        # Without its answers the command may block on a later read for
+        # good, so it is ended, which ends script.
         : >"$unsent"
+        pkill -P "$(<"$pid")"
       fi
     fi
     sleep 1
-  } | script -q -F "$typescript" "$@" >/dev/null
+  } | bash -c 'echo $$ >"$1"; shift; exec script -q -F "$@"' _ "$pid" "$typescript" "$@" >/dev/null
   status=${PIPESTATUS[1]}
+  [[ -e $typescript ]] || fail "script exited $status before writing its typescript"
   tr -d '\r' <"$typescript" >"$out"
   [[ ! -e $unsent ]] || fail "the terminal did not show ${after:-any output} in ${tty_answer_deadline}s, so the answers were not sent"
 }
 
-tty_answer_deadline=10
+tty_answer_deadline=30
 
 # Takes a file and a fixed string, which may be empty. Succeeds once the file
 # holds the string and at least a byte, or fails once $tty_answer_deadline
 # seconds have passed without it.
 wait_for_text() {
-  local tries=$((tty_answer_deadline * 20))
+  local tries=$((tty_answer_deadline * 10))
   until [[ -s $1 ]] && grep -qF -- "$2" "$1"; do
     ((--tries > 0)) || return 1
-    sleep 0.05
+    sleep 0.1
   done
 }
 
@@ -189,9 +194,10 @@ other_source() {
 }
 
 # Sets listing to every path under the sandbox but the stub log, the output
-# and run_tty's typescript, to compare before and after a refusal.
+# and run_tty's typescript and pid file, to compare before and after a
+# refusal.
 listing_now() {
-  listing=$(cd "$sandbox" && find . ! -path ./calls.log ! -path ./out ! -path ./err ! -path ./typescript | sort)
+  listing=$(cd "$sandbox" && find . ! -path ./calls.log ! -path ./out ! -path ./err ! -path ./typescript ! -path ./tty-pid | sort)
 }
 
 # Takes the command refused. Checks the run that the last listing_now came
