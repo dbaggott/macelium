@@ -410,7 +410,7 @@ test_triage_stops_with_no_restore_when_the_editor_is_declined_for_an_adopted_ent
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty e '' 1 y n -- "$tool" apply
   assert_status 1
-  assert_order "$out" "brew bundle would still install these, which were adopted, so nothing is restored:" \
+  assert_order "$out" "brew bundle would still install these, which were adopted, so nothing is restored and this Mac's files are as they were:" \
     'installed — brew "wget" is not on a single line of its own' "macelium apply: stopped: no changes restored"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
@@ -440,4 +440,20 @@ test_triage_edits_brewfile_local_directly_for_an_entry_adopted_for_this_mac_only
   [[ $(cat "$(overlay Brewfile.local)") == 'brew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
   [[ $(brew_bundle_stdin 2) == 'brew "jq"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
   assert_contains "$out" "Written on this Mac only: $(overlay Brewfile.local)"
+}
+
+test_triage_puts_back_brewfile_local_when_a_later_edit_is_declined() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "htop",\n  args: ["x"]\n'
+  mkdir -p "$HOME/.config/macelium"
+  printf 'brew "wget",\n  args: ["x"]\nbrew "jq"\n' >"$(overlay Brewfile.local)"
+  export STUB_BREW_MISSING=$'Formula wget\nFormula htop'
+  editor_writes $'brew "jq"\n'
+  # wget for this Mac only, edited; htop for all Macs, its editor declined.
+  run_tty e 1 1 y y n -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "so nothing is restored and this Mac's files are as they were"
+  assert_not_contains "$out" "Kept on this Mac"
+  [[ $(cat "$(overlay Brewfile.local)") == $'brew "wget",\n  args: ["x"]\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
 }

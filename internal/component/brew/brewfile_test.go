@@ -167,3 +167,37 @@ func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
 		t.Errorf("touches %v", got)
 	}
 }
+
+func TestCannotSkipRefusesWhatBrewBundleWouldStillInstall(t *testing.T) {
+	home := t.TempDir()
+	env := &component.Env{Home: home, Repo: home, Brewfile: filepath.Join(home, "Brewfile")}
+	missing := func(name string) component.Item {
+		return component.Item{Kind: component.Missing, Key: "brew:formula:" + name, Summary: "Formula " + name + " needs to be installed."}
+	}
+	for _, c := range []struct {
+		shared, local string
+		path          string
+	}{
+		{"brew \"wget\"\n", "", ""},
+		{"brew \"jq\"\n", "", ""},
+		{"brew \"jq\"\nbrew \"wget2\"\n", "", ""},
+		{"brew \"wget\",\n  args: [\"x\"]\n", "", "Brewfile"},
+		{"brew \"wget\"\n", "brew \"wget\",\n  args: [\"x\"]\n", LocalBrewfile(home)},
+		{"%w[jq wget].each { |f| brew f }\n", "", "Brewfile"},
+		{"instance_eval File.read(\"extra.rb\")\n", "", "Brewfile"},
+		{"brew \"jq\" # wget lives elsewhere\n", "", "Brewfile"},
+	} {
+		componenttest.Write(t, env.Brewfile, c.shared)
+		_ = os.Remove(LocalBrewfile(home))
+		if c.local != "" {
+			componenttest.Write(t, LocalBrewfile(home), c.local)
+		}
+		refused := New().(*Component).CannotSkip(env, []component.Item{missing("wget")})
+		switch {
+		case c.path == "" && len(refused) != 0:
+			t.Errorf("%q %q: refused %+v", c.shared, c.local, refused)
+		case c.path != "" && (len(refused) != 1 || refused[0].Path != c.path):
+			t.Errorf("%q %q: refused %+v, want path %s", c.shared, c.local, refused, c.path)
+		}
+	}
+}

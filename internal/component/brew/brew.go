@@ -591,9 +591,7 @@ func (c *Component) CannotSkip(env *component.Env, items []component.Item) []com
 				path = f.path
 			}
 		}
-		// An entry neither Brewfile names any more, such as one deleted by
-		// hand, is not installed.
-		gone := !strings.Contains(shared, name) && !strings.Contains(local, name)
+		gone := gone(shared, name) && gone(local, name)
 		if (left || gone) && path == "" {
 			continue
 		}
@@ -604,6 +602,26 @@ func (c *Component) CannotSkip(env *component.Env, items []component.Item) []com
 			Why: word + ` "` + name + `" is not on a single line of its own in the Brewfile or Brewfile.local`})
 	}
 	return refused
+}
+
+// Ruby that can bring in entries a Brewfile's own lines do not show.
+var includes = regexp.MustCompile(`\b(instance_eval|eval|load|require|require_relative)\b|File\.read`)
+
+// gone reports whether a Brewfile can no longer bring in an entry named
+// name, as when it was deleted by hand: no word of it is the name, and it
+// reads in no other Ruby.
+func gone(text, name string) bool {
+	named := regexp.MustCompile(`(^|[^\w./@-])` + regexp.QuoteMeta(name) + `($|[^\w./@-])`)
+	return !named.MatchString(text) && !includes.MatchString(codeLines(text))
+}
+
+// codeLines returns a Brewfile's text with each line's comment cut.
+func codeLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = codeOf(line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // mentions reports whether a Brewfile's text has a line starting the entry,

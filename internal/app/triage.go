@@ -285,18 +285,32 @@ func refusalLine(r component.Refusal) string {
 	return strings.TrimSuffix(r.Item.Summary, ".") + " — " + r.Why
 }
 
+// editKey names an edit by hand: the item it was for, and the file, as the
+// refusal named it.
+func editKey(r component.Refusal) string { return r.Item.Key + "\x00" + r.Path }
+
 // editUnskippable offers, for each item adopted that a restore would still
 // change, to edit the file that lists it so: through cs for the state
 // repo's, directly for this Mac's own. An item adopted for this Mac only
 // from the state repo's file has no edit for this Mac alone. It then checks
-// again, and returns the keys of the items it edited for, or ok false, said
-// why, when one still cannot be left out.
+// again, and returns the edits made, by editKey, and this Mac's files
+// edited. When an item still cannot be left out, or an editor fails, it
+// puts this Mac's files back as they were and returns ok false, having said
+// why.
 func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet) (edited map[string]bool, overlays []string, ok bool) {
 	refused := s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal)
 	if len(refused) == 0 {
 		return nil, nil, true
 	}
 	edited = map[string]bool{}
+	originals := map[string][]byte{}
+	restore := func() {
+		for path, data := range originals {
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				s.warn("could not put back " + path + ": " + err.Error())
+			}
+		}
+	}
 	for _, r := range refused {
 		var ran bool
 		var err error
@@ -305,30 +319,41 @@ func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet)
 			r.Path = ""
 			_, err = s.offerEditor(r.Refusal, "", nil)
 		case filepath.IsAbs(r.Path):
-			if ran, err = s.offerEditor(r.Refusal, filepath.Dir(r.Path), nil); ran {
+			if _, saved := originals[r.Path]; !saved {
+				data, rerr := os.ReadFile(r.Path)
+				if rerr != nil {
+					err = rerr
+					break
+				}
+				originals[r.Path] = data
+			}
+			if ran, err = s.offerEditor(r.Refusal, filepath.Dir(r.Path), nil); ran && !slices.Contains(overlays, r.Path) {
 				overlays = append(overlays, r.Path)
 			}
 		default:
 			ran, err = s.offerEditor(r.Refusal, cs.Root, cs)
 		}
 		if err != nil {
+			restore()
 			s.println(err.Error())
+			return nil, nil, false
 		}
-		if ran && err == nil {
-			edited[r.Item.Key] = true
+		if ran {
+			edited[editKey(r.Refusal)] = true
 		}
 	}
 	still := s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal)
 	if len(still) == 0 {
 		return edited, overlays, true
 	}
+	restore()
 	lines := make([]string, len(still))
 	for i, r := range still {
 		lines[i] = refusalLine(r.Refusal)
 	}
-	s.println("\nbrew bundle would still install these, which were adopted, so nothing is restored:")
+	s.println("\nbrew bundle would still install these, which were adopted, so nothing is restored and this Mac's files are as they were:")
 	s.println(component.Indent(strings.Join(lines, "\n")))
-	return nil, overlays, false
+	return nil, nil, false
 }
 
 // chosen returns the items each component was chosen r for.
@@ -397,12 +422,16 @@ func (s *Session) execute(decisions []decision) int {
 		}
 		s.heading("Adopting for this Mac only: " + c.Name())
 		written, refused, err := a.AdoptLocal(env, items)
-		overlays = append(overlays, written...)
+		for _, w := range written {
+			if !slices.Contains(overlays, w) {
+				overlays = append(overlays, w)
+			}
+		}
 		for _, w := range written {
 			s.println("Wrote " + w)
 		}
 		for _, r := range refused {
-			if edited[r.Item.Key] {
+			if edited[editKey(r)] {
 				continue
 			}
 			if _, eerr := s.offerEditor(r, filepath.Dir(r.Path), nil); eerr != nil {
@@ -465,7 +494,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		}
 		out := map[string]bool{}
 		for _, r := range refused {
-			if edited[r.Item.Key] {
+			if edited[editKey(r)] {
 				continue
 			}
 			ran, err := s.offerEditor(r, cs.Root, cs)
