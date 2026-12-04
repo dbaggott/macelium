@@ -116,9 +116,11 @@ var statusLabels = map[string]string{
 
 // Describe names a target's item by its path from the home directory, and
 // what its status says changed. A target edited on this Mac whose source
-// has changed since chezmoi last wrote it is edited on both sides. The
-// stale config's item has no such line.
+// has changed since chezmoi last wrote it is edited on both sides.
 func (c *Component) Describe(env *component.Env, item component.Item) (string, string, bool) {
+	if item.Key == staleConfigKey {
+		return "chezmoi's config", "from an older config template", true
+	}
 	if item.Target == "" || item.Component != name || len(item.Summary) < 3 {
 		return "", "", false
 	}

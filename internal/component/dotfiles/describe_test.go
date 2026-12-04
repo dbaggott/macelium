@@ -75,7 +75,7 @@ esac`)
 			t.Errorf("%q: got %q, %q, %v; want %q, %q", tc.line, gotName, gotStatus, ok, tc.name, tc.status)
 		}
 	}
-	if _, _, ok := c.Describe(env, staleConfig("/repo")); ok {
-		t.Error("the stale config's item has a short line")
+	if gotName, gotStatus, _ := c.Describe(env, staleConfig("/repo")); gotName != "chezmoi's config" || gotStatus != "from an older config template" {
+		t.Errorf("the stale config: got %q, %q", gotName, gotStatus)
 	}
 }

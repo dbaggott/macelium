@@ -36,7 +36,7 @@ test_an_unmanaged_setting_is_neither_compared_nor_written() {
   assert_not_contains "$out" "greeting"
   assert_not_contains "$out" "AppleSymbolicHotKeys"
   assert_contains "$out" "com.example.overlay other: (not set) → kept"
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "defaults write com.example.overlay other -string kept"
   assert_not_contains "$STUB_LOG" "defaults write com.example.overlay greeting"
@@ -66,7 +66,7 @@ test_an_excluded_entry_is_left_out_of_the_checks_and_the_install() {
   local_file Brewfile.local $'brew "tree"\n'
   local_file Brewfile.exclude $'# not on this Mac\ncask "firefox"\nbrew \'wget\'\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   local call read
   for call in "bundle check --no-upgrade --verbose --file=-" "bundle --file=-"; do

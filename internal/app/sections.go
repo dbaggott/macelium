@@ -273,7 +273,9 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 		cols := s.listLine(e)
 		switch {
 		case len(e.choices()) == 1:
-			cols[len(cols)-1] += " (skipped: nothing to choose)"
+			// Its summary says why there is nothing to choose, and what to
+			// do instead.
+			cols = []string{e.item.Summary + " (skipped)"}
 		case len(restorable) > 0 && !e.restorable():
 			cols[len(cols)-1] += " (asked on its own)"
 		}
@@ -389,17 +391,18 @@ func colorDiffLine(line string, color bool) string {
 func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, ok bool) {
 	item := e.item
 	heading := fmt.Sprintf("%d of %d · ", n, total)
-	if name, status, isD := s.describe(e); isD {
+	name, status, described := s.describe(e)
+	if described {
 		heading += name + " · " + status
 	} else {
 		heading += sectionTitle(e.c)
 	}
 	s.println()
 	s.println(rule(heading))
-	// A dotfile's heading says what its summary, chezmoi's status line,
-	// would.
+	// A described dotfile's heading says what its summary, chezmoi's status
+	// line, would.
 	d, hasDiff := s.diffOf(e)
-	if item.Target == "" {
+	if !described || item.Target == "" {
 		s.println("  " + item.Summary)
 		s.printValues(item)
 	}

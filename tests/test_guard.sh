@@ -86,8 +86,13 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   run plan
   assert_status 2
   assert_contains "$out" "pre-commit: $dir/pre-commit is not macelium's; reinstalling moves it to pre-commit.local, which runs first"
-  run_tty y -- "$tool" apply
+  # A hook not macelium's is asked about on its own.
+  run_tty 1 1 y -- "$tool" apply
   assert_status 0
+  assert_order "$out" "── Guard hooks (2)" "pre-commit hook (secret scan)   not macelium's" \
+    "── 1 of 2 · pre-commit hook (secret scan) · not macelium's" "1) Reinstall macelium's hook" "2) Skip for now" "Choose 1–2 [1]:" \
+    "── 2 of 2 · pre-push hook (secret scan) · not macelium's" "Install   pre-commit hook (secret scan)" "Go ahead? [Y/n]"
+  assert_not_contains "$out" "[r/e/s]"
   grep -qx '# macelium-guard v[0-9]*' "$dir/pre-commit" || fail "pre-commit is not macelium's"
   grep -qF 'own pre-commit' "$dir/pre-commit.local" || fail "pre-commit.local is not the own hook"
   : >"$STUB_LOG"
@@ -106,26 +111,36 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
     "gitleaks git --log-opts=$head --not --remotes=origin"
 }
 
+# A hook whose reinstall loses and moves nothing (deleted, an older version,
+# not executable) is reinstalled on the go-ahead without a question; one that
+# is not macelium's or was edited is asked about first.
 test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out
-  local dir change want
+  local dir change want answers
   dir=$(hooks_dir)
-  for change in deleted unmarked version content; do
+  for change in deleted unmarked version content mode; do
     case $change in
-      deleted) rm "$dir/pre-push" ; want="pre-push: missing from $dir" ;;
-      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="pre-push: $dir/pre-push is not macelium's" ;;
-      version) sed -i '' 's/^# macelium-guard v.*/# macelium-guard v0/' "$dir/pre-push" ; want="pre-push: macelium-guard v0, and this macelium writes v" ;;
-      content) echo 'exit 0' >>"$dir/pre-push" ; want="pre-push: differs from what this macelium writes" ;;
+      deleted) rm "$dir/pre-push" ; want="pre-push: missing from $dir" answers=(y) ;;
+      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="pre-push: $dir/pre-push is not macelium's" answers=(1 y) ;;
+      version) sed -i '' 's/^# macelium-guard v.*/# macelium-guard v0/' "$dir/pre-push" ; want="pre-push: macelium-guard v0, and this macelium writes v" answers=(y) ;;
+      content) echo 'exit 0' >>"$dir/pre-push" ; want="pre-push: differs from what this macelium writes" answers=(1 y) ;;
+      mode) chmod -x "$dir/pre-push" ; want="pre-push: $dir/pre-push is not executable, so git does not run it" answers=(y) ;;
     esac
     run plan
     assert_status 2
     assert_order "$out" "Guard hooks (the secret scan of commits and pushes made by hand)" "$want" "Plan: 1 to change"
     run plan --notify
     assert_contains "$out" " guard=drift notified="
-    run_tty y -- "$tool" apply
+    run_tty "${answers[@]}" -- "$tool" apply
     assert_status 0
-    assert_order "$out" "==> Guard hooks" "Installed $dir/pre-push" "Apply complete"
+    assert_order "$out" "Install   pre-push hook (secret scan)" "Go ahead? [Y/n]" "==> Guard hooks" "Installed $dir/pre-push" "Apply complete"
+    if ((${#answers[@]} == 1)); then
+      assert_order "$out" "guard hook needs installing"
+      assert_not_contains "$out" "── Guard hooks"
+    else
+      assert_contains "$out" "1) Reinstall macelium's hook"
+    fi
     # Reinstalling over the unmarked hook moved it aside, where it would run
     # first and keep the next change from starting from macelium's alone.
     rm -f "$dir/pre-push.local"
@@ -143,8 +158,9 @@ assert_guard_writes_nothing_in() {
   assert_status 2
   assert_contains "$out" "pre-commit: missing from $dir ($why, where macelium writes no hooks: to scan commits and pushes made by hand, put the hook in $dir yourself)"
   assert_contains "$out" "Plan: 0 to change, 0 to upgrade, 2 undecided."
-  run_tty y -- "$tool" apply
+  run_tty -- "$tool" apply
   assert_status 0
+  assert_order "$out" "── Guard hooks (2)" "where macelium writes no hooks" "(skipped)" "No changes made."
   [[ ! -e $dir/pre-commit && ! -e $dir/pre-push ]] || fail "it wrote in $dir"
 }
 
@@ -173,6 +189,7 @@ test_guard_installs_where_core_hooks_path_is_set_locally_outside_the_work_tree()
   run plan
   assert_contains "$out" "pre-commit: missing from $sandbox/own-hooks"
   run_tty y -- "$tool" apply
+  assert_contains "$out" "2 guard hooks need installing"
   assert_status 0
   [[ -x $sandbox/own-hooks/pre-commit && -x $sandbox/own-hooks/pre-push ]] || fail "not installed"
   run plan
@@ -193,4 +210,26 @@ test_guard_hooks_scan_the_linked_worktree_they_run_in() {
   git -C "$tree" push -q origin linked 2>"$out" || fail "the push failed: $(cat "$out")"
   assert_contains "$STUB_LOG" "--gitleaks-ignore-path $tree $tree"
   assert_not_contains "$STUB_LOG" "--gitleaks-ignore-path $state "
+}
+
+# A hook that is not macelium's while <hook>.local exists too cannot be
+# installed: apply shows what to do and skips it, so an adoption in the same
+# run still commits.
+test_guard_skips_a_hook_it_cannot_install_and_still_commits_an_adoption() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
+  export STUB_BREW_UNLISTED_CASKS=firefox
+  local dir before
+  dir=$(hooks_dir)
+  printf '#!/bin/bash\necho own\n' >"$dir/pre-push"
+  printf '#!/bin/bash\necho own local\n' >"$dir/pre-push.local"
+  chmod +x "$dir/pre-push" "$dir/pre-push.local"
+  before=$(git --git-dir="$sandbox/state.git" rev-list --count HEAD)
+  run_tty 2 y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "── Guard hooks (1)" "merge them into $dir/pre-push.local and remove $dir/pre-push before reinstalling (skipped)" \
+    "Put in the repo, all Macs" "Skip for now" "Go ahead? [Y/n]" "Apply complete"
+  assert_not_contains "$out" "==> Guard hooks"
+  [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == $((before + 1)) ]] || fail "the adoption was not pushed"
+  grep -qF 'own' "$dir/pre-push" || fail "the hook was replaced"
 }
