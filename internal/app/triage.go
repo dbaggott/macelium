@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -48,10 +49,10 @@ func (s *Session) triageEntries() []entry {
 	return entries
 }
 
-// restorable reports whether restoring all chooses e: it has a restore,
-// and the restore removes nothing.
+// restorable reports whether restoring all chooses e: it has a restore its
+// component can make, and the restore removes nothing.
 func (e entry) restorable() bool {
-	return e.item.Offers(component.Restore) && !e.item.Destructive
+	return slices.Contains(e.choices(), component.Restore) && !e.item.Destructive
 }
 
 // choiceOrder is the order the choices are listed in.
@@ -131,10 +132,11 @@ func (s *Session) askItem(e entry, n, total int) (component.Resolution, bool) {
 	item := e.item
 	s.printf("\n(%d of %d) %s: %s\n", n, total, e.c.Name(), item.Summary)
 	if item.Current != "" || item.Declared != "" {
-		s.printf("  %s → %s\n", item.Current, item.Declared)
-	}
-	if item.Source != "" {
-		s.printf("  declared in %s\n", item.Source)
+		line := "  " + item.Current + " → " + item.Declared
+		if item.Source != "" {
+			line += " (" + item.Source + ")"
+		}
+		s.println(line)
 	}
 	choices := e.choices()
 	if len(choices) == 1 {

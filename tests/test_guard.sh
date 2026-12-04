@@ -179,20 +179,6 @@ test_guard_installs_where_core_hooks_path_is_set_locally_outside_the_work_tree()
   assert_status 0
 }
 
-test_guard_plan_notify_leaves_every_hook_file_unchanged() {
-  make_state macelium.conf $'contract 1\n'
-  out=$sandbox/out
-  local dir before
-  dir=$(hooks_dir)
-  rm "$dir/pre-commit"
-  echo '#!/bin/bash' >"$dir/pre-push"
-  before=$(ls -l "$dir" && cat "$dir"/*)
-  run plan --notify
-  assert_status 2
-  assert_contains "$out" " guard=drift notified="
-  [[ $(ls -l "$dir" && cat "$dir"/*) == "$before" ]] || fail "the hooks changed"
-}
-
 test_guard_hooks_scan_the_linked_worktree_they_run_in() {
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out

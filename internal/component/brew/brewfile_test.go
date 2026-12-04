@@ -1,0 +1,137 @@
+package brew
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/componenttest"
+)
+
+func TestAddGoesAfterTheLastEntryOfItsKindKeepingComments(t *testing.T) {
+	b := parseBrewfile("# taps\ntap \"a/b\"\n\n# tools\nbrew \"jq\" # json\nbrew \"tree\"\n\ncask \"chrome\"\n")
+	b.add("brew", `brew "wget"`)
+	b.add("tap", `tap "c/d"`)
+	b.add("mas", `mas "x"`)
+	want := "# taps\ntap \"a/b\"\ntap \"c/d\"\n\n# tools\nbrew \"jq\" # json\nbrew \"tree\"\nbrew \"wget\"\n\ncask \"chrome\"\nmas \"x\"\n"
+	if got := b.String(); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestAddSkipsAnEntryInsideABlock(t *testing.T) {
+	b := parseBrewfile("brew \"jq\"\nif OS.mac?\n  brew \"mac\"\nend\n")
+	b.add("brew", `brew "wget"`)
+	if want := "brew \"jq\"\nbrew \"wget\"\nif OS.mac?\n  brew \"mac\"\nend\n"; b.String() != want {
+		t.Errorf("got %q", b.String())
+	}
+}
+
+func TestRemoveDeletesOnlyTheEntrysLine(t *testing.T) {
+	b := parseBrewfile("brew \"jq\" # json\n# keep\nbrew 'wget', args: [\"x\"]\nbrew \"tree\"\n")
+	if why := b.remove("brew", "wget"); why != "" {
+		t.Fatal(why)
+	}
+	if want := "brew \"jq\" # json\n# keep\nbrew \"tree\"\n"; b.String() != want {
+		t.Errorf("got %q", b.String())
+	}
+}
+
+func TestRemoveRefusesABlockOrAnEntrySpanningLines(t *testing.T) {
+	for text, want := range map[string]string{
+		"if OS.mac?\n  brew \"wget\"\nend\n":        "its line 2 is inside a Ruby block",
+		"%w[a].each do |x|\n  brew \"wget\"\nend\n": "its line 2 is inside a Ruby block",
+		"brew \"wget\",\n  args: [\"x\"]\n":         "its line 1 does not hold the whole entry",
+		"brew \"wget\" do\n  x\nend\n":              "its line 1 does not hold the whole entry",
+		"brew \"jq\"\n":                             `no line of it names brew "wget"`,
+	} {
+		b := parseBrewfile(text)
+		if why := b.remove("brew", "wget"); why != want {
+			t.Errorf("%q: why %q, want %q", text, why, want)
+		}
+		if b.String() != text {
+			t.Errorf("%q changed: %q", text, b.String())
+		}
+	}
+}
+
+func TestABlockClosesForWhatFollows(t *testing.T) {
+	b := parseBrewfile("if OS.mac?\n  brew \"mac\"\nend\nbrew \"wget\"\n")
+	if why := b.remove("brew", "wget"); why != "" {
+		t.Error(why)
+	}
+}
+
+func TestEntryLinesAddATapItLacksAndTrustAThirdPartyFormula(t *testing.T) {
+	have := parseBrewfile("tap \"a/b\"\n")
+	for _, c := range []struct {
+		word, name string
+		want       [][2]string
+	}{
+		{"brew", "jq", [][2]string{{"brew", `brew "jq"`}}},
+		{"brew", "a/b/x", [][2]string{{"brew", `brew "a/b/x", trusted: true`}}},
+		{"brew", "c/d/x", [][2]string{{"tap", `tap "c/d"`}, {"brew", `brew "c/d/x", trusted: true`}}},
+		{"cask", "c/d/y", [][2]string{{"tap", `tap "c/d"`}, {"cask", `cask "c/d/y"`}}},
+		{"tap", "e/f", [][2]string{{"tap", `tap "e/f"`}}},
+	} {
+		got := entryLines(c.word, c.name, have)
+		if len(got) != len(c.want) {
+			t.Errorf("%s %s: %v", c.word, c.name, got)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%s %s: %v, want %v", c.word, c.name, got, c.want)
+			}
+		}
+	}
+}
+
+// writer records the paths an in-process writer changed under its root.
+type writer struct {
+	root  string
+	paths []string
+}
+
+func (w *writer) Edit(write func(string) ([]string, error)) error {
+	paths, err := write(w.root)
+	w.paths = append(w.paths, paths...)
+	return err
+}
+
+func (w *writer) Run(write func(string) error) error { return write(w.root) }
+
+func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
+	checkout, root := t.TempDir(), t.TempDir()
+	env := &component.Env{Home: t.TempDir(), Repo: checkout, Brewfile: filepath.Join(checkout, "Brewfile")}
+	componenttest.Write(t, env.Brewfile, "brew \"jq\"\n")
+	componenttest.Write(t, filepath.Join(root, "Brewfile"), "brew \"jq\"\nbrew \"wget\"\n")
+	c := New().(*Component)
+	w := &writer{root: root}
+	refused, err := c.Adopt(w, env, []component.Item{
+		{Kind: component.Unlisted, Key: "brew:cask:firefox"},
+		{Kind: component.Missing, Key: "brew:formula:wget"},
+		{Kind: component.Missing, Key: "brew:formula:absent"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refused) != 1 || refused[0].Item.Key != "brew:formula:absent" || refused[0].Path != "Brewfile" {
+		t.Errorf("refused %+v", refused)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, "Brewfile"))
+	if string(data) != "brew \"jq\"\ncask \"firefox\"\n" {
+		t.Errorf("root's Brewfile %q", data)
+	}
+	if data, _ := os.ReadFile(env.Brewfile); string(data) != "brew \"jq\"\n" {
+		t.Errorf("the checkout's Brewfile changed: %q", data)
+	}
+	if strings.Join(w.paths, ",") != "Brewfile" {
+		t.Errorf("paths %v", w.paths)
+	}
+	if got := c.Touches(env, []component.Item{{}}); len(got) != 1 || got[0] != "Brewfile" {
+		t.Errorf("touches %v", got)
+	}
+}
