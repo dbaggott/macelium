@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -240,6 +241,8 @@ func (c *Component) checkUnlisted(env *component.Env, brewfiles string) {
 			items = append(items, component.Item{
 				Component: name, Kind: component.Unlisted, Key: e.key(),
 				Current: "installed", Declared: "not listed", Source: env.Brewfile, Summary: e.String(),
+				Resolutions: []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore},
+				Destructive: true,
 			})
 		}
 		c.unlisted.Found(items)
@@ -298,6 +301,7 @@ func (c *Component) checkMissing(env *component.Env, brewfiles string) {
 				item.Key = e.key()
 				item.Current = "not " + m[2]
 				item.Source, item.Local = src.of(e.name)
+				item.Resolutions = missingResolutions(item, m[2])
 			}
 			items = append(items, item)
 		}
@@ -305,6 +309,22 @@ func (c *Component) checkMissing(env *component.Env, brewfiles string) {
 	default:
 		c.missing.Fail(run.Failure("brew bundle check --no-upgrade", out, status))
 	}
+}
+
+// missingResolutions returns the ways a missing entry can be resolved,
+// given what brew bundle check says it needs to be: restored, and, for a
+// brew, cask or tap entry that is not installed or not tapped, adopted.
+// One that comes from Brewfile.local is adopted only there.
+func missingResolutions(item component.Item, needs string) []component.Resolution {
+	restore := []component.Resolution{component.Restore}
+	absent := strings.HasPrefix(needs, "installed") || needs == "tapped"
+	if _, _, ok := itemEntry(item); !ok || !absent {
+		return restore
+	}
+	if item.Local {
+		return append([]component.Resolution{component.AdoptLocal}, restore...)
+	}
+	return append([]component.Resolution{component.AdoptAll, component.AdoptLocal}, restore...)
 }
 
 // bundleEntries returns the entries in brew bundle check's messages: the
@@ -470,21 +490,31 @@ func (c *Component) unlistedText(afterBootstrap bool) string {
 	return b.String()
 }
 
-// Install runs brew bundle over each Brewfile, each a logged step of its
-// own: the state repo's, less the entries this Mac excludes, on stdin, then
-// the local one. A step that fails stops those after it when stop is set. It
-// returns the name of the step that stopped them, or of the last that
-// failed.
+// Install runs brew bundle over each Brewfile, on stdin, each a logged
+// step of its own: the state repo's, less the entries this Mac excludes,
+// then the local one. A step that fails stops those after it when stop is
+// set. It returns the name of the step that stopped them, or of the last
+// that failed.
 func Install(x component.Executor, env *component.Env, stop bool) string {
+	return install(x, env, stop, nil)
+}
+
+// entryRef names a Brewfile entry by its word and name.
+type entryRef struct{ word, name string }
+
+// install is Install with the entries leave names left out of both
+// Brewfiles, warning of any it could not leave out.
+func install(x component.Executor, env *component.Env, stop bool, leave []entryRef) string {
 	if !paths.Exists(env.Brewfile) {
 		return ""
 	}
+	left := map[entryRef]bool{}
 	failed := ""
 	const sharedStep = "brew bundle, the state repo's Brewfile"
 	if shared, err := SharedBrewfile(env); err != nil {
 		x.FailedStep(sharedStep, err.Error())
 		failed = sharedStep
-	} else if x.LoggedStepInput(sharedStep, shared, "brew", "bundle", "--file=-") != 0 {
+	} else if x.LoggedStepInput(sharedStep, leaveOut(shared, leave, left), "brew", "bundle", "--file=-") != 0 {
 		failed = sharedStep
 	}
 	if failed != "" && stop {
@@ -492,18 +522,159 @@ func Install(x component.Executor, env *component.Env, stop bool) string {
 	}
 	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
 		const localStep = "brew bundle, this machine's Brewfile.local"
-		if x.LoggedStep(localStep, "brew", "bundle", "--file="+local) != 0 {
+		if data, err := os.ReadFile(local); err != nil {
+			x.FailedStep(localStep, err.Error())
 			failed = localStep
+		} else if x.LoggedStepInput(localStep, leaveOut(string(data), leave, left), "brew", "bundle", "--file=-") != 0 {
+			failed = localStep
+		}
+	}
+	for _, e := range leave {
+		if !left[e] {
+			x.Warn(e.word + ` "` + e.name + `" was not chosen to restore, but is no simple single-line entry of a Brewfile, so brew bundle was not kept from installing it`)
 		}
 	}
 	return failed
 }
 
-// Restore runs brew bundle over each Brewfile, which installs whatever is
-// missing and so covers any items chosen.
-func (c *Component) Restore(x component.Executor, env *component.Env, _ []component.Item) error {
-	if failed := Install(x, env, true); failed != "" {
+// leaveOut returns a Brewfile's text without the simple single-line
+// entries leave names, marking each it left out in left.
+func leaveOut(text string, leave []entryRef, left map[entryRef]bool) string {
+	if len(leave) == 0 {
+		return text
+	}
+	var kept []string
+	for _, line := range strings.Split(text, "\n") {
+		word, name, ok := simpleAnyEntry(line)
+		if ok && slices.Contains(leave, entryRef{word, name}) {
+			left[entryRef{word, name}] = true
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+var _ component.SkipChecker = (*Component)(nil)
+
+// CannotSkip refuses each missing entry of items that brew bundle would
+// still install: one macelium cannot tell the Brewfile line of, one a
+// Brewfile names but on no single line of its own, such as in a loop, or one
+// a Brewfile also lists in a form it cannot leave out, such as spanning
+// lines. The file to edit is the one
+// that lists it so, Brewfile.local first, else the state repo's Brewfile.
+func (c *Component) CannotSkip(env *component.Env, items []component.Item) []component.Refusal {
+	shared, err := SharedBrewfile(env)
+	if err != nil {
+		return nil
+	}
+	sharedPath, _ := brewfilePath(env)
+	localPath := LocalBrewfile(env.Home)
+	local, _ := readText(localPath)
+	var refused []component.Refusal
+	for _, item := range items {
+		if item.Kind != component.Missing {
+			continue
+		}
+		word, name, ok := leaveEntry(item)
+		if !ok {
+			refused = append(refused, component.Refusal{Item: item, Why: "macelium cannot tell which Brewfile line it is"})
+			continue
+		}
+		e := entryRef{word, name}
+		left, path := false, ""
+		for _, f := range []struct{ text, path string }{{local, localPath}, {shared, sharedPath}} {
+			dropped := map[entryRef]bool{}
+			kept := leaveOut(f.text, []entryRef{e}, dropped)
+			left = left || dropped[e]
+			if path == "" && mentions(kept, e) {
+				path = f.path
+			}
+		}
+		gone := gone(shared, name) && gone(local, name)
+		if (left || gone) && path == "" {
+			continue
+		}
+		if path == "" {
+			path = sharedPath
+		}
+		refused = append(refused, component.Refusal{Item: item, Path: path,
+			Why: word + ` "` + name + `" is not on a single line of its own in the Brewfile or Brewfile.local`})
+	}
+	return refused
+}
+
+// Ruby that can bring in entries a Brewfile's own lines do not show.
+var includes = regexp.MustCompile(`\b(instance_eval|eval|load|require|require_relative)\b|File\.read`)
+
+// gone reports whether a Brewfile can no longer bring in an entry named
+// name, as when it was deleted by hand: no word of it is the name, and it
+// reads in no other Ruby.
+func gone(text, name string) bool {
+	named := regexp.MustCompile(`(^|[^\w./@-])` + regexp.QuoteMeta(name) + `($|[^\w./@-])`)
+	return !named.MatchString(text) && !includes.MatchString(codeLines(text))
+}
+
+// codeLines returns a Brewfile's text with each line's comment cut.
+func codeLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = codeOf(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// mentions reports whether a Brewfile's text has a line starting the entry,
+// single-line or not.
+func mentions(text string, e entryRef) bool {
+	for _, line := range strings.Split(text, "\n") {
+		if m := anyEntryLine.FindStringSubmatch(line); m != nil && m[1] == e.word && m[2]+m[3] == e.name {
+			return true
+		}
+	}
+	return false
+}
+
+// Restore runs brew bundle over each Brewfile, leaving out every missing
+// entry not chosen, then makes each destructive restore chosen: uninstalls
+// the unlisted packages, then untaps the unlisted taps.
+func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
+	chosen := map[string]bool{}
+	for _, item := range items {
+		chosen[item.Key] = true
+	}
+	var leave []entryRef
+	for _, item := range c.missing.Items {
+		if chosen[item.Key] {
+			continue
+		}
+		if word, name, ok := leaveEntry(item); ok {
+			leave = append(leave, entryRef{word, name})
+		} else {
+			x.Warn(item.Summary + " was not chosen to restore, but macelium cannot tell which Brewfile line it is, so brew bundle was not kept from it")
+		}
+	}
+	if failed := install(x, env, true, leave); failed != "" {
 		return errors.New(failed + " failed")
+	}
+	for _, taps := range []bool{false, true} {
+		for _, item := range items {
+			word, name, ok := itemEntry(item)
+			if item.Kind != component.Unlisted || !ok || (word == "tap") != taps {
+				continue
+			}
+			argv := []string{"brew", "uninstall", name}
+			switch word {
+			case "cask":
+				argv = []string{"brew", "uninstall", "--cask", name}
+			case "tap":
+				argv = []string{"brew", "untap", name}
+			}
+			step := strings.Join(argv, " ")
+			if x.LoggedStep(step, argv...) != 0 {
+				return errors.New(step + " failed")
+			}
+		}
 	}
 	return nil
 }

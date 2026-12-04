@@ -47,8 +47,8 @@ func (s *Session) upgradeSelf(u component.SelfUpgrader) {
 	s.printStopped("could not run the upgraded macelium: " + err.Error())
 }
 
-// Apply prints the plan, asks, then brings this Mac in line with the state
-// repo.
+// Apply prints the plan, asks what to do about each item, then carries out
+// the decisions (triage.go).
 func (s *Session) Apply() int {
 	if !s.requireTerminal() {
 		return 1
@@ -88,49 +88,83 @@ func (s *Session) Apply() int {
 		s.println("No changes made.")
 		return 1
 	}
-	t := s.tally()
-	if t.change+t.upgrade == 0 {
+	entries := s.triageEntries()
+	upgrades := s.tally().upgrade
+	if len(entries)+upgrades == 0 {
 		return 0
 	}
-	var scope []string
-	if t.change > 0 {
-		scope = append(scope, fmt.Sprintf("%d to change", t.change))
-	}
-	if t.upgrade > 0 {
-		scope = append(scope, fmt.Sprintf("%d to upgrade", t.upgrade))
-	}
-	s.println()
-	if s.confirm("Apply the "+strings.Join(scope, " and ")+"?", false) != 0 {
-		s.println("No changes made.")
-		return 0
-	}
+	// An upgrade of macelium comes first, and the upgraded apply plans and
+	// asks again, so it is asked about before any item.
 	if upgradedFrom == "" {
 		for _, c := range s.components {
 			if u, ok := c.(component.SelfUpgrader); ok && u.UpgradesSelf() {
+				s.println()
+				if s.confirm("macelium itself has an upgrade, which comes first; the upgraded apply then plans and asks again. Upgrade it now?", true) != 0 {
+					s.println("No changes made.")
+					return 0
+				}
 				s.upgradeSelf(u)
 				return 1
 			}
 		}
 	}
-	for _, c := range s.components {
-		if p, ok := c.(component.Preparer); ok {
-			p.PrepareRestore()
+	var decisions []decision
+	if len(entries) == 0 {
+		s.println()
+		if s.confirm(fmt.Sprintf("Apply the %d to upgrade?", upgrades), false) != 0 {
+			s.println("No changes made.")
+			return 0
 		}
-	}
-	s.useStepLog(s.applyLog())
-	env := s.env()
-	for _, c := range s.components {
-		r, ok := c.(component.Restorer)
-		if !ok {
-			continue
+	} else {
+		var asked, scoped, ok bool
+		var status int
+		if decisions, asked, scoped, status, ok = s.decide(entries, upgrades); !ok {
+			return status
 		}
-		if err := r.Restore(x, env, restorable(c)); err != nil {
-			s.printStopped(err.Error())
+		changes := false
+		for _, d := range decisions {
+			changes = changes || d.choice != component.Skip
+		}
+		if !changes && upgrades == 0 {
+			s.println("\nNo changes made.")
+			return 0
+		}
+		// A skipped item a restore would still change, or an adopted one no
+		// edit can stop it changing, stops apply before anything runs.
+		refused := s.cannotSkip(decisions, component.Skip)
+		for _, r := range s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal) {
+			if noEdit(r) {
+				refused = append(refused, r)
+			}
+		}
+		if len(refused) > 0 {
+			lines := make([]string, len(refused))
+			for i, r := range refused {
+				lines[i] = refusalLine(r.Refusal)
+			}
+			s.println("\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:")
+			s.println(component.Indent(strings.Join(lines, "\n")))
+			s.println("brew bundle cannot be kept from them. Choose Restore for them, or edit the Brewfile yourself, then run macelium apply again.")
+			s.printStopped("no changes made")
 			return 1
 		}
+		// Restoring all, with nothing else to decide, was the go-ahead. With
+		// no question asked at all, only upgrades are left to make.
+		switch {
+		case asked:
+			s.printDecisions(decisions, upgrades)
+			s.println()
+			if s.confirm("Go ahead?", true) != 0 {
+				s.println("No changes made.")
+				return 0
+			}
+		case !scoped:
+			s.println()
+			if s.confirm(fmt.Sprintf("Apply the %d to upgrade?", upgrades), false) != 0 {
+				s.println("No changes made.")
+				return 0
+			}
+		}
 	}
-	s.printWarnings()
-	s.println()
-	s.printOutcome("Apply complete")
-	return 0
+	return s.execute(decisions)
 }

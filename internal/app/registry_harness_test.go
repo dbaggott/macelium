@@ -21,6 +21,10 @@ func init() { registry = append(registry, newHarnessComponent) }
 // harnessComponent finds one item, which a restore resolves.
 type harnessComponent struct{ check component.Check }
 
+func (*harnessComponent) Restore(component.Executor, *component.Env, []component.Item) error {
+	return nil
+}
+
 func newHarnessComponent() component.Component { return &harnessComponent{} }
 
 func (*harnessComponent) Name() string                 { return "harness" }
@@ -110,5 +114,46 @@ func TestARegisteredComponentShowsInTheLogLine(t *testing.T) {
 	}
 	if want := regexp.MustCompile(`^chezmoi=\w+ brew=\w+ missing=\w+ behind=\w+ mise=\w+ macos=\w+ hooks=\w+ guard=clean harness=drift notified=`); !want.MatchString(line[1]) {
 		t.Errorf("log line %q", line[1])
+	}
+}
+
+// It is asked about with the choices it offers, and restoring all chooses
+// it.
+func TestARegisteredComponentShowsInTriage(t *testing.T) {
+	s, out := harnessSession(t)
+	s.findCheckout()
+	s.runChecks(true, component.Checkout, component.Machine)
+	for _, scope := range []string{"e", "y"} {
+		out.Reset()
+		answers := []string{scope, "1"}
+		s.prompt = func(q string) (string, bool) {
+			out.WriteString(q)
+			if len(answers) == 0 {
+				return "", false
+			}
+			a := answers[0]
+			answers = answers[1:]
+			return a, true
+		}
+		decisions, _, _, _, ok := s.decide(s.triageEntries(), 0)
+		if !ok {
+			t.Fatalf("%s: no decisions\n%s", scope, out)
+		}
+		found := false
+		for _, d := range decisions {
+			if d.item.Key == "harness:thing" {
+				found = d.choice == component.Restore
+			}
+		}
+		if !found {
+			t.Errorf("%s: the harness item was not chosen Restore: %+v", scope, decisions)
+		}
+		if scope == "e" {
+			for _, want := range []string{"harness: thing: here → there\n  here → there (harness)\n  1) Restore this Mac\n  2) Skip\n"} {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("triage lacks %q:\n%s", want, out)
+				}
+			}
+		}
 	}
 }

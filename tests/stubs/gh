@@ -1,0 +1,10 @@
+#!/bin/bash
+# Records the call. `repo view` prints $STUB_GH_VISIBILITY, as `--json
+# visibility --jq .visibility` gives it, and fails when it is unset, as gh
+# does signed out; every other call fails.
+echo "gh $*" >>"$STUB_LOG"
+if [[ ${1:-} == repo && ${2:-} == view && -n ${STUB_GH_VISIBILITY:-} ]]; then
+  echo "$STUB_GH_VISIBILITY"
+  exit 0
+fi
+exit 1

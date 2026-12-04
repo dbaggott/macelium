@@ -47,6 +47,9 @@ type Component struct {
 	notes     []string
 	// Whether the last write had a key to write.
 	written bool
+	// The keys of the items a restore writes, or nil for every setting
+	// that differs.
+	only map[string]bool
 	// Set when the operator declines Touch ID for sudo, so a run offers it
 	// once.
 	touchIDDeclined bool
@@ -205,12 +208,21 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 	return []component.Section{{Text: component.List("macOS settings", component.Summaries(c.macos.Items))}}, warnings
 }
 
-// Restore writes the settings that differ, when the plan found any.
+// Restore writes the settings items name, when the plan found any: every
+// setting that differs when every item is chosen, else only those.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	if len(items) == 0 {
 		return nil
 	}
 	x.Heading("macOS settings")
+	c.only = nil
+	if len(items) < len(c.macos.Items) {
+		c.only = map[string]bool{}
+		for _, item := range items {
+			c.only[item.Key] = true
+		}
+	}
+	defer func() { c.only = nil }()
 	if err := c.Write(x, env, false); err != nil {
 		return err
 	}
@@ -325,6 +337,18 @@ func (c *Component) Write(x component.Executor, env *component.Env, alwaysTouchI
 		return errors.New("could not read the macOS settings: " + c.macos.Detail)
 	}
 	x.Warn(strings.Join(c.notes, "\n"))
+	summaries := component.Summaries(c.macos.Items)
+	if c.only != nil {
+		var differing []int
+		summaries = nil
+		for n, i := range c.differing {
+			if c.only[key(c.list.Settings[i])] {
+				differing = append(differing, i)
+				summaries = append(summaries, c.macos.Items[n].Summary)
+			}
+		}
+		c.differing = differing
+	}
 	c.written = false
 	if len(c.differing) == 0 {
 		if alwaysTouchID {
@@ -334,7 +358,7 @@ func (c *Component) Write(x component.Executor, env *component.Env, alwaysTouchI
 	}
 	c.written = true
 	fmt.Fprintln(x.Out(), "Writing:")
-	fmt.Fprintln(x.Out(), component.Indent(strings.Join(component.Summaries(c.macos.Items), "\n")))
+	fmt.Fprintln(x.Out(), component.Indent(strings.Join(summaries, "\n")))
 	var apps []string
 	hotkeys := false
 	failed := ""

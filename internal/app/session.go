@@ -55,8 +55,9 @@ type Session struct {
 	tick time.Duration
 
 	// confirm asks a yes-or-no question on the terminal, which hasTerminal
-	// says there is. Tests replace them.
+	// says there is, and prompt asks for a reply. Tests replace them.
 	confirm     func(question string, def bool) int
+	prompt      func(question string) (string, bool)
 	hasTerminal func() bool
 }
 
@@ -68,7 +69,7 @@ func NewSession(sub, version string) *Session {
 	return &Session{
 		Sub: sub, Version: version, Out: os.Stdout, Err: os.Stderr,
 		home: os.Getenv("HOME"), tick: 5 * time.Second,
-		confirm: term.Confirm, hasTerminal: term.Usable,
+		confirm: term.Confirm, prompt: term.Prompt, hasTerminal: term.Usable,
 		components: newComponents(),
 	}
 }

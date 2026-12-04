@@ -33,6 +33,9 @@ var (
 	// whatever the operator answers. The findings and their remedies have
 	// been shown.
 	ErrFound = errors.New("gitleaks found what look like secrets")
+	// ErrMoveToOverlay is ErrFound when the operator chose to move the
+	// secret to this Mac's local overlay, which the caller can offer to do.
+	ErrMoveToOverlay = fmt.Errorf("%w, to move to this Mac's local overlay", ErrFound)
 )
 
 // UI is what a change set talks to the operator through.
@@ -230,9 +233,11 @@ type Author struct{ Name, Email string }
 
 // Review is what the review before the commit shows about where the commit
 // goes: Target names the repo, and Visibility is GitHub's, PUBLIC or
-// PRIVATE, or "" off GitHub.
+// PRIVATE, or "" off GitHub. The review defaults to yes, but for a PUBLIC
+// repo, or, with KnownOnly, for one whose visibility is "".
 type Review struct {
 	Target, Visibility string
+	KnownOnly          bool
 }
 
 // Commit is how a change set commits.
@@ -406,7 +411,7 @@ func (c *ChangeSet) unstage() {
 }
 
 // review shows the staged diff, where it goes and how, and asks whether to
-// commit and publish it: yes by default, no for a public repo.
+// commit and publish it, defaulting as Review says.
 func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 	args := []string{"-C", c.Root, "diff", "--cached", "--no-color", "--no-ext-diff"}
 	if opts.Amend {
@@ -435,11 +440,14 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 		fmt.Fprintf(out, "Visibility: PUBLIC. Anyone can read %s, and everything this pushes.\n", r.Target)
 	case r.Visibility != "":
 		fmt.Fprintf(out, "Visibility: %s.\n", r.Visibility)
+	case r.KnownOnly:
+		fmt.Fprintf(out, "Visibility: unknown, so this defaults to no: %s is not on github.com, or gh could not say.\n", r.Target)
 	}
 	if files := allowlistChanges(diff); len(files) > 0 {
 		fmt.Fprintf(out, "This change edits the secret scan's allowlist: %s.\n", strings.Join(files, ", "))
 	}
-	yes, ok = c.ui.Ask("Commit this and push it to "+r.Target+"?", !public)
+	def := !public && (r.Visibility != "" || !r.KnownOnly)
+	yes, ok = c.ui.Ask("Commit this and push it to "+r.Target+"?", def)
 	return yes, ok, nil
 }
 
@@ -524,7 +532,8 @@ func (c *ChangeSet) allowlistCommitted() error {
 // remedy shows a finding and the three remedies. With offer, it asks which
 // to take, and on the fingerprint remedy adds each finding's fingerprint to
 // the root's .gitleaksignore, joining it to the change set, and reports
-// again. Without, it says how to take each.
+// again; on the overlay remedy it returns ErrMoveToOverlay. Without, it says
+// how to take each.
 func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	out := c.ui.Out()
 	fmt.Fprintf(out, "%s\n\n", f.Report)
@@ -550,6 +559,9 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	choice, ok := c.ui.Choose("Which remedy?", options)
 	if !ok {
 		return false, ErrNoAnswer
+	}
+	if choice == 1 {
+		return false, ErrMoveToOverlay
 	}
 	if choice != 2 {
 		return false, nil

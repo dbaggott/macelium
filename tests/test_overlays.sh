@@ -75,7 +75,7 @@ test_an_excluded_entry_is_left_out_of_the_checks_and_the_install() {
     [[ $read != *firefox* && $read != *wget* ]] || fail "brew $call read an excluded entry: $read"
   done
   [[ $(brew_stdin_of "bundle check --no-upgrade --verbose --file=-") == *'brew "tree"'* ]] || fail "the check did not read Brewfile.local"
-  assert_contains "$STUB_LOG" "brew bundle --file=$HOME/.config/macelium/Brewfile.local"
+  [[ $(brew_bundle_stdin 2) == 'brew "tree"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
 }
 
 test_an_exclusion_matching_no_simple_entry_is_a_plan_error() {

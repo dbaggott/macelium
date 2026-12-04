@@ -13,6 +13,70 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.15.0
+
+- `apply` triages the plan item by item, and decides before it changes
+  anything. It asks "Restore all N to match the repo, or go through each?":
+  `y`, or Enter, restores every item that has a restore that removes
+  nothing, as `apply` did before, and with nothing else to decide that one
+  keystroke is the go-ahead; `e` goes through each item; `n` makes no
+  changes. Every other item is asked about on its own either way: an
+  unlisted Homebrew entry, an item with no restore, and the like. Each shows
+  what it is on this Mac and what the repo declares, then the choices it
+  offers: Adopt for all Macs, Adopt for this Mac only, Restore this Mac,
+  Skip. An item that offers only Skip is skipped without asking. After the
+  last one, `apply` lists the decisions grouped by choice and asks once to go
+  ahead. Then it writes this Mac's overlays, restores only the items chosen
+  Restore, in the order it always has, and commits the adoptions for all
+  Macs in one change set, reviewed, scanned and pushed as every write to the
+  state repo is, with the message `macelium: adopt <n> changes from <short
+  hostname>` and each item's key in its body. A skipped item shows again at
+  the next plan.
+- When macelium itself has an upgrade, `apply` asks about it first, before
+  any item, since the upgraded `apply` plans and asks again. The scope
+  question and the list of decisions name the upgrades, which run unless you
+  answer `n`.
+- Homebrew resolutions. An unlisted entry adopted for all Macs is appended to
+  the `Brewfile` after the last entry of its kind, with its tap's line first
+  when the `Brewfile` lacks it and `trusted: true` for a formula from a
+  third-party tap; adopted for this Mac only, it is appended to
+  `Brewfile.local`. Its restore, `brew uninstall` or `brew untap`, removes
+  it, so restoring all never chooses it, and it defaults to Skip. A missing
+  entry adopted for all Macs has its line deleted from the `Brewfile`;
+  adopted for this Mac only, it is excluded in `Brewfile.exclude`, or deleted
+  from `Brewfile.local` when it came from there. The writer edits line by
+  line, keeping comments and grouping, and refuses an entry inside a Ruby
+  block or spanning lines, offering to open the file in `$EDITOR` instead.
+  macelium writes `Brewfile.local` and `Brewfile.exclude` with mode 0600.
+- The review of the adoption commit shows the state repo's visibility: on
+  github.com, as `gh repo view` reports it, calling out a PUBLIC repo and
+  defaulting to no for it. Off GitHub, or when gh cannot say, it shows the
+  visibility as unknown and defaults to no.
+- A skipped missing Homebrew entry that `brew bundle` would still install,
+  since a Brewfile lists it other than on a single line of its own, such as
+  spanning lines, stops `apply` before the go-ahead, naming it, with no
+  changes made. For such an entry adopted for all Macs, or for this Mac only
+  from `Brewfile.local`, `apply` offers `$EDITOR` on its file right after the
+  go-ahead, before any restore, then checks again; if it still cannot be left
+  out, or the editor is declined, `apply` stops with nothing restored and the
+  state repo's edits reverted. One of the state repo's `Brewfile` adopted for
+  this Mac only, which no exclusion can match, stops `apply` before the
+  go-ahead, as a skipped one does: no edit for this Mac alone can fix it.
+- When gitleaks finds a secret in the adoptions, nothing is committed, the
+  state repo's edits are reverted, and the overlay writes already made stay,
+  listed. Choosing to move the secret to this Mac's local overlay offers to
+  adopt each item for this Mac only instead.
+- Deliberate changes to output: `brew bundle` reads `Brewfile.local` on
+  stdin too (`brew bundle --file=-`), so a missing entry skipped there is
+  left out, in `apply` and in `bootstrap`; the step keeps its name. A
+  missing entry not chosen is left out of either Brewfile when it is a
+  single-line entry of any kind. The
+  shell tests' assertions of `brew bundle --file=<home>/.config/macelium/Brewfile.local`
+  (`tests/test_apply.sh` and `tests/test_overlays.sh`) now check that step's
+  stdin. A partial restore names its targets: `chezmoi apply --force
+  <targets>`, `mise -C <home> install <tool>@<version>`, and `defaults write`
+  only for the settings chosen, restarting only their apps.
+
 ## 0.14.0
 
 - `bootstrap` installs guard hooks in the state repo's checkout: a

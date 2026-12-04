@@ -294,6 +294,32 @@ func TestTheReviewDefaultsToNoForAPublicRepo(t *testing.T) {
 	}
 }
 
+// With KnownOnly, an unknown visibility defaults to no and says so, and a
+// known private one to yes.
+func TestAKnownOnlyReviewDefaultsToNoWhenTheVisibilityIsUnknown(t *testing.T) {
+	for _, c := range []struct {
+		visibility string
+		def        bool
+		says       string
+	}{
+		{"", false, "Visibility: unknown, so this defaults to no"},
+		{"PRIVATE", true, "Visibility: PRIVATE."},
+		{"PUBLIC", false, "Visibility: PUBLIC."},
+	} {
+		root, _ := sandbox(t)
+		u := &ui{no: true}
+		cs, _ := Open(u, root, nil)
+		_ = cs.Edit(func(root string) ([]string, error) {
+			write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
+			return []string{"Brewfile"}, nil
+		})
+		_ = cs.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state", Visibility: c.visibility, KnownOnly: true}})
+		if !reflect.DeepEqual(u.defaults, []bool{c.def}) || !strings.Contains(u.Output.String(), c.says) {
+			t.Errorf("%q: defaults %v, output:\n%s", c.visibility, u.defaults, u.Output.String())
+		}
+	}
+}
+
 // The commit runs the repo's own hooks, and none set for every repo.
 func TestTheCommitRunsTheReposOwnHooks(t *testing.T) {
 	root, _ := sandbox(t)

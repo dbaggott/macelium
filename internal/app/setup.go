@@ -175,7 +175,7 @@ func (s *Session) ask(question, def string) (string, bool) {
 	if def != "" {
 		hint = " [" + def + "]"
 	}
-	answer, ok := term.Prompt(question + hint + ": ")
+	answer, ok := s.prompt(question + hint + ": ")
 	if !ok {
 		term.WriteTTY("\n")
 		s.printStopped("no answer")

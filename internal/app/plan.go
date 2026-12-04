@@ -35,7 +35,8 @@ func (s *Session) failedChecks() string {
 }
 
 // tally counts the plan's items: those a restore changes, the upgrades,
-// those left undecided, and the commits the checkout lacks.
+// those left undecided, whose only restore, if any, is destructive, and the
+// commits the checkout lacks.
 type tally struct{ change, upgrade, undecided, commits int }
 
 func (s *Session) tally() tally {
@@ -47,7 +48,7 @@ func (s *Session) tally() tally {
 				t.commits++
 			case item.Kind == component.Outdated:
 				t.upgrade++
-			case item.Offers(component.Restore):
+			case item.Offers(component.Restore) && !item.Destructive:
 				t.change++
 			default:
 				t.undecided++
@@ -55,19 +56,6 @@ func (s *Session) tally() tally {
 		}
 	}
 	return t
-}
-
-// restorable returns the items of c's checks that a restore resolves.
-func restorable(c component.Component) []component.Item {
-	var items []component.Item
-	for _, check := range c.Checks() {
-		for _, item := range check.Items {
-			if item.Offers(component.Restore) {
-				items = append(items, item)
-			}
-		}
-	}
-	return items
 }
 
 // planStatus is 0 when nothing differs, 2 when anything does, 1 when a check

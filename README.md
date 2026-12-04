@@ -40,8 +40,19 @@ brew install dbaggott/tap/macelium && macelium setup
 | `macelium init [--public] <path>` | Initializes a new state repository with your current Homebrew packages, dotfiles, and settings, and commits it once a secret scan of what it commits finds nothing. |
 | `macelium bootstrap [<checkout>]` | Configures a Mac using an existing state repository. |
 | `macelium plan [--notify]` | Compares your Mac against your state repo to report drift, with optional macOS notifications. |
-| `macelium apply` | Applies updates to packages, settings, dotfiles, and app hooks to resolve drift. |
+| `macelium apply` | Resolves drift item by item: restores this Mac, adopts the change for all Macs or for this Mac only, or skips it (see [Triage in `apply`](#triage-in-apply)). |
 | `macelium settings [--file <path>]` | Applies macOS settings that deviate from your configured list. |
+
+### Triage in `apply`
+
+`apply` prints the plan, then asks "Restore all N to match the repo, or go through each?". Enter restores every item whose restore removes nothing, as a single keystroke always has; `e` goes through each item; `n` makes no changes. Items with no such restore are asked about one at a time either way. Each shows its value on this Mac and in the repo, then the choices it offers, from Adopt for all Macs, Adopt for this Mac only, Restore this Mac and Skip. Nothing changes until you have answered every question and confirmed the list of decisions. Then `apply` writes this Mac's overlay files, restores only the items chosen Restore, and commits the adoptions for all Macs in one reviewed and scanned commit, `macelium: adopt <n> changes from <host>`. The review names the repo's visibility, read with `gh` on github.com, and defaults to no for a public repo or one whose visibility is unknown. A skipped item shows again at the next plan.
+
+* **Homebrew** — An unlisted package or tap: Adopt for all Macs appends it to the `Brewfile` (with its tap first, and `trusted: true` for a third-party formula), Adopt for this Mac only appends it to `Brewfile.local`, and Restore uninstalls or untaps it, which restoring all never does. A missing entry: Adopt for all Macs deletes its line from the `Brewfile`, Adopt for this Mac only excludes it in `Brewfile.exclude` (or deletes it from `Brewfile.local`, when it came from there), and Restore installs it. An entry inside a Ruby block or spanning lines is never edited: `apply` offers to open the file in `$EDITOR` instead. For a missing entry you adopt that `brew bundle` can't be kept from, such as one spanning lines, that offer comes right after you go ahead, before anything is restored, and `apply` stops, restoring nothing, if the entry still can't be left out. A missing entry you skip, or adopt for this Mac only from the state repo's `Brewfile`, must be on a single line of its own; otherwise `apply` stops before changing anything and names it.
+* **Dotfiles** — Restore runs `chezmoi apply --force` on the files chosen.
+* **mise** — Restore installs the runtimes chosen.
+* **macOS settings** — Restore writes the settings chosen, and restarts only their apps.
+* **Apps hooks** — Restore runs the hooks.
+* **Repo and guard hooks** — A checkout behind its upstream is offered a pull before the plan; missing guard hooks are restored by reinstalling them. Neither offers adopt.
 
 ## Inside the state repo
 
