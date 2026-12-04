@@ -82,6 +82,12 @@ type Setting struct {
 	// Mac's own.
 	Source string
 	Local  bool
+	// DomainWord is the domain as the declaration spells it, such as -g or
+	// ~/Library/Preferences/x.plist, quotes and all, or "" when unknown.
+	DomainWord string
+	// Shared is the state repo's declaration of a setting this Mac's own
+	// list declares too, which the local one overrides.
+	Shared *Setting
 }
 
 // id names the setting a later declaration replaces and unmanaged leaves
@@ -166,7 +172,7 @@ func (r *reading) read(path string, local bool) string {
 	}
 	for _, d := range f.Declarations {
 		r.line = d.Line
-		if msg := r.declare(d.Name, d.Args); msg != "" {
+		if msg := r.declare(d); msg != "" {
 			errs = append(errs, fmt.Sprintf("%s:%d: %s", path, d.Line, msg))
 		}
 	}
@@ -193,6 +199,11 @@ func (r *reading) merged() (*List, string) {
 			continue
 		}
 		if i, ok := at[id]; ok {
+			if prev := l.Settings[i]; s.Local && !prev.Local {
+				s.Shared = &prev
+			} else if s.Local {
+				s.Shared = prev.Shared
+			}
 			l.Settings[i] = s
 			continue
 		}
@@ -226,18 +237,27 @@ func (r *reading) unmanage(id, declaration string) {
 }
 
 // declare records a declaration, or returns what it gets wrong.
-func (r *reading) declare(name string, args []string) string {
+func (r *reading) declare(d declare.Declaration) string {
+	name, args := d.Name, d.Args
+	// A word spelt as a single argument, as the declaration spells it.
+	spelt := func(i int) string {
+		if len(d.Words) == len(d.Args) {
+			return d.Words[i]
+		}
+		return ""
+	}
 	l := r.List
 	switch name {
 	case "setting":
-		host := false
+		host, at := false, 0
 		if len(args) > 0 && args[0] == "--current-host" {
-			host, args = true, args[1:]
+			host, args, at = true, args[1:], 1
 		}
 		if len(args) < 4 {
 			return "setting takes a domain, a key, a type and a value"
 		}
 		domain, key, typ, values := args[0], args[1], args[2], args[3:]
+		word := spelt(at)
 		valid := true
 		switch typ {
 		case "bool":
@@ -263,7 +283,7 @@ func (r *reading) declare(name string, args []string) string {
 		if domain == "-g" {
 			domain = "NSGlobalDomain"
 		}
-		l.Settings = append(l.Settings, Setting{CurrentHost: host, Domain: domain, Key: key, Type: typ, Values: values, Source: r.source, Local: r.local})
+		l.Settings = append(l.Settings, Setting{CurrentHost: host, Domain: domain, Key: key, Type: typ, Values: values, Source: r.source, Local: r.local, DomainWord: word})
 	case "disabled_hotkey":
 		if len(args) != 4 {
 			return "disabled_hotkey takes an id, a character, a key code and modifiers"

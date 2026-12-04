@@ -1,7 +1,6 @@
 package brew
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 
@@ -13,35 +12,11 @@ var (
 	_ component.LocalAdopter = (*Component)(nil)
 )
 
-// overlayMode is the mode macelium writes this Mac's overlay files with.
-const overlayMode = 0o600
-
-// readText returns a file's text, or "" when it does not exist.
-func readText(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	return string(data), err
-}
-
-// writeOverlay writes an overlay file with mode 0600, creating its
-// directory.
-func writeOverlay(path, text string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, []byte(text), overlayMode); err != nil {
-		return err
-	}
-	return os.Chmod(path, overlayMode)
-}
-
 // AdoptLocal writes items into this Mac's overlay: an unlisted entry is
 // appended to Brewfile.local; a missing entry is excluded in
 // Brewfile.exclude, or, when it comes from Brewfile.local, deleted there.
 func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	sharedText, err := readText(env.Brewfile)
+	sharedText, err := component.ReadText(env.Brewfile)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -50,11 +25,11 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 		return nil, nil, err
 	}
 	localPath, excludePath := LocalBrewfile(env.Home), ExcludeFile(env.Home)
-	localText, err := readText(localPath)
+	localText, err := component.ReadText(localPath)
 	if err != nil {
 		return nil, nil, err
 	}
-	excludeText, err := readText(excludePath)
+	excludeText, err := component.ReadText(excludePath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -96,13 +71,13 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 	}
 	var written []string
 	if localChanged {
-		if err := writeOverlay(localPath, local.String()); err != nil {
+		if err := component.WriteOverlay(localPath, local.String()); err != nil {
 			return written, refused, err
 		}
 		written = append(written, localPath)
 	}
 	if excludeChanged {
-		if err := writeOverlay(excludePath, exclude.String()); err != nil {
+		if err := component.WriteOverlay(excludePath, exclude.String()); err != nil {
 			return written, refused, err
 		}
 		written = append(written, excludePath)
@@ -135,7 +110,7 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 	var refused []component.Refusal
 	err = w.Edit(func(root string) ([]string, error) {
 		path := filepath.Join(root, rel)
-		text, err := readText(path)
+		text, err := component.ReadText(path)
 		if err != nil {
 			return nil, err
 		}

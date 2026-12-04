@@ -1,14 +1,26 @@
 #!/bin/bash
-# Records the call. Every domain exports empty, so every declared setting
-# differs.
+# Records the call. A domain exports $STUB_DEFAULTS_DIR/<domain>.plist, or
+# $STUB_DEFAULTS_DIR/currentHost/<domain>.plist with -currentHost, when there
+# is one, and otherwise empty, so every declared setting differs.
 echo "defaults $*" >>"$STUB_LOG"
+host=
 for arg in "$@"; do
-  if [[ $arg == export ]]; then
+  case $arg in
+  -currentHost) host=currentHost/ ;;
+  export) exporting=1 ;;
+  *) [[ -n ${exporting:-} && -z ${domain:-} ]] && domain=$arg ;;
+  esac
+done
+if [[ -n ${exporting:-} ]]; then
+  file=${STUB_DEFAULTS_DIR:-}/$host$domain.plist
+  if [[ -n ${STUB_DEFAULTS_DIR:-} && -f $file ]]; then
+    cat "$file"
+  else
     cat <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict/></plist>
 PLIST
   fi
-done
+fi
 exit 0

@@ -38,6 +38,9 @@ const (
 	AdoptLocal Resolution = "adopt-local"
 	// Restore brings this Mac in line with the declared value.
 	Restore Resolution = "restore"
+	// RestoreShared brings this Mac in line with the state repo's declared
+	// value, removing the local overlay's that overrides it.
+	RestoreShared Resolution = "restore-shared"
 	// Skip leaves the item as it is, to show again at the next plan. Every
 	// item offers it, so no item lists it.
 	Skip Resolution = "skip"
@@ -69,12 +72,22 @@ type Item struct {
 	// Prompts is an item whose restore asks questions of its own, such as
 	// chezmoi init's, which restoring all never chooses.
 	Prompts bool
+	// Override is set on an item whose declared value is its local
+	// overlay's, which Restore restores.
+	Override *Override
 }
 
 // Decided reports whether restoring all chooses the item: it has a
 // restore, which neither removes anything nor asks questions of its own.
 func (i Item) Decided() bool {
 	return i.Offers(Restore) && !i.Destructive && !i.Prompts
+}
+
+// Override is what the state repo declares for an item its local overlay
+// declares too: Shared is the value, and Source its file, or "" when the
+// state repo declares none.
+type Override struct {
+	Shared, Source string
 }
 
 // Offers reports whether the item can be resolved by r.
@@ -269,6 +282,16 @@ type Adopter interface {
 	// editor, through x. It returns the items it would not write line by
 	// line.
 	Adopt(x Executor, w StateWriter, env *Env, items []Item) (refused []Refusal, err error)
+}
+
+// Overrider is a component whose local overlay can override the state
+// repo's declarations. DropOverrides removes from the overlay each of
+// items' declarations, with mode 0600, so the state repo's apply. It
+// returns the files it wrote, and the items it would not edit line by line.
+// apply drops them for the items chosen RestoreShared before restoring, and
+// for those adopted for every Mac once the adoption is published.
+type Overrider interface {
+	DropOverrides(x Executor, env *Env, items []Item) (written []string, refused []Refusal, err error)
 }
 
 // Refusal is an item a writer would not edit line by line, since its

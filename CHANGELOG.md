@@ -13,6 +13,40 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.17.0
+
+- macOS settings resolutions. A changed setting adopted for all Macs has its
+  declaration in `macos.sh` rewritten in place with this Mac's value,
+  keeping what follows it on its line, such as a comment; a setting now
+  unset, or a disabled hotkey turned back on, has its declaration deleted.
+  Adopted for this Mac only, the value is written to `macos.local.sh`, in
+  place of its declaration there, else after the last declaration of its
+  domain, or, for an unset setting, an `unmanaged` (or `unmanaged_hotkey`)
+  line. A value no declaration can say, such as a dict, data, a date, an
+  array holding anything but strings, or a string holding a line break,
+  offers only Restore and Skip. The writer edits line by line and refuses a
+  declaration that spans lines or shares its line, offering to open the file
+  in `$EDITOR` instead. macelium writes `macos.local.sh` with mode 0600.
+- A setting `macos.local.sh` declares shows its value on this Mac, the local
+  value and the shared one, and offers: keep this Mac's value for all Macs,
+  which writes `macos.sh` (appending a declaration after the last one of its
+  domain when only `macos.local.sh` declared it) and, once the adoption is
+  pushed, removes the local declaration; keep it for this Mac only; restore
+  the local value; restore the shared value, removing the local declaration
+  first; and Skip. A choice that would change nothing beyond another is left
+  out: with no shared value there is no restoring it, and on a Mac already
+  at the shared value restoring it only removes the local declaration and
+  the keep choices are not offered. When anything before the push fails,
+  `macos.local.sh` is left as it was. When removing the local declaration
+  after the push fails, such as for one that shares its line, `apply` names
+  it in a warning and rolls nothing back, and the setting shows again at the
+  next plan.
+- Deliberate change to output: a macOS setting that is unset on this Mac
+  now offers Adopt for all Macs and Adopt for this Mac only before Restore
+  and Skip, so `test_triage_restores_only_the_dotfiles_and_settings_chosen`
+  (`tests/test_triage.sh`) answers `4 3` (Skip, Restore) for its two macOS
+  settings in place of `2 1`, checking the same things.
+
 ## 0.16.0
 
 - Dotfile resolutions in `apply`. A file edited on this Mac (`MM` in

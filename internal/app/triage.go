@@ -56,7 +56,7 @@ func (e entry) restorable() bool {
 }
 
 // choiceOrder is the order the choices are listed in.
-var choiceOrder = []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore, component.Skip}
+var choiceOrder = []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore, component.RestoreShared, component.Skip}
 
 func choiceLabel(r component.Resolution) string {
 	switch r {
@@ -66,8 +66,28 @@ func choiceLabel(r component.Resolution) string {
 		return "Adopt for this Mac only"
 	case component.Restore:
 		return "Restore this Mac"
+	case component.RestoreShared:
+		return "Restore the shared value, removing this Mac's override"
 	}
 	return "Skip"
+}
+
+// itemChoiceLabel is choiceLabel for an item, which names the values an
+// item this Mac's overlay overrides has: this Mac's, the local one and the
+// shared one.
+func itemChoiceLabel(item component.Item, r component.Resolution) string {
+	if item.Override == nil {
+		return choiceLabel(r)
+	}
+	switch r {
+	case component.AdoptAll:
+		return "Keep this Mac's value, for all Macs, removing the override"
+	case component.AdoptLocal:
+		return "Keep this Mac's value, for this Mac only"
+	case component.Restore:
+		return "Restore the local value"
+	}
+	return choiceLabel(r)
 }
 
 // choices returns the choices an entry offers that its component can make.
@@ -88,6 +108,11 @@ func (e entry) choices() []component.Resolution {
 			}
 		case component.Restore:
 			if _, ok := e.c.(component.Restorer); !ok {
+				continue
+			}
+		case component.RestoreShared:
+			_, restores := e.c.(component.Restorer)
+			if _, ok := e.c.(component.Overrider); !ok || !restores {
 				continue
 			}
 		}
@@ -148,7 +173,16 @@ func upgradesPhrase(n int) string {
 func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, asked, ok bool) {
 	item := e.item
 	s.printf("\n(%d of %d) %s: %s\n", n, total, e.c.Name(), item.Summary)
-	if item.Current != "" || item.Declared != "" {
+	switch {
+	case item.Override != nil:
+		s.println("  This Mac: " + item.Current)
+		s.println("  Local:    " + item.Declared + " (" + item.Source + ")")
+		if item.Override.Source != "" {
+			s.println("  Shared:   " + item.Override.Shared + " (" + item.Override.Source + ")")
+		} else {
+			s.println("  Shared:   not declared")
+		}
+	case item.Current != "" || item.Declared != "":
 		line := "  " + item.Current + " → " + item.Declared
 		if item.Source != "" {
 			line += " (" + item.Source + ")"
@@ -163,7 +197,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, a
 	def := len(choices)
 	numbers := make([]string, len(choices))
 	for i, r := range choices {
-		label := choiceLabel(r)
+		label := itemChoiceLabel(item, r)
 		if r == component.Restore && item.Destructive {
 			label += " (removes it)"
 		} else if r == component.Restore && !item.Prompts {
@@ -327,7 +361,7 @@ func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet)
 		switch {
 		case noEdit(r):
 			r.Path = ""
-			_, err = s.offerEditor(r.Refusal, "", nil)
+			_, err = s.offerEditor(notAdopted, r.Refusal, "", nil)
 		case filepath.IsAbs(r.Path):
 			if _, saved := originals[r.Path]; !saved {
 				data, rerr := os.ReadFile(r.Path)
@@ -337,11 +371,11 @@ func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet)
 				}
 				originals[r.Path] = data
 			}
-			if ran, err = s.offerEditor(r.Refusal, filepath.Dir(r.Path), nil); ran && !slices.Contains(overlays, r.Path) {
+			if ran, err = s.offerEditor(notAdopted, r.Refusal, filepath.Dir(r.Path), nil); ran && !slices.Contains(overlays, r.Path) {
 				overlays = append(overlays, r.Path)
 			}
 		default:
-			ran, err = s.offerEditor(r.Refusal, cs.Root, cs)
+			ran, err = s.offerEditor(notAdopted, r.Refusal, cs.Root, cs)
 		}
 		if err != nil {
 			restore()
@@ -432,19 +466,12 @@ func (s *Session) execute(decisions []decision) int {
 		}
 		s.heading("Adopting for this Mac only: " + c.Name())
 		written, refused, err := a.AdoptLocal(x, env, items)
-		for _, w := range written {
-			if !slices.Contains(overlays, w) {
-				overlays = append(overlays, w)
-			}
-		}
-		for _, w := range written {
-			s.println("Wrote " + w)
-		}
+		overlays = s.wrote(overlays, written)
 		for _, r := range refused {
 			if edited[editKey(r)] {
 				continue
 			}
-			if _, eerr := s.offerEditor(r, filepath.Dir(r.Path), nil); eerr != nil {
+			if _, eerr := s.offerEditor(notAdopted, r, filepath.Dir(r.Path), nil); eerr != nil {
 				s.warn(eerr.Error())
 			}
 		}
@@ -454,13 +481,59 @@ func (s *Session) execute(decisions []decision) int {
 		}
 	}
 
-	// 2. The restores, each of only the items chosen Restore.
+	// The overrides of the items chosen RestoreShared go before the
+	// restores, which then restore the state repo's values. An item whose
+	// override stays is not restored, since its restore would restore the
+	// override's value.
+	kept := map[string]bool{}
+	for _, c := range s.components {
+		o, ok := c.(component.Overrider)
+		items := chosen(decisions, c, component.RestoreShared)
+		if !ok || len(items) == 0 {
+			continue
+		}
+		s.heading("Removing this Mac's overrides: " + c.Name())
+		written, refused, err := o.DropOverrides(x, env, items)
+		overlays = s.wrote(overlays, written)
+		for _, r := range refused {
+			ran, eerr := s.offerEditor(overrideStays, r, filepath.Dir(r.Path), nil)
+			if eerr != nil {
+				s.warn(eerr.Error())
+			}
+			// An edit by hand counts once the override is gone: dropping
+			// it again then changes nothing and refuses nothing.
+			if ran && eerr == nil {
+				var again []component.Refusal
+				var w []string
+				w, again, eerr = o.DropOverrides(x, env, []component.Item{r.Item})
+				overlays = s.wrote(overlays, w)
+				ran = len(again) == 0 && eerr == nil
+			}
+			if !ran {
+				kept[r.Item.Key] = true
+				s.warn("restored nothing for " + r.Item.Summary + ", since this Mac's override of it stays")
+			}
+		}
+		if err != nil {
+			s.stopKeeping(err.Error(), overlays)
+			return 1
+		}
+	}
+
+	// 2. The restores, each of only the items chosen Restore or
+	// RestoreShared.
 	for _, c := range s.components {
 		r, ok := c.(component.Restorer)
 		if !ok {
 			continue
 		}
-		if err := r.Restore(x, env, chosen(decisions, c, component.Restore)); err != nil {
+		items := chosen(decisions, c, component.Restore)
+		for _, item := range chosen(decisions, c, component.RestoreShared) {
+			if !kept[item.Key] {
+				items = append(items, item)
+			}
+		}
+		if err := r.Restore(x, env, items); err != nil {
 			s.stopKeeping(err.Error(), overlays)
 			return 1
 		}
@@ -468,7 +541,7 @@ func (s *Session) execute(decisions []decision) int {
 
 	// 3. One change set for every adoption for every Mac.
 	if cs != nil {
-		if !s.adopt(cs, decisions, adopting, overlays, edited) {
+		if overlays, ok = s.adopt(cs, decisions, adopting, overlays, edited); !ok {
 			return 1
 		}
 	}
@@ -481,19 +554,33 @@ func (s *Session) execute(decisions []decision) int {
 	return 0
 }
 
+// wrote says which of this Mac's files were written, and returns overlays
+// with them.
+func (s *Session) wrote(overlays, written []string) []string {
+	for _, w := range written {
+		if !slices.Contains(overlays, w) {
+			overlays = append(overlays, w)
+		}
+		s.println("Wrote " + w)
+	}
+	return overlays
+}
+
 // adopt writes the adoptions for every Mac through cs, then commits and
-// pushes them. An item edited for by hand already, which the writer then
-// finds nothing to do for, counts as adopted. On a stop it reverts what the
-// change set's writers changed, says why, and returns false.
-func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting []component.Component, overlays []string, edited map[string]bool) bool {
+// pushes them, and once they are pushed removes this Mac's overrides of
+// the items adopted, returning overlays with the files that wrote. An item
+// edited for by hand already, which the writer then finds nothing to do
+// for, counts as adopted. On a stop it reverts what the change set's
+// writers changed, says why, and returns false, with no override removed.
+func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting []component.Component, overlays []string, edited map[string]bool) ([]string, bool) {
 	env := s.env()
 	var adopted []component.Item
-	fail := func(why string) bool {
+	fail := func(why string) ([]string, bool) {
 		if err := cs.Discard(); err != nil {
 			why += "; " + err.Error()
 		}
 		s.stopKeeping(why, overlays)
-		return false
+		return overlays, false
 	}
 	for _, c := range adopting {
 		items := chosen(decisions, c, component.AdoptAll)
@@ -507,7 +594,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 			if edited[editKey(r)] {
 				continue
 			}
-			ran, err := s.offerEditor(r, cs.Root, cs)
+			ran, err := s.offerEditor(notAdopted, r, cs.Root, cs)
 			if err != nil {
 				return fail(err.Error())
 			}
@@ -526,7 +613,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 			s.warn(err.Error())
 		}
 		s.println("Nothing to commit: no adoption for all Macs was written.")
-		return true
+		return overlays, true
 	}
 	err := cs.Commit(staterepo.Commit{
 		Message:  adoptMessage(adopted),
@@ -544,13 +631,50 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 			overlays = s.adoptLocallyInstead(decisions, adopted, overlays)
 		}
 		s.stopKeeping(why, overlays)
-		return false
+		return overlays, false
 	}
 	if err := cs.Publish(nil); err != nil {
 		s.stopKeeping("committed in "+cs.Root+", but not pushed: "+err.Error(), overlays)
-		return false
+		return overlays, false
 	}
-	return true
+	return s.dropAdoptedOverrides(adopting, adopted, overlays), true
+}
+
+// dropAdoptedOverrides removes this Mac's overrides of the items adopted
+// for every Mac, now that the state repo has their values, and returns
+// overlays with the files that wrote. One it cannot remove is reported,
+// naming it, with nothing rolled back, since the adoption is published: the
+// item shows again at the next plan.
+func (s *Session) dropAdoptedOverrides(adopting []component.Component, adopted []component.Item, overlays []string) []string {
+	env := s.env()
+	for _, c := range adopting {
+		o, ok := c.(component.Overrider)
+		if !ok {
+			continue
+		}
+		var items []component.Item
+		for _, item := range adopted {
+			if item.Component == c.Name() && item.Override != nil {
+				items = append(items, item)
+			}
+		}
+		if len(items) == 0 {
+			continue
+		}
+		s.heading("Removing this Mac's overrides: " + c.Name())
+		written, refused, err := o.DropOverrides(s.executor(), env, items)
+		overlays = s.wrote(overlays, written)
+		stays := func(item component.Item, why string) {
+			s.warn("adopted for all Macs, but this Mac's override of " + item.Summary + " stays: " + why + ", so it shows again at the next plan")
+		}
+		for _, r := range refused {
+			stays(r.Item, r.Why)
+		}
+		if err != nil {
+			s.warn("could not remove this Mac's overrides of what was adopted for all Macs: " + err.Error() + "; they show again at the next plan")
+		}
+	}
+	return overlays
 }
 
 // adoptReview returns the review of an adoption: its target is the URL the
@@ -602,7 +726,7 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 		written, refused, err := a.AdoptLocal(s.executor(), env, items)
 		overlays = append(overlays, written...)
 		for _, r := range refused {
-			if _, eerr := s.offerEditor(r, filepath.Dir(r.Path), nil); eerr != nil {
+			if _, eerr := s.offerEditor(notAdopted, r, filepath.Dir(r.Path), nil); eerr != nil {
 				s.warn(eerr.Error())
 			}
 		}
@@ -613,16 +737,23 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 	return overlays
 }
 
-// offerEditor says why a writer refused an item, and, when it names a file,
-// offers to open it in $EDITOR, through cs when the file is in the state
-// repo, whose root is root. It reports whether the editor ran, and fails
-// when it did and exited non-zero.
-func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.ChangeSet) (bool, error) {
+// The lead-ins of offerEditor: an adoption not written, and an override
+// that stays.
+const (
+	notAdopted    = "Not adopted"
+	overrideStays = "Override not removed"
+)
+
+// offerEditor says what was not done, as lead, and why a writer refused an
+// item, and, when it names a file, offers to open it in $EDITOR, through cs
+// when the file is in the state repo, whose root is root. It reports
+// whether the editor ran, and fails when it did and exited non-zero.
+func (s *Session) offerEditor(lead string, r component.Refusal, root string, cs *staterepo.ChangeSet) (bool, error) {
 	if r.Path == "" {
-		s.printf("Not adopted: %s\n  %s.\n", r.Item.Summary, r.Why)
+		s.printf("%s: %s\n  %s.\n", lead, r.Item.Summary, r.Why)
 		return false, nil
 	}
-	s.printf("Not adopted: %s\n  %s, so macelium won't edit it line by line.\n", r.Item.Summary, r.Why)
+	s.printf("%s: %s\n  %s, so macelium won't edit it line by line.\n", lead, r.Item.Summary, r.Why)
 	path := r.Path
 	if cs != nil {
 		path = filepath.Join(root, r.Path)
