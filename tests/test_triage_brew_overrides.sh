@@ -131,6 +131,22 @@ test_triage_brew_refuses_an_overridden_entry_inside_a_ruby_block_and_offers_the_
   [[ $(cat "$(local_brewfile)") == 'brew "node", link: false' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
 }
 
+# No local entry overrides a shared one spanning lines, so an entry spanning
+# lines reaches the option writer only in Brewfile.local, beside the copy
+# a pin adopted for this Mac only would add.
+test_triage_brew_refuses_a_pin_adopted_for_this_mac_beside_a_local_entry_spanning_lines() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true\n'
+  local_file $'brew "node",\n  args: []\n'
+  run_tty e 2 y n -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "Not adopted: Formula node needs to be pinned."
+  assert_contains "$out" "brew \"node\" is not on a single line of its own in the Brewfile or Brewfile.local, so macelium won't edit it line by line."
+  assert_contains "$out" "Open $(local_brewfile) in your editor to make the change yourself? [y/N]"
+  [[ $(cat "$(local_brewfile)") == $'brew "node",\n  args: []' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
+  assert_not_contains "$STUB_LOG" "brew pin"
+}
+
 test_triage_brew_reports_an_unpinned_pin_entry_and_restore_pins_it() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true\ncask "firefox", pin: true\n'
   export STUB_BREW_PINNED_CASKS=firefox

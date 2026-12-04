@@ -48,7 +48,6 @@ macelium refuses a state repo written to a newer contract than its own.
   other skipped, is left out of `brew bundle`, so the skipped one is not
   restored with it: a pin chosen is restored by `brew pin`, and anything
   else chosen is not restored, with a warning naming it.
-||||||| adf99ec
 
 ## 0.18.0
 
