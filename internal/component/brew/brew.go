@@ -558,8 +558,9 @@ func leaveOut(text string, leave []entryRef, left map[entryRef]bool) string {
 var _ component.SkipChecker = (*Component)(nil)
 
 // CannotSkip names each missing entry of items that brew bundle would still
-// install: one macelium cannot tell the Brewfile line of, or whose line is
-// not a single-line entry of either Brewfile.
+// install: one macelium cannot tell the Brewfile line of, one no Brewfile
+// lists on a single line, or one a Brewfile also lists in a form it cannot
+// leave out, such as spanning lines.
 func (c *Component) CannotSkip(env *component.Env, items []component.Item) []string {
 	shared, err := SharedBrewfile(env)
 	if err != nil {
@@ -571,20 +572,36 @@ func (c *Component) CannotSkip(env *component.Env, items []component.Item) []str
 		if item.Kind != component.Missing {
 			continue
 		}
+		summary := strings.TrimSuffix(item.Summary, ".")
 		word, name, ok := leaveEntry(item)
 		if !ok {
-			why = append(why, item.Summary+": macelium cannot tell which Brewfile line it is")
+			why = append(why, summary+" — macelium cannot tell which Brewfile line it is")
 			continue
 		}
-		left := map[entryRef]bool{}
 		e := entryRef{word, name}
-		leaveOut(shared, []entryRef{e}, left)
-		leaveOut(local, []entryRef{e}, left)
-		if !left[e] {
-			why = append(why, item.Summary+": "+word+` "`+name+`" is no single-line entry of the Brewfile or Brewfile.local`)
+		left, stuck := false, false
+		for _, text := range []string{shared, local} {
+			dropped := map[entryRef]bool{}
+			kept := leaveOut(text, []entryRef{e}, dropped)
+			left = left || dropped[e]
+			stuck = stuck || mentions(kept, e)
+		}
+		if !left || stuck {
+			why = append(why, summary+" — "+word+` "`+name+`" is not on a single line of its own in the Brewfile or Brewfile.local`)
 		}
 	}
 	return why
+}
+
+// mentions reports whether a Brewfile's text has a line starting the entry,
+// single-line or not.
+func mentions(text string, e entryRef) bool {
+	for _, line := range strings.Split(text, "\n") {
+		if m := anyEntryLine.FindStringSubmatch(line); m != nil && m[1] == e.word && m[2]+m[3] == e.name {
+			return true
+		}
+	}
+	return false
 }
 
 // Restore runs brew bundle over each Brewfile, leaving out every missing

@@ -319,7 +319,7 @@ adopt_on_github() {
 
 test_triage_review_calls_out_a_public_repo_and_defaults_to_no() {
   adopt_on_github PUBLIC
-  assert_contains "$STUB_LOG" "gh repo view example/state --json visibility --jq .visibility"
+  assert_contains "$STUB_LOG" "gh repo view github.com/example/state --json visibility --jq .visibility"
   assert_order "$out" "Visibility: PUBLIC. Anyone can read https://github.com/example/state" \
     "Commit this and push it to https://github.com/example/state? [y/N]" "declined at the review"
   [[ $(remote_commits) == 1 ]] || fail "it pushed"
@@ -355,9 +355,32 @@ test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
   run_tty e '' 4 -- "$tool" apply
   assert_status 1
   assert_order "$out" "A restore would still change these, which were not chosen Restore:" \
-    'Formula wget needs to be installed.: brew "wget" is no single-line entry of the Brewfile or Brewfile.local' \
+    'Formula wget needs to be installed — brew "wget" is not on a single line of its own in the Brewfile or Brewfile.local' \
     "macelium apply: stopped: no changes made"
   assert_not_contains "$out" "Go ahead?"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+}
+
+test_triage_stops_on_an_entry_one_brewfile_lists_on_a_single_line_and_the_other_across_lines() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n'
+  mkdir -p "$HOME/.config/macelium"
+  printf 'brew "wget",\n  args: ["x"]\n' >"$(overlay Brewfile.local)"
+  export STUB_BREW_MISSING='Formula wget'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  run_tty e '' 3 -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" 'brew "wget" is not on a single line of its own'
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+}
+
+# Adopting the entry would delete or exclude its line only after brew bundle
+# had installed it, so an adoption stops as a Skip does.
+test_triage_stops_on_adopting_a_missing_entry_that_spans_lines() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  export STUB_BREW_MISSING='Formula wget'
+  run_tty e 1 -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "A restore would still change these, which were not chosen Restore:"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }

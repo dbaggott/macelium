@@ -432,18 +432,22 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	return true
 }
 
-// adoptReview returns the review of an adoption: its target is the remote's
-// URL as configured, before any insteadOf rewrites it, and, on github.com,
-// its visibility as gh reports it. Off GitHub, or when gh fails, it shows
-// none and defaults to no.
+// adoptReview returns the review of an adoption: its target is the URL the
+// remote pushes to as configured, its pushurl else its url, before any
+// insteadOf rewrites it, and, on github.com, its visibility as gh reports
+// it. Off GitHub, or when gh fails, it shows none and defaults to no.
 func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review {
-	remote, _ := run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".url")
+	remote, _ := run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".pushurl")
+	if remote == "" {
+		remote, _ = run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".url")
+	}
 	if remote == "" {
 		remote = cs.Remote
 	}
 	r := &staterepo.Review{Target: remote, KnownOnly: true}
 	if host, path, ok := parseGitURL(remote); ok && strings.EqualFold(host, "github.com") {
-		if v, status := run.Output("gh", "repo", "view", path, "--json", "visibility", "--jq", ".visibility"); status == 0 {
+		// The host, as gh otherwise takes GH_HOST's.
+		if v, status := run.Output("gh", "repo", "view", "github.com/"+path, "--json", "visibility", "--jq", ".visibility"); status == 0 {
 			r.Visibility = strings.ToUpper(strings.TrimSpace(v))
 		}
 	}

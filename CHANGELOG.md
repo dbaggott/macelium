@@ -46,15 +46,16 @@ macelium refuses a state repo written to a newer contract than its own.
   adopted for this Mac only, it is excluded in `Brewfile.exclude`, or deleted
   from `Brewfile.local` when it came from there. The writer edits line by
   line, keeping comments and grouping, and refuses an entry inside a Ruby
-  block or spanning lines, offering to open the file in `$EDITOR` instead.
+  block, offering to open the file in `$EDITOR` instead.
   macelium writes `Brewfile.local` and `Brewfile.exclude` with mode 0600.
 - The review of the adoption commit shows the state repo's visibility: on
   github.com, as `gh repo view` reports it, calling out a PUBLIC repo and
   defaulting to no for it. Off GitHub, or when gh cannot say, it shows the
   visibility as unknown and defaults to no.
-- A missing Homebrew entry not chosen Restore that `brew bundle` would still
-  install, since it is no single line of either Brewfile, stops `apply`
-  before the go-ahead, naming it, with no changes made.
+- A missing Homebrew entry not chosen Restore, skipped or adopted, that
+  `brew bundle` would still install, since a Brewfile lists it other than on
+  a single line of its own, such as spanning lines, stops `apply` before the
+  go-ahead, naming it, with no changes made.
 - When gitleaks finds a secret in the adoptions, nothing is committed, the
   state repo's edits are reverted, and the overlay writes already made stay,
   listed. Choosing to move the secret to this Mac's local overlay offers to

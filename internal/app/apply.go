@@ -132,7 +132,7 @@ func (s *Session) Apply() int {
 		if why := s.cannotSkip(decisions); len(why) > 0 {
 			s.println("\nA restore would still change these, which were not chosen Restore:")
 			s.println(component.Indent(strings.Join(why, "\n")))
-			s.println("Choose Restore for them, or make each a single line of its Brewfile, then run macelium apply again.")
+			s.println("brew bundle cannot be kept from them. Choose Restore for them, or edit the Brewfile yourself, then run macelium apply again.")
 			s.printStopped("no changes made")
 			return 1
 		}
