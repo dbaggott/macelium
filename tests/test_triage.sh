@@ -377,7 +377,11 @@ test_triage_stops_on_an_entry_one_brewfile_lists_on_a_single_line_and_the_other_
 # Takes the file's new content. Makes $EDITOR a stub that records its call
 # and writes that content, as the operator would.
 editor_writes() {
-  printf '#!/bin/bash\necho "edit $1" >>"$STUB_LOG"\nprintf "%%s" "$NEW" >"$1"\n' >"$sandbox/bin/edit"
+  cat >"$sandbox/bin/edit" <<'EOF'
+#!/bin/bash
+echo "edit $1" >>"$STUB_LOG"
+printf '%s' "$NEW" >"$1"
+EOF
   chmod +x "$sandbox/bin/edit"
   export EDITOR=edit NEW=$1
 }
