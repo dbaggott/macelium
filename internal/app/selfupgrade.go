@@ -27,6 +27,9 @@ func (s *Session) checkSelf(u component.SelfUpgrader) (release component.Release
 		updateFailed = u.UpdateReleases()
 		release, err = u.SelfRelease()
 	})
+	if release.Installed == "" {
+		release.Installed = s.Version
+	}
 	return release, updateFailed, err
 }
 
@@ -108,7 +111,7 @@ func (s *Session) offerSelfUpgrade(refusal string) (int, bool) {
 	case release.Newer == "":
 		return 0, false
 	case release.Pinned && refusal != "":
-		return stop(availableLine(release) + ". Unpin it (`brew unpin macelium`, and remove `pin: true` from its Brewfile entry if it has one), then run macelium apply again.")
+		return stop(fmt.Sprintf("macelium %s → %s is available, but macelium is pinned. Unpin it (`brew unpin macelium`, and remove `pin: true` from its Brewfile entry if it has one), then run macelium apply again.", release.Installed, release.Newer))
 	case release.Pinned:
 		s.println(availableLine(release) + ".")
 		return 0, false

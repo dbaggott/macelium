@@ -145,7 +145,7 @@ assert_upgraded_and_execd() {
   assert_order "$STUB_LOG" \
     "brew update --quiet" \
     "brew outdated --json=v2 dbaggott/tap/macelium" \
-    "brew upgrade macelium" \
+    "brew upgrade dbaggott/tap/macelium" \
     "upgraded macelium apply MACELIUM_UPGRADED_FROM=$version"
 }
 
@@ -218,7 +218,7 @@ test_apply_stops_when_the_upgraded_macelium_is_not_under_the_prefix() {
   export STUB_BREW_PREFIX=$sandbox/empty-prefix
   run_tty '' -- "$tool" apply
   assert_status 1
-  assert_order "$STUB_LOG" "brew upgrade macelium" "brew --prefix"
+  assert_order "$STUB_LOG" "brew upgrade dbaggott/tap/macelium" "brew --prefix"
   assert_contains "$out" "stopped: macelium was upgraded, but not found under brew --prefix to run"
   assert_compared_nothing
 }
@@ -242,7 +242,7 @@ test_apply_after_a_self_upgrade_asks_nothing_of_it() {
   assert_contains "$out" "Apply complete"
   assert_not_contains "$out" "→ 0.99.0"
   assert_not_contains "$STUB_LOG" "brew outdated"
-  assert_not_contains "$STUB_LOG" "brew upgrade macelium"
+  assert_not_contains "$STUB_LOG" "brew upgrade dbaggott/tap/macelium"
   assert_not_contains "$STUB_LOG" "upgraded macelium"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
 }
@@ -320,7 +320,7 @@ test_apply_for_a_newer_contract_with_macelium_pinned_stops() {
   export STUB_BREW_SELF_PINNED=1
   run_tty y -- "$tool" apply
   assert_status 1
-  assert_order "$out" "is written to contract 3" "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading. Unpin it"
+  assert_order "$out" "is written to contract 3" "macelium 0.21.0 → 0.99.0 is available, but macelium is pinned. Unpin it (\`brew unpin macelium\`"
   assert_not_contains "$out" "Stop"
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_compared_nothing
