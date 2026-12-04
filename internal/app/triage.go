@@ -176,7 +176,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, a
 	switch {
 	case item.Override != nil:
 		s.println("  This Mac: " + item.Current)
-		s.println("  Local:    " + item.Declared + " (" + item.Source + ")")
+		s.println("  Local:    " + item.Declared + sourceSuffix(item.Source))
 		if item.Override.Source != "" {
 			s.println("  Shared:   " + item.Override.Shared + " (" + item.Override.Source + ")")
 		} else {
@@ -216,6 +216,15 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, a
 			return choices[i-1], true, true
 		}
 	}
+}
+
+// sourceSuffix names where a value came from, after it, or nothing when
+// that is unknown, as for an app's local value.
+func sourceSuffix(source string) string {
+	if source == "" {
+		return ""
+	}
+	return " (" + source + ")"
 }
 
 // decide asks about every entry, naming the upgrades, and returns the

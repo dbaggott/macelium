@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -26,6 +27,9 @@ type Component struct {
 	// and the diff of the targets chezmoi status lists.
 	configStale bool
 	diff        string
+	// Whether chezmoi status listed a target an app lists, whose item is
+	// the app's.
+	appTargets bool
 }
 
 var (
@@ -131,10 +135,11 @@ func sourceDir(repo string) string {
 	return repo
 }
 
-// Check takes full to diff the targets chezmoi status lists.
+// Check takes full to diff the targets chezmoi status lists. A target an
+// app lists is the app's item, not one of these.
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
-	c.configStale, c.diff = false, ""
+	c.configStale, c.diff, c.appTargets = false, "", false
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
@@ -143,9 +148,14 @@ func (c *Component) Check(env *component.Env, full bool) {
 	// Of the warnings, only the config template's means the machine differs
 	// from the repo: its config file was rendered from an older template.
 	source := sourceDir(env.Repo)
+	listed := apps.Targets(env)
 	var items []component.Item
 	for _, line := range strings.Split(out, "\n") {
 		if statusLine.MatchString(line) {
+			if _, ok := listed[filepath.Join(env.Home, line[3:])]; ok {
+				c.appTargets = true
+				continue
+			}
 			items = append(items, item(env, line, source))
 		}
 		if strings.HasPrefix(line, "warning: config file template has changed") {
@@ -157,7 +167,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		items = append(items, staleConfig(source))
 	}
 	c.chezmoi.Found(items)
-	if full && targets > 0 {
+	if full && (targets > 0 || c.appTargets) {
 		color := "false"
 		if env.Color {
 			color = "true"
@@ -181,7 +191,8 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 
 // Restore regenerates a stale config with chezmoi init, then runs chezmoi
 // apply over the targets items name: over every target when every target
-// item is chosen, as before triage, else naming only theirs.
+// item is chosen and no target is an app's, as before triage, else naming
+// only theirs.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	var targets []component.Item
 	for _, item := range items {
@@ -198,7 +209,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		return nil
 	}
 	args := []string{"apply", "--force"}
-	if len(targets) < len(targetItems(c.chezmoi.Items)) {
+	if c.appTargets || len(targets) < len(targetItems(c.chezmoi.Items)) {
 		for _, item := range targets {
 			args = append(args, targetPath(env, item))
 		}
