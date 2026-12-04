@@ -59,48 +59,55 @@ run() {
   status=$?
 }
 
-# Takes the answers to give, a line each, then --, then the command and its
-# arguments. Runs it on a terminal, setting status, and out to the file
-# holding what the terminal showed. The answers wait until the command has
-# written to the terminal, since a terminal that script has just opened drops
-# what arrives before the command starts; script -F flushes its typescript
-# after each write, so its first byte is visible while the command runs. A
-# command that writes nothing within $tty_start_deadline seconds fails the
-# test. An answer ending in $eof is sent with no newline, so the $eof ends one
-# read: once the answers run out, only the first read gets end-of-file and any
-# later one blocks, so a test of end-of-file sends one per read it expects,
-# and one more.
+# Takes --after and a prompt's text, optionally, then the answers to give, a
+# line each, then --, then the command and its arguments. Runs it on a
+# terminal, setting status, and out to the file holding what the terminal
+# showed. The answers wait until the command has written to the terminal,
+# since a terminal that script has just opened drops what arrives before the
+# command starts; script -F flushes its typescript after each write, so what
+# the command writes is visible while it runs. With --after, they wait for the
+# prompt's text instead, so their echo follows that prompt. A command that has
+# not written it within $tty_start_deadline seconds fails the test. An answer
+# ending in $eof is sent with no newline, so the $eof ends one read: once the
+# answers run out, only the first read gets end-of-file and any later one
+# blocks, so a test of end-of-file sends one per read it expects, and one
+# more.
 run_tty() {
-  local answers='' typescript=$sandbox/typescript unstarted=$sandbox/tty-unstarted
+  local answers='' after='' typescript=$sandbox/typescript unsent=$sandbox/tty-unsent
+  if [[ $1 == --after ]]; then
+    after=$2
+    shift 2
+  fi
   while [[ $1 != -- ]]; do
     if [[ $1 == *"$eof" ]]; then answers+=$1; else answers+=$1$'\n'; fi
     shift
   done
   shift
   out=$sandbox/out err=$sandbox/out
-  rm -f "$typescript" "$unstarted"
+  rm -f "$typescript" "$unsent"
   {
     if [[ -n $answers ]]; then
-      if wait_for_output "$typescript"; then
+      if wait_for_text "$typescript" "$after"; then
         printf '%s' "$answers"
       else
-        : >"$unstarted"
+        : >"$unsent"
       fi
     fi
     sleep 1
   } | script -q -F "$typescript" "$@" >/dev/null
   status=${PIPESTATUS[1]}
   tr -d '\r' <"$typescript" >"$out"
-  [[ ! -e $unstarted ]] || fail "the command wrote nothing to the terminal in ${tty_start_deadline}s, so its answers were not sent"
+  [[ ! -e $unsent ]] || fail "the terminal did not show ${after:-any output} in ${tty_start_deadline}s, so the answers were not sent"
 }
 
 tty_start_deadline=10
 
-# Takes a file. Succeeds once it has a byte, or fails once
-# $tty_start_deadline seconds have passed without one.
-wait_for_output() {
+# Takes a file and a fixed string, which may be empty. Succeeds once the file
+# holds the string and at least a byte, or fails once $tty_start_deadline
+# seconds have passed without it.
+wait_for_text() {
   local tries=$((tty_start_deadline * 20))
-  until [[ -s $1 ]]; do
+  until [[ -s $1 ]] && grep -qF -- "$2" "$1"; do
     ((--tries > 0)) || return 1
     sleep 0.05
   done
