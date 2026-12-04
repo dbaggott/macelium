@@ -68,11 +68,10 @@ run() {
 # the command writes is visible while it runs. With --after, they wait for the
 # prompt's text instead, so their echo follows that prompt. A command that has
 # not written it within $tty_answer_deadline seconds is ended, failing the
-# test. An answer
-# ending in $eof is sent with no newline, so the $eof ends one read: once the
-# answers run out, only the first read gets end-of-file and any later one
-# blocks, so a test of end-of-file sends one per read it expects, and one
-# more.
+# test. An answer ending in $eof is sent with no newline, so the $eof ends one
+# read: once the answers run out, only the first read gets end-of-file and any
+# later one blocks, so a test of end-of-file sends one per read it expects,
+# and one more.
 run_tty() {
   local answers='' after='' typescript=$sandbox/typescript unsent=$sandbox/tty-unsent pid=$sandbox/tty-pid
   if [[ $1 == --after ]]; then
