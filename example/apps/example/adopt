@@ -3,6 +3,7 @@
 # working directory: the color into color, beside this script, and the greeting,
 # a template's target, into home/.chezmoidata.toml.
 set -euo pipefail
+# shellcheck disable=SC2088 # a target's key is the target as targets spells it
 case $1 in
   color)
     cp "$HOME/Library/Application Support/macelium-example/color" "$(dirname "${BASH_SOURCE[0]}")/color"

@@ -4,4 +4,6 @@
 set -euo pipefail
 [[ $1 == color ]] || { echo "no item $1 to adopt for this Mac only" >&2; exit 1; }
 mkdir -p "$HOME/.config/macelium-example"
-(umask 077 && cp "$HOME/Library/Application Support/macelium-example/color" "$HOME/.config/macelium-example/color.local")
+overlay="$HOME/.config/macelium-example/color.local"
+(umask 077 && cp "$HOME/Library/Application Support/macelium-example/color" "$overlay")
+chmod 600 "$overlay"

@@ -94,3 +94,25 @@ func TestItemsCarryEveryField(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestTargetsReadsEachAppsList(t *testing.T) {
+	home, apps := t.TempDir(), t.TempDir()
+	componenttest.Write(t, filepath.Join(apps, "one", "targets"), "# a comment\n~/.config/a\n\n  .b  \n/abs/c\n")
+	componenttest.Write(t, filepath.Join(apps, "two", "targets"), "~/.config/a\n~/d\n")
+	got := Targets(&component.Env{Home: home, Apps: apps})
+	want := map[string]Target{
+		filepath.Join(home, ".config/a"): {App: "one", Listed: "~/.config/a"},
+		filepath.Join(home, ".b"):        {App: "one", Listed: ".b"},
+		"/abs/c":                         {App: "one", Listed: "/abs/c"},
+		filepath.Join(home, "d"):         {App: "two", Listed: "~/d"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("targets %+v, want %+v", got, want)
+	}
+	for path, w := range want {
+		w.Path = path
+		if got[path] != w {
+			t.Errorf("%s: %+v, want %+v", path, got[path], w)
+		}
+	}
+}

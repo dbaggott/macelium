@@ -13,6 +13,25 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.18.0
+
+- The apps protocol. An app can report drift of its own with `check`,
+  which runs read-only with a 30 second timeout and prints an item a line,
+  `<key>\t<summary>`, optionally followed by `\t<current>\t<shared>\t<local>`;
+  a failure, a timeout or a malformed line is a failed `hooks` check naming
+  the app. Its items are triaged like any other: Adopt for all Macs runs
+  `adopt <key>` from the change set's root, with `MACELIUM_REPO` naming it,
+  and commits what it changed; Adopt for this Mac only runs
+  `adopt-local <key>`; Restore runs the app's `after-apply`. An item whose
+  `check` reports a local value offers the local-override choices, with
+  `drop-local <key>` removing the override, after the push for an adoption
+  for all Macs. A dotfile target an app lists in `targets` is the app's
+  item: its Adopt for all Macs runs the app's `adopt`, and its Restore
+  `chezmoi apply --force` on it. Older versions ignore the new files.
+- The example app has a color it checks, adopts, keeps for this Mac only in
+  `~/.config/macelium-example/color.local` and sets in `after-apply`, and
+  lists the greeting as a target, adopted into `home/.chezmoidata.toml`.
+
 ## 0.17.0
 
 - macOS settings resolutions. A changed setting adopted for all Macs has its
