@@ -79,17 +79,21 @@ func (s *Session) Apply() int {
 	upgrades := s.upgradeItems()
 	_, _, warnings := s.planSections()
 	awaiting, held := s.awaitingSections()
+	work := len(secs)+len(silent)+len(upgrades) > 0
+	line := s.overview(secs, silent, len(upgrades))
 	s.println()
-	if line := s.overview(secs, silent, len(upgrades)); len(secs)+len(silent)+len(upgrades) > 0 {
+	switch {
+	case work:
 		s.println(line)
-	} else if line != "" {
+	case line != "":
+		// Only a Summarizer's sentence, such as the commits the checkout lacks.
 		s.println("Nothing to apply. " + line)
-	} else {
+	default:
 		s.println(matchesLine(held))
 	}
 	s.printPlanWarnings(warnings)
 	s.printf("%s", awaiting)
-	if len(secs)+len(silent)+len(upgrades) == 0 {
+	if !work {
 		return 0
 	}
 	decisions, status, ok := s.decide(secs, silent)

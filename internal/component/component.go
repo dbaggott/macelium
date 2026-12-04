@@ -62,15 +62,15 @@ type Item struct {
 	// Summary is the item on one line, as plan lists it.
 	Summary string
 	// Resolutions are the ways the item can be resolved, besides Skip. An
-	// item with no restore, or only one restoring all never chooses, is
-	// undecided: plan says what to do about it, and apply asks about it on
-	// its own.
+	// item with no restore, or only one that restoring a whole section in
+	// apply never chooses, is undecided: plan says what to do about it, and
+	// apply asks about it on its own.
 	Resolutions []Resolution
 	// Destructive is an item whose restore removes something from this
-	// Mac, which restoring all never chooses.
+	// Mac, which restoring a whole section never chooses.
 	Destructive bool
 	// Prompts is an item whose restore asks questions of its own, such as
-	// chezmoi init's, which restoring all never chooses.
+	// chezmoi init's, which restoring a whole section never chooses.
 	Prompts bool
 	// Override is set on an item whose declared value is its local
 	// overlay's, which Restore restores.
@@ -92,8 +92,9 @@ type Item struct {
 	Alone bool
 }
 
-// Decided reports whether restoring all chooses the item: it has a
-// restore, which neither removes anything nor asks questions of its own.
+// Decided reports whether restoring a whole section chooses the item: it
+// has a restore, which neither removes anything nor asks questions of its
+// own.
 func (i Item) Decided() bool {
 	return i.Offers(Restore) && !i.Destructive && !i.Prompts
 }

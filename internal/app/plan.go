@@ -35,8 +35,8 @@ func (s *Session) failedChecks() string {
 }
 
 // tally counts the plan's items: those a restore changes, the upgrades,
-// those left undecided, which restoring all does not choose, and the
-// commits the checkout lacks.
+// those left undecided, which restoring a whole section does not choose,
+// and the commits the checkout lacks.
 type tally struct{ change, upgrade, undecided, commits int }
 
 func (s *Session) tally() tally {

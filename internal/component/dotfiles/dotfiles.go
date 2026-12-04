@@ -118,7 +118,7 @@ const staleConfigKey = "dotfile:chezmoi-config"
 
 // staleConfig is the item for a config rendered from an older template.
 // Its restore, chezmoi init, can ask the config template's questions, so
-// restoring all leaves it for apply to ask about on its own.
+// restoring a whole section leaves it for apply to ask about on its own.
 func staleConfig(source string) component.Item {
 	return component.Item{
 		Component: name, Kind: component.Modified, Key: staleConfigKey,
