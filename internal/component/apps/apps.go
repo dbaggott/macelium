@@ -2,8 +2,8 @@
 // <apps>/<app>/after-apply runs with bash after the other restores, and
 // runs again whenever a hook, an app's watches list, or a path one of those
 // lists changes. An app can also report drift of its own and resolve it,
-// through the scripts protocol.go names. A watches list holds a git pathspec a line, relative to the
-// state repo's root. The files hashed are those git lists as tracked or
+// through the scripts protocol.go names. A watches list holds a git
+// pathspec a line, relative to the state repo's root. The files hashed are those git lists as tracked or
 // untracked and not ignored, and that still exist. The state directory
 // keeps the hash from the last run in which every hook succeeded.
 package apps

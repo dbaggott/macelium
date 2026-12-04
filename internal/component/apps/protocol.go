@@ -162,19 +162,15 @@ func runCheck(env *component.Env, app string) ([]line, error) {
 var statusLine = regexp.MustCompile(`^[ ADMR]{2} `)
 
 // targetStatus returns chezmoi status's line for each target that differs,
-// by path.
+// by path. It reads the whole status, since chezmoi fails naming a target
+// it does not manage.
 func targetStatus(env *component.Env, targets map[string]Target) (map[string]string, error) {
 	out := map[string]string{}
 	if len(targets) == 0 {
 		return out, nil
 	}
-	args := []string{"status", "--"}
-	for path := range targets {
-		args = append(args, path)
-	}
-	sort.Strings(args[2:])
 	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
-	text, status := run.Output("chezmoi", args...)
+	text, status := run.Output("chezmoi", "status")
 	if status != 0 {
 		return nil, errors.New(run.Failure("chezmoi status", text, status))
 	}
