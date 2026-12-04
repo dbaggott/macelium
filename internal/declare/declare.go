@@ -16,12 +16,16 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// Declaration is one declaration: its name, its arguments, and the line it
-// starts on.
+// Declaration is one declaration: its name, its arguments, the lines it
+// starts and ends on, and the byte offsets of its start and of its end, a
+// trailing comment left out. Words are its arguments as the file spells
+// them, before quotes, a leading ~ and braces expand: a word may expand to
+// more than one argument.
 type Declaration struct {
-	Name string
-	Args []string
-	Line int
+	Name          string
+	Args, Words   []string
+	Line, EndLine int
+	Start, End    int
 }
 
 // File is a declaration file read: its declarations, and each line that is
@@ -40,6 +44,11 @@ func Read(path string, names []string) (*File, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	return Parse(path, data, names)
+}
+
+// Parse is Read of data, the text of the file at path.
+func Parse(path string, data []byte, names []string) (*File, []string, error) {
 	known := map[string]bool{}
 	for _, n := range names {
 		known[n] = true
@@ -77,7 +86,14 @@ func Read(path string, names []string) (*File, []string, error) {
 			errs = append(errs, fmt.Sprintf("%s:%d: %s: %v", path, line, name, err))
 			continue
 		}
-		f.Declarations = append(f.Declarations, Declaration{Name: name, Args: args, Line: line})
+		words := make([]string, len(call.Args)-1)
+		for i, w := range call.Args[1:] {
+			words[i] = string(data[w.Pos().Offset():w.End().Offset()])
+		}
+		f.Declarations = append(f.Declarations, Declaration{
+			Name: name, Args: args, Words: words, Line: line, EndLine: int(stmt.End().Line()),
+			Start: int(stmt.Pos().Offset()), End: int(stmt.End().Offset()),
+		})
 	}
 	return f, errs, nil
 }

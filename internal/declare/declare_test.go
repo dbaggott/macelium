@@ -34,9 +34,9 @@ flag
 		t.Fatalf("errs %v, stray %v", errs, f.Stray)
 	}
 	want := []Declaration{
-		{"setting", []string{"a", "b c", "d e", "f g"}, 2},
-		{"setting", []string{"/Users/me/x", "/Users/me", "h~", "continued"}, 4},
-		{"flag", nil, 6},
+		{"setting", []string{"a", "b c", "d e", "f g"}, []string{"a", "'b c'", `"d e"`, `f\ g`}, 2, 2, 12, 38},
+		{"setting", []string{"/Users/me/x", "/Users/me", "h~", "continued"}, []string{"~/x", "~", "h~", "continued"}, 4, 5, 59, 89},
+		{"flag", nil, []string{}, 6, 6, 90, 94},
 	}
 	if !reflect.DeepEqual(f.Declarations, want) {
 		t.Errorf("got %#v", f.Declarations)

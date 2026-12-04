@@ -570,7 +570,7 @@ func (c *Component) CannotSkip(env *component.Env, items []component.Item) []com
 	}
 	sharedPath, _ := brewfilePath(env)
 	localPath := LocalBrewfile(env.Home)
-	local, _ := readText(localPath)
+	local, _ := component.ReadText(localPath)
 	var refused []component.Refusal
 	for _, item := range items {
 		if item.Kind != component.Missing {

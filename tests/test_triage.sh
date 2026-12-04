@@ -176,7 +176,7 @@ test_triage_restores_only_the_dotfiles_and_settings_chosen() {
   make_state macelium.conf $'contract 1\n' \
     macos.sh $'setting com.example.triage one string a\nsetting com.example.triage two string b\nrestart_on_change com.example.triage TriageApp\n'
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n'
-  run_tty e 2 1 2 1 y -- "$tool" apply
+  run_tty e 2 1 4 3 y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.b"
   assert_not_contains "$STUB_LOG" "$HOME/.a"

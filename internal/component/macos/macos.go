@@ -53,6 +53,16 @@ type Component struct {
 	// Set when the operator declines Touch ID for sudo, so a run offers it
 	// once.
 	touchIDDeclined bool
+	// What each item the last Check found would adopt, by key: the values
+	// apply showed. Write's own check leaves it alone, so a restore that
+	// runs before the adoptions cannot change what they write.
+	adoptions map[string]adoption
+}
+
+// adoption is a setting that differs, as the list declares it, and the
+// declaration of its value on this Mac, nil when no declaration says it.
+type adoption struct {
+	setting, current *settings.Setting
 }
 
 var (
@@ -143,6 +153,13 @@ func key(s settings.Setting) string {
 // comparison exports afresh: apply's runs after chezmoi apply, whose
 // scripts may have written the keys.
 func (c *Component) Check(env *component.Env, _ bool) {
+	c.adoptions = map[string]adoption{}
+	c.check(env, c.adoptions)
+}
+
+// check is Check, recording what each item would adopt in adoptions, when
+// there is one.
+func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 	c.macos = component.Check{Name: "macos"}
 	c.list, c.differing, c.notes = nil, nil, nil
 	list := c.File
@@ -190,12 +207,13 @@ func (c *Component) Check(env *component.Env, _ bool) {
 			continue
 		}
 		c.differing = append(c.differing, i)
-		items = append(items, component.Item{
+		item := component.Item{
 			Component: name, Kind: component.Modified, Key: key(setting),
 			Current: current, Declared: setting.Declared(), Source: setting.Source, Local: setting.Local,
-			Summary:     fmt.Sprintf("%s: %s → %s", setting.Name(), current, setting.Declared()),
-			Resolutions: []component.Resolution{component.Restore},
-		})
+			Summary: fmt.Sprintf("%s: %s → %s", setting.Name(), current, setting.Declared()),
+		}
+		item.Resolutions, item.Override = resolutions(setting, d, adoptions)
+		items = append(items, item)
 	}
 	c.macos.Found(items)
 }
@@ -332,7 +350,7 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 // sandboxed app's, which warns. alwaysTouchID offers Touch ID for sudo on a
 // run that has no key to write too.
 func (c *Component) Write(x component.Executor, env *component.Env, alwaysTouchID bool) error {
-	c.Check(env, false)
+	c.check(env, nil)
 	if c.macos.Result == component.Error {
 		return errors.New("could not read the macOS settings: " + c.macos.Detail)
 	}

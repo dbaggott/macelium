@@ -157,3 +157,138 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 		}
 	}
 }
+
+// overrideComponent is a test component whose one item its local overlay
+// overrides: it records the overrides it drops and the items it restores,
+// in order.
+type overrideComponent struct {
+	check component.Check
+	calls []string
+}
+
+func (*overrideComponent) Name() string                 { return "override" }
+func (*overrideComponent) Stage() component.Stage       { return component.Machine }
+func (c *overrideComponent) Checks() []*component.Check { return []*component.Check{&c.check} }
+func (*overrideComponent) Warnings() []string           { return nil }
+func (*overrideComponent) Check(*component.Env, bool)   {}
+func (*overrideComponent) Plan(*component.Env) ([]component.Section, []string) {
+	return nil, nil
+}
+
+func (c *overrideComponent) Restore(_ component.Executor, _ *component.Env, items []component.Item) error {
+	for _, item := range items {
+		c.calls = append(c.calls, "restore "+item.Key)
+	}
+	return nil
+}
+
+func (c *overrideComponent) AdoptLocal(_ component.Executor, _ *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
+	for _, item := range items {
+		c.calls = append(c.calls, "adopt-local "+item.Key)
+	}
+	return nil, nil, nil
+}
+
+func (*overrideComponent) Touches(*component.Env, []component.Item) []string {
+	return []string{"override"}
+}
+
+// Adopt writes the shared declaration, a file named override.
+func (c *overrideComponent) Adopt(_ component.Executor, w component.StateWriter, _ *component.Env, items []component.Item) ([]component.Refusal, error) {
+	for _, item := range items {
+		c.calls = append(c.calls, "adopt "+item.Key)
+	}
+	return nil, w.Edit(func(root string) ([]string, error) {
+		return []string{"override"}, os.WriteFile(filepath.Join(root, "override"), []byte("here\n"), 0o644)
+	})
+}
+
+func (c *overrideComponent) DropOverrides(_ component.Executor, _ *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
+	for _, item := range items {
+		c.calls = append(c.calls, "drop "+item.Key)
+	}
+	return nil, nil, nil
+}
+
+// newOverrideComponent returns the component with its one item found.
+func newOverrideComponent() *overrideComponent {
+	c := &overrideComponent{}
+	c.check = component.Check{Name: "override"}
+	c.check.Found([]component.Item{{
+		Component: "override", Kind: component.Modified, Key: "override:thing",
+		Current: "here", Declared: "local", Source: "/local/file", Local: true,
+		Override:    &component.Override{Shared: "shared", Source: "shared/file"},
+		Summary:     "thing: here → local",
+		Resolutions: []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore, component.RestoreShared},
+	}})
+	return c
+}
+
+// overrideAnswers has s take answers, writing each question to out.
+func overrideAnswers(s *Session, out *bytes.Buffer, answers ...string) {
+	s.prompt = func(q string) (string, bool) {
+		out.WriteString(q)
+		if len(answers) == 0 {
+			return "", false
+		}
+		a := answers[0]
+		answers = answers[1:]
+		return a, true
+	}
+}
+
+// D12's prompt and choices come from the engine: an item with an
+// Override, of a component that drops overrides, shows this Mac's, the
+// local and the shared values, offers the five choices, and has its
+// override dropped before its restore when the shared value is restored.
+func TestAnOverriddenItemGetsTheThreeValuesAndRestoreShared(t *testing.T) {
+	s, out := harnessSession(t)
+	c := newOverrideComponent()
+	s.components = []component.Component{c}
+	overrideAnswers(s, out, "e", "4")
+	decisions, _, _, _, ok := s.decide(s.triageEntries(), 0)
+	if !ok || len(decisions) != 1 || decisions[0].choice != component.RestoreShared {
+		t.Fatalf("decisions %+v\n%s", decisions, out)
+	}
+	want := "override: thing: here → local\n" +
+		"  This Mac: here\n  Local:    local (/local/file)\n  Shared:   shared (shared/file)\n" +
+		"  1) Keep this Mac's value, for all Macs, removing the override\n  2) Keep this Mac's value, for this Mac only\n" +
+		"  3) Restore the local value\n  4) Restore the shared value, removing this Mac's override\n  5) Skip\n"
+	if !strings.Contains(out.String(), want) {
+		t.Errorf("triage lacks %q:\n%s", want, out)
+	}
+	if status := s.execute(decisions); status != 0 {
+		t.Fatalf("status %d\n%s", status, out)
+	}
+	if got := strings.Join(c.calls, ", "); got != "drop override:thing, restore override:thing" {
+		t.Errorf("calls: %s", got)
+	}
+}
+
+// Kept for all Macs, the item's override is dropped only once the
+// adoption is published.
+func TestAnOverriddenItemAdoptedForAllMacsDropsItsOverrideAfterThePublish(t *testing.T) {
+	s, out := harnessSession(t)
+	t.Setenv("STUB_CHEZMOI_DATA", `{"name": "Test", "email": "test@example.com"}`)
+	s.findCheckout()
+	c := newOverrideComponent()
+	s.components = []component.Component{c}
+	overrideAnswers(s, out, "e", "1")
+	s.confirm = func(q string, _ bool) int {
+		out.WriteString(q + "\n")
+		return 0
+	}
+	decisions, _, _, _, ok := s.decide(s.triageEntries(), 0)
+	if !ok || len(decisions) != 1 || decisions[0].choice != component.AdoptAll {
+		t.Fatalf("decisions %+v\n%s", decisions, out)
+	}
+	if status := s.execute(decisions); status != 0 {
+		t.Fatalf("status %d\n%s", status, out)
+	}
+	if got := strings.Join(c.calls, ", "); got != "adopt override:thing, drop override:thing" {
+		t.Errorf("calls: %s", got)
+	}
+	if !regexp.MustCompile(`(?s)Commit this and push it.*Removing this Mac's overrides: override`).MatchString(out.String()) {
+		t.Errorf("the override was not dropped after the push:\n%s", out)
+	}
+}

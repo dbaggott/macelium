@@ -122,3 +122,30 @@ PLIST`)
 		t.Errorf("shared %+v: want from %s", items[1], list)
 	}
 }
+
+// A restore's own check, which runs before the adoptions, leaves what they
+// write as the check apply showed found it.
+func TestWriteLeavesTheAdoptionsAsTheLastCheckFoundThem(t *testing.T) {
+	dir := t.TempDir()
+	value := filepath.Join(dir, "value")
+	componenttest.Write(t, value, "5")
+	componenttest.Stub(t, "defaults", `[ "$1" = export ] || exit 0
+printf '<plist version="1.0"><dict><key>k</key><integer>%s</integer><key>j</key><integer>%s</integer></dict></plist>' "$(cat `+value+`)" "$(cat `+value+`)"`)
+	componenttest.Stub(t, "killall", "exit 1")
+	list := filepath.Join(dir, "macos.sh")
+	componenttest.Write(t, list, "setting com.example.d k int 2\nsetting com.example.d j int 2\n")
+	env := &component.Env{Home: dir, Repo: dir, Settings: list}
+	c := NewComponent()
+	c.Check(env, false)
+	if len(c.macos.Items) != 2 {
+		t.Fatalf("items %+v", c.macos.Items)
+	}
+	componenttest.Write(t, value, "7")
+	if err := c.Restore(&componenttest.Executor{}, env, c.macos.Items[1:]); err != nil {
+		t.Fatal(err)
+	}
+	a := c.adoptions["macos:com.example.d:k"]
+	if a.current == nil || a.current.Values[0] != "5" {
+		t.Errorf("the adoption of k: %+v", a.current)
+	}
+}

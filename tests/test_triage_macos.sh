@@ -1,0 +1,251 @@
+# shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and err
+# Triage of the macOS settings: adopting a setting's value on this Mac for
+# all Macs, through macos.sh, or for this Mac only, through macos.local.sh,
+# and, for a setting macos.local.sh overrides, restoring the local or the
+# shared value.
+
+# The chezmoi data that names the adoption commit's author.
+export_author() {
+  export STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
+}
+
+# Takes a domain and the plist entries of its preferences, which the
+# defaults stub then exports.
+prefs() {
+  export STUB_DEFAULTS_DIR=$sandbox/defaults
+  mkdir -p "$STUB_DEFAULTS_DIR"
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>%s</dict></plist>\n' "$2" >"$STUB_DEFAULTS_DIR/$1.plist"
+}
+
+local_list() {
+  echo "$HOME/.config/macelium/macos.local.sh"
+}
+
+local_file() {
+  mkdir -p "$HOME/.config/macelium"
+  printf '%s' "$1" >"$(local_list)"
+}
+
+remote_commits() {
+  git --git-dir="$sandbox/state.git" rev-list --count HEAD
+}
+
+# Prints the lines the remote's last commit adds and removes.
+last_diff() {
+  git --git-dir="$sandbox/state.git" show --format= --unified=0 HEAD | grep '^[-+][^-+]'
+}
+
+test_triage_macos_adopts_a_changed_key_for_all_macs_in_its_line_keeping_the_comment() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'# Keys\nsetting com.example.mac speed int 2 # fast\nsetting com.example.mac other int 1\n'
+  prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>1</integer>'
+  export_author
+  local before
+  before=$(remote_commits)
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "(1 of 1) macos: com.example.mac speed: 5 → 2" "1) Adopt for all Macs" "2) Adopt for this Mac only" \
+    "3) Restore this Mac" "4) Skip" "Apply complete"
+  [[ $(cat "$state/macos.sh") == $'# Keys\nsetting com.example.mac speed int 5 # fast\nsetting com.example.mac other int 1' ]] ||
+    fail "macos.sh: $(cat "$state/macos.sh")"
+  [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
+  [[ $(last_diff) == $'-setting com.example.mac speed int 2 # fast\n+setting com.example.mac speed int 5 # fast' ]] ||
+    fail "the commit's diff: $(last_diff)"
+  assert_not_contains "$STUB_LOG" "defaults write"
+}
+
+test_triage_macos_deletes_an_unset_keys_declaration_for_all_macs_and_leaves_one_unmanaged_for_this_mac() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'setting com.example.mac gone string x # was here\nsetting com.example.mac mine string y\nsetting com.example.mac kept int 1\n'
+  prefs com.example.mac '<key>kept</key><integer>1</integer>'
+  export_author
+  run_tty e 1 2 y y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$state/macos.sh") == $'setting com.example.mac mine string y\nsetting com.example.mac kept int 1' ]] ||
+    fail "macos.sh: $(cat "$state/macos.sh")"
+  [[ $(cat "$(local_list)") == 'unmanaged com.example.mac mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  run plan
+  assert_status 0
+}
+
+test_triage_macos_adopts_a_changed_key_for_this_mac_only_with_mode_0600() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'setting -g com.example.speed int 2\nsetting com.example.mac name string hello\n'
+  prefs NSGlobalDomain '<key>com.example.speed</key><integer>2</integer>'
+  prefs com.example.mac "<key>name</key><string>it's {me}</string>"
+  local head
+  head=$(git -C "$state" rev-parse HEAD)
+  run_tty e 2 y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$(local_list)") == "setting com.example.mac name string 'it'\\''s {me}'" ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  [[ $(stat -f %Lp "$(local_list)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_list)")"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" && -z $(git -C "$state" status --porcelain) ]] || fail "the state repo changed"
+  run plan
+  assert_status 0
+}
+
+test_triage_macos_offers_only_restore_and_skip_for_a_dict() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac shape string flat\n'
+  prefs com.example.mac '<key>shape</key><dict><key>a</key><string>b</string></dict>'
+  run_tty e 2 -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "(1 of 1) macos: com.example.mac shape" "1) Restore this Mac" "2) Skip"
+  assert_not_contains "$out" "Adopt for"
+}
+
+test_triage_macos_refuses_a_declaration_spanning_lines_and_offers_the_editor() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac speed \\\n  int 2\n'
+  prefs com.example.mac '<key>speed</key><integer>5</integer>'
+  export_author
+  run_tty e 1 y n -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "Not adopted: com.example.mac speed: 5 → 2"
+  assert_contains "$out" "macos.sh: line 1 declares com.example.mac speed over more than one line, so macelium won't edit it line by line."
+  assert_contains "$out" "Open $state/macos.sh in your editor to make the change yourself? [y/N]"
+  assert_contains "$out" "Nothing to commit"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
+}
+
+# A key both lists declare, which this Mac has at neither value.
+overridden() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'setting com.example.mac speed int 2 # shared\nsetting com.example.mac other int 1\n'
+  local_file $'# Mine\nsetting com.example.mac speed int 3 # local\n'
+  prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>1</integer>'
+}
+
+test_triage_macos_shows_the_three_values_of_an_overridden_key() {
+  overridden
+  run_tty e 5 -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "(1 of 1) macos: com.example.mac speed: 5 → 3" "  This Mac: 5" "  Local:    3 ($(local_list))" \
+    "  Shared:   2 ($state/macos.sh)" "1) Keep this Mac's value, for all Macs, removing the override" \
+    "2) Keep this Mac's value, for this Mac only" "3) Restore the local value" \
+    "4) Restore the shared value, removing this Mac's override" "5) Skip"
+}
+
+test_triage_macos_keeps_an_overridden_keys_value_on_this_mac_only() {
+  overridden
+  run_tty e 2 y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$(local_list)") == $'# Mine\nsetting com.example.mac speed int 5 # local' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  [[ $(cat "$state/macos.sh") == $'setting com.example.mac speed int 2 # shared\nsetting com.example.mac other int 1' ]] || fail "macos.sh changed"
+}
+
+test_triage_macos_keeps_an_overridden_keys_value_on_all_macs_and_removes_the_override_after_the_push() {
+  overridden
+  export_author
+  local before
+  before=$(remote_commits)
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 0
+  [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
+  [[ $(last_diff) == $'-setting com.example.mac speed int 2 # shared\n+setting com.example.mac speed int 5 # shared' ]] ||
+    fail "the commit's diff: $(last_diff)"
+  [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  assert_order "$out" "Commit this and push it" "Removing this Mac's overrides: macos" "Wrote $(local_list)"
+  run plan
+  assert_status 0
+}
+
+test_triage_macos_leaves_the_override_when_the_push_fails() {
+  overridden
+  export_author
+  printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
+  chmod +x "$sandbox/state.git/hooks/pre-receive"
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "but not pushed"
+  [[ $(cat "$(local_list)") == $'# Mine\nsetting com.example.mac speed int 3 # local' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+}
+
+test_triage_macos_restores_an_overridden_keys_local_value() {
+  overridden
+  run_tty e 3 y -- "$tool" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "defaults write com.example.mac speed -int 3"
+  [[ $(cat "$(local_list)") == $'# Mine\nsetting com.example.mac speed int 3 # local' ]] || fail "macos.local.sh changed"
+}
+
+test_triage_macos_restores_an_overridden_keys_shared_value_and_removes_the_override() {
+  overridden
+  run_tty e 4 y -- "$tool" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "defaults write com.example.mac speed -int 2"
+  assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed -int 3"
+  [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+}
+
+test_triage_macos_appends_a_key_only_this_mac_declares_after_its_domain_when_kept_for_all_macs() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'setting com.example.mac other int 1 # note\n\n# Elsewhere\nsetting com.example.far x int 1\n'
+  local_file $'setting com.example.mac speed int 3\n'
+  prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>1</integer>'
+  prefs com.example.far '<key>x</key><integer>1</integer>'
+  export_author
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "  Shared:   not declared"
+  assert_not_contains "$out" "Restore the shared value"
+  [[ $(cat "$state/macos.sh") == $'setting com.example.mac other int 1 # note\nsetting com.example.mac speed int 5\n\n# Elsewhere\nsetting com.example.far x int 1' ]] ||
+    fail "macos.sh: $(cat "$state/macos.sh")"
+  [[ -z $(cat "$(local_list)") ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+}
+
+test_triage_macos_restores_the_shared_value_of_a_key_at_it_by_removing_the_override_only() {
+  overridden
+  prefs com.example.mac '<key>speed</key><integer>2</integer><key>other</key><integer>1</integer>'
+  run_tty e 2 y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "  This Mac: 2" "1) Restore the local value" "2) Restore the shared value, removing this Mac's override" "3) Skip"
+  assert_not_contains "$out" "Keep this Mac's value"
+  assert_not_contains "$STUB_LOG" "defaults write"
+  [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+}
+
+test_triage_macos_deletes_every_declaration_of_an_unset_key_adopted_for_all_macs() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'setting com.example.mac gone int 1\nsetting com.example.mac kept int 1\nsetting com.example.mac gone int 2\n'
+  prefs com.example.mac '<key>kept</key><integer>1</integer>'
+  export_author
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$state/macos.sh") == 'setting com.example.mac kept int 1' ]] || fail "macos.sh: $(cat "$state/macos.sh")"
+  run plan
+  assert_status 0
+}
+
+# R25: the local edit after the publish fails. It is reported, naming the
+# override, nothing is rolled back, and the item shows again at the next
+# plan.
+test_triage_macos_reports_an_override_it_cannot_remove_after_the_push() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'setting com.example.mac speed int 2\nsetting com.example.mac other int 1\n'
+  local_file $'setting com.example.mac speed int 3; setting com.example.mac other int 1\n'
+  prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>1</integer>'
+  export_author
+  local before
+  before=$(remote_commits)
+  run_tty e 1 y y -- "$tool" apply
+  assert_status 0
+  [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
+  [[ $(cat "$state/macos.sh") == $'setting com.example.mac speed int 5\nsetting com.example.mac other int 1' ]] || fail "macos.sh: $(cat "$state/macos.sh")"
+  assert_contains "$out" "adopted for all Macs, but this Mac's override of com.example.mac speed: 5 → 3 stays: $(local_list): line 1 declares com.example.mac speed and more, so it shows again at the next plan"
+  [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  run plan
+  assert_status 2
+  assert_contains "$out" "com.example.mac speed: 5 → 3"
+}
+
+test_triage_macos_restores_nothing_for_an_override_it_cannot_remove_when_the_editor_is_declined() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'setting com.example.mac speed int 2\nsetting com.example.mac other int 1\n'
+  local_file $'setting com.example.mac speed int 3; setting com.example.mac other int 1\n'
+  prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>1</integer>'
+  run_tty e 4 y n -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "Override not removed: com.example.mac speed: 5 → 3"
+  assert_contains "$out" "restored nothing for com.example.mac speed: 5 → 3, since this Mac's override of it stays"
+  assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed"
+  [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+}
