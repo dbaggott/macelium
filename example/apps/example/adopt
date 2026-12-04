@@ -1,0 +1,24 @@
+#!/bin/bash
+# Takes an item's key. Writes this Mac's value into the state repo, the
+# working directory: the color into color, beside this script, and the greeting,
+# a template's target, into home/.chezmoidata.toml.
+set -euo pipefail
+case $1 in
+  color)
+    cp "$HOME/Library/Application Support/macelium-example/color" "$(dirname "${BASH_SOURCE[0]}")/color"
+    ;;
+  '~/.config/macelium-example/greeting')
+    greeting=$(cat "$HOME/.config/macelium-example/greeting")
+    if [[ $greeting == *[\"\\]* || $greeting == *$'\n'* ]]; then
+      echo "the greeting must be one line with no \" or \\ to adopt" >&2
+      exit 1
+    fi
+    data=home/.chezmoidata.toml
+    awk -v greeting="$greeting" '/^greeting = / { print "greeting = \"" greeting "\""; next } { print }' "$data" >"$data.new"
+    mv "$data.new" "$data"
+    ;;
+  *)
+    echo "no item $1" >&2
+    exit 1
+    ;;
+esac

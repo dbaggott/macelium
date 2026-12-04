@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/term"
 )
@@ -41,6 +42,14 @@ func init() {
 			os.WriteFile(filepath.Join(path, "macelium.conf"), []byte("contract 1\n"), 0o644) == nil &&
 			exec.Command("git", "init", "-q", "-b", "main", path).Run() == nil
 		return "", "", ok
+	}
+}
+
+// The test build's app check timeout, MACELIUM_HARNESS_APP_CHECK_TIMEOUT
+// when set, a duration as time.ParseDuration reads it.
+func init() {
+	if d, err := time.ParseDuration(os.Getenv("MACELIUM_HARNESS_APP_CHECK_TIMEOUT")); err == nil {
+		apps.CheckTimeout = d
 	}
 }
 

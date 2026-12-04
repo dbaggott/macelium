@@ -1,7 +1,8 @@
-// Package apps is the component for the state repo's apps hooks: each
+// Package apps is the component for the state repo's apps: each
 // <apps>/<app>/after-apply runs with bash after the other restores, and
 // runs again whenever a hook, an app's watches list, or a path one of those
-// lists changes. A watches list holds a git pathspec a line, relative to the
+// lists changes. An app can also report drift of its own and resolve it,
+// through the scripts protocol.go names. A watches list holds a git pathspec a line, relative to the
 // state repo's root. The files hashed are those git lists as tracked or
 // untracked and not ignored, and that still exist. The state directory
 // keeps the hash from the last run in which every hook succeeded.
@@ -27,9 +28,17 @@ const name = "apps"
 
 type Component struct {
 	hooks component.Check
+	// What the resolutions of each app item the last Check found need, by
+	// key.
+	items map[string]appItem
 }
 
-var _ component.Restorer = (*Component)(nil)
+var (
+	_ component.Restorer     = (*Component)(nil)
+	_ component.Adopter      = (*Component)(nil)
+	_ component.LocalAdopter = (*Component)(nil)
+	_ component.Overrider    = (*Component)(nil)
+)
 
 func New() component.Component { return NewComponent() }
 
@@ -119,10 +128,16 @@ func shasumLine(hash, path string) string {
 	return hash + "  " + path + "\n"
 }
 
-// Check finds the hooks pending: all of them, as one item, when the hash
-// differs from the one recorded.
+// pendingKey is the key of the item for the hooks pending.
+const pendingKey = "app:after-apply"
+
+// Check finds the hooks pending, all of them as one item when the hash
+// differs from the one recorded, and the items each app's check reports. A
+// check that fails is the hooks check's error, naming its app, with the
+// items the rest found.
 func (c *Component) Check(env *component.Env, _ bool) {
 	c.hooks = component.Check{Name: "hooks"}
+	c.items = nil
 	if env.Repo == "" {
 		c.hooks.Fail(env.RepoDetail)
 		return
@@ -131,21 +146,34 @@ func (c *Component) Check(env *component.Env, _ bool) {
 		c.hooks.Result = component.Skipped
 		return
 	}
+	var items []component.Item
+	var failed []string
+	if pending, err := pendingItem(env); err != nil {
+		failed = append(failed, err.Error())
+	} else if pending != nil {
+		items = append(items, *pending)
+	}
+	appItems, appFailed := c.checkApps(env)
+	c.hooks.Found(append(items, appItems...))
+	if failed = append(failed, appFailed...); len(failed) > 0 {
+		c.hooks.Fail(strings.Join(failed, "\n"))
+	}
+}
+
+// pendingItem returns the item for the hooks pending, or nil when none is.
+func pendingItem(env *component.Env) (*component.Item, error) {
 	hooks := appsHooks(env)
 	if len(hooks) == 0 {
-		c.hooks.Result = component.Clean
-		return
+		return nil, nil
 	}
 	hash, ok := Hash(env)
 	if !ok {
-		c.hooks.Fail("could not hash the apps hooks: " + hash)
-		return
+		return nil, errors.New("could not hash the apps hooks: " + hash)
 	}
 	recorded, err := os.ReadFile(hashFile(env))
 	current := strings.TrimRight(string(recorded), "\n")
 	if err == nil && current == hash {
-		c.hooks.Result = component.Clean
-		return
+		return nil, nil
 	}
 	names := make([]string, len(hooks))
 	for i, h := range hooks {
@@ -156,16 +184,25 @@ func (c *Component) Check(env *component.Env, _ bool) {
 		why = "not run on this machine yet"
 		current = "never run"
 	}
-	c.hooks.Found([]component.Item{{
-		Component: name, Kind: component.Pending, Key: "app:after-apply",
+	return &component.Item{
+		Component: name, Kind: component.Pending, Key: pendingKey,
 		Current: current, Declared: hash, Source: env.Apps,
 		Summary:     fmt.Sprintf("run %s (%s)", strings.Join(names, ", "), why),
 		Resolutions: []component.Resolution{component.Restore},
-	}})
+	}, nil
 }
 
+// Plan lists the hooks pending, then the apps' own items.
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
-	return []component.Section{{Text: component.List("Apps hooks", component.Summaries(c.hooks.Items))}}, nil
+	var pending, own []string
+	for _, item := range c.hooks.Items {
+		if item.Key == pendingKey {
+			pending = append(pending, item.Summary)
+		} else {
+			own = append(own, item.Summary)
+		}
+	}
+	return []component.Section{{Text: component.List("Apps hooks", pending) + component.List("Apps", own)}}, nil
 }
 
 // Run runs every hook, and records the hash when all succeed. One that
@@ -176,18 +213,7 @@ func Run(x component.Executor, env *component.Env) bool {
 		fmt.Fprintf(x.Err(), "could not hash the apps hooks: %s\n", hash)
 		return false
 	}
-	var failed []string
-	for _, hook := range appsHooks(env) {
-		app := hookApp(hook)
-		fmt.Fprintln(x.Out(), app)
-		cmd := exec.Command("bash", hook)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, x.Out(), x.Err()
-		if cmd.Run() != nil {
-			failed = append(failed, app)
-		}
-	}
-	if len(failed) > 0 {
-		fmt.Fprintf(x.Err(), "after-apply failed for %s\n", strings.Join(failed, ", "))
+	if !runHooks(x, appsHooks(env)) {
 		return false
 	}
 	err := os.MkdirAll(env.StateDir, 0o755)
@@ -201,13 +227,67 @@ func Run(x component.Executor, env *component.Env) bool {
 	return true
 }
 
-// Restore runs the hooks, when the plan found them pending.
+// runHooks runs hooks, each with bash, saying which failed. One that fails
+// stops none after it.
+func runHooks(x component.Executor, hooks []string) bool {
+	var failed []string
+	for _, hook := range hooks {
+		app := hookApp(hook)
+		fmt.Fprintln(x.Out(), app)
+		cmd := exec.Command("bash", hook)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, x.Out(), x.Err()
+		if cmd.Run() != nil {
+			failed = append(failed, app)
+		}
+	}
+	if len(failed) > 0 {
+		fmt.Fprintf(x.Err(), "after-apply failed for %s\n", strings.Join(failed, ", "))
+		return false
+	}
+	return true
+}
+
+// Restore restores the items chosen: chezmoi apply for the targets apps
+// list, then every hook when they are pending, else the after-apply of each
+// app with an item chosen.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
-	if len(items) == 0 {
+	var targets []string
+	all := false
+	apps := map[string]bool{}
+	for _, item := range items {
+		meta := c.items[item.Key]
+		switch {
+		case item.Key == pendingKey:
+			all = true
+		case meta.target != "":
+			targets = append(targets, meta.target)
+		default:
+			apps[meta.app] = true
+		}
+	}
+	if len(targets) > 0 {
+		x.Heading("chezmoi apply")
+		if x.Interactive("chezmoi", append([]string{"apply", "--force"}, targets...)...) != 0 {
+			return errors.New("chezmoi apply failed")
+		}
+	}
+	if !all && len(apps) == 0 {
 		return nil
 	}
 	x.Heading("Apps hooks")
-	if !Run(x, env) {
+	if all {
+		if !Run(x, env) {
+			return errors.New("an apps hook failed")
+		}
+		return nil
+	}
+	var hooks []string
+	for _, hook := range appsHooks(env) {
+		if apps[hookApp(hook)] {
+			hooks = append(hooks, hook)
+		}
+	}
+	if !runHooks(x, hooks) {
 		return errors.New("an apps hook failed")
 	}
 	return nil

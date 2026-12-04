@@ -1,6 +1,15 @@
 #!/bin/bash
 # Runs after the other steps, and again whenever this file, the watches list
-# or what it names changes. A real hook reloads an app's config.
+# or what it names changes. A real hook reloads an app's config. This one
+# also sets the example's color: this Mac's own, from color.local, else the
+# one every Mac shares, from color.
 set -euo pipefail
+dir=$(dirname "${BASH_SOURCE[0]}")
 mkdir -p "$HOME/Library/Caches/macelium-example"
 cp "$HOME/.config/macelium-example/greeting" "$HOME/Library/Caches/macelium-example/"
+color=$(cat "$dir/color")
+if [[ -f $HOME/.config/macelium-example/color.local ]]; then
+  color=$(cat "$HOME/.config/macelium-example/color.local")
+fi
+mkdir -p "$HOME/Library/Application Support/macelium-example"
+printf '%s\n' "$color" >"$HOME/Library/Application Support/macelium-example/color"

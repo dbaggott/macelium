@@ -1,0 +1,379 @@
+package apps
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/run"
+)
+
+// The apps protocol: besides after-apply, each of these scripts in an app's
+// directory is optional, and runs with bash. check reports the app's own
+// drift, read-only; adopt <key> writes the state repo for every Mac,
+// adopt-local <key> this Mac's own files, and drop-local <key> removes this
+// Mac's override of a value the state repo declares. targets lists the
+// dotfile targets the app adopts for: chezmoi's item for one becomes the
+// app's.
+
+// CheckTimeout is how long an app's check may run before it is that app's
+// check error.
+var CheckTimeout = 30 * time.Second
+
+// appItem is what an app item's resolutions need: its app, the key its
+// scripts take, and, for a target the app lists, the target's path.
+type appItem struct {
+	app, key, target string
+}
+
+// line is one item an app's check printed: <key>\t<summary>, then, when
+// values is set, \t<current>\t<shared>\t<local>, an empty one being a value
+// the app does not have.
+type line struct {
+	key, summary           string
+	values                 bool
+	current, shared, local string
+}
+
+// Target is a dotfile target an app lists in its targets file: the app,
+// the line naming it and its path on this Mac.
+type Target struct {
+	App, Listed, Path string
+}
+
+// Targets returns the dotfile targets the apps list, by path. A line is a
+// path, from the home directory when it starts ~/ or is relative; blank
+// lines and those starting # are left out.
+func Targets(env *component.Env) map[string]Target {
+	out := map[string]Target{}
+	if env.Apps == "" {
+		return out
+	}
+	files, _ := filepath.Glob(filepath.Join(env.Apps, "*", "targets"))
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil || !paths.IsFile(f) {
+			continue
+		}
+		app := filepath.Base(filepath.Dir(f))
+		for _, l := range strings.Split(string(data), "\n") {
+			l = strings.TrimSpace(l)
+			if l == "" || strings.HasPrefix(l, "#") {
+				continue
+			}
+			path := l
+			if rest, ok := strings.CutPrefix(l, "~/"); ok {
+				path = filepath.Join(env.Home, rest)
+			} else if !filepath.IsAbs(l) {
+				path = filepath.Join(env.Home, l)
+			}
+			path = filepath.Clean(path)
+			if _, taken := out[path]; !taken {
+				out[path] = Target{App: app, Listed: l, Path: path}
+			}
+		}
+	}
+	return out
+}
+
+// script returns the path of an app's script under the apps directory dir,
+// and whether it is a file.
+func script(dir, app, name string) (string, bool) {
+	path := filepath.Join(dir, app, name)
+	return path, paths.IsFile(path)
+}
+
+// appNames returns the apps, the directories under the apps directory.
+func appNames(env *component.Env) []string {
+	entries, _ := os.ReadDir(env.Apps)
+	var names []string
+	for _, e := range entries {
+		if paths.IsDir(filepath.Join(env.Apps, e.Name())) {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
+// runCheck runs an app's check from the checkout, with nothing on stdin and
+// CheckTimeout to finish, and returns the items it printed, or why it
+// failed.
+func runCheck(env *component.Env, app string) ([]line, error) {
+	path, ok := script(env.Apps, app, "check")
+	if !ok {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), CheckTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", path)
+	cmd.Dir = env.Repo
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// Its own process group, so a timeout ends whatever it started too.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	name := "apps/" + app + "/check"
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("%s ran past its %s timeout", name, CheckTimeout)
+	}
+	status := run.Status(err)
+	printed := strings.TrimRight(stdout.String()+stderr.String(), "\n")
+	switch status {
+	case 0:
+		return nil, nil
+	case 2:
+	default:
+		return nil, errors.New(run.Failure(name, printed, status))
+	}
+	var lines []line
+	for _, text := range strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n") {
+		fields := strings.Split(text, "\t")
+		switch {
+		case len(fields) == 2 && fields[0] != "":
+			lines = append(lines, line{key: fields[0], summary: fields[1]})
+		case len(fields) == 5 && fields[0] != "":
+			lines = append(lines, line{key: fields[0], summary: fields[1], values: true, current: fields[2], shared: fields[3], local: fields[4]})
+		default:
+			return nil, fmt.Errorf("%s printed a line that is neither <key>\\t<summary> nor <key>\\t<summary>\\t<current>\\t<shared>\\t<local>: %q", name, text)
+		}
+	}
+	if len(lines) == 0 {
+		return nil, fmt.Errorf("%s exited 2 but printed no item", name)
+	}
+	return lines, nil
+}
+
+// Status lines are two state columns and a path relative to the home
+// directory.
+var statusLine = regexp.MustCompile(`^[ ADMR]{2} `)
+
+// targetStatus returns chezmoi status's line for each target that differs,
+// by path.
+func targetStatus(env *component.Env, targets map[string]Target) (map[string]string, error) {
+	out := map[string]string{}
+	if len(targets) == 0 {
+		return out, nil
+	}
+	args := []string{"status", "--"}
+	for path := range targets {
+		args = append(args, path)
+	}
+	sort.Strings(args[2:])
+	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
+	text, status := run.Output("chezmoi", args...)
+	if status != 0 {
+		return nil, errors.New(run.Failure("chezmoi status", text, status))
+	}
+	for _, l := range strings.Split(text, "\n") {
+		if !statusLine.MatchString(l) {
+			continue
+		}
+		path := filepath.Join(env.Home, l[3:])
+		if _, ok := targets[path]; ok {
+			out[path] = l
+		}
+	}
+	return out, nil
+}
+
+// checkApps runs every app's check at once, and returns their items and the
+// chezmoi items for the targets they list, merged into the app's where its
+// check names the target as targets does, and why any check failed.
+func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
+	apps := appNames(env)
+	lines := make([][]line, len(apps))
+	errs := make([]error, len(apps))
+	var wg sync.WaitGroup
+	for i, app := range apps {
+		wg.Go(func() { lines[i], errs[i] = runCheck(env, app) })
+	}
+	targets := Targets(env)
+	statuses, terr := targetStatus(env, targets)
+	wg.Wait()
+
+	var failed []string
+	var items []component.Item
+	reported := map[string]bool{}
+	for i, app := range apps {
+		if errs[i] != nil {
+			failed = append(failed, errs[i].Error())
+			continue
+		}
+		for _, l := range lines[i] {
+			var target *Target
+			status := ""
+			for path, t := range targets {
+				if t.App == app && t.Listed == l.key {
+					if s, ok := statuses[path]; ok {
+						target, status = &t, s
+					}
+				}
+			}
+			if target != nil {
+				reported[target.Path] = true
+			}
+			items = append(items, c.item(env, app, &l, target, status))
+		}
+	}
+	if terr != nil {
+		failed = append(failed, terr.Error())
+	}
+	var unreported []string
+	for path := range statuses {
+		if !reported[path] {
+			unreported = append(unreported, path)
+		}
+	}
+	sort.Strings(unreported)
+	for _, path := range unreported {
+		t := targets[path]
+		items = append(items, c.item(env, t.App, nil, &t, statuses[path]))
+	}
+	return items, failed
+}
+
+// item returns an app's item: the line its check printed, or chezmoi's
+// status line for a target it lists, or both. Each resolution is the
+// app's script for it: Adopt for all Macs is adopt, for a target only when
+// it is a file edited on this Mac; Adopt for this Mac only is adopt-local,
+// for a target only when the check reports it; Restore is after-apply, or
+// for a target chezmoi apply; and Restore the shared value is drop-local
+// then the restore, offered when the check reports a local value and a
+// shared one.
+func (c *Component) item(env *component.Env, app string, l *line, target *Target, status string) component.Item {
+	dir := filepath.Join(env.Apps, app)
+	has := func(name string) bool { _, ok := script(env.Apps, app, name); return ok }
+	meta := appItem{app: app}
+	it := component.Item{Component: name, Kind: component.Modified, Source: dir}
+	if l != nil {
+		meta.key = l.key
+		it.Summary = app + ": " + l.summary
+	}
+	if target != nil {
+		meta.key, meta.target = target.Listed, target.Path
+		if l == nil {
+			it.Summary = app + ": " + status
+		}
+	}
+	it.Key = "app:" + app + ":" + meta.key
+	restores := target != nil || has("after-apply")
+	if has("adopt") && (target == nil || strings.HasPrefix(status, "MM")) {
+		it.Resolutions = append(it.Resolutions, component.AdoptAll)
+	}
+	if has("adopt-local") && l != nil {
+		it.Resolutions = append(it.Resolutions, component.AdoptLocal)
+	}
+	if restores {
+		it.Resolutions = append(it.Resolutions, component.Restore)
+	}
+	if l != nil && l.values {
+		it.Current = valueOr(l.current, "not set")
+		it.Declared = valueOr(l.shared, "not declared")
+		if l.local != "" {
+			// The declared value is this Mac's own, which Restore restores.
+			it.Declared, it.Source, it.Local = l.local, "", true
+			it.Override = &component.Override{Shared: l.shared}
+			if l.shared != "" {
+				it.Override.Source = dir
+				if restores && has("drop-local") {
+					it.Resolutions = append(it.Resolutions, component.RestoreShared)
+				}
+			}
+		}
+	}
+	if c.items == nil {
+		c.items = map[string]appItem{}
+	}
+	c.items[it.Key] = meta
+	return it
+}
+
+func valueOr(v, none string) string {
+	if v == "" {
+		return none
+	}
+	return v
+}
+
+// runScript runs an app's script with key as its argument from dir, on the
+// terminal, with env added to its environment, and fails naming it when it
+// exits non-zero.
+func runScript(x component.Executor, path, dir, key string, env ...string) error {
+	cmd := exec.Command("bash", path, key)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, x.Out(), x.Err()
+	if status := run.Status(cmd.Run()); status != 0 {
+		return fmt.Errorf("`%s %s` exited %d", path, key, status)
+	}
+	return nil
+}
+
+// Touches returns no path: what an app's adopt writes is what changed
+// while it ran.
+func (c *Component) Touches(*component.Env, []component.Item) []string { return nil }
+
+// Adopt runs each item's app's adopt <key> from w's root, with
+// MACELIUM_REPO naming the root. One that fails stops the adoption, since
+// what it wrote before failing would otherwise be committed.
+func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
+	rel, err := filepath.Rel(env.Repo, env.Apps)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		meta := c.items[item.Key]
+		fmt.Fprintf(x.Out(), "%s: adopt %s\n", meta.app, meta.key)
+		err := w.Run(func(root string) error {
+			path, _ := script(filepath.Join(root, rel), meta.app, "adopt")
+			return runScript(x, path, root, meta.key, "MACELIUM_REPO="+root)
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+// AdoptLocal runs each item's app's adopt-local <key> from the checkout.
+// One that fails is refused, naming it. It returns no file written, since
+// the app's script names none.
+func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
+	return nil, c.runEach(x, env, items, "adopt-local"), nil
+}
+
+// DropOverrides runs each item's app's drop-local <key> from the checkout.
+// One that fails is refused, naming it. It returns no file written, since
+// the app's script names none.
+func (c *Component) DropOverrides(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
+	return nil, c.runEach(x, env, items, "drop-local"), nil
+}
+
+// runEach runs each item's app's script name with its key, from the
+// checkout, and refuses those whose script fails.
+func (c *Component) runEach(x component.Executor, env *component.Env, items []component.Item, name string) []component.Refusal {
+	var refused []component.Refusal
+	for _, item := range items {
+		meta := c.items[item.Key]
+		fmt.Fprintf(x.Out(), "%s: %s %s\n", meta.app, name, meta.key)
+		path, _ := script(env.Apps, meta.app, name)
+		if err := runScript(x, path, env.Repo, meta.key); err != nil {
+			refused = append(refused, component.Refusal{Item: item, Why: err.Error()})
+		}
+	}
+	return refused
+}
