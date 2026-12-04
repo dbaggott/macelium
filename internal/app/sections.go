@@ -396,8 +396,10 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	}
 	s.println()
 	s.println(rule(heading))
+	// A dotfile's heading says what its summary, chezmoi's status line,
+	// would.
 	d, hasDiff := s.diffOf(e)
-	if _, _, isD := s.describe(e); !isD || !hasDiff {
+	if item.Target == "" {
 		s.println("  " + item.Summary)
 		s.printValues(item)
 	}
@@ -409,7 +411,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	def := len(choices)
 	s.println()
 	for i, r := range choices {
-		label := itemChoiceLabel(item, r)
+		label := itemChoiceLabel(e, r)
 		if r == component.Restore && item.Destructive {
 			label += " (removes it)"
 		} else if r == component.Restore && !item.Prompts {
@@ -513,11 +515,16 @@ const (
 
 var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupAdoptLocal, groupAdoptOverride, groupInstall, groupUpgrade, groupSkip}
 
-// groupOf names the go-ahead summary's group of a decision.
+// groupOf names the go-ahead summary's group of a decision: a restore its
+// component names under the group it names.
 func groupOf(d decision) string {
 	overridden := d.item.Override != nil
 	switch d.choice {
 	case component.Restore:
+		if n, ok := d.c.(component.RestoreNamer); ok {
+			_, group := n.RestoreName(d.item)
+			return group
+		}
 		switch {
 		case d.item.Silent:
 			return groupInstall
@@ -557,8 +564,14 @@ func (s *Session) printReady(decisions []decision, upgrades int) {
 		}
 		groups[groupUpgrade] = []string{phrase}
 	}
+	order := groupOrder
+	for g := range groups {
+		if !slices.Contains(order, g) {
+			order = append(slices.Clone(order[:len(order)-1]), g, groupSkip)
+		}
+	}
 	var rows [][]string
-	for _, g := range groupOrder {
+	for _, g := range order {
 		for i, name := range groups[g] {
 			label := ""
 			if i == 0 {

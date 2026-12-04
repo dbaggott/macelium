@@ -49,10 +49,11 @@ func (s *Session) triageEntries() []entry {
 	return entries
 }
 
-// restorable reports whether restoring all chooses e: its item is decided,
-// and its component can make the restore.
+// restorable reports whether a section's "use the repo's version" chooses
+// e: its item is decided and not one to ask about alone, and its component
+// can make the restore.
 func (e entry) restorable() bool {
-	return e.item.Decided() && slices.Contains(e.choices(), component.Restore)
+	return e.item.Decided() && !e.item.Alone && slices.Contains(e.choices(), component.Restore)
 }
 
 // choiceOrder is the order the choices are listed in.
@@ -74,10 +75,15 @@ func choiceLabel(r component.Resolution) string {
 	return "Skip for now"
 }
 
-// itemChoiceLabel is choiceLabel for an item, which names the values an
-// item this Mac's overlay overrides has: this Mac's, the override's and the
-// shared one.
-func itemChoiceLabel(item component.Item, r component.Resolution) string {
+// itemChoiceLabel is choiceLabel for an entry: in its component's words for
+// a restore it names, and naming the values for an item this Mac's overlay
+// overrides: this Mac's, the override's and the shared one.
+func itemChoiceLabel(e entry, r component.Resolution) string {
+	item := e.item
+	if n, ok := e.c.(component.RestoreNamer); ok && r == component.Restore {
+		choice, _ := n.RestoreName(item)
+		return choice
+	}
 	if item.Override == nil {
 		return choiceLabel(r)
 	}

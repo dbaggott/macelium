@@ -86,6 +86,10 @@ type Item struct {
 	// does what its Summary says, which apply shows and skips without
 	// asking.
 	Blocked bool
+	// Alone is an item whose restore replaces something the operator made,
+	// such as a hook they edited, which apply asks about on its own rather
+	// than restoring with the rest of its section.
+	Alone bool
 }
 
 // Decided reports whether restoring all chooses the item: it has a
@@ -344,6 +348,13 @@ type Preparer interface {
 // false for an item it has no such line for.
 type Describer interface {
 	Describe(env *Env, item Item) (name, status string, ok bool)
+}
+
+// RestoreNamer is a component whose restore apply names in its own words,
+// such as reinstalling a hook, rather than as using the repo's version:
+// choice is the item's choice, and group the go-ahead summary's heading.
+type RestoreNamer interface {
+	RestoreName(item Item) (choice, group string)
 }
 
 // Updater is a checkout-stage component that offers to bring the checkout
