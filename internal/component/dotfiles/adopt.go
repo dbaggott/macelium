@@ -45,7 +45,8 @@ func sourceKind(path string) kind {
 }
 
 // companions are the targets that can be adopted for this Mac only, each
-// with the file, sourced by it, that holds this Mac's own lines.
+// with the file that holds this Mac's own lines, which the state repo's
+// version of the target is to read.
 var companions = map[string]string{
 	".zshrc":     ".zshrc.local",
 	".gitconfig": ".gitconfig.local",
