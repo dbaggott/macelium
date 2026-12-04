@@ -16,19 +16,17 @@ macelium refuses a state repo written to a newer contract than its own.
 ## 0.20.0
 
 - mise resolutions for a missing runtime. Adopted for all Macs, its request
-  is removed from `~/.config/mise/config.toml` with
-  `mise unuse --path ~/.config/mise/config.toml <tool>@<request>`, and the
-  file is written into the state repo with `chezmoi re-add`, in the
-  adoption's commit. This is `--path` rather than the `unuse -g` the design
-  first named: `-g` also removes an identical request from
-  `config.local.toml`, before the commit is pushed. The runtime is not
-  adopted, and `apply` says why, when the file's source is a template, when
-  the file has changes its source does not, which `re-add` would commit
-  with it, when the request is not one version, or when `unuse` removes
-  nothing. Adopted for this Mac only, the whole tool, every version of it,
-  is added to `disable_tools` under `[settings]` in
-  `~/.config/mise/config.local.toml`, created with mode 0600 when absent,
-  with nothing else in the file changed.
+  is removed from the source of `~/.config/mise/config.toml` in the state
+  repo with `mise unuse --no-prune --path <source> <tool>@<request>`, in the
+  adoption's commit; nothing is uninstalled, and nothing on this Mac
+  changes until the push. `--path` is used rather than `unuse -g`, which
+  also removes an identical request from `config.local.toml`. The runtime
+  is not adopted, and `apply` says why, when the source is a template, when
+  the request is not one version, or when `unuse` removes nothing. Adopted
+  for this Mac only, the whole tool, every version of it, is added to
+  `disable_tools` under `[settings]` in `~/.config/mise/config.local.toml`,
+  created with mode 0600 when absent, with nothing else in the file
+  changed.
 - A runtime `config.local.toml` requests shows the local and the shared
   requests, and offers: leave it uninstalled on all Macs, as above, then,
   once the adoption is pushed, remove the local request; leave it
@@ -38,6 +36,15 @@ macelium refuses a state repo written to a newer contract than its own.
   installing it nor all Macs is offered. A request or a `disable_tools`
   setting that is not one simple line in its table is never edited:
   `apply` offers to open `config.local.toml` in `$EDITOR` instead.
+- After an adoption for all Macs is pushed, `apply` runs
+  `chezmoi apply --force` on each dotfile chezmoi manages whose source the
+  commit changed and whose file on this Mac matched its source before the
+  adoption's writers ran, so this Mac has what was published. Any other
+  dotfile the commit changed, such as one with edits the operator skipped,
+  is not forced and shows as drift at the next plan. A `chezmoi apply` that
+  fails is a warning, with nothing rolled back, and what it left shows at
+  the next plan. No adopted item's restore runs then: a runtime adopted as
+  not installed is not installed.
 - A mise item's declared value is now the request as the config writes it,
   such as `22`, rather than the version it resolves to.
 

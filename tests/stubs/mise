@@ -2,7 +2,7 @@
 # Records the call. ls --missing prints $STUB_MISE_MISSING, else finds no
 # runtime missing. config get --file <file> tools."<tool>" prints the
 # request a `<tool> = "<request>"` line in the file makes, failing as mise
-# does when there is none. unuse --path <file> <tool>@<request> deletes
+# does when there is none. unuse --no-prune --path <file> <tool>@<request> deletes
 # that line from the file, or, as mise does, warns and exits 0 when there
 # is none.
 echo "mise $*" >>"$STUB_LOG"
@@ -25,10 +25,10 @@ case "${1:-} ${2:-}" in
     fi
     printf '%s\n' "$found"
     ;;
-  "unuse --path")
-    file=$3 tool=${4%@*} version=${4##*@}
+  "unuse --no-prune")
+    file=$4 tool=${5%@*} version=${5##*@}
     if [[ $(request_of "$file" "$tool") != "$version" ]]; then
-      echo "mise WARN no matching tool request found for $4 in $file; nothing was removed" >&2
+      echo "mise WARN no matching tool request found for $5 in $file; nothing was removed" >&2
       exit 0
     fi
     grep -v "^\"\{0,1\}$tool\"\{0,1\} *= *\"$version\"" "$file" >"$file.new"

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 )
@@ -422,7 +423,7 @@ func chosen(decisions []decision, c component.Component, r component.Resolution)
 
 // execute carries out the decisions: this Mac's overlay writes, the
 // restores in registry order, then one change set for every adoption for
-// every Mac. It returns apply's exit status.
+// every Mac, after whose push the dotfiles it changed are brought in line. It returns apply's exit status.
 func (s *Session) execute(decisions []decision) int {
 	x := s.executor()
 	env := s.env()
@@ -577,7 +578,8 @@ func (s *Session) wrote(overlays, written []string) []string {
 
 // adopt writes the adoptions for every Mac through cs, then commits and
 // pushes them, and once they are pushed removes this Mac's overrides of
-// the items adopted, returning overlays with the files that wrote. An item
+// the items adopted and brings the dotfiles the push changed in line
+// (converge), returning overlays with the files that wrote. An item
 // edited for by hand already, which the writer then finds nothing to do
 // for, counts as adopted. On a stop it reverts what the change set's
 // writers changed, says why, and returns false, with no override removed.
@@ -591,6 +593,9 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		s.stopKeeping(why, overlays)
 		return overlays, false
 	}
+	// Which deployed files match their sources, before any writer runs, is
+	// what the convergence after the push goes by.
+	differing, recordErr := dotfiles.Differing(env)
 	for _, c := range adopting {
 		items := chosen(decisions, c, component.AdoptAll)
 		s.heading("Adopting for all Macs: " + c.Name())
@@ -646,7 +651,45 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		s.stopKeeping("committed in "+cs.Root+", but not pushed: "+err.Error(), overlays)
 		return overlays, false
 	}
-	return s.dropAdoptedOverrides(adopting, adopted, overlays), true
+	overlays = s.dropAdoptedOverrides(adopting, adopted, overlays)
+	if cs.Mode == staterepo.Push {
+		s.converge(cs, differing, recordErr)
+	}
+	return overlays, true
+}
+
+// converge brings this Mac's deployed files in line with what was just
+// published: chezmoi apply --force on each target chezmoi manages whose
+// source the change set changed and whose live file matched its source
+// before the writers ran, differing being those that did not. Any other
+// changed target, such as one whose edits the operator kept, is not forced
+// and shows as drift at the next plan. No adopted item's restore runs: an
+// adoption takes this Mac's own value. A failure is a warning, with nothing
+// rolled back, and what it left shows again at the next plan.
+func (s *Session) converge(cs *staterepo.ChangeSet, differing map[string]bool, recordErr error) {
+	const later = ", so this Mac's dotfiles that differ from what was published show at the next plan"
+	if recordErr != nil {
+		s.warn("could not tell which dotfiles matched their sources before the adoption: " + recordErr.Error() + later)
+		return
+	}
+	targets, err := dotfiles.Deployed(s.env(), cs.Root, cs.Paths())
+	if err != nil {
+		s.warn("could not find the dotfiles the adoption changed: " + err.Error() + later)
+		return
+	}
+	var force []string
+	for _, target := range targets {
+		if !differing[target] {
+			force = append(force, target)
+		}
+	}
+	if len(force) == 0 {
+		return
+	}
+	s.heading("Bringing this Mac's dotfiles in line with what was published")
+	if s.interactive("chezmoi", append([]string{"apply", "--force"}, force...)...) != 0 {
+		s.warn("chezmoi apply failed on " + strings.Join(force, ", ") + later)
+	}
 }
 
 // dropAdoptedOverrides removes this Mac's overrides of the items adopted

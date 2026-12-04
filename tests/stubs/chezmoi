@@ -10,7 +10,11 @@
 # directory, which is --source's, else $STUB_SOURCE_PATH and its
 # .chezmoiroot. source-path <target> names a mapped target's source, re-add
 # copies each target to its source, and --source <dir> status <target>
-# prints $STUB_CHEZMOI_RECHECK.
+# prints $STUB_CHEZMOI_RECHECK. target-path <source>... names each source's
+# target: a mapped one's, else the path under $HOME that the source's path
+# under the source directory names, failing for a source outside it. With
+# $STUB_CHEZMOI_APPLY_COPIES set, apply copies each mapped target's source
+# over it, and with $STUB_CHEZMOI_APPLY_FAILS set, apply fails.
 echo "chezmoi $*" >>"$STUB_LOG"
 source_dir='' recheck=''
 if [[ ${1:-} == --source ]]; then
@@ -35,7 +39,30 @@ source_of() {
   return 1
 }
 
+# Takes a source's path. Prints its target's, failing for a source outside
+# the source directory.
+target_of() {
+  local line
+  while IFS= read -r line; do
+    if [[ -n $line && $source_dir/${line#*$'\t'} == "$1" ]]; then
+      printf '%s/%s\n' "$HOME" "${line%%$'\t'*}"
+      return 0
+    fi
+  done <<<"${STUB_CHEZMOI_SOURCES:-}"
+  if [[ $1 != "$source_dir"/* ]]; then
+    echo "chezmoi: $1: not in $source_dir" >&2
+    return 1
+  fi
+  printf '%s/%s\n' "$HOME" "${1#"$source_dir"/}"
+}
+
 case ${1:-} in
+  target-path)
+    shift
+    for source in "$@"; do
+      target_of "$source" || exit 1
+    done
+    ;;
   source-path)
     if [[ -n ${2:-} ]]; then
       source_of "$2" || exit 1
@@ -60,6 +87,15 @@ case ${1:-} in
   data) if [[ -n ${STUB_CHEZMOI_DATA:-} ]]; then printf "%s\n" "$STUB_CHEZMOI_DATA"; else echo "{}"; fi ;;
   init) echo "STUB chezmoi init" ;;
   apply)
+    if [[ -n ${STUB_CHEZMOI_APPLY_FAILS:-} ]]; then
+      echo "chezmoi: apply failed" >&2
+      exit 1
+    fi
+    if [[ -n ${STUB_CHEZMOI_APPLY_COPIES:-} ]]; then
+      for target in "${@:2}"; do
+        if [[ $target != --* ]] && source=$(source_of "$target" 2>/dev/null); then cp "$source" "$target"; fi
+      done
+    fi
     if [[ -n ${STUB_CHEZMOI_APPLY_READS:-} ]]; then
       if read -r -t 1 line; then echo "read stdin: $line" >>"$STUB_LOG"; fi
       if { read -r -t 1 -u 3 line; } 2>/dev/null; then echo "read fd 3: $line" >>"$STUB_LOG"; fi

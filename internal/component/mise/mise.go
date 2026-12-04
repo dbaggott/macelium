@@ -316,57 +316,52 @@ func unuseRequest(item component.Item) string {
 	return tool(item) + "@" + request
 }
 
-// Adopt leaves each item's runtime uninstalled on all Macs: it removes its
-// request from the global config with mise unuse --path, which, unlike
-// unuse -g, leaves an identical request in this Mac's own config alone,
-// then writes that config into its source under w's root with chezmoi
-// re-add. It refuses every item when that source is not a plain file, such
-// as a template, or when the config differs from it already, since re-add
-// would commit that too; and an item whose request is not one version, or
-// whose unuse removed nothing.
+// Adopt leaves each item's runtime uninstalled on all Macs: it removes the
+// item's request from the global config's source under w's root with mise
+// unuse --no-prune --path, which edits that one file and uninstalls
+// nothing, so this Mac changes only once apply brings its deployed files in
+// line after the publish. It refuses every item when that source is not a
+// plain file, such as a template, and an item whose request is not one
+// version, or whose unuse removed nothing, as mise reports that only as a
+// warning.
 func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
-	target := sharedConfig(env.Home)
 	var refused []component.Refusal
-	refuseAll := func(why string) ([]component.Refusal, error) {
+	source, why := dotfiles.PlainSource(env, sharedConfig(env.Home))
+	if why != "" {
 		for _, item := range items {
 			refused = append(refused, component.Refusal{Item: item, Why: why})
 		}
 		return refused, nil
 	}
-	source, why := dotfiles.PlainSource(env, target)
-	if why != "" {
-		return refuseAll(why)
-	}
-	before, err := os.ReadFile(target)
+	rel, err := filepath.Rel(env.Repo, source)
 	if err != nil {
 		return nil, err
 	}
-	if was, err := os.ReadFile(source); err != nil || !bytes.Equal(was, before) {
-		return refuseAll(target + " has changes its source " + source + " does not, which re-add would commit with it; resolve them as dotfile drift first")
-	}
-	unused := 0
-	for _, item := range items {
-		spec := unuseRequest(item)
-		if spec == "" {
-			refused = append(refused, component.Refusal{Item: item, Why: target + " requests " + tool(item) + " as something other than one version"})
-			continue
-		}
-		if out, status := run.Capture(nil, "mise", "-C", env.Home, "unuse", "--path", target, spec); status != 0 {
-			return refused, errors.New(run.Failure("mise unuse "+spec, out, status))
-		}
-		after, err := os.ReadFile(target)
+	err = w.Run(func(root string) error {
+		path := filepath.Join(root, rel)
+		before, err := os.ReadFile(path)
 		if err != nil {
-			return refused, err
+			return err
 		}
-		if bytes.Equal(after, before) {
-			refused = append(refused, component.Refusal{Item: item, Why: "mise unuse found no request " + spec + " in " + target})
-			continue
+		for _, item := range items {
+			spec := unuseRequest(item)
+			if spec == "" {
+				refused = append(refused, component.Refusal{Item: item, Why: rel + " requests " + tool(item) + " as something other than one version"})
+				continue
+			}
+			if out, status := run.Capture(nil, "mise", "-C", env.Home, "unuse", "--no-prune", "--path", path, spec); status != 0 {
+				return errors.New(run.Failure("mise unuse "+spec, out, status))
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if bytes.Equal(after, before) {
+				refused = append(refused, component.Refusal{Item: item, Why: "mise unuse found no request " + spec + " in " + rel})
+			}
+			before = after
 		}
-		before = after
-		unused++
-	}
-	if unused == 0 {
-		return refused, nil
-	}
-	return refused, dotfiles.ReAdd(w, []string{target})
+		return nil
+	})
+	return refused, err
 }
