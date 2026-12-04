@@ -25,7 +25,11 @@ dotfile() {
 
 # An $EDITOR that records the path it was given and adds a line to it.
 editor_stub() {
-  printf '#!/bin/bash\necho "$1" >>"%s/edited"\necho edited >>"$1"\n' "$sandbox" >"$sandbox/bin/editor"
+  cat >"$sandbox/bin/editor" <<EOF
+#!/bin/bash
+echo "\$1" >>"$sandbox/edited"
+echo edited >>"\$1"
+EOF
   chmod +x "$sandbox/bin/editor"
   export EDITOR=$sandbox/bin/editor
 }

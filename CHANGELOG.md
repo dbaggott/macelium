@@ -13,6 +13,40 @@ macelium refuses a state repo written to a newer contract than its own.
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.16.0
+
+- Dotfile resolutions in `apply`. A file edited on this Mac (`MM` in
+  `chezmoi status`) offers adopt choices by its source, from
+  `chezmoi source-path`:
+  - A plain file: Adopt for all Macs runs
+    `chezmoi --source <root> re-add <file>` on the change set's working
+    root, and commits the paths `re-add` changed. For `~/.zshrc` and
+    `~/.gitconfig`, when the file only adds lines to its source, Adopt for
+    this Mac only moves the added lines into `~/.zshrc.local` or
+    `~/.gitconfig.local`, created with mode 0600, a `.gitconfig` line led by
+    its section's header, then restores the file with
+    `chezmoi apply --force`.
+  - A template or a `modify_` script, which `re-add` skips: Adopt for all
+    Macs opens its source in `$EDITOR`, then asks chezmoi whether the file
+    still differs from the edited source, offering to edit again while it
+    does.
+  - Anything else, as every other status code: Restore and Skip only.
+    A ` M` file, changed in the repo rather than on this Mac, is one of
+    these, since adopting it would revert the repo's change.
+- A chezmoi config rendered from an older config template now offers
+  Restore, which runs `chezmoi init` before `chezmoi apply`. Since
+  `chezmoi init` can ask the config template's questions, restoring all
+  never chooses it: `apply` asks about it on its own, and plan still counts
+  it undecided.
+- Deliberate change to the tests (R4): the two triage tests that used the
+  stale config as their item offering only Skip,
+  `test_triage_takes_restore_all_as_the_go_ahead_when_the_rest_offer_only_skip`
+  and `test_triage_asks_before_upgrading_when_every_item_offers_only_skip`,
+  use the guard hooks under a `core.hooksPath` set in git's global config
+  instead, with their assertions unchanged.
+- `example/` gains a plain dotfile,
+  `home/dot_config/macelium-example/plain`.
+
 ## 0.15.0
 
 - `apply` triages the plan item by item, and decides before it changes

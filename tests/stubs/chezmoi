@@ -12,7 +12,7 @@
 # copies each target to its source, and --source <dir> status <target>
 # prints $STUB_CHEZMOI_RECHECK.
 echo "chezmoi $*" >>"$STUB_LOG"
-source_dir= recheck=
+source_dir='' recheck=''
 if [[ ${1:-} == --source ]]; then
   source_dir=$2 recheck=1
   shift 2
