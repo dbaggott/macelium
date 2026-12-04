@@ -265,9 +265,9 @@ func Current(env *component.Env) (bool, error) {
 
 // Converge runs the hooks of the apps whose hook, watches list or a file it
 // names is among changed, paths relative to the state repo's root, then
-// records the hash. Recording it is right only when no hook was pending
-// before changed changed (Current), which the caller checks: the other
-// apps' hooks then have nothing to run for.
+// records the hash. The caller calls it only when no hook was pending
+// before those paths changed (Current), so the other apps' hooks have
+// nothing to run for.
 func Converge(x component.Executor, env *component.Env, changed []string) error {
 	if env.Repo == "" || !paths.IsDir(env.Apps) {
 		return nil

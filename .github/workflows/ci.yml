@@ -99,7 +99,8 @@ jobs:
       # under expect, which answers each item by the label of the choice
       # its rules name for it, and fails on an item no rule names. The
       # planted tokens are made here, never committed to this repo, and the
-      # step ends with this Mac's files as the step above left them.
+      # step puts back the files it changed on this Mac, outside its state
+      # repo and that repo's remote.
       - name: Triage the example, then publish it
         timeout-minutes: 20
         env:
@@ -186,7 +187,8 @@ jobs:
           }
 
           # Prints a line planting a token, in gitleaks' generic-api-key
-          # form, that gitleaks finds.
+          # form, that gitleaks finds: a random one once passed the guard
+          # hook unfound (observed, cause not confirmed).
           token() {
             local line attempt
             for attempt in 1 2 3 4 5; do
@@ -310,8 +312,8 @@ jobs:
           fi
           [[ ! -e ~/.local/state/macelium/pending.json ]] || fail "A3: the pending record stays: $(cat ~/.local/state/macelium/pending.json)"
 
-          # This Mac's files as the step above left them, with no planted
-          # token outside this step's state repo and its remote.
+          # This Mac's files as the step above left them, so no planted token
+          # is left outside this step's state repo and its remote.
           brew uninstall --cask "$cask"
           rm "$overlays/Brewfile.local" "$overlays/macos.local.sh"
           cp "example/$plain_source" "$plain"
