@@ -2,11 +2,13 @@
 # Records the call, and appends any Brewfile it reads on stdin to $STUB_BREW_STDIN after a line naming the
 # call. `bundle cleanup` lists $STUB_BREW_UNLISTED, a formula a line, and $STUB_BREW_UNLISTED_CASKS, a cask a
 # line, as installed but not listed; `bundle check` lists $STUB_BREW_MISSING, an entry a line as brew bundle
-# check names it ("Formula <name>"), as not installed, and without --no-upgrade lists $STUB_BREW_OUTDATED, an
-# entry a line the same way, as having an upgrade; every other check finds nothing. A plain `bundle --file=<path>` or `bundle
-# --file=-` prints $STUB_BREW_BUNDLE_OUTPUT, then fails when $STUB_BREW_BUNDLE_FAILS is set. `upgrade` fails
-# when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--cache` prints $STUB_BREW_CACHE,
-# and `bundle dump` prints $STUB_BREW_DUMP.
+# check names it ("Formula <name>"), as not installed, $STUB_BREW_UNMET, a line each as brew bundle check words
+# it ("Formula <name> needs to be unlinked."), and without --no-upgrade $STUB_BREW_OUTDATED, an entry a line
+# named as in $STUB_BREW_MISSING, as having an upgrade; every other check finds nothing. `list --pinned
+# --formula` prints $STUB_BREW_PINNED, and `list --pinned --cask` $STUB_BREW_PINNED_CASKS. A plain `bundle
+# --file=<path>` or `bundle --file=-` prints $STUB_BREW_BUNDLE_OUTPUT, then fails when $STUB_BREW_BUNDLE_FAILS
+# is set. `upgrade` fails when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--cache`
+# prints $STUB_BREW_CACHE, and `bundle dump` prints $STUB_BREW_DUMP.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
   [[ -n ${STUB_BREW_DUMP:-} ]] && printf '%s\n' "$STUB_BREW_DUMP"
@@ -27,6 +29,15 @@ case ${1:-} in
   --cache)
     echo "${STUB_BREW_CACHE:?}"
     ;;
+  list)
+    if [[ " $* " == *" --pinned "* ]]; then
+      if [[ " $* " == *" --cask "* ]]; then
+        [[ -n ${STUB_BREW_PINNED_CASKS:-} ]] && printf '%s\n' "$STUB_BREW_PINNED_CASKS"
+      else
+        [[ -n ${STUB_BREW_PINNED:-} ]] && printf '%s\n' "$STUB_BREW_PINNED"
+      fi
+    fi
+    ;;
   upgrade)
     if [[ -n ${STUB_BREW_UPGRADE_FAILS:-} ]]; then
       echo "Error: $2: the upgrade failed" >&2
@@ -41,6 +52,12 @@ case ${1:-} in
           while IFS= read -r entry; do
             echo "→ $entry needs to be installed."
           done <<<"$STUB_BREW_MISSING"
+          found=1
+        fi
+        if [[ -n ${STUB_BREW_UNMET:-} ]]; then
+          while IFS= read -r entry; do
+            echo "→ $entry"
+          done <<<"$STUB_BREW_UNMET"
           found=1
         fi
         if [[ -n ${STUB_BREW_OUTDATED:-} && " $* " != *" --no-upgrade "* ]]; then
