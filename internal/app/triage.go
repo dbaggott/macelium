@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -617,6 +618,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	// Which deployed files match their sources, before any writer runs, is
 	// what the convergence after the push goes by.
 	differing, recordErr := dotfiles.Differing(env)
+	hooksCurrent, hooksErr := apps.Current(env)
 	for _, c := range adopting {
 		items := chosen(decisions, c, component.AdoptAll)
 		s.heading("Adopting for all Macs: " + c.Name())
@@ -688,6 +690,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	}
 	overlays = s.dropAdoptedOverrides(adopting, adopted, overlays)
 	s.converge(cs, differing, recordErr)
+	s.convergeHooks(cs, hooksCurrent, hooksErr)
 	return overlays, true
 }
 
@@ -725,6 +728,25 @@ func (s *Session) converge(cs *staterepo.ChangeSet, differing map[string]bool, r
 	s.heading("Bringing this Mac's dotfiles in line with what was published")
 	if s.interactive("chezmoi", append([]string{"apply", "--force"}, force...)...) != 0 {
 		s.warn("chezmoi apply failed on " + strings.Join(force, ", ") + later)
+	}
+}
+
+// convergeHooks runs, after the push, the after-apply of each app whose
+// hook, watches list or watched files the change set changed, and records
+// the hooks as run, when none was pending before the writers ran (current).
+// When one was, they stay pending, for the next plan to show as before. A
+// failure is a warning, with nothing rolled back.
+func (s *Session) convergeHooks(cs *staterepo.ChangeSet, current bool, err error) {
+	const later = ", so the apps hooks show as pending at the next plan"
+	if err != nil {
+		s.warn("could not tell whether the apps hooks had run before the adoption: " + err.Error() + later)
+		return
+	}
+	if !current {
+		return
+	}
+	if err := apps.Converge(s.executor(), s.env(), cs.Paths()); err != nil {
+		s.warn(err.Error() + later)
 	}
 }
 

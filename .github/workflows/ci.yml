@@ -91,6 +91,242 @@ jobs:
           echo "plan exited $status"
           [[ $status != 1 ]]
 
+      # A1 to A3 of https://github.com/dbaggott/macelium/issues/50, on the
+      # runner the step above bootstrapped from the example, with its bare
+      # repo as the remote. The runner's own Homebrew packages are listed for
+      # this Mac only first, in Brewfile.local, so plan finds nothing before
+      # the drift is made, and nothing after it is resolved. Each apply runs
+      # under expect, which answers each item by the label of the choice
+      # its rules name for it, and fails on an item no rule names. The
+      # planted tokens are made here, never committed to this repo, and once
+      # every check passes, the step puts back the files it changed on this
+      # Mac, outside its state repo and that repo's remote; a failure skips
+      # every later step but the bootstrap log's, which reads none of them.
+      - name: Triage the example, then publish it
+        timeout-minutes: 20
+        env:
+          HOMEBREW_NO_ASK: 1
+          # The runner's packages are listed, so brew bundle would otherwise
+          # upgrade each one that is outdated.
+          HOMEBREW_BUNDLE_NO_UPGRADE: 1
+        run: |
+          set -euo pipefail
+          state="$RUNNER_TEMP/state" remote="$RUNNER_TEMP/state.git"
+          export MACELIUM="$GITHUB_WORKSPACE/macelium"
+          domain=com.example.macelium-example cask=font-fira-code
+          overlays=~/.config/macelium
+          plain=~/.config/macelium-example/plain greeting=~/.config/macelium-example/greeting
+          plain_source=home/dot_config/macelium-example/plain
+          url=https://github.com/example/state/pull/1
+
+          fail() {
+            echo "$*"
+            exit 1
+          }
+
+          # Takes a log. Runs macelium apply, answering each prompt, and
+          # exits with its status, its output in the log with no colors.
+          # $RULES holds a line per item it expects: a regular expression its
+          # "(n of m)" line matches, then " => ", then the label of the
+          # choice to make. $REMEDY is the remedy to choose on a gitleaks
+          # finding, after $AT_REMEDY, when set, succeeds; with no $REMEDY,
+          # a finding fails the run.
+          apply_with() {
+            /usr/bin/expect -c '
+              set timeout 300
+              set rules {}
+              foreach line [split $env(RULES) "\n"] {
+                set i [string first " => " $line]
+                if {$i >= 0} { lappend rules [string range $line 0 [expr {$i - 1}]] [string range $line [expr {$i + 4}] end] }
+              }
+              set item ""
+              set labels [dict create]
+              spawn $env(MACELIUM) apply
+              expect {
+                -re {\(\d+ of \d+\) ([^\r\n]+)(?=\r?\n)} {
+                  set item $expect_out(1,string)
+                  set labels [dict create]
+                  exp_continue
+                }
+                -re {\n  (\d+)\) ([^\r\n]+)(?=\r?\n)} { dict set labels $expect_out(2,string) $expect_out(1,string); exp_continue }
+                -ex {or go through each? [Y/e/n] } { send "e\r"; exp_continue }
+                -re {Choose [0-9, or]+ \[\d+\]: } {
+                  set want ""
+                  foreach {re label} $rules { if {$want eq "" && [regexp -- $re $item]} { set want $label } }
+                  if {$want eq ""} { puts "\nexpect: no rule names the item: $item"; exit 1 }
+                  if {![dict exists $labels $want]} { puts "\nexpect: $item does not offer: $want"; exit 1 }
+                  send "[dict get $labels $want]\r"
+                  exp_continue
+                }
+                -ex {Choose 1, 2 or 3: } {
+                  if {![info exists env(REMEDY)]} { puts "\nexpect: gitleaks found a secret where none was planted"; exit 1 }
+                  if {[info exists env(AT_REMEDY)] && [catch {exec bash -c $env(AT_REMEDY)}]} {
+                    puts "\nexpect: at the remedy, the commit or the push was made"
+                    exit 1
+                  }
+                  send "$env(REMEDY)\r"
+                  exp_continue
+                }
+                -ex {Go ahead? [Y/n] } { send "y\r"; exp_continue }
+                -re {Commit this and push it to [^\r\n]*\? \[(Y/n|y/N)\] } { send "y\r"; exp_continue }
+                -re {\nName( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
+                -re {\nEmail( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
+                -re {[^\r\n]+(?=[\r\n])} { exp_continue }
+                timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
+                eof
+              }
+              exit [lindex [wait] 3]
+            ' | tr -d '\r' | sed -E "s/$(printf '\033')\\[[0-9;]*m//g" | tee "$1"
+          }
+
+          # Takes a log. Runs plan, its output in the log with no colors, and
+          # prints its exit status.
+          plan_status() {
+            local status=0
+            script -q /dev/null "$MACELIUM" plan </dev/null | tr -d '\r' | sed -E "s/$(printf '\033')\\[[0-9;]*m//g" >"$1" || status=$?
+            echo "$status"
+          }
+
+          # Prints a line planting a token, in gitleaks' generic-api-key
+          # form, that gitleaks finds: a random one once passed the guard
+          # hook unfound (observed, cause not confirmed).
+          token() {
+            local line attempt found
+            for attempt in 1 2 3 4 5; do
+              line="api_key = \"$(openssl rand -base64 33 | tr -dc 'A-Za-z0-9')\""
+              found=0
+              gitleaks stdin --no-banner --log-level error --exit-code 3 <<<"$line" >/dev/null || found=$?
+              case $found in
+                3)
+                  echo "$line"
+                  return
+                  ;;
+                0) ;;
+                *) fail "gitleaks stdin exited $found" ;;
+              esac
+            done
+            fail "gitleaks found none of $attempt tokens"
+          }
+
+          mkdir -p "$overlays"
+          brew bundle dump --file=- --formula --cask --tap |
+            { grep -v -e '^brew "hello"$' -e '"dbaggott/tap' || true; } >"$overlays/Brewfile.local"
+          status=$(plan_status "$RUNNER_TEMP/plan-before.log")
+          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/plan-before.log"; fail "before any change, plan exited $status"; }
+
+          # A1: five drift items, each resolved its own way.
+          head=$(git --git-dir="$remote" rev-parse main)
+          brew install --cask "$cask"
+          echo "edited on this Mac" >>"$plain"
+          echo "howdy from CI" >"$greeting"
+          defaults write "$domain" greeting -string howdy
+          defaults write "$domain" colors -array blue
+          RULES='brew: cask font-fira-code$ => Adopt for all Macs
+          dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs
+          apps: example: .*\.config/macelium-example/greeting$ => Adopt for all Macs
+          macos: com\.example\.macelium-example greeting: => Adopt for this Mac only
+          macos: com\.example\.macelium-example colors: => Restore this Mac' \
+            apply_with "$RUNNER_TEMP/a1.log"
+
+          [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] ||
+            fail "A1: the remote has $(git --git-dir="$remote" rev-list --count "$head..main") new commits, expected 1"
+          changed=$(git --git-dir="$remote" diff --name-only "$head" main)
+          [[ $changed == $'Brewfile\nhome/.chezmoidata.toml\n'"$plain_source" ]] || fail "A1: the commit changes: $changed"
+          lines=$(git --git-dir="$remote" diff --unified=0 "$head" main -- Brewfile home/.chezmoidata.toml | { grep '^[-+][^-+]' || true; })
+          [[ $lines == "+cask \"$cask\""$'\n-greeting = "hello from the macelium example"\n+greeting = "howdy from CI"' ]] ||
+            fail "A1: the commit's Brewfile and chezmoi data lines: $lines"
+          [[ $(git --git-dir="$remote" show "main:$plain_source") == "$(cat "$plain")" ]] || fail "A1: the commit's plain dotfile differs from this Mac's"
+          [[ $(cat "$overlays/macos.local.sh") == "setting $domain greeting string howdy" ]] ||
+            fail "A1: macos.local.sh: $(cat "$overlays/macos.local.sh")"
+          [[ $(defaults read "$domain" colors | tr -d ' \n') == '(red,green)' ]] || fail "A1: colors is $(defaults read "$domain" colors)"
+          brew list --cask "$cask" >/dev/null || fail "A1: $cask was uninstalled"
+          [[ $(tail -n 1 "$plain") == "edited on this Mac" ]] || fail "A1: the plain dotfile was reverted"
+          [[ $(cat "$greeting") == "howdy from CI" ]] || fail "A1: the greeting was reverted"
+          [[ $(defaults read "$domain" greeting) == howdy ]] || fail "A1: the greeting setting was reverted"
+          status=$(plan_status "$RUNNER_TEMP/a1-plan.log")
+          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a1-plan.log"; fail "A1: plan exited $status"; }
+
+          # A2: a planted token stops the adoption until its fingerprint is
+          # in .gitleaksignore; one committed by hand is refused by the hook.
+          head=$(git --git-dir="$remote" rev-parse main)
+          token >>"$plain"
+          line=$(wc -l <"$plain" | tr -d ' ')
+          rules='dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs'
+          # At the remedy, nothing is committed or pushed.
+          RULES=$rules AT_REMEDY="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]" \
+            REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
+          grep -q '^Secret: *REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
+          grep -qF "Fingerprint: $plain_source:generic-api-key:$line" "$RUNNER_TEMP/a2.log" || fail "A2: the finding's fingerprint is not shown"
+          if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -qF "$(tail -n 1 "$plain" | cut -d'"' -f2)"; then
+            fail "A2: the finding was shown unredacted"
+          fi
+          [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] || fail "A2: the remedy's commit did not reach the remote"
+          changed=$(git --git-dir="$remote" diff --name-only "$head" main)
+          [[ $changed == $'.gitleaksignore\n'"$plain_source" ]] || fail "A2: the commit changes: $changed"
+          [[ $(git --git-dir="$remote" show main:.gitleaksignore) == "$plain_source:generic-api-key:$line" ]] ||
+            fail "A2: .gitleaksignore: $(git --git-dir="$remote" show main:.gitleaksignore)"
+
+          token >"$state/planted"
+          git -C "$state" add planted
+          if git -C "$state" -c user.name=ci -c user.email=ci@example.com commit -q -m planted 2>"$RUNNER_TEMP/a2-hook.log"; then
+            cat "$RUNNER_TEMP/a2-hook.log"
+            fail "A2: the guard hook let a commit of a token through"
+          fi
+          grep -qF "macelium-guard: gitleaks found what look like secrets, so the commit is refused" "$RUNNER_TEMP/a2-hook.log" ||
+            fail "A2: the commit failed, but not by the guard hook: $(cat "$RUNNER_TEMP/a2-hook.log")"
+          git -C "$state" rm -q --cached planted
+          rm "$state/planted"
+
+          # A3: publish pr, with tests/stubs/gh ahead of gh. The adoption
+          # goes to a branch and a pull request, awaits it, then settles once
+          # it merges.
+          sed -i '' 's/^contract 1$/contract 2/' "$state/macelium.conf"
+          echo "publish pr" >>"$state/macelium.conf"
+          git -C "$state" -c user.name=ci -c user.email=ci@example.com commit -q -am "Publish by pull request"
+          git -C "$state" push -q
+          head=$(git --git-dir="$remote" rev-parse main)
+          mkdir -p "$RUNNER_TEMP/gh-stub"
+          cp tests/stubs/gh "$RUNNER_TEMP/gh-stub/"
+          export PATH="$RUNNER_TEMP/gh-stub:$PATH" STUB_LOG="$RUNNER_TEMP/gh-calls.log" STUB_GH_PR_STATE="$RUNNER_TEMP/pr-state"
+          echo OPEN >"$STUB_GH_PR_STATE"
+          printf '%s\n' "$(head -n 1 "$plain")" "adopted by pull request" >"$plain"
+
+          RULES=$rules apply_with "$RUNNER_TEMP/a3.log"
+          branch=$(git --git-dir="$remote" for-each-ref --format='%(refname:short)' 'refs/heads/macelium/')
+          [[ $branch == macelium/* && $branch != *$'\n'* ]] || fail "A3: the remote's macelium/ branches: $branch"
+          [[ $(git --git-dir="$remote" rev-parse main) == "$head" ]] || fail "A3: main moved"
+          [[ $(git --git-dir="$remote" show "$branch:$plain_source") == "$(cat "$plain")" ]] || fail "A3: the branch lacks the adoption"
+          grep -q "^gh pr create --head $branch --base main " "$STUB_LOG" || fail "A3: no gh pr create: $(cat "$STUB_LOG")"
+          status=$(plan_status "$RUNNER_TEMP/a3-plan.log")
+          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a3-plan.log"; fail "A3: plan exited $status while the adoption awaits"; }
+          grep -A1 -xF "Adopted, awaiting $url" "$RUNNER_TEMP/a3-plan.log" | grep -qF "plain" ||
+            { cat "$RUNNER_TEMP/a3-plan.log"; fail "A3: plan does not list the item as awaiting"; }
+          RULES='' apply_with "$RUNNER_TEMP/a3-apply.log"
+          [[ $(tail -n 1 "$plain") == "adopted by pull request" ]] || fail "A3: apply reverted the awaiting item"
+
+          git clone -q -b main "$remote" "$RUNNER_TEMP/merge"
+          git -C "$RUNNER_TEMP/merge" -c user.name=ci -c user.email=ci@example.com merge -q --no-ff -m "Merge $branch" "origin/$branch"
+          git -C "$RUNNER_TEMP/merge" push -q origin main
+          echo MERGED >"$STUB_GH_PR_STATE"
+          git -C "$state" pull -q --ff-only
+          # The merge changed what the example app watches, so its hook shows
+          # as pending, as after any pull that does.
+          status=$(plan_status "$RUNNER_TEMP/a3-merged.log")
+          [[ $status != 1 ]] || { cat "$RUNNER_TEMP/a3-merged.log"; fail "A3: after the merge, a check failed"; }
+          if grep -qF -e "Adopted, awaiting" -e "macelium-example/plain" "$RUNNER_TEMP/a3-merged.log"; then
+            cat "$RUNNER_TEMP/a3-merged.log"
+            fail "A3: after the merge, the item is not clean"
+          fi
+          [[ ! -e ~/.local/state/macelium/pending.json ]] || fail "A3: the pending record stays: $(cat ~/.local/state/macelium/pending.json)"
+
+          # This Mac's files as the step above left them, so no planted token
+          # is left outside this step's state repo and its remote.
+          brew uninstall --cask "$cask"
+          rm "$overlays/Brewfile.local" "$overlays/macos.local.sh"
+          cp "example/$plain_source" "$plain"
+          echo "hello from the macelium example" >"$greeting"
+          defaults write "$domain" greeting -string hello
+
       # install.sh installs the tap's macelium, then hands over to the
       # macelium on PATH, so this branch's goes first, for its setup to run.
       - name: Put this branch's macelium first on PATH

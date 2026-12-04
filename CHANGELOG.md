@@ -16,6 +16,18 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium init` writes it.
 
+## 0.21.1
+
+- With `publish push`, after an adoption for all Macs is pushed, `apply`
+  runs the `after-apply` of each app whose hook, `watches` list or watched
+  files the adoption changed, and records the hooks as run, so the next
+  `plan` no longer lists them as pending. When a hook was already pending
+  before the adoption, or the adoption deleted a file, none runs, and they
+  stay pending as before. A hook that fails is a warning, and the hooks show
+  as pending at the next `plan`.
+  With `publish pr`, the hooks show as pending once the pull request merges
+  and is pulled, as before.
+
 ## 0.21.0
 
 - `publish push|pr` in `macelium.conf`, under `contract 2`; `push`, the
