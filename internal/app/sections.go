@@ -309,17 +309,17 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 			use = fmt.Sprintf("Use the repo's version of %d, and go through the other %d", len(restorable), len(alone))
 		}
 		s.println()
-		answer, ok := s.askNumber("", use, "Go through each", "Skip these for now")
+		answer, ok := s.askKey([]string{"r", "m", "s"}, use, "Go through each", "Skip these for now")
 		if !ok {
 			return nil, false
 		}
 		switch answer {
-		case 1:
+		case "r":
 			for _, e := range restorable {
 				decisions = append(decisions, decision{e, component.Restore})
 			}
 			ask = alone
-		case 3:
+		case "s":
 			for _, e := range askable {
 				decisions = append(decisions, decision{e, component.Skip})
 			}
@@ -336,20 +336,21 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	return decisions, true
 }
 
-// askNumber lists numbered choices and asks for one until the reply is
-// one of their numbers, or empty with def, the default's number or "". At
-// end-of-file, it says the run stopped.
-func (s *Session) askNumber(def string, choices ...string) (int, bool) {
+// askKey lists choices, each under its key, and asks for one until the
+// reply is one of keys; there is no default. At end-of-file, it says the
+// run stopped.
+func (s *Session) askKey(keys []string, choices ...string) (string, bool) {
 	for i, c := range choices {
-		s.printf("  %d) %s\n", i+1, c)
+		s.printf("  %s) %s\n", keys[i], c)
 	}
+	question := "Choose " + strings.Join(keys[:len(keys)-1], ", ") + " or " + keys[len(keys)-1]
 	for {
-		answer, ok := s.ask(fmt.Sprintf("Choose 1–%d", len(choices)), def)
+		answer, ok := s.ask(question, "")
 		if !ok {
-			return 0, false
+			return "", false
 		}
-		if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(choices) {
-			return i, true
+		if a := strings.ToLower(strings.TrimSpace(answer)); slices.Contains(keys, a) {
+			return a, true
 		}
 	}
 }

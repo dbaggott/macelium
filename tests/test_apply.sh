@@ -10,7 +10,7 @@ test_apply_runs_steps_in_order() {
   mkdir -p "$HOME/.config/macelium"
   echo 'brew "tree"' >"$HOME/.config/macelium/Brewfile.local"
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty 1 1 1 y -- "$tool" apply
+  run_tty r r r y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Apply complete"
   assert_order "$STUB_LOG" \
@@ -40,7 +40,7 @@ test_apply_logs_its_brew_bundle_and_mise_install_steps() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_OUTPUT=$'Using hello\nInstalling tree\nUpgrading wget\nTapping some/tap\nDownloading tree.tar.gz'
-  run_tty 1 y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   local log
   log=$(apply_log_path)
@@ -63,7 +63,7 @@ test_apply_stops_when_brew_bundle_fails() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_FAILS=1
-  run_tty 1 y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 1
   assert_order "$out" "Failed, exit status 1:" "Error: the bundle failed" "macelium apply: stopped: brew bundle, the state repo's Brewfile failed"
   assert_contains "$(apply_log_path)" "Error: the bundle failed"
@@ -77,7 +77,7 @@ test_apply_says_what_to_do_when_macos_refuses_a_cask_upgrade() {
   export STUB_BREW_BUNDLE_OUTPUT="chown: /Applications/Shottr.app/Contents: Operation not permitted
 Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app'."
   export STUB_BREW_BUNDLE_FAILS=1
-  run_tty 1 y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 1
   assert_order "$out" "Error: the bundle failed" "App Management (System Settings → Privacy & Security → App Management)" \
     "mv /opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app ~/.Trash/" "macelium apply: stopped: brew bundle, the state repo's Brewfile failed"
@@ -86,7 +86,7 @@ Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shott
 test_apply_declined_changes_nothing() {
   make_state macelium.conf $'contract 1\n' \
     apps/one/after-apply $'echo "hook one ran" >>"$STUB_LOG"\n'
-  run_tty 1 n -- "$tool" apply
+  run_tty r n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes made."
   assert_not_contains "$STUB_LOG" "hook one ran"
@@ -365,7 +365,7 @@ test_apply_after_a_self_upgrade_stops_on_a_newer_contract() {
 test_apply_exports_each_domain_once_per_comparison() {
   make_state macelium.conf $'contract 1\n' \
     macos.sh $'setting com.example.a one string x\nsetting com.example.a two string y\nsetting --current-host com.example.a three string z\nsetting --current-host com.example.a four string w\n'
-  run_tty 1 y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   local n
   n=$(grep -cxF "defaults export com.example.a -" "$STUB_LOG")
@@ -383,7 +383,7 @@ test_apply_prints_the_plans_warnings_after_the_overview_line() {
   mkdir -p "$HOME/.config/macelium"
   echo 'brew "jq"' >"$HOME/.config/macelium/Brewfile.local"
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty 1 y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 file differs" "Warning: macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile" \
     "── Files (1)" "Apply complete"
@@ -406,7 +406,7 @@ test_apply_with_a_failed_check_reports_it_and_stops_before_any_section() {
 test_apply_declining_the_upgrades_still_applies_the_rest_without_upgrading() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED=$'Formula hello\nCask zen'
-  run_tty 1 '' y -- "$tool" apply
+  run_tty r '' y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 file differs · 2 Homebrew upgrades" "── Files (1)" "── Homebrew upgrades (2)" "Casks:      zen" "Formulae:   hello" \
     "Run them? [y/N]" "Use the repo's version   ~/.zshrc" "Go ahead? [Y/n]" "Apply complete"
@@ -418,7 +418,7 @@ test_apply_declining_the_upgrades_still_applies_the_rest_without_upgrading() {
 test_apply_running_the_upgrades_lets_brew_bundle_upgrade() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
-  run_tty 1 y y -- "$tool" apply
+  run_tty r y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Use the repo's version   ~/.zshrc" "Upgrade                  1 Homebrew package" "Apply complete"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
@@ -436,7 +436,7 @@ test_apply_shows_a_files_diff_with_its_sides_labeled() {
   diff+=$'diff --git a/.zshrc b/.zshrc\nindex 3..4 100644\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1,40 +1,1 @@\n+export EDITOR=vim\n'
   for i in $(seq 1 40); do diff+="-line $i"$'\n'; done
   export STUB_CHEZMOI_DIFF=$diff
-  run_tty 2 d 2 2 -- "$tool" apply
+  run_tty m d 2 2 -- "$tool" apply
   assert_status 0
   assert_order "$out" "2 files differ" "── Files (2)" "1.   ~/.zshrc   edited on this Mac    repo version: +1 −40" \
     "2.   ~/.vimrc   changed in the repo   repo version: +1 −1" \

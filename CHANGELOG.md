@@ -22,9 +22,9 @@ macelium refuses a state repo written to a newer contract than its own.
   line what differs, such as `3 files differ · guard hooks need installing ·
   16 Homebrew upgrades`, prints the plan's warnings and the adoptions
   awaiting their pull requests, then goes through one section per
-  component with items. Each section lists its items and offers numbered
-  choices: use the repo's version of each that has a safe one, go through
-  each, or skip them all for now, in place of the one "Restore all N to
+  component with items. Each section lists its items and offers `r` to use
+  the repo's version of each that has a safe one, `m` to go through each,
+  or `s` to skip them all for now, in place of the one "Restore all N to
   match the repo, or go through each?" question. An item with no safe
   restore is asked about on its own unless its section is skipped. A
   failed check is reported as before, and `apply` stops before any

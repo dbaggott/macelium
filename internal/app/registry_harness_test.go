@@ -123,7 +123,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	s, out := harnessSession(t)
 	s.findCheckout()
 	s.runChecks(true, component.Checkout, component.Machine)
-	for _, scope := range []string{"2", "1"} {
+	for _, scope := range []string{"m", "r"} {
 		out.Reset()
 		answers := []string{scope, "1"}
 		s.prompt = func(q string) (string, bool) {
@@ -148,7 +148,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 		if !found {
 			t.Errorf("%s: the harness item was not chosen Restore: %+v", scope, decisions)
 		}
-		if scope == "2" {
+		if scope == "m" {
 			for _, want := range []string{"1 of 1 · harness ─", "  thing: here → there\n  here → there (harness)\n\n  1) Use the repo's version\n  2) Skip for now\n"} {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("triage lacks %q:\n%s", want, out)
@@ -245,7 +245,7 @@ func TestAnOverriddenItemGetsTheThreeValuesAndRestoreShared(t *testing.T) {
 	s, out := harnessSession(t)
 	c := newOverrideComponent()
 	s.components = []component.Component{c}
-	overrideAnswers(s, out, "2", "2")
+	overrideAnswers(s, out, "m", "2")
 	decisions, _, ok := s.decide(sections(s.triageEntries()))
 	if !ok || len(decisions) != 1 || decisions[0].choice != component.RestoreShared {
 		t.Fatalf("decisions %+v\n%s", decisions, out)
@@ -274,7 +274,7 @@ func TestAnOverriddenItemAdoptedForAllMacsDropsItsOverrideAfterThePublish(t *tes
 	s.findCheckout()
 	c := newOverrideComponent()
 	s.components = []component.Component{c}
-	overrideAnswers(s, out, "2", "3")
+	overrideAnswers(s, out, "m", "3")
 	s.confirm = func(q string, _ bool) int {
 		out.WriteString(q + "\n")
 		return 0
