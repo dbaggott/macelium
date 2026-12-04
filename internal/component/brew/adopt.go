@@ -45,6 +45,10 @@ func (c *Component) AdoptLocal(env *component.Env, items []component.Item) ([]st
 	if err != nil {
 		return nil, nil, err
 	}
+	included, err := SharedBrewfile(env)
+	if err != nil {
+		return nil, nil, err
+	}
 	localPath, excludePath := LocalBrewfile(env.Home), ExcludeFile(env.Home)
 	localText, err := readText(localPath)
 	if err != nil {
@@ -64,9 +68,9 @@ func (c *Component) AdoptLocal(env *component.Env, items []component.Item) ([]st
 		}
 		switch {
 		case item.Kind == component.Unlisted:
-			// Brewfile.local is read after the state repo's Brewfile, so
-			// a tap either lists counts.
-			have := parseBrewfile(sharedText + "\n" + local.String())
+			// Brewfile.local is read after the state repo's Brewfile, less
+			// its exclusions, so a tap either lists counts.
+			have := parseBrewfile(included + "\n" + local.String())
 			for _, l := range entryLines(word, name, have) {
 				local.add(l[0], l[1])
 			}

@@ -281,3 +281,24 @@ test_plan_notify_changes_nothing_macelium_writes() {
   [[ $(git -C "$state" rev-parse origin/HEAD 2>/dev/null || git -C "$state" rev-parse '@{upstream}') == $(git --git-dir="$sandbox/state.git" rev-parse HEAD) ]] ||
     fail "the fetch did not update the remote-tracking ref"
 }
+
+test_triage_asks_the_scope_again_on_an_answer_it_does_not_know_and_names_the_upgrades() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  export STUB_BREW_OUTDATED='Formula hello'
+  run_tty ye y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "The 1 upgrade runs with y or e." "[Y/e/n] ye" "Apply complete"
+  [[ $(grep -c "or go through each?" "$out") == 2 ]] || fail "did not ask again"
+  assert_not_contains "$out" "Go ahead?"
+}
+
+test_triage_takes_restore_all_as_the_go_ahead_when_the_rest_offer_only_skip() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=$' M .zshrc\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
+  run_tty y -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "Skipped: macelium has nothing to do about it."
+  assert_not_contains "$out" "Go ahead?"
+  assert_contains "$out" "Apply complete"
+}

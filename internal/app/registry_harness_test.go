@@ -135,7 +135,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 			answers = answers[1:]
 			return a, true
 		}
-		decisions, _, _, ok := s.decide(s.triageEntries())
+		decisions, _, _, ok := s.decide(s.triageEntries(), 0)
 		if !ok {
 			t.Fatalf("%s: no decisions\n%s", scope, out)
 		}

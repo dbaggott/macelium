@@ -58,9 +58,41 @@ func TestRemoveRefusesABlockOrAnEntrySpanningLines(t *testing.T) {
 }
 
 func TestABlockClosesForWhatFollows(t *testing.T) {
-	b := parseBrewfile("if OS.mac?\n  brew \"mac\"\nend\nbrew \"wget\"\n")
-	if why := b.remove("brew", "wget"); why != "" {
-		t.Error(why)
+	for _, text := range []string{
+		"if OS.mac?\n  brew \"mac\"\nend\nbrew \"wget\"\n",
+		"%w[a].each { |x|\n  brew x\n}\nbrew \"wget\"\n",
+		"if OS.mac? then brew \"mac\" end\nbrew \"wget\"\n",
+		"if OS.mac?\n  endpoint = 1\nend\nbrew \"wget\"\n",
+	} {
+		b := parseBrewfile(text)
+		if why := b.remove("brew", "wget"); why != "" {
+			t.Errorf("%q: %s", text, why)
+		}
+	}
+}
+
+func TestABraceBlockIsABlock(t *testing.T) {
+	b := parseBrewfile("%w[a].each { |x|\n  brew \"wget\"\n}\n")
+	if why := b.remove("brew", "wget"); why != "its line 2 is inside a Ruby block" {
+		t.Errorf("why %q", why)
+	}
+}
+
+func TestLeaveOutTakesAnyKindOfSimpleEntry(t *testing.T) {
+	left := map[entryRef]bool{}
+	got := leaveOut("brew \"jq\"\nvscode \"ms-python.python\"\nmas \"Xcode\", id: 497799835\n",
+		[]entryRef{{"vscode", "ms-python.python"}, {"mas", "Xcode"}}, left)
+	if got != "brew \"jq\"\n" || len(left) != 2 {
+		t.Errorf("got %q, left %v", got, left)
+	}
+	for key, want := range map[string]entryRef{
+		"brew:service:postgresql":                {"brew", "postgresql"},
+		"brew:vscode-extension:ms-python.python": {"vscode", "ms-python.python"},
+		"brew:app:Xcode":                         {"mas", "Xcode"},
+	} {
+		if word, name, ok := leaveEntry(component.Item{Key: key}); !ok || (entryRef{word, name}) != want {
+			t.Errorf("%s: %s %s %v", key, word, name, ok)
+		}
 	}
 }
 

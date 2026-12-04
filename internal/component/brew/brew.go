@@ -545,7 +545,7 @@ func leaveOut(text string, leave []entryRef, left map[entryRef]bool) string {
 	}
 	var kept []string
 	for _, line := range strings.Split(text, "\n") {
-		word, name, ok := simpleEntry(line)
+		word, name, ok := simpleAnyEntry(line)
 		if ok && slices.Contains(leave, entryRef{word, name}) {
 			left[entryRef{word, name}] = true
 			continue
@@ -568,10 +568,10 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		if chosen[item.Key] {
 			continue
 		}
-		if word, name, ok := itemEntry(item); ok {
+		if word, name, ok := leaveEntry(item); ok {
 			leave = append(leave, entryRef{word, name})
 		} else {
-			x.Warn(item.Summary + " was not chosen to restore, but macelium can leave out only brew, cask and tap entries, so brew bundle was not kept from it")
+			x.Warn(item.Summary + " was not chosen to restore, but macelium cannot tell which Brewfile line it is, so brew bundle was not kept from it")
 		}
 	}
 	if failed := install(x, env, true, leave); failed != "" {

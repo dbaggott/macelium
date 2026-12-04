@@ -92,6 +92,21 @@ func (s *Session) Apply() int {
 	if len(entries)+upgrades == 0 {
 		return 0
 	}
+	// An upgrade of macelium comes first, and the upgraded apply plans and
+	// asks again, so it is asked about before any item.
+	if upgradedFrom == "" {
+		for _, c := range s.components {
+			if u, ok := c.(component.SelfUpgrader); ok && u.UpgradesSelf() {
+				s.println()
+				if s.confirm("macelium itself has an upgrade, which comes first; the upgraded apply then plans and asks again. Upgrade it now?", true) != 0 {
+					s.println("No changes made.")
+					return 0
+				}
+				s.upgradeSelf(u)
+				return 1
+			}
+		}
+	}
 	var decisions []decision
 	if len(entries) == 0 {
 		s.println()
@@ -102,7 +117,7 @@ func (s *Session) Apply() int {
 	} else {
 		var asked, ok bool
 		var status int
-		if decisions, asked, status, ok = s.decide(entries); !ok {
+		if decisions, asked, status, ok = s.decide(entries, upgrades); !ok {
 			return status
 		}
 		changes := false
@@ -115,19 +130,11 @@ func (s *Session) Apply() int {
 		}
 		// Restoring all, with nothing else to decide, was the go-ahead.
 		if asked {
-			s.printDecisions(decisions)
+			s.printDecisions(decisions, upgrades)
 			s.println()
 			if s.confirm("Go ahead?", true) != 0 {
 				s.println("No changes made.")
 				return 0
-			}
-		}
-	}
-	if upgradedFrom == "" {
-		for _, c := range s.components {
-			if u, ok := c.(component.SelfUpgrader); ok && u.UpgradesSelf() {
-				s.upgradeSelf(u)
-				return 1
 			}
 		}
 	}

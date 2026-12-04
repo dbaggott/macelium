@@ -106,29 +106,46 @@ const (
 )
 
 // askScope asks whether to restore all n, go through each, or make no
-// change. An empty reply restores all; no reply makes no change.
-func (s *Session) askScope(n int) scope {
+// change, naming the upgrades, which run either way unless no change is
+// made. An empty reply restores all; no reply makes no change.
+func (s *Session) askScope(n, upgrades int) scope {
 	s.println("  y: restore all of them, then decide on the rest one at a time")
 	s.println("  e: go through each item")
 	s.println("  n: make no changes")
-	answer, ok := s.prompt(fmt.Sprintf("Restore all %d to match the repo, or go through each? [Y/e/n] ", n))
-	if !ok {
-		s.println()
-		return scopeNone
+	switch {
+	case upgrades == 1:
+		s.println("The 1 upgrade runs with y or e.")
+	case upgrades > 1:
+		s.printf("The %d upgrades run with y or e.\n", upgrades)
 	}
-	switch strings.ToLower(answer) {
-	case "", "y", "yes":
-		return scopeAll
-	case "e", "each":
-		return scopeEach
+	for {
+		answer, ok := s.prompt(fmt.Sprintf("Restore all %d to match the repo, or go through each? [Y/e/n] ", n))
+		if !ok {
+			s.println()
+			return scopeNone
+		}
+		switch strings.ToLower(answer) {
+		case "", "y", "yes":
+			return scopeAll
+		case "e", "each":
+			return scopeEach
+		case "n", "no":
+			return scopeNone
+		}
 	}
-	return scopeNone
+}
+
+func upgradesPhrase(n int) string {
+	if n == 1 {
+		return "1 upgrade"
+	}
+	return strconv.Itoa(n) + " upgrades"
 }
 
 // askItem asks what to do about an entry, the nth of total, offering its
-// choices, and returns the one chosen. An entry with only Skip is skipped
-// without asking.
-func (s *Session) askItem(e entry, n, total int) (component.Resolution, bool) {
+// choices, and returns the one chosen and whether it asked. An entry with
+// only Skip is skipped without asking.
+func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, asked, ok bool) {
 	item := e.item
 	s.printf("\n(%d of %d) %s: %s\n", n, total, e.c.Name(), item.Summary)
 	if item.Current != "" || item.Declared != "" {
@@ -141,7 +158,7 @@ func (s *Session) askItem(e entry, n, total int) (component.Resolution, bool) {
 	choices := e.choices()
 	if len(choices) == 1 {
 		s.println("  Skipped: macelium has nothing to do about it.")
-		return component.Skip, true
+		return component.Skip, false, true
 	}
 	def := len(choices)
 	numbers := make([]string, len(choices))
@@ -159,18 +176,18 @@ func (s *Session) askItem(e entry, n, total int) (component.Resolution, bool) {
 	for {
 		answer, ok := s.ask(question, strconv.Itoa(def))
 		if !ok {
-			return "", false
+			return "", true, false
 		}
 		if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(choices) {
-			return choices[i-1], true
+			return choices[i-1], true, true
 		}
 	}
 }
 
-// decide asks about every entry and returns the decisions, and whether it
-// asked about any one item. ok is false when apply is to make no change,
-// with status its exit status.
-func (s *Session) decide(entries []entry) (decisions []decision, asked bool, status int, ok bool) {
+// decide asks about every entry, naming the upgrades, and returns the
+// decisions, and whether it asked about any one item. ok is false when
+// apply is to make no change, with status its exit status.
+func (s *Session) decide(entries []entry, upgrades int) (decisions []decision, asked bool, status int, ok bool) {
 	n := 0
 	for _, e := range entries {
 		if e.restorable() {
@@ -180,7 +197,7 @@ func (s *Session) decide(entries []entry) (decisions []decision, asked bool, sta
 	each := true
 	if n > 0 {
 		s.println()
-		switch s.askScope(n) {
+		switch s.askScope(n, upgrades) {
 		case scopeNone:
 			s.println("No changes made.")
 			return nil, false, 0, false
@@ -197,18 +214,19 @@ func (s *Session) decide(entries []entry) (decisions []decision, asked bool, sta
 		}
 	}
 	for i, e := range ask {
-		choice, ok := s.askItem(e, i+1, len(ask))
+		choice, prompted, ok := s.askItem(e, i+1, len(ask))
 		if !ok {
 			return nil, false, 1, false
 		}
 		decisions = append(decisions, decision{e, choice})
-		asked = true
+		asked = asked || prompted
 	}
 	return decisions, asked, 0, true
 }
 
-// printDecisions prints the decisions grouped by choice.
-func (s *Session) printDecisions(decisions []decision) {
+// printDecisions prints the decisions grouped by choice, then the
+// upgrades.
+func (s *Session) printDecisions(decisions []decision, upgrades int) {
 	s.println("\nDecisions:")
 	for _, r := range choiceOrder {
 		var lines []string
@@ -221,6 +239,9 @@ func (s *Session) printDecisions(decisions []decision) {
 			s.printf("  %s (%d):\n", choiceLabel(r), len(lines))
 			s.println(component.Indent(component.Indent(strings.Join(lines, "\n"))))
 		}
+	}
+	if upgrades > 0 {
+		s.printf("  And the %s the plan lists.\n", upgradesPhrase(upgrades))
 	}
 }
 
@@ -283,7 +304,9 @@ func (s *Session) execute(decisions []decision) int {
 			s.println("Wrote " + w)
 		}
 		for _, r := range refused {
-			s.offerEditor(r, filepath.Dir(r.Path), nil)
+			if _, eerr := s.offerEditor(r, filepath.Dir(r.Path), nil); eerr != nil {
+				s.warn(eerr.Error())
+			}
 		}
 		if err != nil {
 			s.stopKeeping(err.Error(), overlays)
@@ -340,7 +363,11 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		}
 		out := map[string]bool{}
 		for _, r := range refused {
-			if !s.offerEditor(r, cs.Root, cs) {
+			edited, err := s.offerEditor(r, cs.Root, cs)
+			if err != nil {
+				return fail(err.Error())
+			}
+			if !edited {
 				out[r.Item.Key] = true
 			}
 		}
@@ -351,6 +378,9 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		}
 	}
 	if len(cs.Paths()) == 0 || len(adopted) == 0 {
+		if err := cs.Discard(); err != nil {
+			s.warn(err.Error())
+		}
 		s.println("Nothing to commit: no adoption for all Macs was written.")
 		return true
 	}
@@ -410,7 +440,9 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 		written, refused, err := a.AdoptLocal(env, items)
 		overlays = append(overlays, written...)
 		for _, r := range refused {
-			s.offerEditor(r, filepath.Dir(r.Path), nil)
+			if _, eerr := s.offerEditor(r, filepath.Dir(r.Path), nil); eerr != nil {
+				s.warn(eerr.Error())
+			}
 		}
 		if err != nil {
 			s.warn(err.Error())
@@ -421,18 +453,19 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 
 // offerEditor says why a writer refused an item, and, when it names a file,
 // offers to open it in $EDITOR, through cs when the file is in the state
-// repo, whose root is root. It reports whether the editor ran and exited 0.
-func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.ChangeSet) bool {
+// repo, whose root is root. It reports whether the editor ran, and fails
+// when it did and exited non-zero.
+func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.ChangeSet) (bool, error) {
 	s.printf("Not adopted: %s\n  %s, so macelium won't edit it line by line.\n", r.Item.Summary, r.Why)
 	if r.Path == "" {
-		return false
+		return false, nil
 	}
 	path := r.Path
 	if cs != nil {
 		path = filepath.Join(root, r.Path)
 	}
 	if s.confirm("Open "+path+" in your editor to make the change yourself?", false) != 0 {
-		return false
+		return false, nil
 	}
 	edit := func(path string) error {
 		if s.interactive("sh", "-c", editor()+` "$1"`, "sh", path) != 0 {
@@ -440,17 +473,10 @@ func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.Ch
 		}
 		return nil
 	}
-	var err error
 	if cs != nil {
-		err = cs.Run(func(root string) error { return edit(filepath.Join(root, r.Path)) })
-	} else {
-		err = edit(path)
+		return true, cs.Run(func(root string) error { return edit(filepath.Join(root, r.Path)) })
 	}
-	if err != nil {
-		s.warn(err.Error())
-		return false
-	}
-	return true
+	return true, edit(path)
 }
 
 // editor returns the command that edits a file: $VISUAL, else $EDITOR,

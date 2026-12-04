@@ -17,6 +17,26 @@ import (
 // names that the writer edits.
 var brewfileWords = map[string]string{"formula": "brew", "cask": "cask", "tap": "tap"}
 
+// leaveWords are the Brewfile words for the kinds of entry brew bundle
+// check names, beyond the writer's, that a restore can leave out: a
+// service's line is its formula's.
+var leaveWords = map[string]string{
+	"service": "brew", "vscode-extension": "vscode", "go-package": "go", "cargo-package": "cargo",
+	"npm-package": "npm", "uv-tool": "uv", "krew-plugin": "krew", "winget-package": "winget",
+	"flatpak": "flatpak", "app": "mas",
+}
+
+// leaveEntry returns the Brewfile word and the name of the entry a missing
+// item names, for a restore to leave out.
+func leaveEntry(item component.Item) (word, name string, ok bool) {
+	if word, name, ok := itemEntry(item); ok {
+		return word, name, true
+	}
+	kind, name, ok := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
+	word, known := leaveWords[kind]
+	return word, name, ok && known && name != ""
+}
+
 // itemEntry returns the Brewfile word and the name of the entry an item
 // names, when the writer can edit it.
 func itemEntry(item component.Item) (word, name string, ok bool) {
@@ -33,8 +53,10 @@ func itemEntry(item component.Item) (word, name string, ok bool) {
 // strings emptied and its comment cut. A modifier, as in `brew "x" if c`,
 // starts no block, since the line starts with its statement.
 var (
-	blockOpen  = regexp.MustCompile(`^(if|unless|case|while|until|begin|def|class|module|for)\b|\b(do|\{)\s*(\|[^|]*\|)?$`)
-	blockClose = regexp.MustCompile(`^(end|\})`)
+	blockOpen  = regexp.MustCompile(`^(if|unless|case|while|until|begin|def|class|module|for)\b|(\bdo|\{)\s*(\|[^|]*\|)?$`)
+	blockClose = regexp.MustCompile(`^(end\b|\})`)
+	// A block that also ends on its line, as in `if c then x end`.
+	blockEnds = regexp.MustCompile(`\bend$`)
 )
 
 // brewfile is a Brewfile's lines, each with the depth of the Ruby blocks
@@ -62,7 +84,7 @@ func (b *brewfile) measure() {
 			depth--
 		}
 		b.depth[i] = depth
-		if blockOpen.MatchString(code) {
+		if blockOpen.MatchString(code) && !blockEnds.MatchString(code) {
 			depth++
 		}
 	}

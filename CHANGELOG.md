@@ -32,6 +32,10 @@ macelium refuses a state repo written to a newer contract than its own.
   state repo is, with the message `macelium: adopt <n> changes from <short
   hostname>` and each item's key in its body. A skipped item shows again at
   the next plan.
+- When macelium itself has an upgrade, `apply` asks about it first, before
+  any item, since the upgraded `apply` plans and asks again. The scope
+  question and the list of decisions name the upgrades, which run unless you
+  answer `n`.
 - Homebrew resolutions. An unlisted entry adopted for all Macs is appended to
   the `Brewfile` after the last entry of its kind, with its tap's line first
   when the `Brewfile` lacks it and `trusted: true` for a formula from a
@@ -50,7 +54,9 @@ macelium refuses a state repo written to a newer contract than its own.
   adopt each item for this Mac only instead.
 - Deliberate changes to output: `brew bundle` reads `Brewfile.local` on
   stdin too (`brew bundle --file=-`), so a missing entry skipped there is
-  left out, in `apply` and in `bootstrap`; the step keeps its name. The
+  left out, in `apply` and in `bootstrap`; the step keeps its name. A
+  missing entry not chosen is left out of either Brewfile when it is a
+  single-line entry of any kind; `apply` warns of one it cannot leave out. The
   shell tests' assertions of `brew bundle --file=<home>/.config/macelium/Brewfile.local`
   (`tests/test_apply.sh` and `tests/test_overlays.sh`) now check that step's
   stdin. A partial restore names its targets: `chezmoi apply --force

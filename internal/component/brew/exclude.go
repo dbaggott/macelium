@@ -103,7 +103,22 @@ func readExclusions(path string) ([]exclusion, error) {
 // options that close their brackets and continue onto no other line.
 // Leaving such a line out leaves the rest of the Brewfile's Ruby as it was.
 func simpleEntry(line string) (kind, name string, ok bool) {
-	m := entryLine.FindStringSubmatch(line)
+	return simpleLine(entryLine, line)
+}
+
+// anyEntryLine is a Brewfile line starting with an entry of any kind: its
+// word, its quoted name, and the rest of the line.
+var anyEntryLine = regexp.MustCompile(`^\s*([a-z_]+)\s+(?:"([^"]*)"|'([^']*)')(.*)$`)
+
+// simpleAnyEntry is simpleEntry for an entry of any kind, such as vscode or
+// mas.
+func simpleAnyEntry(line string) (kind, name string, ok bool) {
+	return simpleLine(anyEntryLine, line)
+}
+
+// simpleLine is simpleEntry for the entries re matches.
+func simpleLine(re *regexp.Regexp, line string) (kind, name string, ok bool) {
+	m := re.FindStringSubmatch(line)
 	if m == nil {
 		return "", "", false
 	}
