@@ -115,6 +115,12 @@ func editLocal(local, shared *brewfile, env *component.Env, word, name string, e
 		}
 		return ""
 	}
+	// A copy would sit beside the entry Brewfile.local lists in a form
+	// brew reads but the writer cannot edit.
+	if mentions(local.String(), entryRef{word, name}) {
+		_, why := local.find(word, name)
+		return LocalBrewfile(env.Home) + ": " + why
+	}
 	i, why := shared.find(word, name)
 	if i < 0 {
 		return env.Brewfile + ": " + why + ", so it cannot be copied to " + LocalBrewfile(env.Home)

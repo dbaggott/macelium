@@ -172,3 +172,26 @@ test_plan_does_not_report_a_package_pinned_with_no_pin_entry() {
   assert_not_contains "$out" "pinned"
   assert_not_contains "$STUB_LOG" "brew list"
 }
+
+# An overriding entry whose link and pin this Mac both lacks.
+link_and_pin() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "node"\n'
+  local_file $'brew "node", link: false, pin: true\n'
+  export STUB_BREW_UNMET='Formula node needs to be unlinked.'
+}
+
+test_triage_brew_pins_without_restoring_a_skipped_link_of_the_same_entry() {
+  link_and_pin
+  run_tty e 4 2 y -- "$tool" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "brew pin --formula node"
+  [[ -z $(brew_bundle_stdin 2) ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
+}
+
+test_triage_brew_warns_that_a_link_sharing_its_entry_with_a_skipped_pin_is_not_restored() {
+  link_and_pin
+  run_tty e 2 4 y -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "Formula node needs to be unlinked was not restored: brew bundle would also have restored Formula node needs to be pinned, which was not chosen"
+  assert_not_contains "$STUB_LOG" "brew pin"
+}

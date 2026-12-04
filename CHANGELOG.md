@@ -32,7 +32,8 @@ macelium refuses a state repo written to a newer contract than its own.
 - An entry `Brewfile.local` overrides that this Mac does not meet shows its
   state on this Mac, the local entry and the shared one. It offers keeping
   this Mac's state for this Mac only, or for all Macs, which rewrites the
-  `Brewfile` entry and removes the local one once the adoption is pushed;
+  `Brewfile` entry and removes the local one once the adoption is pushed,
+  offered only when the local entry then differs from it in nothing else;
   restoring the local entry; restoring the shared entry, which removes the
   local one first; and Skip. For a link (`link:`), a service
   (`start_service:`, `restart_service:`) or a pin (`pin:`), keeping this
@@ -43,6 +44,10 @@ macelium refuses a state repo written to a newer contract than its own.
   such as `args:`, is not drift. An entry inside a Ruby block, spanning
   lines, or with an option that is not a key and a value is not edited:
   `apply` offers to open the file in `$EDITOR` instead.
+- An entry with two items, such as a link and a pin, one restored and the
+  other skipped, is left out of `brew bundle`, so the skipped one is not
+  restored with it: a pin chosen is restored by `brew pin`, and anything
+  else chosen is not restored, with a warning naming it.
 
 ## 0.17.0
 

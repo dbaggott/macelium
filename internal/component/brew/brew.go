@@ -293,16 +293,24 @@ func (d declarations) overrides(env *component.Env, e entryRef) *component.Overr
 	return &component.Override{Shared: strings.TrimSpace(line), Source: env.Brewfile}
 }
 
-// changesShared reports whether edit would change the state repo's line
-// for e. A line that is not a simple, top-level one may: adopting it then
-// offers the editor.
-func (d declarations) changesShared(e entryRef, edit optionEdit) bool {
-	line := d.shared.line(e.word, e.name)
-	if line == "" {
+// keepAll reports whether keeping this Mac's state for every Mac is a
+// choice for an entry this Mac's own Brewfile overrides, which rewrites the
+// state repo's line with edit and then deletes the local one: the rewrite
+// changes the state repo's line, and the local line differs from it in
+// nothing edit sets, so deleting it loses nothing. A state repo's line that
+// is not a simple, top-level one may change: adopting it then offers the
+// editor.
+func (d declarations) keepAll(e entryRef, edit optionEdit) bool {
+	shared := d.shared.line(e.word, e.name)
+	if shared == "" {
 		return true
 	}
-	edited, why := editOptions(line, edit)
-	return why == "" && edited != line
+	sharedEdited, why := editOptions(shared, edit)
+	if why != "" || sharedEdited == shared {
+		return false
+	}
+	localEdited, why := editOptions(d.local.line(e.word, e.name), edit)
+	return why == "" && sameOptions(localEdited, sharedEdited)
 }
 
 // checkMissing lists what either Brewfile lists that the machine lacks.
@@ -369,14 +377,15 @@ func (c *Component) checkMissing(env *component.Env, brewfiles string) {
 	c.missing.Found(append(items, pins...))
 }
 
-// overriddenItem makes item, which brew bundle check says needs to be
-// needs, one with D12's choices when this Mac's own Brewfile overrides the
-// state repo's entry for it: an entry not installed can be kept so for
-// this Mac (deleting the local entry and excluding the shared one) or for
-// every Mac (deleting the shared entry, and the local one once that is
-// published); a link or a service this Mac lacks, by rewriting the
-// entry's option, offered for every Mac only when that changes the state
-// repo's line.
+// overriddenItem gives item, an entry brew bundle check says needs to be
+// what needs names, the three values and the choices of an override, when
+// this Mac's own Brewfile overrides the state repo's entry for it: restore
+// the local entry, restore the shared one, and keep this Mac's state. An
+// entry not installed is kept so for this Mac by deleting the local entry
+// and excluding the shared one, and for every Mac by deleting the shared
+// entry, then the local one once that is published. A link or a service
+// this Mac lacks is kept by rewriting the entry's option (keepAll says
+// when for every Mac).
 func (c *Component) overriddenItem(env *component.Env, d declarations, item *component.Item, needs string) {
 	word, name, ok := leaveEntry(*item)
 	if !ok {
@@ -404,7 +413,7 @@ func (c *Component) overriddenItem(env *component.Env, d declarations, item *com
 	}
 	c.edits[item.Key], item.Current = edit, current
 	item.Resolutions = append(item.Resolutions, component.AdoptLocal)
-	if d.changesShared(e, edit) {
+	if d.keepAll(e, edit) {
 		item.Resolutions = append(item.Resolutions, component.AdoptAll)
 	}
 }
@@ -501,7 +510,7 @@ func (c *Component) unpinned(env *component.Env, d declarations, brewfiles strin
 			item.Override, item.Source, item.Local = override, LocalBrewfile(env.Home), true
 			item.Declared = strings.TrimSpace(d.local.line(e.word, e.name))
 			item.Resolutions = []component.Resolution{component.Restore, component.RestoreShared, component.AdoptLocal}
-			if d.changesShared(e, unpinEdit) {
+			if d.keepAll(e, unpinEdit) {
 				item.Resolutions = append(item.Resolutions, component.AdoptAll)
 			}
 		case local:
@@ -854,31 +863,39 @@ func mentions(text string, e entryRef) bool {
 	return false
 }
 
-// Restore runs brew bundle over each Brewfile, leaving out every missing
-// entry not chosen, then pins each entry chosen whose package is not
-// pinned and that the Brewfiles still list with pin: true, then makes each
+// Restore runs brew bundle over each Brewfile, leaving out the entry of
+// every missing item not chosen, then pins each entry chosen whose package
+// is not pinned and that the Brewfiles still list with pin: true, then
+// makes each
 // destructive restore chosen: uninstalls the unlisted packages, then
 // untaps the unlisted taps. An item chosen to restore the shared value has
 // had this Mac's override removed already, so the Brewfiles say whether
 // its entry is still pinned.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	chosen := map[string]bool{}
-	named := map[entryRef]bool{}
 	for _, item := range items {
 		chosen[item.Key] = true
-		if word, name, ok := leaveEntry(item); ok {
-			named[entryRef{word, name}] = true
-		}
 	}
 	var leave []entryRef
+	skipped := map[entryRef]string{}
 	for _, item := range c.missing.Items {
 		if chosen[item.Key] {
 			continue
 		}
-		if word, name, ok := leaveEntry(item); !ok {
-			x.Warn(item.Summary + " was not chosen to restore, but macelium cannot tell which Brewfile line it is, so brew bundle was not kept from it")
-		} else if !named[entryRef{word, name}] {
+		if word, name, ok := leaveEntry(item); ok {
 			leave = append(leave, entryRef{word, name})
+			skipped[entryRef{word, name}] = item.Summary
+		} else {
+			x.Warn(item.Summary + " was not chosen to restore, but macelium cannot tell which Brewfile line it is, so brew bundle was not kept from it")
+		}
+	}
+	// A pin is restored by brew pin, but anything else of an entry left out
+	// is not restored.
+	for _, item := range items {
+		kind, _, _ := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
+		word, name, ok := leaveEntry(item)
+		if why, left := skipped[entryRef{word, name}]; ok && left && pinFlags[kind] == "" && item.Kind != component.Unlisted {
+			x.Warn(strings.TrimSuffix(item.Summary, ".") + " was not restored: brew bundle would also have restored " + strings.TrimSuffix(why, ".") + ", which was not chosen")
 		}
 	}
 	if failed := install(x, env, true, leave); failed != "" {

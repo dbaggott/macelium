@@ -74,7 +74,9 @@ esac`)
 		resolutions []component.Resolution
 		override    string
 	}{
-		"brew:formula:node":       {"linked", []component.Resolution{restore, shared, local, all}, `brew "node"`},
+		// Keeping the link for every Mac would drop the local pin with
+		// the override.
+		"brew:formula:node":       {"linked", []component.Resolution{restore, shared, local}, `brew "node"`},
 		"brew:service:pg":         {"not started", []component.Resolution{restore, shared, local, all}, `brew "pg", restart_service: true`},
 		"brew:formula:gone":       {"not installed", []component.Resolution{all, local, restore}, ""},
 		"brew:formula-pin:node":   {"not pinned", []component.Resolution{restore, shared, local}, `brew "node"`},
@@ -141,5 +143,24 @@ func TestAdoptingAnOverriddenEntryNotInstalledForThisMacExcludesTheSharedOne(t *
 	}
 	if data, _ := os.ReadFile(ExcludeFile(home)); string(data) != "brew \"node\"\n" {
 		t.Errorf("Brewfile.exclude %q", data)
+	}
+}
+
+func TestAdoptingForThisMacRefusesBesideALocalEntryItCannotEdit(t *testing.T) {
+	home := t.TempDir()
+	env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
+	componenttest.Write(t, env.Brewfile, "brew \"node\", pin: true\n")
+	componenttest.Write(t, LocalBrewfile(home), "if OS.mac?\n  brew \"node\"\nend\n")
+	c := New().(*Component)
+	c.edits = map[string]optionEdit{"brew:formula-pin:node": unpinEdit}
+	_, refused, err := c.AdoptLocal(nil, env, []component.Item{{Kind: component.Modified, Key: "brew:formula-pin:node"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refused) != 1 || refused[0].Why != LocalBrewfile(home)+": its line 2 is inside a Ruby block" {
+		t.Errorf("refused %+v", refused)
+	}
+	if data, _ := os.ReadFile(LocalBrewfile(home)); string(data) != "if OS.mac?\n  brew \"node\"\nend\n" {
+		t.Errorf("Brewfile.local %q", data)
 	}
 }

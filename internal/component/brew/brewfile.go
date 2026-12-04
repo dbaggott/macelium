@@ -326,3 +326,24 @@ func (b *brewfile) edit(word, name string, edit optionEdit) (bool, string) {
 	b.lines[i] = edited
 	return changed, ""
 }
+
+// sameOptions reports whether two simple single-line entries have the same
+// options, in any order, whatever their comments.
+func sameOptions(a, b string) bool {
+	options := func(line string) []string {
+		m := anyEntryLine.FindStringSubmatch(line)
+		if m == nil {
+			return nil
+		}
+		code, _ := splitComment(m[4])
+		var out []string
+		for _, o := range splitOptions(strings.TrimPrefix(strings.TrimSpace(code), ",")) {
+			if o = strings.TrimSpace(o); o != "" {
+				out = append(out, o)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(options(a), options(b))
+}
