@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The checks behind the ci-required job, all but the example's bootstrap,
+# The checks behind CI's checks job, all but the example's bootstrap,
 # runnable locally from any checkout:
 #   - gitleaks over the commits in a range (default origin/main..HEAD)
 #   - mise.toml's Go pin against go.mod's major.minor

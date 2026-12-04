@@ -1,8 +1,7 @@
-# The ci-required check the account's branch protection requires. The job id
-# is the check name, so the job takes no `name:`, and the workflow takes no
-# `paths` filter so the check reports on every pull request. It passes when
-# the checks and the end-to-end runs, jobs of their own that run at once, both
-# pass.
+# The ci-required job is the check the account's branch protection requires.
+# Its job id is the check name, so it takes no `name:`, and the workflow takes
+# no `paths` filter so the check reports on every pull request. It passes when
+# the checks and e2e jobs, which run at once, both pass.
 #
 # The checks but the example's bootstrap and the installer's runs are in
 # .github/check.sh, which runs locally too.
@@ -43,9 +42,9 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # The shell tests stub chezmoi and mise.
-      - name: Install gitleaks, shellcheck and golangci-lint
-        run: brew install gitleaks shellcheck golangci-lint
+      # The shell tests stub mise; one renders a template with the real chezmoi.
+      - name: Install chezmoi, gitleaks, shellcheck and golangci-lint
+        run: brew install chezmoi gitleaks shellcheck golangci-lint
 
       - name: Run the checks
         timeout-minutes: 15
@@ -552,9 +551,10 @@ jobs:
 
   ci-required:
     needs: [checks, e2e]
-    # always(), so a failed or cancelled job above fails this check rather
-    # than skipping it, which branch protection would take as a pass.
-    if: always() && (github.event_name == 'push' || github.event.pull_request.draft == false)
+    # !cancelled(), so a failed job above fails this check rather than skipping
+    # it, which branch protection would take as a pass, while a run a newer
+    # push cancelled stays cancelled.
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
     steps:
       - name: Require the checks and the end-to-end runs
