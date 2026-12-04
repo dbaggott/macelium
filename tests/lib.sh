@@ -61,28 +61,49 @@ run() {
 
 # Takes the answers to give, a line each, then --, then the command and its
 # arguments. Runs it on a terminal, setting status, and out to the file
-# holding what the terminal showed. The answers wait a second, since a
-# terminal that script has just opened drops what arrives before the command
-# starts. An answer ending in $eof is sent with no newline, so the $eof ends
-# one read: once the answers run out, only the first read gets end-of-file and
-# any later one blocks, so a test of end-of-file sends one per read it expects,
+# holding what the terminal showed. The answers wait until the command has
+# written to the terminal, since a terminal that script has just opened drops
+# what arrives before the command starts; script -F flushes its typescript
+# after each write, so its first byte is visible while the command runs. A
+# command that writes nothing within $tty_start_deadline seconds fails the
+# test. An answer ending in $eof is sent with no newline, so the $eof ends one
+# read: once the answers run out, only the first read gets end-of-file and any
+# later one blocks, so a test of end-of-file sends one per read it expects,
 # and one more.
 run_tty() {
-  local answers=''
+  local answers='' typescript=$sandbox/typescript unstarted=$sandbox/tty-unstarted
   while [[ $1 != -- ]]; do
     if [[ $1 == *"$eof" ]]; then answers+=$1; else answers+=$1$'\n'; fi
     shift
   done
   shift
   out=$sandbox/out err=$sandbox/out
+  rm -f "$typescript" "$unstarted"
   {
     if [[ -n $answers ]]; then
-      sleep 1
-      printf '%s' "$answers"
+      if wait_for_output "$typescript"; then
+        printf '%s' "$answers"
+      else
+        : >"$unstarted"
+      fi
     fi
     sleep 1
-  } | script -q /dev/null "$@" | tr -d '\r' >"$out"
+  } | script -q -F "$typescript" "$@" >/dev/null
   status=${PIPESTATUS[1]}
+  tr -d '\r' <"$typescript" >"$out"
+  [[ ! -e $unstarted ]] || fail "the command wrote nothing to the terminal in ${tty_start_deadline}s, so its answers were not sent"
+}
+
+tty_start_deadline=10
+
+# Takes a file. Succeeds once it has a byte, or fails once
+# $tty_start_deadline seconds have passed without one.
+wait_for_output() {
+  local tries=$((tty_start_deadline * 20))
+  until [[ -s $1 ]]; do
+    ((--tries > 0)) || return 1
+    sleep 0.05
+  done
 }
 
 # Takes how many seconds to hold the terminal's input open, then the command
@@ -160,10 +181,10 @@ other_source() {
   printf 'x\n' >"$other/dot_zshrc"
 }
 
-# Sets listing to every path under the sandbox but the stub log and the
-# output, to compare before and after a refusal.
+# Sets listing to every path under the sandbox but the stub log, the output
+# and run_tty's typescript, to compare before and after a refusal.
 listing_now() {
-  listing=$(cd "$sandbox" && find . ! -path ./calls.log ! -path ./out ! -path ./err | sort)
+  listing=$(cd "$sandbox" && find . ! -path ./calls.log ! -path ./out ! -path ./err ! -path ./typescript | sort)
 }
 
 # Takes the command refused. Checks the run that the last listing_now came
