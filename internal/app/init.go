@@ -365,7 +365,7 @@ func (s *Session) capture(public bool, path string) (string, string, bool) {
 
 	home := filepath.Join(path, "home")
 	files := []struct{ path, content string }{
-		{filepath.Join(path, "macelium.conf"), fmt.Sprintf("# The manifest: https://github.com/dbaggott/macelium#configuration-reference\ncontract %d\n", KnownContract)},
+		{filepath.Join(path, "macelium.conf"), fmt.Sprintf("# The manifest: https://github.com/dbaggott/macelium#configuration-reference\ncontract %d\n", baseContract)},
 		{filepath.Join(path, ".chezmoiroot"), "home\n"},
 		{filepath.Join(path, "Brewfile"), brewfile + "\n"},
 		{filepath.Join(path, "macos.sh"), "# The macOS settings every machine has, a declaration a line:\n# https://github.com/dbaggott/macelium#configuration-reference\n"},

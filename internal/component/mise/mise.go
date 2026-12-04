@@ -200,13 +200,13 @@ func Install(x component.Executor, env *component.Env, specs ...string) string {
 	return ""
 }
 
-// Restore runs mise install: for every missing runtime when every item is
-// chosen, as before triage, else for each runtime items name. A runtime
-// whose local request is gone, as restoring the shared request removes it,
+// Restore runs mise install: for every missing runtime when every item
+// found, held ones included, is chosen, as before triage, else for each
+// runtime items name. A runtime whose local request is gone, as restoring the shared request removes it,
 // installs what the config requests now.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	var specs []string
-	if len(items) < len(c.mise.Items) {
+	if len(items) < len(c.mise.All()) {
 		if len(items) == 0 {
 			return nil
 		}

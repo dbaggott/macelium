@@ -12,6 +12,46 @@ macelium refuses a state repo written to a newer contract than its own.
   `plan [--notify]`, `apply`, `settings [--file <path>]` and
   `--version` and their exit statuses, and the files macelium keeps on the
   machine.
+- **2**: contract 1, and the manifest's `publish push|pr` declaration. A
+  manifest that declares nothing newer is written to contract 1, as
+  `macelium init` writes it.
+
+## 0.21.0
+
+- `publish push|pr` in `macelium.conf`, under `contract 2`; `push`, the
+  default, is as before. Under `contract 1`, `publish` is refused as a line
+  that is no declaration, and a macelium that reads only contract 1 asks for
+  an upgrade.
+- With `publish pr`, `apply` commits the adoptions for all Macs on a new
+  branch, `macelium/<short hostname>-<yyyymmdd-hhmmss>`, from the checkout's
+  upstream, in a temporary worktree that it removes afterwards; both
+  gitleaks gates run in that worktree, on it and with its `.gitleaksignore`.
+  It pushes the branch, opens a pull request for it with `gh pr create` in
+  the GitHub repo the branch is pushed to, and leaves the checkout's HEAD, index and working tree as they were. The
+  review names the branch and the mode. A commit it could not push stays on
+  its branch in the checkout.
+- Each item it adopts is recorded in `~/.local/state/macelium/pending.json`
+  with the pull request's URL. While a record stays, `plan` lists the item
+  under "Adopted, awaiting <PR URL>" and does not count it as drift, and
+  `apply` restores none of it, naming the other targets to `chezmoi apply`
+  and leaving its entry out of `brew bundle`. `plan` and `apply` drop the
+  record when `gh pr view` reports the pull request `CLOSED`, or `MERGED`
+  with the checkout not behind its upstream, so a squash or rebase merge
+  drops it too; the item then shows as it is. `plan --notify` reads the
+  records and writes none. `macelium settings`, and bootstrap's settings
+  step, leave a setting with a record as it is.
+- With `publish pr`, a missing Brewfile entry that `brew bundle` can't be
+  kept from, such as one spanning lines, is not adopted for all Macs:
+  `apply` stops before the go-ahead and names it, since an edit on the
+  pull request's branch does not change the Brewfile `brew bundle` reads.
+- In `pr` mode, the local override an adoption for all Macs replaces is
+  removed only when its record is dropped as `MERGED`, by `plan` or
+  `apply`, and kept when the pull request is `CLOSED`; one it cannot remove
+  is reported, and shows again at the next plan. No dotfile is brought in
+  line with what the pull request changed: after the merge and a pull, a
+  deployed file behind its new source shows as dotfile drift.
+- The `gh` test stub answers `gh pr create` and `gh pr view`, and the
+  `gitleaks` stub records the directory each call ran in.
 
 ## 0.20.0
 

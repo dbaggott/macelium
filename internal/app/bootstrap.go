@@ -395,6 +395,7 @@ func (s *Session) Bootstrap(checkout string) int {
 	s.checkFileVault()
 
 	settingsWriter := macos.NewComponent()
+	settingsWriter.Leave = s.pendingKeys()
 	stopKeeper, ok := s.startSudo(settingsWriter, list)
 	if !ok {
 		s.printStopped("sudo failed")

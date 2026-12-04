@@ -11,6 +11,7 @@ import (
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/staterepo"
 )
 
 // The manifest, macelium.conf at the state repo's root, is a declaration
@@ -21,7 +22,14 @@ import (
 //	settings <path>    default macos.sh
 //	apps <dir>         default apps
 //	init_notes <path>  no default
-var manifestDeclarations = []string{"contract", "brewfile", "settings", "apps", "init_notes"}
+//	publish push|pr    default push; contract 2 and later
+//
+// manifestDeclarations holds the declarations each contract takes, by
+// contract.
+var manifestDeclarations = map[int][]string{
+	1: {"contract", "brewfile", "settings", "apps", "init_notes"},
+	2: {"contract", "brewfile", "settings", "apps", "init_notes", "publish"},
+}
 
 var contractRe = regexp.MustCompile(`^[1-9][0-9]*$`)
 
@@ -129,11 +137,13 @@ func (s *Session) loadManifest(checkout string) bool {
 	}
 	s.stateBrewfile, s.stateSettings = paths["brewfile"], paths["settings"]
 	s.stateApps, s.stateInitNotes = paths["apps"], paths["init_notes"]
+	s.publish = paths["publish"]
 	return true
 }
 
 // readManifest returns the state repo's paths that the checkout's
-// macelium.conf names, by declaration, or why the manifest refused.
+// macelium.conf names, by declaration, and its publish mode, under
+// "publish", or why the manifest refused.
 func readManifest(checkout string) (map[string]string, string) {
 	manifest := checkout + "/macelium.conf"
 	data, err := os.ReadFile(manifest)
@@ -155,10 +165,11 @@ func readManifest(checkout string) (map[string]string, string) {
 	if !contractRe.MatchString(declared) {
 		return nil, manifest + " has no `contract <n>` line naming the contract it is written to"
 	}
-	if n, err := strconv.Atoi(declared); err != nil || n > KnownContract {
+	contract, err := strconv.Atoi(declared)
+	if err != nil || contract > KnownContract {
 		return nil, fmt.Sprintf("%s is written to contract %s, and this macelium reads contract %d: upgrade macelium (`brew upgrade macelium`)", manifest, declared, KnownContract)
 	}
-	f, errs, err := declare.Read(manifest, manifestDeclarations)
+	f, errs, err := declare.Read(manifest, manifestDeclarations[contract])
 	if err != nil {
 		return nil, manifest + " does not parse: " + err.Error()
 	}
@@ -167,7 +178,7 @@ func readManifest(checkout string) (map[string]string, string) {
 	}
 	paths := map[string]string{
 		"brewfile": checkout + "/Brewfile", "settings": checkout + "/macos.sh",
-		"apps": checkout + "/apps", "init_notes": "",
+		"apps": checkout + "/apps", "init_notes": "", "publish": staterepo.Push,
 	}
 	seen := map[string]bool{}
 	for _, d := range f.Declarations {
@@ -182,9 +193,17 @@ func readManifest(checkout string) (map[string]string, string) {
 		}
 		seen[d.Name] = true
 		arg := d.Args[0]
-		if d.Name == "contract" {
+		switch d.Name {
+		case "contract":
 			if !contractRe.MatchString(arg) {
 				wrong("contract " + arg + ": not a contract number")
+			}
+			continue
+		case "publish":
+			if arg != staterepo.Push && arg != staterepo.PR {
+				wrong("publish " + arg + ": not push or pr")
+			} else {
+				paths[d.Name] = arg
 			}
 			continue
 		}

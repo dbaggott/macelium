@@ -97,7 +97,8 @@ func (s *Session) printPlan() {
 			}
 		}
 	}
-	for _, text := range append(main, advisory...) {
+	awaiting, held := s.awaitingSections()
+	for _, text := range append(append(main, awaiting), advisory...) {
 		s.printf("%s", text)
 	}
 
@@ -121,7 +122,11 @@ func (s *Session) printPlan() {
 	failed := s.failedChecks()
 	s.println()
 	if t.change+t.upgrade+t.undecided+t.commits == 0 && failed == "" {
-		s.println("No changes. This machine matches the state repo.")
+		if held > 0 {
+			s.println("No changes. This machine matches the state repo, but for the adoptions awaiting their pull requests.")
+		} else {
+			s.println("No changes. This machine matches the state repo.")
+		}
 		return
 	}
 	line := "Plan"
@@ -267,12 +272,14 @@ func (s *Session) Plan(notifyMode bool) int {
 		// runs beside the checks.
 		s.unattended = true
 		s.runChecks(false, component.Checkout, component.Machine)
+		s.settlePending(false, false)
 		status := s.planStatus()
 		s.printLogLine(status)
 		return status
 	}
 	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
+	s.settlePending(true, true)
 	s.printPlan()
 	return s.planStatus()
 }

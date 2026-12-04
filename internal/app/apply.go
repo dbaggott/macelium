@@ -83,6 +83,7 @@ func (s *Session) Apply() int {
 		}
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
+	s.settlePending(true, true)
 	s.printPlan()
 	if s.failedChecks() != "" {
 		s.println("No changes made.")
@@ -133,7 +134,7 @@ func (s *Session) Apply() int {
 		// edit can stop it changing, stops apply before anything runs.
 		refused := s.cannotSkip(decisions, component.Skip)
 		for _, r := range s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal) {
-			if noEdit(r) {
+			if s.noEdit(r) {
 				refused = append(refused, r)
 			}
 		}
