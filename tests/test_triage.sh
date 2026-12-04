@@ -473,3 +473,21 @@ test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_onl
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   [[ ! -e $(overlay Brewfile.exclude) ]] || fail "it wrote an exclusion"
 }
+
+# With no item to decide on, only upgrades are left, and they wait for a yes
+# as before triage.
+test_triage_asks_before_upgrading_when_every_item_offers_only_skip() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=$'warning: config file template has changed, run chezmoi init to regenerate config file\n'
+  export STUB_BREW_OUTDATED='Formula hello'
+  run_tty n -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Skipped: macelium has nothing to do about it." "Apply the 1 to upgrade? [y/N]" "No changes made."
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  assert_not_contains "$STUB_LOG" "install"
+  run_tty y -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "Apply complete"
+  assert_contains "$STUB_LOG" "brew bundle --file=-"
+}

@@ -116,9 +116,9 @@ func (s *Session) Apply() int {
 			return 0
 		}
 	} else {
-		var asked, ok bool
+		var asked, scoped, ok bool
 		var status int
-		if decisions, asked, status, ok = s.decide(entries, upgrades); !ok {
+		if decisions, asked, scoped, status, ok = s.decide(entries, upgrades); !ok {
 			return status
 		}
 		changes := false
@@ -148,11 +148,19 @@ func (s *Session) Apply() int {
 			s.printStopped("no changes made")
 			return 1
 		}
-		// Restoring all, with nothing else to decide, was the go-ahead.
-		if asked {
+		// Restoring all, with nothing else to decide, was the go-ahead. With
+		// no question asked at all, only upgrades are left to make.
+		switch {
+		case asked:
 			s.printDecisions(decisions, upgrades)
 			s.println()
 			if s.confirm("Go ahead?", true) != 0 {
+				s.println("No changes made.")
+				return 0
+			}
+		case !scoped:
+			s.println()
+			if s.confirm(fmt.Sprintf("Apply the %d to upgrade?", upgrades), false) != 0 {
 				s.println("No changes made.")
 				return 0
 			}

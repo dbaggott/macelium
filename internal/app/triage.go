@@ -185,9 +185,10 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, a
 }
 
 // decide asks about every entry, naming the upgrades, and returns the
-// decisions, and whether it asked about any one item. ok is false when
-// apply is to make no change, with status its exit status.
-func (s *Session) decide(entries []entry, upgrades int) (decisions []decision, asked bool, status int, ok bool) {
+// decisions, and whether it asked about any one item and whether it asked
+// the scope question. ok is false when apply is to make no change, with
+// status its exit status.
+func (s *Session) decide(entries []entry, upgrades int) (decisions []decision, asked, scoped bool, status int, ok bool) {
 	n := 0
 	for _, e := range entries {
 		if e.restorable() {
@@ -196,11 +197,12 @@ func (s *Session) decide(entries []entry, upgrades int) (decisions []decision, a
 	}
 	each := true
 	if n > 0 {
+		scoped = true
 		s.println()
 		switch s.askScope(n, upgrades) {
 		case scopeNone:
 			s.println("No changes made.")
-			return nil, false, 0, false
+			return nil, false, scoped, 0, false
 		case scopeAll:
 			each = false
 		}
@@ -216,12 +218,12 @@ func (s *Session) decide(entries []entry, upgrades int) (decisions []decision, a
 	for i, e := range ask {
 		choice, prompted, ok := s.askItem(e, i+1, len(ask))
 		if !ok {
-			return nil, false, 1, false
+			return nil, false, scoped, 1, false
 		}
 		decisions = append(decisions, decision{e, choice})
 		asked = asked || prompted
 	}
-	return decisions, asked, 0, true
+	return decisions, asked, scoped, 0, true
 }
 
 // printDecisions prints the decisions grouped by choice, then the
