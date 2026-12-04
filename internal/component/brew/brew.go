@@ -969,12 +969,13 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 }
 
 // PrepareRestore keeps every step from upgrading when the plan has no
-// upgrade, a state repo's chezmoi script that runs brew bundle included.
+// upgrade or the upgrades were declined, a state repo's chezmoi script that
+// runs brew bundle included.
 // With macelium held back, it also leaves macelium out of every brew
 // bundle, which matches its skip list against an entry's name as the
 // Brewfile writes it and its full name.
-func (c *Component) PrepareRestore() {
-	if len(c.outdated.Items) == 0 {
+func (c *Component) PrepareRestore(upgrade bool) {
+	if !upgrade || len(c.outdated.Items) == 0 {
 		os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
 	}
 	if c.heldBack {

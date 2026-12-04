@@ -75,6 +75,17 @@ type Item struct {
 	// Override is set on an item whose declared value is its local
 	// overlay's, which Restore restores.
 	Override *Override
+	// Target is the path on this Mac of the dotfile chezmoi manages that
+	// the item is for, or "" for an item that is not one.
+	Target string
+	// Silent is an item whose only resolution is a restore that loses and
+	// moves nothing on this Mac, which apply makes on the go-ahead without
+	// asking.
+	Silent bool
+	// Blocked is an item whose restore cannot succeed until the operator
+	// does what its Summary says, which apply shows and skips without
+	// asking.
+	Blocked bool
 }
 
 // Decided reports whether restoring all chooses the item: it has a
@@ -322,9 +333,17 @@ type SkipChecker interface {
 	CannotSkip(env *Env, items []Item) []Refusal
 }
 
-// Preparer is a component with something to set before any restore runs.
+// Preparer is a component with something to set before any restore runs:
+// upgrade is whether the restores may upgrade what is installed.
 type Preparer interface {
-	PrepareRestore()
+	PrepareRestore(upgrade bool)
+}
+
+// Describer is a component that names its items in apply on a short line
+// rather than by their summary: what the item is, and how it differs. ok is
+// false for an item it has no such line for.
+type Describer interface {
+	Describe(env *Env, item Item) (name, status string, ok bool)
 }
 
 // Updater is a checkout-stage component that offers to bring the checkout

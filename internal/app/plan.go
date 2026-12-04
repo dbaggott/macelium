@@ -77,10 +77,10 @@ func (s *Session) planStatus() int {
 	return 0
 }
 
-func (s *Session) printPlan() {
+// planSections returns plan's sections, in stage then registry order, the
+// advisory ones apart, and the warnings about them.
+func (s *Session) planSections() (main, advisory, warnings []string) {
 	env := s.env()
-	var main, advisory []string
-	var warnings []string
 	for _, stage := range []component.Stage{component.Checkout, component.Machine} {
 		for _, c := range s.components {
 			if c.Stage() != stage {
@@ -97,11 +97,11 @@ func (s *Session) printPlan() {
 			}
 		}
 	}
-	awaiting, held := s.awaitingSections()
-	for _, text := range append(append(main, awaiting), advisory...) {
-		s.printf("%s", text)
-	}
+	return main, advisory, warnings
+}
 
+// printFailedChecks prints each failed check's detail to stderr.
+func (s *Session) printFailedChecks() {
 	for _, c := range s.checkTable() {
 		if c.Result != component.Error {
 			continue
@@ -112,21 +112,40 @@ func (s *Session) printPlan() {
 			fmt.Fprintln(s.Err, component.Indent(strings.Join(lines[1:], "\n")))
 		}
 	}
-	// A warning counts toward nothing.
+}
+
+// printPlanWarnings takes the plan's warnings, which count toward nothing,
+// and prints every warning so far.
+func (s *Session) printPlanWarnings(warnings []string) {
 	for _, w := range warnings {
 		s.warn(w)
 	}
 	s.printWarnings()
+}
+
+// matchesLine is the line for a plan with nothing to change: held is how
+// many items await their adoptions' pull requests.
+func matchesLine(held int) string {
+	if held > 0 {
+		return "No changes. This machine matches the state repo, but for the adoptions awaiting their pull requests."
+	}
+	return "No changes. This machine matches the state repo."
+}
+
+func (s *Session) printPlan() {
+	main, advisory, warnings := s.planSections()
+	awaiting, held := s.awaitingSections()
+	for _, text := range append(append(main, awaiting), advisory...) {
+		s.printf("%s", text)
+	}
+	s.printFailedChecks()
+	s.printPlanWarnings(warnings)
 
 	t := s.tally()
 	failed := s.failedChecks()
 	s.println()
 	if t.change+t.upgrade+t.undecided+t.commits == 0 && failed == "" {
-		if held > 0 {
-			s.println("No changes. This machine matches the state repo, but for the adoptions awaiting their pull requests.")
-		} else {
-			s.println("No changes. This machine matches the state repo.")
-		}
+		s.println(matchesLine(held))
 		return
 	}
 	line := "Plan"

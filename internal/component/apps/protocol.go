@@ -272,6 +272,7 @@ func (c *Component) item(env *component.Env, app string, l *line, target *Target
 	}
 	if target != nil {
 		meta.key, meta.target = target.Listed, target.Path
+		it.Target = target.Path
 		if l == nil {
 			it.Summary = app + ": " + status
 		}

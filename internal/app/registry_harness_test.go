@@ -123,7 +123,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	s, out := harnessSession(t)
 	s.findCheckout()
 	s.runChecks(true, component.Checkout, component.Machine)
-	for _, scope := range []string{"e", "y"} {
+	for _, scope := range []string{"e", "r"} {
 		out.Reset()
 		answers := []string{scope, "1"}
 		s.prompt = func(q string) (string, bool) {
@@ -135,7 +135,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 			answers = answers[1:]
 			return a, true
 		}
-		decisions, _, _, _, ok := s.decide(s.triageEntries(), 0)
+		decisions, _, ok := s.decide(sections(s.triageEntries()))
 		if !ok {
 			t.Fatalf("%s: no decisions\n%s", scope, out)
 		}
@@ -149,7 +149,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 			t.Errorf("%s: the harness item was not chosen Restore: %+v", scope, decisions)
 		}
 		if scope == "e" {
-			for _, want := range []string{"harness: thing: here → there\n  here → there (harness)\n  1) Restore this Mac\n  2) Skip\n"} {
+			for _, want := range []string{"1 of 1 · harness ─", "  thing: here → there\n  here → there (harness)\n\n  1) Use the repo's version\n  2) Skip for now\n"} {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("triage lacks %q:\n%s", want, out)
 				}
@@ -245,19 +245,20 @@ func TestAnOverriddenItemGetsTheThreeValuesAndRestoreShared(t *testing.T) {
 	s, out := harnessSession(t)
 	c := newOverrideComponent()
 	s.components = []component.Component{c}
-	overrideAnswers(s, out, "e", "4")
-	decisions, _, _, _, ok := s.decide(s.triageEntries(), 0)
+	overrideAnswers(s, out, "e", "2")
+	decisions, _, ok := s.decide(sections(s.triageEntries()))
 	if !ok || len(decisions) != 1 || decisions[0].choice != component.RestoreShared {
 		t.Fatalf("decisions %+v\n%s", decisions, out)
 	}
-	want := "override: thing: here → local\n" +
-		"  This Mac: here\n  Local:    local (/local/file)\n  Shared:   shared (shared/file)\n" +
-		"  1) Keep this Mac's value, for all Macs, removing the override\n  2) Keep this Mac's value, for this Mac only\n" +
-		"  3) Restore the local value\n  4) Restore the shared value, removing this Mac's override\n  5) Skip\n"
+	want := "  thing: here → local\n" +
+		"  This Mac: here\n  Local:    local (/local/file)\n  Shared:   shared (shared/file)\n\n" +
+		"  1) Use the value this Mac's override sets\n  2) Use the shared repo value, removing this Mac's override\n" +
+		"  3) Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override\n" +
+		"  4) Keep this Mac's value on this Mac only, as its override\n  5) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
-	if status := s.execute(decisions); status != 0 {
+	if status := s.execute(decisions, false); status != 0 {
 		t.Fatalf("status %d\n%s", status, out)
 	}
 	if got := strings.Join(c.calls, ", "); got != "drop override:thing, restore override:thing" {
@@ -273,16 +274,16 @@ func TestAnOverriddenItemAdoptedForAllMacsDropsItsOverrideAfterThePublish(t *tes
 	s.findCheckout()
 	c := newOverrideComponent()
 	s.components = []component.Component{c}
-	overrideAnswers(s, out, "e", "1")
+	overrideAnswers(s, out, "e", "3")
 	s.confirm = func(q string, _ bool) int {
 		out.WriteString(q + "\n")
 		return 0
 	}
-	decisions, _, _, _, ok := s.decide(s.triageEntries(), 0)
+	decisions, _, ok := s.decide(sections(s.triageEntries()))
 	if !ok || len(decisions) != 1 || decisions[0].choice != component.AdoptAll {
 		t.Fatalf("decisions %+v\n%s", decisions, out)
 	}
-	if status := s.execute(decisions); status != 0 {
+	if status := s.execute(decisions, false); status != 0 {
 		t.Fatalf("status %d\n%s", status, out)
 	}
 	if got := strings.Join(c.calls, ", "); got != "adopt override:thing, drop override:thing" {

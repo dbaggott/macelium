@@ -25,7 +25,10 @@ type Component struct {
 	guard component.Check
 }
 
-var _ component.Restorer = (*Component)(nil)
+var (
+	_ component.Restorer  = (*Component)(nil)
+	_ component.Describer = (*Component)(nil)
+)
 
 func New() component.Component { return NewComponent() }
 
@@ -142,19 +145,25 @@ func compare(dir Dir, hook string) (component.Item, bool, error) {
 	info, _ := os.Stat(path)
 	v, ours := marker(text)
 	item.Kind = component.Modified
+	// A reinstall that loses and moves nothing is silent; one whose install
+	// always fails is blocked.
+	silent, blocked := false, false
 	switch {
 	case !exists:
 		item.Kind, item.Current = component.Missing, "missing"
 		item.Summary = hook + ": missing from " + dir.Path
+		silent = true
 	case !ours && paths.Exists(path+".local"):
 		item.Current = "not macelium's"
 		item.Summary = fmt.Sprintf("%s: %s is not macelium's, and %s.local exists too: merge them into %s.local and remove %s before reinstalling", hook, path, path, path, path)
+		blocked = true
 	case !ours:
 		item.Current = "not macelium's"
 		item.Summary = fmt.Sprintf("%s: %s is not macelium's; reinstalling moves it to %s.local, which runs first", hook, path, hook)
 	case v != fmt.Sprint(Version):
 		item.Current = "macelium-guard v" + v
 		item.Summary = fmt.Sprintf("%s: macelium-guard v%s, and this macelium writes v%d", hook, v, Version)
+		silent = true
 	case text != Script(hook):
 		item.Current = "changed"
 		item.Summary = hook + ": differs from what this macelium writes"
@@ -162,6 +171,7 @@ func compare(dir Dir, hook string) (component.Item, bool, error) {
 		// git skips a hook it cannot execute.
 		item.Current = "not executable"
 		item.Summary = hook + ": " + path + " is not executable, so git does not run it"
+		silent = true
 	default:
 		return item, false, nil
 	}
@@ -170,8 +180,14 @@ func compare(dir Dir, hook string) (component.Item, bool, error) {
 		item.Summary += fmt.Sprintf(" (%s, where macelium writes no hooks: to scan commits and pushes made by hand, put the hook in %s yourself)", dir.Foreign, dir.Path)
 	} else {
 		item.Resolutions = []component.Resolution{component.Restore}
+		item.Silent, item.Blocked = silent, blocked
 	}
 	return item, true, nil
+}
+
+// Describe names a hook's item by the hook, and how it differs.
+func (c *Component) Describe(_ *component.Env, item component.Item) (string, string, bool) {
+	return strings.TrimPrefix(item.Key, "guard:hook:") + " hook (secret scan)", item.Current, true
 }
 
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
