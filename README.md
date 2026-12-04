@@ -51,7 +51,7 @@ brew install dbaggott/tap/macelium && macelium setup
 * **Dotfiles** — Restore runs `chezmoi apply --force` on the files chosen. A file edited on this Mac (`MM` in `chezmoi status`) can also be adopted, in a way that depends on its source. A plain file: Adopt for all Macs runs `chezmoi re-add` on it, and for `~/.zshrc` and `~/.gitconfig`, when the file only adds lines to a source that names that companion, Adopt for this Mac only moves those lines into `~/.zshrc.local` or `~/.gitconfig.local` (created with mode 0600; a `.gitconfig` line keeps its section's header), then restores the file. A template or a `modify_` script, which `re-add` skips: Adopt for all Macs opens its source in `$EDITOR`, then checks the file against the edited source and offers to edit again while it still differs. Any other change (a script to run, a file to create or remove, an external, an encrypted file) offers Restore and Skip only. A chezmoi config rendered from an older config template is restored with `chezmoi init`, which may ask the template's questions, so it is asked about on its own, defaulting to Skip, and restoring all never chooses it.
 * **mise** — Restore installs the runtimes chosen.
 * **macOS settings** — Adopt for all Macs rewrites the setting's line in `macos.sh` with this Mac's value, keeping its comment, or deletes the line when the setting is now unset or a disabled hotkey is back on. Adopt for this Mac only writes the value, or an `unmanaged` line for an unset setting, to `macos.local.sh`. Restore writes the settings chosen, and restarts only their apps. A value no declaration can say, such as a dict, offers only Restore and Skip, and a declaration spanning lines is never edited: `apply` offers `$EDITOR` instead. A setting `macos.local.sh` overrides shows this Mac's, the local and the shared values, and offers to keep this Mac's value for all Macs (writing `macos.sh`, then removing the local line once the commit is pushed) or for this Mac only, to restore the local value, or to restore the shared value, removing the local line.
-* **Apps hooks** — Restore runs the hooks.
+* **Apps** — Pending hooks: Restore runs them. An app's own item, which its `check` reports: Adopt for all Macs runs its `adopt`, whose changes are the commit's; Adopt for this Mac only runs its `adopt-local`; Restore runs its `after-apply`. Each is offered only when the app has that script. A file the app's `targets` lists, which `chezmoi status` reports, is the app's item rather than a dotfile: Adopt for all Macs runs the app's `adopt` in place of the editor (for a file edited on this Mac), and Restore runs `chezmoi apply --force` on it. An item whose `check` line reports a local value shows this Mac's, the local and the shared values, and offers to keep this Mac's value for all Macs (`adopt`, then `drop-local` once the commit is pushed) or for this Mac only (`adopt-local`), to restore the local value (`after-apply`), or to restore the shared value (`drop-local`, then `after-apply`).
 * **Repo and guard hooks** — A checkout behind its upstream is offered a pull before the plan; missing guard hooks are restored by reinstalling them. Neither offers adopt.
 
 ## Inside the state repo
@@ -62,7 +62,7 @@ A state repo is a standard git repository. Only `macelium.conf` is required; eve
 macelium.conf        Manifest configuring paths and contract version
 Brewfile             Homebrew formulas, casks, and services
 macos.sh             Declarative macOS defaults and hotkeys
-apps/<app>/          Per-app post-apply hooks, file watches, and manual steps
+apps/<app>/          Per-app hooks, file watches, manual steps, and drift scripts
 <chezmoi source>     Your dotfiles (managed via chezmoi; optional .chezmoiroot)
 ```
 
@@ -130,10 +130,15 @@ unmanaged com.apple.dock autohide
 <details>
 <summary><strong><code>apps/&lt;app&gt;/</code> (App hooks & manual steps)</strong></summary>
 
-Each app folder can include:
-* `after-apply` — Idempotent bash script run after `apply`, and re-run whenever the hook or any watched file changes. Failures are logged without blocking other hooks.
+Each app folder can include the files below, each optional. The scripts run with bash: `check`, `adopt-local` and `drop-local` from the state repo's root, `adopt` from the change set's root, and `after-apply` from wherever macelium was run, so it should find its own files from its own path, as the example's do with `${BASH_SOURCE[0]}`. A macelium older than 0.18.0 ignores all but the first three.
+* `after-apply` — Idempotent bash script run after `apply`, and re-run whenever the hook or any watched file changes. Failures are logged without blocking other hooks. It is also the restore of the app's own items.
 * `watches` — git pathspecs (one per line, relative to repo root) whose matching files trigger `after-apply` when modified.
 * `manual-steps` — Checklist items printed at the end of `macelium bootstrap`.
+* `check` — Reports the app's own drift, read-only, with nothing on stdin and 30 seconds to finish, `plan --notify`'s runs included. It exits 0 when nothing differs, or 2 having printed one item per line, `<key>\t<summary>`, or `<key>\t<summary>\t<current>\t<shared>\t<local>` to show the item's value on this Mac, in the state repo and in this Mac's own overlay, an empty field being a value the app does not have. Any other exit, a timeout, a line of neither shape, or a key printed twice is a failed `hooks` check naming the app. Its items are listed under "Apps" and counted under `hooks=`.
+* `adopt <key>` — Writes this Mac's value of the item into the state repo. It runs from the root of the change set, with `MACELIUM_REPO` naming it; every file it changed is committed, so an adoption for all Macs that includes an app's item needs a checkout with no uncommitted changes. If it fails, nothing is committed.
+* `adopt-local <key>` — Writes this Mac's value into files on this Mac only.
+* `drop-local <key>` — Removes this Mac's own value of an item whose `check` line reports one, writing files on this Mac only. Without it, such an item offers neither Adopt for all Macs nor Restore the shared value.
+* `targets` — Dotfile targets, one per line (`~/…`, or a path from the home directory), that the app adopts for, read only when the app has an `adopt`. A target `chezmoi status` reports is the app's item, keyed by the line as written, which is the key its `adopt` gets and its `check` can report values for. A target two apps list is the first app's, by name.
 </details>
 
 <details>
