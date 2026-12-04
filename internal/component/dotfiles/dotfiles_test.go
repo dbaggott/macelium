@@ -3,6 +3,7 @@ package dotfiles
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -124,3 +125,35 @@ func TestAdoptLocalPutsTheCompanionBackWhenTheRestoreFails(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+func TestDeployedKeepsOnlyManagedTargetsOfPathsUnderTheSourceDirectory(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	componenttest.Write(t, filepath.Join(root, ".chezmoiroot"), "home\n")
+	componenttest.Stub(t, "chezmoi", `echo "$*" >>"`+root+`/calls"
+case $1 in
+target-path) shift; for s in "$@"; do echo "`+home+`/${s#`+root+`/home/}" | sed 's/dot_/./'; done ;;
+managed) printf '.config\n.config/mise\n.config/mise/config.toml\n' ;;
+esac`)
+	for _, p := range []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "macos.sh"} {
+		componenttest.Write(t, filepath.Join(root, p), "x\n")
+	}
+	// home/dot_gone is a source the change set deleted.
+	got, err := Deployed(&component.Env{Home: home}, root, []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "home/dot_gone", "macos.sh"})
+	want := []string{filepath.Join(home, ".config/mise/config.toml")}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Deployed = %v, %v; want %v", got, err, want)
+	}
+	calls, _ := os.ReadFile(filepath.Join(root, "calls"))
+	if want := "target-path " + root + "/home/.chezmoidata.toml " + root + "/home/dot_config/mise/config.toml\nmanaged\n"; string(calls) != want {
+		t.Errorf("calls %q, want %q", calls, want)
+	}
+}
+
+func TestDeployedRunsNoChezmoiForNoPathUnderTheSourceDirectory(t *testing.T) {
+	root := t.TempDir()
+	componenttest.Write(t, filepath.Join(root, ".chezmoiroot"), "home\n")
+	componenttest.Stub(t, "chezmoi", "exit 1")
+	if got, err := Deployed(&component.Env{Home: t.TempDir()}, root, []string{"Brewfile", "apps/x/adopt"}); err != nil || got != nil {
+		t.Errorf("Deployed = %v, %v", got, err)
+	}
+}

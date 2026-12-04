@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -248,14 +249,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		}
 	}
 	if len(plain) > 0 {
-		err := w.Run(func(root string) error {
-			args := append([]string{"--source", sourceDir(root), "re-add"}, plain...)
-			if out, status := run.Capture(nil, "chezmoi", args...); status != 0 {
-				return errors.New(run.Failure("chezmoi re-add", out, status))
-			}
-			return nil
-		})
-		if err != nil {
+		if err := reAdd(w, plain); err != nil {
 			return nil, err
 		}
 	}
@@ -267,6 +261,40 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		refused = append(refused, r...)
 	}
 	return refused, nil
+}
+
+// reAdd writes targets, each a file on this Mac whose source is a plain
+// file in the checkout, into their sources under w's root with chezmoi
+// re-add.
+func reAdd(w component.StateWriter, targets []string) error {
+	return w.Run(func(root string) error {
+		args := append([]string{"--source", sourceDir(root), "re-add"}, targets...)
+		if out, status := run.Capture(nil, "chezmoi", args...); status != 0 {
+			return errors.New(run.Failure("chezmoi re-add", out, status))
+		}
+		return nil
+	})
+}
+
+// PlainSource returns the source of target, a file on this Mac, when it is
+// a plain file in the checkout, which a writer can edit as it is; else why
+// not, naming the target and any source.
+func PlainSource(env *component.Env, target string) (source, why string) {
+	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
+	out, status := run.Output("chezmoi", "source-path", target)
+	switch {
+	case status != 0:
+		return "", target + " is not a file chezmoi manages"
+	case !inCheckout(env, out):
+		return "", target + "'s source " + out + " is outside the checkout"
+	}
+	switch sourceKind(out) {
+	case plainFile:
+		return out, ""
+	case editedFile:
+		return "", target + "'s source " + out + " is a template or a modify_ script, not a plain file"
+	}
+	return "", target + "'s source " + out + " is not a plain file"
 }
 
 // editSource opens an item's source under w's root in $EDITOR, then asks
@@ -306,4 +334,66 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			return []component.Refusal{{Item: item, Why: target + " still differs from its edited source"}}, nil
 		}
 	}
+}
+
+// Differing returns the targets, as absolute paths, whose live file does
+// not match its source: those chezmoi status lists.
+func Differing(env *component.Env) (map[string]bool, error) {
+	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
+	out, status := run.Output("chezmoi", "status")
+	if status != 0 {
+		return nil, errors.New(run.Failure("chezmoi status", out, status))
+	}
+	differing := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		if statusLine.MatchString(line) {
+			differing[filepath.Join(env.Home, line[3:])] = true
+		}
+	}
+	return differing, nil
+}
+
+// Deployed returns the targets on this Mac, as absolute paths, of the paths
+// relative to root, the checkout or a tree of it, that are sources chezmoi
+// manages: those under its source directory, mapped by chezmoi target-path,
+// that chezmoi managed lists. That leaves out chezmoi's own files, such as
+// .chezmoidata.toml, and the state repo's other files.
+func Deployed(env *component.Env, root string, paths []string) ([]string, error) {
+	source := sourceDir(root)
+	var sources []string
+	for _, p := range paths {
+		abs := filepath.Join(root, p)
+		// A source the change set deleted has no target to map: chezmoi
+		// target-path fails on it.
+		if _, err := os.Lstat(abs); err != nil {
+			continue
+		}
+		if rel, err := filepath.Rel(source, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+			sources = append(sources, abs)
+		}
+	}
+	if len(sources) == 0 {
+		return nil, nil
+	}
+	out, status := run.Output("chezmoi", append([]string{"target-path"}, sources...)...)
+	if status != 0 {
+		return nil, errors.New(run.Failure("chezmoi target-path", out, status))
+	}
+	listed, status := run.Output("chezmoi", "managed")
+	if status != 0 {
+		return nil, errors.New(run.Failure("chezmoi managed", listed, status))
+	}
+	managed := map[string]bool{}
+	for _, line := range strings.Split(listed, "\n") {
+		if line != "" {
+			managed[filepath.Join(env.Home, line)] = true
+		}
+	}
+	var targets []string
+	for _, target := range strings.Split(out, "\n") {
+		if managed[target] && !slices.Contains(targets, target) {
+			targets = append(targets, target)
+		}
+	}
+	return targets, nil
 }
