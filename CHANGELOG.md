@@ -16,6 +16,29 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium init` writes it.
 
+## 0.22.0
+
+- `apply` offers a newer macelium before it compares this Mac with the
+  state repo, rather than after printing a plan the upgrade then replaces.
+  Once the state repo is pulled, it runs `brew update`, then asks
+  `brew outdated` about `dbaggott/tap/macelium` alone, whether or not the
+  Brewfile lists it. With macelium outdated, it asks whether to upgrade it
+  (the default), which hands over to the upgraded `apply`; to continue with
+  this version, which leaves macelium out of the plan's upgrades and out of
+  every `brew bundle` the run makes (`HOMEBREW_BUNDLE_BREW_SKIP`); or to
+  stop. A failed upgrade stops `apply` with an error. A pinned macelium is
+  named with its newer version, and `apply` goes on without asking. A check
+  that fails, such as for a macelium Homebrew did not install, is a warning.
+- A state repo written to a newer contract than this macelium reads is no
+  longer a dead end for `apply`: it offers only the upgrade or stopping,
+  with no fetch when the local checkout's manifest is the newer one. With
+  macelium pinned, or no newer macelium available, it stops with the
+  refusal and says which. The upgraded `apply` asks nothing of the upgrade,
+  and stops on a contract it still can't read.
+- `brew update` runs once a command, for `apply` and for `plan`, not again
+  when a check reruns. Interactive `plan` names a newer macelium on its
+  first line, asking nothing; `plan --notify` does not.
+
 ## 0.21.1
 
 - With `publish push`, after an adoption for all Macs is pushed, `apply`

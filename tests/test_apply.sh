@@ -106,17 +106,16 @@ test_apply_rereads_the_manifest_after_pulling() {
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
-# The self-upgrade: with macelium in the plan's upgrades, apply upgrades it
-# before any other step and execs the upgraded command's apply, which plans
-# and asks again.
+# The self-upgrade: before comparing this Mac with the state repo, apply
+# asks about a newer macelium, whose upgraded apply then compares it itself.
 
-# Takes the state repo's files after the manifest. Lists macelium as having an
-# upgrade, and puts at $sandbox/prefix/bin/macelium, where brew --prefix
-# leads, a macelium that records how it was run.
+# Takes the state repo's files after the manifest. Has brew outdated report
+# macelium outdated, from 0.21.0 to 0.99.0, and puts at
+# $sandbox/prefix/bin/macelium, where brew --prefix leads, a macelium that
+# records how it was run.
 make_outdated_self() {
-  make_state macelium.conf $'contract 1\n' \
-    Brewfile $'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always\n' "$@"
-  export STUB_BREW_OUTDATED='Formula dbaggott/tap/macelium'
+  make_state macelium.conf $'contract 1\n' "$@"
+  export STUB_BREW_SELF_OUTDATED='0.21.0 0.99.0'
   export STUB_BREW_PREFIX=$sandbox/prefix
   mkdir -p "$STUB_BREW_PREFIX/bin"
   # shellcheck disable=SC2016 # expanded when the upgraded macelium runs
@@ -125,76 +124,237 @@ make_outdated_self() {
   chmod +x "$STUB_BREW_PREFIX/bin/macelium"
 }
 
-test_apply_upgrades_itself_first_then_execs_the_new_version() {
-  make_outdated_self apps/one/after-apply $'echo "hook one ran" >>"$STUB_LOG"\n' \
-    macos.sh $'setting com.example.macelium-test greeting string hello\n'
-  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty y -- "$tool" apply
-  assert_status 0
-  assert_contains "$out" "1 to upgrade"
-  assert_order "$STUB_LOG" \
-    "brew upgrade macelium" \
-    "upgraded macelium apply MACELIUM_UPGRADED_FROM=$version"
+# As make_outdated_self, with macelium in the Brewfile, which brew bundle
+# check then reports outdated.
+make_outdated_self_listed() {
+  make_outdated_self Brewfile $'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always\nbrew "hello"\n' "$@"
+  export STUB_BREW_OUTDATED='Formula dbaggott/tap/macelium'
+}
+
+# Checks that the run compared nothing and changed nothing.
+assert_compared_nothing() {
+  assert_not_contains "$STUB_LOG" "brew bundle check"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
+  assert_not_contains "$out" "Plan:"
+  assert_not_contains "$out" "No changes. This machine matches"
+}
+
+assert_upgraded_and_execd() {
+  assert_order "$STUB_LOG" \
+    "brew update --quiet" \
+    "brew outdated --json=v2 dbaggott/tap/macelium" \
+    "brew upgrade macelium" \
+    "upgraded macelium apply MACELIUM_UPGRADED_FROM=$version"
+}
+
+test_apply_upgrades_itself_first_then_execs_the_new_version() {
+  make_outdated_self_listed apps/one/after-apply $'echo "hook one ran" >>"$STUB_LOG"\n' \
+    macos.sh $'setting com.example.macelium-test greeting string hello\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  run_tty '' -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "macelium 0.21.0 → 0.99.0 available."
+  assert_contains "$out" "1) Upgrade macelium, then compare this Mac with the state repo"
+  assert_contains "$out" "2) Continue with macelium 0.21.0, not upgrading it in this run"
+  assert_contains "$out" "3) Stop"
+  assert_upgraded_and_execd
+  assert_compared_nothing
   assert_not_contains "$STUB_LOG" "hook one ran"
 }
 
-test_apply_after_a_self_upgrade_leaves_macelium_to_brew_bundle() {
-  make_outdated_self
-  export MACELIUM_UPGRADED_FROM=0.0.1
+test_apply_upgrades_itself_first_when_the_brewfile_does_not_list_it() {
+  make_outdated_self Brewfile $'brew "hello"\n'
+  run_tty 1 -- "$tool" apply
+  assert_status 0
+  assert_upgraded_and_execd
+  assert_compared_nothing
+}
+
+test_apply_continuing_without_the_self_upgrade_holds_macelium_back() {
+  make_outdated_self_listed
+  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello'
+  run_tty 2 y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "3) Stop" "Homebrew: upgrades available" "Formula hello" "Apply the 1 to upgrade?" "Apply complete"
+  assert_not_contains "$out" "Formula dbaggott/tap/macelium"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=macelium dbaggott/tap/macelium"
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+  assert_not_contains "$STUB_LOG" "upgraded macelium"
+}
+
+test_apply_continuing_with_only_macelium_to_upgrade_has_nothing_to_do() {
+  make_outdated_self_listed
+  run_tty 2 -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_not_contains "$out" "to upgrade?"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+}
+
+test_apply_stopping_at_the_self_upgrade_runs_nothing() {
+  make_outdated_self_listed
+  run_tty 3 -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "No changes made."
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+  assert_not_contains "$STUB_LOG" "upgraded macelium"
+  assert_compared_nothing
+}
+
+test_apply_stops_when_the_self_upgrade_fails() {
+  make_outdated_self_listed
+  export STUB_BREW_UPGRADE_FAILS=1
+  run_tty '' -- "$tool" apply
+  assert_status 1
+  assert_order "$out" "the upgrade failed" "No changes made."
+  assert_not_contains "$STUB_LOG" "upgraded macelium"
+  assert_compared_nothing
+}
+
+test_apply_stops_when_the_upgraded_macelium_is_not_under_the_prefix() {
+  make_outdated_self_listed
+  export STUB_BREW_PREFIX=$sandbox/empty-prefix
+  run_tty '' -- "$tool" apply
+  assert_status 1
+  assert_order "$STUB_LOG" "brew upgrade macelium" "brew --prefix"
+  assert_contains "$out" "stopped: macelium was upgraded, but not found under brew --prefix to run"
+  assert_compared_nothing
+}
+
+test_apply_with_macelium_pinned_names_the_upgrade_and_goes_on() {
+  make_outdated_self_listed
+  export STUB_BREW_SELF_PINNED=1 STUB_BREW_OUTDATED=$'Formula hello'
+  run_tty y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading." "Formula hello" "Apply the 1 to upgrade?" "Apply complete"
+  assert_not_contains "$out" "3) Stop"
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+}
+
+test_apply_after_a_self_upgrade_asks_nothing_of_it() {
+  make_outdated_self_listed
+  export MACELIUM_UPGRADED_FROM=0.0.1 STUB_BREW_OUTDATED=$'Formula hello'
   run_tty y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "upgraded from 0.0.1"
   assert_contains "$out" "Apply complete"
+  assert_not_contains "$out" "→ 0.99.0"
+  assert_not_contains "$STUB_LOG" "brew outdated"
   assert_not_contains "$STUB_LOG" "brew upgrade macelium"
   assert_not_contains "$STUB_LOG" "upgraded macelium"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
-test_apply_stops_when_the_self_upgrade_fails() {
-  make_outdated_self
-  export STUB_BREW_UPGRADE_FAILS=1
-  run_tty y -- "$tool" apply
-  assert_status 1
-  assert_order "$out" "the upgrade failed" "No changes made."
-  assert_not_contains "$STUB_LOG" "upgraded macelium"
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
-  assert_not_contains "$STUB_LOG" "brew bundle --file"
-  assert_not_contains "$STUB_LOG" "mise -C $HOME install"
-}
-
-test_apply_declined_with_macelium_outdated_runs_nothing() {
-  make_outdated_self
-  run_tty n -- "$tool" apply
-  assert_status 0
-  assert_contains "$out" "No changes made."
-  assert_not_contains "$STUB_LOG" "brew upgrade"
-  assert_not_contains "$STUB_LOG" "upgraded macelium"
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
-}
-
-test_apply_with_another_formula_outdated_does_not_upgrade_itself() {
-  make_outdated_self
-  export STUB_BREW_OUTDATED='Formula hello'
+test_apply_with_a_failed_self_check_warns_and_goes_on() {
+  make_outdated_self_listed
+  export STUB_BREW_OUTDATED_FAILS=1 STUB_BREW_OUTDATED=$'Formula hello'
   run_tty y -- "$tool" apply
   assert_status 0
-  assert_contains "$out" "Apply complete"
+  assert_order "$out" "Formula hello" "Warning: could not check for a newer macelium: \`brew outdated --json=v2 dbaggott/tap/macelium\` exited 1:" "Apply complete"
+  assert_not_contains "$out" "3) Stop"
   assert_not_contains "$STUB_LOG" "brew upgrade"
-  assert_not_contains "$STUB_LOG" "upgraded macelium"
-  assert_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
-test_apply_stops_when_the_upgraded_macelium_is_not_under_the_prefix() {
+test_apply_with_brew_update_failing_warns_once_and_goes_on() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_UPDATE_FAILS=1
+  run_tty -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "No changes. This machine matches the state repo."
+  local n
+  n=$(grep -c "Warning: brew update failed, so the Homebrew sections are as of its last update: Error: Fetching /opt/homebrew failed!" "$out")
+  ((n == 1)) || fail "warned $n times"
+  n=$(grep -cxF "brew update --quiet" "$STUB_LOG")
+  ((n == 1)) || fail "ran brew update $n times"
+}
+
+# A state repo written to a newer contract than this macelium reads: only
+# an upgrade goes on.
+
+# Takes the remote's newer manifest, which another clone pushes.
+push_newer_manifest() {
+  git clone -q "$sandbox/state.git" "$sandbox/other"
+  printf 'contract 3\n' >"$sandbox/other/macelium.conf"
+  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -am newer
+  git -C "$sandbox/other" push -q
+}
+
+test_apply_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_nothing() {
   make_outdated_self
-  export STUB_BREW_PREFIX=$sandbox/empty-prefix
+  printf 'contract 3\n' >"$state/macelium.conf"
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am newer
+  # A commit on the remote that a fetch would bring.
+  git clone -q "$sandbox/state.git" "$sandbox/other"
+  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m remote
+  git -C "$sandbox/other" push -q
+  local before
+  before=$(git -C "$state" rev-parse '@{u}')
+  run_tty 2 -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "is written to contract 3, and this macelium reads contract 2" "1) Upgrade macelium" "2) Stop" "No changes made."
+  assert_not_contains "$out" "Continue with"
+  [[ $(git -C "$state" rev-parse '@{u}') == "$before" ]] || fail "fetched"
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+
+  run_tty '' -- "$tool" apply
+  assert_status 0
+  assert_upgraded_and_execd
+}
+
+test_apply_for_a_newer_pulled_contract_offers_only_the_upgrade() {
+  make_outdated_self
+  push_newer_manifest
+  run_tty y '' -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Pull them first?" "is written to contract 3" "2) Stop"
+  assert_not_contains "$out" "Continue with"
+  assert_upgraded_and_execd
+  assert_compared_nothing
+}
+
+test_apply_for_a_newer_contract_with_macelium_pinned_stops() {
+  make_outdated_self
+  push_newer_manifest
+  export STUB_BREW_SELF_PINNED=1
   run_tty y -- "$tool" apply
   assert_status 1
-  assert_order "$STUB_LOG" "brew upgrade macelium" "brew --prefix"
-  assert_contains "$out" "stopped: macelium was upgraded, but not found under brew --prefix to run"
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
-  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  assert_order "$out" "is written to contract 3" "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading. Unpin it"
+  assert_not_contains "$out" "Stop"
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+  assert_compared_nothing
+}
+
+test_apply_for_a_newer_contract_with_no_newer_macelium_stops() {
+  make_state macelium.conf $'contract 3\n'
+  run_tty -- "$tool" apply
+  assert_status 1
+  assert_order "$out" "is written to contract 3" "No newer macelium is available."
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+
+  export STUB_BREW_UPDATE_FAILS=1
+  run_tty -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "No newer macelium is available as of Homebrew's last update: brew update failed: Error: Fetching /opt/homebrew failed!"
+
+  unset STUB_BREW_UPDATE_FAILS
+  export STUB_BREW_OUTDATED_FAILS=1
+  run_tty -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "No newer macelium is known to be available: the check for one failed:"
+}
+
+test_apply_after_a_self_upgrade_stops_on_a_newer_contract() {
+  make_outdated_self
+  push_newer_manifest
+  export MACELIUM_UPGRADED_FROM=0.0.1
+  run_tty y -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "is written to contract 3"
+  assert_not_contains "$out" "Stop"
+  assert_not_contains "$STUB_LOG" "brew outdated"
+  assert_not_contains "$STUB_LOG" "brew upgrade"
 }
 
 # apply compares the settings twice, at its plan and again before writing

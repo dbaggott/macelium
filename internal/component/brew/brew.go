@@ -579,7 +579,7 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 		}
 		missing := bundleEntries(component.Summaries(unmet))
 		for entry := range bundleEntries(strings.Split(out, "\n")) {
-			if !missing[entry] && !(c.heldBack && isSelf(entry)) {
+			if !missing[entry] && (!c.heldBack || !isSelf(entry)) {
 				entries = append(entries, entry)
 			}
 		}

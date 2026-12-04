@@ -67,3 +67,28 @@ test_with_spinner_cuts_its_line_to_the_terminal_width_and_turns_in_place() {
   raw=$(cat "$out")
   [[ $raw == *$'\r  '???' a label far w'$'\0337\r  '???$'\0338'* ]] || fail "the line was not cut to 19 columns, or no frame was drawn in place"
 }
+
+# A newer macelium: plan names it first, asking nothing; plan --notify
+# leaves it out.
+test_plan_names_a_newer_macelium_first() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_SELF_OUTDATED='0.21.0 0.99.0' STUB_BREW_OUTDATED='Formula hello'
+  run plan
+  assert_status 0
+  [[ $(head -n 1 "$out") == "macelium 0.21.0 → 0.99.0 available" ]] || fail "not named first"
+  assert_order "$STUB_LOG" "brew update --quiet" "brew outdated --json=v2 dbaggott/tap/macelium" "brew bundle check"
+  local n
+  n=$(grep -cxF "brew update --quiet" "$STUB_LOG")
+  ((n == 1)) || fail "ran brew update $n times"
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+
+  export STUB_BREW_SELF_PINNED=1
+  run plan
+  [[ $(head -n 1 "$out") == "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading" ]] || fail "not named first, pinned"
+
+  : >"$STUB_LOG"
+  run plan --notify
+  assert_not_contains "$out" "→ 0.99.0"
+  assert_not_contains "$STUB_LOG" "brew update"
+  assert_not_contains "$STUB_LOG" "brew outdated"
+}

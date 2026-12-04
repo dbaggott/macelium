@@ -8,7 +8,11 @@
 # --formula` prints $STUB_BREW_PINNED, and `list --pinned --cask` $STUB_BREW_PINNED_CASKS. A plain `bundle
 # --file=<path>` or `bundle --file=-` prints $STUB_BREW_BUNDLE_OUTPUT, then fails when $STUB_BREW_BUNDLE_FAILS
 # is set. `upgrade` fails when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--cache`
-# prints $STUB_BREW_CACHE, and `bundle dump` prints $STUB_BREW_DUMP.
+# prints $STUB_BREW_CACHE, and `bundle dump` prints $STUB_BREW_DUMP. `update` fails when $STUB_BREW_UPDATE_FAILS
+# is set. `outdated <formula>` prints its JSON, listing the formula as outdated when $STUB_BREW_SELF_OUTDATED
+# holds its installed and newest versions, "<installed> <newest>", and then exits 1, as Homebrew does for a
+# named formula; pinned when $STUB_BREW_SELF_PINNED is set. It fails with no JSON when $STUB_BREW_OUTDATED_FAILS
+# is set. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP when it is set.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
   [[ -n ${STUB_BREW_DUMP:-} ]] && printf '%s\n' "$STUB_BREW_DUMP"
@@ -37,6 +41,28 @@ case ${1:-} in
         [[ -n ${STUB_BREW_PINNED:-} ]] && printf '%s\n' "$STUB_BREW_PINNED"
       fi
     fi
+    ;;
+  update)
+    if [[ -n ${STUB_BREW_UPDATE_FAILS:-} ]]; then
+      echo "Error: Fetching /opt/homebrew failed!"
+      exit 1
+    fi
+    ;;
+  outdated)
+    if [[ -n ${STUB_BREW_OUTDATED_FAILS:-} ]]; then
+      echo "Error: No available formula with the name \"${!#}\"." >&2
+      exit 1
+    fi
+    if [[ -z ${STUB_BREW_SELF_OUTDATED:-} ]]; then
+      printf '{\n  "formulae": [],\n  "casks": []\n}\n'
+      exit 0
+    fi
+    read -r installed newest <<<"$STUB_BREW_SELF_OUTDATED"
+    pinned=false pinned_version=null
+    if [[ -n ${STUB_BREW_SELF_PINNED:-} ]]; then pinned=true pinned_version="\"$installed\""; fi
+    printf '{\n  "formulae": [\n    {\n      "name": "%s",\n      "installed_versions": [\n        "%s"\n      ],\n      "current_version": "%s",\n      "pinned": %s,\n      "pinned_version": %s\n    }\n  ],\n  "casks": []\n}\n' \
+      "${!#}" "$installed" "$newest" "$pinned" "$pinned_version"
+    exit 1
     ;;
   upgrade)
     if [[ -n ${STUB_BREW_UPGRADE_FAILS:-} ]]; then
@@ -80,6 +106,7 @@ case ${1:-} in
         [[ -z ${STUB_BREW_UNLISTED_CASKS:-}${STUB_BREW_UNLISTED:-} ]] || exit 1
         ;;
       --file=*)
+        [[ -n ${HOMEBREW_BUNDLE_BREW_SKIP:-} ]] && echo "HOMEBREW_BUNDLE_BREW_SKIP=$HOMEBREW_BUNDLE_BREW_SKIP" >>"$STUB_LOG"
         [[ -n ${STUB_BREW_BUNDLE_OUTPUT:-} ]] && printf '%s\n' "$STUB_BREW_BUNDLE_OUTPUT"
         if [[ -n ${STUB_BREW_BUNDLE_FAILS:-} ]]; then
           echo "Error: the bundle failed" >&2
