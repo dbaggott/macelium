@@ -1,0 +1,488 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/staterepo"
+)
+
+// apply decides first and executes after. It asks whether to restore every
+// item that has a non-destructive restore or to go through each; asks about
+// every other item on its own either way; shows the decisions and asks once
+// to go ahead; then writes this Mac's overlays, restores the items chosen
+// Restore, and commits the adoptions for every Mac in one change set.
+
+// entry is an item apply triages, with the component that found it.
+type entry struct {
+	c    component.Component
+	item component.Item
+}
+
+// decision is what was chosen for an entry.
+type decision struct {
+	entry
+	choice component.Resolution
+}
+
+// triageEntries returns the items apply triages, in registry order: all
+// but the commits the checkout lacks, which apply offers to pull first, and
+// the upgrades, which run as part of brew bundle.
+func (s *Session) triageEntries() []entry {
+	var entries []entry
+	for _, c := range s.components {
+		for _, check := range c.Checks() {
+			for _, item := range check.Items {
+				if item.Kind != component.Behind && item.Kind != component.Outdated {
+					entries = append(entries, entry{c, item})
+				}
+			}
+		}
+	}
+	return entries
+}
+
+// restorable reports whether restoring all chooses e: it has a restore,
+// and the restore removes nothing.
+func (e entry) restorable() bool {
+	return e.item.Offers(component.Restore) && !e.item.Destructive
+}
+
+// choiceOrder is the order the choices are listed in.
+var choiceOrder = []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore, component.Skip}
+
+func choiceLabel(r component.Resolution) string {
+	switch r {
+	case component.AdoptAll:
+		return "Adopt for all Macs"
+	case component.AdoptLocal:
+		return "Adopt for this Mac only"
+	case component.Restore:
+		return "Restore this Mac"
+	}
+	return "Skip"
+}
+
+// choices returns the choices an entry offers that its component can make.
+func (e entry) choices() []component.Resolution {
+	var out []component.Resolution
+	for _, r := range choiceOrder {
+		if !e.item.Offers(r) {
+			continue
+		}
+		switch r {
+		case component.AdoptAll:
+			if _, ok := e.c.(component.Adopter); !ok {
+				continue
+			}
+		case component.AdoptLocal:
+			if _, ok := e.c.(component.LocalAdopter); !ok {
+				continue
+			}
+		case component.Restore:
+			if _, ok := e.c.(component.Restorer); !ok {
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// The answers to apply's first question.
+type scope int
+
+const (
+	scopeNone scope = iota
+	scopeAll
+	scopeEach
+)
+
+// askScope asks whether to restore all n, go through each, or make no
+// change. An empty reply restores all; no reply makes no change.
+func (s *Session) askScope(n int) scope {
+	s.println("  y: restore all of them, then decide on the rest one at a time")
+	s.println("  e: go through each item")
+	s.println("  n: make no changes")
+	answer, ok := s.prompt(fmt.Sprintf("Restore all %d to match the repo, or go through each? [Y/e/n] ", n))
+	if !ok {
+		s.println()
+		return scopeNone
+	}
+	switch strings.ToLower(answer) {
+	case "", "y", "yes":
+		return scopeAll
+	case "e", "each":
+		return scopeEach
+	}
+	return scopeNone
+}
+
+// askItem asks what to do about an entry, the nth of total, offering its
+// choices, and returns the one chosen. An entry with only Skip is skipped
+// without asking.
+func (s *Session) askItem(e entry, n, total int) (component.Resolution, bool) {
+	item := e.item
+	s.printf("\n(%d of %d) %s: %s\n", n, total, e.c.Name(), item.Summary)
+	if item.Current != "" || item.Declared != "" {
+		s.printf("  %s → %s\n", item.Current, item.Declared)
+	}
+	if item.Source != "" {
+		s.printf("  declared in %s\n", item.Source)
+	}
+	choices := e.choices()
+	if len(choices) == 1 {
+		s.println("  Skipped: macelium has nothing to do about it.")
+		return component.Skip, true
+	}
+	def := len(choices)
+	numbers := make([]string, len(choices))
+	for i, r := range choices {
+		label := choiceLabel(r)
+		if r == component.Restore && item.Destructive {
+			label += " (removes it)"
+		} else if r == component.Restore {
+			def = i + 1
+		}
+		numbers[i] = strconv.Itoa(i + 1)
+		s.printf("  %d) %s\n", i+1, label)
+	}
+	question := "Choose " + strings.Join(numbers[:len(numbers)-1], ", ") + " or " + numbers[len(numbers)-1]
+	for {
+		answer, ok := s.ask(question, strconv.Itoa(def))
+		if !ok {
+			return "", false
+		}
+		if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(choices) {
+			return choices[i-1], true
+		}
+	}
+}
+
+// decide asks about every entry and returns the decisions, and whether it
+// asked about any one item. ok is false when apply is to make no change,
+// with status its exit status.
+func (s *Session) decide(entries []entry) (decisions []decision, asked bool, status int, ok bool) {
+	n := 0
+	for _, e := range entries {
+		if e.restorable() {
+			n++
+		}
+	}
+	each := true
+	if n > 0 {
+		s.println()
+		switch s.askScope(n) {
+		case scopeNone:
+			s.println("No changes made.")
+			return nil, false, 0, false
+		case scopeAll:
+			each = false
+		}
+	}
+	var ask []entry
+	for _, e := range entries {
+		if !each && e.restorable() {
+			decisions = append(decisions, decision{e, component.Restore})
+		} else {
+			ask = append(ask, e)
+		}
+	}
+	for i, e := range ask {
+		choice, ok := s.askItem(e, i+1, len(ask))
+		if !ok {
+			return nil, false, 1, false
+		}
+		decisions = append(decisions, decision{e, choice})
+		asked = true
+	}
+	return decisions, asked, 0, true
+}
+
+// printDecisions prints the decisions grouped by choice.
+func (s *Session) printDecisions(decisions []decision) {
+	s.println("\nDecisions:")
+	for _, r := range choiceOrder {
+		var lines []string
+		for _, d := range decisions {
+			if d.choice == r {
+				lines = append(lines, d.c.Name()+": "+d.item.Summary)
+			}
+		}
+		if len(lines) > 0 {
+			s.printf("  %s (%d):\n", choiceLabel(r), len(lines))
+			s.println(component.Indent(component.Indent(strings.Join(lines, "\n"))))
+		}
+	}
+}
+
+// chosen returns the items each component was chosen r for.
+func chosen(decisions []decision, c component.Component, r component.Resolution) []component.Item {
+	var items []component.Item
+	for _, d := range decisions {
+		if d.c == c && d.choice == r {
+			items = append(items, d.item)
+		}
+	}
+	return items
+}
+
+// execute carries out the decisions: this Mac's overlay writes, the
+// restores in registry order, then one change set for every adoption for
+// every Mac. It returns apply's exit status.
+func (s *Session) execute(decisions []decision) int {
+	x := s.executor()
+	env := s.env()
+	var adopting []component.Component
+	var touches []string
+	for _, c := range s.components {
+		if a, ok := c.(component.Adopter); ok {
+			if items := chosen(decisions, c, component.AdoptAll); len(items) > 0 {
+				adopting = append(adopting, c)
+				touches = append(touches, a.Touches(env, items)...)
+			}
+		}
+	}
+	// The change set's preconditions come first, so a checkout that cannot
+	// take the adoptions stops apply before anything changes.
+	var cs *staterepo.ChangeSet
+	if len(adopting) > 0 {
+		var err error
+		if cs, err = staterepo.Open(s.changeSetUI(), s.repo, touches); err != nil {
+			s.printStopped(err.Error())
+			return 1
+		}
+	}
+	for _, c := range s.components {
+		if p, ok := c.(component.Preparer); ok {
+			p.PrepareRestore()
+		}
+	}
+	s.useStepLog(s.applyLog())
+
+	// 1. This Mac's overlays.
+	var overlays []string
+	for _, c := range s.components {
+		a, ok := c.(component.LocalAdopter)
+		items := chosen(decisions, c, component.AdoptLocal)
+		if !ok || len(items) == 0 {
+			continue
+		}
+		s.heading("Adopting for this Mac only: " + c.Name())
+		written, refused, err := a.AdoptLocal(env, items)
+		overlays = append(overlays, written...)
+		for _, w := range written {
+			s.println("Wrote " + w)
+		}
+		for _, r := range refused {
+			s.offerEditor(r, filepath.Dir(r.Path), nil)
+		}
+		if err != nil {
+			s.stopKeeping(err.Error(), overlays)
+			return 1
+		}
+	}
+
+	// 2. The restores, each of only the items chosen Restore.
+	for _, c := range s.components {
+		r, ok := c.(component.Restorer)
+		if !ok {
+			continue
+		}
+		if err := r.Restore(x, env, chosen(decisions, c, component.Restore)); err != nil {
+			s.stopKeeping(err.Error(), overlays)
+			return 1
+		}
+	}
+
+	// 3. One change set for every adoption for every Mac.
+	if cs != nil {
+		if !s.adopt(cs, decisions, adopting, overlays) {
+			return 1
+		}
+	}
+	if len(overlays) > 0 {
+		s.println("\nWritten on this Mac only: " + strings.Join(overlays, ", "))
+	}
+	s.printWarnings()
+	s.println()
+	s.printOutcome("Apply complete")
+	return 0
+}
+
+// adopt writes the adoptions for every Mac through cs, then commits and
+// pushes them. On a stop it reverts what the change set's writers changed,
+// says why, and returns false.
+func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting []component.Component, overlays []string) bool {
+	env := s.env()
+	var adopted []component.Item
+	fail := func(why string) bool {
+		if err := cs.Discard(); err != nil {
+			why += "; " + err.Error()
+		}
+		s.stopKeeping(why, overlays)
+		return false
+	}
+	for _, c := range adopting {
+		items := chosen(decisions, c, component.AdoptAll)
+		s.heading("Adopting for all Macs: " + c.Name())
+		refused, err := c.(component.Adopter).Adopt(cs, env, items)
+		if err != nil {
+			return fail(err.Error())
+		}
+		out := map[string]bool{}
+		for _, r := range refused {
+			if !s.offerEditor(r, cs.Root, cs) {
+				out[r.Item.Key] = true
+			}
+		}
+		for _, item := range items {
+			if !out[item.Key] {
+				adopted = append(adopted, item)
+			}
+		}
+	}
+	if len(cs.Paths()) == 0 || len(adopted) == 0 {
+		s.println("Nothing to commit: no adoption for all Macs was written.")
+		return true
+	}
+	remote, _ := run.Output("git", "-C", cs.Root, "remote", "get-url", cs.Remote)
+	if remote == "" {
+		remote = cs.Remote
+	}
+	err := cs.Commit(staterepo.Commit{
+		Message:  adoptMessage(adopted),
+		Validate: validateStateFiles,
+		Review:   &staterepo.Review{Target: remote},
+		Resume:   "run macelium apply again",
+	})
+	if err != nil {
+		moved := errors.Is(err, staterepo.ErrMoveToOverlay)
+		why := "nothing was committed: " + err.Error()
+		if derr := cs.Discard(); derr != nil {
+			why += "; " + derr.Error()
+		}
+		if moved {
+			overlays = s.adoptLocallyInstead(decisions, adopted, overlays)
+		}
+		s.stopKeeping(why, overlays)
+		return false
+	}
+	if err := cs.Publish(nil); err != nil {
+		s.stopKeeping("committed in "+cs.Root+", but not pushed: "+err.Error(), overlays)
+		return false
+	}
+	return true
+}
+
+// adoptLocallyInstead offers, for each adopted item that offers it, to
+// adopt it for this Mac only instead, and returns the overlays with those
+// it wrote.
+func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.Item, overlays []string) []string {
+	env := s.env()
+	for _, c := range s.components {
+		a, ok := c.(component.LocalAdopter)
+		if !ok {
+			continue
+		}
+		var items []component.Item
+		for _, d := range decisions {
+			if d.c != c || d.choice != component.AdoptAll || !d.item.Offers(component.AdoptLocal) {
+				continue
+			}
+			for _, it := range adopted {
+				if it.Key == d.item.Key && s.confirm("Adopt "+c.Name()+": "+it.Summary+" for this Mac only instead?", true) == 0 {
+					items = append(items, it)
+				}
+			}
+		}
+		if len(items) == 0 {
+			continue
+		}
+		written, refused, err := a.AdoptLocal(env, items)
+		overlays = append(overlays, written...)
+		for _, r := range refused {
+			s.offerEditor(r, filepath.Dir(r.Path), nil)
+		}
+		if err != nil {
+			s.warn(err.Error())
+		}
+	}
+	return overlays
+}
+
+// offerEditor says why a writer refused an item, and, when it names a file,
+// offers to open it in $EDITOR, through cs when the file is in the state
+// repo, whose root is root. It reports whether the editor ran and exited 0.
+func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.ChangeSet) bool {
+	s.printf("macelium won't edit %s line by line: %s.\n", r.Item.Summary, r.Why)
+	if r.Path == "" {
+		return false
+	}
+	path := r.Path
+	if cs != nil {
+		path = filepath.Join(root, r.Path)
+	}
+	if s.confirm("Open "+path+" in your editor to make the change yourself?", false) != 0 {
+		return false
+	}
+	edit := func(path string) error {
+		if s.interactive("sh", "-c", editor()+` "$1"`, "sh", path) != 0 {
+			return errors.New("the editor failed on " + path)
+		}
+		return nil
+	}
+	var err error
+	if cs != nil {
+		err = cs.Run(func(root string) error { return edit(filepath.Join(root, r.Path)) })
+	} else {
+		err = edit(path)
+	}
+	if err != nil {
+		s.warn(err.Error())
+		return false
+	}
+	return true
+}
+
+// editor returns the command that edits a file: $VISUAL, else $EDITOR,
+// else vi.
+func editor() string {
+	for _, name := range []string{"VISUAL", "EDITOR"} {
+		if e := os.Getenv(name); e != "" {
+			return e
+		}
+	}
+	return "vi"
+}
+
+// adoptMessage is the commit message of an adoption: how many items, from
+// which Mac, then each item's key on a line of its own.
+func adoptMessage(items []component.Item) string {
+	host, _ := os.Hostname()
+	host, _, _ = strings.Cut(host, ".")
+	changes := "1 change"
+	if len(items) != 1 {
+		changes = strconv.Itoa(len(items)) + " changes"
+	}
+	keys := make([]string, len(items))
+	for i, item := range items {
+		keys[i] = item.Key
+	}
+	return "macelium: adopt " + changes + " from " + host + "\n\n" + strings.Join(keys, "\n")
+}
+
+// stopKeeping says the command stopped, for why, after listing the overlay
+// files written on this Mac, which stay as chosen.
+func (s *Session) stopKeeping(why string, overlays []string) {
+	if len(overlays) > 0 {
+		s.println("\nKept on this Mac, as chosen: " + strings.Join(overlays, ", "))
+	}
+	s.printStopped(why)
+}

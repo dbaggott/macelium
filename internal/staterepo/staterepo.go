@@ -33,6 +33,9 @@ var (
 	// whatever the operator answers. The findings and their remedies have
 	// been shown.
 	ErrFound = errors.New("gitleaks found what look like secrets")
+	// ErrMoveToOverlay is ErrFound when the operator chose to move the
+	// secret to this Mac's local overlay, which the caller can offer to do.
+	ErrMoveToOverlay = fmt.Errorf("%w, to move to this Mac's local overlay", ErrFound)
 )
 
 // UI is what a change set talks to the operator through.
@@ -524,7 +527,8 @@ func (c *ChangeSet) allowlistCommitted() error {
 // remedy shows a finding and the three remedies. With offer, it asks which
 // to take, and on the fingerprint remedy adds each finding's fingerprint to
 // the root's .gitleaksignore, joining it to the change set, and reports
-// again. Without, it says how to take each.
+// again; on the overlay remedy it returns ErrMoveToOverlay. Without, it says
+// how to take each.
 func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	out := c.ui.Out()
 	fmt.Fprintf(out, "%s\n\n", f.Report)
@@ -550,6 +554,9 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	choice, ok := c.ui.Choose("Which remedy?", options)
 	if !ok {
 		return false, ErrNoAnswer
+	}
+	if choice == 1 {
+		return false, ErrMoveToOverlay
 	}
 	if choice != 2 {
 		return false, nil

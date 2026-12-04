@@ -145,12 +145,33 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 	return []component.Section{{Text: text}}, nil
 }
 
-// Restore runs chezmoi apply over every target, which covers any items
-// chosen.
-func (c *Component) Restore(x component.Executor, _ *component.Env, _ []component.Item) error {
+// Restore runs chezmoi apply over the targets items name: over every
+// target when every item that has a restore is chosen, as before triage,
+// else naming only theirs.
+func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
+	args := []string{"apply", "--force"}
+	if len(items) < restorable(c.chezmoi.Items) {
+		if len(items) == 0 {
+			return nil
+		}
+		for _, item := range items {
+			args = append(args, filepath.Join(env.Home, strings.TrimPrefix(item.Key, "dotfile:~/")))
+		}
+	}
 	x.Heading("chezmoi apply")
-	if x.Interactive("chezmoi", "apply", "--force") != 0 {
+	if x.Interactive("chezmoi", args...) != 0 {
 		return errors.New("chezmoi apply failed")
 	}
 	return nil
+}
+
+// restorable counts the items that have a restore.
+func restorable(items []component.Item) int {
+	n := 0
+	for _, item := range items {
+		if item.Offers(component.Restore) {
+			n++
+		}
+	}
+	return n
 }

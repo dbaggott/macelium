@@ -16,10 +16,16 @@ test_apply_runs_steps_in_order() {
   assert_order "$STUB_LOG" \
     "chezmoi apply --force" \
     "brew bundle --file=-" \
-    "brew bundle --file=$HOME/.config/macelium/Brewfile.local" \
     "mise -C $HOME install" \
     "defaults write com.example.macelium-test greeting -string hello" \
     "hook one ran"
+  # The Brewfile.local step reads it on stdin too, after the shared step and
+  # before mise install.
+  local steps
+  steps=$(grep -nxF "brew bundle --file=-" "$STUB_LOG" | cut -d : -f 1)
+  [[ $(wc -l <<<"$steps") -eq 2 && $(tail -n 1 <<<"$steps") -lt $(grep -nF "mise -C $HOME install" "$STUB_LOG" | cut -d : -f 1) ]] ||
+    fail "not two brew bundle steps before mise install"
+  [[ $(brew_bundle_stdin 2) == 'brew "tree"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
 }
 
 # apply's brew bundle and mise install steps run as logged steps: their

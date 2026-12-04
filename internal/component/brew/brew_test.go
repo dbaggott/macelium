@@ -2,6 +2,7 @@ package brew
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,18 +46,20 @@ func TestItemsCarryEveryField(t *testing.T) {
 	if len(checks) != 3 || checks[0].Name != "brew" || checks[1].Name != "missing" || checks[2].Name != "outdated" || !checks[2].Advisory {
 		t.Fatalf("checks %+v", checks)
 	}
+	all, local, restore := component.AdoptAll, component.AdoptLocal, component.Restore
 	want := []struct {
-		kind    component.Kind
-		key     string
-		restore bool
-		source  string
-		local   bool
+		kind        component.Kind
+		key         string
+		resolutions []component.Resolution
+		destructive bool
+		source      string
+		local       bool
 	}{
-		{component.Unlisted, "brew:formula:hello", false, env.Brewfile, false},
-		{component.Unlisted, "brew:cask:firefox", false, env.Brewfile, false},
-		{component.Missing, "brew:formula:jq", true, LocalBrewfile(home), true},
-		{component.Missing, "brew:vscode-extension:ms-python.python", true, LocalBrewfile(home), true},
-		{component.Outdated, "brew:formula:wget", false, env.Brewfile, false},
+		{component.Unlisted, "brew:formula:hello", []component.Resolution{all, local, restore}, true, env.Brewfile, false},
+		{component.Unlisted, "brew:cask:firefox", []component.Resolution{all, local, restore}, true, env.Brewfile, false},
+		{component.Missing, "brew:formula:jq", []component.Resolution{local, restore}, false, LocalBrewfile(home), true},
+		{component.Missing, "brew:vscode-extension:ms-python.python", []component.Resolution{restore}, false, LocalBrewfile(home), true},
+		{component.Outdated, "brew:formula:wget", nil, false, env.Brewfile, false},
 	}
 	items := componenttest.Items(c)
 	if len(items) != len(want) {
@@ -65,7 +68,7 @@ func TestItemsCarryEveryField(t *testing.T) {
 	for i, w := range want {
 		item := items[i]
 		componenttest.AssertItem(t, item, "brew", w.kind)
-		if item.Key != w.key || item.Offers(component.Restore) != w.restore || item.Source != w.source || item.Local != w.local {
+		if item.Key != w.key || !slices.Equal(item.Resolutions, w.resolutions) || item.Destructive != w.destructive || item.Source != w.source || item.Local != w.local {
 			t.Errorf("item %+v, want %+v", item, w)
 		}
 	}

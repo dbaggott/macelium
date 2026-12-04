@@ -96,6 +96,12 @@ run_tty_raw() {
   status=${PIPESTATUS[1]}
 }
 
+# Takes n. Prints what the nth apply step's `brew bundle --file=-` read on
+# stdin.
+brew_bundle_stdin() {
+  awk -v n="$1" '/^==> brew / { i += ($0 == "==> brew bundle --file=-"); reading = ($0 == "==> brew bundle --file=-" && i == n); next } reading' "$STUB_BREW_STDIN"
+}
+
 fail() {
   echo "  $1" >&2
   if [[ -n ${out:-} && -f $out ]]; then

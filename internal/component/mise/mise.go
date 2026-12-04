@@ -72,19 +72,29 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 
 const installStep = "mise install"
 
-// Install runs mise install as a logged step, and returns the step's name
-// when it fails.
-func Install(x component.Executor, env *component.Env) string {
-	if x.LoggedStep(installStep, "mise", "-C", env.Home, "install") != 0 {
+// Install runs mise install as a logged step, installing the runtimes
+// specs name, as <tool>@<version>, or with none every missing one. It
+// returns the step's name when it fails.
+func Install(x component.Executor, env *component.Env, specs ...string) string {
+	if x.LoggedStep(installStep, append([]string{"mise", "-C", env.Home, "install"}, specs...)...) != 0 {
 		return installStep
 	}
 	return ""
 }
 
-// Restore runs mise install, which installs every missing runtime and so
-// covers any items chosen.
-func (c *Component) Restore(x component.Executor, env *component.Env, _ []component.Item) error {
-	if failed := Install(x, env); failed != "" {
+// Restore runs mise install: for every missing runtime when every item is
+// chosen, as before triage, else for each runtime items name.
+func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
+	var specs []string
+	if len(items) < len(c.mise.Items) {
+		if len(items) == 0 {
+			return nil
+		}
+		for _, item := range items {
+			specs = append(specs, strings.TrimPrefix(item.Key, "mise:"))
+		}
+	}
+	if failed := Install(x, env, specs...); failed != "" {
 		return errors.New(failed + " failed")
 	}
 	return nil

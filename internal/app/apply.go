@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -47,8 +46,8 @@ func (s *Session) upgradeSelf(u component.SelfUpgrader) {
 	s.printStopped("could not run the upgraded macelium: " + err.Error())
 }
 
-// Apply prints the plan, asks, then brings this Mac in line with the state
-// repo.
+// Apply prints the plan, asks what to do about each item, then carries out
+// the decisions (triage.go).
 func (s *Session) Apply() int {
 	if !s.requireTerminal() {
 		return 1
@@ -88,21 +87,41 @@ func (s *Session) Apply() int {
 		s.println("No changes made.")
 		return 1
 	}
-	t := s.tally()
-	if t.change+t.upgrade == 0 {
+	entries := s.triageEntries()
+	upgrades := s.tally().upgrade
+	if len(entries)+upgrades == 0 {
 		return 0
 	}
-	var scope []string
-	if t.change > 0 {
-		scope = append(scope, fmt.Sprintf("%d to change", t.change))
-	}
-	if t.upgrade > 0 {
-		scope = append(scope, fmt.Sprintf("%d to upgrade", t.upgrade))
-	}
-	s.println()
-	if s.confirm("Apply the "+strings.Join(scope, " and ")+"?", false) != 0 {
-		s.println("No changes made.")
-		return 0
+	var decisions []decision
+	if len(entries) == 0 {
+		s.println()
+		if s.confirm(fmt.Sprintf("Apply the %d to upgrade?", upgrades), false) != 0 {
+			s.println("No changes made.")
+			return 0
+		}
+	} else {
+		var asked, ok bool
+		var status int
+		if decisions, asked, status, ok = s.decide(entries); !ok {
+			return status
+		}
+		changes := false
+		for _, d := range decisions {
+			changes = changes || d.choice != component.Skip
+		}
+		if !changes && upgrades == 0 {
+			s.println("\nNo changes made.")
+			return 0
+		}
+		// Restoring all, with nothing else to decide, was the go-ahead.
+		if asked {
+			s.printDecisions(decisions)
+			s.println()
+			if s.confirm("Go ahead?", true) != 0 {
+				s.println("No changes made.")
+				return 0
+			}
+		}
 	}
 	if upgradedFrom == "" {
 		for _, c := range s.components {
@@ -112,25 +131,5 @@ func (s *Session) Apply() int {
 			}
 		}
 	}
-	for _, c := range s.components {
-		if p, ok := c.(component.Preparer); ok {
-			p.PrepareRestore()
-		}
-	}
-	s.useStepLog(s.applyLog())
-	env := s.env()
-	for _, c := range s.components {
-		r, ok := c.(component.Restorer)
-		if !ok {
-			continue
-		}
-		if err := r.Restore(x, env, restorable(c)); err != nil {
-			s.printStopped(err.Error())
-			return 1
-		}
-	}
-	s.printWarnings()
-	s.println()
-	s.printOutcome("Apply complete")
-	return 0
+	return s.execute(decisions)
 }

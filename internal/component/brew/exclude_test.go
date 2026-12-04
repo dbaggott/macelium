@@ -128,7 +128,7 @@ func TestInstallSendsTheSharedBrewfileLessItsExclusions(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(data)
-	if want := "brew bundle --file=-\nbrew \"hello\"\nbrew bundle --file=" + LocalBrewfile(env.Home) + "\n"; got != want {
+	if want := "brew bundle --file=-\nbrew \"hello\"\nbrew bundle --file=-\nbrew \"wget\"\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
