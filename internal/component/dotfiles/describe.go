@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -27,9 +28,11 @@ type FileDiff struct {
 // by its path on this Mac. chezmoi diff shows what chezmoi apply would do,
 // so a line it removes is on this Mac now, and one it adds is the repo's.
 func Diffs(env *component.Env) (map[string]FileDiff, error) {
-	out, status := run.Capture(nil, "chezmoi", "diff", "--no-pager", "--color=false")
+	// Split: chezmoi warns on stderr, of a stale config say, which is no
+	// part of any file's diff.
+	out, errs, status := run.Split("chezmoi", "diff", "--no-pager", "--color=false")
 	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi diff", out, status))
+		return nil, errors.New(run.Failure("chezmoi diff", strings.TrimSpace(out+"\n"+errs), status))
 	}
 	return splitDiff(env.Home, out), nil
 }
@@ -69,12 +72,12 @@ func splitDiff(home, diff string) map[string]FileDiff {
 		case strings.HasPrefix(line, "index "):
 			continue
 		case strings.HasPrefix(line, "--- "):
-			if p, ok := strings.CutPrefix(line, "--- a/"); ok {
+			if p, ok := strings.CutPrefix(unquote(line[4:]), "a/"); ok {
 				target = p
 			}
 			line = "--- this Mac"
 		case strings.HasPrefix(line, "+++ "):
-			if p, ok := strings.CutPrefix(line, "+++ b/"); ok {
+			if p, ok := strings.CutPrefix(unquote(line[4:]), "b/"); ok {
 				target = p
 			}
 			line = "+++ repo"
@@ -89,6 +92,18 @@ func splitDiff(home, diff string) map[string]FileDiff {
 		out[k] = d
 	}
 	return out
+}
+
+// unquote returns a path as a git diff header names it, unquoted: git
+// quotes a path with a quote or a byte outside printable ASCII in it, C
+// style, which Go's quoting reads.
+func unquote(path string) string {
+	if strings.HasPrefix(path, `"`) {
+		if p, err := strconv.Unquote(path); err == nil {
+			return p
+		}
+	}
+	return path
 }
 
 // gitPath returns the path a diff --git line names, from its b/ side, for
@@ -143,19 +158,25 @@ func (c *Component) bothSides(target string) bool {
 	if !c.stateRead {
 		c.stateRead = true
 		c.written = lastWrittenHashes()
+		c.both = map[string]bool{}
 	}
-	recorded, ok := c.written[target]
-	if !ok {
-		return false
+	if both, ok := c.both[target]; ok {
+		return both
 	}
-	cmd := exec.Command("chezmoi", "cat", target)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if cmd.Run() != nil {
-		return false
+	both := false
+	if recorded, ok := c.written[target]; ok {
+		// chezmoi cat renders the target, which can run a template's
+		// commands, so it runs once a target.
+		cmd := exec.Command("chezmoi", "cat", target)
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		if cmd.Run() == nil {
+			sum := sha256.Sum256(out.Bytes())
+			both = hex.EncodeToString(sum[:]) != recorded
+		}
 	}
-	sum := sha256.Sum256(out.Bytes())
-	return hex.EncodeToString(sum[:]) != recorded
+	c.both[target] = both
+	return both
 }
 
 // lastWrittenHashes returns the contents hash chezmoi recorded of each

@@ -31,9 +31,11 @@ type Component struct {
 	// the app's.
 	appTargets bool
 	// The contents hash chezmoi recorded of each target it last wrote, by
-	// path, once Describe has read them.
+	// path, once Describe has read them, and whether each target Describe
+	// asked about is edited on both sides.
 	stateRead bool
 	written   map[string]string
+	both      map[string]bool
 }
 
 var (
@@ -145,7 +147,7 @@ func sourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diff, c.appTargets = false, "", false
-	c.stateRead, c.written = false, nil
+	c.stateRead, c.written, c.both = false, nil, nil
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))

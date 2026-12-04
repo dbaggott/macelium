@@ -46,6 +46,19 @@ func TestSplitDiffLabelsTheSidesAndCountsTheLines(t *testing.T) {
 	}
 }
 
+// git quotes a path with a byte outside printable ASCII in it.
+func TestSplitDiffUnquotesAQuotedPath(t *testing.T) {
+	diff := "diff --git \"a/caf\\303\\251\" \"b/caf\\303\\251\"\n" +
+		"--- \"a/caf\\303\\251\"\n" +
+		"+++ \"b/caf\\303\\251\"\n" +
+		"@@ -1 +1 @@\n" +
+		"-old\n" +
+		"+new\n"
+	if _, ok := splitDiff("/home", diff)["/home/café"]; !ok {
+		t.Errorf("no diff for café: %+v", splitDiff("/home", diff))
+	}
+}
+
 // A target's status names which side changed. A target edited on this Mac
 // is edited on both sides when what chezmoi last wrote is not what it would
 // write now.

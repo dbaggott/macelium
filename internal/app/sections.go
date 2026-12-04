@@ -125,6 +125,9 @@ func (s *Session) overview(secs []section, silent []entry, upgrades int) string 
 		parts = append(parts, strconv.Itoa(upgrades)+" Homebrew upgrades")
 	}
 	line := strings.Join(parts, " · ")
+	if line != "" {
+		line += "."
+	}
 	for _, c := range s.components {
 		if sum, ok := c.(component.Summarizer); ok {
 			line += sum.Summary()
@@ -433,7 +436,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		labels[i] = itemChoiceLabel(e, r)
 		if r == component.Restore && item.Destructive {
 			labels[i] += " (removes it)"
-		} else if r == component.Restore && !item.Prompts {
+		} else if r == component.Restore && !item.Prompts && !item.Alone {
 			def = i + 1
 		}
 	}
@@ -579,22 +582,23 @@ func groupOf(d decision) string {
 // then the upgrades, when they run.
 func (s *Session) printReady(decisions []decision, upgrades int) {
 	groups := map[string][]string{}
+	// A group a component names goes before Skip, in the order the
+	// decisions first name it.
+	order := slices.Clone(groupOrder[:len(groupOrder)-1])
 	for _, d := range decisions {
 		g := groupOf(d)
+		if !slices.Contains(groupOrder, g) && !slices.Contains(order, g) {
+			order = append(order, g)
+		}
 		groups[g] = append(groups[g], s.displayName(d.entry))
 	}
+	order = append(order, groupSkip)
 	if upgrades > 0 {
 		phrase := "1 Homebrew package"
 		if upgrades > 1 {
 			phrase = strconv.Itoa(upgrades) + " Homebrew packages"
 		}
 		groups[groupUpgrade] = []string{phrase}
-	}
-	order := groupOrder
-	for g := range groups {
-		if !slices.Contains(order, g) {
-			order = append(slices.Clone(order[:len(order)-1]), g, groupSkip)
-		}
 	}
 	var rows [][]string
 	for _, g := range order {
