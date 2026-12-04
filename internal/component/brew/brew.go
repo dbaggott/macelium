@@ -428,9 +428,9 @@ func keepEdit(item component.Item, needs string) (optionEdit, string, bool) {
 // unpinEdit makes an entry declare nothing about pinning.
 var unpinEdit = optionEdit{remove: []string{"pin"}}
 
-// pinWords are the Brewfile words of the entries pin: true pins, by the
-// kind their pin items' keys name, and the flag brew pin takes for each.
-var pinWords = map[string][2]string{"formula-pin": {"brew", "--formula"}, "cask-pin": {"cask", "--cask"}}
+// pinFlags are the flags brew pin takes, by the kind a pin item's key
+// names.
+var pinFlags = map[string]string{"formula-pin": "--formula", "cask-pin": "--cask"}
 
 // pinEntries returns the simple, top-level brew and cask entries of
 // brewfiles with pin: true.
@@ -469,10 +469,8 @@ func (c *Component) unpinned(env *component.Env, d declarations, brewfiles strin
 	pinned := map[string]map[string]bool{}
 	var items []component.Item
 	for _, e := range entries {
-		kind, flag := "formula", "--formula"
-		if e.word == "cask" {
-			kind, flag = "cask", "--cask"
-		}
+		kind := map[string]string{"brew": "formula", "cask": "cask"}[e.word]
+		flag := pinFlags[kind+"-pin"]
 		if absent[entry{kind, e.name}.key()] {
 			continue
 		}
@@ -920,9 +918,10 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 	}
 	var pins []pinning
 	for _, item := range items {
-		kind, name, _ := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
-		if w, ok := pinWords[kind]; ok {
-			pins = append(pins, pinning{entryRef{w[0], name}, w[1]})
+		kind, _, _ := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
+		if flag, ok := pinFlags[kind]; ok {
+			word, name, _ := leaveEntry(item)
+			pins = append(pins, pinning{entryRef{word, name}, flag})
 		}
 	}
 	if len(pins) == 0 {

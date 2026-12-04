@@ -225,9 +225,9 @@ func editOptions(line string, edit optionEdit) (string, string) {
 	return out, ""
 }
 
-// splitComment splits the rest of a Brewfile line at a comment outside its
-// strings.
-func splitComment(s string) (code, comment string) {
+// outsideStrings calls visit with each rune of s outside its quoted
+// strings and its index, until visit returns false.
+func outsideStrings(s string, visit func(i int, r rune) bool) {
 	quote, escaped := rune(0), false
 	for i, r := range s {
 		switch {
@@ -241,39 +241,47 @@ func splitComment(s string) (code, comment string) {
 			}
 		case r == '"' || r == '\'':
 			quote = r
-		case r == '#':
-			return s[:i], s[i:]
+		default:
+			if !visit(i, r) {
+				return
+			}
 		}
 	}
-	return s, ""
+}
+
+// splitComment splits the rest of a Brewfile line at a comment outside its
+// strings.
+func splitComment(s string) (code, comment string) {
+	code = s
+	outsideStrings(s, func(i int, r rune) bool {
+		if r == '#' {
+			code, comment = s[:i], s[i:]
+			return false
+		}
+		return true
+	})
+	return code, comment
 }
 
 // splitOptions splits an entry's options at the commas outside its strings
 // and brackets.
 func splitOptions(s string) []string {
 	var parts []string
-	quote, escaped, depth, start := rune(0), false, 0, 0
-	for i, r := range s {
-		switch {
-		case quote != 0:
-			if escaped {
-				escaped = false
-			} else if r == '\\' {
-				escaped = true
-			} else if r == quote {
-				quote = 0
-			}
-		case r == '"' || r == '\'':
-			quote = r
-		case r == '(' || r == '[' || r == '{':
+	depth, start := 0, 0
+	outsideStrings(s, func(i int, r rune) bool {
+		switch r {
+		case '(', '[', '{':
 			depth++
-		case r == ')' || r == ']' || r == '}':
+		case ')', ']', '}':
 			depth--
-		case r == ',' && depth == 0:
-			parts = append(parts, s[start:i])
-			start = i + 1
+		case ',':
+			if depth == 0 {
+				parts = append(parts, s[start:i])
+				start = i + 1
+			}
 		}
-	}
+		return true
+	})
 	return append(parts, s[start:])
 }
 
