@@ -142,7 +142,7 @@ func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
 	componenttest.Write(t, filepath.Join(root, "Brewfile"), "brew \"jq\"\nbrew \"wget\"\n")
 	c := New().(*Component)
 	w := &writer{root: root}
-	refused, err := c.Adopt(w, env, []component.Item{
+	refused, err := c.Adopt(nil, w, env, []component.Item{
 		{Kind: component.Unlisted, Key: "brew:cask:firefox"},
 		{Kind: component.Missing, Key: "brew:formula:wget"},
 		{Kind: component.Missing, Key: "brew:formula:absent"},

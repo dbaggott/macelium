@@ -59,12 +59,22 @@ type Item struct {
 	// Summary is the item on one line, as plan lists it.
 	Summary string
 	// Resolutions are the ways the item can be resolved, besides Skip. An
-	// item with no restore, or only a destructive one, is undecided: plan
-	// says what to do about it, and apply asks about it on its own.
+	// item with no restore, or only one restoring all never chooses, is
+	// undecided: plan says what to do about it, and apply asks about it on
+	// its own.
 	Resolutions []Resolution
 	// Destructive is an item whose restore removes something from this
 	// Mac, which restoring all never chooses.
 	Destructive bool
+	// Prompts is an item whose restore asks questions of its own, such as
+	// chezmoi init's, which restoring all never chooses.
+	Prompts bool
+}
+
+// Decided reports whether restoring all chooses the item: it has a
+// restore, which neither removes anything nor asks questions of its own.
+func (i Item) Decided() bool {
+	return i.Offers(Restore) && !i.Destructive && !i.Prompts
 }
 
 // Offers reports whether the item can be resolved by r.
@@ -234,7 +244,7 @@ type Restorer interface {
 // only: written into its local overlay, with mode 0600. It returns the
 // files it wrote, and the items it would not write line by line.
 type LocalAdopter interface {
-	AdoptLocal(env *Env, items []Item) (written []string, refused []Refusal, err error)
+	AdoptLocal(x Executor, env *Env, items []Item) (written []string, refused []Refusal, err error)
 }
 
 // StateWriter is the change set to the state repo that an adoption for
@@ -255,9 +265,10 @@ type Adopter interface {
 	// Touches returns the paths, relative to the checkout, that adopting
 	// items writes, which must have no uncommitted changes first.
 	Touches(env *Env, items []Item) []string
-	// Adopt writes items under w's root. It returns the items it would not
-	// write line by line.
-	Adopt(w StateWriter, env *Env, items []Item) (refused []Refusal, err error)
+	// Adopt writes items under w's root, running any command, such as an
+	// editor, through x. It returns the items it would not write line by
+	// line.
+	Adopt(x Executor, w StateWriter, env *Env, items []Item) (refused []Refusal, err error)
 }
 
 // Refusal is an item a writer would not edit line by line, since its

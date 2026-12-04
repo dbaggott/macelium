@@ -22,7 +22,7 @@ func TestItemsCarryEveryField(t *testing.T) {
 		{component.Modified, "dotfile:~/.zshrc", true},
 		{component.Missing, "dotfile:~/.config/new", true},
 		{component.Pending, "dotfile:~/.chezmoiscripts/run.sh", true},
-		{component.Modified, "dotfile:chezmoi-config", false},
+		{component.Modified, "dotfile:chezmoi-config", true},
 	}
 	items := componenttest.Items(c)
 	if len(items) != len(want) {
@@ -33,6 +33,9 @@ func TestItemsCarryEveryField(t *testing.T) {
 		if items[i].Key != w.key || items[i].Offers(component.Restore) != w.restore || items[i].Source != source {
 			t.Errorf("item %+v, want %+v", items[i], w)
 		}
+	}
+	if !items[3].Prompts || items[3].Decided() {
+		t.Errorf("the stale config's restore is left to be asked about on its own: %+v", items[3])
 	}
 	if items[0].Current != "edited since chezmoi last wrote it" || items[0].Declared != "to be changed" {
 		t.Errorf("item %+v", items[0])

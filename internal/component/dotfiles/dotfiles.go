@@ -28,7 +28,11 @@ type Component struct {
 	diff        string
 }
 
-var _ component.Restorer = (*Component)(nil)
+var (
+	_ component.Restorer     = (*Component)(nil)
+	_ component.Adopter      = (*Component)(nil)
+	_ component.LocalAdopter = (*Component)(nil)
+)
 
 func New() component.Component { return &Component{} }
 
@@ -61,28 +65,57 @@ var toApply = map[byte]string{
 
 var kinds = map[byte]component.Kind{'A': component.Missing, 'R': component.Pending}
 
-// item returns the drift item of a status line.
-func item(line, source string) component.Item {
+// item returns the drift item of a status line, whose target's source is
+// under the directory source. Only a file chezmoi apply would change, the
+// second column's M, can be adopted, and how depends on its source: other
+// codes are scripts and deletions, whose adoption has no clear meaning.
+func item(env *component.Env, line, source string) component.Item {
 	target := line[3:]
 	kind, ok := kinds[line[1]]
 	if !ok {
 		kind = component.Modified
 	}
-	return component.Item{
+	it := component.Item{
 		Component: name, Kind: kind, Key: "dotfile:" + path.Join("~", target),
 		Current: lastWritten[line[0]], Declared: toApply[line[1]], Source: source,
 		Summary: line, Resolutions: []component.Resolution{component.Restore},
 	}
+	if line[1] != 'M' {
+		return it
+	}
+	out, status := run.Capture(nil, "chezmoi", "source-path", filepath.Join(env.Home, target))
+	if status != 0 {
+		return it
+	}
+	it.Source = out
+	switch sourceKind(it.Source) {
+	case plainFile:
+		it.Resolutions = append(it.Resolutions, component.AdoptAll)
+		if _, ok := companions[target]; ok {
+			if _, ok := addedLines(env, it); ok {
+				it.Resolutions = append(it.Resolutions, component.AdoptLocal)
+			}
+		}
+	case editedFile:
+		it.Resolutions = append(it.Resolutions, component.AdoptAll)
+	}
+	return it
 }
 
-// staleConfig is the item for a config rendered from an older template,
-// which plan leaves undecided.
+// staleConfigKey is the key of the item for a config rendered from an
+// older template.
+const staleConfigKey = "dotfile:chezmoi-config"
+
+// staleConfig is the item for a config rendered from an older template.
+// Its restore, chezmoi init, can ask the config template's questions, so
+// restoring all leaves it for apply to ask about on its own.
 func staleConfig(source string) component.Item {
 	return component.Item{
-		Component: name, Kind: component.Modified, Key: "dotfile:chezmoi-config",
+		Component: name, Kind: component.Modified, Key: staleConfigKey,
 		Current: "rendered from an older config template", Declared: "the config template as it is",
 		Source:  source,
 		Summary: "chezmoi's config is from an older config template (undecided: `chezmoi init` regenerates it)",
+		Resolutions: []component.Resolution{component.Restore}, Prompts: true,
 	}
 }
 
@@ -112,7 +145,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	var items []component.Item
 	for _, line := range strings.Split(out, "\n") {
 		if statusLine.MatchString(line) {
-			items = append(items, item(line, source))
+			items = append(items, item(env, line, source))
 		}
 		if strings.HasPrefix(line, "warning: config file template has changed") {
 			c.configStale = true
@@ -145,17 +178,28 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 	return []component.Section{{Text: text}}, nil
 }
 
-// Restore runs chezmoi apply over the targets items name: over every
-// target when every item that has a restore is chosen, as before triage,
-// else naming only theirs.
+// Restore regenerates a stale config with chezmoi init, then runs chezmoi
+// apply over the targets items name: over every target when every target
+// item is chosen, as before triage, else naming only theirs.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
-	args := []string{"apply", "--force"}
-	if len(items) < restorable(c.chezmoi.Items) {
-		if len(items) == 0 {
-			return nil
+	var targets []component.Item
+	for _, item := range items {
+		if item.Key == staleConfigKey {
+			x.Heading("chezmoi init")
+			if x.Interactive("chezmoi", "init") != 0 {
+				return errors.New("chezmoi init failed")
+			}
+			continue
 		}
-		for _, item := range items {
-			args = append(args, filepath.Join(env.Home, strings.TrimPrefix(item.Key, "dotfile:~/")))
+		targets = append(targets, item)
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	args := []string{"apply", "--force"}
+	if len(targets) < len(targetItems(c.chezmoi.Items)) {
+		for _, item := range targets {
+			args = append(args, targetPath(env, item))
 		}
 	}
 	x.Heading("chezmoi apply")
@@ -165,13 +209,18 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	return nil
 }
 
-// restorable counts the items that have a restore.
-func restorable(items []component.Item) int {
-	n := 0
+// targetItems returns the items that are targets, all but a stale config.
+func targetItems(items []component.Item) []component.Item {
+	var out []component.Item
 	for _, item := range items {
-		if item.Offers(component.Restore) {
-			n++
+		if item.Key != staleConfigKey {
+			out = append(out, item)
 		}
 	}
-	return n
+	return out
+}
+
+// targetPath returns the path of an item's target on this Mac.
+func targetPath(env *component.Env, item component.Item) string {
+	return filepath.Join(env.Home, strings.TrimPrefix(item.Key, "dotfile:~/"))
 }

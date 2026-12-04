@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -69,4 +70,18 @@ func Failure(command, out string, status int) string {
 func Lookable(name string) bool {
 	_, err := exec.LookPath(name)
 	return err == nil
+}
+
+// EditArgv returns the command that edits path, as a name then its
+// arguments: $VISUAL, else $EDITOR, else vi, run by sh, so the variable can
+// carry arguments of its own.
+func EditArgv(path string) []string {
+	editor := "vi"
+	for _, name := range []string{"VISUAL", "EDITOR"} {
+		if e := os.Getenv(name); e != "" {
+			editor = e
+			break
+		}
+	}
+	return []string{"sh", "-c", editor + ` "$1"`, "sh", path}
 }

@@ -40,7 +40,7 @@ func writeOverlay(path, text string) error {
 // AdoptLocal writes items into this Mac's overlay: an unlisted entry is
 // appended to Brewfile.local; a missing entry is excluded in
 // Brewfile.exclude, or, when it comes from Brewfile.local, deleted there.
-func (c *Component) AdoptLocal(env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
+func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
 	sharedText, err := readText(env.Brewfile)
 	if err != nil {
 		return nil, nil, err
@@ -127,7 +127,7 @@ func (c *Component) Touches(env *component.Env, items []component.Item) []string
 
 // Adopt writes items into the state repo's Brewfile under w's root: an
 // unlisted entry is appended, and a missing entry's line deleted.
-func (c *Component) Adopt(w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
+func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
 	rel, err := brewfilePath(env)
 	if err != nil {
 		return nil, err
