@@ -35,7 +35,7 @@ func (s *Session) failedChecks() string {
 }
 
 // tally counts the plan's items: those a restore changes, the upgrades,
-// those left undecided, whose only restore, if any, is destructive, and the
+// those left undecided, which restoring all does not choose, and the
 // commits the checkout lacks.
 type tally struct{ change, upgrade, undecided, commits int }
 
@@ -48,7 +48,7 @@ func (s *Session) tally() tally {
 				t.commits++
 			case item.Kind == component.Outdated:
 				t.upgrade++
-			case item.Offers(component.Restore) && !item.Destructive:
+			case item.Decided():
 				t.change++
 			default:
 				t.undecided++

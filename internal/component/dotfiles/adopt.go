@@ -1,0 +1,309 @@
+package dotfiles
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/run"
+)
+
+// The kinds of source a target can have, as adopting it for every Mac
+// sees them.
+type kind int
+
+const (
+	// otherSource is a source adopting cannot write: a script, an external,
+	// an encrypted file, a symlink, a directory, a create_ file.
+	otherSource kind = iota
+	// plainFile is a file chezmoi re-add updates.
+	plainFile
+	// editedFile is a template or a modify_ script, which re-add skips, so
+	// it is edited by hand.
+	editedFile
+)
+
+// sourceKind returns the kind of the source at path, from chezmoi's
+// attribute prefixes and suffixes. An external's source path names no file.
+func sourceKind(path string) kind {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return otherSource
+	}
+	base := filepath.Base(path)
+	for _, prefix := range []string{"create_", "symlink_", "run_", "remove_", "encrypted_"} {
+		if strings.HasPrefix(base, prefix) {
+			return otherSource
+		}
+	}
+	if strings.HasPrefix(base, "modify_") || strings.HasSuffix(base, ".tmpl") {
+		return editedFile
+	}
+	return plainFile
+}
+
+// companions are the targets that can be adopted for this Mac only, each
+// with the file that holds this Mac's own lines, which the target's source
+// is to read.
+var companions = map[string]string{
+	".zshrc":     ".zshrc.local",
+	".gitconfig": ".gitconfig.local",
+}
+
+// lines splits text into its lines, with no line for a final newline.
+func lines(text string) []string {
+	if text == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+}
+
+// isSection reports whether a gitconfig line opens a section.
+func isSection(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), "[")
+}
+
+// addedLines returns the lines an item's target has that its plain source
+// does not, and whether the target only adds lines: the source's are all in
+// it, in order. In a gitconfig, a run of added lines inside a section
+// starts with that section's line, so it means the same on its own, and a
+// line added before the first section, which has none, is not only adding.
+func addedLines(env *component.Env, item component.Item) ([]string, bool) {
+	target, err := os.ReadFile(targetPath(env, item))
+	if err != nil {
+		return nil, false
+	}
+	source, err := os.ReadFile(item.Source)
+	if err != nil {
+		return nil, false
+	}
+	gitconfig := filepath.Base(targetPath(env, item)) == ".gitconfig"
+	want := lines(string(source))
+	matched, section, inRun := 0, "", false
+	var added []string
+	for _, line := range lines(string(target)) {
+		if matched < len(want) && line == want[matched] {
+			matched++
+			inRun = false
+		} else {
+			if gitconfig && !isSection(line) && section == "" {
+				return nil, false
+			}
+			if gitconfig && !inRun && !isSection(line) {
+				added = append(added, section)
+			}
+			added = append(added, line)
+			inRun = true
+		}
+		if gitconfig && isSection(line) {
+			section = line
+		}
+	}
+	return added, matched == len(want) && len(added) > 0
+}
+
+// localLines returns the lines adopting an item for this Mac only moves
+// into its companion, and whether it can: the target is one with a
+// companion, its source names the companion, so it reads it, the target
+// only adds lines, and none of them names the companion.
+func localLines(env *component.Env, item component.Item) ([]string, bool) {
+	companion, ok := companions[strings.TrimPrefix(item.Key, "dotfile:~/")]
+	if !ok {
+		return nil, false
+	}
+	source, err := os.ReadFile(item.Source)
+	if err != nil || !strings.Contains(string(source), companion) {
+		return nil, false
+	}
+	added, ok := addedLines(env, item)
+	if !ok {
+		return nil, false
+	}
+	for _, line := range added {
+		if strings.Contains(line, companion) {
+			return nil, false
+		}
+	}
+	return added, true
+}
+
+// AdoptLocal moves the lines a target adds to its source into the target's
+// companion, created with mode 0600, then restores the target with chezmoi
+// apply, leaving the shared source as it is. When the restore fails, it puts
+// the companion back, so the lines stay only in the target.
+func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
+	var written []string
+	var refused []component.Refusal
+	for _, item := range items {
+		target := targetPath(env, item)
+		companion, ok := companions[strings.TrimPrefix(item.Key, "dotfile:~/")]
+		if !ok {
+			continue
+		}
+		added, ok := localLines(env, item)
+		if !ok {
+			refused = append(refused, component.Refusal{Item: item, Why: target + " no longer only adds lines to a source that reads ~/" + companion})
+			continue
+		}
+		path := filepath.Join(env.Home, companion)
+		undo, err := appendLines(path, added)
+		if err != nil {
+			return written, refused, err
+		}
+		x.Heading("chezmoi apply")
+		if x.Interactive("chezmoi", "apply", "--force", target) != 0 {
+			why := "chezmoi apply failed on " + target + ", so " + path + " is as it was"
+			if err := undo(); err != nil {
+				why = "chezmoi apply failed on " + target + ", and " + path + " could not be put back: " + err.Error()
+			}
+			return written, refused, errors.New(why)
+		}
+		written = append(written, path)
+	}
+	return written, refused, nil
+}
+
+// appendLines appends lines to the file at path, creating it with mode
+// 0600. It returns what puts the file back as it was.
+func appendLines(path string, added []string) (undo func() error, err error) {
+	text, err := os.ReadFile(path)
+	created := errors.Is(err, os.ErrNotExist)
+	if err != nil && !created {
+		return nil, err
+	}
+	undo = func() error { return os.Remove(path) }
+	if !created {
+		undo = func() error { return os.WriteFile(path, text, 0o600) }
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	block := strings.Join(added, "\n") + "\n"
+	if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
+		block = "\n" + block
+	}
+	if _, err := f.WriteString(block); err != nil {
+		_ = f.Close()
+		return nil, errors.Join(err, undo())
+	}
+	if err := f.Close(); err != nil {
+		return nil, errors.Join(err, undo())
+	}
+	if created {
+		if err := os.Chmod(path, 0o600); err != nil {
+			return nil, errors.Join(err, undo())
+		}
+	}
+	return undo, nil
+}
+
+// inCheckout reports whether path is inside the checkout, as a source must
+// be for its adoption to go through the change set.
+func inCheckout(env *component.Env, path string) bool {
+	rel, err := filepath.Rel(env.Repo, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
+}
+
+// sourcePath returns an item's source relative to the checkout.
+func sourcePath(env *component.Env, item component.Item) (string, error) {
+	return filepath.Rel(env.Repo, item.Source)
+}
+
+// Touches returns the sources adopting items writes, relative to the
+// checkout.
+func (c *Component) Touches(env *component.Env, items []component.Item) []string {
+	var paths []string
+	for _, item := range items {
+		if !inCheckout(env, item.Source) {
+			continue
+		}
+		if rel, err := sourcePath(env, item); err == nil {
+			paths = append(paths, rel)
+		}
+	}
+	return paths
+}
+
+// Adopt writes items' targets into their sources under w's root: a plain
+// file with chezmoi re-add, and a template or a modify_ script, which
+// re-add skips, by an edit by hand in $EDITOR, after which it checks
+// whether the target still differs.
+func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
+	var plain []string
+	var edited []component.Item
+	var refused []component.Refusal
+	for _, item := range items {
+		switch {
+		case !inCheckout(env, item.Source):
+			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is outside the checkout"})
+		case sourceKind(item.Source) == plainFile:
+			plain = append(plain, targetPath(env, item))
+		case sourceKind(item.Source) == editedFile:
+			edited = append(edited, item)
+		default:
+			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is no longer a file chezmoi can adopt"})
+		}
+	}
+	if len(plain) > 0 {
+		err := w.Run(func(root string) error {
+			args := append([]string{"--source", sourceDir(root), "re-add"}, plain...)
+			if out, status := run.Capture(nil, "chezmoi", args...); status != 0 {
+				return errors.New(run.Failure("chezmoi re-add", out, status))
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, item := range edited {
+		r, err := editSource(x, w, env, item)
+		if err != nil {
+			return nil, err
+		}
+		refused = append(refused, r...)
+	}
+	return refused, nil
+}
+
+// editSource opens an item's source under w's root in $EDITOR, then asks
+// chezmoi, reading that source, whether apply would still change the
+// target, offering to edit again while it would. An item left differing is
+// refused, so the commit does not name it.
+func editSource(x component.Executor, w component.StateWriter, env *component.Env, item component.Item) ([]component.Refusal, error) {
+	rel, err := sourcePath(env, item)
+	if err != nil {
+		return nil, err
+	}
+	target := targetPath(env, item)
+	for {
+		var differs string
+		err := w.Run(func(root string) error {
+			path := filepath.Join(root, rel)
+			argv := run.EditArgv(path)
+			if x.Interactive(argv[0], argv[1:]...) != 0 {
+				return errors.New("the editor failed on " + path)
+			}
+			out, status := run.Output("chezmoi", "--source", sourceDir(root), "status", target)
+			if status != 0 {
+				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", out, status))
+				return nil
+			}
+			for _, line := range strings.Split(out, "\n") {
+				if statusLine.MatchString(line) && line[1] != ' ' {
+					differs = line
+				}
+			}
+			return nil
+		})
+		if err != nil || differs == "" {
+			return nil, err
+		}
+		if !x.Confirm(target+" still differs from its edited source ("+differs+"). Edit it again?", true) {
+			return []component.Refusal{{Item: item, Why: target + " still differs from its edited source"}}, nil
+		}
+	}
+}

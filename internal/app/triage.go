@@ -49,10 +49,10 @@ func (s *Session) triageEntries() []entry {
 	return entries
 }
 
-// restorable reports whether restoring all chooses e: it has a restore its
-// component can make, and the restore removes nothing.
+// restorable reports whether restoring all chooses e: its item is decided,
+// and its component can make the restore.
 func (e entry) restorable() bool {
-	return slices.Contains(e.choices(), component.Restore) && !e.item.Destructive
+	return e.item.Decided() && slices.Contains(e.choices(), component.Restore)
 }
 
 // choiceOrder is the order the choices are listed in.
@@ -166,7 +166,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, a
 		label := choiceLabel(r)
 		if r == component.Restore && item.Destructive {
 			label += " (removes it)"
-		} else if r == component.Restore {
+		} else if r == component.Restore && !item.Prompts {
 			def = i + 1
 		}
 		numbers[i] = strconv.Itoa(i + 1)
@@ -431,7 +431,7 @@ func (s *Session) execute(decisions []decision) int {
 			continue
 		}
 		s.heading("Adopting for this Mac only: " + c.Name())
-		written, refused, err := a.AdoptLocal(env, items)
+		written, refused, err := a.AdoptLocal(x, env, items)
 		for _, w := range written {
 			if !slices.Contains(overlays, w) {
 				overlays = append(overlays, w)
@@ -498,7 +498,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	for _, c := range adopting {
 		items := chosen(decisions, c, component.AdoptAll)
 		s.heading("Adopting for all Macs: " + c.Name())
-		refused, err := c.(component.Adopter).Adopt(cs, env, items)
+		refused, err := c.(component.Adopter).Adopt(s.executor(), cs, env, items)
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -599,7 +599,7 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 		if len(items) == 0 {
 			continue
 		}
-		written, refused, err := a.AdoptLocal(env, items)
+		written, refused, err := a.AdoptLocal(s.executor(), env, items)
 		overlays = append(overlays, written...)
 		for _, r := range refused {
 			if _, eerr := s.offerEditor(r, filepath.Dir(r.Path), nil); eerr != nil {
@@ -618,10 +618,11 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 // repo, whose root is root. It reports whether the editor ran, and fails
 // when it did and exited non-zero.
 func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.ChangeSet) (bool, error) {
-	s.printf("Not adopted: %s\n  %s, so macelium won't edit it line by line.\n", r.Item.Summary, r.Why)
 	if r.Path == "" {
+		s.printf("Not adopted: %s\n  %s.\n", r.Item.Summary, r.Why)
 		return false, nil
 	}
+	s.printf("Not adopted: %s\n  %s, so macelium won't edit it line by line.\n", r.Item.Summary, r.Why)
 	path := r.Path
 	if cs != nil {
 		path = filepath.Join(root, r.Path)
@@ -630,7 +631,8 @@ func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.Ch
 		return false, nil
 	}
 	edit := func(path string) error {
-		if s.interactive("sh", "-c", editor()+` "$1"`, "sh", path) != 0 {
+		argv := run.EditArgv(path)
+		if s.interactive(argv[0], argv[1:]...) != 0 {
 			return errors.New("the editor failed on " + path)
 		}
 		return nil
@@ -639,17 +641,6 @@ func (s *Session) offerEditor(r component.Refusal, root string, cs *staterepo.Ch
 		return true, cs.Run(func(root string) error { return edit(filepath.Join(root, r.Path)) })
 	}
 	return true, edit(path)
-}
-
-// editor returns the command that edits a file: $VISUAL, else $EDITOR,
-// else vi.
-func editor() string {
-	for _, name := range []string{"VISUAL", "EDITOR"} {
-		if e := os.Getenv(name); e != "" {
-			return e
-		}
-	}
-	return "vi"
 }
 
 // adoptMessage is the commit message of an adoption: how many items, from
