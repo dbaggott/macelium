@@ -555,6 +555,38 @@ func leaveOut(text string, leave []entryRef, left map[entryRef]bool) string {
 	return strings.Join(kept, "\n")
 }
 
+var _ component.SkipChecker = (*Component)(nil)
+
+// CannotSkip names each missing entry of items that brew bundle would still
+// install: one macelium cannot tell the Brewfile line of, or whose line is
+// not a single-line entry of either Brewfile.
+func (c *Component) CannotSkip(env *component.Env, items []component.Item) []string {
+	shared, err := SharedBrewfile(env)
+	if err != nil {
+		return nil
+	}
+	local, _ := readText(LocalBrewfile(env.Home))
+	var why []string
+	for _, item := range items {
+		if item.Kind != component.Missing {
+			continue
+		}
+		word, name, ok := leaveEntry(item)
+		if !ok {
+			why = append(why, item.Summary+": macelium cannot tell which Brewfile line it is")
+			continue
+		}
+		left := map[entryRef]bool{}
+		e := entryRef{word, name}
+		leaveOut(shared, []entryRef{e}, left)
+		leaveOut(local, []entryRef{e}, left)
+		if !left[e] {
+			why = append(why, item.Summary+": "+word+` "`+name+`" is no single-line entry of the Brewfile or Brewfile.local`)
+		}
+	}
+	return why
+}
+
 // Restore runs brew bundle over each Brewfile, leaving out every missing
 // entry not chosen, then makes each destructive restore chosen: uninstalls
 // the unlisted packages, then untaps the unlisted taps.

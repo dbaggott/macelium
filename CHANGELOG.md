@@ -48,6 +48,13 @@ macelium refuses a state repo written to a newer contract than its own.
   line, keeping comments and grouping, and refuses an entry inside a Ruby
   block or spanning lines, offering to open the file in `$EDITOR` instead.
   macelium writes `Brewfile.local` and `Brewfile.exclude` with mode 0600.
+- The review of the adoption commit shows the state repo's visibility: on
+  github.com, as `gh repo view` reports it, calling out a PUBLIC repo and
+  defaulting to no for it. Off GitHub, or when gh cannot say, it shows the
+  visibility as unknown and defaults to no.
+- A missing Homebrew entry not chosen Restore that `brew bundle` would still
+  install, since it is no single line of either Brewfile, stops `apply`
+  before the go-ahead, naming it, with no changes made.
 - When gitleaks finds a secret in the adoptions, nothing is committed, the
   state repo's edits are reverted, and the overlay writes already made stay,
   listed. Choosing to move the secret to this Mac's local overlay offers to
@@ -56,7 +63,7 @@ macelium refuses a state repo written to a newer contract than its own.
   stdin too (`brew bundle --file=-`), so a missing entry skipped there is
   left out, in `apply` and in `bootstrap`; the step keeps its name. A
   missing entry not chosen is left out of either Brewfile when it is a
-  single-line entry of any kind; `apply` warns of one it cannot leave out. The
+  single-line entry of any kind. The
   shell tests' assertions of `brew bundle --file=<home>/.config/macelium/Brewfile.local`
   (`tests/test_apply.sh` and `tests/test_overlays.sh`) now check that step's
   stdin. A partial restore names its targets: `chezmoi apply --force

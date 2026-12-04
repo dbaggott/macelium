@@ -130,14 +130,14 @@ EOF
 }
 
 test_triage_leaves_a_refused_entry_alone_when_the_editor_is_declined() {
-  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nif OS.mac?\n  brew "wget"\nend\n'
   export_author
   export STUB_BREW_MISSING='Formula wget'
   local before
   before=$(remote_commits)
   run_tty e 1 y n -- "$tool" apply
   assert_status 0
-  assert_contains "$out" "Brewfile: its line 2 does not hold the whole entry"
+  assert_contains "$out" "Brewfile: its line 3 is inside a Ruby block"
   assert_contains "$out" "Nothing to commit"
   [[ $(remote_commits) == "$before" ]] || fail "it pushed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
@@ -301,4 +301,63 @@ test_triage_takes_restore_all_as_the_go_ahead_when_the_rest_offer_only_skip() {
   assert_contains "$out" "Skipped: macelium has nothing to do about it."
   assert_not_contains "$out" "Go ahead?"
   assert_contains "$out" "Apply complete"
+}
+
+# Takes GitHub's visibility of the state repo, or none for gh failing. Makes
+# the checkout's remote https://github.com/example/state, which git fetches
+# from the bare repo, and adopts an unlisted cask for all Macs, answering the
+# review with its default.
+adopt_on_github() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
+  git -C "$state" remote set-url origin https://github.com/example/state
+  export_author
+  export STUB_BREW_UNLISTED_CASKS=firefox
+  if [[ -n ${1:-} ]]; then export STUB_GH_VISIBILITY=$1; fi
+  run_tty 1 y '' -- "$tool" apply
+}
+
+test_triage_review_calls_out_a_public_repo_and_defaults_to_no() {
+  adopt_on_github PUBLIC
+  assert_contains "$STUB_LOG" "gh repo view example/state --json visibility --jq .visibility"
+  assert_order "$out" "Visibility: PUBLIC. Anyone can read https://github.com/example/state" \
+    "Commit this and push it to https://github.com/example/state? [y/N]" "declined at the review"
+  [[ $(remote_commits) == 1 ]] || fail "it pushed"
+}
+
+test_triage_review_of_a_private_repo_defaults_to_yes() {
+  adopt_on_github PRIVATE
+  assert_status 0
+  assert_order "$out" "Visibility: PRIVATE." "Commit this and push it to https://github.com/example/state? [Y/n]" "Apply complete"
+  [[ $(remote_commits) == 2 ]] || fail "it did not push"
+}
+
+test_triage_review_defaults_to_no_when_gh_cannot_say() {
+  adopt_on_github
+  assert_order "$out" "Visibility: unknown, so this defaults to no" "[y/N]" "declined at the review"
+  [[ $(remote_commits) == 1 ]] || fail "it pushed"
+}
+
+test_triage_review_off_github_defaults_to_no_and_calls_no_gh() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export_author
+  export STUB_BREW_UNLISTED_CASKS=firefox
+  run_tty 1 y '' -- "$tool" apply
+  assert_contains "$out" "Visibility: unknown, so this defaults to no: $sandbox/state.git is not on github.com"
+  assert_contains "$out" "declined at the review"
+  assert_not_contains "$STUB_LOG" "gh "
+}
+
+test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  export STUB_BREW_MISSING='Formula wget'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  run_tty e '' 4 -- "$tool" apply
+  assert_status 1
+  assert_order "$out" "A restore would still change these, which were not chosen Restore:" \
+    'Formula wget needs to be installed.: brew "wget" is no single-line entry of the Brewfile or Brewfile.local' \
+    "macelium apply: stopped: no changes made"
+  assert_not_contains "$out" "Go ahead?"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
 }

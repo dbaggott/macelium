@@ -245,6 +245,29 @@ func (s *Session) printDecisions(decisions []decision, upgrades int) {
 	}
 }
 
+// cannotSkip returns why each item not chosen Restore would still be
+// changed by a restore, a line each, from the components that say.
+func (s *Session) cannotSkip(decisions []decision) []string {
+	env := s.env()
+	var why []string
+	for _, c := range s.components {
+		sc, ok := c.(component.SkipChecker)
+		if !ok {
+			continue
+		}
+		var items []component.Item
+		for _, d := range decisions {
+			if d.c == c && d.choice != component.Restore {
+				items = append(items, d.item)
+			}
+		}
+		if len(items) > 0 {
+			why = append(why, sc.CannotSkip(env, items)...)
+		}
+	}
+	return why
+}
+
 // chosen returns the items each component was chosen r for.
 func chosen(decisions []decision, c component.Component, r component.Resolution) []component.Item {
 	var items []component.Item
@@ -384,14 +407,10 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		s.println("Nothing to commit: no adoption for all Macs was written.")
 		return true
 	}
-	remote, _ := run.Output("git", "-C", cs.Root, "remote", "get-url", cs.Remote)
-	if remote == "" {
-		remote = cs.Remote
-	}
 	err := cs.Commit(staterepo.Commit{
 		Message:  adoptMessage(adopted),
 		Validate: validateStateFiles,
-		Review:   &staterepo.Review{Target: remote},
+		Review:   adoptReview(cs),
 		Resume:   "run macelium apply again",
 	})
 	if err != nil {
@@ -411,6 +430,24 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		return false
 	}
 	return true
+}
+
+// adoptReview returns the review of an adoption: its target is the remote's
+// URL as configured, before any insteadOf rewrites it, and, on github.com,
+// its visibility as gh reports it. Off GitHub, or when gh fails, it shows
+// none and defaults to no.
+func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review {
+	remote, _ := run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".url")
+	if remote == "" {
+		remote = cs.Remote
+	}
+	r := &staterepo.Review{Target: remote, KnownOnly: true}
+	if host, path, ok := parseGitURL(remote); ok && strings.EqualFold(host, "github.com") {
+		if v, status := run.Output("gh", "repo", "view", path, "--json", "visibility", "--jq", ".visibility"); status == 0 {
+			r.Visibility = strings.ToUpper(strings.TrimSpace(v))
+		}
+	}
+	return r
 }
 
 // adoptLocallyInstead offers, for each adopted item that offers it, to

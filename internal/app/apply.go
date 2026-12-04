@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -127,6 +128,13 @@ func (s *Session) Apply() int {
 		if !changes && upgrades == 0 {
 			s.println("\nNo changes made.")
 			return 0
+		}
+		if why := s.cannotSkip(decisions); len(why) > 0 {
+			s.println("\nA restore would still change these, which were not chosen Restore:")
+			s.println(component.Indent(strings.Join(why, "\n")))
+			s.println("Choose Restore for them, or make each a single line of its Brewfile, then run macelium apply again.")
+			s.printStopped("no changes made")
+			return 1
 		}
 		// Restoring all, with nothing else to decide, was the go-ahead.
 		if asked {
