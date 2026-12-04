@@ -1,6 +1,7 @@
-# The ci-required check the account's branch protection requires. The job id
-# is the check name, so the job takes no `name:`, and the workflow takes no
-# `paths` filter so the check reports on every pull request.
+# The ci-required job is the check the account's branch protection requires.
+# Its job id is the check name, so it takes no `name:`, and the workflow takes
+# no `paths` filter so the check reports on every pull request. It passes when
+# the checks and e2e jobs, which run at once, both pass.
 #
 # The checks but the example's bootstrap and the installer's runs are in
 # .github/check.sh, which runs locally too.
@@ -9,7 +10,7 @@ name: CI
 
 on:
   pull_request:
-    # `ready_for_review` runs CI when a draft is marked ready; the job skips while it is one.
+    # `ready_for_review` runs CI when a draft is marked ready; the jobs skip while it is one.
     types: [opened, synchronize, reopened, ready_for_review]
   # A run on main records the installer against the release the tap holds.
   push:
@@ -24,7 +25,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ci-required:
+  checks:
     if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: macos-latest
     defaults:
@@ -41,10 +42,9 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # chezmoi, mise and gitleaks are what macelium needs from Homebrew;
-      # shellcheck and golangci-lint are the checks'.
-      - name: Install chezmoi, mise, gitleaks, shellcheck and golangci-lint
-        run: brew install chezmoi mise gitleaks shellcheck golangci-lint
+      # The shell tests stub mise; one renders a template with the real chezmoi.
+      - name: Install chezmoi, gitleaks, shellcheck and golangci-lint
+        run: brew install chezmoi gitleaks shellcheck golangci-lint
 
       - name: Run the checks
         timeout-minutes: 15
@@ -53,7 +53,28 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: .github/check.sh "$BASE_SHA..$HEAD_SHA"
 
-      # The checks built ./macelium; the steps below run it.
+  e2e:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # What macelium needs from Homebrew.
+      - name: Install chezmoi, mise and gitleaks
+        run: brew install chezmoi mise gitleaks
+
+      - name: Build macelium
+        run: make build
+
+      # The steps below run the ./macelium built above.
       # bootstrap needs a terminal, so it runs under script's. The example
       # becomes a clone of a local bare repo, so its checkout has an upstream.
       - name: Bootstrap the example, then plan it
@@ -527,3 +548,19 @@ jobs:
       - name: Print the bootstrap log
         if: failure()
         run: cat ~/Library/Logs/macelium-bootstrap.log
+
+  ci-required:
+    needs: [checks, e2e]
+    # !cancelled(), so a failed job above fails this check rather than skipping
+    # it, which branch protection would take as a pass, while a run a newer
+    # push cancelled stays cancelled.
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event.pull_request.draft == false) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the checks and the end-to-end runs
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "checks: $CHECKS, e2e: $E2E"
+          [[ $CHECKS == success && $E2E == success ]]
