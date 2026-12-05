@@ -31,11 +31,12 @@ type Component struct {
 	// the app's.
 	appTargets bool
 	// The contents hash chezmoi recorded of each target it last wrote, by
-	// path, once Describe has read them, and whether each target Describe
-	// asked about is edited on both sides.
+	// path, once read, whether each target asked about is edited on both
+	// sides, and the sides of those that can be compared (Sides).
 	stateRead bool
 	written   map[string]string
 	both      map[string]bool
+	sides     map[string]Sides
 }
 
 var (
@@ -43,6 +44,7 @@ var (
 	_ component.Adopter      = (*Component)(nil)
 	_ component.LocalAdopter = (*Component)(nil)
 	_ component.Describer    = (*Component)(nil)
+	_ component.Merger       = (*Component)(nil)
 )
 
 func New() component.Component { return &Component{} }
@@ -147,12 +149,14 @@ func sourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diff, c.appTargets = false, "", false
-	c.stateRead, c.written, c.both = false, nil, nil
+	c.stateRead, c.written, c.both, c.sides = false, nil, nil, nil
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
 		return
 	}
+	c.readState()
+	captureBases(env, c.written)
 	// Of the warnings, only the config template's means the machine differs
 	// from the repo: its config file was rendered from an older template.
 	source := sourceDir(env.Repo)
@@ -168,6 +172,11 @@ func (c *Component) Check(env *component.Env, full bool) {
 		}
 		if strings.HasPrefix(line, "warning: config file template has changed") {
 			c.configStale = true
+		}
+	}
+	for i := range items {
+		if items[i].Offers(component.AdoptAll) && sourceKind(items[i].Source) == plainFile {
+			c.compareSides(env, &items[i])
 		}
 	}
 	targets := len(items)

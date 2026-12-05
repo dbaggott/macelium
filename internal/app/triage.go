@@ -66,12 +66,12 @@ func (e entry) adoptable() bool {
 }
 
 // choiceOrder is the order the choices are listed in.
-var choiceOrder = []component.Resolution{component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Skip}
+var choiceOrder = []component.Resolution{component.MergeBoth, component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Skip}
 
 // choiceKey is the key an item's screen lists a choice under, naming
 // where it lands: t for this Mac from the state repo, m for macelium's
 // state repo from this Mac, l for this Mac only, h for the shared value,
-// and s to skip.
+// b for both sides' edits, and s to skip.
 func choiceKey(r component.Resolution) string {
 	switch r {
 	case component.Restore:
@@ -82,6 +82,8 @@ func choiceKey(r component.Resolution) string {
 		return "m"
 	case component.AdoptLocal:
 		return "l"
+	case component.MergeBoth:
+		return "b"
 	}
 	return "s"
 }
@@ -98,6 +100,8 @@ func choiceLabel(r component.Resolution, repo string) string {
 		return "Update this Mac from " + repo
 	case component.RestoreShared:
 		return "Use the shared " + repo + " value, removing this Mac's override"
+	case component.MergeBoth:
+		return "Merge both"
 	}
 	return "Skip for now"
 }
@@ -154,6 +158,11 @@ func (e entry) choices() []component.Resolution {
 			}
 		case component.AdoptLocal:
 			if _, ok := e.c.(component.LocalAdopter); !ok {
+				continue
+			}
+		case component.MergeBoth:
+			_, adopts := e.c.(component.Adopter)
+			if _, ok := e.c.(component.Merger); !ok || !adopts {
 				continue
 			}
 		case component.Restore:
@@ -324,6 +333,12 @@ func chosen(decisions []decision, c component.Component, r component.Resolution)
 	return items
 }
 
+// forAllMacs returns the items c was chosen to adopt for every Mac: those
+// chosen AdoptAll, then those chosen MergeBoth, whose merge it adopts.
+func forAllMacs(decisions []decision, c component.Component) []component.Item {
+	return append(chosen(decisions, c, component.AdoptAll), chosen(decisions, c, component.MergeBoth)...)
+}
+
 // execute carries out the decisions: this Mac's overlay writes, the
 // restores in registry order, then one change set for every adoption for
 // every Mac, after whose push the dotfiles it changed are brought in line.
@@ -336,7 +351,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	var touches []string
 	for _, c := range s.components {
 		if a, ok := c.(component.Adopter); ok {
-			if items := chosen(decisions, c, component.AdoptAll); len(items) > 0 {
+			if items := forAllMacs(decisions, c); len(items) > 0 {
 				adopting = append(adopting, c)
 				touches = append(touches, a.Touches(env, items)...)
 			}
@@ -510,11 +525,22 @@ func (s *Session) wrote(overlays, written []string) []string {
 func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting []component.Component, overlays []string, edited map[string]bool) ([]string, bool) {
 	env := s.env()
 	var adopted []component.Item
+	// What puts back the files on this Mac that the merges wrote, when what
+	// they were written for is discarded.
+	var unmerge []func() error
+	putBack := func(why string) string {
+		for _, undo := range unmerge {
+			if err := undo(); err != nil {
+				why += "; the merged files could not all be put back: " + err.Error()
+			}
+		}
+		return why
+	}
 	fail := func(why string) ([]string, bool) {
 		if err := cs.Discard(); err != nil {
 			why += "; " + err.Error()
 		}
-		s.stopKeeping(why, overlays)
+		s.stopKeeping(putBack(why), overlays)
 		return overlays, false
 	}
 	// Which deployed files match their sources, before any writer runs, is
@@ -524,10 +550,24 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	for _, c := range adopting {
 		items := chosen(decisions, c, component.AdoptAll)
 		s.heading("Adopting for all Macs: " + c.Name())
+		var unmerged []component.Refusal
+		if merging := chosen(decisions, c, component.MergeBoth); len(merging) > 0 {
+			merged, refused, undo, err := c.(component.Merger).Merge(env, merging)
+			unmerge = append(unmerge, undo)
+			if err != nil {
+				return fail(err.Error())
+			}
+			for _, item := range merged {
+				s.println("Merged both sides' edits into " + item.Target)
+			}
+			items = append(items, merged...)
+			unmerged = refused
+		}
 		refused, err := c.(component.Adopter).Adopt(s.executor(), cs, env, items)
 		if err != nil {
 			return fail(err.Error())
 		}
+		refused = append(refused, unmerged...)
 		out := map[string]bool{}
 		for _, r := range refused {
 			if edited[editKey(r)] {
@@ -551,6 +591,9 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		if err := cs.Discard(); err != nil {
 			s.warn(err.Error())
 		}
+		if why := putBack(""); why != "" {
+			s.warn(strings.TrimPrefix(why, "; "))
+		}
 		s.println("Nothing to commit: no adoption for all Macs was written.")
 		s.record("Nothing to commit: no adoption for all Macs was written.")
 		return overlays, true
@@ -567,6 +610,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		if derr := cs.Discard(); derr != nil {
 			why += "; " + derr.Error()
 		}
+		why = putBack(why)
 		if moved {
 			overlays = s.adoptLocallyInstead(decisions, adopted, overlays)
 		}

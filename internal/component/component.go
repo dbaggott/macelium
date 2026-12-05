@@ -38,6 +38,10 @@ const (
 	AdoptLocal Resolution = "adopt-local"
 	// Restore brings this Mac in line with the declared value.
 	Restore Resolution = "restore"
+	// MergeBoth merges the edits this Mac and the state repo each made to
+	// an item since they last agreed, on this Mac, then adopts the merge
+	// into the state repo, for every Mac, as AdoptAll does.
+	MergeBoth Resolution = "merge-both"
 	// RestoreShared brings this Mac in line with the state repo's declared
 	// value, removing the local overlay's that overrides it.
 	RestoreShared Resolution = "restore-shared"
@@ -294,6 +298,14 @@ type Restorer interface {
 // files it wrote, and the items it would not write line by line.
 type LocalAdopter interface {
 	AdoptLocal(x Executor, env *Env, items []Item) (written []string, refused []Refusal, err error)
+}
+
+// Merger is a component whose items edited on both sides can be resolved
+// by merging the two sides' edits (MergeBoth). Merge writes each item's
+// merge to this Mac, for its Adopter to adopt, returning those it wrote,
+// those it refused, and what puts the files it wrote back as they were.
+type Merger interface {
+	Merge(env *Env, items []Item) (merged []Item, refused []Refusal, undo func() error, err error)
 }
 
 // StateWriter is the change set to the state repo that an adoption for

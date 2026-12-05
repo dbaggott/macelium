@@ -180,3 +180,131 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   assert_not_contains "$STUB_LOG" "re-add"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
+
+# Takes target paths relative to $HOME. Has chezmoi's state record each
+# one's contents now as what it last wrote.
+record_written() {
+  local entries='' sep='' target
+  for target in "$@"; do
+    entries+="$sep\"$HOME/$target\": {\"contentsSHA256\": \"$(shasum -a 256 <"$HOME/$target" | cut -d ' ' -f 1)\"}"
+    sep=', '
+  done
+  export STUB_CHEZMOI_STATE="{\"entryState\": {$entries}}"
+}
+
+bases=.local/state/macelium/dotfile-bases
+
+# Takes the source's path under the checkout's home/ and its new content.
+# Commits and pushes it, as a change from another Mac would land.
+repo_edit() {
+  printf '%s' "$2" >"$state/home/$1"
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am "edit $1"
+  git -C "$state" push -q 2>/dev/null
+}
+
+synced=$'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n'
+
+# Takes the target relative to $HOME and its source relative to home/. Makes
+# the state repo and the target both what was last synced, has a check keep
+# that as the target's base, then has chezmoi status list the target as
+# edited on this Mac.
+synced_dotfile() {
+  dotfile "$1" "$2" "$synced" "$synced"
+  record_written "$1"
+  STUB_CHEZMOI_STATUS='' run plan
+  export STUB_CHEZMOI_STATUS="MM $1"
+  [[ -f $HOME/$bases/$1 ]] || fail "no base for $1"
+}
+
+test_triage_dotfiles_keeps_the_base_of_a_plain_file_chezmoi_last_wrote_and_of_nothing_else() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_plain $'shared\n' home/dot_drifted $'shared\n' \
+    home/dot_greeting.tmpl $'{{ .greeting }}\n' home/encrypted_dot_secret.age x
+  export STUB_CHEZMOI_SOURCES=$'.plain\tdot_plain\n.drifted\tdot_drifted\n.greeting\tdot_greeting.tmpl\n.secret\tencrypted_dot_secret.age'
+  printf 'shared\n' >"$HOME/.plain"
+  printf 'hi\n' >"$HOME/.greeting"
+  printf 'secret\n' >"$HOME/.secret"
+  printf 'shared\n' >"$HOME/.drifted"
+  record_written .plain .drifted .greeting .secret
+  printf 'shared\nmine\n' >"$HOME/.drifted"
+  run plan
+  [[ $(cat "$HOME/$bases/.plain") == shared ]] || fail "the base: $(cat "$HOME/$bases/.plain")"
+  [[ $(stat -f %Lp "$HOME/$bases/.plain") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/$bases/.plain")"
+  local other
+  for other in .drifted .greeting .secret; do
+    [[ ! -e $HOME/$bases/$other ]] || fail "a base for $other"
+  done
+}
+
+test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {
+  synced_dotfile .config/app/plain dot_config/app/plain
+  printf 'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
+  repo_edit dot_config/app/plain $'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\nnine\n'
+  export STUB_CHEZMOI_DIFF=$'diff --git a/.config/app/plain b/.config/app/plain\n--- a/.config/app/plain\n+++ b/.config/app/plain\n@@ -2 +2 @@\n-TWO\n+two\n'
+  export_author
+  local before
+  before=$(remote_commits)
+  run_tty e c b y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "1.   ⚠ ~/.config/app/plain   edited on both sides   this Mac +1 −1 · state +2 −1" \
+    "── 1 of 1 · ⚠ ~/.config/app/plain · edited on both sides" \
+    "Changed on this Mac" "-two" "+TWO" "Changed in state" "-seven" "+SEVEN" "+nine" \
+    "Merge both  b" "Compare the two copies  c" "- only on this Mac   + only in state" "✔ Merge both" \
+    "── Ready to apply" "Merge both   ~/.config/app/plain   (commits to state)" \
+    "Merged both sides' edits into $HOME/.config/app/plain" "Apply complete"
+  assert_not_contains "$out" "Edits overlap"
+  local merged=$'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\nnine'
+  [[ $(cat "$HOME/.config/app/plain") == "$merged" ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
+  [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain) == "$merged" ]] ||
+    fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain)"
+}
+
+test_triage_dotfiles_offers_no_merge_when_both_sides_edits_overlap() {
+  synced_dotfile .config/app/plain dot_config/app/plain
+  printf 'one\nmine\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
+  repo_edit dot_config/app/plain $'one\ntheirs\nthree\nfour\nfive\nsix\nseven\neight\n'
+  run_tty e s -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "this Mac +1 −1 · state +1 −1" "Changed on this Mac" "Changed in state" \
+    "Edits overlap; choose one side." "Update this Mac from state  t" "Skip for now  s"
+  assert_not_contains "$out" "Merge both"
+  [[ $(cat "$HOME/.config/app/plain") == $'one\nmine\nthree\nfour\nfive\nsix\nseven\neight' ]] || fail "this Mac's file changed"
+}
+
+test_triage_dotfiles_falls_back_to_whole_file_choices_with_a_stale_base() {
+  synced_dotfile .config/app/plain dot_config/app/plain
+  printf 'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
+  repo_edit dot_config/app/plain $'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n'
+  # chezmoi wrote the file since, outside macelium's sight.
+  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
+  run_tty e s -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "⚠ ~/.config/app/plain · edited on both sides"
+  assert_not_contains "$out" "Merge both"
+  assert_not_contains "$out" "Changed on this Mac"
+}
+
+test_triage_dotfiles_falls_back_to_whole_file_choices_with_no_base() {
+  dotfile .config/app/plain dot_config/app/plain $'one\ntwo\nSEVEN\n' $'one\nTWO\nseven\n'
+  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
+  run_tty e s -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "⚠ ~/.config/app/plain · edited on both sides"
+  assert_not_contains "$out" "Merge both"
+  assert_not_contains "$out" "Changed on this Mac"
+}
+
+test_triage_dotfiles_falls_back_to_whole_file_choices_for_a_template() {
+  dotfile .config/app/greeting dot_config/app/greeting.tmpl $'{{ .greeting }}\n' $'rendered from the source\n'
+  record_written .config/app/greeting
+  STUB_CHEZMOI_STATUS='' run plan
+  [[ ! -e $HOME/$bases/.config/app/greeting ]] || fail "a base for a template's target"
+  printf 'mine\n' >"$HOME/.config/app/greeting"
+  # The template renders differently from what chezmoi last wrote.
+  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/greeting": {"contentsSHA256": "0000"}}}'
+  run_tty e s -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "⚠ ~/.config/app/greeting · edited on both sides"
+  assert_not_contains "$out" "Merge both"
+  assert_not_contains "$out" "Changed on this Mac"
+}

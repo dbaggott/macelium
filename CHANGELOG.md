@@ -16,6 +16,23 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
+## 0.32.0
+
+- Whenever a check finds a dotfile whose contents are what chezmoi last
+  wrote to it, macelium keeps them as the file's base, under
+  `~/.local/state/macelium/dotfile-bases/` with mode 0600, for plain-file
+  sources only. A base counts while chezmoi's recorded hash still matches it.
+- A file edited on both sides with a base shows each side's changes since the
+  last sync: `this Mac +A −R · <repo> +A −R` in its list line, and
+  "Changed on this Mac" and "Changed in `<repo>`" diffs on its screen. `c`
+  compares the two copies, as the screen did before, and `d` shows both
+  diffs in full.
+- When the two sides' edits don't overlap, the file offers `b` Merge both,
+  which writes the merge to this Mac and adopts it into the state repo with
+  the other adoptions, under "Merge both" in the go-ahead summary. Overlapping
+  edits, a stale or missing base, and a template or `modify_` source keep the
+  whole-file choices.
+
 ## 0.31.0
 
 - `apply`'s choices name where a change lands first, in bold, and say the
