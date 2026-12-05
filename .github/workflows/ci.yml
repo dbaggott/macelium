@@ -171,18 +171,20 @@ jobs:
                   # A line at a time, so no prompt below skips a line of the
                   # item it asks about.
                   set line [string map {"\r" ""} $expect_out(1,string)]
+                  # The keys are colored, so colors come out before matching.
+                  regsub -all {\x1b\[[0-9;]*m} $line {} line
                   if {[regexp {(\d+ of \d+ \S+ .+)} $line -> heading]} {
                     set item $heading
                     set labels [dict create]
-                  } elseif {[regexp {^  (\d+)\) (.+)$} $line -> n label]} {
-                    dict set labels $label $n
+                  } elseif {[regexp {^  ([a-z])\) (.+)$} $line -> key label]} {
+                    dict set labels $label $key
                   } else {
                     append item "\n" $line
                   }
                   exp_continue
                 }
-                -ex {Choose r, m or s: } { send "m\r"; exp_continue }
-                -re {Choose 1\S*\d(, or d to show the whole diff)? \[\d+\]: } {
+                -ex {Choose r, e or s: } { send "e\r"; exp_continue }
+                -re {Choose [a-z](, [a-z])*(, or d to show the whole diff| or [a-z])( \[[a-z]\])?: } {
                   set want ""
                   foreach {re label} $rules { if {$want eq "" && [regexp -- $re $item]} { set want $label } }
                   if {$want eq ""} { puts "\nexpect: no rule names the item: $item"; exit 1 }
@@ -253,9 +255,9 @@ jobs:
           echo "howdy from CI" >"$greeting"
           defaults write "$domain" greeting -string howdy
           defaults write "$domain" colors -array blue
-          RULES='\n  cask font-fira-code\r?\n => Keep this Mac'"'"'s version, and put it in the repo for all Macs
-          ~/\.config/macelium-example/plain  => Keep this Mac'"'"'s version, and put it in the repo for all Macs
-          example: [^\n]*\.config/macelium-example/greeting => Keep this Mac'"'"'s version, and put it in the repo for all Macs
+          RULES='\n  cask font-fira-code\r?\n => Keep and adopt this Mac'"'"'s version
+          ~/\.config/macelium-example/plain  => Keep and adopt this Mac'"'"'s version
+          example: [^\n]*\.config/macelium-example/greeting => Keep and adopt this Mac'"'"'s version
           com\.example\.macelium-example greeting: => Keep this Mac'"'"'s version on this Mac only
           com\.example\.macelium-example colors: => Use the repo'"'"'s version' \
             apply_with "$RUNNER_TEMP/a1.log"
@@ -283,7 +285,7 @@ jobs:
           head=$(git --git-dir="$remote" rev-parse main)
           token >>"$plain"
           line=$(wc -l <"$plain" | tr -d ' ')
-          rules='~/\.config/macelium-example/plain  => Keep this Mac'"'"'s version, and put it in the repo for all Macs'
+          rules='~/\.config/macelium-example/plain  => Keep and adopt this Mac'"'"'s version'
           # At the remedy, nothing is committed or pushed.
           RULES=$rules AT_REMEDY="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]" \
             REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
