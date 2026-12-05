@@ -16,6 +16,19 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
+## 0.32.0
+
+- An app's `adopt-local` and `drop-local` print on stdout the paths of the
+  files they wrote or removed, a line each, absolute or starting `~/`.
+  `apply` prints `Wrote <path>` for each, with `~/` expanded, and lists them
+  under "Written on this Mac only", or "Kept on this Mac, as chosen" when it
+  stops, including those a script printed before it failed. A stdout line
+  that is a path is now read as a written file, not shown; any other stdout
+  line is shown as before. The example app's scripts print the path of
+  `color.local`.
+- Adopting an item for this Mac only instead, when an adoption for all Macs
+  is to move to the overlay, prints `Wrote <path>` for each file it wrote.
+
 ## 0.31.0
 
 - `apply`'s choices name where a change lands first, in bold, and say the

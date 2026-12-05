@@ -1,9 +1,11 @@
 #!/bin/bash
 # Takes an item's key. Keeps this Mac's color for this Mac only, in
-# color.local.
+# color.local, and prints its path for apply to list.
 set -euo pipefail
 [[ $1 == color ]] || { echo "no item $1 to adopt for this Mac only" >&2; exit 1; }
 mkdir -p "$HOME/.config/macelium-example"
 overlay="$HOME/.config/macelium-example/color.local"
 (umask 077 && cp "$HOME/Library/Application Support/macelium-example/color" "$overlay")
 chmod 600 "$overlay"
+# shellcheck disable=SC2088 # macelium expands the ~/
+echo '~/.config/macelium-example/color.local'

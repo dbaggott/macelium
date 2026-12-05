@@ -1,14 +1,17 @@
 package apps
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -24,9 +27,9 @@ import (
 // directory is optional, and runs with bash. check reports the app's own
 // drift, read-only; adopt <key> writes the state repo for every Mac,
 // adopt-local <key> this Mac's own files, and drop-local <key> removes this
-// Mac's override of a value the state repo declares. targets lists the
-// dotfile targets the app adopts for: chezmoi's item for one becomes the
-// app's.
+// Mac's override of a value the state repo declares, each of the last two
+// printing on stdout the files it wrote. targets lists the dotfile targets
+// the app adopts for: chezmoi's item for one becomes the app's.
 
 // CheckTimeout is how long an app's check may run before it is that app's
 // check error.
@@ -360,31 +363,111 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 	return nil, nil
 }
 
-// AdoptLocal runs each item's app's adopt-local <key> from the checkout.
-// One that fails is refused, naming it. It returns no file written, since
-// the app's script names none.
+// AdoptLocal runs each item's app's adopt-local <key> from the checkout,
+// and returns the files the scripts printed as written. One that fails is
+// refused, naming it.
 func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	return nil, c.runEach(x, env, items, "adopt-local"), nil
+	written, refused := c.runEach(x, env, items, "adopt-local")
+	return written, refused, nil
 }
 
-// DropOverrides runs each item's app's drop-local <key> from the checkout.
-// One that fails is refused, naming it. It returns no file written, since
-// the app's script names none.
+// DropOverrides runs each item's app's drop-local <key> from the checkout,
+// and returns the files the scripts printed as written. One that fails is
+// refused, naming it.
 func (c *Component) DropOverrides(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	return nil, c.runEach(x, env, items, "drop-local"), nil
+	written, refused := c.runEach(x, env, items, "drop-local")
+	return written, refused, nil
 }
 
 // runEach runs each item's app's script name with its key, from the
-// checkout, and refuses those whose script fails.
-func (c *Component) runEach(x component.Executor, env *component.Env, items []component.Item, name string) []component.Refusal {
+// checkout, and returns the files they printed as written, a failing
+// script's included, since what it wrote stays, and refuses those whose
+// script fails.
+func (c *Component) runEach(x component.Executor, env *component.Env, items []component.Item, name string) ([]string, []component.Refusal) {
+	var written []string
 	var refused []component.Refusal
 	for _, item := range items {
 		meta := c.items[item.Key]
 		fmt.Fprintf(x.Out(), "%s: %s %s\n", meta.app, name, meta.key)
 		path, _ := script(env.Apps, meta.app, name)
-		if err := runScript(x, path, env.Repo, meta.key); err != nil {
+		w, err := runLocal(x, path, env.Repo, meta.key, env.Home)
+		for _, p := range w {
+			if !slices.Contains(written, p) {
+				written = append(written, p)
+			}
+		}
+		if err != nil {
 			refused = append(refused, component.Refusal{Item: item, Why: err.Error()})
 		}
 	}
-	return refused
+	return written, refused
+}
+
+// runLocal runs an app's adopt-local or drop-local with key as its argument
+// from dir, on the terminal, and returns the files it printed as written:
+// each stdout line that is an absolute path or starts ~/, from home. It
+// passes any other stdout line to the terminal as it reads it, so a message
+// or a prompt shows as when stdout was the terminal. It fails naming the
+// script when it exits non-zero, still returning the files printed.
+func runLocal(x component.Executor, path, dir, key, home string) ([]string, error) {
+	cmd := exec.Command("bash", path, key)
+	cmd.Dir = dir
+	cmd.Stdin, cmd.Stderr = os.Stdin, x.Err()
+	// A stderr that is no file is copied from a goroutine of exec's, which
+	// must not write at once with the lines passed on here: x.Out() and
+	// x.Err() can be one writer.
+	var mu sync.Mutex
+	out := lockedWriter{&mu, x.Out()}
+	if _, ok := x.Err().(*os.File); !ok {
+		cmd.Stderr = lockedWriter{&mu, x.Err()}
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("`%s %s` exited %d", path, key, run.Status(err))
+	}
+	var written []string
+	r := bufio.NewReader(stdout)
+	for {
+		text, rerr := r.ReadString('\n')
+		if p, ok := writtenPath(strings.TrimSuffix(text, "\n"), home); ok {
+			written = append(written, p)
+		} else if text != "" {
+			_, _ = io.WriteString(out, text)
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	if status := run.Status(cmd.Wait()); status != 0 {
+		return written, fmt.Errorf("`%s %s` exited %d", path, key, status)
+	}
+	return written, nil
+}
+
+// lockedWriter writes to w holding mu.
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
+// writtenPath returns the file a line of adopt-local's or drop-local's
+// stdout names, from home when it starts ~/, and whether it names one: an
+// absolute path or one starting ~/.
+func writtenPath(text, home string) (string, bool) {
+	if rest, ok := strings.CutPrefix(text, "~/"); ok {
+		return filepath.Join(home, rest), true
+	}
+	if filepath.IsAbs(text) {
+		return filepath.Clean(text), true
+	}
+	return "", false
 }

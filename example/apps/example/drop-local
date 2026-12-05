@@ -1,6 +1,8 @@
 #!/bin/bash
 # Takes an item's key. Removes this Mac's own color, so the shared one
-# applies.
+# applies, and prints its path for apply to list.
 set -euo pipefail
 [[ $1 == color ]] || { echo "no item $1 has a local value" >&2; exit 1; }
 rm -f "$HOME/.config/macelium-example/color.local"
+# shellcheck disable=SC2088 # macelium expands the ~/
+echo '~/.config/macelium-example/color.local'

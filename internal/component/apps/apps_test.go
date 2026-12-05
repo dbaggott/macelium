@@ -121,3 +121,23 @@ func TestTargetsReadsEachAppsList(t *testing.T) {
 		}
 	}
 }
+
+func TestRunLocalReturnsThePathsPrintedAndShowsTheRest(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	path := filepath.Join(dir, "adopt-local")
+	componenttest.Write(t, path, "echo \"~/a\"\necho /b/../c\necho note\necho\necho rel/d\necho err >&2\nprintf /e\nexit 3\n")
+	x := &componenttest.Executor{}
+	written, err := runLocal(x, path, dir, "k", home)
+	if err == nil || !strings.Contains(err.Error(), "exited 3") {
+		t.Errorf("err %v, want it to say it exited 3", err)
+	}
+	want := []string{filepath.Join(home, "a"), "/c", "/e"}
+	if strings.Join(written, "|") != strings.Join(want, "|") {
+		t.Errorf("written %q, want %q", written, want)
+	}
+	// stderr comes through a pipe of its own, so at any point among the rest.
+	got := x.Output.String()
+	if rest := strings.Replace(got, "err\n", "", 1); rest == got || rest != "note\n\nrel/d\n" {
+		t.Errorf("output %q", got)
+	}
+}
