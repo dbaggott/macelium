@@ -61,9 +61,11 @@ type Component struct {
 }
 
 // adoption is a setting that differs, as the list declares it, and the
-// declaration of its value on this Mac, nil when no declaration says it.
+// declaration of its value on this Mac, nil when no declaration says it,
+// or, for Touch ID for sudo, where touch_id_sudo is declared.
 type adoption struct {
 	setting, current *settings.Setting
+	touchID          *settings.Origin
 }
 
 var (
@@ -156,13 +158,15 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	c.adoptions = map[string]adoption{}
 	c.check(env, c.adoptions)
 	if c.macos.Result != component.Error && c.touchIDDiffers(c.list) {
-		origin := c.list.TouchID
-		c.macos.Found(append(c.macos.Items, component.Item{
+		origin := *c.list.TouchID
+		c.adoptions[touchIDKey] = adoption{touchID: &origin}
+		item := component.Item{
 			Component: name, Kind: component.Modified, Key: touchIDKey,
 			Current: "off", Declared: "on", Source: origin.Source, Local: origin.Local,
-			Summary:     "Touch ID for sudo: off → on",
-			Resolutions: []component.Resolution{component.Restore},
-		}))
+			Summary: "Touch ID for sudo: off → on",
+		}
+		item.Resolutions, item.Override = touchIDResolutions(origin)
+		c.macos.Found(append(c.macos.Items, item))
 	}
 }
 
@@ -325,10 +329,10 @@ func (c *Component) enableTouchID(x component.Executor) {
 }
 
 // OfferTouchID asks whether to turn on Touch ID for sudo, when l declares
-// it and it is off, before any setting is written: bootstrap's one
-// question about it.
+// it, it is off and Leave does not hold it, before any setting is written:
+// bootstrap's one question about it.
 func (c *Component) OfferTouchID(x component.Executor, l *settings.List) {
-	if !c.touchIDDiffers(l) {
+	if c.Leave[touchIDKey] || !c.touchIDDiffers(l) {
 		return
 	}
 	if !x.HasTerminal() {

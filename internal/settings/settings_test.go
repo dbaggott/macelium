@@ -278,23 +278,48 @@ func TestLoadCombinesRestartsSandboxesAndTouchID(t *testing.T) {
 	if l, _, _, _ := loadBoth(t, "touch_id_sudo\n", "setting d k int 1\n"); l == nil || l.TouchID == nil || l.TouchID.Local {
 		t.Error("touch_id_sudo in the state repo's list alone")
 	}
-	if l, _, shared, _ := loadBoth(t, "touch_id_sudo\n", "touch_id_sudo\n"); l == nil || l.TouchID == nil || *l.TouchID != (Origin{shared, false}) {
-		t.Error("touch_id_sudo in both lists is the state repo's")
+	if l, _, shared, _ := loadBoth(t, "touch_id_sudo\n", "touch_id_sudo\n"); l == nil || l.TouchID == nil || *l.TouchID != (Origin{Source: shared, Both: true}) {
+		t.Error("touch_id_sudo in both lists is the state repo's, and both's")
+	}
+	if l, _, _, local := loadBoth(t, "", "touch_id_sudo\ntouch_id_sudo\n"); l == nil || l.TouchID == nil || *l.TouchID != (Origin{Source: local, Local: true}) {
+		t.Error("touch_id_sudo twice in the local list alone")
+	}
+}
+
+func TestLoadLeavesOutTouchIDTheLocalListLeavesUnmanaged(t *testing.T) {
+	for _, lists := range [][2]string{
+		{"touch_id_sudo\n", "unmanaged touch_id_sudo\n"},
+		{"touch_id_sudo\n", "unmanaged touch_id_sudo\ntouch_id_sudo\n"},
+		{"", "touch_id_sudo\nunmanaged touch_id_sudo\n"},
+	} {
+		l, why, _, _ := loadBoth(t, lists[0], lists[1])
+		if l == nil {
+			t.Fatal(why)
+		}
+		if l.TouchID != nil {
+			t.Errorf("%q: Touch ID %+v", lists, l.TouchID)
+		}
+	}
+	_, why, _, local := loadBoth(t, "setting d k int 1\n", "unmanaged touch_id_sudo\n")
+	if want := "the settings list leaves unmanaged what no list declares:\n" + local + ":1: unmanaged touch_id_sudo"; why != want {
+		t.Errorf("got:\n%s\nwant:\n%s", why, want)
 	}
 }
 
 func TestLoadTakesUnmanagedOnlyFromTheLocalList(t *testing.T) {
-	_, why, shared, _ := loadBoth(t, "setting d k int 1\nunmanaged d k\nunmanaged_hotkey 64\n", "")
+	_, why, shared, _ := loadBoth(t, "setting d k int 1\nunmanaged d k\nunmanaged_hotkey 64\ntouch_id_sudo\nunmanaged touch_id_sudo\n", "")
 	want := "the settings list declares something wrongly:\n" +
 		shared + ":2: unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh\n" +
-		shared + ":3: unmanaged_hotkey is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
+		shared + ":3: unmanaged_hotkey is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh\n" +
+		shared + ":5: unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
 	if why != want {
 		t.Errorf("got:\n%s\nwant:\n%s", why, want)
 	}
-	_, why, _, local := loadBoth(t, "", "unmanaged d\nunmanaged_hotkey x\n")
+	_, why, _, local := loadBoth(t, "touch_id_sudo\n", "unmanaged d\nunmanaged_hotkey x\nunmanaged --current-host touch_id_sudo\n")
 	want = "the settings list declares something wrongly:\n" +
-		local + ":1: unmanaged takes a domain and a key\n" +
-		local + ":2: unmanaged_hotkey takes a hotkey id"
+		local + ":1: unmanaged takes a domain and a key, or touch_id_sudo\n" +
+		local + ":2: unmanaged_hotkey takes a hotkey id\n" +
+		local + ":3: unmanaged takes a domain and a key, or touch_id_sudo"
 	if why != want {
 		t.Errorf("got:\n%s\nwant:\n%s", why, want)
 	}
