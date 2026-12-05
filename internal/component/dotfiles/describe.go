@@ -166,11 +166,7 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 // contents now. It is false whenever that cannot be told, as for a symlink,
 // which chezmoi records no contents hash of.
 func (c *Component) bothSides(target string) bool {
-	if !c.stateRead {
-		c.stateRead = true
-		c.written = lastWrittenHashes()
-		c.both = map[string]bool{}
-	}
+	c.readState()
 	if both, ok := c.both[target]; ok {
 		return both
 	}
@@ -188,6 +184,16 @@ func (c *Component) bothSides(target string) bool {
 	}
 	c.both[target] = both
 	return both
+}
+
+// readState reads the hashes chezmoi recorded, once a check.
+func (c *Component) readState() {
+	if !c.stateRead {
+		c.stateRead = true
+		c.written = lastWrittenHashes()
+		c.both = map[string]bool{}
+		c.sides = map[string]Sides{}
+	}
 }
 
 // lastWrittenHashes returns the contents hash chezmoi recorded of each

@@ -263,6 +263,25 @@ func (s *Session) diffOf(e entry) (dotfiles.FileDiff, bool) {
 	return d, ok && len(d.Lines) > 0
 }
 
+// sidesOf returns what each side of a file edited on both sides changed
+// since the last sync, when its component could compare them.
+func (s *Session) sidesOf(e entry) (dotfiles.Sides, bool) {
+	d, ok := e.c.(*dotfiles.Component)
+	if !ok || e.item.Target == "" {
+		return dotfiles.Sides{}, false
+	}
+	return d.Sides(e.item.Target)
+}
+
+// sidesPhrase counts each side's changes since the last sync, each in its
+// side's color.
+func (s *Session) sidesPhrase(sides dotfiles.Sides) string {
+	color := s.env().Color
+	mac := fmt.Sprintf("this Mac +%d −%d", sides.Mac.Added, sides.Mac.Removed)
+	repo := fmt.Sprintf("%s +%d −%d", s.shownRepoName(), sides.Repo.Added, sides.Repo.Removed)
+	return paint(mac, macColor, color) + " · " + paint(repo, repoColor, color)
+}
+
 // countsPhrase says what updating this Mac from the state repo changes in
 // a target, or "" for none, as for a script. chezmoi diff shows what
 // chezmoi apply would do, so its added lines are the ones this Mac gains.
@@ -286,7 +305,9 @@ func (s *Session) listLine(e entry) []string {
 		}
 		d, has := s.diffOf(e)
 		cols := []string{name, status}
-		if counts := countsPhrase(e, d, has); counts != "" {
+		if sides, ok := s.sidesOf(e); ok {
+			cols = append(cols, s.sidesPhrase(sides))
+		} else if counts := countsPhrase(e, d, has); counts != "" {
 			cols = append(cols, paint(counts, repoColor, color))
 		}
 		return cols
@@ -532,6 +553,42 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 	return more > 0
 }
 
+// printSideDiff prints what one side changed since the last sync, under
+// title, its changed lines in sgr, at most limit of them when limit is not
+// 0, and reports whether it left any out.
+func (s *Session) printSideDiff(title, sgr string, d dotfiles.FileDiff, limit int) bool {
+	color := s.env().Color
+	s.println("  " + paint(title, bold+sgr, color))
+	lines := d.Lines
+	more := 0
+	if limit > 0 && len(lines) > limit {
+		more = len(lines) - limit
+		lines = lines[:limit]
+	}
+	for _, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			line = paint(hunkLocation(line), grey, color)
+		case strings.HasPrefix(line, "+"), strings.HasPrefix(line, "-"):
+			line = paint(line, sgr, color)
+		}
+		s.println("  │ " + line)
+	}
+	if more > 0 {
+		s.printf("  │ … %d more lines\n", more)
+	}
+	return more > 0
+}
+
+// printSides prints what each side of a file changed since the last sync,
+// at most limit lines of each when limit is not 0, and reports whether it
+// left any out.
+func (s *Session) printSides(sides dotfiles.Sides, limit int) bool {
+	cut := s.printSideDiff("Changed on this Mac", macColor, sides.Mac, limit)
+	s.println()
+	return s.printSideDiff("Changed in "+s.stateRepoName(), repoColor, sides.Repo, limit) || cut
+}
+
 // hunkHeader is a hunk's header in a git diff: the start of its lines on
 // each side, then what chezmoi names as the hunk's context.
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$`)
@@ -626,8 +683,18 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 			s.printValues(item)
 		}
 	}
+	// A file edited on both sides whose sides can be compared shows what
+	// each changed since the last sync, and the two copies on request.
+	sides, hasSides := s.sidesOf(e)
 	truncated := false
-	if hasDiff {
+	switch {
+	case hasSides:
+		truncated = s.printSides(sides, diffLimit)
+		if sides.Overlap {
+			s.println()
+			s.println("  Edits overlap; choose one side.")
+		}
+	case hasDiff:
 		truncated = s.printDiff(d, diffLimit)
 	}
 	choices := e.choices()
@@ -646,10 +713,20 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		}
 		menu.Choices = append(menu.Choices, c)
 	}
+	const (
+		wholeDiff = iota
+		copies
+	)
 	for {
 		m := menu
+		var extras []int
 		if truncated {
-			m.Choices = append(slices.Clone(menu.Choices), term.Choice{Label: "Show the whole diff", Key: 'd', Color: term.Dim})
+			m.Choices = append(slices.Clone(m.Choices), term.Choice{Label: "Show the whole diff", Key: 'd', Color: term.Dim})
+			extras = append(extras, wholeDiff)
+		}
+		if hasSides && hasDiff {
+			m.Choices = append(slices.Clone(m.Choices), term.Choice{Label: "Compare the two copies", Key: 'c', Color: term.Dim})
+			extras = append(extras, copies)
 		}
 		s.println()
 		i, ok := s.pickOrStop(m)
@@ -660,13 +737,22 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 			return choices[i], true
 		}
 		s.println()
-		s.printDiff(d, 0)
-		truncated = false
+		switch {
+		case extras[i-len(choices)] == copies:
+			s.printDiff(d, 0)
+		case hasSides:
+			s.printSides(sides, 0)
+			truncated = false
+		default:
+			s.printDiff(d, 0)
+			truncated = false
+		}
 	}
 }
 
 // sideColor is the color of the side a choice keeps: the repo's for a
-// restore, this Mac's for an adoption, and none for a skip.
+// restore, this Mac's for an adoption, and none for a skip or a merge,
+// which keeps both.
 func sideColor(r component.Resolution) string {
 	switch r {
 	case component.Restore, component.RestoreShared:
@@ -794,6 +880,7 @@ const (
 	groupRestoreShared = "Use the shared {repo} value, removing the override"
 	groupAdoptAll      = "Update {repo} from this Mac"
 	groupAdoptAllOver  = "Update {repo} from this Mac, removing the override"
+	groupMergeBoth     = "Merge both"
 	groupAdoptLocal    = "Keep this Mac's version on this Mac only"
 	groupAdoptOverride = "Keep on this Mac only, as its override"
 	groupInstall       = "Install"
@@ -806,7 +893,7 @@ func (s *Session) groupLabel(g string) string {
 	return strings.ReplaceAll(g, "{repo}", s.shownRepoName())
 }
 
-var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupAdoptLocal, groupAdoptOverride, groupInstall, groupUpgrade, groupSkip}
+var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupMergeBoth, groupAdoptLocal, groupAdoptOverride, groupInstall, groupUpgrade, groupSkip}
 
 // groupOf names the go-ahead summary's group of a decision: a restore its
 // component names under the group it names.
@@ -827,6 +914,8 @@ func groupOf(d decision) string {
 		return groupRestore
 	case component.RestoreShared:
 		return groupRestoreShared
+	case component.MergeBoth:
+		return groupMergeBoth
 	case component.AdoptAll:
 		if overridden {
 			return groupAdoptAllOver
@@ -872,7 +961,7 @@ func (s *Session) printReady(decisions []decision, upgrades int) {
 			if i == 0 {
 				label = s.paintRepo(s.groupLabel(g), "", color)
 			}
-			if i == 0 && (g == groupAdoptAll || g == groupAdoptAllOver) {
+			if i == 0 && (g == groupAdoptAll || g == groupAdoptAllOver || g == groupMergeBoth) {
 				name += "   " + s.commitsTo()
 			}
 			rows = append(rows, []string{label, name})
