@@ -71,9 +71,10 @@ const (
 // macelium as an interrupt does, and Ctrl-Z suspends it.
 //
 // It reads a byte at a time and stops at the key that answers it, so keys
-// typed ahead for a later question stay unread for it. An Enter typed after
-// an answering letter is one of them, and answers the next menu if that
-// one has a default.
+// typed ahead for a later question stay unread for it. After a letter
+// answers it, it waits as long as soon does for one more key: an Enter,
+// typed out of habit, is dropped, so that it cannot answer the next
+// question, and any other key is held for the next question to read.
 func Select(m Menu) (int, bool) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
@@ -118,7 +119,7 @@ func Select(m Menu) (int, bool) {
 
 	_, cols := Size()
 	color := os.Getenv("NO_COLOR") == ""
-	in := ttyReader(fd)
+	in := &heldFirst{rest: readHeld(), r: ttyReader(fd)}
 	// The rest of an arrow key's sequence follows its Esc at once, so a
 	// third of a second without it, enough for a slow link, is a lone Esc.
 	soon := func() (byte, bool) {
@@ -144,7 +145,36 @@ func Select(m Menu) (int, bool) {
 		_ = unix.Kill(0, sig)
 		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
 	}
-	return run(tty, in, soon, raise, m, cols, color)
+	chosen, ok, next := run(tty, in, soon, raise, m, cols, color)
+	held = append(in.rest, next...)
+	return chosen, ok
+}
+
+// heldFirst reads rest, then r, asking r afresh on each read: a read of a
+// terminal with VMIN 0 that times out ends nothing.
+type heldFirst struct {
+	rest []byte
+	r    io.Reader
+}
+
+func (h *heldFirst) Read(b []byte) (int, error) {
+	if len(h.rest) > 0 {
+		n := copy(b, h.rest)
+		h.rest = h.rest[n:]
+		return n, nil
+	}
+	return h.r.Read(b)
+}
+
+// held is what a menu read past its answer, which the next question reads
+// first.
+var held []byte
+
+// readHeld returns the bytes held for the next question, and holds none.
+func readHeld() []byte {
+	b := held
+	held = nil
+	return b
 }
 
 // ttyReader reads a terminal's descriptor with read(2) itself, so that a
@@ -160,10 +190,11 @@ func (r ttyReader) Read(b []byte) (int, error) {
 }
 
 // run draws a menu on w, cols wide, and answers it from the keys read
-// from in, soon giving the byte after an Esc only when one follows it at
-// once, and raise the signal of Ctrl-C, which does not return but in a
-// test, or of Ctrl-Z, which returns once the process resumes.
-func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Signal), m Menu, cols int, color bool) (int, bool) {
+// from in, soon giving the next byte only when one follows at once, and
+// raise the signal of Ctrl-C, which does not return but in a test, or of
+// Ctrl-Z, which returns once the process resumes. It returns the byte that
+// soon read after an answering letter, unless it was an Enter.
+func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Signal), m Menu, cols int, color bool) (int, bool, []byte) {
 	st := newMenuState(m)
 	fmt.Fprint(w, "\033[?25l")
 	if m.Question != "" {
@@ -183,7 +214,7 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Si
 		if k.kind == keyInterrupt {
 			top()
 			raise(unix.SIGINT)
-			return 0, false
+			return 0, false, nil
 		}
 		if k.kind == keySuspend {
 			raise(unix.SIGTSTP)
@@ -196,11 +227,17 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Si
 		if finished {
 			top()
 			if chosen < 0 {
-				return 0, false
+				return 0, false, nil
 			}
 			label := m.Choices[chosen].labelLines(cols-5, false, color)
 			fmt.Fprintln(w, "  ✔ "+strings.Join(label, "\n    "))
-			return chosen, true
+			var next []byte
+			if k.kind == keyLetter {
+				if b, ok := soon(); ok && b != '\r' && b != '\n' {
+					next = []byte{b}
+				}
+			}
+			return chosen, true, next
 		}
 		top()
 		lines = st.lines(cols, color)

@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -138,7 +139,7 @@ func TestEscAndCtrlDQuit(t *testing.T) {
 func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 	k := newKeys("\033[B\ry\r")
 	var w bytes.Buffer
-	chosen, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, Menu{Question: "Which?", Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}}, 80, true)
+	chosen, ok, _ := run(&w, k.r, k.soon, func(unix.Signal) {}, Menu{Question: "Which?", Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}}, 80, true)
 	if !ok || chosen != 0 {
 		t.Fatalf("chose %d, ok %v", chosen, ok)
 	}
@@ -151,13 +152,71 @@ func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 	if !strings.HasPrefix(w.String(), "\033[?25lWhich?\n") {
 		t.Errorf("the question is missing:\n%q", w.String())
 	}
-	// An Enter typed after an answering letter is the next menu's.
-	k = newKeys("m\r")
-	if chosen, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, menu(0), 80, true); !ok || chosen != 1 {
-		t.Fatalf("m: chose %d, ok %v", chosen, ok)
+}
+
+// After an answering letter, an Enter that soon reads is dropped, and any
+// other key it reads is handed on for the next question; a key past soon's
+// deadline is left unread.
+func TestRunDropsAnEnterSoonAfterAnAnsweringLetter(t *testing.T) {
+	for _, tc := range []struct {
+		after    time.Duration
+		key      byte
+		wantNext string
+		wantLeft bool
+	}{
+		{20 * time.Millisecond, '\r', "", false},
+		{20 * time.Millisecond, '\n', "", false},
+		{20 * time.Millisecond, 'y', "y", false},
+		{400 * time.Millisecond, '\r', "", true},
+	} {
+		later := make(chan byte, 1)
+		go func() {
+			time.Sleep(tc.after)
+			later <- tc.key
+		}()
+		soon := func() (byte, bool) {
+			select {
+			case b := <-later:
+				return b, true
+			case <-time.After(300 * time.Millisecond):
+				return 0, false
+			}
+		}
+		var w bytes.Buffer
+		chosen, ok, next := run(&w, strings.NewReader("m"), soon, func(unix.Signal) {}, menu(0), 80, false)
+		if !ok || chosen != 1 || string(next) != tc.wantNext {
+			t.Errorf("%q after %v: chose %d, ok %v, handed on %q, want %q", tc.key, tc.after, chosen, ok, next, tc.wantNext)
+		}
+		select {
+		case <-later:
+			if !tc.wantLeft {
+				t.Errorf("%q after %v: read only after the menu", tc.key, tc.after)
+			}
+		case <-time.After(500 * time.Millisecond):
+			if tc.wantLeft {
+				t.Errorf("%q after %v: read by the menu, past the deadline", tc.key, tc.after)
+			}
+		}
+	}
+	// Enter, which answers by the highlight, waits for nothing more.
+	k := newKeys("\r\r")
+	var w bytes.Buffer
+	if _, _, next := run(&w, k.r, k.soon, func(unix.Signal) {}, menu(0), 80, false); next != nil {
+		t.Errorf("Enter handed on %q", next)
 	}
 	if rest, _ := io.ReadAll(k.r); string(rest) != "\r" {
-		t.Errorf("left %q unread after a letter, want %q", rest, "\r")
+		t.Errorf("Enter left %q unread, want %q", rest, "\r")
+	}
+}
+
+// A held key is read before the terminal's.
+func TestHeldFirstReadsTheHeldKeysFirst(t *testing.T) {
+	h := &heldFirst{rest: []byte("y"), r: strings.NewReader("n")}
+	b := make([]byte, 1)
+	for _, want := range []string{"y", "n"} {
+		if n, _ := h.Read(b); n != 1 || string(b) != want {
+			t.Errorf("read %q, want %q", b[:n], want)
+		}
 	}
 }
 
@@ -166,7 +225,7 @@ func TestRunSuspendsOnCtrlZAndGoesOn(t *testing.T) {
 	k := newKeys("\x1a\033[B\r")
 	var w bytes.Buffer
 	suspended := 0
-	chosen, ok := run(&w, k.r, k.soon, func(sig unix.Signal) { suspended += map[unix.Signal]int{unix.SIGTSTP: 1}[sig] }, menu(NoDefault), 80, false)
+	chosen, ok, _ := run(&w, k.r, k.soon, func(sig unix.Signal) { suspended += map[unix.Signal]int{unix.SIGTSTP: 1}[sig] }, menu(NoDefault), 80, false)
 	if !ok || chosen != 0 || suspended != 1 {
 		t.Fatalf("chose %d, ok %v, suspended %d times", chosen, ok, suspended)
 	}
@@ -180,7 +239,7 @@ func TestRunRaisesAnInterruptOnCtrlC(t *testing.T) {
 	k := newKeys("\x03")
 	var w bytes.Buffer
 	var raised []unix.Signal
-	if _, ok := run(&w, k.r, k.soon, func(sig unix.Signal) { raised = append(raised, sig) }, menu(0), 80, false); ok {
+	if _, ok, _ := run(&w, k.r, k.soon, func(sig unix.Signal) { raised = append(raised, sig) }, menu(0), 80, false); ok {
 		t.Error("Ctrl-C answered the menu")
 	}
 	if len(raised) != 1 || raised[0] != unix.SIGINT {
@@ -194,7 +253,7 @@ func TestRunRaisesAnInterruptOnCtrlC(t *testing.T) {
 func TestRunWithNoAnswerChoosesNothing(t *testing.T) {
 	k := newKeys("\033[B")
 	var w bytes.Buffer
-	if _, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, menu(NoDefault), 80, true); ok {
+	if _, ok, _ := run(&w, k.r, k.soon, func(unix.Signal) {}, menu(NoDefault), 80, true); ok {
 		t.Error("end-of-file answered the menu")
 	}
 	if strings.Contains(w.String(), "✔") {
@@ -278,7 +337,7 @@ func TestLinesWrapToTheTerminalsWidth(t *testing.T) {
 	}
 	k := newKeys("\033[B\r")
 	var w bytes.Buffer
-	if _, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, m, 40, false); !ok {
+	if _, ok, _ := run(&w, k.r, k.soon, func(unix.Signal) {}, m, 40, false); !ok {
 		t.Fatal("no answer")
 	}
 	if n := strings.Count(w.String(), "\033[4A"); n != 2 {

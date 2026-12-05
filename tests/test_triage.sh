@@ -34,7 +34,7 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_UNLISTED=extra
-  run_tty t e '' s y -- "$tool" apply
+  run_tty t e --after "1 of 1 · Homebrew" '' s y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 file differs · 1 Homebrew item differs" "── Files (1) " "1.   ~/.zshrc   changed in state" \
     "Update this Mac from state for it  t" "Decide each separately  e" "Skip for now  s" "↑↓ move · enter or letter to choose · esc quit" \
@@ -385,7 +385,7 @@ adopt_on_github() {
   export_author
   export STUB_BREW_UNLISTED_CASKS=firefox
   if [[ -n ${1:-} ]]; then export STUB_GH_VISIBILITY=$1; fi
-  run_tty m y '' -- "$tool" apply
+  run_tty m y --after "Commit this and push it to" '' -- "$tool" apply
 }
 
 test_triage_review_calls_out_a_public_repo_and_defaults_to_no() {
@@ -403,6 +403,20 @@ test_triage_review_of_a_private_repo_defaults_to_yes() {
   [[ $(remote_commits) == 2 ]] || fail "it did not push"
 }
 
+# The Enter typed right after the y that went ahead is dropped, so it does
+# not take the review's yes before the review is read.
+test_triage_review_is_not_answered_by_an_enter_typed_after_the_go_ahead() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export_author
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
+  git -C "$state" remote set-url origin https://github.com/example/state
+  export STUB_BREW_UNLISTED_CASKS=firefox STUB_GH_VISIBILITY=PRIVATE
+  run_tty m y '' -- "$tool" apply
+  assert_order "$out" "✔ Go ahead" "Commit this and push it to https://github.com/example/state?" "❯ Yes"
+  assert_not_contains "$out" "Apply complete"
+  [[ $(remote_commits) == 1 ]] || fail "it pushed"
+}
+
 test_triage_review_defaults_to_no_when_gh_cannot_say() {
   adopt_on_github
   assert_order "$out" "Visibility: unknown, so this defaults to no" "❯ No" "declined at the review"
@@ -413,7 +427,7 @@ test_triage_review_off_github_defaults_to_no_and_calls_no_gh() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export_author
   export STUB_BREW_UNLISTED_CASKS=firefox
-  run_tty m y '' -- "$tool" apply
+  run_tty m y --after "Commit this and push it to" '' -- "$tool" apply
   assert_contains "$out" "Visibility: unknown, so this defaults to no: $sandbox/state.git is not on github.com"
   assert_contains "$out" "declined at the review"
   assert_not_contains "$STUB_LOG" "gh "
@@ -564,13 +578,13 @@ test_triage_asks_before_upgrading_when_every_item_offers_only_skip() {
   assert_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
-# Go ahead? opens with nothing highlighted, so an Enter typed after the
-# letter that answered the last question answers nothing, and nothing is
-# written without a choice.
+# An Enter typed right after the letter that answered the last question is
+# dropped, and Go ahead? opens with nothing highlighted, so a second Enter
+# answers nothing, and nothing is written without a choice.
 test_triage_go_ahead_has_no_default_so_a_stray_enter_answers_nothing() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty t '' -- "$tool" apply
+  run_tty t '' '' -- "$tool" apply
   assert_status 0
   assert_order "$out" "✔ Update this Mac from state for it" "Go ahead?" "choose one first: ↑↓ or a letter" "No changes made."
   assert_not_contains "$out" "✔ Go ahead"

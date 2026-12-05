@@ -846,7 +846,7 @@ test_setup_guided_asks_the_path_when_the_clone_found_is_declined() {
   guided_mac
   github_repo me/macelium-state public
   clone_state "$HOME/macelium-state"
-  run_tty n '' me '' "$HOME/other" n -- macelium-setup
+  run_tty n --after "What source control provider" '' me '' "$HOME/other" n -- macelium-setup
   assert_status 0
   assert_contains "$out" "Found your state repo at $HOME/macelium-state"
   assert_contains "$out" "Set up this Mac from it?"

@@ -312,7 +312,7 @@ test_apply_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_nothin
 test_apply_for_a_newer_pulled_contract_offers_only_the_upgrade() {
   make_outdated_self
   push_newer_manifest
-  run_tty y '' -- "$tool" apply
+  run_tty y --after "is written to contract 3" '' -- "$tool" apply
   assert_status 0
   assert_order "$out" "Pull them first?" "is written to contract 3" "Exit"
   assert_not_contains "$out" "Proceed without upgrading"

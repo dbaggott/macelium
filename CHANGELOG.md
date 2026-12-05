@@ -34,8 +34,11 @@ macelium refuses a state repo written to a newer contract than its own.
 - A menu's letter takes its choice at once, with no Enter. Every menu's
   footer reads `↑↓ move · enter or letter to choose · esc quit`, or
   `↑↓ move · enter to choose · esc quit` when its choices have no letters.
-  `Go ahead?` opens with nothing highlighted, so an Enter typed after a
-  letter cannot go ahead before the summary is read.
+  An Enter typed within a third of a second after an answering letter is
+  dropped, so it cannot answer the next question, such as the publish
+  review after `Go ahead?` or setup's next `Capture`; any other key typed
+  then is kept for the next question. `Go ahead?` also opens with nothing
+  highlighted.
 - A dotfile's diff heads each hunk with the line it starts at and its
   context, `line 34 · in "plugins": {`, in place of git's `@@` header.
 - The Homebrew upgrades question is a menu, "Upgrade all N" (`u`, the
