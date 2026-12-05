@@ -38,7 +38,7 @@ func (s *Session) Apply() int {
 	}
 	upgradedFrom := os.Getenv("MACELIUM_UPGRADED_FROM")
 	if upgradedFrom != "" {
-		s.printf("\nmacelium was upgraded from %s to %s, and plans again.\n\n", upgradedFrom, s.Version)
+		s.printf("\nUpgraded macelium to %s.\n\n", s.Version)
 	}
 	s.findCheckout()
 	if s.manifestFailed {

@@ -69,6 +69,9 @@ type Item struct {
 	// Destructive is an item whose restore removes something from this
 	// Mac, which restoring a whole section never chooses.
 	Destructive bool
+	// RestoreByDefault is an item asked about alone whose question
+	// defaults to its restore.
+	RestoreByDefault bool
 	// Prompts is an item whose restore asks questions of its own, such as
 	// chezmoi init's, which restoring a whole section never chooses.
 	Prompts bool
@@ -349,6 +352,12 @@ type Preparer interface {
 // false for an item it has no such line for.
 type Describer interface {
 	Describe(env *Env, item Item) (name, status string, ok bool)
+}
+
+// SkipNamer is a component that names skipping an item in its own words,
+// saying what skipping leaves undone.
+type SkipNamer interface {
+	SkipName(item Item) string
 }
 
 // RestoreNamer is a component whose restore apply names in its own words,

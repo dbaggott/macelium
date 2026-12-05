@@ -42,11 +42,11 @@ test_triage_macos_adopts_a_changed_key_for_all_macs_in_its_line_keeping_the_comm
   export_author
   local before
   before=$(remote_commits)
-  run_tty m 2 y y -- "$tool" apply
+  run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1.   com.example.mac speed: 5 → 2" "1 of 1 · macOS settings" "  5 → 2 ($state/macos.sh)" \
-    "2) Keep this Mac's version, and put it in the repo for all Macs" "3) Keep this Mac's version on this Mac only" "4) Skip for now" \
-    "Put in the repo, all Macs   macos: com.example.mac speed: 5 → 2   (commits to state)" "Go ahead? [Y/n]" "Apply complete"
+    "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now" \
+    "Keep and adopt   macos: com.example.mac speed: 5 → 2   (commits to state)" "Go ahead? [Y/n]" "Apply complete"
   [[ $(cat "$state/macos.sh") == $'# Keys\nsetting com.example.mac speed int 5 # fast\nsetting com.example.mac other int 1' ]] ||
     fail "macos.sh: $(cat "$state/macos.sh")"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -60,7 +60,7 @@ test_triage_macos_deletes_an_unset_keys_declaration_for_all_macs_and_leaves_one_
     macos.sh $'setting com.example.mac gone string x # was here\nsetting com.example.mac mine string y\nsetting com.example.mac kept int 1\n'
   prefs com.example.mac '<key>kept</key><integer>1</integer>'
   export_author
-  run_tty m 2 3 y y -- "$tool" apply
+  run_tty e m l y y -- "$tool" apply
   assert_status 0
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac mine string y\nsetting com.example.mac kept int 1' ]] ||
     fail "macos.sh: $(cat "$state/macos.sh")"
@@ -76,7 +76,7 @@ test_triage_macos_adopts_a_changed_key_for_this_mac_only_with_mode_0600() {
   prefs com.example.mac "<key>name</key><string>it's {me}</string>"
   local head
   head=$(git -C "$state" rev-parse HEAD)
-  run_tty m 3 y -- "$tool" apply
+  run_tty e l y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_list)") == "setting com.example.mac name string 'it'\\''s {me}'" ]] || fail "macos.local.sh: $(cat "$(local_list)")"
   [[ $(stat -f %Lp "$(local_list)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_list)")"
@@ -88,9 +88,9 @@ test_triage_macos_adopts_a_changed_key_for_this_mac_only_with_mode_0600() {
 test_triage_macos_offers_only_restore_and_skip_for_a_dict() {
   make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac shape string flat\n'
   prefs com.example.mac '<key>shape</key><dict><key>a</key><string>b</string></dict>'
-  run_tty m 2 -- "$tool" apply
+  run_tty e s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1 of 1 · macOS settings" "(dictionary) → flat ($state/macos.sh)" "2) Skip for now"
+  assert_order "$out" "1 of 1 · macOS settings" "(dictionary) → flat ($state/macos.sh)" "s) Skip for now"
   assert_not_contains "$out" "Keep this Mac's"
 }
 
@@ -98,7 +98,7 @@ test_triage_macos_refuses_a_declaration_spanning_lines_and_offers_the_editor() {
   make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac speed \\\n  int 2\n'
   prefs com.example.mac '<key>speed</key><integer>5</integer>'
   export_author
-  run_tty m 2 y n -- "$tool" apply
+  run_tty e m y n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Not adopted: com.example.mac speed: 5 → 2"
   assert_contains "$out" "macos.sh: line 1 declares com.example.mac speed over more than one line, so macelium won't edit it line by line."
@@ -117,18 +117,18 @@ overridden() {
 
 test_triage_macos_shows_the_three_values_of_an_overridden_key() {
   overridden
-  run_tty m 5 -- "$tool" apply
+  run_tty e s -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 of 1 · macOS settings" "  This Mac: 5" "  Local:    3 ($(local_list))" \
-    "  Shared:   2 ($state/macos.sh)" "1) Use the value this Mac's override sets" \
-    "2) Use the shared repo value, removing this Mac's override" \
-    "3) Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override" \
-    "4) Keep this Mac's value on this Mac only, as its override" "5) Skip for now"
+    "  Shared:   2 ($state/macos.sh)" "r) Use the value this Mac's override sets" \
+    "h) Use the shared repo value, removing this Mac's override" \
+    "m) Keep and adopt this Mac's value, removing this Mac's override" \
+    "l) Keep this Mac's value on this Mac only, as its override" "s) Skip for now"
 }
 
 test_triage_macos_keeps_an_overridden_keys_value_on_this_mac_only() {
   overridden
-  run_tty m 4 y -- "$tool" apply
+  run_tty e l y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_list)") == $'# Mine\nsetting com.example.mac speed int 5 # local' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac speed int 2 # shared\nsetting com.example.mac other int 1' ]] || fail "macos.sh changed"
@@ -139,7 +139,7 @@ test_triage_macos_keeps_an_overridden_keys_value_on_all_macs_and_removes_the_ove
   export_author
   local before
   before=$(remote_commits)
-  run_tty m 3 y y -- "$tool" apply
+  run_tty e m y y -- "$tool" apply
   assert_status 0
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(last_diff) == $'-setting com.example.mac speed int 2 # shared\n+setting com.example.mac speed int 5 # shared' ]] ||
@@ -155,7 +155,7 @@ test_triage_macos_leaves_the_override_when_the_push_fails() {
   export_author
   printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
   chmod +x "$sandbox/state.git/hooks/pre-receive"
-  run_tty m 3 y y -- "$tool" apply
+  run_tty e m y y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "but not pushed"
   [[ $(cat "$(local_list)") == $'# Mine\nsetting com.example.mac speed int 3 # local' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
@@ -163,7 +163,7 @@ test_triage_macos_leaves_the_override_when_the_push_fails() {
 
 test_triage_macos_restores_an_overridden_keys_local_value() {
   overridden
-  run_tty m 1 y -- "$tool" apply
+  run_tty e r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "defaults write com.example.mac speed -int 3"
   [[ $(cat "$(local_list)") == $'# Mine\nsetting com.example.mac speed int 3 # local' ]] || fail "macos.local.sh changed"
@@ -171,7 +171,7 @@ test_triage_macos_restores_an_overridden_keys_local_value() {
 
 test_triage_macos_restores_an_overridden_keys_shared_value_and_removes_the_override() {
   overridden
-  run_tty m 2 y -- "$tool" apply
+  run_tty e h y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "defaults write com.example.mac speed -int 2"
   assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed -int 3"
@@ -185,7 +185,7 @@ test_triage_macos_appends_a_key_only_this_mac_declares_after_its_domain_when_kep
   prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>1</integer>'
   prefs com.example.far '<key>x</key><integer>1</integer>'
   export_author
-  run_tty m 2 y y -- "$tool" apply
+  run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "  Shared:   not declared"
   assert_not_contains "$out" "Use the shared repo value"
@@ -197,9 +197,9 @@ test_triage_macos_appends_a_key_only_this_mac_declares_after_its_domain_when_kep
 test_triage_macos_restores_the_shared_value_of_a_key_at_it_by_removing_the_override_only() {
   overridden
   prefs com.example.mac '<key>speed</key><integer>2</integer><key>other</key><integer>1</integer>'
-  run_tty m 2 y -- "$tool" apply
+  run_tty e h y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "  This Mac: 2" "1) Use the value this Mac's override sets" "2) Use the shared repo value, removing this Mac's override" "3) Skip for now"
+  assert_order "$out" "  This Mac: 2" "r) Use the value this Mac's override sets" "h) Use the shared repo value, removing this Mac's override" "s) Skip for now"
   assert_not_contains "$out" "Keep this Mac's value"
   assert_not_contains "$STUB_LOG" "defaults write"
   [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
@@ -210,7 +210,7 @@ test_triage_macos_deletes_every_declaration_of_an_unset_key_adopted_for_all_macs
     macos.sh $'setting com.example.mac gone int 1\nsetting com.example.mac kept int 1\nsetting com.example.mac gone int 2\n'
   prefs com.example.mac '<key>kept</key><integer>1</integer>'
   export_author
-  run_tty m 2 y y -- "$tool" apply
+  run_tty e m y y -- "$tool" apply
   assert_status 0
   [[ $(cat "$state/macos.sh") == 'setting com.example.mac kept int 1' ]] || fail "macos.sh: $(cat "$state/macos.sh")"
   run plan
@@ -228,7 +228,7 @@ test_triage_macos_reports_an_override_it_cannot_remove_after_the_push() {
   export_author
   local before
   before=$(remote_commits)
-  run_tty m 3 y y -- "$tool" apply
+  run_tty e m y y -- "$tool" apply
   assert_status 0
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac speed int 5\nsetting com.example.mac other int 1' ]] || fail "macos.sh: $(cat "$state/macos.sh")"
@@ -244,7 +244,7 @@ test_triage_macos_restores_nothing_for_an_override_it_cannot_remove_when_the_edi
     macos.sh $'setting com.example.mac speed int 2\nsetting com.example.mac other int 1\n'
   local_file $'setting com.example.mac speed int 3; setting com.example.mac other int 1\n'
   prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>1</integer>'
-  run_tty m 2 y n -- "$tool" apply
+  run_tty e h y n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Override not removed: com.example.mac speed: 5 → 3"
   assert_contains "$out" "restored nothing for com.example.mac speed: 5 → 3, since this Mac's override of it stays"

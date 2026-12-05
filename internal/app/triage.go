@@ -59,12 +59,29 @@ func (e entry) restorable() bool {
 // choiceOrder is the order the choices are listed in.
 var choiceOrder = []component.Resolution{component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Skip}
 
+// choiceKey is the key an item's screen lists a choice under: r for the
+// repo's version, h for the shared one, m for this Mac's in the repo for
+// all Macs, l for this Mac's on this Mac only, and s to skip.
+func choiceKey(r component.Resolution) string {
+	switch r {
+	case component.Restore:
+		return "r"
+	case component.RestoreShared:
+		return "h"
+	case component.AdoptAll:
+		return "m"
+	case component.AdoptLocal:
+		return "l"
+	}
+	return "s"
+}
+
 // choiceLabel says which way a choice goes: whose version the item ends up
 // with, and where.
 func choiceLabel(r component.Resolution) string {
 	switch r {
 	case component.AdoptAll:
-		return "Keep this Mac's version, and put it in the repo for all Macs"
+		return "Keep and adopt this Mac's version"
 	case component.AdoptLocal:
 		return "Keep this Mac's version on this Mac only"
 	case component.Restore:
@@ -84,12 +101,15 @@ func itemChoiceLabel(e entry, r component.Resolution) string {
 		choice, _ := n.RestoreName(item)
 		return choice
 	}
+	if n, ok := e.c.(component.SkipNamer); ok && r == component.Skip {
+		return n.SkipName(item)
+	}
 	if item.Override == nil {
 		return choiceLabel(r)
 	}
 	switch r {
 	case component.AdoptAll:
-		return "Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override"
+		return "Keep and adopt this Mac's value, removing this Mac's override"
 	case component.AdoptLocal:
 		return "Keep this Mac's value on this Mac only, as its override"
 	case component.Restore:

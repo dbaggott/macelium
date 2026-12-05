@@ -100,7 +100,9 @@ run_tty() {
   } | bash -c 'echo $$ >"$1"; shift; exec script -q -F "$@"' _ "$pid" "$typescript" "$@" >/dev/null
   status=${PIPESTATUS[1]}
   [[ -e $typescript ]] || fail "script exited $status before writing its typescript"
-  tr -d '\r' <"$typescript" >"$out"
+  # Colors are left out of $out, so that text a color splits still
+  # matches; $typescript keeps them.
+  tr -d '\r' <"$typescript" | sed $'s/\033\\[[0-9;]*m//g' >"$out"
   [[ ! -e $unsent ]] || fail "the terminal did not show ${after:-any output} in ${tty_answer_deadline}s, so the answers were not sent"
 }
 

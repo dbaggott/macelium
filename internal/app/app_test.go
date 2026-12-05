@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 )
 
 func TestShellQuoteIsBashsPrintfQ(t *testing.T) {
@@ -117,5 +119,17 @@ func TestValidateStateFilesReparsesWhatTheManifestNames(t *testing.T) {
 	write("macelium.conf", "contract 1\nnonsense\n")
 	if err := validateStateFiles(root, []string{"macelium.conf"}); err == nil || !strings.Contains(err.Error(), "holds more than declarations") {
 		t.Errorf("macelium.conf: %v", err)
+	}
+}
+
+// A diff's side labels give way to the legend, but a line of the file that
+// reads like one is shown as it is.
+func TestPrintDiffReplacesOnlyTheHeadersWithTheLegend(t *testing.T) {
+	var out strings.Builder
+	s := &Session{Out: &out, repoName: "state"}
+	s.printDiff(dotfiles.FileDiff{Lines: []string{"--- this Mac", "+++ repo", "@@ -1,2 +1,2 @@", "--- this Mac", "+++ repo"}}, 0)
+	want := "  │ - only on this Mac   + only in state\n  │ @@ -1,2 +1,2 @@\n  │ --- this Mac\n  │ +++ repo\n"
+	if out.String() != want {
+		t.Errorf("printDiff printed\n%s\nwant\n%s", out.String(), want)
 	}
 }

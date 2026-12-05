@@ -123,9 +123,9 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	s, out := harnessSession(t)
 	s.findCheckout()
 	s.runChecks(true, component.Checkout, component.Machine)
-	for _, scope := range []string{"m", "r"} {
+	for _, scope := range []string{"e", "r"} {
 		out.Reset()
-		answers := []string{scope, "1"}
+		answers := []string{scope, "r"}
 		s.prompt = func(q string) (string, bool) {
 			out.WriteString(q)
 			if len(answers) == 0 {
@@ -148,8 +148,8 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 		if !found {
 			t.Errorf("%s: the harness item was not chosen Restore: %+v", scope, decisions)
 		}
-		if scope == "m" {
-			for _, want := range []string{"1 of 1 · harness ─", "  thing: here → there\n  here → there (harness)\n\n  1) Use the repo's version\n  2) Skip for now\n"} {
+		if scope == "e" {
+			for _, want := range []string{"1 of 1 · harness ─", "  thing: here → there\n  here → there (harness)\n\n  r) Use the repo's version\n  s) Skip for now\n"} {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("triage lacks %q:\n%s", want, out)
 				}
@@ -245,16 +245,16 @@ func TestAnOverriddenItemGetsTheThreeValuesAndRestoreShared(t *testing.T) {
 	s, out := harnessSession(t)
 	c := newOverrideComponent()
 	s.components = []component.Component{c}
-	overrideAnswers(s, out, "m", "2")
+	overrideAnswers(s, out, "e", "h")
 	decisions, _, ok := s.decide(sections(s.triageEntries()))
 	if !ok || len(decisions) != 1 || decisions[0].choice != component.RestoreShared {
 		t.Fatalf("decisions %+v\n%s", decisions, out)
 	}
 	want := "  thing: here → local\n" +
 		"  This Mac: here\n  Local:    local (/local/file)\n  Shared:   shared (shared/file)\n\n" +
-		"  1) Use the value this Mac's override sets\n  2) Use the shared repo value, removing this Mac's override\n" +
-		"  3) Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override\n" +
-		"  4) Keep this Mac's value on this Mac only, as its override\n  5) Skip for now\n"
+		"  r) Use the value this Mac's override sets\n  h) Use the shared repo value, removing this Mac's override\n" +
+		"  m) Keep and adopt this Mac's value, removing this Mac's override\n" +
+		"  l) Keep this Mac's value on this Mac only, as its override\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
@@ -274,7 +274,7 @@ func TestAnOverriddenItemAdoptedForAllMacsDropsItsOverrideAfterThePublish(t *tes
 	s.findCheckout()
 	c := newOverrideComponent()
 	s.components = []component.Component{c}
-	overrideAnswers(s, out, "m", "3")
+	overrideAnswers(s, out, "e", "m")
 	s.confirm = func(q string, _ bool) int {
 		out.WriteString(q + "\n")
 		return 0

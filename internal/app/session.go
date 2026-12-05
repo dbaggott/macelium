@@ -41,7 +41,9 @@ type Session struct {
 	// The checkout, once its manifest loads, or why it was not found; and
 	// whether the manifest refused, which stops plan and apply before any
 	// check, and whether for being written to a newer contract.
-	repo, repoDetail              string
+	repo, repoDetail string
+	// repoName is stateRepoName's answer, once it has been worked out.
+	repoName                      string
 	manifestFailed, newerContract bool
 	// The parts of the state repo the manifest names, each an absolute path
 	// that may not exist. A missing one skips its part.

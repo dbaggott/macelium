@@ -10,15 +10,17 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 )
 
 // apply goes through what differs a section at a time: one per component
-// with items to decide, each with its own choice to use the repo's version
-// of all of them, go through each, or skip them. An item with no safe
-// restore is asked about on its own either way, and a silent one, such as a
-// missing guard hook, is never asked about. The upgrades are a question of
-// their own, and nothing runs until the go-ahead.
+// with items to decide, each with its own choice to use the state repo's
+// version of all of them, go through each, or skip them. An item with no
+// safe restore is asked about on its own either way, and a silent one, such
+// as a missing guard hook, is never asked about. An item's question has no
+// default unless its item restores by default. The upgrades are a question
+// of their own, and nothing runs until the go-ahead.
 
 // section is a component's items that apply asks about together.
 type section struct {
@@ -304,15 +306,16 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	}
 	ask := askable
 	if len(restorable) > 0 {
-		use := "Use the repo's version of all " + strconv.Itoa(len(restorable))
+		repo := "Use " + s.stateRepoName() + "'s version"
+		use := repo + " for all " + strconv.Itoa(len(restorable))
 		if len(restorable) == 1 && len(askable) == 1 {
-			use = "Use the repo's version of it"
+			use = repo + " for it"
 		}
 		if len(alone) > 0 {
-			use = fmt.Sprintf("Use the repo's version of %d, and go through the other %d", len(restorable), len(alone))
+			use = fmt.Sprintf("%s for %d, and go through the other %d", repo, len(restorable), len(alone))
 		}
 		s.println()
-		answer, ok := s.askKey([]string{"r", "m", "s"}, use, "Go through each", "Skip these for now")
+		answer, ok := s.askKey([]string{"r", "e", "s"}, use, "Go through each", "Skip these for now")
 		if !ok {
 			return nil, false
 		}
@@ -346,9 +349,8 @@ func (s *Session) askKey(keys []string, choices ...string) (string, bool) {
 	for i, c := range choices {
 		s.printf("  %s) %s\n", keys[i], c)
 	}
-	question := "Choose " + strings.Join(keys[:len(keys)-1], ", ") + " or " + keys[len(keys)-1]
 	for {
-		answer, ok := s.ask(question, "")
+		answer, ok := s.ask(keyQuestion(keys, false), "")
 		if !ok {
 			return "", false
 		}
@@ -374,9 +376,21 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 		lines = lines[:limit]
 	}
 	// The gutter keeps a diff's lines apart from the headings and choices
-	// around it.
+	// around it. The side labels, before the first hunk, give way to a
+	// legend saying whose lines are whose; a hunk's line that reads like one
+	// is the file's.
+	inHunk := false
 	for _, line := range lines {
-		s.println("  │ " + colorDiffLine(line, color))
+		inHunk = inHunk || strings.HasPrefix(line, "@@")
+		switch {
+		case !inHunk && line == "+++ repo":
+			continue
+		case !inHunk && line == "--- this Mac":
+			line = colorSide("-", "- only on this Mac", color) + "   " + colorSide("+", "+ only in "+s.stateRepoName(), color)
+		default:
+			line = colorDiffLine(line, color)
+		}
+		s.println("  │ " + line)
 	}
 	if more > 0 {
 		s.printf("  │ … %d more lines (d to show all)\n", more)
@@ -384,20 +398,38 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 	return more > 0
 }
 
-// colorDiffLine colors a diff line: what the repo's version adds green,
-// what it removes red, and a hunk's header cyan. The side labels stay
-// plain.
+// The colors of a diff's two sides: yellow for this Mac's lines, blue for
+// the repo's, a pair that stays apart for red-green color blindness.
+const (
+	macColor  = "\033[33m"
+	repoColor = "\033[94m"
+)
+
+// colorSide colors text in the color of the side, - for this Mac's or +
+// for the repo's, when color is true.
+func colorSide(side, text string, color bool) string {
+	if !color {
+		return text
+	}
+	if side == "+" {
+		return repoColor + text + "\033[0m"
+	}
+	return macColor + text + "\033[0m"
+}
+
+// colorDiffLine colors a diff line: the repo's lines blue, this Mac's
+// yellow, and a hunk's header grey.
 func colorDiffLine(line string, color bool) string {
-	if !color || line == "--- this Mac" || line == "+++ repo" {
+	if !color {
 		return line
 	}
 	switch {
 	case strings.HasPrefix(line, "+"):
-		return "\033[32m" + line + "\033[0m"
+		return colorSide("+", line, color)
 	case strings.HasPrefix(line, "-"):
-		return "\033[31m" + line + "\033[0m"
+		return colorSide("-", line, color)
 	case strings.HasPrefix(line, "@@"):
-		return "\033[36m" + line + "\033[0m"
+		return "\033[90m" + line + "\033[0m"
 	}
 	return line
 }
@@ -421,43 +453,50 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	// A described dotfile's heading says what its summary, chezmoi's status
 	// line, would.
 	d, hasDiff := s.diffOf(e)
-	if !described || item.Target == "" {
+	switch {
+	case !described:
 		s.println("  " + item.Summary)
 		s.printValues(item)
+	case item.Target == "":
+		s.println("  " + item.Summary)
+		// Values that only repeat the heading's status are left out.
+		if status != item.Current {
+			s.printValues(item)
+		}
 	}
 	truncated := false
 	if hasDiff {
 		truncated = s.printDiff(d, diffLimit)
 	}
 	choices := e.choices()
-	def := len(choices)
+	def := ""
+	if item.RestoreByDefault && slices.Contains(choices, component.Restore) {
+		def = choiceKey(component.Restore)
+	}
+	keys := make([]string, len(choices))
 	labels := make([]string, len(choices))
 	for i, r := range choices {
+		keys[i] = choiceKey(r)
 		labels[i] = itemChoiceLabel(e, r)
 		if r == component.Restore && item.Destructive {
 			labels[i] += " (removes it)"
-		} else if r == component.Restore && !item.Prompts && !item.Alone {
-			def = i + 1
 		}
 	}
+	color := s.env().Color
 	printChoices := func() {
 		s.println()
 		for i, label := range labels {
-			s.printf("  %d) %s\n", i+1, label)
+			s.printf("  %s) %s\n", colorKey(keys[i], color), label)
 		}
 	}
 	printChoices()
-	question := fmt.Sprintf("Choose 1–%d", len(choices))
 	for {
-		q := question
-		if truncated {
-			q += ", or d to show the whole diff"
-		}
-		answer, ok := s.ask(q, strconv.Itoa(def))
+		answer, ok := s.ask(keyQuestion(keys, truncated), def)
 		if !ok {
 			return "", false
 		}
-		if truncated && strings.EqualFold(answer, "d") {
+		answer = strings.ToLower(strings.TrimSpace(answer))
+		if truncated && answer == "d" {
 			s.println()
 			s.printDiff(d, 0)
 			truncated = false
@@ -465,10 +504,54 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 			printChoices()
 			continue
 		}
-		if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(choices) {
-			return choices[i-1], true
+		if i := slices.Index(keys, answer); i >= 0 {
+			return choices[i], true
 		}
 	}
+}
+
+// colorKey colors a choice's key in the color of the side it keeps: the
+// repo's for r and h, this Mac's for m and l.
+func colorKey(key string, color bool) string {
+	switch key {
+	case "r", "h":
+		return colorSide("+", key, color)
+	case "m", "l":
+		return colorSide("-", key, color)
+	}
+	return key
+}
+
+// stateRepoName returns what the state repo is called: the last part of
+// the URL its checkout fetches from, or else the checkout's directory name,
+// or "state" with no checkout.
+func (s *Session) stateRepoName() string {
+	if s.repoName != "" {
+		return s.repoName
+	}
+	if s.repo == "" {
+		return "state"
+	}
+	url, _ := run.Output("git", "-C", s.repo, "ls-remote", "--get-url")
+	url = strings.TrimSpace(url)
+	switch _, path, ok := parseGitURL(url); {
+	case ok:
+		s.repoName = path[strings.LastIndex(path, "/")+1:]
+	case url != "" && url != "origin":
+		s.repoName = strings.TrimSuffix(filepath.Base(strings.TrimSuffix(url, "/")), ".git")
+	default:
+		s.repoName = filepath.Base(s.repo)
+	}
+	return s.repoName
+}
+
+// keyQuestion asks for one of keys, and offers d to show the whole diff
+// when withDiff is true.
+func keyQuestion(keys []string, withDiff bool) string {
+	if withDiff {
+		return "Choose " + strings.Join(keys, ", ") + ", or d to show the whole diff"
+	}
+	return "Choose " + strings.Join(keys[:len(keys)-1], ", ") + " or " + keys[len(keys)-1]
 }
 
 // printValues prints an item's values: this Mac's and the declared one,
@@ -533,8 +616,8 @@ const (
 	groupRestore       = "Use the repo's version"
 	groupRestoreLocal  = "Use this Mac's override value"
 	groupRestoreShared = "Use the shared repo value, removing the override"
-	groupAdoptAll      = "Put in the repo, all Macs"
-	groupAdoptAllOver  = "Put in the repo, all Macs, removing the override"
+	groupAdoptAll      = "Keep and adopt"
+	groupAdoptAllOver  = "Keep and adopt, removing the override"
 	groupAdoptLocal    = "Keep on this Mac only"
 	groupAdoptOverride = "Keep on this Mac only, as its override"
 	groupInstall       = "Install"

@@ -117,11 +117,11 @@ func (s *Session) offerSelfUpgrade(refusal string) (int, bool) {
 		return 0, false
 	}
 
-	upgrade, keep := "Upgrade macelium, then compare this Mac with the state repo", "Continue with macelium "+release.Installed+", not upgrading it in this run"
-	choices := []string{upgrade, keep, "Stop"}
+	upgrade, keep := "Upgrade macelium, then proceed", "Proceed without upgrading"
+	choices := []string{upgrade, keep, "Exit"}
 	if refusal != "" {
 		s.printError(refusal)
-		choices = []string{upgrade, "Stop"}
+		choices = []string{upgrade, "Exit"}
 	}
 	s.println()
 	answer, ok := s.choose(availableLine(release)+".", "1", choices...)
