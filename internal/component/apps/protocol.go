@@ -26,8 +26,9 @@ import (
 // drift, read-only; adopt <key> writes the state repo for every Mac,
 // adopt-local <key> this Mac's own files, and drop-local <key> removes this
 // Mac's override of a value the state repo declares, each of the last two
-// appending the files it wrote to the file MACELIUM_WRITTEN names. targets lists the dotfile targets
-// the app adopts for: chezmoi's item for one becomes the app's.
+// appending the files it wrote or removed to the file MACELIUM_WRITTEN
+// names. targets lists the dotfile targets the app adopts for: chezmoi's
+// item for one becomes the app's.
 
 // CheckTimeout is how long an app's check may run before it is that app's
 // check error.
