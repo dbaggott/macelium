@@ -234,3 +234,29 @@ func TestEditAppendsAfterTheLastDeclarationOfTheSameHost(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestEditTouchIDFindsItsLinesAndNoSettings(t *testing.T) {
+	text := "touch_id_sudo # on\nsetting d k int 1\ntouch_id_sudo\n"
+	got, changed, why := EditTouchID("macos.sh", text, "", false)
+	if why != "" || !changed || got != "touch_id_sudo # on\nsetting d k int 1\n" {
+		t.Errorf("deleting the last: got %q, %t, %q", got, changed, why)
+	}
+	got, _, _ = EditTouchID("macos.local.sh", "setting d k int 1\n# Mine\ntouch_id_sudo # mine\n", UnmanagedTouchID, true)
+	if got != "setting d k int 1\n# Mine\nunmanaged touch_id_sudo # mine\n" {
+		t.Errorf("replacing: got %q", got)
+	}
+	got, _, _ = EditTouchID("macos.local.sh", "setting d k int 1", UnmanagedTouchID, true)
+	if got != "setting d k int 1\nunmanaged touch_id_sudo\n" {
+		t.Errorf("appending: got %q", got)
+	}
+	if got, changed, _ := EditTouchID("macos.sh", "setting d k int 1\n", "", false); changed || got != "setting d k int 1\n" {
+		t.Errorf("deleting what no line declares: got %q", got)
+	}
+	if got, changed, _ := Edit("macos.sh", "touch_id_sudo\n", Setting{Domain: "d", Key: "k"}, "", false); changed || got != "touch_id_sudo\n" {
+		t.Errorf("a setting's edit: got %q", got)
+	}
+	got, changed, why = EditTouchID("macos.sh", "setting d k int 1; touch_id_sudo\n", "", false)
+	if why != "line 1 declares touch_id_sudo and more" || changed {
+		t.Errorf("a line declaring more: got %q, %t, %q", got, changed, why)
+	}
+}

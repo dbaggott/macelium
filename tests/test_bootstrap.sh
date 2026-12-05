@@ -376,3 +376,15 @@ test_bootstrap_says_where_unlisted_packages_came_from_only_when_there_are_some()
   run_tty -- "$tool" bootstrap "$state"
   assert_order "$out" "Homebrew: installed but not listed" "They were on this Mac before the bootstrap" "formula extra"
 }
+
+# The bioutil stub reports a finger enrolled.
+test_bootstrap_asks_nothing_about_touch_id_for_sudo_this_mac_leaves_unmanaged() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  run_tty n -- "$harness" bootstrap "$state"
+  assert_contains "$out" "Enable Touch ID for sudo"
+  mkdir -p "$HOME/.config/macelium"
+  printf 'unmanaged touch_id_sudo\n' >"$HOME/.config/macelium/macos.local.sh"
+  run_tty n -- "$harness" bootstrap "$state"
+  assert_not_contains "$out" "Touch ID"
+}
