@@ -122,10 +122,15 @@ func TestTargetsReadsEachAppsList(t *testing.T) {
 	}
 }
 
-func TestRunLocalReturnsThePathsPrintedAndShowsTheRest(t *testing.T) {
+func TestRunLocalReturnsThePathsListedAndRemovesTheList(t *testing.T) {
 	home, dir := t.TempDir(), t.TempDir()
 	path := filepath.Join(dir, "adopt-local")
-	componenttest.Write(t, path, "echo \"~/a\"\necho /b/../c\necho note\necho\necho rel/d\necho err >&2\nprintf /e\nexit 3\n")
+	componenttest.Write(t, path, `echo "$MACELIUM_WRITTEN" >`+filepath.Join(dir, "list")+`
+printf '%s\n' "~/a" /b/../c note "" rel/d >>"$MACELIUM_WRITTEN"
+printf /e >>"$MACELIUM_WRITTEN"
+echo "~/said"
+exit 3
+`)
 	x := &componenttest.Executor{}
 	written, err := runLocal(x, path, dir, "k", home)
 	if err == nil || !strings.Contains(err.Error(), "exited 3") {
@@ -135,9 +140,11 @@ func TestRunLocalReturnsThePathsPrintedAndShowsTheRest(t *testing.T) {
 	if strings.Join(written, "|") != strings.Join(want, "|") {
 		t.Errorf("written %q, want %q", written, want)
 	}
-	// stderr comes through a pipe of its own, so at any point among the rest.
-	got := x.Output.String()
-	if rest := strings.Replace(got, "err\n", "", 1); rest == got || rest != "note\n\nrel/d\n" {
-		t.Errorf("output %q", got)
+	if got := x.Output.String(); got != "~/said\n" {
+		t.Errorf("output %q, want the script's stdout as it printed it", got)
+	}
+	listed, _ := os.ReadFile(filepath.Join(dir, "list"))
+	if _, err := os.Stat(strings.TrimSpace(string(listed))); !os.IsNotExist(err) {
+		t.Errorf("the list %q stayed: %v", listed, err)
 	}
 }

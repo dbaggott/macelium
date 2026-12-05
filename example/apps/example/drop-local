@@ -1,10 +1,14 @@
 #!/bin/bash
 # Takes an item's key. Removes this Mac's own color, so the shared one
-# applies, and prints its path for apply to list when there was one.
+# applies, and lists its path for apply in MACELIUM_WRITTEN when there was
+# one.
 set -euo pipefail
 [[ $1 == color ]] || { echo "no item $1 has a local value" >&2; exit 1; }
 overlay="$HOME/.config/macelium-example/color.local"
 [[ -e $overlay ]] || exit 0
 rm "$overlay"
-# shellcheck disable=SC2088 # macelium expands the ~/
-echo '~/.config/macelium-example/color.local'
+# A macelium older than 0.32.0 sets no MACELIUM_WRITTEN.
+if [[ -n ${MACELIUM_WRITTEN:-} ]]; then
+  # shellcheck disable=SC2088 # macelium expands the ~/
+  echo '~/.config/macelium-example/color.local' >>"$MACELIUM_WRITTEN"
+fi

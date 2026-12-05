@@ -1,12 +1,10 @@
 package apps
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +26,7 @@ import (
 // drift, read-only; adopt <key> writes the state repo for every Mac,
 // adopt-local <key> this Mac's own files, and drop-local <key> removes this
 // Mac's override of a value the state repo declares, each of the last two
-// printing on stdout the files it wrote. targets lists the dotfile targets
+// appending the files it wrote to the file MACELIUM_WRITTEN names. targets lists the dotfile targets
 // the app adopts for: chezmoi's item for one becomes the app's.
 
 // CheckTimeout is how long an app's check may run before it is that app's
@@ -364,7 +362,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 }
 
 // AdoptLocal runs each item's app's adopt-local <key> from the checkout,
-// and returns the files the scripts printed as written. One that fails is
+// and returns the files the scripts listed as written. One that fails is
 // refused, naming it.
 func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
 	written, refused := c.runEach(x, env, items, "adopt-local")
@@ -372,7 +370,7 @@ func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items [
 }
 
 // DropOverrides runs each item's app's drop-local <key> from the checkout,
-// and returns the files the scripts printed as written. One that fails is
+// and returns the files the scripts listed as written. One that fails is
 // refused, naming it.
 func (c *Component) DropOverrides(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
 	written, refused := c.runEach(x, env, items, "drop-local")
@@ -380,7 +378,7 @@ func (c *Component) DropOverrides(x component.Executor, env *component.Env, item
 }
 
 // runEach runs each item's app's script name with its key, from the
-// checkout, and returns the files they printed as written, a failing
+// checkout, and returns the files they listed as written, a failing
 // script's included, since what it wrote stays, and refuses those whose
 // script fails.
 func (c *Component) runEach(x component.Executor, env *component.Env, items []component.Item, name string) ([]string, []component.Refusal) {
@@ -403,64 +401,36 @@ func (c *Component) runEach(x component.Executor, env *component.Env, items []co
 	return written, refused
 }
 
-// runLocal runs an app's adopt-local or drop-local with key as its argument
-// from dir, on the terminal, and returns the files it printed as written:
-// each stdout line that is an absolute path or starts ~/, from home. It
-// passes any other stdout line to the terminal as it reads it, so a message
-// or a prompt shows as when stdout was the terminal. It fails naming the
-// script when it exits non-zero, still returning the files printed.
+// runLocal runs an app's adopt-local or drop-local as runScript does, with
+// MACELIUM_WRITTEN naming a file for it to append the files it wrote to,
+// and returns those files: each line that is an absolute path or starts
+// ~/, from home. It returns them when the script fails too, since what it
+// wrote stays.
 func runLocal(x component.Executor, path, dir, key, home string) ([]string, error) {
-	cmd := exec.Command("bash", path, key)
-	cmd.Dir = dir
-	cmd.Stdin, cmd.Stderr = os.Stdin, x.Err()
-	// A stderr that is no file is copied from a goroutine of exec's, which
-	// must not write at once with the lines passed on here: x.Out() and
-	// x.Err() can be one writer.
-	var mu sync.Mutex
-	out := lockedWriter{&mu, x.Out()}
-	if _, ok := x.Err().(*os.File); !ok {
-		cmd.Stderr = lockedWriter{&mu, x.Err()}
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
+	f, err := os.CreateTemp("", "macelium-written-")
 	if err != nil {
-		return nil, fmt.Errorf("`%s %s` exited %d", path, key, run.Status(err))
+		return nil, err
+	}
+	listed := f.Name()
+	defer func() { _ = os.Remove(listed) }()
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	err = runScript(x, path, dir, key, "MACELIUM_WRITTEN="+listed)
+	data, rerr := os.ReadFile(listed)
+	if rerr != nil {
+		return nil, errors.Join(err, rerr)
 	}
 	var written []string
-	r := bufio.NewReader(stdout)
-	for {
-		text, rerr := r.ReadString('\n')
-		if p, ok := writtenPath(strings.TrimSuffix(text, "\n"), home); ok {
+	for _, l := range strings.Split(string(data), "\n") {
+		if p, ok := writtenPath(l, home); ok {
 			written = append(written, p)
-		} else if text != "" {
-			_, _ = io.WriteString(out, text)
-		}
-		if rerr != nil {
-			break
 		}
 	}
-	if status := run.Status(cmd.Wait()); status != 0 {
-		return written, fmt.Errorf("`%s %s` exited %d", path, key, status)
-	}
-	return written, nil
+	return written, err
 }
 
-// lockedWriter writes to w holding mu.
-type lockedWriter struct {
-	mu *sync.Mutex
-	w  io.Writer
-}
-
-func (l lockedWriter) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.w.Write(p)
-}
-
-// writtenPath returns the file a line of adopt-local's or drop-local's
-// stdout names, from home when it starts ~/, and whether it names one: an
+// writtenPath returns the file a line of MACELIUM_WRITTEN names, from home when it starts ~/, and whether it names one: an
 // absolute path or one starting ~/.
 func writtenPath(text, home string) (string, bool) {
 	if rest, ok := strings.CutPrefix(text, "~/"); ok {

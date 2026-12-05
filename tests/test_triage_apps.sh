@@ -183,49 +183,48 @@ local_app() {
     apps/one/adopt-local "$1"
 }
 
-test_triage_apps_lists_the_files_adopt_local_prints_as_written_on_this_mac_only() {
-  local_app $'echo "~/.config/one.local"\necho /tmp/one-elsewhere\n'
+test_triage_apps_lists_the_files_adopt_local_lists_as_written_on_this_mac_only() {
+  local_app $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\necho /tmp/one-elsewhere >>"$MACELIUM_WRITTEN"\n'
   run_tty e l y -- "$tool" apply
   assert_status 0
   assert_order "$out" "one: adopt-local thing" "Wrote $HOME/.config/one.local" "Wrote /tmp/one-elsewhere" \
     "Written on this Mac only: $HOME/.config/one.local, /tmp/one-elsewhere"
-  # shellcheck disable=SC2088 # the line as the script printed it
-  assert_not_contains "$out" "~/.config/one.local"
 }
 
-test_triage_apps_shows_a_stdout_line_of_adopt_local_that_is_no_path_and_lists_it_not() {
-  local_app $'echo "kept the thing"\necho "relative/path"\necho\necho "~/.config/one.local"\n'
+test_triage_apps_leaves_the_stdout_of_adopt_local_on_the_terminal_and_lists_none_of_it() {
+  local_app $'echo "kept the thing"\necho "~/.config/one-said"\necho /tmp/one-said\necho "~/.config/one.local" >>"$MACELIUM_WRITTEN"\n'
   run_tty e l y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "one: adopt-local thing" "kept the thing" "relative/path" "Wrote $HOME/.config/one.local" \
-    "Written on this Mac only: $HOME/.config/one.local"
-  assert_not_contains "$out" "Wrote kept"
-  assert_not_contains "$out" "Wrote relative"
+  # shellcheck disable=SC2088 # the line as the script printed it
+  assert_order "$out" "one: adopt-local thing" "kept the thing" "~/.config/one-said" "/tmp/one-said" \
+    "Wrote $HOME/.config/one.local" "Written on this Mac only: $HOME/.config/one.local"
+  assert_not_contains "$out" "Wrote $HOME/.config/one-said"
+  assert_not_contains "$out" "Wrote /tmp/one-said"
 }
 
-test_triage_apps_refuses_an_adopt_local_that_fails_and_still_lists_what_it_printed() {
-  local_app $'echo "~/.config/one.local"\nexit 3\n'
+test_triage_apps_refuses_an_adopt_local_that_fails_and_still_lists_what_it_listed() {
+  local_app $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\nexit 3\n'
   run_tty e l y -- "$tool" apply
   assert_contains "$out" "exited 3"
   assert_order "$out" "Wrote $HOME/.config/one.local" "Written on this Mac only: $HOME/.config/one.local"
 }
 
-test_triage_apps_leaves_the_output_of_adopt_on_the_terminal() {
+test_triage_apps_leaves_the_output_of_adopt_on_the_terminal_and_gives_it_no_list() {
   apps_state apps/one/check $'printf \'thing\\tthe thing differs\\n\'\nexit 2\n' \
-    apps/one/adopt $'echo "~/.config/one-adopted"\necho "adopted the thing"\necho mine >config/one\n' \
+    apps/one/adopt $'echo "~/.config/one-adopted"\necho "adopted the thing"\necho "MACELIUM_WRITTEN=${MACELIUM_WRITTEN-unset}"\necho mine >config/one\n' \
     config/one $'shared\n'
   export_author
   run_tty e m y y -- "$tool" apply
   assert_status 0
   # shellcheck disable=SC2088 # the line as the script printed it
-  assert_order "$out" "one: adopt thing" "~/.config/one-adopted" "adopted the thing"
+  assert_order "$out" "one: adopt thing" "~/.config/one-adopted" "adopted the thing" "MACELIUM_WRITTEN=unset"
   assert_not_contains "$out" "Wrote "
 }
 
 test_triage_apps_says_what_adopting_for_this_mac_only_instead_wrote() {
   apps_state apps/one/check $'printf \'thing\\tthe thing differs\\n\'\nexit 2\n' \
     apps/one/adopt $'echo mine >config/one\n' \
-    apps/one/adopt-local $'echo "~/.config/one.local"\n' \
+    apps/one/adopt-local $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\n' \
     config/one $'shared\n'
   export_author
   export STUB_GITLEAKS_FINDS=1
