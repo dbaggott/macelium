@@ -5,7 +5,7 @@
 set -euo pipefail
 [[ $1 == color ]] || { echo "no item $1 has a local value" >&2; exit 1; }
 overlay="$HOME/.config/macelium-example/color.local"
-[[ -e $overlay ]] || exit 0
+[[ -e $overlay || -L $overlay ]] || exit 0
 rm "$overlay"
 # A macelium older than 0.32.0 sets no MACELIUM_WRITTEN.
 if [[ -n ${MACELIUM_WRITTEN:-} ]]; then

@@ -327,7 +327,11 @@ func valueOr(v, none string) string {
 func runScript(x component.Executor, path, dir, key string, env ...string) error {
 	cmd := exec.Command("bash", path, key)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	// Only adopt-local and drop-local get a MACELIUM_WRITTEN, the one
+	// runLocal adds: not one from the environment macelium was run in.
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return strings.HasPrefix(v, "MACELIUM_WRITTEN=")
+	}), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, x.Out(), x.Err()
 	if status := run.Status(cmd.Run()); status != 0 {
 		return fmt.Errorf("`%s %s` exited %d", path, key, status)
@@ -417,24 +421,32 @@ func runLocal(x component.Executor, path, dir, key, home string) ([]string, erro
 		return nil, err
 	}
 	err = runScript(x, path, dir, key, "MACELIUM_WRITTEN="+listed)
+	// A script that removed the file listed nothing.
 	data, rerr := os.ReadFile(listed)
-	if rerr != nil {
+	if rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
 		return nil, errors.Join(err, rerr)
 	}
 	var written []string
 	for _, l := range strings.Split(string(data), "\n") {
+		l = strings.TrimRight(l, " \t\r")
+		if l == "" {
+			continue
+		}
 		if p, ok := writtenPath(l, home); ok {
 			written = append(written, p)
+		} else {
+			fmt.Fprintf(x.Err(), "%s listed %q in MACELIUM_WRITTEN, which is neither an absolute path nor one starting ~/\n", path, l)
 		}
 	}
 	return written, err
 }
 
-// writtenPath returns the file a line of MACELIUM_WRITTEN names, from home when it starts ~/, and whether it names one: an
-// absolute path or one starting ~/.
+// writtenPath returns the file a line of MACELIUM_WRITTEN names, from home
+// when it starts ~/, and whether it names one: an absolute path or one
+// starting ~/ with more after it.
 func writtenPath(text, home string) (string, bool) {
 	if rest, ok := strings.CutPrefix(text, "~/"); ok {
-		return filepath.Join(home, rest), true
+		return filepath.Join(home, rest), rest != ""
 	}
 	if filepath.IsAbs(text) {
 		return filepath.Clean(text), true

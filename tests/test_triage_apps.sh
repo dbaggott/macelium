@@ -214,6 +214,8 @@ test_triage_apps_leaves_the_output_of_adopt_on_the_terminal_and_gives_it_no_list
     apps/one/adopt $'echo "~/.config/one-adopted"\necho "adopted the thing"\necho "MACELIUM_WRITTEN=${MACELIUM_WRITTEN-unset}"\necho mine >config/one\n' \
     config/one $'shared\n'
   export_author
+  # Not even one from the environment macelium runs in.
+  export MACELIUM_WRITTEN=$sandbox/elsewhere
   run_tty e m y y -- "$tool" apply
   assert_status 0
   # shellcheck disable=SC2088 # the line as the script printed it

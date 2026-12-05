@@ -126,7 +126,7 @@ func TestRunLocalReturnsThePathsListedAndRemovesTheList(t *testing.T) {
 	home, dir := t.TempDir(), t.TempDir()
 	path := filepath.Join(dir, "adopt-local")
 	componenttest.Write(t, path, `echo "$MACELIUM_WRITTEN" >`+filepath.Join(dir, "list")+`
-printf '%s\n' "~/a" /b/../c note "" rel/d >>"$MACELIUM_WRITTEN"
+printf '%s\n' "~/a" $'/b/../c\r' note "" rel/d "~/" >>"$MACELIUM_WRITTEN"
 printf /e >>"$MACELIUM_WRITTEN"
 echo "~/said"
 exit 3
@@ -140,11 +140,24 @@ exit 3
 	if strings.Join(written, "|") != strings.Join(want, "|") {
 		t.Errorf("written %q, want %q", written, want)
 	}
-	if got := x.Output.String(); got != "~/said\n" {
-		t.Errorf("output %q, want the script's stdout as it printed it", got)
+	got := x.Output.String()
+	for _, w := range []string{"~/said\n", `"note"`, `"rel/d"`, `"~/"`} {
+		if !strings.Contains(got, w) {
+			t.Errorf("output %q, want %s: the script's stdout, and a warning for each line that is no path", got, w)
+		}
 	}
 	listed, _ := os.ReadFile(filepath.Join(dir, "list"))
 	if _, err := os.Stat(strings.TrimSpace(string(listed))); !os.IsNotExist(err) {
 		t.Errorf("the list %q stayed: %v", listed, err)
+	}
+}
+
+func TestRunLocalTakesARemovedListForNone(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "drop-local")
+	componenttest.Write(t, path, "echo \"~/a\" >>\"$MACELIUM_WRITTEN\"\nrm \"$MACELIUM_WRITTEN\"\n")
+	written, err := runLocal(&componenttest.Executor{}, path, dir, "k", t.TempDir())
+	if err != nil || len(written) != 0 {
+		t.Errorf("written %q, err %v: want none and no error", written, err)
 	}
 }
