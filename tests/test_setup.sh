@@ -803,6 +803,7 @@ test_setup_guided_offers_the_clone_it_runs_in_first() {
   clone_state "$HOME/git/a-state"
   clone_state "$sandbox/elsewhere/state"
   mkdir -p "$sandbox/elsewhere/state/sub"
+  # shellcheck disable=SC2016 # the script's $1 is bash's
   run_tty --after "Choose 1, 2 or 3:" 1 n -- /bin/bash -c 'cd "$1" && exec macelium-setup' _ "$sandbox/elsewhere/state/sub"
   assert_status 0
   assert_order "$out" "Found these state repos on this Mac. Which one do you want to set up this Mac from?" \
