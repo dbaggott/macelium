@@ -486,14 +486,14 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	return 0
 }
 
-// wrote says which of this Mac's files were written, and returns overlays
-// with them.
+// wrote says which of this Mac's files were written, once each, and
+// returns overlays with them.
 func (s *Session) wrote(overlays, written []string) []string {
 	for _, w := range written {
 		if !slices.Contains(overlays, w) {
 			overlays = append(overlays, w)
+			s.println("Wrote " + w)
 		}
-		s.println("Wrote " + w)
 	}
 	return overlays
 }
