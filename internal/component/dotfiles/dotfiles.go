@@ -30,12 +30,19 @@ type Component struct {
 	// Whether chezmoi status listed a target an app lists, whose item is
 	// the app's.
 	appTargets bool
+	// The contents hash chezmoi recorded of each target it last wrote, by
+	// path, once Describe has read them, and whether each target Describe
+	// asked about is edited on both sides.
+	stateRead bool
+	written   map[string]string
+	both      map[string]bool
 }
 
 var (
 	_ component.Restorer     = (*Component)(nil)
 	_ component.Adopter      = (*Component)(nil)
 	_ component.LocalAdopter = (*Component)(nil)
+	_ component.Describer    = (*Component)(nil)
 )
 
 func New() component.Component { return &Component{} }
@@ -84,7 +91,7 @@ func item(env *component.Env, line, source string) component.Item {
 	it := component.Item{
 		Component: name, Kind: kind, Key: "dotfile:" + path.Join("~", target),
 		Current: lastWritten[line[0]], Declared: toApply[line[1]], Source: source,
-		Summary: line, Resolutions: []component.Resolution{component.Restore},
+		Summary: line, Target: filepath.Join(env.Home, target), Resolutions: []component.Resolution{component.Restore},
 	}
 	if line[:2] != "MM" {
 		return it
@@ -113,7 +120,7 @@ const staleConfigKey = "dotfile:chezmoi-config"
 
 // staleConfig is the item for a config rendered from an older template.
 // Its restore, chezmoi init, can ask the config template's questions, so
-// restoring all leaves it for apply to ask about on its own.
+// restoring a whole section leaves it for apply to ask about on its own.
 func staleConfig(source string) component.Item {
 	return component.Item{
 		Component: name, Kind: component.Modified, Key: staleConfigKey,
@@ -140,6 +147,7 @@ func sourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diff, c.appTargets = false, "", false
+	c.stateRead, c.written, c.both = false, nil, nil
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))

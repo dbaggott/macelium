@@ -21,7 +21,7 @@ test_hooks_run_on_first_apply() {
   assert_contains "$out" "run one (not run on this machine yet)"
   assert_contains "$out" "1 to change"
 
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   [[ $(hook_runs) == 1 ]] || fail "hook ran $(hook_runs) times, expected 1"
   [[ -s $HOME/.local/state/macelium/apps-hooks.sha256 ]] || fail "no hash recorded"
@@ -29,23 +29,23 @@ test_hooks_run_on_first_apply() {
 
 test_hooks_do_not_rerun_when_nothing_changed() {
   hooks_state
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   run plan
   assert_status 0
   assert_contains "$out" "No changes."
-  run_tty y -- "$tool" apply
+  run_tty -- "$tool" apply
   assert_contains "$out" "No changes."
   [[ $(hook_runs) == 1 ]] || fail "hook ran $(hook_runs) times, expected 1"
 }
 
 test_hooks_rerun_after_a_watched_file_changes() {
   hooks_state
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   echo second >"$state/config/one/settings"
   run plan
   assert_status 2
   assert_contains "$out" "run one (a hook, or a file one watches, changed since they last ran)"
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   [[ $(hook_runs) == 2 ]] || fail "hook ran $(hook_runs) times, expected 2"
 
@@ -59,7 +59,7 @@ test_failed_hook_records_no_hash() {
   make_state macelium.conf $'contract 1\n' \
     apps/one/after-apply $'exit 3\n' \
     apps/two/after-apply $'echo "hook two ran" >>"$STUB_LOG"\n'
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "after-apply failed for one"
   assert_contains "$STUB_LOG" "hook two ran"
@@ -70,7 +70,7 @@ test_hook_reading_stdin_leaves_the_rest_to_run() {
   make_state macelium.conf $'contract 1\n' \
     apps/one/after-apply $'cat >/dev/null\n' \
     apps/two/after-apply $'echo "hook two ran" >>"$STUB_LOG"\n'
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "hook two ran"
 }

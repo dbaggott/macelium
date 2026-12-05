@@ -16,6 +16,40 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium init` writes it.
 
+## 0.23.0
+
+- `apply` no longer prints the plan, which stays `plan`'s. It says in one
+  line what differs, such as `3 files differ · guard hooks need installing ·
+  16 Homebrew upgrades`, prints the plan's warnings and the adoptions
+  awaiting their pull requests, then goes through one section per
+  component with items. Each section lists its items and offers `r` to use
+  the repo's version of each that has a safe one, `m` to go through each,
+  or `s` to skip them all for now, in place of the one "Restore all N to
+  match the repo, or go through each?" question. An item with no safe
+  restore is asked about on its own unless its section is skipped. A
+  failed check is reported as before, and `apply` stops before any
+  section.
+- The choices say which way they go: "Use the repo's version", "Keep this
+  Mac's version, and put it in the repo for all Macs", "Keep this Mac's
+  version on this Mac only" and "Skip for now", listed in that order. The
+  go-ahead is always asked, after a summary grouped the same way, which
+  marks the adoptions for all Macs as committing to the state repo.
+- A dotfile's line says which side changed, from `chezmoi status`'s two
+  columns (edited on this Mac, edited on both sides, changed in the repo,
+  new in the repo, removed in the repo, deleted on this Mac, script to
+  run), and how many lines the repo's version adds and removes. Its screen
+  shows its own diff in a gutter, headed `--- this Mac` / `+++ repo`, cut
+  short past 30 lines, with `d` to show it all and then the choices again.
+  An app's item for a chezmoi target shows its diff too.
+- A guard hook that is missing, an older version or not executable is
+  reinstalled on the go-ahead without a question. One that isn't
+  macelium's, or was edited, is asked about on its own. One that isn't
+  macelium's while `<hook>.local` exists is listed with what to do and
+  skipped, so it no longer stops `apply` before the adoption commit.
+- The upgrades are a question of their own, after the sections, defaulting
+  to no. Declining them still makes the other choices, with
+  `HOMEBREW_BUNDLE_NO_UPGRADE` set for every `brew bundle` the run makes.
+
 ## 0.22.0
 
 - `apply` offers a newer macelium before it compares this Mac with the

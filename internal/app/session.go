@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -51,6 +52,8 @@ type Session struct {
 	// The items held out of what the checks found, by key, and the pull
 	// request each awaits (pending.go).
 	awaiting map[string]string
+	// Each dotfile target's diff, once apply has read them.
+	fileDiffs map[string]dotfiles.FileDiff
 
 	// An instance of each registered component, in registry order.
 	components []component.Component

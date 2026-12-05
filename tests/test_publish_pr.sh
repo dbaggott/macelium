@@ -42,10 +42,13 @@ pr_repo() {
   pr_state OPEN
 }
 
-# Adopts the setting for all Macs.
+# Adopts the setting for all Macs: its choice is 2, after the repo's
+# version, or the one given, such as 3 for an overridden setting.
 adopt_all() {
-  run_tty e 1 y y -- "$tool" apply
+  run_tty m "${1:-2}" y y -- "$tool" apply
   assert_status 0
+  assert_contains "$out" "Put in the repo, all Macs"
+  assert_contains "$out" "(a pull request to state)"
 }
 
 # Prints the branches macelium pushed to the bare remote.
@@ -130,9 +133,11 @@ test_publish_pr_lists_the_item_as_awaiting_and_apply_leaves_it() {
     "No changes. This machine matches the state repo, but for the adoptions awaiting their pull requests."
   assert_not_contains "$out" "macOS settings"
   assert_contains "$STUB_LOG" "gh pr view $url --json state --jq .state"
-  run_tty y -- "$tool" apply
+  run_tty -- "$tool" apply
   assert_status 0
-  assert_contains "$out" "Adopted, awaiting $url"
+  assert_order "$out" "No changes. This machine matches the state repo, but for the adoptions awaiting their pull requests." \
+    "Adopted, awaiting $url" "  macos: com.example.mac speed: 5 → 2"
+  assert_not_contains "$out" "Go ahead?"
   assert_not_contains "$STUB_LOG" "defaults write"
   grep -qF "macos:com.example.mac:speed" "$(pending)" || fail "pending.json: $(cat "$(pending)")"
 }
@@ -142,8 +147,9 @@ test_publish_pr_restores_the_rest_leaving_the_awaiting_item_out() {
   adopt_all
   prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>9</integer>'
   : >"$STUB_LOG"
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
+  assert_order "$out" "1 macOS setting differs" "Adopted, awaiting $url" "── macOS settings (1)" "com.example.mac other: 9 → 1"
   assert_contains "$STUB_LOG" "defaults write com.example.mac other"
   assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed"
 }
@@ -208,7 +214,7 @@ test_publish_pr_removes_a_replaced_override_only_once_merged() {
   pr_repo
   mkdir -p "$HOME/.config/macelium"
   printf '# Mine\nsetting com.example.mac speed int 3 # local\n' >"$(local_list)"
-  adopt_all
+  adopt_all 3
   local kept=$'# Mine\nsetting com.example.mac speed int 3 # local'
   [[ $(cat "$(local_list)") == "$kept" ]] || fail "macos.local.sh while open: $(cat "$(local_list)")"
   grep -qF '"drop_override": true' "$(pending)" || fail "pending.json: $(cat "$(pending)")"
@@ -229,7 +235,7 @@ test_publish_pr_leaves_a_replaced_override_when_the_pr_closes() {
   pr_repo
   mkdir -p "$HOME/.config/macelium"
   printf '# Mine\nsetting com.example.mac speed int 3 # local\n' >"$(local_list)"
-  adopt_all
+  adopt_all 3
   pr_state CLOSED
   run plan
   assert_status 2
@@ -245,7 +251,7 @@ test_publish_pr_converges_no_dotfile_and_shows_it_as_drift_after_the_merge() {
   export STUB_CHEZMOI_STATUS=$'MM .config/app/plain\n' STUB_CHEZMOI_SOURCES=$'.config/app/plain\tdot_config/app/plain'
   export_author
   pr_state OPEN
-  run_tty e 1 y y -- "$tool" apply
+  run_tty m 2 y y -- "$tool" apply
   assert_status 0
   local tree
   tree=$(grep -m 1 '^gitleaks git --pre-commit --staged ' "$STUB_LOG" | awk '{ print $NF }')
@@ -282,7 +288,7 @@ test_publish_pr_stops_before_the_go_ahead_on_an_adopted_entry_spanning_lines() {
   make_state macelium.conf $'contract 2\npublish pr\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export_author
   export STUB_BREW_MISSING='Formula wget'
-  run_tty e 1 -- "$tool" apply
+  run_tty m 2 -- "$tool" apply
   assert_status 1
   assert_contains "$out" "adopted with no edit that can stop it"
   assert_not_contains "$out" "Go ahead?"
@@ -318,7 +324,7 @@ test_publish_pr_holds_only_the_adopted_kind_of_a_key() {
   export_author
   pr_state OPEN
   export STUB_BREW_UNLISTED_CASKS=firefox
-  run_tty 1 y y -- "$tool" apply
+  run_tty 2 y y -- "$tool" apply
   assert_status 0
   export STUB_BREW_OUTDATED='Cask firefox'
   run plan
@@ -330,7 +336,7 @@ test_publish_pr_plan_notify_holds_a_merged_item_whose_override_is_still_to_go() 
   pr_repo
   mkdir -p "$HOME/.config/macelium"
   printf '# Mine\nsetting com.example.mac speed int 3 # local\n' >"$(local_list)"
-  adopt_all
+  adopt_all 3
   merge_pr merge
   pr_state MERGED
   git -C "$state" pull -q

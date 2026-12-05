@@ -62,23 +62,39 @@ type Item struct {
 	// Summary is the item on one line, as plan lists it.
 	Summary string
 	// Resolutions are the ways the item can be resolved, besides Skip. An
-	// item with no restore, or only one restoring all never chooses, is
-	// undecided: plan says what to do about it, and apply asks about it on
-	// its own.
+	// item with no restore, or only one that restoring a whole section in
+	// apply never chooses, is undecided: plan says what to do about it, and
+	// apply asks about it on its own.
 	Resolutions []Resolution
 	// Destructive is an item whose restore removes something from this
-	// Mac, which restoring all never chooses.
+	// Mac, which restoring a whole section never chooses.
 	Destructive bool
 	// Prompts is an item whose restore asks questions of its own, such as
-	// chezmoi init's, which restoring all never chooses.
+	// chezmoi init's, which restoring a whole section never chooses.
 	Prompts bool
 	// Override is set on an item whose declared value is its local
 	// overlay's, which Restore restores.
 	Override *Override
+	// Target is the path on this Mac of the dotfile chezmoi manages that
+	// the item is for, or "" for an item that is not one.
+	Target string
+	// Silent is an item whose only resolution is a restore that loses and
+	// moves nothing on this Mac, which apply makes on the go-ahead without
+	// asking.
+	Silent bool
+	// Blocked is an item whose restore cannot succeed until the operator
+	// does what its Summary says, which apply shows and skips without
+	// asking.
+	Blocked bool
+	// Alone is an item whose restore replaces something the operator made,
+	// such as a hook they edited, which apply asks about on its own rather
+	// than restoring with the rest of its section.
+	Alone bool
 }
 
-// Decided reports whether restoring all chooses the item: it has a
-// restore, which neither removes anything nor asks questions of its own.
+// Decided reports whether restoring a whole section chooses the item: it
+// has a restore, which neither removes anything nor asks questions of its
+// own.
 func (i Item) Decided() bool {
 	return i.Offers(Restore) && !i.Destructive && !i.Prompts
 }
@@ -322,9 +338,24 @@ type SkipChecker interface {
 	CannotSkip(env *Env, items []Item) []Refusal
 }
 
-// Preparer is a component with something to set before any restore runs.
+// Preparer is a component with something to set before any restore runs:
+// upgrade is whether the restores may upgrade what is installed.
 type Preparer interface {
-	PrepareRestore()
+	PrepareRestore(upgrade bool)
+}
+
+// Describer is a component that names its items in apply on a short line
+// rather than by their summary: what the item is, and how it differs. ok is
+// false for an item it has no such line for.
+type Describer interface {
+	Describe(env *Env, item Item) (name, status string, ok bool)
+}
+
+// RestoreNamer is a component whose restore apply names in its own words,
+// such as reinstalling a hook, rather than as using the repo's version:
+// choice is the item's choice, and group the go-ahead summary's heading.
+type RestoreNamer interface {
+	RestoreName(item Item) (choice, group string)
 }
 
 // Updater is a checkout-stage component that offers to bring the checkout

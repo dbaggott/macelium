@@ -12,7 +12,8 @@
 # is set. `outdated <formula>` prints its JSON, listing the formula as outdated when $STUB_BREW_SELF_OUTDATED
 # holds its installed and newest versions, "<installed> <newest>", and then exits 1, as Homebrew does for a
 # named formula; pinned when $STUB_BREW_SELF_PINNED is set. It fails with no JSON when $STUB_BREW_OUTDATED_FAILS
-# is set. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP when it is set.
+# is set. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP and $HOMEBREW_BUNDLE_NO_UPGRADE when
+# they are set.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
   [[ -n ${STUB_BREW_DUMP:-} ]] && printf '%s\n' "$STUB_BREW_DUMP"
@@ -107,6 +108,7 @@ case ${1:-} in
         ;;
       --file=*)
         [[ -n ${HOMEBREW_BUNDLE_BREW_SKIP:-} ]] && echo "HOMEBREW_BUNDLE_BREW_SKIP=$HOMEBREW_BUNDLE_BREW_SKIP" >>"$STUB_LOG"
+        [[ -n ${HOMEBREW_BUNDLE_NO_UPGRADE:-} ]] && echo "HOMEBREW_BUNDLE_NO_UPGRADE=$HOMEBREW_BUNDLE_NO_UPGRADE" >>"$STUB_LOG"
         [[ -n ${STUB_BREW_BUNDLE_OUTPUT:-} ]] && printf '%s\n' "$STUB_BREW_BUNDLE_OUTPUT"
         if [[ -n ${STUB_BREW_BUNDLE_FAILS:-} ]]; then
           echo "Error: the bundle failed" >&2

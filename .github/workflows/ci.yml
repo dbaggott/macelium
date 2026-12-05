@@ -148,10 +148,11 @@ jobs:
           }
 
           # Takes a log. Runs macelium apply, answering each prompt, and
-          # exits with its status, its output in the log with no colors.
-          # $RULES holds a line per item it expects: a regular expression its
-          # "(n of m)" line matches, then " => ", then the label of the
-          # choice to make. $REMEDY is the remedy to choose on a gitleaks
+          # exits with its status, its output in the log with no colors. It
+          # goes through each item of every section. $RULES holds a line per
+          # item it expects: a regular expression the item's screen, from its
+          # "n of m" heading to its choices, matches, then " => ", then the
+          # label of the choice to make; the upgrades are declined. $REMEDY is the remedy to choose on a gitleaks
           # finding, after $AT_REMEDY, when set, succeeds; with no $REMEDY,
           # a finding fails the run.
           apply_with() {
@@ -166,14 +167,22 @@ jobs:
               set labels [dict create]
               spawn $env(MACELIUM) apply
               expect {
-                -re {\(\d+ of \d+\) ([^\r\n]+)(?=\r?\n)} {
-                  set item $expect_out(1,string)
-                  set labels [dict create]
+                -re {^([^\n]*)\n} {
+                  # A line at a time, so no prompt below skips a line of the
+                  # item it asks about.
+                  set line [string map {"\r" ""} $expect_out(1,string)]
+                  if {[regexp {(\d+ of \d+ \S+ .+)} $line -> heading]} {
+                    set item $heading
+                    set labels [dict create]
+                  } elseif {[regexp {^  (\d+)\) (.+)$} $line -> n label]} {
+                    dict set labels $label $n
+                  } else {
+                    append item "\n" $line
+                  }
                   exp_continue
                 }
-                -re {\n  (\d+)\) ([^\r\n]+)(?=\r?\n)} { dict set labels $expect_out(2,string) $expect_out(1,string); exp_continue }
-                -ex {or go through each? [Y/e/n] } { send "e\r"; exp_continue }
-                -re {Choose [0-9, or]+ \[\d+\]: } {
+                -ex {Choose r, m or s: } { send "m\r"; exp_continue }
+                -re {Choose 1\S*\d(, or d to show the whole diff)? \[\d+\]: } {
                   set want ""
                   foreach {re label} $rules { if {$want eq "" && [regexp -- $re $item]} { set want $label } }
                   if {$want eq ""} { puts "\nexpect: no rule names the item: $item"; exit 1 }
@@ -190,11 +199,11 @@ jobs:
                   send "$env(REMEDY)\r"
                   exp_continue
                 }
+                -ex {Run them? [y/N] } { send "n\r"; exp_continue }
                 -ex {Go ahead? [Y/n] } { send "y\r"; exp_continue }
                 -re {Commit this and push it to [^\r\n]*\? \[(Y/n|y/N)\] } { send "y\r"; exp_continue }
-                -re {\nName( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
-                -re {\nEmail( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
-                -re {[^\r\n]+(?=[\r\n])} { exp_continue }
+                -re {^Name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
+                -re {^Email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
                 timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
                 eof
               }
@@ -244,11 +253,11 @@ jobs:
           echo "howdy from CI" >"$greeting"
           defaults write "$domain" greeting -string howdy
           defaults write "$domain" colors -array blue
-          RULES='brew: cask font-fira-code$ => Adopt for all Macs
-          dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs
-          apps: example: .*\.config/macelium-example/greeting$ => Adopt for all Macs
-          macos: com\.example\.macelium-example greeting: => Adopt for this Mac only
-          macos: com\.example\.macelium-example colors: => Restore this Mac' \
+          RULES='\n  cask font-fira-code\r?\n => Keep this Mac'"'"'s version, and put it in the repo for all Macs
+          ~/\.config/macelium-example/plain  => Keep this Mac'"'"'s version, and put it in the repo for all Macs
+          example: [^\n]*\.config/macelium-example/greeting => Keep this Mac'"'"'s version, and put it in the repo for all Macs
+          com\.example\.macelium-example greeting: => Keep this Mac'"'"'s version on this Mac only
+          com\.example\.macelium-example colors: => Use the repo'"'"'s version' \
             apply_with "$RUNNER_TEMP/a1.log"
 
           [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] ||
@@ -274,7 +283,7 @@ jobs:
           head=$(git --git-dir="$remote" rev-parse main)
           token >>"$plain"
           line=$(wc -l <"$plain" | tr -d ' ')
-          rules='dotfiles: MM \.config/macelium-example/plain$ => Adopt for all Macs'
+          rules='~/\.config/macelium-example/plain  => Keep this Mac'"'"'s version, and put it in the repo for all Macs'
           # At the remedy, nothing is committed or pushed.
           RULES=$rules AT_REMEDY="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]" \
             REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"

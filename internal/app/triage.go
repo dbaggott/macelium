@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,11 +15,10 @@ import (
 	"github.com/dbaggott/macelium/internal/staterepo"
 )
 
-// apply decides first and executes after. It asks whether to restore every
-// item that has a non-destructive restore or to go through each; asks about
-// every other item on its own either way; shows the decisions and asks once
-// to go ahead; then writes this Mac's overlays, restores the items chosen
-// Restore, and commits the adoptions for every Mac in one change set.
+// apply decides first and executes after: it goes through the items a
+// section at a time (sections.go), shows the decisions and asks once to go
+// ahead, then writes this Mac's overlays, restores the items chosen Restore,
+// and commits the adoptions for every Mac in one change set.
 
 // entry is an item apply triages, with the component that found it.
 type entry struct {
@@ -51,49 +49,61 @@ func (s *Session) triageEntries() []entry {
 	return entries
 }
 
-// restorable reports whether restoring all chooses e: its item is decided,
-// and its component can make the restore.
+// restorable reports whether a section's "use the repo's version" chooses
+// e: its item is decided and not one to ask about alone, and its component
+// can make the restore.
 func (e entry) restorable() bool {
-	return e.item.Decided() && slices.Contains(e.choices(), component.Restore)
+	return e.item.Decided() && !e.item.Alone && slices.Contains(e.choices(), component.Restore)
 }
 
 // choiceOrder is the order the choices are listed in.
-var choiceOrder = []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore, component.RestoreShared, component.Skip}
+var choiceOrder = []component.Resolution{component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Skip}
 
+// choiceLabel says which way a choice goes: whose version the item ends up
+// with, and where.
 func choiceLabel(r component.Resolution) string {
 	switch r {
 	case component.AdoptAll:
-		return "Adopt for all Macs"
+		return "Keep this Mac's version, and put it in the repo for all Macs"
 	case component.AdoptLocal:
-		return "Adopt for this Mac only"
+		return "Keep this Mac's version on this Mac only"
 	case component.Restore:
-		return "Restore this Mac"
+		return "Use the repo's version"
 	case component.RestoreShared:
-		return "Restore the shared value, removing this Mac's override"
+		return "Use the shared repo value, removing this Mac's override"
 	}
-	return "Skip"
+	return "Skip for now"
 }
 
-// itemChoiceLabel is choiceLabel for an item, which names the values an
-// item this Mac's overlay overrides has: this Mac's, the local one and the
-// shared one.
-func itemChoiceLabel(item component.Item, r component.Resolution) string {
+// itemChoiceLabel is choiceLabel for an entry: in its component's words for
+// a restore it names, and naming the values for an item this Mac's overlay
+// overrides: this Mac's, the override's and the shared one.
+func itemChoiceLabel(e entry, r component.Resolution) string {
+	item := e.item
+	if n, ok := e.c.(component.RestoreNamer); ok && r == component.Restore {
+		choice, _ := n.RestoreName(item)
+		return choice
+	}
 	if item.Override == nil {
 		return choiceLabel(r)
 	}
 	switch r {
 	case component.AdoptAll:
-		return "Keep this Mac's value, for all Macs, removing the override"
+		return "Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override"
 	case component.AdoptLocal:
-		return "Keep this Mac's value, for this Mac only"
+		return "Keep this Mac's value on this Mac only, as its override"
 	case component.Restore:
-		return "Restore the local value"
+		return "Use the value this Mac's override sets"
 	}
 	return choiceLabel(r)
 }
 
-// choices returns the choices an entry offers that its component can make.
+// choices returns the choices an entry offers that its component can make:
+// only Skip for a blocked item.
 func (e entry) choices() []component.Resolution {
+	if e.item.Blocked {
+		return []component.Resolution{component.Skip}
+	}
 	var out []component.Resolution
 	for _, r := range choiceOrder {
 		if !e.item.Offers(r) {
@@ -123,103 +133,6 @@ func (e entry) choices() []component.Resolution {
 	return out
 }
 
-// The answers to apply's first question.
-type scope int
-
-const (
-	scopeNone scope = iota
-	scopeAll
-	scopeEach
-)
-
-// askScope asks whether to restore all n, go through each, or make no
-// change, naming the upgrades, which run either way unless no change is
-// made. An empty reply restores all; no reply makes no change.
-func (s *Session) askScope(n, upgrades int) scope {
-	s.println("  y: restore all of them, then decide on the rest one at a time")
-	s.println("  e: go through each item")
-	s.println("  n: make no changes")
-	switch {
-	case upgrades == 1:
-		s.println("The 1 upgrade runs with y or e.")
-	case upgrades > 1:
-		s.printf("The %d upgrades run with y or e.\n", upgrades)
-	}
-	for {
-		answer, ok := s.prompt(fmt.Sprintf("Restore all %d to match the repo, or go through each? [Y/e/n] ", n))
-		if !ok {
-			s.println()
-			return scopeNone
-		}
-		switch strings.ToLower(answer) {
-		case "", "y", "yes":
-			return scopeAll
-		case "e", "each":
-			return scopeEach
-		case "n", "no":
-			return scopeNone
-		}
-	}
-}
-
-func upgradesPhrase(n int) string {
-	if n == 1 {
-		return "1 upgrade"
-	}
-	return strconv.Itoa(n) + " upgrades"
-}
-
-// askItem asks what to do about an entry, the nth of total, offering its
-// choices, and returns the one chosen and whether it asked. An entry with
-// only Skip is skipped without asking.
-func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, asked, ok bool) {
-	item := e.item
-	s.printf("\n(%d of %d) %s: %s\n", n, total, e.c.Name(), item.Summary)
-	switch {
-	case item.Override != nil:
-		s.println("  This Mac: " + item.Current)
-		s.println("  Local:    " + item.Declared + sourceSuffix(item.Source))
-		if item.Override.Source != "" {
-			s.println("  Shared:   " + item.Override.Shared + " (" + item.Override.Source + ")")
-		} else {
-			s.println("  Shared:   not declared")
-		}
-	case item.Current != "" || item.Declared != "":
-		line := "  " + item.Current + " → " + item.Declared
-		if item.Source != "" {
-			line += " (" + item.Source + ")"
-		}
-		s.println(line)
-	}
-	choices := e.choices()
-	if len(choices) == 1 {
-		s.println("  Skipped: macelium has nothing to do about it.")
-		return component.Skip, false, true
-	}
-	def := len(choices)
-	numbers := make([]string, len(choices))
-	for i, r := range choices {
-		label := itemChoiceLabel(item, r)
-		if r == component.Restore && item.Destructive {
-			label += " (removes it)"
-		} else if r == component.Restore && !item.Prompts {
-			def = i + 1
-		}
-		numbers[i] = strconv.Itoa(i + 1)
-		s.printf("  %d) %s\n", i+1, label)
-	}
-	question := "Choose " + strings.Join(numbers[:len(numbers)-1], ", ") + " or " + numbers[len(numbers)-1]
-	for {
-		answer, ok := s.ask(question, strconv.Itoa(def))
-		if !ok {
-			return "", true, false
-		}
-		if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(choices) {
-			return choices[i-1], true, true
-		}
-	}
-}
-
 // sourceSuffix names where a value came from, after it, or nothing when
 // that is unknown, as for an app's local value.
 func sourceSuffix(source string) string {
@@ -227,69 +140,6 @@ func sourceSuffix(source string) string {
 		return ""
 	}
 	return " (" + source + ")"
-}
-
-// decide asks about every entry, naming the upgrades, and returns the
-// decisions, and whether it asked about any one item and whether it asked
-// the scope question. ok is false when apply is to make no change, with
-// status its exit status.
-func (s *Session) decide(entries []entry, upgrades int) (decisions []decision, asked, scoped bool, status int, ok bool) {
-	n := 0
-	for _, e := range entries {
-		if e.restorable() {
-			n++
-		}
-	}
-	each := true
-	if n > 0 {
-		scoped = true
-		s.println()
-		switch s.askScope(n, upgrades) {
-		case scopeNone:
-			s.println("No changes made.")
-			return nil, false, scoped, 0, false
-		case scopeAll:
-			each = false
-		}
-	}
-	var ask []entry
-	for _, e := range entries {
-		if !each && e.restorable() {
-			decisions = append(decisions, decision{e, component.Restore})
-		} else {
-			ask = append(ask, e)
-		}
-	}
-	for i, e := range ask {
-		choice, prompted, ok := s.askItem(e, i+1, len(ask))
-		if !ok {
-			return nil, false, scoped, 1, false
-		}
-		decisions = append(decisions, decision{e, choice})
-		asked = asked || prompted
-	}
-	return decisions, asked, scoped, 0, true
-}
-
-// printDecisions prints the decisions grouped by choice, then the
-// upgrades.
-func (s *Session) printDecisions(decisions []decision, upgrades int) {
-	s.println("\nDecisions:")
-	for _, r := range choiceOrder {
-		var lines []string
-		for _, d := range decisions {
-			if d.choice == r {
-				lines = append(lines, d.c.Name()+": "+d.item.Summary)
-			}
-		}
-		if len(lines) > 0 {
-			s.printf("  %s (%d):\n", choiceLabel(r), len(lines))
-			s.println(component.Indent(component.Indent(strings.Join(lines, "\n"))))
-		}
-	}
-	if upgrades > 0 {
-		s.printf("  And the %s the plan lists.\n", upgradesPhrase(upgrades))
-	}
 }
 
 // cannotSkip returns the refusals of the components that say a restore
@@ -427,8 +277,10 @@ func chosen(decisions []decision, c component.Component, r component.Resolution)
 
 // execute carries out the decisions: this Mac's overlay writes, the
 // restores in registry order, then one change set for every adoption for
-// every Mac, after whose push the dotfiles it changed are brought in line. It returns apply's exit status.
-func (s *Session) execute(decisions []decision) int {
+// every Mac, after whose push the dotfiles it changed are brought in line.
+// upgrade is whether brew bundle may upgrade. It returns apply's exit
+// status.
+func (s *Session) execute(decisions []decision, upgrade bool) int {
 	x := s.executor()
 	env := s.env()
 	var adopting []component.Component
@@ -482,7 +334,7 @@ func (s *Session) execute(decisions []decision) int {
 	}
 	for _, c := range s.components {
 		if p, ok := c.(component.Preparer); ok {
-			p.PrepareRestore()
+			p.PrepareRestore(upgrade)
 		}
 	}
 	s.useStepLog(s.applyLog())

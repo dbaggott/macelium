@@ -25,7 +25,11 @@ type Component struct {
 	guard component.Check
 }
 
-var _ component.Restorer = (*Component)(nil)
+var (
+	_ component.Restorer     = (*Component)(nil)
+	_ component.Describer    = (*Component)(nil)
+	_ component.RestoreNamer = (*Component)(nil)
+)
 
 func New() component.Component { return NewComponent() }
 
@@ -142,26 +146,36 @@ func compare(dir Dir, hook string) (component.Item, bool, error) {
 	info, _ := os.Stat(path)
 	v, ours := marker(text)
 	item.Kind = component.Modified
+	// A reinstall that loses and moves nothing is silent, one that replaces
+	// the operator's hook or edits is asked about alone, and one whose
+	// install always fails is blocked.
+	silent, alone, blocked := false, false, false
 	switch {
 	case !exists:
 		item.Kind, item.Current = component.Missing, "missing"
 		item.Summary = hook + ": missing from " + dir.Path
+		silent = true
 	case !ours && paths.Exists(path+".local"):
 		item.Current = "not macelium's"
 		item.Summary = fmt.Sprintf("%s: %s is not macelium's, and %s.local exists too: merge them into %s.local and remove %s before reinstalling", hook, path, path, path, path)
+		blocked = true
 	case !ours:
 		item.Current = "not macelium's"
 		item.Summary = fmt.Sprintf("%s: %s is not macelium's; reinstalling moves it to %s.local, which runs first", hook, path, hook)
+		alone = true
 	case v != fmt.Sprint(Version):
 		item.Current = "macelium-guard v" + v
 		item.Summary = fmt.Sprintf("%s: macelium-guard v%s, and this macelium writes v%d", hook, v, Version)
+		silent = true
 	case text != Script(hook):
 		item.Current = "changed"
 		item.Summary = hook + ": differs from what this macelium writes"
+		alone = true
 	case info == nil || info.Mode().Perm()&0o111 == 0:
 		// git skips a hook it cannot execute.
 		item.Current = "not executable"
 		item.Summary = hook + ": " + path + " is not executable, so git does not run it"
+		silent = true
 	default:
 		return item, false, nil
 	}
@@ -170,8 +184,19 @@ func compare(dir Dir, hook string) (component.Item, bool, error) {
 		item.Summary += fmt.Sprintf(" (%s, where macelium writes no hooks: to scan commits and pushes made by hand, put the hook in %s yourself)", dir.Foreign, dir.Path)
 	} else {
 		item.Resolutions = []component.Resolution{component.Restore}
+		item.Silent, item.Alone, item.Blocked = silent, alone, blocked
 	}
 	return item, true, nil
+}
+
+// Describe names a hook's item by the hook, and how it differs.
+func (c *Component) Describe(_ *component.Env, item component.Item) (string, string, bool) {
+	return strings.TrimPrefix(item.Key, "guard:hook:") + " hook (secret scan)", item.Current, true
+}
+
+// RestoreName names a hook's restore as reinstalling it.
+func (c *Component) RestoreName(component.Item) (string, string) {
+	return "Reinstall macelium's hook", "Install"
 }
 
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {

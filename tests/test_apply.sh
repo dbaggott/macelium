@@ -10,7 +10,7 @@ test_apply_runs_steps_in_order() {
   mkdir -p "$HOME/.config/macelium"
   echo 'brew "tree"' >"$HOME/.config/macelium/Brewfile.local"
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty y -- "$tool" apply
+  run_tty r r r y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Apply complete"
   assert_order "$STUB_LOG" \
@@ -40,7 +40,7 @@ test_apply_logs_its_brew_bundle_and_mise_install_steps() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_OUTPUT=$'Using hello\nInstalling tree\nUpgrading wget\nTapping some/tap\nDownloading tree.tar.gz'
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   local log
   log=$(apply_log_path)
@@ -63,7 +63,7 @@ test_apply_stops_when_brew_bundle_fails() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_FAILS=1
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 1
   assert_order "$out" "Failed, exit status 1:" "Error: the bundle failed" "macelium apply: stopped: brew bundle, the state repo's Brewfile failed"
   assert_contains "$(apply_log_path)" "Error: the bundle failed"
@@ -77,7 +77,7 @@ test_apply_says_what_to_do_when_macos_refuses_a_cask_upgrade() {
   export STUB_BREW_BUNDLE_OUTPUT="chown: /Applications/Shottr.app/Contents: Operation not permitted
 Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app'."
   export STUB_BREW_BUNDLE_FAILS=1
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 1
   assert_order "$out" "Error: the bundle failed" "App Management (System Settings → Privacy & Security → App Management)" \
     "mv /opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app ~/.Trash/" "macelium apply: stopped: brew bundle, the state repo's Brewfile failed"
@@ -86,7 +86,7 @@ Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shott
 test_apply_declined_changes_nothing() {
   make_state macelium.conf $'contract 1\n' \
     apps/one/after-apply $'echo "hook one ran" >>"$STUB_LOG"\n'
-  run_tty n -- "$tool" apply
+  run_tty r n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes made."
   assert_not_contains "$STUB_LOG" "hook one ran"
@@ -175,9 +175,10 @@ test_apply_upgrades_itself_first_when_the_brewfile_does_not_list_it() {
 test_apply_continuing_without_the_self_upgrade_holds_macelium_back() {
   make_outdated_self_listed
   export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello'
-  run_tty 2 y -- "$tool" apply
+  run_tty 2 y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "3) Stop" "Homebrew: upgrades available" "Formula hello" "Apply the 1 to upgrade?" "Apply complete"
+  assert_order "$out" "3) Stop" "1 Homebrew upgrade" "Homebrew upgrades (1)" "Formulae:   hello" "Run them? [y/N]" \
+    "Upgrade   1 Homebrew package" "Go ahead? [Y/n]" "Apply complete"
   assert_not_contains "$out" "Formula dbaggott/tap/macelium"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=macelium dbaggott/tap/macelium"
   assert_not_contains "$STUB_LOG" "brew upgrade"
@@ -189,7 +190,7 @@ test_apply_continuing_with_only_macelium_to_upgrade_has_nothing_to_do() {
   run_tty 2 -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes. This machine matches the state repo."
-  assert_not_contains "$out" "to upgrade?"
+  assert_not_contains "$out" "Run them?"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
@@ -226,9 +227,9 @@ test_apply_stops_when_the_upgraded_macelium_is_not_under_the_prefix() {
 test_apply_with_macelium_pinned_names_the_upgrade_and_goes_on() {
   make_outdated_self_listed
   export STUB_BREW_SELF_PINNED=1 STUB_BREW_OUTDATED=$'Formula hello'
-  run_tty y -- "$tool" apply
+  run_tty y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading." "Formula hello" "Apply the 1 to upgrade?" "Apply complete"
+  assert_order "$out" "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading." "Formulae:   hello" "Run them? [y/N]" "Apply complete"
   assert_not_contains "$out" "3) Stop"
   assert_not_contains "$STUB_LOG" "brew upgrade"
 }
@@ -236,7 +237,7 @@ test_apply_with_macelium_pinned_names_the_upgrade_and_goes_on() {
 test_apply_after_a_self_upgrade_asks_nothing_of_it() {
   make_outdated_self_listed
   export MACELIUM_UPGRADED_FROM=0.0.1 STUB_BREW_OUTDATED=$'Formula hello'
-  run_tty y -- "$tool" apply
+  run_tty y y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "upgraded from 0.0.1"
   assert_contains "$out" "Apply complete"
@@ -250,9 +251,10 @@ test_apply_after_a_self_upgrade_asks_nothing_of_it() {
 test_apply_with_a_failed_self_check_warns_and_goes_on() {
   make_outdated_self_listed
   export STUB_BREW_OUTDATED_FAILS=1 STUB_BREW_OUTDATED=$'Formula hello'
-  run_tty y -- "$tool" apply
+  run_tty y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Formula hello" "Warning: could not check for a newer macelium: \`brew outdated --json=v2 dbaggott/tap/macelium\` exited 1:" "Apply complete"
+  assert_order "$out" "1 Homebrew upgrade" "Warning: could not check for a newer macelium: \`brew outdated --json=v2 dbaggott/tap/macelium\` exited 1:" \
+    "Formulae:   hello" "Apply complete"
   assert_not_contains "$out" "3) Stop"
   assert_not_contains "$STUB_LOG" "brew upgrade"
 }
@@ -363,11 +365,87 @@ test_apply_after_a_self_upgrade_stops_on_a_newer_contract() {
 test_apply_exports_each_domain_once_per_comparison() {
   make_state macelium.conf $'contract 1\n' \
     macos.sh $'setting com.example.a one string x\nsetting com.example.a two string y\nsetting --current-host com.example.a three string z\nsetting --current-host com.example.a four string w\n'
-  run_tty y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   local n
   n=$(grep -cxF "defaults export com.example.a -" "$STUB_LOG")
   ((n == 2)) || fail "exported com.example.a $n times, expected 2"
   n=$(grep -cxF "defaults -currentHost export com.example.a -" "$STUB_LOG")
   ((n == 2)) || fail "exported com.example.a for the current host $n times, expected 2"
+}
+
+# apply says in a line what differs, then the plan's warnings, then goes
+# through the sections; a failed check is reported, and apply stops before
+# any section.
+test_apply_prints_the_plans_warnings_after_the_overview_line() {
+  make_state macelium.conf $'contract 1\n'
+  rm -f "$state/Brewfile"
+  mkdir -p "$HOME/.config/macelium"
+  echo 'brew "jq"' >"$HOME/.config/macelium/Brewfile.local"
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  run_tty r y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "1 file differs" "Warning: macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile" \
+    "── Files (1)" "Apply complete"
+  assert_not_contains "$out" "Plan:"
+}
+
+test_apply_with_a_failed_check_reports_it_and_stops_before_any_section() {
+  make_state macelium.conf $'contract 1\n' apps/one/check $'echo broken >&2\nexit 1\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  run_tty -- "$tool" apply
+  assert_status 1
+  assert_order "$out" "Check 'hooks' failed: \`apps/one/check\` exited 1:" "broken" "No changes made."
+  assert_not_contains "$out" "── Files"
+  assert_not_contains "$out" "file differs"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+}
+
+# The upgrades are a question of their own, defaulting to no. Declining them
+# still makes the other choices, with brew bundle told to upgrade nothing.
+test_apply_declining_the_upgrades_still_applies_the_rest_without_upgrading() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED=$'Formula hello\nCask zen'
+  run_tty r '' y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "1 file differs · 2 Homebrew upgrades" "── Files (1)" "── Homebrew upgrades (2)" "Casks:      zen" "Formulae:   hello" \
+    "Run them? [y/N]" "Use the repo's version   ~/.zshrc" "Go ahead? [Y/n]" "Apply complete"
+  assert_not_contains "$out" "Upgrade   "
+  assert_contains "$STUB_LOG" "chezmoi apply --force"
+  assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
+}
+
+test_apply_running_the_upgrades_lets_brew_bundle_upgrade() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
+  run_tty r y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Use the repo's version   ~/.zshrc" "Upgrade                  1 Homebrew package" "Apply complete"
+  assert_contains "$STUB_LOG" "brew bundle --file=-"
+  assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
+}
+
+# A dotfile's line says which side changed and what the repo's version
+# changes; its screen shows its diff with the sides labeled, in a gutter, cut
+# short when long, and d shows it all, then the choices again.
+test_apply_shows_a_files_diff_with_its_sides_labeled() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=$'MM .zshrc\n M .vimrc\n'
+  local diff i
+  diff=$'diff --git a/.vimrc b/.vimrc\nindex 1..2 100644\n--- a/.vimrc\n+++ b/.vimrc\n@@ -1 +1 @@\n-set number\n+set nonumber\n'
+  diff+=$'diff --git a/.zshrc b/.zshrc\nindex 3..4 100644\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1,40 +1,1 @@\n+export EDITOR=vim\n'
+  for i in $(seq 1 40); do diff+="-line $i"$'\n'; done
+  export STUB_CHEZMOI_DIFF=$diff
+  run_tty m d 2 2 -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "2 files differ" "── Files (2)" "1.   ~/.zshrc   edited on this Mac    repo version: +1 −40" \
+    "2.   ~/.vimrc   changed in the repo   repo version: +1 −1" \
+    "── 1 of 2 · ~/.zshrc · edited on this Mac" "--- this Mac" "+++ repo" "@@ -1,40 +1,1 @@" "export EDITOR=vim" "-line 26" \
+    "… 14 more lines (d to show all)" "Choose 1–2, or d to show the whole diff [1]:" "-line 40" \
+    "── 2 of 2 · ~/.vimrc · changed in the repo" "+set nonumber" "No changes made."
+  assert_contains "$out" "  │ --- this Mac"
+  # The whole diff scrolls the choices away, so they are shown again.
+  [[ $(grep -cx "  1) Use the repo's version" "$out") == 3 ]] || fail "the choices were not shown again after the whole diff"
+  assert_not_contains "$out" "a/.zshrc"
+  assert_not_contains "$out" "MM .zshrc"
 }

@@ -28,9 +28,10 @@ func (s *Session) interactive(name string, args ...string) int {
 	return run.Status(err)
 }
 
-// Apply offers a newer macelium first (selfupgrade.go), then prints the
-// plan, asks what to do about each item, and carries out the decisions
-// (triage.go).
+// Apply offers a newer macelium first (selfupgrade.go), then compares this
+// Mac with the state repo, says in a line what differs, goes through it a
+// section at a time (sections.go), asks about the upgrades, and once it has
+// the go-ahead carries out the decisions (triage.go).
 func (s *Session) Apply() int {
 	if !s.requireTerminal() {
 		return 1
@@ -69,73 +70,88 @@ func (s *Session) Apply() int {
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
 	s.settlePending(true, true)
-	s.printPlan()
+	_, _, warnings := s.planSections()
 	if s.failedChecks() != "" {
-		s.println("No changes made.")
+		s.printFailedChecks()
+		s.printPlanWarnings(warnings)
+		s.println("\nNo changes made.")
 		return 1
 	}
-	entries := s.triageEntries()
-	upgrades := s.tally().upgrade
-	if len(entries)+upgrades == 0 {
+	secs, silent := sections(s.triageEntries())
+	upgrades := s.upgradeItems()
+	// Read before the warnings print, so a chezmoi diff that fails is one
+	// of them.
+	for _, sec := range secs {
+		for _, e := range sec.entries {
+			if e.item.Target != "" {
+				s.diffs()
+			}
+		}
+	}
+	awaiting, held := s.awaitingSections()
+	work := len(secs)+len(silent)+len(upgrades) > 0
+	line := s.overview(secs, silent, len(upgrades))
+	s.println()
+	switch {
+	case work:
+		s.println(line)
+	case line != "":
+		// Only a Summarizer's sentence, such as the commits the checkout lacks.
+		s.println("Nothing to apply. " + line)
+	default:
+		s.println(matchesLine(held))
+	}
+	s.printPlanWarnings(warnings)
+	s.printf("%s", awaiting)
+	if !work {
 		return 0
 	}
-	var decisions []decision
-	if len(entries) == 0 {
-		s.println()
-		if s.confirm(fmt.Sprintf("Apply the %d to upgrade?", upgrades), false) != 0 {
-			s.println("No changes made.")
-			return 0
-		}
-	} else {
-		var asked, scoped, ok bool
-		var status int
-		if decisions, asked, scoped, status, ok = s.decide(entries, upgrades); !ok {
-			return status
-		}
-		changes := false
-		for _, d := range decisions {
-			changes = changes || d.choice != component.Skip
-		}
-		if !changes && upgrades == 0 {
-			s.println("\nNo changes made.")
-			return 0
-		}
-		// A skipped item a restore would still change, or an adopted one no
-		// edit can stop it changing, stops apply before anything runs.
-		refused := s.cannotSkip(decisions, component.Skip)
-		for _, r := range s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal) {
-			if s.noEdit(r) {
-				refused = append(refused, r)
-			}
-		}
-		if len(refused) > 0 {
-			lines := make([]string, len(refused))
-			for i, r := range refused {
-				lines[i] = refusalLine(r.Refusal)
-			}
-			s.println("\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:")
-			s.println(component.Indent(strings.Join(lines, "\n")))
-			s.println("brew bundle cannot be kept from them. Choose Restore for them, or edit the Brewfile yourself, then run macelium apply again.")
-			s.printStopped("no changes made")
+	decisions, status, ok := s.decide(secs, silent)
+	if !ok {
+		return status
+	}
+	upgrade := false
+	if len(upgrades) > 0 {
+		if upgrade, ok = s.askUpgrades(upgrades); !ok {
 			return 1
 		}
-		// Restoring all, with nothing else to decide, was the go-ahead. With
-		// no question asked at all, only upgrades are left to make.
-		switch {
-		case asked:
-			s.printDecisions(decisions, upgrades)
-			s.println()
-			if s.confirm("Go ahead?", true) != 0 {
-				s.println("No changes made.")
-				return 0
-			}
-		case !scoped:
-			s.println()
-			if s.confirm(fmt.Sprintf("Apply the %d to upgrade?", upgrades), false) != 0 {
-				s.println("No changes made.")
-				return 0
-			}
+	}
+	changes := upgrade
+	for _, d := range decisions {
+		changes = changes || d.choice != component.Skip
+	}
+	if !changes {
+		s.println("\nNo changes made.")
+		return 0
+	}
+	// A skipped item a restore would still change, or an adopted one no edit
+	// can stop it changing, stops apply before anything runs.
+	refused := s.cannotSkip(decisions, component.Skip)
+	for _, r := range s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal) {
+		if s.noEdit(r) {
+			refused = append(refused, r)
 		}
 	}
-	return s.execute(decisions)
+	if len(refused) > 0 {
+		lines := make([]string, len(refused))
+		for i, r := range refused {
+			lines[i] = refusalLine(r.Refusal)
+		}
+		s.println("\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:")
+		s.println(component.Indent(strings.Join(lines, "\n")))
+		s.println("brew bundle cannot be kept from them. Choose \"" + choiceLabel(component.Restore) + "\" for them, or edit the Brewfile yourself, then run macelium apply again.")
+		s.printStopped("no changes made")
+		return 1
+	}
+	n := 0
+	if upgrade {
+		n = len(upgrades)
+	}
+	s.printReady(decisions, n)
+	s.println()
+	if s.confirm("Go ahead?", true) != 0 {
+		s.println("No changes made.")
+		return 0
+	}
+	return s.execute(decisions, upgrade)
 }

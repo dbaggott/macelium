@@ -200,3 +200,41 @@ func TestCheckWithoutACheckoutFails(t *testing.T) {
 		t.Errorf("%+v", c.Guard())
 	}
 }
+
+// A reinstall that loses and moves nothing is silent; one that replaces the
+// operator's hook or edits is asked about alone; one whose install always
+// fails is blocked.
+func TestOnlyAReinstallThatLosesNothingIsSilent(t *testing.T) {
+	repo := newRepo(t)
+	hooks := filepath.Join(repo, ".git", "hooks")
+	c, items := check(t, repo)
+	for _, item := range items {
+		if !item.Silent || item.Blocked {
+			t.Errorf("missing: %+v", item)
+		}
+	}
+	if err := c.Restore(&componenttest.Executor{}, &component.Env{Repo: repo}, items); err != nil {
+		t.Fatal(err)
+	}
+	pre, push := filepath.Join(hooks, "pre-commit"), filepath.Join(hooks, "pre-push")
+	if err := os.Chmod(pre, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(push, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, items = check(t, repo)
+	if len(items) != 2 || !items[0].Silent || items[0].Alone || items[1].Silent || !items[1].Alone || items[1].Blocked {
+		t.Errorf("not executable, then not macelium's: %+v", items)
+	}
+	if err := os.WriteFile(push+".local", []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pre, []byte(strings.Replace(Script("pre-commit"), "\n", "\n# edited\n", 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, items = check(t, repo)
+	if len(items) != 2 || items[0].Silent || !items[0].Alone || items[0].Current != "changed" || !items[1].Blocked || items[1].Silent {
+		t.Errorf("changed, then not macelium's with a .local: %+v", items)
+	}
+}
