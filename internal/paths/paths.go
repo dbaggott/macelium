@@ -43,6 +43,12 @@ func WriteAtomic(path string, data []byte, perm os.FileMode) error {
 		_ = tmp.Close()
 		return err
 	}
+	// On disk before the rename, so a crash leaves the old file or the new
+	// one, never an empty one.
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}

@@ -163,3 +163,34 @@ func TestWriteRemovesAFileLeftWithOnlyCommentsAndBlankLines(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestWriteKeepsTheModeAndWritesThroughASymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "managed")
+	if err := os.WriteFile(target, []byte("color blue\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "config")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Read(path, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set("color", "red"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Write(); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced: %v", err)
+	}
+	if data, _ := os.ReadFile(target); string(data) != "color RED\n" {
+		t.Errorf("the target holds %q", data)
+	}
+	if info, _ := os.Stat(target); info.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v", info.Mode().Perm())
+	}
+}

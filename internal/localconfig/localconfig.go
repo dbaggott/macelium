@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/paths"
@@ -128,14 +129,23 @@ func (f *File) Reset(key string) {
 }
 
 // Write writes the file whole, or removes it when it holds nothing but
-// comments and blank lines.
+// comments and blank lines. A file that is a symlink, as a dotfile manager
+// may make it, is written or removed where the link points, keeping its
+// mode.
 func (f *File) Write() error {
-	for _, l := range f.lines {
-		if _, _, ok := split(l); ok {
-			return paths.WriteAtomic(f.path, []byte(strings.Join(f.lines, "\n")+"\n"), 0o644)
+	path, mode := f.path, os.FileMode(0o644)
+	if target, err := filepath.EvalSymlinks(f.path); err == nil {
+		path = target
+		if info, err := os.Stat(target); err == nil {
+			mode = info.Mode().Perm()
 		}
 	}
-	if err := os.Remove(f.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	for _, l := range f.lines {
+		if _, _, ok := split(l); ok {
+			return paths.WriteAtomic(path, []byte(strings.Join(f.lines, "\n")+"\n"), mode)
+		}
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
