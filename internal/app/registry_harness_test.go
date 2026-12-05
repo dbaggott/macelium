@@ -124,9 +124,9 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	s, out := harnessSession(t)
 	s.findCheckout()
 	s.runChecks(true, component.Checkout, component.Machine)
-	for _, scope := range []string{"e", "r"} {
+	for _, scope := range []string{"e", "t"} {
 		out.Reset()
-		overrideAnswers(s, out, scope, "r")
+		overrideAnswers(s, out, scope, "t")
 		decisions, _, ok := s.decide(sections(s.triageEntries()))
 		if !ok {
 			t.Fatalf("%s: no decisions\n%s", scope, out)
@@ -141,7 +141,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 			t.Errorf("%s: the harness item was not chosen Restore: %+v", scope, decisions)
 		}
 		if scope == "e" {
-			for _, want := range []string{"1 of 1 · harness ─", "  thing: here → there\n  here → there (harness)\n\n  r) Use the repo's version\n  s) Skip for now\n"} {
+			for _, want := range []string{"1 of 1 · harness ─", "  thing: here → there\n  here → there (harness)\n\n  t) Update this Mac from state\n  s) Skip for now\n"} {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("triage lacks %q:\n%s", want, out)
 				}
@@ -260,8 +260,8 @@ func TestAnOverriddenItemGetsTheThreeValuesAndRestoreShared(t *testing.T) {
 	}
 	want := "  thing: here → local\n" +
 		"  This Mac: here\n  Local:    local (/local/file)\n  Shared:   shared (shared/file)\n\n" +
-		"  r) Use the value this Mac's override sets\n  h) Use the shared repo value, removing this Mac's override\n" +
-		"  m) Keep and adopt this Mac's value, removing this Mac's override\n" +
+		"  t) Use the value this Mac's override sets\n  h) Use the shared state value, removing this Mac's override\n" +
+		"  m) Update state from this Mac, removing this Mac's override\n" +
 		"  l) Keep this Mac's value on this Mac only, as its override\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)

@@ -5,6 +5,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -114,16 +115,14 @@ func TestArrowsWrapAround(t *testing.T) {
 	}
 }
 
-func TestALetterHighlightsItsChoiceAndEnterTakesIt(t *testing.T) {
-	st, _, finished := press(menu(NoDefault), "m")
-	if finished || st.cur != 1 {
-		t.Fatalf("m: finished %v, cur %d", finished, st.cur)
+func TestALetterTakesItsChoiceAtOnce(t *testing.T) {
+	for _, typed := range []string{"m", "M"} {
+		if _, chosen, finished := press(menu(0), typed); !finished || chosen != 1 {
+			t.Errorf("%s: chose %d, finished %v", typed, chosen, finished)
+		}
 	}
-	if _, chosen, _ := press(menu(NoDefault), "M\r"); chosen != 1 {
-		t.Errorf("M then Enter chose %d", chosen)
-	}
-	if st, _, _ := press(menu(0), "z"); st.cur != 0 {
-		t.Errorf("a letter no choice has moved the highlight to %d", st.cur)
+	if st, _, finished := press(menu(0), "z"); finished || st.cur != 0 {
+		t.Errorf("a letter no choice has: finished %v, highlight %d", finished, st.cur)
 	}
 }
 
@@ -140,7 +139,7 @@ func TestEscAndCtrlDQuit(t *testing.T) {
 func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 	k := newKeys("\033[B\ry\r")
 	var w bytes.Buffer
-	chosen, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, Menu{Question: "Which?", Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}}, 80, true)
+	chosen, ok, _ := run(&w, k.r, k.soon, func(unix.Signal) {}, Menu{Question: "Which?", Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}}, 80, true)
 	if !ok || chosen != 0 {
 		t.Fatalf("chose %d, ok %v", chosen, ok)
 	}
@@ -155,12 +154,85 @@ func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 	}
 }
 
+// After an answering letter, an Enter that soon reads is dropped, and any
+// other key it reads is handed back; a key past soon's deadline is left
+// unread.
+func TestRunDropsAnEnterSoonAfterAnAnsweringLetter(t *testing.T) {
+	for _, tc := range []struct {
+		after    time.Duration
+		key      byte
+		wantNext string
+		wantLeft bool
+	}{
+		{20 * time.Millisecond, '\r', "", false},
+		{20 * time.Millisecond, '\n', "", false},
+		{20 * time.Millisecond, 'y', "y", false},
+		{400 * time.Millisecond, '\r', "", true},
+	} {
+		// The key is typed tc.after the menu starts waiting for it.
+		later, waiting := make(chan byte, 1), make(chan struct{})
+		go func() {
+			<-waiting
+			time.Sleep(tc.after)
+			later <- tc.key
+		}()
+		soon := func() (byte, bool) {
+			close(waiting)
+			select {
+			case b := <-later:
+				return b, true
+			case <-time.After(300 * time.Millisecond):
+				return 0, false
+			}
+		}
+		var w bytes.Buffer
+		chosen, ok, next := run(&w, strings.NewReader("m"), soon, func(unix.Signal) {}, menu(0), 80, false)
+		if !ok || chosen != 1 || string(next) != tc.wantNext {
+			t.Errorf("%q after %v: chose %d, ok %v, handed on %q, want %q", tc.key, tc.after, chosen, ok, next, tc.wantNext)
+		}
+		select {
+		case <-later:
+			if !tc.wantLeft {
+				t.Errorf("%q after %v: read only after the menu", tc.key, tc.after)
+			}
+		case <-time.After(500 * time.Millisecond):
+			if tc.wantLeft {
+				t.Errorf("%q after %v: read by the menu, past the deadline", tc.key, tc.after)
+			}
+		}
+	}
+	// A Ctrl-C after the letter interrupts, and a Ctrl-Z suspends, keeping
+	// the answer.
+	for _, tc := range []struct {
+		typed string
+		sig   unix.Signal
+		ok    bool
+	}{{"m\x03", unix.SIGINT, false}, {"m\x1a", unix.SIGTSTP, true}} {
+		k := newKeys(tc.typed)
+		var w bytes.Buffer
+		var raised []unix.Signal
+		_, ok, next := run(&w, k.r, k.soon, func(sig unix.Signal) { raised = append(raised, sig) }, menu(0), 80, false)
+		if ok != tc.ok || next != nil || len(raised) != 1 || raised[0] != tc.sig {
+			t.Errorf("%q: ok %v, handed on %q, raised %v", tc.typed, ok, next, raised)
+		}
+	}
+	// Enter, which answers by the highlight, waits for nothing more.
+	k := newKeys("\r\r")
+	var w bytes.Buffer
+	if _, _, next := run(&w, k.r, k.soon, func(unix.Signal) {}, menu(0), 80, false); next != nil {
+		t.Errorf("Enter handed on %q", next)
+	}
+	if rest, _ := io.ReadAll(k.r); string(rest) != "\r" {
+		t.Errorf("Enter left %q unread, want %q", rest, "\r")
+	}
+}
+
 // Ctrl-Z suspends, then the menu is drawn again and goes on.
 func TestRunSuspendsOnCtrlZAndGoesOn(t *testing.T) {
 	k := newKeys("\x1a\033[B\r")
 	var w bytes.Buffer
 	suspended := 0
-	chosen, ok := run(&w, k.r, k.soon, func(sig unix.Signal) { suspended += map[unix.Signal]int{unix.SIGTSTP: 1}[sig] }, menu(NoDefault), 80, false)
+	chosen, ok, _ := run(&w, k.r, k.soon, func(sig unix.Signal) { suspended += map[unix.Signal]int{unix.SIGTSTP: 1}[sig] }, menu(NoDefault), 80, false)
 	if !ok || chosen != 0 || suspended != 1 {
 		t.Fatalf("chose %d, ok %v, suspended %d times", chosen, ok, suspended)
 	}
@@ -174,7 +246,7 @@ func TestRunRaisesAnInterruptOnCtrlC(t *testing.T) {
 	k := newKeys("\x03")
 	var w bytes.Buffer
 	var raised []unix.Signal
-	if _, ok := run(&w, k.r, k.soon, func(sig unix.Signal) { raised = append(raised, sig) }, menu(0), 80, false); ok {
+	if _, ok, _ := run(&w, k.r, k.soon, func(sig unix.Signal) { raised = append(raised, sig) }, menu(0), 80, false); ok {
 		t.Error("Ctrl-C answered the menu")
 	}
 	if len(raised) != 1 || raised[0] != unix.SIGINT {
@@ -188,7 +260,7 @@ func TestRunRaisesAnInterruptOnCtrlC(t *testing.T) {
 func TestRunWithNoAnswerChoosesNothing(t *testing.T) {
 	k := newKeys("\033[B")
 	var w bytes.Buffer
-	if _, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, menu(NoDefault), 80, true); ok {
+	if _, ok, _ := run(&w, k.r, k.soon, func(unix.Signal) {}, menu(NoDefault), 80, true); ok {
 		t.Error("end-of-file answered the menu")
 	}
 	if strings.Contains(w.String(), "✔") {
@@ -205,14 +277,14 @@ func TestLinesShowTheHighlightTheKeysAndTheHint(t *testing.T) {
 		"    \033[94mUse it\033[0m  \033[2mr\033[0m",
 		"    Keep it  \033[2mm\033[0m",
 		"    Neither",
-		"  \033[2m" + hintNone + "\033[0m",
+		"  \033[2m" + hint + "\033[0m",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
 	st.cur = 0
 	got = st.lines(80, false)
-	if got[0] != "  \033[1m❯ \033[0m\033[1mUse it\033[0m  \033[2mr\033[0m" || !strings.Contains(got[3], hintHighlight) {
+	if got[0] != "  \033[1m❯ \033[0m\033[1mUse it\033[0m  \033[2mr\033[0m" || !strings.Contains(got[3], hint) {
 		t.Errorf("highlighted, without color: %q", got)
 	}
 }
@@ -223,7 +295,7 @@ func TestLinesShowTheHighlightTheKeysAndTheHint(t *testing.T) {
 // A menu whose choices have no letters says nothing of letters.
 func TestTheHintLeavesOutLettersWhenNoChoiceHasOne(t *testing.T) {
 	st := newMenuState(Menu{Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}})
-	for _, want := range []string{"↑↓ choose · esc quit", "choose one first: ↑↓"} {
+	for _, want := range []string{"↑↓ move · enter to choose · esc quit", "choose one first: ↑↓"} {
 		lines := st.lines(80, false)
 		if got := lines[len(lines)-1]; got != "  \033[2m"+want+"\033[0m" {
 			t.Errorf("hint %q, want %q", got, want)
@@ -231,8 +303,27 @@ func TestTheHintLeavesOutLettersWhenNoChoiceHasOne(t *testing.T) {
 		st.press(key{kind: keyEnter})
 	}
 	st.press(key{kind: keyDown})
-	if lines := st.lines(80, false); !strings.Contains(lines[len(lines)-1], "enter select · ↑↓ move · esc quit") {
+	if lines := st.lines(80, false); !strings.Contains(lines[len(lines)-1], hintNoLetters) {
 		t.Errorf("hint %q", lines[len(lines)-1])
+	}
+}
+
+// A mark is drawn apart from the rest of its label, on each line it is
+// wrapped onto, its color only in color.
+func TestLabelLinesDrawMarks(t *testing.T) {
+	c := Choice{Label: "Update this Mac from state", Color: "\033[94m", Marks: []Mark{{Text: "this Mac", Bold: true}, {Text: "state", Color: "\033[33m"}}}
+	got := c.labelLines(11, false, true)
+	want := []string{
+		"\033[94mUpdate \033[0m\033[1m\033[94mthis\033[0m",
+		"\033[1m\033[94mMac\033[0m\033[94m from\033[0m",
+		"\033[33mstate\033[0m",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("in color: got\n%q\nwant\n%q", got, want)
+	}
+	got = c.labelLines(80, false, false)
+	if want := "Update \033[1mthis Mac\033[0m from state"; len(got) != 1 || got[0] != want {
+		t.Errorf("without color: got %q, want %q", got, want)
 	}
 }
 
@@ -253,10 +344,19 @@ func TestLinesWrapToTheTerminalsWidth(t *testing.T) {
 	}
 	k := newKeys("\033[B\r")
 	var w bytes.Buffer
-	if _, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, m, 40, false); !ok {
+	if _, ok, _ := run(&w, k.r, k.soon, func(unix.Signal) {}, m, 40, false); !ok {
 		t.Fatal("no answer")
 	}
 	if n := strings.Count(w.String(), "\033[4A"); n != 2 {
 		t.Errorf("moved up over the 5 lines %d times, want 2:\n%q", n, w.String())
+	}
+}
+
+// A label's runs of spaces are drawn as one, its marks still on their
+// words.
+func TestLabelLinesKeepMarksOnTheirWordsPastExtraSpaces(t *testing.T) {
+	c := Choice{Label: "Reinstall  the hook for this Mac", Marks: []Mark{{Text: "this Mac", Bold: true}}}
+	if got, want := c.labelLines(80, false, false), "Reinstall the hook for \033[1mthis Mac\033[0m"; len(got) != 1 || got[0] != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

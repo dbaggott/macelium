@@ -88,7 +88,7 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   assert_contains "$out" "macelium's pre-commit hook protects against accidentally committing secrets into source control. Another hook has replaced it:"
   # A hook not macelium's is asked about on its own, and reinstalling it is
   # the default.
-  run_tty '' r y -- "$tool" apply
+  run_tty '' t y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (2)" "pre-commit hook   replaced by another hook" \
     "── 1 of 2 · pre-commit hook · replaced by another hook" \
@@ -97,7 +97,7 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
     "── 2 of 2 · pre-push hook · replaced by another hook" "Skip for now, leaving pushes unchecked  s" \
     "Install   pre-commit hook" "Go ahead?"
   assert_not_contains "$out" "replaced by another hook → "
-  assert_not_contains "$out" "Go through each"
+  assert_not_contains "$out" "Decide each separately"
   grep -qx '# macelium-guard v[0-9]*' "$dir/pre-commit" || fail "pre-commit is not macelium's"
   grep -qF 'own pre-commit' "$dir/pre-commit.local" || fail "pre-commit.local is not the own hook"
   : >"$STUB_LOG"
@@ -127,9 +127,9 @@ test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
   for change in deleted unmarked version content mode; do
     case $change in
       deleted) rm "$dir/pre-push" ; want="pre-push: missing from $dir" answers=(y) ;;
-      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="macelium's pre-push hook protects against accidentally pushing secrets into source control. Another hook has replaced it:" answers=(r y) ;;
+      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="macelium's pre-push hook protects against accidentally pushing secrets into source control. Another hook has replaced it:" answers=(t y) ;;
       version) sed -i '' 's/^# macelium-guard v.*/# macelium-guard v0/' "$dir/pre-push" ; want="pre-push: macelium-guard v0, and this macelium writes v" answers=(y) ;;
-      content) echo 'exit 0' >>"$dir/pre-push" ; want="macelium's pre-push hook protects against accidentally pushing secrets into source control. It has been edited on this Mac:" answers=(r y) ;;
+      content) echo 'exit 0' >>"$dir/pre-push" ; want="macelium's pre-push hook protects against accidentally pushing secrets into source control. It has been edited on this Mac:" answers=(t y) ;;
       mode) chmod -x "$dir/pre-push" ; want="pre-push: $dir/pre-push is not executable, so git does not run it" answers=(y) ;;
     esac
     run plan
@@ -233,7 +233,7 @@ test_guard_skips_a_hook_it_cannot_install_and_still_commits_an_adoption() {
   run_tty m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (1)" "merge them into $dir/pre-push.local and remove $dir/pre-push before reinstalling (skipped)" \
-    "Keep and adopt   brew: cask firefox" "Skip for now     pre-push hook" "Go ahead?" "Apply complete"
+    "Update state from this Mac   brew: cask firefox" "Skip for now                 pre-push hook" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "==> Guard hooks"
   [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == $((before + 1)) ]] || fail "the adoption was not pushed"
   grep -qF 'own' "$dir/pre-push" || fail "the hook was replaced"

@@ -291,17 +291,18 @@ func (s *Session) choose(question string, def int, choices ...string) (int, bool
 // confirm asks a question answered Yes or No, def's answer highlighted at
 // first. It returns 0 for yes, 1 for no, and 2 with no answer.
 func (s *Session) confirm(question string, def bool) int {
-	return s.confirmAs(question, "Yes", "No", def)
-}
-
-// confirmAs is confirm with its two answers labelled yes and no, which
-// keep y and n.
-func (s *Session) confirmAs(question, yes, no string, def bool) int {
 	d := 1
 	if def {
 		d = 0
 	}
-	i, ok := s.pick(term.Menu{Question: question, Default: d, Choices: []term.Choice{{Label: yes, Key: 'y'}, {Label: no, Key: 'n'}}})
+	return s.confirmAs(question, "Yes", "No", d)
+}
+
+// confirmAs is confirm with its two answers labelled yes and no, which
+// keep y and n, and def the index of the one highlighted at first, or
+// term.NoDefault.
+func (s *Session) confirmAs(question, yes, no string, def int) int {
+	i, ok := s.pick(term.Menu{Question: question, Default: def, Choices: []term.Choice{{Label: yes, Key: 'y'}, {Label: no, Key: 'n'}}})
 	if !ok {
 		return 2
 	}

@@ -14,11 +14,22 @@ import (
 )
 
 // Choice is one of the answers a menu offers: its label, the letter that
-// highlights it, or 0 for none, and the SGR sequence its label is drawn
-// in, or "" for the terminal's own.
+// takes it, or 0 for none, the SGR sequence its label is drawn in, or ""
+// for the terminal's own, and the parts of its label drawn apart from the
+// rest.
 type Choice struct {
 	Label string
 	Key   byte
+	Color string
+	Marks []Mark
+}
+
+// Mark is a part of a choice's label, its first occurrence there, drawn in
+// bold when Bold is true, and in Color, when not "", in place of the
+// choice's.
+type Mark struct {
+	Text  string
+	Bold  bool
 	Color string
 }
 
@@ -42,22 +53,30 @@ const (
 	reset = "\033[0m"
 )
 
+// A menu's hints, and their forms for a menu whose choices have no
+// letters.
 const (
-	hintNone      = "↑↓ choose · or press a letter · esc quit"
-	hintHighlight = "enter select · ↑↓ move · or press a letter · esc quit"
-	hintChooseOne = "choose one first: ↑↓ or a letter"
+	hint                = "↑↓ move · enter or letter to choose · esc quit"
+	hintNoLetters       = "↑↓ move · enter to choose · esc quit"
+	hintChooseOne       = "choose one first: ↑↓ or a letter"
+	hintChooseOneArrows = "choose one first: ↑↓"
 )
 
 // Select asks a menu's question on /dev/tty, reading its keys there in raw
 // mode, and returns the index of the choice made. Up and Down move the
-// highlight, wrapping around, a choice's letter highlights it, and Enter
-// takes the highlighted one. Once answered, the choices give way to one
+// highlight, wrapping around, Enter takes the highlighted choice, and a
+// choice's letter takes it at once. Once answered, the choices give way to one
 // line naming the one made. It returns false when Esc or Ctrl-D is
 // pressed, at end-of-file, and when /dev/tty cannot be opened. Ctrl-C ends
 // macelium as an interrupt does, and Ctrl-Z suspends it.
 //
-// It reads a byte at a time and stops at the Enter that answers it, so keys
-// typed ahead for a later question stay unread for it.
+// It reads a byte at a time and stops at the key that answers it, so keys
+// typed ahead for a later question stay unread for it. After a letter
+// answers it, it waits as long as soon does, a third of a second at most,
+// for one more key: an Enter, typed out of habit, is dropped, so that it
+// cannot answer the next question, a Ctrl-C or Ctrl-Z does what it does
+// in the menu, and any other key is put back at the head of the terminal's
+// input, where whatever reads next gets it as typed.
 func Select(m Menu) (int, bool) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
@@ -128,7 +147,37 @@ func Select(m Menu) (int, bool) {
 		_ = unix.Kill(0, sig)
 		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
 	}
-	return run(tty, in, soon, raise, m, cols, color)
+	chosen, ok, next := run(tty, in, soon, raise, m, cols, color)
+	if next != nil {
+		putBack(fd, raw, next)
+	}
+	return chosen, ok
+}
+
+// putBack puts keys read in raw mode back in a terminal's input, ahead of
+// any typed since, which it reads and puts back after them: TIOCSTI adds
+// to the end. In raw mode the terminal neither echoes them nor acts on
+// them yet; once its mode is restored it does both, as for keys typed. A
+// key TIOCSTI refuses is lost.
+func putBack(fd int, raw unix.Termios, keys []byte) {
+	now := raw
+	now.Cc[unix.VMIN], now.Cc[unix.VTIME] = 0, 0
+	if unix.IoctlSetTermios(fd, unix.TIOCSETA, &now) == nil {
+		rest := make([]byte, 256)
+		for {
+			n, _ := unix.Read(fd, rest)
+			if n <= 0 {
+				break
+			}
+			keys = append(keys, rest[:n]...)
+		}
+		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
+	}
+	for _, b := range keys {
+		// TIOCSTI reads a char from the pointer, the int's first byte on
+		// a little-endian Mac.
+		_ = unix.IoctlSetPointerInt(fd, unix.TIOCSTI, int(b))
+	}
 }
 
 // ttyReader reads a terminal's descriptor with read(2) itself, so that a
@@ -144,10 +193,12 @@ func (r ttyReader) Read(b []byte) (int, error) {
 }
 
 // run draws a menu on w, cols wide, and answers it from the keys read
-// from in, soon giving the byte after an Esc only when one follows it at
-// once, and raise the signal of Ctrl-C, which does not return but in a
-// test, or of Ctrl-Z, which returns once the process resumes.
-func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Signal), m Menu, cols int, color bool) (int, bool) {
+// from in, soon giving the next byte only when one follows at once, and
+// raise the signal of Ctrl-C, which does not return but in a test, or of
+// Ctrl-Z, which returns once the process resumes. It returns the byte that
+// soon read after an answering letter, to be put back, unless it was an
+// Enter, which it drops, or a Ctrl-C or Ctrl-Z, which it acts on.
+func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Signal), m Menu, cols int, color bool) (int, bool, []byte) {
 	st := newMenuState(m)
 	fmt.Fprint(w, "\033[?25l")
 	if m.Question != "" {
@@ -167,7 +218,7 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Si
 		if k.kind == keyInterrupt {
 			top()
 			raise(unix.SIGINT)
-			return 0, false
+			return 0, false, nil
 		}
 		if k.kind == keySuspend {
 			raise(unix.SIGTSTP)
@@ -180,15 +231,25 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Si
 		if finished {
 			top()
 			if chosen < 0 {
-				return 0, false
+				return 0, false, nil
 			}
-			c := m.Choices[chosen]
-			sgr := ""
-			if color {
-				sgr = c.Color
+			label := m.Choices[chosen].labelLines(cols-5, false, color)
+			fmt.Fprintln(w, "  ✔ "+strings.Join(label, "\n    "))
+			var next []byte
+			if k.kind == keyLetter {
+				b, ok := soon()
+				switch {
+				case !ok || b == '\r' || b == '\n':
+				case b == 0x03:
+					raise(unix.SIGINT)
+					return 0, false, nil
+				case b == 0x1a:
+					raise(unix.SIGTSTP)
+				default:
+					next = []byte{b}
+				}
 			}
-			fmt.Fprintln(w, "  ✔ "+paint(strings.Join(wrap(c.Label, cols-5), "\n    "), sgr, true))
-			return chosen, true
+			return chosen, true, next
 		}
 		top()
 		lines = st.lines(cols, color)
@@ -337,8 +398,7 @@ func (st *menuState) press(k key) (chosen int, finished bool) {
 	case keyLetter:
 		for i, c := range st.m.Choices {
 			if c.Key != 0 && c.Key == k.letter {
-				st.cur = i
-				break
+				return i, true
 			}
 		}
 	}
@@ -355,18 +415,13 @@ func (st *menuState) lines(cols int, color bool) []string {
 			suffix = "  " + paint(string(c.Key), Dim, true)
 			room -= 3
 		}
-		sgr := ""
-		if color {
-			sgr = c.Color
-		}
 		prefix := "    "
 		if i == st.cur {
-			sgr = bold + sgr
 			prefix = "  " + bold + "❯ " + reset
 		}
-		parts := wrap(c.Label, room)
+		parts := c.labelLines(room, i == st.cur, color)
 		for j, part := range parts {
-			line := prefix + paint(part, sgr, true)
+			line := prefix + part
 			if j == len(parts)-1 {
 				line += suffix
 			}
@@ -374,17 +429,87 @@ func (st *menuState) lines(cols int, color bool) []string {
 			prefix = "    "
 		}
 	}
-	hint := hintNone
+	letters := slices.ContainsFunc(st.m.Choices, func(c Choice) bool { return c.Key != 0 })
+	h := hintNoLetters
 	switch {
-	case st.cur >= 0:
-		hint = hintHighlight
-	case st.enterOn:
-		hint = hintChooseOne
+	case st.enterOn && st.cur < 0 && letters:
+		h = hintChooseOne
+	case st.enterOn && st.cur < 0:
+		h = hintChooseOneArrows
+	case letters:
+		h = hint
 	}
-	if !slices.ContainsFunc(st.m.Choices, func(c Choice) bool { return c.Key != 0 }) {
-		hint = strings.NewReplacer(" · or press a letter", "", " or a letter", "").Replace(hint)
+	return append(out, "  "+paint(Cut(h, cols-3), Dim, true))
+}
+
+// style is how a rune of a label is drawn.
+type style struct {
+	bold  bool
+	color string
+}
+
+func (s style) sgr() string {
+	if s.bold {
+		return bold + s.color
 	}
-	return append(out, "  "+paint(Cut(hint, cols-3), Dim, true))
+	return s.color
+}
+
+// labelLines are a choice's label wrapped to n characters, all of it in
+// bold when strong is true, its color and its marks' colors only when
+// color is true, and its marks' bold always.
+func (c Choice) labelLines(n int, strong, color bool) []string {
+	// wrap keeps the label's words, a space apart, so with its spaces made
+	// single each part starts at the label's next word.
+	text := strings.Join(strings.Fields(c.Label), " ")
+	label := []rune(text)
+	base := style{bold: strong}
+	if color {
+		base.color = c.Color
+	}
+	styles := make([]style, len(label))
+	for i := range styles {
+		styles[i] = base
+	}
+	for _, m := range c.Marks {
+		mark := strings.Join(strings.Fields(m.Text), " ")
+		at := strings.Index(text, mark)
+		if mark == "" || at < 0 {
+			continue
+		}
+		start := utf8.RuneCountInString(text[:at])
+		for i := start; i < start+utf8.RuneCountInString(mark); i++ {
+			styles[i].bold = styles[i].bold || m.Bold
+			if color && m.Color != "" {
+				styles[i].color = m.Color
+			}
+		}
+	}
+	parts := wrap(text, n)
+	out := make([]string, len(parts))
+	at := 0
+	for j, part := range parts {
+		for at < len(label) && label[at] == ' ' {
+			at++
+		}
+		var b strings.Builder
+		runes := []rune(part)
+		for k := 0; k < len(runes); {
+			st := style{}
+			if at+k < len(styles) {
+				st = styles[at+k]
+			}
+			end := k + 1
+			for end < len(runes) && at+end < len(styles) && styles[at+end] == st {
+				end++
+			}
+			b.WriteString(paint(string(runes[k:end]), st.sgr(), true))
+			k = end
+		}
+		out[j] = b.String()
+		at += len(runes)
+	}
+	return out
 }
 
 // wrap breaks s into lines of at most n characters, between words where it

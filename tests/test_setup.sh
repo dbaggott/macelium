@@ -821,7 +821,7 @@ test_setup_guided_offers_the_clone_it_runs_in_first() {
   # The terminal is wide enough for the sandbox's paths, which would
   # otherwise wrap.
   # shellcheck disable=SC2016 # the script's $1 is bash's
-  run_tty --after "↑↓ choose" "$down" n -- /bin/bash -c 'stty cols 200; cd "$1" && exec macelium-setup' _ "$sandbox/elsewhere/state/sub"
+  run_tty --after "↑↓ move" "$down" n -- /bin/bash -c 'stty cols 200; cd "$1" && exec macelium-setup' _ "$sandbox/elsewhere/state/sub"
   assert_status 0
   assert_order "$out" "Found these state repos on this Mac. Which one do you want to set up this Mac from?" \
     "$sandbox/elsewhere/state (https://github.com/me/macelium-state)" \
@@ -846,7 +846,7 @@ test_setup_guided_asks_the_path_when_the_clone_found_is_declined() {
   guided_mac
   github_repo me/macelium-state public
   clone_state "$HOME/macelium-state"
-  run_tty n '' me '' "$HOME/other" n -- macelium-setup
+  run_tty n --after "What source control provider" '' me '' "$HOME/other" n -- macelium-setup
   assert_status 0
   assert_contains "$out" "Found your state repo at $HOME/macelium-state"
   assert_contains "$out" "Set up this Mac from it?"

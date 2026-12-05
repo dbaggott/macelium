@@ -16,6 +16,39 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
+## 0.31.0
+
+- `apply`'s choices name where a change lands first, in bold, and say the
+  same thing in every section, on every item and in the go-ahead summary:
+  "Update this Mac from `<repo>`" (`t`, which replaces `r`), "Update
+  `<repo>` from this Mac" (`m`), "Keep this Mac's version on this Mac only"
+  (`l`), "Decide each separately" (`e`) and "Skip for now" (`s`). The state
+  repo is called by its name, in blue, wherever triage names it, the
+  dotfile statuses included, cut to 24 characters in a list's columns.
+- A dotfile's counts read `updating this Mac: +A −R`, in place of
+  `repo version: +A −R`.
+- A file edited on both sides is marked `⚠` in bold yellow in its section's
+  list and on its own screen, a section's choice that would overwrite such
+  files says how many, and the go-ahead summary names each one and whose
+  edits it loses.
+- A menu's letter takes its choice at once, with no Enter. Every menu's
+  footer reads `↑↓ move · enter or letter to choose · esc quit`, or
+  `↑↓ move · enter to choose · esc quit` when its choices have no letters.
+  An Enter typed within a third of a second after an answering letter is
+  dropped, so it cannot answer the next question, such as the publish
+  review after `Go ahead?` or setup's next `Capture`. A Ctrl-C or Ctrl-Z
+  typed then still acts, and any other key is kept for whatever reads the
+  terminal next. `Go ahead?` also opens with nothing
+  highlighted.
+- A dotfile's diff heads each hunk with the line it starts at and its
+  context, `line 34 · in "plugins": {`, in place of git's `@@` header.
+- The Homebrew upgrades question is a menu, "Upgrade all N" (`u`, the
+  default) or "Skip for now" (`s`), indented with its section. It lists
+  each upgrade on its own line with its installed and newest versions, from
+  `brew outdated --json=v2`, where brew reports them, and a tap's formula
+  by its short name with its tap after it. The apply log records the
+  choice made, `Homebrew upgrades (N): <choice>`.
+
 ## 0.30.0
 
 - Every question with a fixed set of answers is an arrow-key menu: Up and

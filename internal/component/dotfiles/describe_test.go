@@ -69,15 +69,15 @@ func TestDescribeNamesWhichSideChanged(t *testing.T) {
 state) printf '{"entryState": {"/home/.same": {"contentsSHA256": "`+written+`"}, "/home/.both": {"contentsSHA256": "`+written+`"}}}' ;;
 cat) if [ "$2" = /home/.same ]; then printf 'written\n'; else printf 'changed\n'; fi ;;
 esac`)
-	env := &component.Env{Home: "/home"}
+	env := &component.Env{Home: "/home", RepoName: "dotstate"}
 	c := &Component{}
 	for _, tc := range []struct{ line, name, status string }{
-		{" M .a", "~/.a", "changed in the repo"},
+		{" M .a", "~/.a", "changed in dotstate"},
 		{"MM .same", "~/.same", "edited on this Mac"},
 		{"MM .both", "~/.both", "edited on both sides"},
 		{"MM .unrecorded", "~/.unrecorded", "edited on this Mac"},
-		{" A .new", "~/.new", "new in the repo"},
-		{" D .gone", "~/.gone", "removed in the repo"},
+		{" A .new", "~/.new", "new in dotstate"},
+		{" D .gone", "~/.gone", "removed in dotstate"},
 		{"DA .deleted", "~/.deleted", "deleted on this Mac"},
 		{" R .run.sh", "~/.run.sh", "script to run"},
 		{"AM .odd", "~/.odd", "created since chezmoi last wrote it, to be changed"},

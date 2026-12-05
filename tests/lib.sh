@@ -29,7 +29,7 @@ setup_sandbox() {
   mkdir -p "$HOME" "$sandbox/bin"
   cp "$root"/tests/stubs/* "$sandbox/bin/"
   export PATH=$sandbox/bin:$PATH
-  unset XDG_CONFIG_HOME XDG_DATA_HOME STUB_SOURCE_PATH STUB_CHEZMOI_STATUS STUB_CHEZMOI_SOURCES STUB_CHEZMOI_RECHECK STUB_CHEZMOI_MANAGED STUB_CHEZMOI_APPLY_READS STUB_BREW_UNLISTED STUB_BREW_UNLISTED_CASKS STUB_BREW_MISSING STUB_BREW_OUTDATED \
+  unset XDG_CONFIG_HOME XDG_DATA_HOME STUB_SOURCE_PATH STUB_CHEZMOI_STATUS STUB_CHEZMOI_STATE STUB_CHEZMOI_SOURCES STUB_CHEZMOI_RECHECK STUB_CHEZMOI_MANAGED STUB_CHEZMOI_APPLY_READS STUB_BREW_UNLISTED STUB_BREW_UNLISTED_CASKS STUB_BREW_MISSING STUB_BREW_OUTDATED STUB_BREW_OUTDATED_VERSIONS \
     STUB_BREW_UPGRADE_FAILS STUB_BREW_UPDATE_FAILS STUB_BREW_SELF_OUTDATED STUB_BREW_SELF_PINNED STUB_BREW_OUTDATED_FAILS HOMEBREW_BUNDLE_BREW_SKIP STUB_BREW_BUNDLE_OUTPUT STUB_BREW_BUNDLE_FAILS STUB_BREW_PREFIX STUB_BREW_CACHE STUB_BREW_DUMP STUB_SUDO_ASKS STUB_FDESETUP_STATUS STUB_FDESETUP_FAILS GIT_CONFIG_GLOBAL MACELIUM_UPGRADED_FROM VISUAL EDITOR \
     STUB_GITLEAKS_FINDS STUB_GITLEAKS_FAILS STUB_DEFAULTS_DIR STUB_CHEZMOI_DATA STUB_MACELIUM_NO_SETUP STUB_MACELIUM_STATUS STUB_MACELIUM_LATEST STUB_GH_VISIBILITY STUB_GH_PR_STATE STUB_MISE_MISSING STUB_CHEZMOI_APPLY_COPIES STUB_CHEZMOI_APPLY_FAILS STUB_MISE_UNUSE_NOOP
   : >"$STUB_LOG"
@@ -84,31 +84,44 @@ run_due_notify() {
 # test. An answer ending in $eof is sent with no newline, so the $eof ends one
 # read: once the answers run out, only the first read gets end-of-file and any
 # later one blocks, so a test of end-of-file sends one per read it expects,
-# and one more.
+# and one more. A one-letter answer is sent with no newline too, as a menu's
+# letter takes its choice at once, and a newline after it would be an Enter
+# at the next menu; '' is a bare Enter, which a menu answered by a letter
+# drops when it follows at once. A --after and its text among the answers
+# hold the answers after it until the terminal shows that text, as an Enter
+# meant for the question after a letter's needs.
 run_tty() {
-  local answers='' after='' typescript=$sandbox/typescript unsent=$sandbox/tty-unsent pid=$sandbox/tty-pid
-  if [[ $1 == --after ]]; then
-    after=$2
-    shift 2
-  fi
+  local typescript=$sandbox/typescript unsent=$sandbox/tty-unsent pid=$sandbox/tty-pid i
+  local -a answers=('') afters=('')
   while [[ $1 != -- ]]; do
-    if [[ $1 == *"$eof" ]]; then answers+=$1; else answers+=$1$'\n'; fi
+    if [[ $1 == --after ]]; then
+      if [[ -n ${answers[${#answers[@]} - 1]} ]]; then
+        answers+=('')
+        afters+=('')
+      fi
+      afters[${#afters[@]} - 1]=$2
+      shift 2
+      continue
+    fi
+    i=$((${#answers[@]} - 1))
+    if [[ $1 == *"$eof" || $1 == [[:alpha:]] ]]; then answers[i]+=$1; else answers[i]+=$1$'\n'; fi
     shift
   done
   shift
   out=$sandbox/out err=$sandbox/out
   rm -f "$typescript" "$unsent" "$pid"
   {
-    if [[ -n $answers ]]; then
-      if wait_for_text "$typescript" "$after"; then
-        printf '%s' "$answers"
-      else
+    for i in "${!answers[@]}"; do
+      [[ -n ${answers[i]} ]] || continue
+      if ! wait_for_text "$typescript" "${afters[i]}"; then
         # Without its answers the command may block on a later read for
         # good, so it is ended, which ends script.
         : >"$unsent"
         pkill -P "$(<"$pid")"
+        break
       fi
-    fi
+      printf '%s' "${answers[i]}"
+    done
     sleep 1
     # A menu reads its keys in raw mode, where script sends no end-of-file
     # when its input ends, so the end of the answers is sent as a key.
@@ -120,7 +133,7 @@ run_tty() {
   # split still matches, and a menu's redraw, which moves up over the last,
   # starts a line of its own; $typescript keeps them.
   tr -d '\r' <"$typescript" | perl -pe 's/\e\[\d*A/\n/g; s/\e\[[0-9;?]*[A-Za-z]//g' >"$out"
-  [[ ! -e $unsent ]] || fail "the terminal did not show ${after:-any output} in ${tty_answer_deadline}s, so the answers were not sent"
+  [[ ! -e $unsent ]] || fail "the terminal did not show what the answers wait for in ${tty_answer_deadline}s, so they were not all sent"
 }
 
 tty_answer_deadline=30
@@ -179,16 +192,19 @@ assert_not_contains() {
   if grep -qF -- "$2" "$1"; then fail "$(basename "$1") holds: $2"; fi
 }
 
-# Takes a file and fixed strings, each of which must first appear on a later
-# line than the one before it.
+# Takes a file and fixed strings, each of which must appear on a later line
+# than the one the string before it was found on, which is the first such
+# line.
 assert_order() {
   local file=$1 line previous=0 text
   shift
   for text in "$@"; do
-    line=$(grep -nF -- "$text" "$file" | head -n 1 | cut -d : -f 1)
-    [[ -n $line ]] || fail "$(basename "$file") lacks: $text"
-    ((line > previous)) || fail "$(basename "$file"): '$text' comes before what precedes it"
-    previous=$line
+    line=$(tail -n +$((previous + 1)) "$file" | grep -nF -- "$text" | head -n 1 | cut -d : -f 1)
+    if [[ -z $line ]]; then
+      grep -qF -- "$text" "$file" || fail "$(basename "$file") lacks: $text"
+      fail "$(basename "$file"): '$text' is not after what precedes it"
+    fi
+    previous=$((previous + line))
   done
 }
 

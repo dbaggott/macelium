@@ -593,15 +593,66 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 	}
 	items := make([]component.Item, len(entries))
 	sources := newSources(env)
+	// Only apply shows the versions, so a run no one watches skips the
+	// call.
+	var versions map[string]upgrade
+	if len(entries) > 0 && !env.Unattended {
+		versions = outdatedVersions()
+	}
 	for i, text := range entries {
 		e := checkEntry(text)
 		src, local := sources.of(e.name)
+		kind := strings.ToLower(e.kind)
+		v, ok := versions[kind+" "+e.name]
+		if !ok {
+			v, ok = versions[kind+" "+e.name[strings.LastIndex(e.name, "/")+1:]]
+		}
+		if !ok {
+			v = upgrade{Installed, "its newest release"}
+		}
 		items[i] = component.Item{
 			Component: name, Kind: component.Outdated, Key: e.key(),
-			Current: "installed", Declared: "its newest release", Source: src, Local: local, Summary: text,
+			Current: v.installed, Declared: v.newest, Source: src, Local: local, Summary: text,
 		}
 	}
 	c.outdated.Found(items)
+}
+
+// upgrade is a package's installed version and the newest one.
+type upgrade struct{ installed, newest string }
+
+// Installed is an upgrade's Current when brew outdated reports no version
+// of it.
+const Installed = "installed"
+
+// outdatedVersions returns the installed and newest versions brew outdated
+// reports of each outdated formula and cask, by its kind and the name brew
+// outdated gives it ("formula <name>", "cask <name>"), a tap's formula's
+// full, or none when brew outdated fails.
+func outdatedVersions() map[string]upgrade {
+	// brew outdated exits 1 when it lists any.
+	out, _, status := run.Split("brew", "outdated", "--json=v2")
+	type pkg struct {
+		Name              string   `json:"name"`
+		InstalledVersions []string `json:"installed_versions"`
+		CurrentVersion    string   `json:"current_version"`
+	}
+	var parsed struct {
+		Formulae []pkg `json:"formulae"`
+		Casks    []pkg `json:"casks"`
+	}
+	if (status != 0 && status != 1) || json.Unmarshal([]byte(out), &parsed) != nil {
+		return nil
+	}
+	versions := map[string]upgrade{}
+	for kind, pkgs := range map[string][]pkg{"formula": parsed.Formulae, "cask": parsed.Casks} {
+		for _, p := range pkgs {
+			if n := len(p.InstalledVersions); n > 0 && p.CurrentVersion != "" {
+				versions[kind+" "+p.Name] = upgrade{p.InstalledVersions[n-1], p.CurrentVersion}
+			}
+		}
+	}
+	return versions
 }
 
 func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {

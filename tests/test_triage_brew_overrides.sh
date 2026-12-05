@@ -52,7 +52,7 @@ test_triage_brew_reads_only_the_local_entry_of_an_overridden_one() {
   read=$(brew_stdin_of "bundle check --no-upgrade --verbose --file=-")
   [[ $read == $'brew "jq"\n\n# Mine\nbrew "node", link: false # local' ]] || fail "the check read: $read"
   export STUB_BREW_MISSING='Formula jq'
-  run_tty r y -- "$tool" apply
+  run_tty t y -- "$tool" apply
   assert_status 0
   [[ $(brew_bundle_stdin 1) == 'brew "jq"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
   [[ $(brew_bundle_stdin 2) == $'# Mine\nbrew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
@@ -64,8 +64,8 @@ test_triage_brew_shows_the_three_values_of_an_overridden_entry() {
   assert_status 0
   assert_order "$out" "── Homebrew (1)" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  This Mac: linked" \
     "  Local:    brew \"node\", link: false # local ($(local_brewfile))" "  Shared:   brew \"node\" # shared ($state/Brewfile)" \
-    "Use the value this Mac's override sets  r" "Use the shared repo value, removing this Mac's override  h" \
-    "Keep and adopt this Mac's value, removing this Mac's override  m" \
+    "Use the value this Mac's override sets  t" "Use the shared state value, removing this Mac's override  h" \
+    "Update state from this Mac, removing this Mac's override  m" \
     "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
 }
 
@@ -104,7 +104,7 @@ test_triage_brew_keeps_an_overridden_entrys_link_on_this_mac_only() {
 
 test_triage_brew_restores_an_overridden_entrys_local_value() {
   overridden
-  run_tty e r y -- "$tool" apply
+  run_tty e t y -- "$tool" apply
   assert_status 0
   [[ $(brew_bundle_stdin 1) == 'brew "jq"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
   [[ $(brew_bundle_stdin 2) == $'# Mine\nbrew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
@@ -155,7 +155,7 @@ test_triage_brew_reports_an_unpinned_pin_entry_and_restore_pins_it() {
   assert_status 2
   assert_order "$out" "Homebrew: listed with pin: true but not pinned" "  Formula node needs to be pinned."
   assert_not_contains "$out" "Cask firefox needs to be pinned."
-  run_tty r y -- "$tool" apply
+  run_tty t y -- "$tool" apply
   assert_status 0
   assert_order "$STUB_LOG" "brew bundle --file=-" "brew pin --formula node"
   assert_not_contains "$STUB_LOG" "brew pin --cask"
@@ -166,7 +166,7 @@ test_triage_brew_adopts_an_unpinned_shared_entry_for_this_mac_only_with_a_local_
   run_tty e l y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Homebrew (1)" "Formula node needs to be pinned." "1 of 1 · Homebrew" \
-    "Keep and adopt this Mac's version  m" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
+    "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
   [[ $(cat "$(local_brewfile)") == 'brew "node", args: ["x"] # lts' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   assert_not_contains "$STUB_LOG" "brew pin"
   run plan
@@ -199,7 +199,7 @@ link_and_pin() {
 
 test_triage_brew_pins_without_restoring_a_skipped_link_of_the_same_entry() {
   link_and_pin
-  run_tty e s r y -- "$tool" apply
+  run_tty e s t y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "brew pin --formula node"
   [[ -z $(brew_bundle_stdin 2) ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
@@ -207,7 +207,7 @@ test_triage_brew_pins_without_restoring_a_skipped_link_of_the_same_entry() {
 
 test_triage_brew_warns_that_a_link_sharing_its_entry_with_a_skipped_pin_is_not_restored() {
   link_and_pin
-  run_tty e r s y -- "$tool" apply
+  run_tty e t s y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Formula node needs to be unlinked was not restored: brew bundle would also have restored Formula node needs to be pinned, which was not chosen"
   assert_not_contains "$STUB_LOG" "brew pin"

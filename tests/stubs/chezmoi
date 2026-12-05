@@ -1,7 +1,9 @@
 #!/bin/bash
 # Records the call. source-path names $STUB_SOURCE_PATH, status prints
 # $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED, and data
-# prints $STUB_CHEZMOI_DATA, else {}, and diff prints $STUB_CHEZMOI_DIFF. With
+# prints $STUB_CHEZMOI_DATA, else {}, diff prints $STUB_CHEZMOI_DIFF, state
+# dump prints $STUB_CHEZMOI_STATE, and cat prints one line, the same for
+# every target. With
 # $STUB_CHEZMOI_APPLY_READS set, apply reads a line from stdin and from fd 3,
 # as a script might, and records each it gets.
 #
@@ -85,6 +87,8 @@ case ${1:-} in
     ;;
   managed) printf '%s' "${STUB_CHEZMOI_MANAGED:-}" ;;
   diff) printf '%s' "${STUB_CHEZMOI_DIFF:-}" ;;
+  state) printf '%s' "${STUB_CHEZMOI_STATE:-}" ;;
+  cat) echo "rendered from the source" ;;
   data) if [[ -n ${STUB_CHEZMOI_DATA:-} ]]; then printf "%s\n" "$STUB_CHEZMOI_DATA"; else echo "{}"; fi ;;
   init) echo "STUB chezmoi init" ;;
   apply)

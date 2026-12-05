@@ -1,10 +1,10 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and err
 # Triage in apply: it goes through a section per component, each asking
-# whether to use the repo's version of its items, go through each or skip
-# them, and asks about every undecided item on its own; then it asks about
-# the upgrades, shows what is ready to apply and asks once to go ahead, then
-# writes this Mac's overlays, restores the items chosen to use the repo's
-# version, and commits the adoptions for all Macs in one change set.
+# whether to update this Mac from the state repo for its items, decide each
+# separately or skip them, and asks about every undecided item on its own;
+# then it asks about the upgrades, shows what is ready to apply and asks once
+# to go ahead, then writes this Mac's overlays, restores the items chosen to
+# update this Mac, and commits the adoptions for all Macs in one change set.
 
 # The chezmoi data that names the adoption commit's author.
 export_author() {
@@ -34,15 +34,15 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_UNLISTED=extra
-  run_tty r e '' s y -- "$tool" apply
+  run_tty t e --after "1 of 1 · Homebrew" '' s y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1 file differs · 1 Homebrew item differs" "── Files (1) " "1.   ~/.zshrc   changed in the repo" \
-    "Use state's version for it  r" "Go through each  e" "Skip these for now  s" "↑↓ choose · or press a letter · esc quit" \
-    "── Homebrew (1) " "1.   formula extra" "Adopt this Mac's version into state for it  m" \
-    "1 of 1 · Homebrew" "installed → not listed" "Use the repo's version (removes it)  r" \
-    "Keep and adopt this Mac's version  m" "Keep this Mac's version on this Mac only  l" \
+  assert_order "$out" "1 file differs · 1 Homebrew item differs" "── Files (1) " "1.   ~/.zshrc   changed in state" \
+    "Update this Mac from state for it  t" "Decide each separately  e" "Skip for now  s" "↑↓ move · enter or letter to choose · esc quit" \
+    "── Homebrew (1) " "1.   formula extra" "Update state from this Mac for it  m" \
+    "1 of 1 · Homebrew" "installed → not listed" "Update this Mac from state (removes it)  t" \
+    "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" \
     "Skip for now  s" "choose one first: ↑↓ or a letter" "✔ Skip for now" \
-    "── Ready to apply " "Use the repo's version   ~/.zshrc" "Skip for now             brew: formula extra" "Go ahead?" "Apply complete"
+    "── Ready to apply " "Update this Mac from state   ~/.zshrc" "Skip for now                 brew: formula extra" "Go ahead?" "Apply complete"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_not_contains "$STUB_LOG" "brew uninstall"
 }
@@ -50,7 +50,7 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
 test_triage_restores_an_unlisted_entry_only_when_chosen_on_its_own() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED=extra STUB_BREW_UNLISTED_CASKS=firefox
-  run_tty e r r y -- "$tool" apply
+  run_tty e t t y -- "$tool" apply
   assert_status 0
   assert_order "$STUB_LOG" "brew bundle --file=-" "brew uninstall --cask firefox"
   assert_contains "$STUB_LOG" "brew uninstall extra"
@@ -65,7 +65,7 @@ test_triage_adopts_an_unlisted_cask_for_all_macs_in_one_commit() {
   before=$(remote_commits)
   run_tty m y y -- "$tool" apply
   assert_status 0
-  assert_contains "$out" "Keep and adopt   brew: cask firefox   (commits to state)"
+  assert_contains "$out" "Update state from this Mac   brew: cask firefox   (commits to state)"
   assert_contains "$out" "Apply complete"
   [[ $(cat "$state/Brewfile") == $'# Browsers\ncask "chrome" # work\ncask "firefox"\n\n# Tools\nbrew "hello"' ]] ||
     fail "Brewfile: $(cat "$state/Brewfile")"
@@ -109,8 +109,8 @@ test_triage_offers_no_section_adoption_of_missing_entries() {
   export STUB_BREW_MISSING=$'Formula wget\nFormula jq'
   run_tty s y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Homebrew (2)" "Use state's version for all 2  r" "Go through each  e" "✔ Skip these for now"
-  assert_not_contains "$out" "Adopt this Mac's version into"
+  assert_order "$out" "── Homebrew (2)" "Update this Mac from state for all 2  t" "Decide each separately  e" "✔ Skip for now"
+  assert_not_contains "$out" "Update state from this Mac"
 }
 
 # The section's adoption covers what it can and goes through the rest one
@@ -121,10 +121,10 @@ test_triage_adopts_a_section_for_all_macs_and_goes_through_the_rest() {
   export STUB_BREW_MISSING='Formula wget' STUB_BREW_UNLISTED=extra
   run_tty m s n -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Homebrew (2)" "Use state's version for 1, and go through the other 1  r" \
-    "Adopt this Mac's version into state for 1, and go through the other 1  m" "✔ Adopt this Mac's version into state" \
+  assert_order "$out" "── Homebrew (2)" "Update this Mac from state for 1, and go through the other 1  t" \
+    "Update state from this Mac for 1, and go through the other 1  m" "✔ Update state from this Mac" \
     "── 1 of 1 · Homebrew" "not installed → listed" "✔ Skip for now" \
-    "Keep and adopt   brew: formula extra" "Skip for now     brew: Formula wget" "✔ Stop, change nothing" "No changes made."
+    "Update state from this Mac   brew: formula extra" "Skip for now                 brew: Formula wget" "✔ Stop, change nothing" "No changes made."
   assert_not_contains "$out" "(asked on its own)"
 }
 
@@ -134,10 +134,10 @@ test_triage_adopts_a_section_for_all_macs_and_goes_through_the_rest() {
 test_triage_answers_each_kind_of_question_with_arrow_keys() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
-  run_tty "$up$up" "$down" "$up" "$down$up" -- "$tool" apply
+  run_tty "$up$up" "$down" "$down$down" "$up$up" -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Files (1)" "✔ Go through each" "── 1 of 1 · ~/.zshrc" "✔ Use the repo's version" \
-    "── Homebrew upgrades (1)" "❯ No" "✔ Yes" "Upgrade                  1 Homebrew package" "✔ Go ahead" "Apply complete"
+  assert_order "$out" "── Files (1)" "✔ Decide each separately" "── 1 of 1 · ~/.zshrc" "✔ Update this Mac from state" \
+    "── Homebrew upgrades (1)" "❯ Skip for now" "✔ Upgrade it" "Upgrade                      1 Homebrew package" "❯ Stop, change nothing" "✔ Go ahead" "Apply complete"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
 }
 
@@ -158,7 +158,7 @@ test_triage_adopts_a_missing_entry_from_brewfile_local_for_this_mac_only_by_dele
   export STUB_BREW_MISSING='Formula tree'
   run_tty e l y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Use the repo's version  r" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
+  assert_order "$out" "Update this Mac from state  t" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
   [[ $(cat "$(overlay Brewfile.local)") == $'# mine\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
   [[ ! -e $(overlay Brewfile.exclude) ]] || fail "it wrote an exclusion"
 }
@@ -200,7 +200,7 @@ test_triage_leaves_a_refused_entry_alone_when_the_editor_is_declined() {
 test_triage_installs_only_the_missing_entries_chosen_restore() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n'
   export STUB_BREW_MISSING=$'Formula hello\nFormula wget'
-  run_tty e r s y -- "$tool" apply
+  run_tty e t s y -- "$tool" apply
   assert_status 0
   local read
   read=$(brew_bundle_stdin 1)
@@ -213,7 +213,7 @@ test_triage_leaves_a_skipped_missing_entry_of_brewfile_local_out_of_its_step() {
   printf 'brew "tree"\nbrew "jq"\n' >"$(overlay Brewfile.local)"
   export STUB_BREW_MISSING='Formula tree'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r e s y -- "$tool" apply
+  run_tty t e s y -- "$tool" apply
   assert_status 0
   [[ $(brew_bundle_stdin 2) == 'brew "jq"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
   [[ $(cat "$(overlay Brewfile.local)") == $'brew "tree"\nbrew "jq"' ]] || fail "Brewfile.local changed"
@@ -223,7 +223,7 @@ test_triage_restores_only_the_dotfiles_and_settings_chosen() {
   make_state macelium.conf $'contract 1\n' \
     macos.sh $'setting com.example.triage one string a\nsetting com.example.triage two string b\nrestart_on_change com.example.triage TriageApp\n'
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n'
-  run_tty e s r e s r y -- "$tool" apply
+  run_tty e s t e s t y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.b"
   assert_not_contains "$STUB_LOG" "$HOME/.a"
@@ -242,7 +242,7 @@ test_triage_runs_no_command_while_it_asks() {
   local planned ran
   planned=$(sed 's/--color=false/--color=true/' "$STUB_LOG" | sort)
   : >"$STUB_LOG"
-  run_tty e r e m l n -- "$tool" apply
+  run_tty e t e m l n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes made."
   ran=$(grep -vxF "chezmoi diff --no-pager --color=false" "$STUB_LOG" | sort)
@@ -255,7 +255,7 @@ test_triage_shows_a_skipped_item_at_the_next_plan() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED_CASKS=firefox
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r s y -- "$tool" apply
+  run_tty t s y -- "$tool" apply
   assert_status 0
   run plan
   assert_status 2
@@ -354,12 +354,12 @@ test_triage_asks_a_sections_question_again_on_an_answer_it_does_not_know_then_as
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_OUTDATED='Formula hello'
-  run_tty --after "↑↓ choose" x r y y -- "$tool" apply
+  run_tty --after "↑↓ move" x '' t u y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1 file differs · 1 Homebrew upgrade" "choose one first: ↑↓ or a letter" "✔ Use state's version for it" \
-    "── Homebrew upgrades (1) " "Formulae:   hello" "Run them?" \
-    "Use the repo's version   ~/.zshrc" "Upgrade                  1 Homebrew package" "Go ahead?" "Apply complete"
-  assert_order "$HOME/Library/Logs/macelium-apply.log" "Decisions:" "Homebrew upgrades (1), run them? yes" "brew brew:formula:hello" "Go ahead? yes"
+  assert_order "$out" "1 file differs · 1 Homebrew upgrade" "choose one first: ↑↓ or a letter" "✔ Update this Mac from state for it" \
+    "── Homebrew upgrades (1) " "Formulae:" "    hello" "✔ Upgrade it" \
+    "Update this Mac from state   ~/.zshrc" "Upgrade                      1 Homebrew package" "Go ahead?" "Apply complete"
+  assert_order "$HOME/Library/Logs/macelium-apply.log" "Decisions:" "Homebrew upgrades (1): Upgrade it" "brew brew:formula:hello" "Go ahead? yes"
   assert_not_contains "$out" "upgrades run with"
 }
 
@@ -367,10 +367,10 @@ test_triage_lists_items_with_nothing_to_choose_without_asking_and_still_asks_the
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   skip_only_items
-  run_tty r y -- "$tool" apply
+  run_tty t y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (2) " "(skipped)" "── Ready to apply " \
-    "Use the repo's version   ~/.zshrc" "Skip for now" "Go ahead?" "Apply complete"
+    "Update this Mac from state   ~/.zshrc" "Skip for now" "Go ahead?" "Apply complete"
   [[ $(grep -c "✔" "$out") == 2 ]] || fail "asked about the guard hooks"
 }
 
@@ -385,7 +385,7 @@ adopt_on_github() {
   export_author
   export STUB_BREW_UNLISTED_CASKS=firefox
   if [[ -n ${1:-} ]]; then export STUB_GH_VISIBILITY=$1; fi
-  run_tty m y '' -- "$tool" apply
+  run_tty m y --after "Commit this and push it to" '' -- "$tool" apply
 }
 
 test_triage_review_calls_out_a_public_repo_and_defaults_to_no() {
@@ -403,6 +403,20 @@ test_triage_review_of_a_private_repo_defaults_to_yes() {
   [[ $(remote_commits) == 2 ]] || fail "it did not push"
 }
 
+# The Enter typed right after the y that went ahead is dropped, so it does
+# not take the review's yes before the review is read.
+test_triage_review_is_not_answered_by_an_enter_typed_after_the_go_ahead() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export_author
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
+  git -C "$state" remote set-url origin https://github.com/example/state
+  export STUB_BREW_UNLISTED_CASKS=firefox STUB_GH_VISIBILITY=PRIVATE
+  run_tty m y '' -- "$tool" apply
+  assert_order "$out" "✔ Go ahead" "Commit this and push it to https://github.com/example/state?" "❯ Yes"
+  assert_not_contains "$out" "Apply complete"
+  [[ $(remote_commits) == 1 ]] || fail "it pushed"
+}
+
 test_triage_review_defaults_to_no_when_gh_cannot_say() {
   adopt_on_github
   assert_order "$out" "Visibility: unknown, so this defaults to no" "❯ No" "declined at the review"
@@ -413,7 +427,7 @@ test_triage_review_off_github_defaults_to_no_and_calls_no_gh() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export_author
   export STUB_BREW_UNLISTED_CASKS=firefox
-  run_tty m y '' -- "$tool" apply
+  run_tty m y --after "Commit this and push it to" '' -- "$tool" apply
   assert_contains "$out" "Visibility: unknown, so this defaults to no: $sandbox/state.git is not on github.com"
   assert_contains "$out" "declined at the review"
   assert_not_contains "$STUB_LOG" "gh "
@@ -423,7 +437,7 @@ test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r e s -- "$tool" apply
+  run_tty t e s -- "$tool" apply
   assert_status 1
   assert_order "$out" "A restore would still change these, which were skipped, or adopted with no edit that can stop it:" \
     'Formula wget needs to be installed — brew "wget" is not on a single line of its own in the Brewfile or Brewfile.local' \
@@ -439,7 +453,7 @@ test_triage_stops_on_an_entry_one_brewfile_lists_on_a_single_line_and_the_other_
   printf 'brew "wget",\n  args: ["x"]\n' >"$(overlay Brewfile.local)"
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r e s -- "$tool" apply
+  run_tty t e s -- "$tool" apply
   assert_status 1
   assert_contains "$out" 'brew "wget" is not on a single line of its own'
   assert_not_contains "$STUB_LOG" "brew bundle --file"
@@ -479,7 +493,7 @@ test_triage_stops_with_no_restore_when_the_editor_is_declined_for_an_adopted_ent
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r e m y n -- "$tool" apply
+  run_tty t e m y n -- "$tool" apply
   assert_status 1
   assert_order "$out" "brew bundle would still install these, which were adopted, so nothing is restored and this Mac's files are as they were:" \
     'installed — brew "wget" is not on a single line of its own' "macelium apply: stopped: no changes restored"
@@ -545,21 +559,62 @@ test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_onl
   [[ ! -e $(overlay Brewfile.exclude) ]] || fail "it wrote an exclusion"
 }
 
-# With no item to decide on, only upgrades are left, and they wait for a yes,
-# then the go-ahead.
+# With no item to decide on, only upgrades are left, and they wait for a
+# choice, then the go-ahead.
 test_triage_asks_before_upgrading_when_every_item_offers_only_skip() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   skip_only_items
   export STUB_BREW_OUTDATED='Formula hello'
-  run_tty --after "Run them?" n -- "$tool" apply
+  run_tty --after "Upgrade it" s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "(skipped)" "Run them?" "No changes made."
-  assert_order "$HOME/Library/Logs/macelium-apply.log" "Homebrew upgrades (1), run them? no" "Outcome: no changes made."
+  assert_order "$out" "(skipped)" "✔ Skip for now" "No changes made."
+  assert_order "$HOME/Library/Logs/macelium-apply.log" "Homebrew upgrades (1): Skip for now" "Outcome: no changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "install"
-  run_tty y y -- "$tool" apply
+  run_tty u y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Apply complete"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
+}
+
+# An Enter typed right after the letter that answered the last question is
+# dropped, and Go ahead? opens with nothing highlighted, so a second Enter
+# answers nothing, and nothing is written without a choice.
+test_triage_go_ahead_has_no_default_so_a_stray_enter_answers_nothing() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  run_tty t '' '' -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "✔ Update this Mac from state for it" "Go ahead?" "choose one first: ↑↓ or a letter" "No changes made."
+  assert_not_contains "$out" "✔ Go ahead"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_contains "$HOME/Library/Logs/macelium-apply.log" "Go ahead? no answer"
+}
+
+# The upgrades are listed a line each, with the versions brew outdated
+# reports, a tap's formula by its short name with its tap after it, and the
+# question is a menu that defaults to upgrading them all.
+test_triage_lists_each_upgrade_with_its_versions() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_OUTDATED=$'Formula hello\nFormula stripe/stripe-cli/stripe\nCask zen'
+  export STUB_BREW_OUTDATED_VERSIONS=$'formula hello 1.0 1.1\nformula stripe/stripe-cli/stripe 2.0 2.1'
+  run_tty --after "Upgrade all 3" s -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "── Homebrew upgrades (3)" "  Casks:" "  Formulae:" "    hello                        1.0 → 1.1" \
+    "    stripe (stripe/stripe-cli)   2.0 → 2.1" "❯ Upgrade all 3  u" "Skip for now  s" "✔ Skip for now" "No changes made."
+  grep -qx "    zen" "$out" || fail "zen, with no versions, is not named alone"
+  assert_contains "$STUB_LOG" "brew outdated --json=v2"
+}
+
+# A Ctrl-C typed right after the letter that answered a question still
+# interrupts macelium, before anything is written.
+test_triage_interrupts_on_a_ctrl_c_typed_right_after_a_letter() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  run_tty --after "Decide each separately" t $'\x03' -- "$tool" apply
+  assert_status 130
+  assert_contains "$out" "✔ Update this Mac from state for it"
+  assert_not_contains "$out" "Ready to apply"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
 }

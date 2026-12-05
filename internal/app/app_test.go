@@ -128,8 +128,22 @@ func TestPrintDiffReplacesOnlyTheHeadersWithTheLegend(t *testing.T) {
 	var out strings.Builder
 	s := &Session{Out: &out, repoName: "state"}
 	s.printDiff(dotfiles.FileDiff{Lines: []string{"--- this Mac", "+++ repo", "@@ -1,2 +1,2 @@", "--- this Mac", "+++ repo"}}, 0)
-	want := "  │ - only on this Mac   + only in state\n  │ @@ -1,2 +1,2 @@\n  │ --- this Mac\n  │ +++ repo\n"
+	want := "  │ - only on this Mac   + only in state\n  │ line 1\n  │ --- this Mac\n  │ +++ repo\n"
 	if out.String() != want {
 		t.Errorf("printDiff printed\n%s\nwant\n%s", out.String(), want)
+	}
+}
+
+// A hunk's header gives way to where it starts, and its context.
+func TestHunkLocation(t *testing.T) {
+	for header, want := range map[string]string{
+		`@@ -34,8 +34,7 @@     "dnbg-workflow@dnbg": {`: `line 34 · in "dnbg-workflow@dnbg": {`,
+		"@@ -1,2 +3 @@":   "line 3",
+		"@@ -5,2 +0,0 @@": "line 5",
+		"not a header @@": "not a header @@",
+	} {
+		if got := hunkLocation(header); got != want {
+			t.Errorf("%q: got %q, want %q", header, got, want)
+		}
 	}
 }
