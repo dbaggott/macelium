@@ -15,7 +15,7 @@ test_setup_on_a_mac_set_up_already_bootstraps_the_checkout_chezmoi_names() {
   chezmoi_config "$state"
   run_tty '' -- "$tool" setup
   assert_status 1
-  assert_order "$out" "This Mac is set up from $state ($sandbox/state.git)." "1) Set it up again from there" \
+  assert_order "$out" "This Mac is already set up from $state ($sandbox/state.git)." "1) Set it up again from there" \
     "2) Use a different state repo" "==> Setting up this Mac from $state"
   assert_contains "$STUB_LOG" "chezmoi source-path"
   assert_contains "$out" "$state/macos.sh:1: defaults write com.example key -bool true"
@@ -47,7 +47,7 @@ test_setup_opens_with_the_banner_then_the_welcome_then_the_first_question() {
   make_state macelium.conf $'contract 1\n'
   chezmoi_config "$state"
   run_tty '' -- "$tool" setup
-  assert_order "$out" "________" "m a c e l i u m" "Welcome to Macelium!" "This Mac is set up from $state" \
+  assert_order "$out" "________" "m a c e l i u m" "Welcome to Macelium!" "This Mac is already set up from $state" \
     "==> Setting up this Mac from $state" "Checking what the bootstrap needs from macOS..."
   [[ $(grep -c "m a c e l i u m" "$out") == 1 ]] || fail "the banner drew more than once"
   run_tty -- "$tool" setup example/state "$sandbox/elsewhere"

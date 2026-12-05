@@ -804,7 +804,7 @@ func (u *setup) fromThisMac() (int, bool) {
 			if origin := originOf(checkout); origin != "" {
 				current += " (" + origin + ")"
 			}
-			choice, ok := u.choose("This Mac is set up from "+current+".", "1",
+			choice, ok := u.choose("This Mac is already set up from "+current+".", "1",
 				"Set it up again from there", "Use a different state repo")
 			if !ok {
 				return 1, true

@@ -858,7 +858,7 @@ test_setup_guided_sets_a_mac_set_up_already_up_again_from_its_checkout() {
   : >"$STUB_LOG"
   run_tty '' -- macelium-setup
   assert_status 0
-  assert_order "$out" "This Mac is set up from $HOME/git/macelium-state (https://github.com/me/macelium-state)." \
+  assert_order "$out" "This Mac is already set up from $HOME/git/macelium-state (https://github.com/me/macelium-state)." \
     "1) Set it up again from there" "2) Use a different state repo" "==> Setting up this Mac from $HOME/git/macelium-state"
   assert_not_contains "$out" "Found your state repo"
   assert_not_contains "$out" "What source control provider do you use?"
@@ -874,7 +874,7 @@ test_setup_guided_moves_a_mac_set_up_already_to_another_state_repo() {
   chezmoi_config "$HOME/code/old-state"
   run_tty 2 '' me n me/dotfiles '' n -- macelium-setup
   assert_status 0
-  assert_order "$out" "This Mac is set up from $HOME/code/old-state" "What source control provider do you use?"
+  assert_order "$out" "This Mac is already set up from $HOME/code/old-state" "What source control provider do you use?"
   assert_not_contains "$out" "Found your state repo"
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/code/dotfiles tty=yes"
 }

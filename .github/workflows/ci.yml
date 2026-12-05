@@ -482,9 +482,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Takes the state repo's URL, and the answer to "This Mac is set up
-          # from …": 1 to set it up again from there, 2 to use the state repo
-          # at the URL. Runs install.sh with no argument, answering another
+          # Takes the state repo's URL, and the answer to "This Mac is
+          # already set up from …": 1 to set it up again from there, 2 to use
+          # the state repo at the URL. Runs install.sh with no argument, answering another
           # host, the URL, the default path or the clone already there, and
           # the capture's questions, and exits with its status.
           run_guided() {
@@ -543,7 +543,7 @@ jobs:
           run_guided "$url" 2
           a2="$RUNNER_TEMP/a2-again.log"
           run_guided "$url" 1 | tee "$a2"
-          grep -qF "This Mac is set up from $HOME/Developer/example-state ($url)." "$a2" || {
+          grep -qF "This Mac is already set up from $HOME/Developer/example-state ($url)." "$a2" || {
             echo "A2: the second run did not offer the checkout the first left"
             exit 1
           }
