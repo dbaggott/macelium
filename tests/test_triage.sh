@@ -294,9 +294,10 @@ test_triage_offers_this_mac_only_when_a_secret_is_to_move_to_the_overlay() {
 }
 
 # R23: plan --notify writes nothing macelium writes but the remote-tracking
-# refs its fetch updates: not the state repo's working tree, index, local
-# branches, HEAD, config or hooks, any overlay file, the state directory or
-# the apply log.
+# refs its fetch updates and the state directory's last-check, the time of
+# the last check, which only its own schedule reads: not the state repo's
+# working tree, index, local branches, HEAD, config or hooks, any overlay
+# file, the rest of the state directory or the apply log.
 test_plan_notify_changes_nothing_macelium_writes() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' \
     macos.sh $'setting com.example.notify greeting string hello\n' \
@@ -308,6 +309,9 @@ test_plan_notify_changes_nothing_macelium_writes() {
   printf '' >"$(overlay Brewfile.exclude)"
   printf 'setting com.example.notify other string x\n' >"$(overlay macos.local.sh)"
   echo old >"$HOME/.local/state/macelium/apps-hooks.sha"
+  local old_check
+  old_check=$(date -u -v-3d +%Y-%m-%dT%H:%M:%SZ)
+  echo "$old_check" >"$HOME/.local/state/macelium/last-check"
   mkdir -p "$HOME/Library/Logs"
   echo earlier >"$HOME/Library/Logs/macelium-apply.log"
   # A hook missing and one changed, which the guard check reports.
@@ -328,8 +332,8 @@ test_plan_notify_changes_nothing_macelium_writes() {
     git -C "$state" rev-parse HEAD
     git -C "$state" symbolic-ref HEAD
     cat "$state/.git/config"
-    ls -lR "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs"
-    cat "$hooks"/* "$HOME/.config/macelium"/* "$HOME/.local/state/macelium"/* "$HOME/Library/Logs"/*
+    find "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs" -mindepth 1 ! -name last-check | sort | xargs ls -ld
+    find "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs" -type f ! -name last-check | sort | xargs cat
     find "$state" -path "$state/.git" -prune -o -type f -print | sort | xargs shasum
   }
   local before
@@ -337,6 +341,10 @@ test_plan_notify_changes_nothing_macelium_writes() {
   run plan --notify
   assert_status 2
   assert_contains "$out" " guard=drift notified="
+  local check
+  check=$(cat "$HOME/.local/state/macelium/last-check")
+  [[ $check =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ && $check > $old_check ]] ||
+    fail "last-check was not written: $check"
   [[ $(snapshot) == "$before" ]] || fail "it changed: $(diff <(echo "$before") <(snapshot))"
   [[ $(git -C "$state" rev-parse origin/HEAD 2>/dev/null || git -C "$state" rev-parse '@{upstream}') == $(git --git-dir="$sandbox/state.git" rev-parse HEAD) ]] ||
     fail "the fetch did not update the remote-tracking ref"

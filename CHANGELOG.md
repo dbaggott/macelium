@@ -16,7 +16,7 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
-## 0.29.0
+## 0.30.0
 
 - Every question with a fixed set of answers is an arrow-key menu: Up and
   Down move the highlight, wrapping around, a choice's letter, shown dim
@@ -39,6 +39,25 @@ macelium refuses a state repo written to a newer contract than its own.
   installed but not in the Brewfile now gets the section question.
 - The go-ahead's choices are "Go ahead" and "Stop, change nothing". A dotfile
   whose diff is cut short offers "Show the whole diff" as its last choice.
+||||||| 90ddfb5
+
+## 0.29.0
+
+- The background drift check runs every 4 hours by default, rather than
+  daily at 9:00. The service ticks on the hour, and `plan --notify` checks
+  only when a check is due on this Mac's schedule, exiting 0 and printing
+  nothing otherwise. A Mac that slept through checks runs one when it
+  wakes. An existing install picks up the hourly tick the next time brew
+  restarts the service: at `brew bundle`, with the Brewfile's
+  `restart_service: :always` line, or with `brew services restart macelium`.
+- `macelium config` shows and sets this Mac's own settings, kept in
+  `~/.config/macelium/config`. Its one setting is `schedule`:
+  `every <N>h`, N from 1 to 24, or `daily <H>`, H from 0 to 23.
+  `macelium config schedule default` puts back `every 4h`. A bad line in
+  the file is reported, and adds `config_error=` to the drift log's line
+  as its last key.
+- `plan --notify` writes `~/.local/state/macelium/last-check`, the time of
+  the last check, and nothing else macelium keeps.
 
 ## 0.28.0
 

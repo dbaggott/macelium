@@ -6,7 +6,7 @@ import (
 )
 
 // commands is the commands macelium --help lists, in its order.
-var commands = []string{"setup", "plan", "apply", "help"}
+var commands = []string{"setup", "plan", "apply", "config", "help"}
 
 // synopsis returns a command's synopsis, the arguments after `macelium`, or
 // "" when there is no such command; "" names macelium itself.
@@ -20,6 +20,8 @@ func synopsis(command string) string {
 		return "plan [--notify]"
 	case "apply":
 		return "apply"
+	case "config":
+		return "config [<setting> [<value>]]"
 	case "help":
 		return "help [<command>]"
 	}
@@ -34,6 +36,7 @@ Commands:
   setup      Find or create the state repo, and set this Mac up from it
   plan       Show how this Mac differs from the state repo
   apply      Bring this Mac in line with the state repo
+  config     Show or set this Mac's own settings
   help       Show the help for macelium or one of its commands
 
 Options:
@@ -67,12 +70,29 @@ git fetch in the checkout and a brew update. Exits 0 when nothing differs,
 
 Options:
   --notify    Print one log line, without the brew update, and post a macOS
-              notification when the exit status is not 0
+              notification when the exit status is not 0. Only when a check
+              is due on this Mac's schedule (macelium config schedule),
+              recording when it ran: otherwise it prints nothing and exits 0
   -h, --help  Show this help
 `,
 	"apply": `Show the plan, ask, then bring this Mac in line with the state repo: chezmoi
 apply, brew bundle, mise install, the macOS settings and the apps hooks. It
 never removes anything. It needs a terminal.
+
+Options:
+  -h, --help  Show this help
+`,
+	"config": `Show or set this Mac's own settings, kept in ~/.config/macelium/config. With
+no arguments, list each setting, its value and where the value comes from.
+With <setting>, show that one; with <value> too, set it, or with default,
+remove it from the file so it takes its default. A bad line in the file is
+reported, and exits 1 unless a value was set. Settings for every Mac are in
+the state repo's macelium.conf.
+
+Settings:
+  schedule  When the background drift check runs: every <N>h, N from 1 to
+            24, or daily <H>, H from 0 to 23 in local time. Default every 4h.
+            A Mac that slept through checks runs one when it wakes.
 
 Options:
   -h, --help  Show this help

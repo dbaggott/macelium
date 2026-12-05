@@ -65,6 +65,13 @@ run() {
   status=$?
 }
 
+# Runs plan --notify as run does, with no record of a last check, so a check
+# is due whatever the schedule.
+run_due_notify() {
+  rm -f "$HOME/.local/state/macelium/last-check"
+  run plan --notify
+}
+
 # Takes --after and a prompt's text, optionally, then the answers to give, a
 # line each, then --, then the command and its arguments. Runs it on a
 # terminal, setting status, and out to the file holding what the terminal

@@ -78,7 +78,7 @@ test_default_parts_are_read() {
 
 test_notify_on_a_refused_manifest_logs_and_notifies_and_checks_nothing() {
   make_state macelium.conf $'contract 3\n'
-  run plan --notify
+  run_due_notify
   assert_status 1
   assert_contains "$out" "manifest=error notified=yes manifest_error="
   assert_contains "$out" "upgrade\\ macelium"

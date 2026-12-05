@@ -16,7 +16,7 @@ test_help_prints_the_usage_and_every_command() {
   assert_status 0
   assert_contains "$out" "Usage: macelium <command> [<options>]"
   local command
-  for command in setup plan apply help; do
+  for command in setup plan apply config help; do
     grep -qE "^  $command " "$out" || fail "--help does not list $command"
   done
   for command in settings init bootstrap; do
@@ -39,7 +39,7 @@ test_no_command_prints_the_help_and_fails() {
 
 test_a_command_help_prints_its_usage_and_runs_nothing() {
   local command
-  for command in setup plan apply; do
+  for command in setup plan apply config; do
     run "$command" --help
     assert_status 0
     assert_contains "$out" "Usage: macelium $command"
@@ -114,6 +114,12 @@ test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers help app) == apply ]] || fail "help app: $(offers help app)"
   [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
     fail "setup me/state a-: not left to the shell's path completion"
+  [[ $(offers config '') == schedule && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
+  [[ $(offers config schedule '' | paste -sd ' ' -) == "every daily default" && $(directive config schedule '') == :4 ]] ||
+    fail "config schedule: $(offers config schedule '')"
+  [[ $(offers config schedule d | paste -sd ' ' -) == "daily default" ]] || fail "config schedule d: $(offers config schedule d)"
+  [[ -z $(offers config schedule every '') && $(directive config schedule every '') == :4 ]] ||
+    fail "config schedule every: not left without completions"
 }
 
 test_the_generated_completions_parse() {

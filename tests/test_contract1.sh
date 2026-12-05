@@ -13,7 +13,7 @@ contract1_state() {
 # goes only after the last of them and before notified=.
 test_plan_notify_on_contract1_keeps_the_log_lines_keys() {
   contract1_state
-  run plan --notify
+  run_due_notify
   assert_status 2
   local keys want
   keys=$(head -n 1 "$out" | tr ' ' '\n' | tail -n +2 | cut -d = -f 1 | paste -sd ' ' -)

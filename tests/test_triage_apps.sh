@@ -21,7 +21,7 @@ test_triage_apps_plan_reports_each_item_a_check_prints_under_hooks() {
   run plan
   assert_status 2
   assert_order "$out" "Apps" "  one: the first differs" "  one: the second differs" "Plan: 0 to change, 0 to upgrade, 2 undecided."
-  run plan --notify
+  run_due_notify
   assert_status 2
   assert_contains "$out" " hooks=drift "
 }

@@ -156,9 +156,10 @@ jobs:
           download="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG"
           # The formula installs the release's binary for the Mac's
           # architecture, and the completions macelium generates. The service
-          # is the drift check: StartCalendarInterval of 09:00, run on wake
-          # when the Mac slept through it, and not on load, which Homebrew's
-          # service otherwise defaults to. std_service_path_env puts
+          # is the drift check's tick: StartCalendarInterval on the hour, one
+          # run on wake for the ticks the Mac slept through, and not on load,
+          # which Homebrew's service otherwise defaults to. macelium decides
+          # on each tick whether a check is due. std_service_path_env puts
           # Homebrew's bin on PATH without naming a prefix.
           cat >tap/Formula/macelium.rb <<RUBY
           class Macelium < Formula
@@ -190,7 +191,7 @@ jobs:
             service do
               run [opt_bin/"macelium", "plan", "--notify"]
               run_type :cron
-              cron "0 9 * * *"
+              cron "@hourly"
               run_at_load false
               environment_variables PATH: std_service_path_env
               log_path "#{Dir.home}/Library/Logs/macelium-drift.log"

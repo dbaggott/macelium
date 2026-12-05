@@ -204,7 +204,7 @@ test_publish_pr_plan_notify_leaves_the_pending_file() {
   pr_state CLOSED
   local before
   before=$(shasum "$(pending)")
-  run plan --notify
+  run_due_notify
   # The record would drop, so the item shows as drift, but the file stays.
   assert_status 2
   [[ $(shasum "$(pending)") == "$before" ]] || fail "pending.json changed: $(cat "$(pending)")"
@@ -333,7 +333,7 @@ test_publish_pr_plan_notify_holds_a_merged_item_whose_override_is_still_to_go() 
   git -C "$state" pull -q
   local before
   before=$(shasum "$(pending)" "$(local_list)")
-  run plan --notify
+  run_due_notify
   assert_status 0
   [[ $(shasum "$(pending)" "$(local_list)") == "$before" ]] || fail "plan --notify wrote"
 }

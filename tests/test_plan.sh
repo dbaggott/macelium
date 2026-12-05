@@ -94,7 +94,7 @@ test_plan_names_a_newer_macelium_first() {
   [[ $(head -n 1 "$out") == "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading" ]] || fail "not named first, pinned"
 
   : >"$STUB_LOG"
-  run plan --notify
+  run_due_notify
   assert_not_contains "$out" "→ 0.99.0"
   assert_not_contains "$STUB_LOG" "brew update"
   assert_not_contains "$STUB_LOG" "brew outdated"
