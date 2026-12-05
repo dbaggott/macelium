@@ -198,15 +198,17 @@ func (s *Session) shownRepoName() string {
 	return term.Cut(name, repoNameWidth-1) + "…"
 }
 
-// paintRepo draws the state repo's name, its first occurrence in text, in
-// its color when color is true, going back to outer after it.
+// paintRepo draws the state repo's name, its last occurrence in text, in
+// its color when color is true, going back to outer after it. The last,
+// since the name ends the text that names it, as an item's status ends its
+// heading, after a path that may hold the same word.
 func (s *Session) paintRepo(text, outer string, color bool) string {
 	if !color {
 		return text
 	}
 	for _, name := range []string{s.stateRepoName(), s.shownRepoName()} {
-		if strings.Contains(text, name) {
-			return strings.Replace(text, name, repoColor+name+reset+outer, 1)
+		if i := strings.LastIndex(text, name); i >= 0 {
+			return text[:i] + repoColor + name + reset + outer + text[i+len(name):]
 		}
 	}
 	return text
@@ -222,7 +224,9 @@ func (s *Session) bothSides(e entry) bool {
 // component's Describer, or false when it has none.
 func (s *Session) describe(e entry) (name, status string, ok bool) {
 	if d, isD := e.c.(component.Describer); isD {
-		return d.Describe(s.env(), e.item)
+		env := s.env()
+		env.RepoName = s.shownRepoName()
+		return d.Describe(env, e.item)
 	}
 	return "", "", false
 }
@@ -636,7 +640,11 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		if r == component.Restore && item.RestoreByDefault {
 			menu.Default = i
 		}
-		menu.Choices = append(menu.Choices, s.choice(label, r))
+		c := s.choice(label, r)
+		if !e.labels(r) {
+			c.Marks = nil
+		}
+		menu.Choices = append(menu.Choices, c)
 	}
 	for {
 		m := menu

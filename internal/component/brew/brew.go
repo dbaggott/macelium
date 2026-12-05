@@ -593,14 +593,20 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 	}
 	items := make([]component.Item, len(entries))
 	sources := newSources(env)
+	// Only apply shows the versions, so a run no one watches skips the
+	// call.
 	var versions map[string]upgrade
-	if len(entries) > 0 {
+	if len(entries) > 0 && !env.Unattended {
 		versions = outdatedVersions()
 	}
 	for i, text := range entries {
 		e := checkEntry(text)
 		src, local := sources.of(e.name)
-		v, ok := versions[strings.ToLower(e.kind)+" "+e.name]
+		kind := strings.ToLower(e.kind)
+		v, ok := versions[kind+" "+e.name]
+		if !ok {
+			v, ok = versions[kind+" "+e.name[strings.LastIndex(e.name, "/")+1:]]
+		}
 		if !ok {
 			v = upgrade{Installed, "its newest release"}
 		}
@@ -620,9 +626,9 @@ type upgrade struct{ installed, newest string }
 const Installed = "installed"
 
 // outdatedVersions returns the installed and newest versions brew outdated
-// reports of each outdated formula and cask, by its kind and name as brew
-// bundle check names it ("formula <name>", "cask <name>"), a tap's formula
-// by its full name, or none when brew outdated fails.
+// reports of each outdated formula and cask, by its kind and the name brew
+// outdated gives it ("formula <name>", "cask <name>"), a tap's formula's
+// full, or none when brew outdated fails.
 func outdatedVersions() map[string]upgrade {
 	// brew outdated exits 1 when it lists any.
 	out, _, status := run.Split("brew", "outdated", "--json=v2")

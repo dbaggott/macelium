@@ -410,7 +410,10 @@ func (s style) sgr() string {
 // bold when strong is true, its color and its marks' colors only when
 // color is true, and its marks' bold always.
 func (c Choice) labelLines(n int, strong, color bool) []string {
-	label := []rune(c.Label)
+	// wrap keeps the label's words, a space apart, so with its spaces made
+	// single each part starts at the label's next word.
+	text := strings.Join(strings.Fields(c.Label), " ")
+	label := []rune(text)
 	base := style{bold: strong}
 	if color {
 		base.color = c.Color
@@ -420,22 +423,21 @@ func (c Choice) labelLines(n int, strong, color bool) []string {
 		styles[i] = base
 	}
 	for _, m := range c.Marks {
-		at := strings.Index(c.Label, m.Text)
-		if m.Text == "" || at < 0 {
+		mark := strings.Join(strings.Fields(m.Text), " ")
+		at := strings.Index(text, mark)
+		if mark == "" || at < 0 {
 			continue
 		}
-		start := utf8.RuneCountInString(c.Label[:at])
-		for i := start; i < start+utf8.RuneCountInString(m.Text); i++ {
+		start := utf8.RuneCountInString(text[:at])
+		for i := start; i < start+utf8.RuneCountInString(mark); i++ {
 			styles[i].bold = styles[i].bold || m.Bold
 			if color && m.Color != "" {
 				styles[i].color = m.Color
 			}
 		}
 	}
-	parts := wrap(c.Label, n)
+	parts := wrap(text, n)
 	out := make([]string, len(parts))
-	// wrap takes the label's words in order, dropping only the spaces
-	// between them, so each part starts at the label's next non-space.
 	at := 0
 	for j, part := range parts {
 		for at < len(label) && label[at] == ' ' {

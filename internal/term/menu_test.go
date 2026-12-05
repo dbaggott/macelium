@@ -285,3 +285,12 @@ func TestLinesWrapToTheTerminalsWidth(t *testing.T) {
 		t.Errorf("moved up over the 5 lines %d times, want 2:\n%q", n, w.String())
 	}
 }
+
+// A label's runs of spaces are drawn as one, its marks still on their
+// words.
+func TestLabelLinesKeepMarksOnTheirWordsPastExtraSpaces(t *testing.T) {
+	c := Choice{Label: "Reinstall  the hook for this Mac", Marks: []Mark{{Text: "this Mac", Bold: true}}}
+	if got, want := c.labelLines(80, false, false), "Reinstall the hook for \033[1mthis Mac\033[0m"; len(got) != 1 || got[0] != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

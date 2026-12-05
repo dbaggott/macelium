@@ -107,12 +107,12 @@ func choiceLabel(r component.Resolution, repo string) string {
 // overrides: this Mac's, the override's and the shared one.
 func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 	item := e.item
-	if n, ok := e.c.(component.RestoreNamer); ok && r == component.Restore {
-		choice, _ := n.RestoreName(item)
+	if !e.labels(r) && r == component.Restore {
+		choice, _ := e.c.(component.RestoreNamer).RestoreName(item)
 		return choice
 	}
-	if n, ok := e.c.(component.SkipNamer); ok && r == component.Skip {
-		return n.SkipName(item)
+	if !e.labels(r) {
+		return e.c.(component.SkipNamer).SkipName(item)
 	}
 	if item.Override == nil {
 		return choiceLabel(r, repo)
@@ -126,6 +126,14 @@ func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 		return "Use the value this Mac's override sets"
 	}
 	return choiceLabel(r, repo)
+}
+
+// labels reports whether r's label for e is apply's own, rather than its
+// component's words.
+func (e entry) labels(r component.Resolution) bool {
+	_, restore := e.c.(component.RestoreNamer)
+	_, skip := e.c.(component.SkipNamer)
+	return (!restore || r != component.Restore) && (!skip || r != component.Skip)
 }
 
 // choices returns the choices an entry offers that its component can make:
