@@ -332,11 +332,11 @@ func (c *Component) OfferTouchID(x component.Executor, l *settings.List) {
 		return
 	}
 	if !x.HasTerminal() {
-		x.Warn("no terminal, so Touch ID for sudo was skipped: run `macelium apply` in a terminal to be asked again")
+		x.Warn("no terminal, so Touch ID for sudo was skipped: run `macelium apply` in a terminal to turn it on")
 		return
 	}
 	if !x.Confirm("Enable Touch ID for sudo in "+c.SudoLocal+"? This uses sudo.", false) {
-		x.Warn("Touch ID for sudo was skipped: run `macelium apply` to be asked again")
+		x.Warn("Touch ID for sudo was skipped: run `macelium apply` to turn it on")
 		return
 	}
 	c.enableTouchID(x)

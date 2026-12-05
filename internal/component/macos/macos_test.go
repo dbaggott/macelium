@@ -122,7 +122,7 @@ func TestBootstrapAsksAboutTouchIDOnce(t *testing.T) {
 	if len(x.Asked) != 1 || !strings.HasPrefix(x.Asked[0], "Enable Touch ID for sudo in "+c.SudoLocal) {
 		t.Errorf("asked %q", x.Asked)
 	}
-	if len(x.Warnings) != 1 || !strings.Contains(x.Warnings[0], "run `macelium apply` to be asked again") {
+	if len(x.Warnings) != 1 || !strings.Contains(x.Warnings[0], "run `macelium apply` to turn it on") {
 		t.Errorf("warnings %q", x.Warnings)
 	}
 	step := &componenttest.Executor{Terminal: true, Answer: true}
@@ -228,5 +228,22 @@ printf '<plist version="1.0"><dict><key>k</key><integer>%s</integer><key>j</key>
 	a := c.adoptions["macos:com.example.d:k"]
 	if a.current == nil || a.current.Values[0] != "5" {
 		t.Errorf("the adoption of k: %+v", a.current)
+	}
+}
+
+// Bootstrap leaves a setting whose adoption for every Mac awaits a pull
+// request.
+func TestWriteLeavesTheSettingsLeaveHolds(t *testing.T) {
+	c, env := touchIDComponent(t, "setting com.example.d k int 2\nsetting com.example.d j int 2\n")
+	componenttest.Stub(t, "defaults", `echo "defaults $*" >>`+filepath.Join(env.Home, "calls")+`
+[ "$1" = export ] || exit 0
+echo '<plist version="1.0"><dict/></plist>'`)
+	c.Leave = map[string]bool{"macos:com.example.d:k": true}
+	if err := c.Write(&componenttest.Executor{}, env); err != nil {
+		t.Fatal(err)
+	}
+	calls, _ := os.ReadFile(filepath.Join(env.Home, "calls"))
+	if strings.Contains(string(calls), "write com.example.d k ") || !strings.Contains(string(calls), "write com.example.d j ") {
+		t.Errorf("defaults calls:\n%s", calls)
 	}
 }
