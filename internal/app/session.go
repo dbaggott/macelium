@@ -67,6 +67,10 @@ type Session struct {
 	// ended.
 	stepLog     string
 	stepResults []stepResult
+	// The header of the run that records to the step log (record), and
+	// whether it has been written.
+	runHeader      string
+	headerRecorded bool
 	// How long a logged step's status waits between updates.
 	tick time.Duration
 
@@ -141,14 +145,16 @@ func (s *Session) printWarnings() {
 // printOutcome prints how a command ended with the warnings' count, as its
 // last line.
 func (s *Session) printOutcome(outcome string) {
+	line := outcome + "."
 	switch n := len(s.warnings); n {
 	case 0:
-		s.printf("%s.\n", outcome)
 	case 1:
-		s.printf("%s, with 1 warning.\n", outcome)
+		line = outcome + ", with 1 warning."
 	default:
-		s.printf("%s, with %d warnings.\n", outcome, n)
+		line = fmt.Sprintf("%s, with %d warnings.", outcome, n)
 	}
+	s.println(line)
+	s.recordEnd("Outcome: " + line)
 }
 
 // heading prints a step's or a section's name as a heading.
@@ -168,6 +174,7 @@ func (s *Session) printError(msg string) {
 // printStopped prints why the command stopped, after the warnings, as its
 // last line.
 func (s *Session) printStopped(why string) {
+	s.recordEnd("Stopped: " + why)
 	s.printWarnings()
 	fmt.Fprint(s.Err, "\n")
 	s.printError("stopped: " + why)

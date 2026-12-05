@@ -212,6 +212,16 @@ func refusalLine(r component.Refusal) string {
 	return strings.TrimSuffix(r.Item.Summary, ".") + " — " + r.Why
 }
 
+// recordRefusals records refusals under heading, each as its item's choice,
+// component and key, then why.
+func (s *Session) recordRefusals(heading string, refused []decided) {
+	lines := []string{heading}
+	for _, r := range refused {
+		lines = append(lines, string(r.choice)+": "+itemRef(r.Item)+" — "+r.Why)
+	}
+	s.record(lines...)
+}
+
 // editKey names an edit by hand: the item it was for, and the file, as the
 // refusal named it.
 func editKey(r component.Refusal) string { return r.Item.Key + "\x00" + r.Path }
@@ -279,6 +289,7 @@ func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet)
 	for i, r := range still {
 		lines[i] = refusalLine(r.Refusal)
 	}
+	s.recordRefusals("brew bundle would still install these, which were adopted:", still)
 	s.println("\nbrew bundle would still install these, which were adopted, so nothing is restored and this Mac's files are as they were:")
 	s.println(component.Indent(strings.Join(lines, "\n")))
 	return nil, nil, false
@@ -357,7 +368,6 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 			p.PrepareRestore(upgrade)
 		}
 	}
-	s.useStepLog(s.applyLog())
 
 	// 1. This Mac's overlays.
 	for _, c := range s.components {
@@ -413,6 +423,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 			}
 			if !ran {
 				kept[r.Item.Key] = true
+				s.record("Restored nothing, since this Mac's override stays: " + itemRef(r.Item))
 				s.warn("restored nothing for " + r.Item.Summary + ", since this Mac's override of it stays")
 			}
 		}
@@ -449,6 +460,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	}
 	if len(overlays) > 0 {
 		s.println("\nWritten on this Mac only: " + strings.Join(overlays, ", "))
+		s.record("Written on this Mac only: " + strings.Join(overlays, ", "))
 	}
 	s.printWarnings()
 	s.println()
@@ -522,6 +534,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 			s.warn(err.Error())
 		}
 		s.println("Nothing to commit: no adoption for all Macs was written.")
+		s.record("Nothing to commit: no adoption for all Macs was written.")
 		return overlays, true
 	}
 	err := cs.Commit(staterepo.Commit{
@@ -550,6 +563,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		s.stopKeeping(why, overlays)
 		return overlays, false
 	}
+	s.recordPublished(cs)
 	if cs.Mode == staterepo.PR {
 		// The overrides go, and the deployed files catch up as drift, once
 		// the pull request merges (pending.go).
@@ -647,6 +661,7 @@ func (s *Session) dropAdoptedOverrides(adopting []component.Component, adopted [
 		written, refused, err := o.DropOverrides(s.executor(), env, items)
 		overlays = s.wrote(overlays, written)
 		stays := func(item component.Item, why string) {
+			s.record("Adopted for all Macs, but this Mac's override stays: " + itemRef(item) + " — " + why)
 			s.warn("adopted for all Macs, but this Mac's override of " + item.Summary + " stays: " + why + ", so it shows again at the next plan")
 		}
 		for _, r := range refused {
@@ -705,7 +720,12 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 				continue
 			}
 			for _, it := range adopted {
-				if it.Key == d.item.Key && s.confirm("Adopt "+c.Name()+": "+it.Summary+" for this Mac only instead?", true) == 0 {
+				if it.Key != d.item.Key {
+					continue
+				}
+				answer := s.confirm("Adopt "+c.Name()+": "+it.Summary+" for this Mac only instead?", true)
+				s.record("Adopt for this Mac only instead? " + itemRef(it) + ": " + answerWord(answer))
+				if answer == 0 {
 					items = append(items, it)
 				}
 			}
@@ -739,8 +759,10 @@ const (
 // when the file is in the state repo, whose root is root. It reports
 // whether the editor ran, and fails when it did and exited non-zero.
 func (s *Session) offerEditor(lead string, r component.Refusal, root string, cs *staterepo.ChangeSet) (bool, error) {
+	refusal := lead + ": " + itemRef(r.Item) + " — " + r.Why
 	if r.Path == "" {
 		s.printf("%s: %s\n  %s.\n", lead, r.Item.Summary, r.Why)
+		s.record(refusal)
 		return false, nil
 	}
 	s.printf("%s: %s\n  %s, so macelium won't edit it line by line.\n", lead, r.Item.Summary, r.Why)
@@ -748,7 +770,10 @@ func (s *Session) offerEditor(lead string, r component.Refusal, root string, cs 
 	if cs != nil {
 		path = filepath.Join(root, r.Path)
 	}
-	if s.confirm("Open "+path+" in your editor to make the change yourself?", false) != 0 {
+	question := "Open " + path + " in your editor to make the change yourself?"
+	answer := s.confirm(question, false)
+	if answer != 0 {
+		s.record(refusal, question+" "+answerWord(answer))
 		return false, nil
 	}
 	edit := func(path string) error {
@@ -758,10 +783,29 @@ func (s *Session) offerEditor(lead string, r component.Refusal, root string, cs 
 		}
 		return nil
 	}
+	var err error
 	if cs != nil {
-		return true, cs.Run(func(root string) error { return edit(filepath.Join(root, r.Path)) })
+		err = cs.Run(func(root string) error { return edit(filepath.Join(root, r.Path)) })
+	} else {
+		err = edit(path)
 	}
-	return true, edit(path)
+	outcome := "edited"
+	if err != nil {
+		outcome = "failed: " + err.Error()
+	}
+	s.record(refusal, question+" yes", "Editor: "+outcome)
+	return true, err
+}
+
+// recordPublished records the commit or pull request an adoption for every
+// Mac published.
+func (s *Session) recordPublished(cs *staterepo.ChangeSet) {
+	if cs.Mode == staterepo.PR {
+		s.record("Published: pull request " + cs.PRURL)
+		return
+	}
+	head, _ := run.Output("git", "-C", cs.Root, "rev-parse", "HEAD")
+	s.record("Published: commit " + strings.TrimSpace(head) + " pushed to " + cs.Remote + "/" + cs.Branch)
 }
 
 // adoptMessage is the commit message of an adoption: how many items, from
@@ -785,6 +829,7 @@ func adoptMessage(items []component.Item) string {
 func (s *Session) stopKeeping(why string, overlays []string) {
 	if len(overlays) > 0 {
 		s.println("\nKept on this Mac, as chosen: " + strings.Join(overlays, ", "))
+		s.record("Kept on this Mac, as chosen: " + strings.Join(overlays, ", "))
 	}
 	s.printStopped(why)
 }

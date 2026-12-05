@@ -664,18 +664,13 @@ func groupOf(d decision) string {
 // with the adoptions for every Mac marked as committing to the state repo,
 // then the upgrades, when they run.
 func (s *Session) printReady(decisions []decision, upgrades int) {
+	order, byGroup := grouped(decisions)
 	groups := map[string][]string{}
-	// A group a component names goes before Skip, in the order the
-	// decisions first name it.
-	order := slices.Clone(groupOrder[:len(groupOrder)-1])
-	for _, d := range decisions {
-		g := groupOf(d)
-		if !slices.Contains(groupOrder, g) && !slices.Contains(order, g) {
-			order = append(order, g)
+	for g, ds := range byGroup {
+		for _, d := range ds {
+			groups[g] = append(groups[g], s.displayName(d.entry))
 		}
-		groups[g] = append(groups[g], s.displayName(d.entry))
 	}
-	order = append(order, groupSkip)
 	if upgrades > 0 {
 		phrase := "1 Homebrew package"
 		if upgrades > 1 {
@@ -700,6 +695,70 @@ func (s *Session) printReady(decisions []decision, upgrades int) {
 	for _, line := range columns(rows) {
 		s.println("  " + line)
 	}
+}
+
+// grouped returns the go-ahead summary's groups in order, and each one's
+// decisions. A group a component names goes before Skip, in the order the
+// decisions first name it.
+func grouped(decisions []decision) (order []string, groups map[string][]decision) {
+	groups = map[string][]decision{}
+	order = slices.Clone(groupOrder[:len(groupOrder)-1])
+	for _, d := range decisions {
+		g := groupOf(d)
+		if !slices.Contains(groupOrder, g) && !slices.Contains(order, g) {
+			order = append(order, g)
+		}
+		groups[g] = append(groups[g], d)
+	}
+	return append(order, groupSkip), groups
+}
+
+// recordDecisions records the decisions as the go-ahead summary groups
+// them, each as its choice, then its item's component and key.
+func (s *Session) recordDecisions(decisions []decision) {
+	if len(decisions) == 0 {
+		return
+	}
+	order, groups := grouped(decisions)
+	lines := []string{"Decisions:"}
+	for _, g := range order {
+		if len(groups[g]) == 0 {
+			continue
+		}
+		lines = append(lines, g+":")
+		for _, d := range groups[g] {
+			lines = append(lines, "  "+string(d.choice)+": "+itemRef(d.item))
+		}
+	}
+	s.record(lines...)
+}
+
+// recordUpgrades records the answer to the upgrades' question, with each
+// upgrade's component and key.
+func (s *Session) recordUpgrades(items []component.Item, yes bool) {
+	lines := []string{fmt.Sprintf("Homebrew upgrades (%d), run them? %s", len(items), yesNo(yes))}
+	for _, item := range items {
+		lines = append(lines, itemRef(item))
+	}
+	s.record(lines...)
+}
+
+func yesNo(yes bool) string {
+	if yes {
+		return "yes"
+	}
+	return "no"
+}
+
+// answerWord says what a confirm's status answered.
+func answerWord(status int) string {
+	switch status {
+	case 0:
+		return "yes"
+	case 1:
+		return "no"
+	}
+	return "no answer"
 }
 
 // commitsTo says where an adoption for every Mac goes.

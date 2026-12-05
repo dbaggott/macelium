@@ -31,7 +31,7 @@ func resolutions(setting settings.Setting, d settings.Domain, adoptions map[stri
 	resolutions := []component.Resolution{component.Restore}
 	current, expressible := setting.Current(d)
 	if adoptions != nil {
-		adoptions[key(setting)] = adoption{&setting, current}
+		adoptions[key(setting)] = adoption{setting: &setting, current: current}
 	}
 	var override *component.Override
 	atShared := false
@@ -50,6 +50,24 @@ func resolutions(setting settings.Setting, d settings.Domain, adoptions map[stri
 		}
 	}
 	return resolutions, override
+}
+
+// touchIDResolutions returns the ways Touch ID for sudo, declared at
+// origin, can be resolved, besides Skip, and, when only this Mac's own list
+// declares it, an Override that says the state repo declares nothing.
+// Keeping it off on this Mac leaves it unmanaged there, or deletes the
+// local declaration when that is the only one. Keeping it off for every Mac
+// deletes the state repo's declaration, offered only when this Mac's list
+// does not declare it too, which would keep it on here.
+func touchIDResolutions(origin settings.Origin) ([]component.Resolution, *component.Override) {
+	resolutions := []component.Resolution{component.Restore, component.AdoptLocal}
+	switch {
+	case origin.Local:
+		return resolutions, &component.Override{}
+	case !origin.Both:
+		resolutions = append(resolutions, component.AdoptAll)
+	}
+	return resolutions, nil
 }
 
 // editLocal edits this Mac's own list with edit, which edits its text for
@@ -86,12 +104,24 @@ func (c *Component) editLocal(env *component.Env, items []component.Item, edit f
 
 // AdoptLocal writes each item's value on this Mac into this Mac's own
 // list, in place of a declaration of it there, else after the last
-// declaration of its domain. A value no declaration says is an unmanaged
-// line, or, when only this Mac's list declares the setting, no line.
+// declaration of its domain. A value no declaration says, or Touch ID for
+// sudo kept off, is an unmanaged line, or, when only this Mac's list
+// declares it, no line.
 func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
 	return c.editLocal(env, items, func(text string, a adoption) (string, bool, string) {
 		path := settings.LocalList(env.Home)
 		switch {
+		case a.touchID != nil && a.touchID.Local:
+			return dropAllTouchID(path, text)
+		case a.touchID != nil:
+			// A local touch_id_sudo left beside the unmanaged line would
+			// contradict it.
+			text, dropped, why := dropAllTouchID(path, text)
+			if why != "" {
+				return text, false, why
+			}
+			edited, added, why := settings.EditTouchID(path, text, settings.UnmanagedTouchID, true)
+			return edited, dropped || added, why
 		case a.current != nil:
 			return settings.Edit(path, text, *a.setting, a.current.Declaration(), true)
 		case a.setting.Local && a.setting.Shared == nil:
@@ -105,6 +135,9 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 // list, so the state repo's applies.
 func (c *Component) DropOverrides(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
 	return c.editLocal(env, items, func(text string, a adoption) (string, bool, string) {
+		if a.touchID != nil {
+			return dropAllTouchID(settings.LocalList(env.Home), text)
+		}
 		return dropAll(settings.LocalList(env.Home), text, *a.setting)
 	})
 }
@@ -112,9 +145,25 @@ func (c *Component) DropOverrides(_ component.Executor, env *component.Env, item
 // dropAll deletes every line of the list text, the file at path, that
 // declares s, since an earlier one applies once a later one is gone.
 func dropAll(path, text string, s settings.Setting) (string, bool, string) {
+	return dropEvery(text, func(text string) (string, bool, string) {
+		return settings.Edit(path, text, s, "", false)
+	})
+}
+
+// dropAllTouchID deletes every touch_id_sudo line of the list text, the
+// file at path, since any one turns it on.
+func dropAllTouchID(path, text string) (string, bool, string) {
+	return dropEvery(text, func(text string) (string, bool, string) {
+		return settings.EditTouchID(path, text, "", false)
+	})
+}
+
+// dropEvery deletes lines from text with drop, one a call, until none is
+// left to delete.
+func dropEvery(text string, drop func(text string) (string, bool, string)) (string, bool, string) {
 	changed := false
 	for {
-		edited, did, why := settings.Edit(path, text, s, "", false)
+		edited, did, why := drop(text)
 		if why != "" || !did {
 			return edited, changed, why
 		}
@@ -140,8 +189,8 @@ func (c *Component) Touches(env *component.Env, items []component.Item) []string
 
 // Adopt writes each item's value on this Mac into the state repo's
 // settings list under w's root: in place of its declaration, else after the
-// last declaration of its domain, or, for a value no declaration says, by
-// deleting every declaration of it.
+// last declaration of its domain, or, for a value no declaration says or
+// Touch ID for sudo kept off, by deleting every declaration of it.
 func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
 	rel, err := settingsPath(env)
 	if err != nil {
@@ -162,9 +211,12 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 			}
 			var edited, why string
 			var did bool
-			if a.current != nil {
+			switch {
+			case a.touchID != nil:
+				edited, did, why = dropAllTouchID(rel, text)
+			case a.current != nil:
 				edited, did, why = settings.Edit(rel, text, *a.setting, a.current.Declaration(), true)
-			} else {
+			default:
 				edited, did, why = dropAll(rel, text, *a.setting)
 			}
 			if why != "" {

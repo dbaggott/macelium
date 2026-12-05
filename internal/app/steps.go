@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
 )
@@ -47,7 +48,64 @@ func (s *Session) recordStep(name, result string) {
 // useStepLog takes the log for the logged steps that follow.
 func (s *Session) useStepLog(log string) {
 	s.stepLog = log
-	_ = os.MkdirAll(filepath.Dir(log), 0o755)
+}
+
+// openStepLog opens the step log to append to, creating its directory, or
+// returns nil when it cannot.
+func (s *Session) openStepLog() *os.File {
+	if s.stepLog == "" {
+		return nil
+	}
+	_ = os.MkdirAll(filepath.Dir(s.stepLog), 0o755)
+	log, err := os.OpenFile(s.stepLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil
+	}
+	return log
+}
+
+// record appends what apply asked and was told, and how it ended, to the
+// step log: lines, the first after a timestamp and the rest indented under
+// it, after the run's header when the run has recorded nothing yet. Only a
+// run that set runHeader records. An item is named by its component and
+// key (itemRef), never its summary, since the log is world-readable and a
+// summary can hold the values that differ.
+func (s *Session) record(lines ...string) {
+	if s.runHeader == "" || len(lines) == 0 {
+		return
+	}
+	log := s.openStepLog()
+	if log == nil {
+		return
+	}
+	defer log.Close()
+	var b strings.Builder
+	if !s.headerRecorded {
+		fmt.Fprintf(&b, "\n==> %s %s\n", timestamp(), s.runHeader)
+		s.headerRecorded = true
+	}
+	fmt.Fprintf(&b, "%s %s\n", timestamp(), lines[0])
+	for _, line := range lines[1:] {
+		b.WriteString("  " + line + "\n")
+	}
+	_, _ = log.WriteString(b.String())
+}
+
+// recordEnd records how apply ended, as line, with the logged steps that
+// failed.
+func (s *Session) recordEnd(line string) {
+	lines := []string{line}
+	for _, r := range s.stepResults {
+		if r.result == "failed" {
+			lines = append(lines, "Failed step: "+r.name)
+		}
+	}
+	s.record(lines...)
+}
+
+// itemRef names an item in the log: its component and key.
+func itemRef(item component.Item) string {
+	return item.Component + " " + item.Key
 }
 
 // runTerminalStep runs a step's command on the terminal, which its prompts
@@ -67,10 +125,7 @@ func (s *Session) runTerminalStep(name string, argv ...string) bool {
 // the step, and returns its exit status.
 func (s *Session) runLoggedStep(name string, st step) int {
 	s.heading(fmt.Sprintf("%s (output in %s)", name, s.stepLog))
-	log, err := os.OpenFile(s.stepLog, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		log = nil
-	}
+	log := s.openStepLog()
 	if log != nil {
 		defer log.Close()
 		fmt.Fprintf(log, "\n==> %s %s\n", timestamp(), st)

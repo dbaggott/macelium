@@ -16,7 +16,7 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
-## 0.26.0
+## 0.28.0
 
 - `macelium init` and `macelium bootstrap` are gone: they were steps of
   `macelium setup`, which runs them. Its step headings read "Capturing
@@ -36,6 +36,30 @@ macelium refuses a state repo written to a newer contract than its own.
 - `macelium setup <owner>/<repo>` with no path uses a clone of that repo
   in those directories, rather than cloning a second copy to the default
   path.
+
+## 0.27.0
+
+- `apply` records its triage in `~/Library/Logs/macelium-apply.log`,
+  between its steps' output: a header for the run, the self-upgrade offer
+  and its answer, the decisions once every section is decided, the answers to
+  the upgrades question, the go-ahead and the "for this Mac only instead?"
+  offers, each refusal, `$EDITOR` offer and its outcome, each stop with its
+  reason, and how the run ended. Items are named by their component and
+  key, never by their values. Before, the log held only the steps' output.
+
+## 0.26.0
+
+- Touch ID for sudo can be kept off. In `apply`, its item offers keeping
+  this Mac's version on this Mac only, which writes
+  `unmanaged touch_id_sudo` to `~/.config/macelium/macos.local.sh` (or,
+  when only that list declares `touch_id_sudo`, deletes its lines there),
+  and keeping and adopting it for all Macs, which deletes every
+  `touch_id_sudo` line from `macos.sh` and is offered only when this Mac's
+  list does not declare it too. `unmanaged touch_id_sudo` is a new
+  declaration valid only in `macos.local.sh`, so no contract changes: with
+  it, `plan` neither compares nor lists Touch ID for sudo and bootstrap
+  does not offer it, and with no list declaring `touch_id_sudo`, `plan`
+  exits 1 naming the line.
 
 ## 0.25.0
 

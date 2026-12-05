@@ -29,13 +29,14 @@
 // state repo's. It takes every declaration above, and two only it takes:
 //
 //	unmanaged [--current-host] <domain> <key>
+//	unmanaged touch_id_sudo
 //	unmanaged_hotkey <id>
-//	  The setting, or the disabled hotkey, is neither compared nor written
-//	  on this Mac, whichever list declares it.
+//	  The setting, Touch ID for sudo, or the disabled hotkey, is neither
+//	  compared nor written on this Mac, whichever list declares it.
 //
 // The last declaration of a setting wins, restart_on_change and
 // sandboxed_app declarations from both lists combine, and touch_id_sudo in
-// either turns it on.
+// either turns it on, unless this Mac's list leaves it unmanaged.
 package settings
 
 import (
@@ -116,16 +117,22 @@ type List struct {
 	Restarts  []Restart
 	Sandboxes []Sandbox
 	// TouchID is where touch_id_sudo is declared, the state repo's list
-	// when both declare it, or nil when neither does.
+	// when both declare it, or nil when neither does or this Mac's list
+	// leaves it unmanaged.
 	TouchID *Origin
 }
 
-// Origin is the list a declaration is in, and whether that is this Mac's
-// own.
+// Origin is the list a declaration is in, whether that is this Mac's own,
+// and whether the other list declares it too.
 type Origin struct {
 	Source string
 	Local  bool
+	Both   bool
 }
+
+// touchIDID is the id unmanaged touch_id_sudo leaves out, which no
+// setting's id, holding its parts' separators, can be.
+const touchIDID = "touch_id_sudo"
 
 var (
 	intRe      = regexp.MustCompile(`^-?[0-9]+$`)
@@ -226,6 +233,10 @@ func (r *reading) merged() (*List, string) {
 			l.Sandboxes = append(l.Sandboxes, sb)
 		}
 	}
+	if _, ok := r.unmanaged[touchIDID]; ok && l.TouchID != nil {
+		matched[touchIDID] = true
+		l.TouchID = nil
+	}
 	var unmatched []string
 	for id, where := range r.unmanaged {
 		if !matched[id] {
@@ -318,19 +329,25 @@ func (r *reading) declare(d declare.Declaration) string {
 			return "touch_id_sudo takes no arguments"
 		}
 		if l.TouchID == nil {
-			l.TouchID = &Origin{r.source, r.local}
+			l.TouchID = &Origin{Source: r.source, Local: r.local}
+		} else if l.TouchID.Local != r.local {
+			l.TouchID.Both = true
 		}
 	case "unmanaged":
 		if !r.local {
 			return "unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
 		}
 		declaration := strings.Join(append([]string{name}, args...), " ")
+		if len(args) == 1 && args[0] == "touch_id_sudo" {
+			r.unmanage(touchIDID, declaration)
+			break
+		}
 		host := false
 		if len(args) > 0 && args[0] == "--current-host" {
 			host, args = true, args[1:]
 		}
 		if len(args) != 2 {
-			return "unmanaged takes a domain and a key"
+			return "unmanaged takes a domain and a key, or touch_id_sudo"
 		}
 		domain := args[0]
 		if domain == "-g" {

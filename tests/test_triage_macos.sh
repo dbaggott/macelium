@@ -234,6 +234,8 @@ test_triage_macos_reports_an_override_it_cannot_remove_after_the_push() {
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac speed int 5\nsetting com.example.mac other int 1' ]] || fail "macos.sh: $(cat "$state/macos.sh")"
   assert_contains "$out" "adopted for all Macs, but this Mac's override of com.example.mac speed: 5 → 3 stays: $(local_list): line 1 declares com.example.mac speed and more, so it shows again at the next plan"
   [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  assert_contains "$HOME/Library/Logs/macelium-apply.log" "Adopted for all Macs, but this Mac's override stays: macos macos:com.example.mac:speed — $(local_list): line 1 declares com.example.mac speed and more"
+  assert_not_contains "$HOME/Library/Logs/macelium-apply.log" "5 → 3"
   run plan
   assert_status 2
   assert_contains "$out" "com.example.mac speed: 5 → 3"
@@ -248,6 +250,9 @@ test_triage_macos_restores_nothing_for_an_override_it_cannot_remove_when_the_edi
   assert_status 0
   assert_contains "$out" "Override not removed: com.example.mac speed: 5 → 3"
   assert_contains "$out" "restored nothing for com.example.mac speed: 5 → 3, since this Mac's override of it stays"
+  assert_order "$HOME/Library/Logs/macelium-apply.log" "Override not removed: macos macos:com.example.mac:speed — " \
+    "Restored nothing, since this Mac's override stays: macos macos:com.example.mac:speed"
+  assert_not_contains "$HOME/Library/Logs/macelium-apply.log" "5 → 3"
   assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed"
   [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
 }
@@ -289,4 +294,93 @@ test_triage_macos_skipping_touch_id_for_sudo_leaves_it_to_the_next_plan() {
   harness_plan
   assert_status 2
   assert_contains "$out" "Touch ID for sudo: off → on"
+}
+
+test_triage_macos_lists_no_touch_id_for_sudo_this_mac_leaves_unmanaged() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
+  local_file $'unmanaged touch_id_sudo\n'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  harness_plan
+  assert_status 0
+  assert_not_contains "$out" "Touch ID"
+}
+
+test_triage_macos_refuses_unmanaged_touch_id_for_sudo_outside_this_macs_list() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\nunmanaged touch_id_sudo\n'
+  run plan
+  assert_status 1
+  assert_contains "$err" "macos.sh:2: unmanaged is valid only in this Mac's own list"
+}
+
+test_triage_macos_refuses_unmanaged_touch_id_for_sudo_no_list_declares() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac speed int 2\n'
+  local_file $'unmanaged touch_id_sudo\n'
+  run plan
+  assert_status 1
+  assert_contains "$err" "leaves unmanaged what no list declares"
+}
+
+test_triage_macos_keeps_touch_id_for_sudo_off_on_this_mac_only() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  local head
+  head=$(git -C "$state" rev-parse HEAD)
+  run_tty e l y -- "$harness" apply
+  assert_status 0
+  assert_order "$out" "off → on ($state/macos.sh)" "r) Use the repo's version" \
+    "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now"
+  [[ $(cat "$(local_list)") == 'unmanaged touch_id_sudo' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  [[ $(stat -f %Lp "$(local_list)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_list)")"
+  [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
+  assert_not_contains "$STUB_LOG" "sudo tee"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" && -z $(git -C "$state" status --porcelain) ]] || fail "the state repo changed"
+  harness_plan
+  assert_status 0
+}
+
+test_triage_macos_keeps_touch_id_for_sudo_off_for_all_macs_deleting_every_line() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'touch_id_sudo # first\nsetting com.example.mac speed int 2\ntouch_id_sudo\n'
+  prefs com.example.mac '<key>speed</key><integer>2</integer>'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  export_author
+  local before
+  before=$(remote_commits)
+  run_tty e m y y -- "$harness" apply
+  assert_status 0
+  [[ $(cat "$state/macos.sh") == 'setting com.example.mac speed int 2' ]] || fail "macos.sh: $(cat "$state/macos.sh")"
+  [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
+  [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
+  [[ ! -e $(local_list) ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  harness_plan
+  assert_status 0
+}
+
+test_triage_macos_drops_touch_id_for_sudo_only_this_macs_list_declares() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac speed int 2\n'
+  local_file $'touch_id_sudo\nsetting com.example.mac other int 1\ntouch_id_sudo # again\n'
+  prefs com.example.mac '<key>speed</key><integer>2</integer><key>other</key><integer>1</integer>'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  run_tty e l y -- "$harness" apply
+  assert_status 0
+  assert_order "$out" "Shared:   not declared" "r) Use the value this Mac's override sets" "l) " "s) Skip for now"
+  assert_not_contains "$out" "m) "
+  [[ $(cat "$(local_list)") == 'setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
+  harness_plan
+  assert_status 0
+}
+
+test_triage_macos_keeps_touch_id_for_sudo_both_lists_declare_off_on_this_mac_only() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
+  local_file $'touch_id_sudo\n'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  run_tty e l y -- "$harness" apply
+  assert_status 0
+  assert_order "$out" "r) Use the repo's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now"
+  assert_not_contains "$out" "m) "
+  [[ $(cat "$(local_list)") == 'unmanaged touch_id_sudo' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
+  harness_plan
+  assert_status 0
 }

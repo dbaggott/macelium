@@ -247,13 +247,15 @@ test_triage_offers_this_mac_only_when_a_secret_is_to_move_to_the_overlay() {
   run_tty m y y 2 y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "Adopt brew: formula extra for this Mac only instead? [Y/n]"
+  assert_order "$HOME/Library/Logs/macelium-apply.log" "Adopt for this Mac only instead? brew brew:formula:extra: yes" "Stopped: nothing was committed"
   [[ $(cat "$(overlay Brewfile.local)") == 'brew "extra"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the Brewfile edit stayed"
 }
 
 # R23: plan --notify writes nothing macelium writes but the remote-tracking
 # refs its fetch updates: not the state repo's working tree, index, local
-# branches, HEAD, config or hooks, any overlay file, or the state directory.
+# branches, HEAD, config or hooks, any overlay file, the state directory or
+# the apply log.
 test_plan_notify_changes_nothing_macelium_writes() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' \
     macos.sh $'setting com.example.notify greeting string hello\n' \
@@ -265,6 +267,8 @@ test_plan_notify_changes_nothing_macelium_writes() {
   printf '' >"$(overlay Brewfile.exclude)"
   printf 'setting com.example.notify other string x\n' >"$(overlay macos.local.sh)"
   echo old >"$HOME/.local/state/macelium/apps-hooks.sha"
+  mkdir -p "$HOME/Library/Logs"
+  echo earlier >"$HOME/Library/Logs/macelium-apply.log"
   # A hook missing and one changed, which the guard check reports.
   local hooks
   hooks=$(git -C "$state" rev-parse --path-format=absolute --git-common-dir)/hooks
@@ -283,8 +287,8 @@ test_plan_notify_changes_nothing_macelium_writes() {
     git -C "$state" rev-parse HEAD
     git -C "$state" symbolic-ref HEAD
     cat "$state/.git/config"
-    ls -lR "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium"
-    cat "$hooks"/* "$HOME/.config/macelium"/* "$HOME/.local/state/macelium"/*
+    ls -lR "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs"
+    cat "$hooks"/* "$HOME/.config/macelium"/* "$HOME/.local/state/macelium"/* "$HOME/Library/Logs"/*
     find "$state" -path "$state/.git" -prune -o -type f -print | sort | xargs shasum
   }
   local before
@@ -307,6 +311,7 @@ test_triage_asks_a_sections_question_again_on_an_answer_it_does_not_know_then_as
     "── Homebrew upgrades (1) " "Formulae:   hello" "Run them? [y/N]" \
     "Use the repo's version   ~/.zshrc" "Upgrade                  1 Homebrew package" "Go ahead? [Y/n]" "Apply complete"
   [[ $(grep -c "Choose r, e or s:" "$out") == 2 ]] || fail "did not ask again"
+  assert_order "$HOME/Library/Logs/macelium-apply.log" "Decisions:" "Homebrew upgrades (1), run them? yes" "brew brew:formula:hello" "Go ahead? yes"
   assert_not_contains "$out" "upgrades run with"
 }
 
@@ -501,6 +506,7 @@ test_triage_asks_before_upgrading_when_every_item_offers_only_skip() {
   run_tty --after "Run them? [y/N]" n -- "$tool" apply
   assert_status 0
   assert_order "$out" "(skipped)" "Run them? [y/N]" "No changes made."
+  assert_order "$HOME/Library/Logs/macelium-apply.log" "Homebrew upgrades (1), run them? no" "Outcome: no changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "install"
