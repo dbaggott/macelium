@@ -9,12 +9,24 @@ macelium refuses a state repo written to a newer contract than its own.
   `settings`, `apps` and `init_notes` declarations, the settings list's
   declarations including `touch_id_sudo`, the apps' `after-apply`, `watches`
   and `manual-steps` files, the commands `bootstrap [<checkout>]`,
-  `plan [--notify]`, `apply`, `settings [--file <path>]` and
-  `--version` and their exit statuses, and the files macelium keeps on the
+  `plan [--notify]`, `apply` and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 - **2**: contract 1, and the manifest's `publish push|pr` declaration. A
   manifest that declares nothing newer is written to contract 1, as
   `macelium init` writes it.
+
+## 0.25.0
+
+- `macelium settings` is gone, with its `--file` option: `apply` writes
+  the macOS settings that differ. Every message that said to run it,
+  such as for a sandboxed app that has not run yet or needs Full Disk
+  Access, says to run `macelium apply`.
+- Touch ID for sudo is drift: with `touch_id_sudo` declared, a Mac with a
+  finger enrolled whose sudo does not take Touch ID lists "Touch ID for
+  sudo: off → on" under macOS settings. In `apply`, using the repo's
+  version turns it on with no question of its own, and skipping it leaves
+  it to the next plan. Writing other settings no longer offers it, and
+  bootstrap asks about it once, before its steps.
 
 ## 0.24.0
 

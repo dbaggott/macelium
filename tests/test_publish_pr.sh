@@ -271,15 +271,6 @@ test_publish_pr_converges_no_dotfile_and_shows_it_as_drift_after_the_merge() {
   [[ ! -e $(pending) ]] || fail "pending.json: $(cat "$(pending)")"
 }
 
-test_publish_pr_settings_leaves_a_setting_awaiting_its_pr() {
-  pr_repo
-  adopt_all
-  : >"$STUB_LOG"
-  run settings
-  assert_status 0
-  assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed"
-}
-
 # The edit that would keep brew bundle off an adopted entry is in the
 # worktree, which brew bundle does not read, so apply stops before the
 # go-ahead.

@@ -6,7 +6,7 @@ import (
 )
 
 // commands is the commands macelium --help lists, in its order.
-var commands = []string{"setup", "init", "bootstrap", "plan", "apply", "settings", "help"}
+var commands = []string{"setup", "init", "bootstrap", "plan", "apply", "help"}
 
 // synopsis returns a command's synopsis, the arguments after `macelium`, or
 // "" when there is no such command; "" names macelium itself.
@@ -24,8 +24,6 @@ func synopsis(command string) string {
 		return "plan [--notify]"
 	case "apply":
 		return "apply"
-	case "settings":
-		return "settings [--file <path>]"
 	case "help":
 		return "help [<command>]"
 	}
@@ -42,7 +40,6 @@ Commands:
   bootstrap  Set up this Mac from a state repo
   plan       Show how this Mac differs from the state repo
   apply      Bring this Mac in line with the state repo
-  settings   Write the macOS settings that differ from the settings list
   help       Show the help for macelium or one of its commands
 
 Options:
@@ -96,13 +93,6 @@ never removes anything. It needs a terminal.
 
 Options:
   -h, --help  Show this help
-`,
-	"settings": `Write the macOS settings that differ from the state repo's settings list,
-without asking, and restart the apps that read them.
-
-Options:
-  --file <path>  Read this settings list instead of the state repo's
-  -h, --help     Show this help
 `,
 	"help": `Show the help for macelium, or for <command>.
 

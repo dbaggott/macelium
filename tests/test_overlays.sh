@@ -52,9 +52,10 @@ test_unmanaged_in_the_state_repos_list_is_a_plan_error() {
 }
 
 test_restarts_from_both_lists_combine() {
-  printf 'setting com.example.overlay greeting string hello\nrestart_on_change com.example.overlay SharedApp\n' >"$sandbox/list.sh"
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'setting com.example.overlay greeting string hello\nrestart_on_change com.example.overlay SharedApp\n'
   local_file macos.local.sh $'restart_on_change com.example.overlay LocalApp\n'
-  run settings --file "$sandbox/list.sh"
+  run_tty r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "killall SharedApp"
   assert_contains "$STUB_LOG" "killall LocalApp"

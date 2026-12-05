@@ -124,7 +124,7 @@ touch_id_sudo
 	if l == nil {
 		t.Fatal(why)
 	}
-	if l.Settings[0].Domain != "NSGlobalDomain" || !l.Settings[1].CurrentHost || l.Settings[2].Type != "hotkey" || !l.TouchID {
+	if l.Settings[0].Domain != "NSGlobalDomain" || !l.Settings[1].CurrentHost || l.Settings[2].Type != "hotkey" || l.TouchID == nil {
 		t.Errorf("list %+v", l)
 	}
 	if got := l.RestartsFor("com.apple.dock"); !reflect.DeepEqual(got, []string{"Dock"}) {
@@ -272,11 +272,14 @@ func TestLoadCombinesRestartsSandboxesAndTouchID(t *testing.T) {
 		t.Errorf("restarts %q", got)
 	}
 	want := []Sandbox{{Domain: "s.one", App: "Renamed"}, {Domain: "s.two", App: "Two"}, {Domain: "s.three", App: "Three"}}
-	if !reflect.DeepEqual(l.Sandboxes, want) || !l.TouchID {
+	if !reflect.DeepEqual(l.Sandboxes, want) || l.TouchID == nil || !l.TouchID.Local {
 		t.Errorf("list %+v", l)
 	}
-	if l, _, _, _ := loadBoth(t, "touch_id_sudo\n", "setting d k int 1\n"); l == nil || !l.TouchID {
+	if l, _, _, _ := loadBoth(t, "touch_id_sudo\n", "setting d k int 1\n"); l == nil || l.TouchID == nil || l.TouchID.Local {
 		t.Error("touch_id_sudo in the state repo's list alone")
+	}
+	if l, _, shared, _ := loadBoth(t, "touch_id_sudo\n", "touch_id_sudo\n"); l == nil || l.TouchID == nil || *l.TouchID != (Origin{shared, false}) {
+		t.Error("touch_id_sudo in both lists is the state repo's")
 	}
 }
 

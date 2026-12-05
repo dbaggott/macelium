@@ -315,7 +315,7 @@ func (s *Session) remaining() []string {
 // and why it stopped in the step's output.
 func settingsStep(m *macos.Component, env *component.Env) step {
 	return step{label: "settings_step", fn: func(s *Session) bool {
-		err := m.Write(s.executor(), env, false)
+		err := m.Write(s.executor(), env)
 		s.printWarnings()
 		if err != nil {
 			fmt.Fprintf(s.Err, "stopped: %s\n", err)

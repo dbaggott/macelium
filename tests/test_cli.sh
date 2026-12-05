@@ -16,9 +16,10 @@ test_help_prints_the_usage_and_every_command() {
   assert_status 0
   assert_contains "$out" "Usage: macelium <command> [<options>]"
   local command
-  for command in init bootstrap plan apply settings help; do
+  for command in init bootstrap plan apply help; do
     grep -qE "^  $command " "$out" || fail "--help does not list $command"
   done
+  ! grep -qE "^  settings " "$out" || fail "--help lists settings"
   run -h
   assert_status 0
   assert_contains "$out" "Usage: macelium <command> [<options>]"
@@ -36,7 +37,7 @@ test_no_command_prints_the_help_and_fails() {
 
 test_a_command_help_prints_its_usage_and_runs_nothing() {
   local command
-  for command in init bootstrap plan apply settings; do
+  for command in init bootstrap plan apply; do
     run "$command" --help
     assert_status 0
     assert_contains "$out" "Usage: macelium $command"
@@ -44,10 +45,6 @@ test_a_command_help_prints_its_usage_and_runs_nothing() {
     assert_status 0
     assert_contains "$out" "Usage: macelium $command"
   done
-  # A list named -h is a list, not a request for the help.
-  run settings --file -h
-  assert_status 1
-  assert_contains "$err" "cannot read the settings list ./-h"
   run init --public -h
   assert_status 0
   assert_contains "$out" "Usage: macelium init [--public] <path>"
@@ -68,12 +65,9 @@ test_an_unknown_command_or_option_names_it_with_the_usage() {
   run apply now
   assert_status 1
   assert_contains "$err" "macelium apply: unexpected argument 'now'"
-  run settings --file
+  run settings
   assert_status 1
-  assert_contains "$err" "macelium settings: --file needs a path"
-  run settings --file ''
-  assert_status 1
-  assert_contains "$err" "macelium settings: --file needs a path"
+  assert_contains "$err" "macelium: unknown command 'settings'"
   run help frobnicate
   assert_status 1
   assert_contains "$err" "macelium help: unknown command 'frobnicate'"
@@ -108,9 +102,9 @@ test_the_completion_offers_every_command_and_option_the_help_lists() {
 test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers pl) == plan ]] || fail "macelium pl: $(offers pl)"
   [[ $(offers plan --n) == --notify ]] || fail "plan --n: $(offers plan --n)"
-  [[ $(offers help sett) == settings ]] || fail "help sett: $(offers help sett)"
+  [[ $(offers help app) == apply ]] || fail "help app: $(offers help app)"
   local words
-  for words in 'init a-' 'bootstrap a-' 'setup me/state a-' 'settings --file a-f'; do
+  for words in 'init a-' 'bootstrap a-' 'setup me/state a-'; do
     # shellcheck disable=SC2086 # each case is its words
     [[ -z $(offers $words) && $(directive $words) == :0 ]] || fail "$words: not left to the shell's path completion"
   done
