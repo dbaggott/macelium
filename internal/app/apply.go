@@ -156,7 +156,7 @@ func (s *Session) Apply() int {
 	}
 	s.printReady(decisions, n)
 	s.println()
-	if answer := s.confirm("Go ahead?", true); answer != 0 {
+	if answer := s.confirmAs("Go ahead?", "Go ahead", "Stop, change nothing", true); answer != 0 {
 		s.record("Go ahead? " + answerWord(answer))
 		s.println("No changes made.")
 		s.recordEnd("Outcome: no changes made.")

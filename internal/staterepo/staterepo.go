@@ -651,7 +651,13 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 		}
 		return false, nil
 	}
-	choice, ok := c.ui.Choose("Which remedy?", options)
+	// The menu cuts its labels to the terminal's width, so each remedy is
+	// spelled out above it and named there in short.
+	fmt.Fprintln(out, "To go on, either:")
+	for _, o := range options {
+		fmt.Fprintf(out, "  - %s\n", o)
+	}
+	choice, ok := c.ui.Choose("Which remedy?", []string{"Remove the secret", "Move it to this Mac's local overlay", "Mark it a false positive"})
 	if !ok {
 		return false, ErrNoAnswer
 	}

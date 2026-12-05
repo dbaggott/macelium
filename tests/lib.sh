@@ -5,6 +5,11 @@
 
 # The terminal's end-of-file character, ^D, as an answer to run_tty.
 eof=$'\x04'
+# The Down and Up arrow keys, as answers to run_tty: each is sent with the
+# Enter that follows it, so "$down" alone picks the choice below the one
+# highlighted, and "$down$down" the one below that.
+down=$'\033[B'
+up=$'\033[A'
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 tool=$root/macelium
@@ -98,6 +103,9 @@ run_tty() {
       fi
     fi
     sleep 1
+    # A menu reads its keys in raw mode, where script sends no end-of-file
+    # when its input ends, so the end of the answers is sent as a key.
+    printf '%s' "$eof"
   } | bash -c 'echo $$ >"$1"; shift; exec script -q -F "$@"' _ "$pid" "$typescript" "$@" >/dev/null
   status=${PIPESTATUS[1]}
   [[ -e $typescript ]] || fail "script exited $status before writing its typescript"

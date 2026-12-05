@@ -94,30 +94,6 @@ func ReadLine(r io.Reader) (string, bool) {
 	}
 }
 
-// Confirm asks a yes-or-no question on the terminal, an empty reply giving
-// def. Only y or yes, in any case, is a yes. It returns 0 for yes, 1 for no,
-// and 2 at end-of-file, which is also a no.
-func Confirm(question string, def bool) int {
-	hint := "[y/N]"
-	if def {
-		hint = "[Y/n]"
-	}
-	answer, ok := Prompt(question + " " + hint + " ")
-	if !ok {
-		return 2
-	}
-	switch strings.ToLower(answer) {
-	case "":
-		if def {
-			return 0
-		}
-		return 1
-	case "y", "yes":
-		return 0
-	}
-	return 1
-}
-
 // Spinner is the frames that take the place of a status's leading "...",
 // at the same width: two mushrooms side by side, each growing and falling
 // onto the other's spot, where its spore sprouts the next, so it runs in a

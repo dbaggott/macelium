@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"os"
-	"strconv"
 	"syscall"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -124,13 +123,12 @@ func (s *Session) offerSelfUpgrade(refusal string) (int, bool) {
 		choices = []string{upgrade, "Exit"}
 	}
 	s.println()
-	answer, ok := s.choose(availableLine(release)+".", "1", choices...)
+	n, ok := s.choose(availableLine(release)+".", 0, choices...)
 	if !ok {
 		return 1, true
 	}
-	n, _ := strconv.Atoi(answer)
-	s.record("Self-upgrade: " + availableLine(release) + ". Answer: " + choices[n-1])
-	switch choices[n-1] {
+	s.record("Self-upgrade: " + availableLine(release) + ". Answer: " + choices[n])
+	switch choices[n] {
 	case upgrade:
 		s.upgradeSelf(u)
 		return 1, true

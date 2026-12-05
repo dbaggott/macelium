@@ -12,6 +12,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
+	"github.com/dbaggott/macelium/internal/term"
 )
 
 // apply goes through what differs a section at a time: one per component
@@ -263,24 +264,27 @@ func (s *Session) decide(secs []section, silent []entry) (decisions []decision, 
 }
 
 // decideSection lists a section's items, then asks whether to use the
-// repo's version of each that has a safe one, go through each, or skip them
-// all. An item with no safe restore is asked about on its own unless the
-// section is skipped, and one with nothing to choose is skipped without
-// asking. With no safe restore in the section, it goes straight through
-// the items.
+// repo's version of each that has a safe one, adopt this Mac's version of
+// each that can be adopted for all Macs without removing anything shared,
+// go through each, or skip them all. An item in neither set offered is
+// asked about on its own unless the section is skipped, and one with
+// nothing to choose is skipped without asking. With neither set, it goes
+// straight through the items.
 func (s *Session) decideSection(sec section) ([]decision, bool) {
-	var restorable, alone, askable []entry
+	var restorable, adoptable, askable []entry
 	for _, e := range sec.entries {
-		switch {
-		case len(e.choices()) == 1:
-		case e.restorable():
+		if len(e.choices()) == 1 {
+			continue
+		}
+		askable = append(askable, e)
+		if e.restorable() {
 			restorable = append(restorable, e)
-			askable = append(askable, e)
-		default:
-			alone = append(alone, e)
-			askable = append(askable, e)
+		}
+		if e.adoptable() {
+			adoptable = append(adoptable, e)
 		}
 	}
+	bulk := len(restorable) > 0 || len(adoptable) > 0
 	s.printRule(fmt.Sprintf("%s (%d)", sec.title, len(sec.entries)))
 	rows := make([][]string, len(sec.entries))
 	for i, e := range sec.entries {
@@ -290,7 +294,7 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 			// Its summary says why there is nothing to choose, and what to
 			// do instead.
 			cols = []string{e.item.Summary + " (skipped)"}
-		case len(restorable) > 0 && !e.restorable():
+		case bulk && !e.restorable() && !e.adoptable():
 			cols[len(cols)-1] += " (asked on its own)"
 		}
 		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, cols...)
@@ -305,31 +309,41 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 		}
 	}
 	ask := askable
-	if len(restorable) > 0 {
-		repo := "Use " + s.stateRepoName() + "'s version"
-		use := repo + " for all " + strconv.Itoa(len(restorable))
-		if len(restorable) == 1 && len(askable) == 1 {
-			use = repo + " for it"
+	if bulk {
+		// Each bulk choice decides its set, and goes through the rest.
+		type option struct {
+			choice term.Choice
+			in     func(entry) bool
+			as     component.Resolution
 		}
-		if len(alone) > 0 {
-			use = fmt.Sprintf("%s for %d, and go through the other %d", repo, len(restorable), len(alone))
+		var options []option
+		if len(restorable) > 0 {
+			label := bulkLabel("Use "+s.stateRepoName()+"'s version", len(restorable), len(askable))
+			options = append(options, option{term.Choice{Label: label, Key: 'r', Color: repoColor}, entry.restorable, component.Restore})
+		}
+		if len(adoptable) > 0 {
+			label := bulkLabel("Adopt this Mac's version into "+s.stateRepoName(), len(adoptable), len(askable))
+			options = append(options, option{term.Choice{Label: label, Key: 'm', Color: macColor}, entry.adoptable, component.AdoptAll})
+		}
+		options = append(options,
+			option{choice: term.Choice{Label: "Go through each", Key: 'e'}, in: func(entry) bool { return false }},
+			option{choice: term.Choice{Label: "Skip these for now", Key: 's'}, in: func(entry) bool { return true }, as: component.Skip})
+		menu := term.Menu{Default: term.NoDefault}
+		for _, o := range options {
+			menu.Choices = append(menu.Choices, o.choice)
 		}
 		s.println()
-		answer, ok := s.askKey([]string{"r", "e", "s"}, use, "Go through each", "Skip these for now")
+		i, ok := s.pickOrStop(menu)
 		if !ok {
 			return nil, false
 		}
-		switch answer {
-		case "r":
-			for _, e := range restorable {
-				decisions = append(decisions, decision{e, component.Restore})
+		ask = nil
+		for _, e := range askable {
+			if options[i].in(e) {
+				decisions = append(decisions, decision{e, options[i].as})
+			} else {
+				ask = append(ask, e)
 			}
-			ask = alone
-		case "s":
-			for _, e := range askable {
-				decisions = append(decisions, decision{e, component.Skip})
-			}
-			ask = nil
 		}
 	}
 	for i, e := range ask {
@@ -342,22 +356,26 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	return decisions, true
 }
 
-// askKey lists choices, each under its key, and asks for one until the
-// reply is one of keys; there is no default. At end-of-file, it says the
-// run stopped.
-func (s *Session) askKey(keys []string, choices ...string) (string, bool) {
-	for i, c := range choices {
-		s.printf("  %s) %s\n", keys[i], c)
+// bulkLabel is a section's bulk choice, lead, for n of the askable items:
+// all of them, the only one, or n of them and the others one at a time.
+func bulkLabel(lead string, n, askable int) string {
+	switch {
+	case n < askable:
+		return fmt.Sprintf("%s for %d, and go through the other %d", lead, n, askable-n)
+	case n == 1:
+		return lead + " for it"
 	}
-	for {
-		answer, ok := s.ask(keyQuestion(keys, false), "")
-		if !ok {
-			return "", false
-		}
-		if a := strings.ToLower(strings.TrimSpace(answer)); slices.Contains(keys, a) {
-			return a, true
-		}
+	return lead + " for all " + strconv.Itoa(n)
+}
+
+// pickOrStop asks a menu's question, and with no answer says the run
+// stopped.
+func (s *Session) pickOrStop(m term.Menu) (int, bool) {
+	i, ok := s.pick(m)
+	if !ok {
+		s.printStopped("no answer")
 	}
+	return i, ok
 }
 
 // diffLimit is how many lines of a diff an item's screen shows before
@@ -393,7 +411,7 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 		s.println("  │ " + line)
 	}
 	if more > 0 {
-		s.printf("  │ … %d more lines (d to show all)\n", more)
+		s.printf("  │ … %d more lines\n", more)
 	}
 	return more > 0
 }
@@ -469,57 +487,46 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		truncated = s.printDiff(d, diffLimit)
 	}
 	choices := e.choices()
-	def := ""
-	if item.RestoreByDefault && slices.Contains(choices, component.Restore) {
-		def = choiceKey(component.Restore)
-	}
-	keys := make([]string, len(choices))
-	labels := make([]string, len(choices))
+	menu := term.Menu{Default: term.NoDefault}
 	for i, r := range choices {
-		keys[i] = choiceKey(r)
-		labels[i] = itemChoiceLabel(e, r)
+		label := itemChoiceLabel(e, r)
 		if r == component.Restore && item.Destructive {
-			labels[i] += " (removes it)"
+			label += " (removes it)"
 		}
-	}
-	color := s.env().Color
-	printChoices := func() {
-		s.println()
-		for i, label := range labels {
-			s.printf("  %s) %s\n", colorKey(keys[i], color), label)
+		if r == component.Restore && item.RestoreByDefault {
+			menu.Default = i
 		}
+		menu.Choices = append(menu.Choices, term.Choice{Label: label, Key: choiceKey(r)[0], Color: sideColor(r)})
 	}
-	printChoices()
 	for {
-		answer, ok := s.ask(keyQuestion(keys, truncated), def)
+		m := menu
+		if truncated {
+			m.Choices = append(slices.Clone(menu.Choices), term.Choice{Label: "Show the whole diff", Key: 'd', Color: term.Dim})
+		}
+		s.println()
+		i, ok := s.pickOrStop(m)
 		if !ok {
 			return "", false
 		}
-		answer = strings.ToLower(strings.TrimSpace(answer))
-		if truncated && answer == "d" {
-			s.println()
-			s.printDiff(d, 0)
-			truncated = false
-			// The whole diff has scrolled the choices away.
-			printChoices()
-			continue
-		}
-		if i := slices.Index(keys, answer); i >= 0 {
+		if i < len(choices) {
 			return choices[i], true
 		}
+		s.println()
+		s.printDiff(d, 0)
+		truncated = false
 	}
 }
 
-// colorKey colors a choice's key in the color of the side it keeps: the
-// repo's for r and h, this Mac's for m and l.
-func colorKey(key string, color bool) string {
-	switch key {
-	case "r", "h":
-		return colorSide("+", key, color)
-	case "m", "l":
-		return colorSide("-", key, color)
+// sideColor is the color of the side a choice keeps: the repo's for a
+// restore, this Mac's for an adoption, and none for a skip.
+func sideColor(r component.Resolution) string {
+	switch r {
+	case component.Restore, component.RestoreShared:
+		return repoColor
+	case component.AdoptAll, component.AdoptLocal:
+		return macColor
 	}
-	return key
+	return ""
 }
 
 // stateRepoName returns what the state repo is called: the last part of
@@ -543,15 +550,6 @@ func (s *Session) stateRepoName() string {
 		s.repoName = filepath.Base(s.repo)
 	}
 	return s.repoName
-}
-
-// keyQuestion asks for one of keys, and offers d to show the whole diff
-// when withDiff is true.
-func keyQuestion(keys []string, withDiff bool) string {
-	if withDiff {
-		return "Choose " + strings.Join(keys, ", ") + ", or d to show the whole diff"
-	}
-	return "Choose " + strings.Join(keys[:len(keys)-1], ", ") + " or " + keys[len(keys)-1]
 }
 
 // printValues prints an item's values: this Mac's and the declared one,

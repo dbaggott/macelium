@@ -74,9 +74,10 @@ type Session struct {
 	// How long a logged step's status waits between updates.
 	tick time.Duration
 
-	// confirm asks a yes-or-no question on the terminal, which hasTerminal
-	// says there is, and prompt asks for a reply. Tests replace them.
-	confirm     func(question string, def bool) int
+	// pick asks a question with a fixed set of answers on the terminal,
+	// which hasTerminal says there is, and prompt asks for a reply. Tests
+	// replace them.
+	pick        func(m term.Menu) (int, bool)
 	prompt      func(question string) (string, bool)
 	hasTerminal func() bool
 }
@@ -89,7 +90,7 @@ func NewSession(sub, version string) *Session {
 	return &Session{
 		Sub: sub, Version: version, Out: os.Stdout, Err: os.Stderr,
 		home: os.Getenv("HOME"), tick: 5 * time.Second,
-		confirm: term.Confirm, prompt: term.Prompt, hasTerminal: term.Usable,
+		pick: term.Select, prompt: term.Prompt, hasTerminal: term.Usable,
 		components: newComponents(),
 	}
 }

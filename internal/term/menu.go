@@ -1,0 +1,336 @@
+package term
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
+
+// Choice is one of the answers a menu offers: its label, the letter that
+// highlights it, or 0 for none, and the SGR sequence its label is drawn
+// in, or "" for the terminal's own.
+type Choice struct {
+	Label string
+	Key   byte
+	Color string
+}
+
+// NoDefault is a menu's Default when it has none.
+const NoDefault = -1
+
+// Menu is a question with a fixed set of answers. Question, when not "",
+// is written once above the choices. Default is the index of the choice
+// highlighted when it opens, or NoDefault.
+type Menu struct {
+	Question string
+	Choices  []Choice
+	Default  int
+}
+
+// Dim is the SGR sequence of a choice that is not an answer.
+const Dim = "\033[2m"
+
+const (
+	bold  = "\033[1m"
+	reset = "\033[0m"
+)
+
+const (
+	hintNone      = "↑↓ choose · or press a letter · esc quit"
+	hintHighlight = "enter select · ↑↓ move · or press a letter · esc quit"
+	hintChooseOne = "choose one first: ↑↓ or a letter"
+)
+
+// Select asks a menu's question on /dev/tty, reading its keys there in raw
+// mode, and returns the index of the choice made. Up and Down move the
+// highlight, wrapping around, a choice's letter highlights it, and Enter
+// takes the highlighted one. Once answered, the choices give way to one
+// line naming the one made. It returns false when Esc, Ctrl-C or Ctrl-D is
+// pressed, at end-of-file, and when /dev/tty cannot be opened.
+//
+// It reads a byte at a time and stops at the Enter that answers it, so keys
+// typed ahead for a later question stay unread for it.
+func Select(m Menu) (int, bool) {
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	if err != nil {
+		return 0, false
+	}
+	defer tty.Close()
+	// Fd puts the descriptor in blocking mode, so that the reads below are
+	// the terminal's own, VMIN and VTIME included.
+	fd := int(tty.Fd())
+	saved, err := unix.IoctlGetTermios(fd, unix.TIOCGETA)
+	if err != nil {
+		return 0, false
+	}
+	raw := *saved
+	raw.Iflag &^= unix.ICRNL | unix.IXON
+	raw.Lflag &^= unix.ECHO | unix.ICANON | unix.ISIG | unix.IEXTEN
+	raw.Cc[unix.VMIN], raw.Cc[unix.VTIME] = 1, 0
+	// TIOCSETA changes the mode at once, keeping the input not yet read.
+	if err := unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw); err != nil {
+		return 0, false
+	}
+	restore := func() {
+		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, saved)
+		fmt.Fprint(tty, "\033[?25h")
+	}
+	interrupted := make(chan os.Signal, 1)
+	signal.Notify(interrupted, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case sig := <-interrupted:
+			restore()
+			os.Exit(128 + int(sig.(syscall.Signal)))
+		case <-done:
+		}
+	}()
+	defer func() {
+		signal.Stop(interrupted)
+		close(done)
+		restore()
+	}()
+
+	_, cols := Size()
+	color := os.Getenv("NO_COLOR") == ""
+	in := ttyReader(fd)
+	soon := func() (byte, bool) {
+		quick := raw
+		quick.Cc[unix.VMIN], quick.Cc[unix.VTIME] = 0, 1
+		if unix.IoctlSetTermios(fd, unix.TIOCSETA, &quick) != nil {
+			return 0, false
+		}
+		defer func() { _ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw) }()
+		b := make([]byte, 1)
+		n, _ := in.Read(b)
+		return b[0], n == 1
+	}
+	return run(tty, in, soon, m, cols, color)
+}
+
+// ttyReader reads a terminal's descriptor with read(2) itself, so that a
+// read with VMIN 0 returns when VTIME runs out.
+type ttyReader int
+
+func (r ttyReader) Read(b []byte) (int, error) {
+	n, err := unix.Read(int(r), b)
+	if n <= 0 && err == nil {
+		return 0, io.EOF
+	}
+	return max(n, 0), err
+}
+
+// run draws a menu on w, cols wide, and answers it from the keys read
+// from in, soon giving the byte after an Esc only when one follows it at
+// once.
+func run(w io.Writer, in io.Reader, soon func() (byte, bool), m Menu, cols int, color bool) (int, bool) {
+	st := newMenuState(m)
+	fmt.Fprint(w, "\033[?25l")
+	if m.Question != "" {
+		fmt.Fprintln(w, m.Question)
+	}
+	lines := st.lines(cols, color)
+	fmt.Fprint(w, drawn(lines))
+	top := func() {
+		fmt.Fprint(w, "\r")
+		if len(lines) > 1 {
+			fmt.Fprintf(w, "\033[%dA", len(lines)-1)
+		}
+		fmt.Fprint(w, "\033[J")
+	}
+	for {
+		k := readKey(in, soon)
+		chosen, finished := st.press(k)
+		if finished {
+			top()
+			if chosen < 0 {
+				return 0, false
+			}
+			c := m.Choices[chosen]
+			fmt.Fprintln(w, "  ✔ "+paint(Cut(c.Label, cols-5), c.Color, color))
+			return chosen, true
+		}
+		top()
+		lines = st.lines(cols, color)
+		fmt.Fprint(w, drawn(lines))
+	}
+}
+
+// drawn joins a menu's lines for drawing, leaving the cursor at the end of
+// the last, so that a redraw moves up over all of them.
+func drawn(lines []string) string {
+	var b strings.Builder
+	for i, l := range lines {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("\r" + l + "\033[K")
+	}
+	return b.String()
+}
+
+func paint(s, sgr string, color bool) string {
+	if !color || sgr == "" {
+		return s
+	}
+	return sgr + s + reset
+}
+
+// key is a key a menu reads: an arrow, Enter, a quit, a letter, or none it
+// knows.
+type key struct {
+	kind   keyKind
+	letter byte
+}
+
+type keyKind int
+
+const (
+	keyNone keyKind = iota
+	keyUp
+	keyDown
+	keyEnter
+	keyQuit
+	keyLetter
+)
+
+// readKey reads one key from in. An Esc on its own quits; one that soon
+// says is followed at once by [ or O starts an arrow key's sequence, read
+// through its final byte and no further.
+func readKey(in io.Reader, soon func() (byte, bool)) key {
+	b, ok := readByte(in)
+	if !ok {
+		return key{kind: keyQuit}
+	}
+	switch {
+	case b == 0x03 || b == 0x04:
+		return key{kind: keyQuit}
+	case b == '\r' || b == '\n':
+		return key{kind: keyEnter}
+	case b == 0x1b:
+		next, ok := soon()
+		if !ok {
+			return key{kind: keyQuit}
+		}
+		if next != '[' && next != 'O' {
+			return key{}
+		}
+		for {
+			final, ok := readByte(in)
+			if !ok {
+				return key{kind: keyQuit}
+			}
+			if final < 0x40 || final > 0x7e {
+				continue
+			}
+			switch final {
+			case 'A':
+				return key{kind: keyUp}
+			case 'B':
+				return key{kind: keyDown}
+			}
+			return key{}
+		}
+	case b >= 'A' && b <= 'Z':
+		return key{kind: keyLetter, letter: b - 'A' + 'a'}
+	case b > ' ' && b < 0x7f:
+		return key{kind: keyLetter, letter: b}
+	}
+	return key{}
+}
+
+func readByte(in io.Reader) (byte, bool) {
+	b := make([]byte, 1)
+	for {
+		n, err := in.Read(b)
+		if n == 1 {
+			return b[0], true
+		}
+		if err != nil {
+			return 0, false
+		}
+	}
+}
+
+// menuState is where a menu's highlight is, -1 for nowhere, and whether
+// Enter was pressed with nothing highlighted.
+type menuState struct {
+	m       Menu
+	cur     int
+	enterOn bool
+}
+
+func newMenuState(m Menu) *menuState {
+	cur := m.Default
+	if cur < 0 || cur >= len(m.Choices) {
+		cur = -1
+	}
+	return &menuState{m: m, cur: cur}
+}
+
+// press takes a key, and reports whether it ends the menu, with the
+// index of the choice made, or -1 for a quit.
+func (st *menuState) press(k key) (chosen int, finished bool) {
+	n := len(st.m.Choices)
+	switch k.kind {
+	case keyQuit:
+		return -1, true
+	case keyEnter:
+		if st.cur >= 0 {
+			return st.cur, true
+		}
+		st.enterOn = true
+	case keyDown:
+		st.cur = (st.cur + 1) % n
+	case keyUp:
+		if st.cur < 0 {
+			st.cur = n - 1
+		} else {
+			st.cur = (st.cur + n - 1) % n
+		}
+	case keyLetter:
+		for i, c := range st.m.Choices {
+			if c.Key != 0 && c.Key == k.letter {
+				st.cur = i
+				break
+			}
+		}
+	}
+	return 0, false
+}
+
+// lines are the menu's choices, each cut to fit in cols, then its hint.
+func (st *menuState) lines(cols int, color bool) []string {
+	out := make([]string, 0, len(st.m.Choices)+1)
+	for i, c := range st.m.Choices {
+		suffix, room := "", cols-5
+		if c.Key != 0 {
+			suffix = "  " + paint(string(c.Key), Dim, true)
+			room -= 3
+		}
+		label := Cut(c.Label, room)
+		if i == st.cur {
+			sgr := ""
+			if color {
+				sgr = c.Color
+			}
+			out = append(out, "  "+bold+"❯ "+sgr+label+reset+suffix)
+			continue
+		}
+		out = append(out, "    "+paint(label, c.Color, color)+suffix)
+	}
+	hint := hintNone
+	switch {
+	case st.cur >= 0:
+		hint = hintHighlight
+	case st.enterOn:
+		hint = hintChooseOne
+	}
+	return append(out, "  "+paint(Cut(hint, cols-3), Dim, true))
+}

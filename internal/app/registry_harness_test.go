@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/term"
 )
 
 // The registry is the only wiring a component needs: this one line is all
@@ -125,16 +126,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	s.runChecks(true, component.Checkout, component.Machine)
 	for _, scope := range []string{"e", "r"} {
 		out.Reset()
-		answers := []string{scope, "r"}
-		s.prompt = func(q string) (string, bool) {
-			out.WriteString(q)
-			if len(answers) == 0 {
-				return "", false
-			}
-			a := answers[0]
-			answers = answers[1:]
-			return a, true
-		}
+		overrideAnswers(s, out, scope, "r")
 		decisions, _, ok := s.decide(sections(s.triageEntries()))
 		if !ok {
 			t.Fatalf("%s: no decisions\n%s", scope, out)
@@ -224,16 +216,32 @@ func newOverrideComponent() *overrideComponent {
 	return c
 }
 
-// overrideAnswers has s take answers, writing each question to out.
+// overrideAnswers has s answer its menus with the choices whose keys are
+// answers, in turn, writing each menu to out.
 func overrideAnswers(s *Session, out *bytes.Buffer, answers ...string) {
-	s.prompt = func(q string) (string, bool) {
-		out.WriteString(q)
+	s.pick = func(m term.Menu) (int, bool) {
+		writeMenu(out, m)
 		if len(answers) == 0 {
-			return "", false
+			return 0, false
 		}
 		a := answers[0]
 		answers = answers[1:]
-		return a, true
+		for i, c := range m.Choices {
+			if string(c.Key) == a {
+				return i, true
+			}
+		}
+		return 0, false
+	}
+}
+
+// writeMenu writes a menu's question, then each choice with its key.
+func writeMenu(out *bytes.Buffer, m term.Menu) {
+	if m.Question != "" {
+		out.WriteString(m.Question + "\n")
+	}
+	for _, c := range m.Choices {
+		out.WriteString("  " + string(c.Key) + ") " + c.Label + "\n")
 	}
 }
 
@@ -275,9 +283,13 @@ func TestAnOverriddenItemAdoptedForAllMacsDropsItsOverrideAfterThePublish(t *tes
 	c := newOverrideComponent()
 	s.components = []component.Component{c}
 	overrideAnswers(s, out, "e", "m")
-	s.confirm = func(q string, _ bool) int {
-		out.WriteString(q + "\n")
-		return 0
+	answerKeys := s.pick
+	s.pick = func(m term.Menu) (int, bool) {
+		if m.Choices[0].Key == 'y' {
+			writeMenu(out, m)
+			return 0, true
+		}
+		return answerKeys(m)
 	}
 	decisions, _, ok := s.decide(sections(s.triageEntries()))
 	if !ok || len(decisions) != 1 || decisions[0].choice != component.AdoptAll {
