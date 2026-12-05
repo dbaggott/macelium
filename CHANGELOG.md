@@ -23,8 +23,13 @@ macelium refuses a state repo written to a newer contract than its own.
   Mac's version and puts it in the repo for all Macs, `l` keeps it on this
   Mac only, `h` uses the shared repo value over this Mac's override, and
   `s` skips it for now. With a diff cut short, `d` still shows all of it.
-- A section's choices are `r` to use your state repo's version, `e` to go
-  through each, and `s` to skip, in place of `r`, `m` and `s`.
+  Adopting for all Macs reads "Keep and adopt this Mac's version".
+- A dotfile's diff opens with a legend, `- only on this Mac   + only in
+  <repo>`, in place of `--- this Mac` / `+++ repo`, and shows this Mac's
+  lines yellow and the repo's blue instead of red and green.
+- A section's choices are `r` to use your state repo's version, naming
+  the repo, such as "Use your macelium-state repo's version of all 3", `e`
+  to go through each, and `s` to skip, in place of `r`, `m` and `s`.
 - The offer of a newer macelium reads "Upgrade macelium, then proceed",
   "Proceed without upgrading" and "Exit", and the upgraded `apply` opens
   with "Upgraded macelium to <version>."
