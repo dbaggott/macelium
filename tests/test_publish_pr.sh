@@ -95,6 +95,7 @@ test_publish_pr_pushes_a_branch_opens_its_pr_and_leaves_the_checkout_as_it_was()
     fail "the branch's diff: $(git --git-dir="$sandbox/state.git" show "$branch")"
   assert_contains "$STUB_LOG" "gh pr create --head $branch --base $base --title macelium: adopt 1 change from $(hostname -s) --body macos:com.example.mac:speed"
   assert_contains "$out" "Opened $url"
+  assert_contains "$HOME/Library/Logs/macelium-apply.log" "Published: pull request $url"
   [[ $(checkout_snapshot) == "$before" ]] || fail "the checkout changed: $(diff <(echo "$before") <(checkout_snapshot))"
   [[ $(git -C "$state" worktree list | wc -l) -eq 1 ]] || fail "a worktree stays: $(git -C "$state" worktree list)"
   [[ -z $(git -C "$state" branch --list 'macelium/*') ]] || fail "the branch stays in the checkout"

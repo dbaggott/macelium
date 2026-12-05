@@ -234,6 +234,8 @@ test_triage_macos_reports_an_override_it_cannot_remove_after_the_push() {
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac speed int 5\nsetting com.example.mac other int 1' ]] || fail "macos.sh: $(cat "$state/macos.sh")"
   assert_contains "$out" "adopted for all Macs, but this Mac's override of com.example.mac speed: 5 → 3 stays: $(local_list): line 1 declares com.example.mac speed and more, so it shows again at the next plan"
   [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  assert_contains "$HOME/Library/Logs/macelium-apply.log" "Adopted for all Macs, but this Mac's override stays: macos macos:com.example.mac:speed — $(local_list): line 1 declares com.example.mac speed and more"
+  assert_not_contains "$HOME/Library/Logs/macelium-apply.log" "5 → 3"
   run plan
   assert_status 2
   assert_contains "$out" "com.example.mac speed: 5 → 3"
@@ -248,6 +250,9 @@ test_triage_macos_restores_nothing_for_an_override_it_cannot_remove_when_the_edi
   assert_status 0
   assert_contains "$out" "Override not removed: com.example.mac speed: 5 → 3"
   assert_contains "$out" "restored nothing for com.example.mac speed: 5 → 3, since this Mac's override of it stays"
+  assert_order "$HOME/Library/Logs/macelium-apply.log" "Override not removed: macos macos:com.example.mac:speed — " \
+    "Restored nothing, since this Mac's override stays: macos macos:com.example.mac:speed"
+  assert_not_contains "$HOME/Library/Logs/macelium-apply.log" "5 → 3"
   assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed"
   [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
 }

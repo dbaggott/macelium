@@ -162,6 +162,8 @@ test_apply_upgrades_itself_first_then_execs_the_new_version() {
   assert_upgraded_and_execd
   assert_compared_nothing
   assert_not_contains "$STUB_LOG" "hook one ran"
+  assert_order "$(apply_log_path)" "macelium $version apply" \
+    "Self-upgrade: macelium 0.21.0 → 0.99.0 available. Answer: Upgrade macelium, then proceed"
 }
 
 test_apply_upgrades_itself_first_when_the_brewfile_does_not_list_it() {
@@ -183,6 +185,8 @@ test_apply_continuing_without_the_self_upgrade_holds_macelium_back() {
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=macelium dbaggott/tap/macelium"
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_not_contains "$STUB_LOG" "upgraded macelium"
+  assert_order "$(apply_log_path)" "Answer: Proceed without upgrading" \
+    "Homebrew upgrades (1), run them? yes" "brew brew:formula:hello" "Go ahead? yes" "Outcome: Apply complete"
 }
 
 test_apply_continuing_with_only_macelium_to_upgrade_has_nothing_to_do() {
