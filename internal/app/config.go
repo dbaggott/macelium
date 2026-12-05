@@ -1,0 +1,168 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/dbaggott/macelium/internal/localconfig"
+	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/schedule"
+)
+
+// configName is how messages name this Mac's settings file.
+const configName = "~/.config/macelium/config"
+
+// configSettings are the settings this Mac's settings file takes.
+var configSettings = []localconfig.Setting{
+	{
+		Key: "schedule", Default: schedule.Default, Words: []string{"every", "daily"},
+		Check: func(value string) (string, error) {
+			s, err := schedule.Parse(value)
+			return s.String(), err
+		},
+	},
+}
+
+// resetWord is the value that removes a setting from the file.
+const resetWord = "default"
+
+func (s *Session) configFile() string {
+	return filepath.Join(s.home, ".config/macelium/config")
+}
+
+func (s *Session) lastCheckFile() string {
+	return filepath.Join(s.stateDir(), "last-check")
+}
+
+// ConfigCompletions returns what completes a config command's next
+// argument, after args.
+func ConfigCompletions(args []string) []string {
+	var words []string
+	switch len(args) {
+	case 0:
+		for _, s := range configSettings {
+			words = append(words, s.Key)
+		}
+	case 1:
+		for _, s := range configSettings {
+			if s.Key == args[0] {
+				words = append(slices.Clone(s.Words), resetWord)
+			}
+		}
+	}
+	return words
+}
+
+// badLine is a bad line of the settings file as a message gives it.
+func badLine(b localconfig.BadLine) string {
+	return fmt.Sprintf("%s line %d: %q %s", configName, b.Number, b.Text, b.Problem)
+}
+
+// Config prints this Mac's settings, or with a key that one, or with a key
+// and a value sets it, and returns config's exit status.
+func (s *Session) Config(args []string) int {
+	f, err := localconfig.Read(s.configFile(), configSettings)
+	if err != nil {
+		s.printError("could not read " + configName + ": " + err.Error())
+		return 1
+	}
+	if len(args) == 0 {
+		return s.printSettings(f, f.Settings())
+	}
+	key := args[0]
+	setting, ok := f.Setting(key)
+	if !ok {
+		if slices.Contains(manifestDeclarations[KnownContract], key) {
+			s.printError(key + " is set for every Mac in macelium.conf in the state repo, not here")
+		} else {
+			s.printError("'" + key + "' is not a setting. The settings are: " + strings.Join(ConfigCompletions(nil), ", "))
+		}
+		return 1
+	}
+	if len(args) == 1 {
+		return s.printSettings(f, []localconfig.Setting{setting})
+	}
+	value := strings.Join(args[1:], " ")
+	if value == resetWord {
+		f.Reset(key)
+	} else if err := f.Set(key, value); err != nil {
+		s.printError("'" + value + "' is not a " + key + ": " + err.Error())
+		return 1
+	}
+	if err := f.Write(); err != nil {
+		s.printError("could not write " + configName + ": " + err.Error())
+		return 1
+	}
+	s.printSettingLines(f, []localconfig.Setting{setting})
+	for _, b := range f.Bad {
+		s.warn(badLine(b))
+	}
+	s.printWarnings()
+	return 0
+}
+
+// printSettings prints settings as they stand, then each bad line, and
+// returns 1 when there is one.
+func (s *Session) printSettings(f *localconfig.File, settings []localconfig.Setting) int {
+	s.printSettingLines(f, settings)
+	for _, b := range f.Bad {
+		s.printError(badLine(b))
+	}
+	if len(f.Bad) > 0 {
+		return 1
+	}
+	return 0
+}
+
+// printSettingLines prints a line per setting: its key, its value, and
+// where the value comes from, in columns.
+func (s *Session) printSettingLines(f *localconfig.File, settings []localconfig.Setting) {
+	keyWidth, valueWidth := 0, 0
+	for _, setting := range settings {
+		value, _ := f.Get(setting.Key)
+		keyWidth, valueWidth = max(keyWidth, len(setting.Key)), max(valueWidth, len(value))
+	}
+	for _, setting := range settings {
+		value, fromFile := f.Get(setting.Key)
+		from := resetWord
+		if fromFile {
+			from = configName
+		}
+		s.printf("%-*s  %-*s  (%s)\n", keyWidth, setting.Key, valueWidth, value, from)
+	}
+}
+
+// checkDue reports whether plan --notify's check is due at now, as this
+// Mac's schedule has it, and records now as the last check's time when it
+// is. It sets configError when the settings file has a bad line or could
+// not be read.
+func (s *Session) checkDue(now time.Time) bool {
+	value := schedule.Default
+	if f, err := localconfig.Read(s.configFile(), configSettings); err != nil {
+		s.configError = "could not read " + configName + ": " + err.Error()
+	} else {
+		value, _ = f.Get("schedule")
+		var bad []string
+		for _, b := range f.Bad {
+			bad = append(bad, badLine(b))
+		}
+		s.configError = strings.Join(bad, "; ")
+	}
+	sched, _ := schedule.Parse(value)
+	var last time.Time
+	if data, err := os.ReadFile(s.lastCheckFile()); err == nil {
+		// One that does not parse stays zero, which is due.
+		last, _ = time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
+	}
+	if !sched.Due(last, now) {
+		return false
+	}
+	// A record that fails to write leaves the next tick due, which runs
+	// the check again rather than skipping one.
+	_ = paths.WriteAtomic(s.lastCheckFile(), []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o644)
+	return true
+}

@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/run"
@@ -203,6 +204,9 @@ func (s *Session) printLogLine(status int) {
 	if notifyDetail != "" {
 		line += " notify_error=" + shellQuote(notifyDetail)
 	}
+	if s.configError != "" {
+		line += " config_error=" + shellQuote(s.configError)
+	}
 	s.println(line)
 }
 
@@ -217,6 +221,9 @@ func (s *Session) printRefusalLogLine(why string) {
 	line := timestamp() + " manifest=error notified=" + notified + " manifest_error=" + shellQuote(detailLine(why))
 	if notifyDetail != "" {
 		line += " notify_error=" + shellQuote(notifyDetail)
+	}
+	if s.configError != "" {
+		line += " config_error=" + shellQuote(s.configError)
 	}
 	s.println(line)
 }
@@ -275,8 +282,12 @@ func ansiQuote(s string) string {
 }
 
 // Plan compares this machine with the state repo, prints the difference, or
-// with notify one log line, and returns plan's exit status.
+// with notify one log line, and returns plan's exit status. With notify, it
+// does nothing but when this Mac's schedule has a check due.
 func (s *Session) Plan(notifyMode bool) int {
+	if notifyMode && !s.checkDue(time.Now()) {
+		return 0
+	}
 	s.findCheckout()
 	if s.manifestFailed {
 		if notifyMode {

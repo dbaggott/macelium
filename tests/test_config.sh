@@ -1,0 +1,192 @@
+# shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, out, err and status
+# macelium config, this Mac's own settings, and the schedule that gates
+# plan --notify.
+
+config_file() { echo "$HOME/.config/macelium/config"; }
+last_check() { echo "$HOME/.local/state/macelium/last-check"; }
+
+# Takes how long ago, as date -v takes it (3d, 5H), and records a check then.
+checked_ago() {
+  mkdir -p "$(dirname "$(last_check)")"
+  date -u -v-"$1" +%Y-%m-%dT%H:%M:%SZ >"$(last_check)"
+}
+
+# Fails unless the file holds exactly the text.
+assert_file() {
+  [[ $(cat "$1" 2>/dev/null) == "$2" ]] || fail "$(basename "$1"): $(cat "$1" 2>&1)"
+}
+
+test_config_lists_the_schedule_and_where_it_comes_from() {
+  run config
+  assert_status 0
+  [[ $(cat "$out") == "schedule  every 4h  (default)" ]] || fail "config: $(cat "$out")"
+  run config schedule
+  assert_status 0
+  [[ $(cat "$out") == "schedule  every 4h  (default)" ]] || fail "config schedule: $(cat "$out")"
+  [[ ! -e $(config_file) ]] || fail "reading wrote the file"
+}
+
+test_config_sets_and_removes_the_schedule_keeping_other_lines() {
+  run config schedule every 2h
+  assert_status 0
+  assert_contains "$out" "schedule  every 2h  (~/.config/macelium/config)"
+  assert_file "$(config_file)" "schedule every 2h"
+
+  printf '# mine\n\nschedule every 2h\n# end\n' >"$(config_file)"
+  run config schedule daily 9
+  assert_status 0
+  assert_file "$(config_file)" $'# mine\n\nschedule daily 9\n# end'
+  run config schedule
+  [[ $(cat "$out") == "schedule  daily 9  (~/.config/macelium/config)" ]] || fail "config schedule: $(cat "$out")"
+
+  run config schedule default
+  assert_status 0
+  assert_contains "$out" "schedule  every 4h  (default)"
+  [[ ! -e $(config_file) ]] || fail "a file of comments alone was kept: $(cat "$(config_file)")"
+  run config schedule default
+  assert_status 0
+}
+
+test_config_refuses_a_bad_value_and_leaves_the_file() {
+  mkdir -p "$HOME/.config/macelium"
+  printf 'schedule daily 9\n' >"$(config_file)"
+  local value
+  for value in "every 99h" "every 0h" "daily 24" "daily 9:30" "hourly" "every 4h # note"; do
+    # shellcheck disable=SC2086 # the value's words are separate arguments
+    run config schedule $value
+    assert_status 1
+    assert_contains "$err" "macelium config: '$value' is not a schedule:"
+    assert_file "$(config_file)" "schedule daily 9"
+  done
+}
+
+test_config_refuses_an_unknown_key_and_points_manifest_keys_to_macelium_conf() {
+  run config colour blue
+  assert_status 1
+  assert_contains "$err" "macelium config: 'colour' is not a setting. The settings are: schedule"
+  local key
+  for key in publish contract brewfile; do
+    run config "$key" pr
+    assert_status 1
+    assert_contains "$err" "macelium config: $key is set for every Mac in macelium.conf in the state repo, not here"
+  done
+  run config publish
+  assert_status 1
+  [[ ! -e $(config_file) ]] || fail "it wrote the file"
+  [[ ! -s $STUB_LOG ]] || fail "it ran something: $(cat "$STUB_LOG")"
+}
+
+test_config_reports_bad_lines_and_a_write_fixes_the_schedules() {
+  mkdir -p "$HOME/.config/macelium"
+  printf 'scheduel every 2h\nschedule every 99h\nschedule daily 9\nschedule every 1h\n' >"$(config_file)"
+  run config
+  assert_status 1
+  [[ $(cat "$out") == "schedule  daily 9  (~/.config/macelium/config)" ]] || fail "config: $(cat "$out")"
+  assert_order "$err" \
+    'macelium config: ~/.config/macelium/config line 1: "scheduel every 2h" is not a setting' \
+    'macelium config: ~/.config/macelium/config line 2: "schedule every 99h" is not a schedule: every takes <N>h, N from 1 to 24' \
+    'macelium config: ~/.config/macelium/config line 4: "schedule every 1h" repeats schedule, set on line 3'
+  run config schedule
+  assert_status 1
+
+  run config schedule every 6h
+  assert_status 0
+  assert_file "$(config_file)" $'scheduel every 2h\nschedule every 6h'
+  assert_contains "$err" 'Warning: ~/.config/macelium/config line 1: "scheduel every 2h" is not a setting'
+  assert_not_contains "$err" "line 2"
+}
+
+test_plan_notify_checks_when_due_and_otherwise_prints_nothing() {
+  make_state macelium.conf $'contract 1\n'
+  run plan --notify
+  assert_status 0
+  assert_contains "$out" " notified=no"
+  [[ $(cat "$(last_check)") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail "last-check: $(cat "$(last_check)")"
+
+  : >"$STUB_LOG"
+  run plan --notify
+  assert_status 0
+  [[ ! -s $out && ! -s $err ]] || fail "a tick with no check due printed"
+  [[ ! -s $STUB_LOG ]] || fail "a tick with no check due ran something: $(cat "$STUB_LOG")"
+
+  # every 4h less the slack.
+  checked_ago 3H
+  run plan --notify
+  [[ ! -s $out ]] || fail "a check 3h old was due"
+  checked_ago 230M
+  run plan --notify
+  assert_contains "$out" " notified=no"
+}
+
+test_plan_notify_catches_up_once_after_missed_checks() {
+  make_state macelium.conf $'contract 1\n'
+  checked_ago 3d
+  run plan --notify
+  assert_contains "$out" " notified=no"
+  run plan --notify
+  [[ ! -s $out ]] || fail "the tick after the catch-up ran a check"
+}
+
+test_plan_notify_overwrites_a_last_check_that_does_not_parse_or_is_later_than_now() {
+  make_state macelium.conf $'contract 1\n'
+  mkdir -p "$(dirname "$(last_check)")"
+  local bad
+  for bad in garbage "$(date -u -v+1d +%Y-%m-%dT%H:%M:%SZ)"; do
+    echo "$bad" >"$(last_check)"
+    run plan --notify
+    assert_contains "$out" " notified=no"
+    [[ $(cat "$(last_check)") != "$bad" ]] || fail "last-check $bad was kept"
+  done
+}
+
+test_plan_notify_follows_the_schedule_setting() {
+  make_state macelium.conf $'contract 1\n'
+  run config schedule every 24h
+  checked_ago 5H
+  run plan --notify
+  [[ ! -s $out ]] || fail "every 24h ran 5h after a check"
+  run config schedule every 1h
+  run plan --notify
+  assert_contains "$out" " notified=no"
+}
+
+test_plan_without_notify_ignores_the_schedule() {
+  make_state macelium.conf $'contract 1\n'
+  run config schedule every 24h
+  checked_ago 1H
+  local before
+  before=$(cat "$(last_check)")
+  run plan
+  assert_status 0
+  assert_contains "$out" "No changes."
+  assert_file "$(last_check)" "$before"
+  rm "$(last_check)"
+  run plan
+  [[ ! -e $(last_check) ]] || fail "plan wrote last-check"
+}
+
+test_plan_notify_with_a_bad_config_line_applies_the_good_ones_and_logs_it() {
+  make_state macelium.conf $'contract 1\n'
+  mkdir -p "$HOME/.config/macelium"
+  printf 'scheduel every 2h\nschedule every 24h\n' >"$(config_file)"
+  checked_ago 5H
+  run plan --notify
+  assert_status 0
+  [[ ! -s $out ]] || fail "a bad line reset every 24h"
+  rm "$(last_check)"
+  run plan --notify
+  assert_status 0
+  local want=' notified=no config_error=~/.config/macelium/config\ line\ 1:\ \"scheduel\ every\ 2h\"\ is\ not\ a\ setting'
+  [[ $(cat "$out") == *"$want" ]] || fail "the log line does not end: $want"
+}
+
+test_plan_notify_on_a_refused_manifest_logs_a_bad_config_line_last() {
+  make_state macelium.conf $'contract 3\n'
+  mkdir -p "$HOME/.config/macelium"
+  printf 'schedule every 99h\n' >"$(config_file)"
+  run plan --notify
+  assert_status 1
+  assert_contains "$out" "manifest=error notified=yes manifest_error="
+  local want=' config_error=~/.config/macelium/config\ line\ 1:\ \"schedule\ every\ 99h\"\ is\ not\ a\ schedule:\ every\ takes\ \<N\>h\,\ N\ from\ 1\ to\ 24'
+  [[ $(cat "$out") == *"$want" ]] || fail "the log line does not end: $want"
+}
