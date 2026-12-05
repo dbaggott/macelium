@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -51,8 +52,9 @@ const (
 // mode, and returns the index of the choice made. Up and Down move the
 // highlight, wrapping around, a choice's letter highlights it, and Enter
 // takes the highlighted one. Once answered, the choices give way to one
-// line naming the one made. It returns false when Esc, Ctrl-C or Ctrl-D is
-// pressed, at end-of-file, and when /dev/tty cannot be opened.
+// line naming the one made. It returns false when Esc or Ctrl-D is
+// pressed, at end-of-file, and when /dev/tty cannot be opened. Ctrl-C ends
+// macelium as an interrupt does, and Ctrl-Z suspends it.
 //
 // It reads a byte at a time and stops at the Enter that answers it, so keys
 // typed ahead for a later question stay unread for it.
@@ -114,14 +116,19 @@ func Select(m Menu) (int, bool) {
 		n, _ := in.Read(b)
 		return b[0], n == 1
 	}
-	// Ctrl-Z suspends macelium with the terminal as it was, as it does at a
-	// line prompt, and the menu is drawn again when it resumes.
-	suspend := func() {
+	// Ctrl-C and Ctrl-Z do what they do at a line prompt, with the
+	// terminal as it was: Ctrl-C ends macelium as an interrupt does, and
+	// Ctrl-Z suspends it, the menu drawn again when it resumes.
+	raise := func(sig unix.Signal) {
 		restore()
-		_ = unix.Kill(0, unix.SIGTSTP)
+		if sig == unix.SIGINT {
+			fmt.Fprintln(tty)
+			os.Exit(128 + int(sig))
+		}
+		_ = unix.Kill(0, sig)
 		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
 	}
-	return run(tty, in, soon, suspend, m, cols, color)
+	return run(tty, in, soon, raise, m, cols, color)
 }
 
 // ttyReader reads a terminal's descriptor with read(2) itself, so that a
@@ -138,8 +145,9 @@ func (r ttyReader) Read(b []byte) (int, error) {
 
 // run draws a menu on w, cols wide, and answers it from the keys read
 // from in, soon giving the byte after an Esc only when one follows it at
-// once, and suspend stopping the process on Ctrl-Z until it resumes.
-func run(w io.Writer, in io.Reader, soon func() (byte, bool), suspend func(), m Menu, cols int, color bool) (int, bool) {
+// once, and raise the signal of Ctrl-C, which does not return but in a
+// test, or of Ctrl-Z, which returns once the process resumes.
+func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Signal), m Menu, cols int, color bool) (int, bool) {
 	st := newMenuState(m)
 	fmt.Fprint(w, "\033[?25l")
 	if m.Question != "" {
@@ -156,8 +164,13 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), suspend func(), m 
 	}
 	for {
 		k := readKey(in, soon)
+		if k.kind == keyInterrupt {
+			top()
+			raise(unix.SIGINT)
+			return 0, false
+		}
 		if k.kind == keySuspend {
-			suspend()
+			raise(unix.SIGTSTP)
 			// What the shell printed meanwhile is below the menu, so it is
 			// drawn again under it.
 			fmt.Fprint(w, "\n\033[?25l"+drawn(lines))
@@ -218,6 +231,7 @@ const (
 	keyDown
 	keyEnter
 	keyQuit
+	keyInterrupt
 	keySuspend
 	keyLetter
 )
@@ -231,7 +245,9 @@ func readKey(in io.Reader, soon func() (byte, bool)) key {
 		return key{kind: keyQuit}
 	}
 	switch {
-	case b == 0x03 || b == 0x04:
+	case b == 0x03:
+		return key{kind: keyInterrupt}
+	case b == 0x04:
 		return key{kind: keyQuit}
 	case b == 0x1a:
 		return key{kind: keySuspend}
@@ -364,6 +380,9 @@ func (st *menuState) lines(cols int, color bool) []string {
 		hint = hintHighlight
 	case st.enterOn:
 		hint = hintChooseOne
+	}
+	if !slices.ContainsFunc(st.m.Choices, func(c Choice) bool { return c.Key != 0 }) {
+		hint = strings.NewReplacer(" · or press a letter", "", " or a letter", "").Replace(hint)
 	}
 	return append(out, "  "+paint(Cut(hint, cols-3), Dim, true))
 }

@@ -55,6 +55,22 @@ test_triage_macos_adopts_a_changed_key_for_all_macs_in_its_line_keeping_the_comm
   assert_not_contains "$STUB_LOG" "defaults write"
 }
 
+# Adopting the whole section never deletes a declaration for every Mac:
+# an unset key and Touch ID for sudo kept off are asked about on their own.
+test_triage_macos_adopts_a_section_without_deleting_a_declaration() {
+  make_state macelium.conf $'contract 1\n' \
+    macos.sh $'touch_id_sudo\nsetting com.example.mac speed int 2\nsetting com.example.mac gone string x\n'
+  prefs com.example.mac '<key>speed</key><integer>5</integer>'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  run_tty m s s n -- "$harness" apply
+  assert_status 0
+  assert_order "$out" "── macOS settings (3)" "gone: (not set) → x" "Touch ID for sudo: off → on" \
+    "Use state's version for all 3  r" "Adopt this Mac's version into state for 1, and go through the other 2  m" \
+    "Keep and adopt   macos: com.example.mac speed: 5 → 2" "✔ Stop, change nothing" "No changes made."
+  assert_order "$out" "── 1 of 2 · macOS settings" "(not set) → x ($state/macos.sh)" \
+    "── 2 of 2 · macOS settings" "off → on ($state/macos.sh)" "── Ready to apply"
+}
+
 test_triage_macos_deletes_an_unset_keys_declaration_for_all_macs_and_leaves_one_unmanaged_for_this_mac() {
   make_state macelium.conf $'contract 1\n' \
     macos.sh $'setting com.example.mac gone string x # was here\nsetting com.example.mac mine string y\nsetting com.example.mac kept int 1\n'

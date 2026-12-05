@@ -58,10 +58,10 @@ func (e entry) restorable() bool {
 
 // adoptable reports whether a section's "adopt this Mac's version"
 // chooses e: it can be adopted for all Macs, is not one to ask about alone,
-// is not overridden, and is not missing here, whose adoption would remove
-// its declaration from the state repo for every Mac.
+// is not overridden, and its adoption removes no declaration from the state
+// repo for every Mac, as a missing item's would.
 func (e entry) adoptable() bool {
-	return e.item.Kind != component.Missing && e.item.Override == nil && !e.item.Alone &&
+	return e.item.Kind != component.Missing && !e.item.AdoptRemoves && e.item.Override == nil && !e.item.Alone &&
 		slices.Contains(e.choices(), component.AdoptAll)
 }
 

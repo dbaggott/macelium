@@ -89,6 +89,10 @@ type Item struct {
 	// does what its Summary says, which apply shows and skips without
 	// asking.
 	Blocked bool
+	// AdoptRemoves is an item whose adoption for all Macs removes its
+	// declaration from the state repo, which adopting a whole section never
+	// chooses.
+	AdoptRemoves bool
 	// Alone is an item whose restore replaces something the operator made,
 	// such as a hook they edited, which apply asks about on its own rather
 	// than restoring with the rest of its section.
