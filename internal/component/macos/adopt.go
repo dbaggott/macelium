@@ -26,8 +26,10 @@ var (
 // declaration can say it; for every Mac only when that differs from
 // keeping it for this Mac, which, for a value no declaration says that
 // only this Mac's list declares, is deleting the local declaration either
-// way.
-func resolutions(setting settings.Setting, d settings.Domain, adoptions map[string]adoption) ([]component.Resolution, *component.Override) {
+// way. removes reports whether keeping it for every Mac deletes the
+// setting's declaration, as for a setting unset on this Mac or a hotkey
+// back on.
+func resolutions(setting settings.Setting, d settings.Domain, adoptions map[string]adoption) (_ []component.Resolution, _ *component.Override, removes bool) {
 	resolutions := []component.Resolution{component.Restore}
 	current, expressible := setting.Current(d)
 	if adoptions != nil {
@@ -49,7 +51,7 @@ func resolutions(setting settings.Setting, d settings.Domain, adoptions map[stri
 			resolutions = append(resolutions, component.AdoptAll)
 		}
 	}
-	return resolutions, override
+	return resolutions, override, current == nil
 }
 
 // touchIDResolutions returns the ways Touch ID for sudo, declared at

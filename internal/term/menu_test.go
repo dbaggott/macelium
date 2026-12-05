@@ -1,0 +1,262 @@
+package term
+
+import (
+	"bytes"
+	"io"
+	"strings"
+	"testing"
+
+	"golang.org/x/sys/unix"
+)
+
+// keys reads keys from typed, an Esc followed at once by the next byte, as
+// a terminal delivers an arrow key's sequence.
+type keys struct{ r *strings.Reader }
+
+func newKeys(typed string) *keys { return &keys{strings.NewReader(typed)} }
+
+func (k *keys) soon() (byte, bool) {
+	b, err := k.r.ReadByte()
+	return b, err == nil
+}
+
+func (k *keys) read() key { return readKey(k.r, k.soon) }
+
+func TestReadKeyTellsArrowsFromALoneEsc(t *testing.T) {
+	for _, tc := range []struct {
+		typed string
+		want  key
+	}{
+		{"\033[A", key{kind: keyUp}},
+		{"\033[B", key{kind: keyDown}},
+		{"\033OA", key{kind: keyUp}},
+		{"\033OB", key{kind: keyDown}},
+		{"\033", key{kind: keyQuit}},
+		{"\033[C", key{}},
+		{"\033[1;5A", key{kind: keyUp}},
+		{"\r", key{kind: keyEnter}},
+		{"\n", key{kind: keyEnter}},
+		{"\x03", key{kind: keyInterrupt}},
+		{"\x04", key{kind: keyQuit}},
+		{"\x1a", key{kind: keySuspend}},
+		{"", key{kind: keyQuit}},
+		{"R", key{kind: keyLetter, letter: 'r'}},
+		{"m", key{kind: keyLetter, letter: 'm'}},
+	} {
+		if got := newKeys(tc.typed).read(); got != tc.want {
+			t.Errorf("%q: got %+v, want %+v", tc.typed, got, tc.want)
+		}
+	}
+}
+
+// An arrow key's sequence is read through its last byte and no further.
+func TestReadKeyStopsAtAnArrowsLastByte(t *testing.T) {
+	k := newKeys("\033[Bx")
+	if got := k.read(); got.kind != keyDown {
+		t.Fatalf("got %+v", got)
+	}
+	if rest, _ := io.ReadAll(k.r); string(rest) != "x" {
+		t.Errorf("left %q unread, want x", rest)
+	}
+}
+
+func menu(def int) Menu {
+	return Menu{Default: def, Choices: []Choice{{Label: "Use it", Key: 'r'}, {Label: "Keep it", Key: 'm'}, {Label: "Neither"}}}
+}
+
+// press takes the keys typed, and returns the menu's state and whether
+// they ended it, with the choice made.
+func press(m Menu, typed string) (*menuState, int, bool) {
+	st := newMenuState(m)
+	k := newKeys(typed)
+	for k.r.Len() > 0 {
+		if chosen, finished := st.press(k.read()); finished {
+			return st, chosen, true
+		}
+	}
+	return st, 0, false
+}
+
+func TestEnterWithNoDefaultTakesNothingUntilAChoiceIsHighlighted(t *testing.T) {
+	st, _, finished := press(menu(NoDefault), "\r")
+	if finished || st.cur != -1 || !st.enterOn {
+		t.Fatalf("Enter with nothing highlighted: finished %v, cur %d, enterOn %v", finished, st.cur, st.enterOn)
+	}
+	if lines := st.lines(80, false); !strings.Contains(lines[len(lines)-1], hintChooseOne) {
+		t.Errorf("hint %q", lines[len(lines)-1])
+	}
+	if _, chosen, _ := press(menu(NoDefault), "\r\033[B\r"); chosen != 0 {
+		t.Errorf("Down then Enter chose %d", chosen)
+	}
+}
+
+func TestADefaultIsHighlightedAndEnterTakesIt(t *testing.T) {
+	if _, chosen, finished := press(menu(1), "\r"); !finished || chosen != 1 {
+		t.Errorf("chose %d, finished %v", chosen, finished)
+	}
+}
+
+func TestArrowsWrapAround(t *testing.T) {
+	for _, tc := range []struct {
+		def   int
+		typed string
+		want  int
+	}{
+		{NoDefault, "\033[A\r", 2},
+		{NoDefault, "\033[B\r", 0},
+		{0, "\033[A\r", 2},
+		{2, "\033[B\r", 0},
+		{0, "\033[B\033[B\r", 2},
+	} {
+		if _, chosen, _ := press(menu(tc.def), tc.typed); chosen != tc.want {
+			t.Errorf("default %d, %q: chose %d, want %d", tc.def, tc.typed, chosen, tc.want)
+		}
+	}
+}
+
+func TestALetterHighlightsItsChoiceAndEnterTakesIt(t *testing.T) {
+	st, _, finished := press(menu(NoDefault), "m")
+	if finished || st.cur != 1 {
+		t.Fatalf("m: finished %v, cur %d", finished, st.cur)
+	}
+	if _, chosen, _ := press(menu(NoDefault), "M\r"); chosen != 1 {
+		t.Errorf("M then Enter chose %d", chosen)
+	}
+	if st, _, _ := press(menu(0), "z"); st.cur != 0 {
+		t.Errorf("a letter no choice has moved the highlight to %d", st.cur)
+	}
+}
+
+func TestEscAndCtrlDQuit(t *testing.T) {
+	for _, typed := range []string{"\033", "\x04"} {
+		if _, chosen, finished := press(menu(0), typed); !finished || chosen != -1 {
+			t.Errorf("%q: chose %d, finished %v", typed, chosen, finished)
+		}
+	}
+}
+
+// Keys typed ahead for a later question stay unread: a menu stops at the
+// Enter that answers it.
+func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
+	k := newKeys("\033[B\ry\r")
+	var w bytes.Buffer
+	chosen, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, Menu{Question: "Which?", Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}}, 80, true)
+	if !ok || chosen != 0 {
+		t.Fatalf("chose %d, ok %v", chosen, ok)
+	}
+	if rest, _ := io.ReadAll(k.r); string(rest) != "y\r" {
+		t.Errorf("left %q unread, want %q", rest, "y\r")
+	}
+	if !strings.HasSuffix(w.String(), "  ✔ One\n") {
+		t.Errorf("the answer's line is missing:\n%q", w.String())
+	}
+	if !strings.HasPrefix(w.String(), "\033[?25lWhich?\n") {
+		t.Errorf("the question is missing:\n%q", w.String())
+	}
+}
+
+// Ctrl-Z suspends, then the menu is drawn again and goes on.
+func TestRunSuspendsOnCtrlZAndGoesOn(t *testing.T) {
+	k := newKeys("\x1a\033[B\r")
+	var w bytes.Buffer
+	suspended := 0
+	chosen, ok := run(&w, k.r, k.soon, func(sig unix.Signal) { suspended += map[unix.Signal]int{unix.SIGTSTP: 1}[sig] }, menu(NoDefault), 80, false)
+	if !ok || chosen != 0 || suspended != 1 {
+		t.Fatalf("chose %d, ok %v, suspended %d times", chosen, ok, suspended)
+	}
+	if n := strings.Count(w.String(), "Use it"); n != 4 {
+		t.Errorf("drew the menu's first choice %d times, want 4 (opened, resumed, moved, answered):\n%q", n, w.String())
+	}
+}
+
+// Ctrl-C raises an interrupt, having taken the menu off the screen.
+func TestRunRaisesAnInterruptOnCtrlC(t *testing.T) {
+	k := newKeys("\x03")
+	var w bytes.Buffer
+	var raised []unix.Signal
+	if _, ok := run(&w, k.r, k.soon, func(sig unix.Signal) { raised = append(raised, sig) }, menu(0), 80, false); ok {
+		t.Error("Ctrl-C answered the menu")
+	}
+	if len(raised) != 1 || raised[0] != unix.SIGINT {
+		t.Errorf("raised %v, want SIGINT", raised)
+	}
+	if !strings.HasSuffix(w.String(), "\033[J") {
+		t.Errorf("the menu stayed on the screen:\n%q", w.String())
+	}
+}
+
+func TestRunWithNoAnswerChoosesNothing(t *testing.T) {
+	k := newKeys("\033[B")
+	var w bytes.Buffer
+	if _, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, menu(NoDefault), 80, true); ok {
+		t.Error("end-of-file answered the menu")
+	}
+	if strings.Contains(w.String(), "✔") {
+		t.Errorf("no answer drew one:\n%q", w.String())
+	}
+}
+
+func TestLinesShowTheHighlightTheKeysAndTheHint(t *testing.T) {
+	m := menu(NoDefault)
+	m.Choices[0].Color = "\033[94m"
+	st := newMenuState(m)
+	got := st.lines(80, true)
+	want := []string{
+		"    \033[94mUse it\033[0m  \033[2mr\033[0m",
+		"    Keep it  \033[2mm\033[0m",
+		"    Neither",
+		"  \033[2m" + hintNone + "\033[0m",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+	st.cur = 0
+	got = st.lines(80, false)
+	if got[0] != "  \033[1m❯ \033[0m\033[1mUse it\033[0m  \033[2mr\033[0m" || !strings.Contains(got[3], hintHighlight) {
+		t.Errorf("highlighted, without color: %q", got)
+	}
+}
+
+// A label wider than the terminal continues on the lines below it, between
+// words where it can, its letter after its last line, and a redraw moves up
+// over every line drawn.
+// A menu whose choices have no letters says nothing of letters.
+func TestTheHintLeavesOutLettersWhenNoChoiceHasOne(t *testing.T) {
+	st := newMenuState(Menu{Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}})
+	for _, want := range []string{"↑↓ choose · esc quit", "choose one first: ↑↓"} {
+		lines := st.lines(80, false)
+		if got := lines[len(lines)-1]; got != "  \033[2m"+want+"\033[0m" {
+			t.Errorf("hint %q, want %q", got, want)
+		}
+		st.press(key{kind: keyEnter})
+	}
+	st.press(key{kind: keyDown})
+	if lines := st.lines(80, false); !strings.Contains(lines[len(lines)-1], "enter select · ↑↓ move · esc quit") {
+		t.Errorf("hint %q", lines[len(lines)-1])
+	}
+}
+
+func TestLinesWrapToTheTerminalsWidth(t *testing.T) {
+	m := Menu{Default: 0, Choices: []Choice{
+		{Label: "Remove the secret from its file, then run macelium setup again.", Key: 'x'},
+		{Label: strings.Repeat("y", 70)},
+	}}
+	got := newMenuState(m).lines(40, false)
+	want := []string{
+		"  \033[1m❯ \033[0m\033[1mRemove the secret from its file,\033[0m",
+		"    \033[1mthen run macelium setup again.\033[0m  \033[2mx\033[0m",
+		"    " + strings.Repeat("y", 35),
+		"    " + strings.Repeat("y", 35),
+	}
+	if strings.Join(got[:4], "\n") != strings.Join(want, "\n") || len(got) != 5 {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+	k := newKeys("\033[B\r")
+	var w bytes.Buffer
+	if _, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, m, 40, false); !ok {
+		t.Fatal("no answer")
+	}
+	if n := strings.Count(w.String(), "\033[4A"); n != 2 {
+		t.Errorf("moved up over the 5 lines %d times, want 2:\n%q", n, w.String())
+	}
+}

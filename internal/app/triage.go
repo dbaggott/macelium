@@ -56,6 +56,15 @@ func (e entry) restorable() bool {
 	return e.item.Decided() && !e.item.Alone && slices.Contains(e.choices(), component.Restore)
 }
 
+// adoptable reports whether a section's "adopt this Mac's version"
+// chooses e: it can be adopted for all Macs, is not one to ask about alone,
+// is not overridden, and its adoption removes no declaration from the state
+// repo for every Mac, as a missing item's would.
+func (e entry) adoptable() bool {
+	return e.item.Kind != component.Missing && !e.item.AdoptRemoves && e.item.Override == nil && !e.item.Alone &&
+		slices.Contains(e.choices(), component.AdoptAll)
+}
+
 // choiceOrder is the order the choices are listed in.
 var choiceOrder = []component.Resolution{component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Skip}
 

@@ -23,10 +23,10 @@ test_apply_log_records_each_choice_the_go_ahead_and_the_outcome() {
   mkdir -p "$STUB_DEFAULTS_DIR"
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>speed</key><integer>5</integer></dict></plist>\n' \
     >"$STUB_DEFAULTS_DIR/com.example.log.plist"
-  # The file's section uses the repo's version; the Homebrew items are asked
-  # about on their own, firefox kept for all Macs and extra for this Mac
+  # The file's section uses the repo's version; the Homebrew items are gone
+  # through one at a time, firefox kept for all Macs and extra for this Mac
   # only; the macOS section is skipped; then the go-ahead and the review.
-  run_tty r m l s y y -- "$tool" apply
+  run_tty r e m l s y y -- "$tool" apply
   assert_status 0
   local log
   log=$(apply_log)

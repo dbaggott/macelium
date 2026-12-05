@@ -4,12 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
 	"github.com/dbaggott/macelium/internal/staterepo"
+	"github.com/dbaggott/macelium/internal/term"
 )
 
 // changeSetUI is a session as a state repo change set talks through it.
@@ -23,12 +23,7 @@ func (s *Session) changeSetUI() changeSetUI { return changeSetUI{s.executor()} }
 func (x changeSetUI) Ask(q string, def bool) (bool, bool) { return x.s.askYes(q, def) }
 func (x changeSetUI) Value(q, def string) (string, bool)  { return x.s.ask(q, def) }
 func (x changeSetUI) Choose(q string, options []string) (int, bool) {
-	answer, ok := x.s.choose(q, "", options...)
-	if !ok {
-		return 0, false
-	}
-	n, _ := strconv.Atoi(answer)
-	return n - 1, true
+	return x.s.choose(q, term.NoDefault, options...)
 }
 
 // The message of the commit a capture makes.

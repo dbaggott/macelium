@@ -151,13 +151,19 @@ jobs:
           }
 
           # Takes a log. Runs macelium apply, answering each prompt, and
-          # exits with its status, its output in the log with no colors. It
+          # exits with its status, its output in the log with no colors or
+          # cursor movements, each menu's redraw on lines of its own. It
           # goes through each item of every section. $RULES holds a line per
           # item it expects: a regular expression the item's screen, from its
           # "n of m" heading to its choices, matches, then " => ", then the
-          # label of the choice to make; the upgrades are declined. $REMEDY is the remedy to choose on a gitleaks
-          # finding, after $AT_REMEDY, when set, succeeds; with no $REMEDY,
-          # a finding fails the run.
+          # label of the choice to make; the upgrades are declined. $REMEDY
+          # is the place in the menu, from 1, of the remedy to choose on a
+          # gitleaks finding, after $AT_REMEDY, when set, succeeds; with no
+          # $REMEDY, a finding fails the run. A menu is answered once its hint
+          # line is drawn, by its question, the line above its choices, or by
+          # its choices: a section's offers "Go through each", and an item's
+          # follows its heading. A choice is picked by its letter, or by Down
+          # presses where it has none, then Enter.
           apply_with() {
             /usr/bin/expect -c '
               set timeout 300
@@ -167,53 +173,79 @@ jobs:
                 if {$i >= 0} { lappend rules [string range $line 0 [expr {$i - 1}]] [string range $line [expr {$i + 4}] end] }
               }
               set item ""
+              set question ""
               set labels [dict create]
+              # Set once a menu is answered, until the next opens, so the
+              # redraw the answer makes is not answered again.
+              set answered 0
               spawn $env(MACELIUM) apply
               expect {
                 -re {^([^\n]*)\n} {
-                  # A line at a time, so no prompt below skips a line of the
-                  # item it asks about.
-                  set line [string map {"\r" ""} $expect_out(1,string)]
-                  # The keys are colored, so colors come out before matching.
-                  regsub -all {\x1b\[[0-9;]*m} $line {} line
-                  if {[regexp {(\d+ of \d+ \S+ .+)} $line -> heading]} {
-                    set item $heading
-                    set labels [dict create]
-                  } elseif {[regexp {^  ([a-z])\) (.+)$} $line -> key label]} {
-                    dict set labels $label $key
+                  # A line at a time, so no menu below skips a line of the
+                  # item it asks about. A redraw moves up over the menu, so
+                  # it starts a line of its own; colors and cursor movements
+                  # come out before matching.
+                  set text [string map {"\r" ""} $expect_out(1,string)]
+                  regsub -all {\x1b\[[0-9]*A} $text "\n" text
+                  foreach line [split $text "\n"] {
+                    # A menu hides the cursor as it opens.
+                    if {[string first "\x1b\[?25l" $line] >= 0} {
+                      set answered 0
+                      set labels [dict create]
+                    }
+                    regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $line {} line
+                    if {[regexp {(\d+ of \d+ \S+ .+)} $line -> heading]} {
+                      set item $heading
+                      set question ""
+                      set labels [dict create]
+                    } elseif {[regexp {^  (?:  |[^ ]+ )(.+)  ([a-z])$} $line -> label key]} {
+                      dict set labels $label $key
+                    } elseif {[string match "*esc quit" $line]} {
+                    } else {
+                      if {[regexp {^\S} $line]} { set question $line }
+                      append item "\n" $line
+                    }
+                  }
+                  exp_continue
+                }
+                -re {esc quit} {
+                  if {$answered} { exp_continue }
+                  set answered 1
+                  if {[regexp {^Run them\?$} $question]} {
+                    send "n\r"
+                  } elseif {[regexp {^Go ahead\?$} $question]} {
+                    send "y\r"
+                  } elseif {[regexp {^Commit this and push it to .*\?$} $question]} {
+                    send "y\r"
+                  } elseif {[regexp {^Which remedy\?$} $question]} {
+                    if {![info exists env(REMEDY)]} { puts "\nexpect: gitleaks found a secret where none was planted"; exit 1 }
+                    if {[info exists env(AT_REMEDY)] && [catch {exec bash -c $env(AT_REMEDY)}]} {
+                      puts "\nexpect: at the remedy, the commit or the push was made"
+                      exit 1
+                    }
+                    send "[string repeat "\033\[B" $env(REMEDY)]\r"
+                  } elseif {[dict exists $labels "Go through each"]} {
+                    send "e\r"
+                  } elseif {$question eq "" && $item ne ""} {
+                    set want ""
+                    foreach {re label} $rules { if {$want eq "" && [regexp -- $re $item]} { set want $label } }
+                    if {$want eq ""} { puts "\nexpect: no rule names the item: $item"; exit 1 }
+                    if {![dict exists $labels $want]} { puts "\nexpect: $item does not offer: $want"; exit 1 }
+                    send "[dict get $labels $want]\r"
                   } else {
-                    append item "\n" $line
+                    # A menu this does not know is left waiting, for the
+                    # timeout below.
+                    set answered 0
                   }
                   exp_continue
                 }
-                -ex {Choose r, e or s: } { send "e\r"; exp_continue }
-                -re {Choose [a-z](, [a-z])*(, or d to show the whole diff| or [a-z])( \[[a-z]\])?: } {
-                  set want ""
-                  foreach {re label} $rules { if {$want eq "" && [regexp -- $re $item]} { set want $label } }
-                  if {$want eq ""} { puts "\nexpect: no rule names the item: $item"; exit 1 }
-                  if {![dict exists $labels $want]} { puts "\nexpect: $item does not offer: $want"; exit 1 }
-                  send "[dict get $labels $want]\r"
-                  exp_continue
-                }
-                -ex {Choose 1, 2 or 3: } {
-                  if {![info exists env(REMEDY)]} { puts "\nexpect: gitleaks found a secret where none was planted"; exit 1 }
-                  if {[info exists env(AT_REMEDY)] && [catch {exec bash -c $env(AT_REMEDY)}]} {
-                    puts "\nexpect: at the remedy, the commit or the push was made"
-                    exit 1
-                  }
-                  send "$env(REMEDY)\r"
-                  exp_continue
-                }
-                -ex {Run them? [y/N] } { send "n\r"; exp_continue }
-                -ex {Go ahead? [Y/n] } { send "y\r"; exp_continue }
-                -re {Commit this and push it to [^\r\n]*\? \[(Y/n|y/N)\] } { send "y\r"; exp_continue }
                 -re {^Name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
                 -re {^Email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
                 timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
                 eof
               }
               exit [lindex [wait] 3]
-            ' | tr -d '\r' | sed -E "s/$(printf '\033')\\[[0-9;]*m//g" | tee "$1"
+            ' | tr -d '\r' | perl -pe 's/\e\[\d*A/\n/g; s/\e\[[0-9;?]*[A-Za-z]//g' | tee "$1"
           }
 
           # Takes a log. Runs plan, its output in the log with no colors, and
@@ -486,27 +518,48 @@ jobs:
           # already set up from …": 1 to set it up again from there, 2 to use
           # the state repo at the URL. Runs install.sh with no argument, answering another
           # host, the URL, the default path or the clone already there, and
-          # the capture's questions, and exits with its status.
+          # the capture's questions, and exits with its status. A menu is
+          # answered once its hint line is drawn, by its question, the line
+          # above its choices: Enter takes the choice highlighted, Down the
+          # one below it, and y a yes.
           run_guided() {
             STATE_URL=$1 SET_UP_AGAIN=$2 /usr/bin/expect -c '
               set timeout 300
-              set again 0
+              set question ""
+              set answered 0
               spawn bash install.sh
               expect {
-                -ex {2) Use a different state repo} { set again 1; exp_continue }
-                -ex {Choose 1 or 2 [1]: } {
-                  if {$again} { send "$env(SET_UP_AGAIN)\r"; set again 0 } else { send "2\r" }
+                -re {^([^\n]*)\n} {
+                  set text [string map {"\r" ""} $expect_out(1,string)]
+                  regsub -all {\x1b\[[0-9]*A} $text "\n" text
+                  foreach line [split $text "\n"] {
+                    # A menu hides the cursor as it opens, before its
+                    # question.
+                    if {[string first "\x1b\[?25l" $line] >= 0} { set answered 0 }
+                    regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $line {} line
+                    if {[regexp {^\S} $line]} { set question $line }
+                  }
+                  exp_continue
+                }
+                -re {esc quit} {
+                  if {$answered} { exp_continue }
+                  set answered 1
+                  if {[regexp {^This Mac is already set up from } $question]} {
+                    if {$env(SET_UP_AGAIN) == 1} { send "\r" } else { send "\033\[B\r" }
+                  } elseif {[regexp {^What source control provider do you use\?$} $question]} {
+                    send "\033\[B\r"
+                  } elseif {[regexp {(Set up this Mac from that clone|out of the state repo)\?$} $question] ||
+                            [regexp {^(Capture ~/|Commit this and push it to ).*\?$} $question]} {
+                    send "y\r"
+                  } else {
+                    set answered 0
+                  }
                   exp_continue
                 }
                 -ex {git URL: } { send "$env(STATE_URL)\r"; exp_continue }
                 -re {Where do you want to (clone|keep) the [^\[]*\[} { send "\r"; exp_continue }
-                -ex {Set up this Mac from that clone? [Y/n] } { send "y\r"; exp_continue }
-                -re {\nName( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
-                -re {\nEmail( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
-                -re {Capture ~/[^\r\n]*\? \[Y/n\] } { send "y\r"; exp_continue }
-                -ex {out of the state repo? [Y/n] } { send "y\r"; exp_continue }
-                -re {Commit this and push it to [^\r\n]*\? \[(Y/n|y/N)\] } { send "y\r"; exp_continue }
-                -re {[^\r\n]+(?=[\r\n])} { exp_continue }
+                -re {^Name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
+                -re {^Email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
                 timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
                 eof
               }

@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/paths"
@@ -273,33 +272,43 @@ func (s *Session) ask(question, def string) (string, bool) {
 	return answer, true
 }
 
-// choose asks a question with numbered choices, and the number of the
-// default one or "", until the reply is one of the numbers, or empty with a
-// default.
-func (s *Session) choose(question, def string, choices ...string) (string, bool) {
-	var b strings.Builder
-	b.WriteString(question + "\n")
-	numbers := make([]string, len(choices))
+// choose asks a question with a menu of choices, def the index of the one
+// highlighted at first, or term.NoDefault, and returns the index of the one
+// chosen. With no answer, it says the run stopped.
+func (s *Session) choose(question string, def int, choices ...string) (int, bool) {
+	menu := term.Menu{Question: question, Default: def, Choices: make([]term.Choice, len(choices))}
 	for i, c := range choices {
-		numbers[i] = fmt.Sprint(i + 1)
-		fmt.Fprintf(&b, "  %d) %s\n", i+1, c)
+		menu.Choices[i] = term.Choice{Label: c}
 	}
-	term.WriteTTY(b.String())
-	prompt := "Choose " + strings.Join(numbers[:len(numbers)-1], ", ") + " or " + numbers[len(numbers)-1]
-	for {
-		answer, ok := s.ask(prompt, def)
-		if !ok {
-			return "", false
-		}
-		for _, n := range numbers {
-			if answer == n {
-				return answer, true
-			}
-		}
+	i, ok := s.pick(menu)
+	if !ok {
+		s.printStopped("no answer")
+		return 0, false
 	}
+	return i, true
 }
 
-// askYes asks a yes-or-no question, as confirm does. At end-of-file, it
+// confirm asks a question answered Yes or No, def's answer highlighted at
+// first. It returns 0 for yes, 1 for no, and 2 with no answer.
+func (s *Session) confirm(question string, def bool) int {
+	return s.confirmAs(question, "Yes", "No", def)
+}
+
+// confirmAs is confirm with its two answers labelled yes and no, which
+// keep y and n.
+func (s *Session) confirmAs(question, yes, no string, def bool) int {
+	d := 1
+	if def {
+		d = 0
+	}
+	i, ok := s.pick(term.Menu{Question: question, Default: d, Choices: []term.Choice{{Label: yes, Key: 'y'}, {Label: no, Key: 'n'}}})
+	if !ok {
+		return 2
+	}
+	return i
+}
+
+// askYes asks a yes-or-no question, as confirm does. With no answer, it
 // says the run stopped.
 func (s *Session) askYes(question string, def bool) (yes, ok bool) {
 	switch s.confirm(question, def) {
@@ -308,7 +317,6 @@ func (s *Session) askYes(question string, def bool) (yes, ok bool) {
 	case 1:
 		return false, true
 	}
-	term.WriteTTY("\n")
 	s.printStopped("no answer")
 	return false, false
 }
@@ -623,11 +631,11 @@ func (u *setup) createStateRepo(create bool) int {
 		return 1
 	}
 	if create {
-		choice, ok := u.choose("Who can read the new repo?", "1", "only you (private)", "anyone (public), including everything this captures from this Mac")
+		choice, ok := u.choose("Who can read the new repo?", 0, "only you (private)", "anyone (public), including everything this captures from this Mac")
 		if !ok {
 			return 1
 		}
-		u.public = choice != "1"
+		u.public = choice != 0
 	}
 
 	if u.pathState == "empty" {
@@ -758,11 +766,11 @@ func (u *setup) guided() int {
 	if status, done := u.fromThisMac(); done {
 		return status
 	}
-	choice, ok := u.choose("What source control provider do you use?", "1", "GitHub", "another git provider")
+	choice, ok := u.choose("What source control provider do you use?", 0, "GitHub", "another git provider")
 	if !ok {
 		return 1
 	}
-	if choice == "2" {
+	if choice == 1 {
 		u.tellSignIn("Git host")
 		return u.askRepo("The state repo's git URL", "that is not a git URL")
 	}
@@ -787,12 +795,12 @@ func (u *setup) guided() int {
 	case "empty":
 		u.println("Found " + u.url + ", with nothing in it yet.")
 	default:
-		choice, ok := u.choose("No macelium-state repo found for "+u.login+". Are you setting this up for the first time, or is your repo named something else?", "",
+		choice, ok := u.choose("No macelium-state repo found for "+u.login+". Are you setting this up for the first time, or is your repo named something else?", term.NoDefault,
 			"first time: capture this Mac into a new "+u.login+"/macelium-state", "something else: give its name or URL")
 		if !ok {
 			return 1
 		}
-		if choice == "1" {
+		if choice == 0 {
 			return u.goOnFromFound("new")
 		}
 		return u.askRepo("", "")
@@ -814,12 +822,12 @@ func (u *setup) fromThisMac() (int, bool) {
 			if origin := originOf(checkout); origin != "" {
 				current += " (" + origin + ")"
 			}
-			choice, ok := u.choose("This Mac is already set up from "+current+".", "1",
+			choice, ok := u.choose("This Mac is already set up from "+current+".", 0,
 				"Set it up again from there", "Use a different state repo")
 			if !ok {
 				return 1, true
 			}
-			if choice == "2" {
+			if choice == 1 {
 				return 0, false
 			}
 			u.path = checkout
@@ -849,17 +857,16 @@ func (u *setup) fromThisMac() (int, bool) {
 		for i, c := range clones {
 			choices[i] = c.String()
 		}
-		choice, ok := u.choose("Found these state repos on this Mac. Which one do you want to set up this Mac from?", "",
+		choice, ok := u.choose("Found these state repos on this Mac. Which one do you want to set up this Mac from?", term.NoDefault,
 			append(choices, "none of these")...)
 		if !ok {
 			return 1, true
 		}
-		n, _ := strconv.Atoi(choice)
-		if n > len(clones) {
+		if choice == len(clones) {
 			u.declined = true
 			return 0, false
 		}
-		clone = clones[n-1]
+		clone = clones[choice]
 	}
 
 	if !clone.pushed {
@@ -876,11 +883,11 @@ func (u *setup) fromThisMac() (int, bool) {
 // whether to go on as that account or sign in to another, then signs in.
 func (u *setup) confirmSignedIn() bool {
 	u.println("gh is signed in to GitHub as " + u.login + ".")
-	choice, ok := u.choose("Continue as "+u.login+"?", "1", "yes", "no, sign in to another account")
+	choice, ok := u.choose("Continue as "+u.login+"?", 0, "yes", "no, sign in to another account")
 	if !ok {
 		return false
 	}
-	if choice == "2" {
+	if choice == 1 {
 		u.heading("Signing in to GitHub")
 		if !u.ghAuthLogin() {
 			return false
@@ -929,11 +936,11 @@ func (u *setup) askUsername() int {
 	if user == "" || strings.EqualFold(u.login, user) {
 		return 0
 	}
-	choice, ok := u.choose("gh is signed in as "+u.login+", not "+user+".", "1", "sign in as "+user, "continue as "+u.login)
+	choice, ok := u.choose("gh is signed in as "+u.login+", not "+user+".", 0, "sign in as "+user, "continue as "+u.login)
 	if !ok {
 		return 1
 	}
-	if choice != "1" {
+	if choice != 0 {
 		return 0
 	}
 	u.heading("Signing in to GitHub as " + user)

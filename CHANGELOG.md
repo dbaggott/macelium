@@ -16,6 +16,31 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
+## 0.30.0
+
+- Every question with a fixed set of answers is an arrow-key menu: Up and
+  Down move the highlight, wrapping around, a choice's letter, shown dim
+  after its label, highlights it, and Enter takes the highlighted choice.
+  A question with a default opens with it highlighted, and Enter takes it;
+  with none, Enter waits for a choice. Ctrl-C ends macelium, as an
+  interrupt does, and Ctrl-Z suspends it. Esc and Ctrl-D give no answer, as
+  end-of-file does, which stops the run except at a few yes-or-no questions
+  that take it as no. A menu whose choices have no letters leaves letters
+  out of its hint. An answered question leaves one line, `✔ <choice>`.
+  This replaces the letter keys, the numbered choices and the `[y/N]`
+  questions. Keys typed ahead are kept for the questions they answer, so
+  `r` then Enter answers one question. A label too wide for the terminal
+  wraps onto the lines below it.
+- In `apply`, a section offers `m`, to adopt this Mac's version into the
+  state repo for all Macs, for every item that can be adopted without
+  removing anything shared: not an overridden item, one asked about on its
+  own, one missing here, or one whose adoption deletes its declaration,
+  such as a macOS setting unset here or Touch ID for sudo kept off. A
+  section of Homebrew packages that are installed but not in the Brewfile
+  now gets the section question.
+- The go-ahead's choices are "Go ahead" and "Stop, change nothing". A dotfile
+  whose diff is cut short offers "Show the whole diff" as its last choice.
+
 ## 0.29.0
 
 - The background drift check runs every 4 hours by default, rather than

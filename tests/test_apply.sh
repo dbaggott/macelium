@@ -156,9 +156,9 @@ test_apply_upgrades_itself_first_then_execs_the_new_version() {
   run_tty '' -- "$tool" apply
   assert_status 0
   assert_contains "$out" "macelium 0.21.0 → 0.99.0 available."
-  assert_contains "$out" "1) Upgrade macelium, then proceed"
-  assert_contains "$out" "2) Proceed without upgrading"
-  assert_contains "$out" "3) Exit"
+  assert_contains "$out" "Upgrade macelium, then proceed"
+  assert_contains "$out" "Proceed without upgrading"
+  assert_contains "$out" "Exit"
   assert_upgraded_and_execd
   assert_compared_nothing
   assert_not_contains "$STUB_LOG" "hook one ran"
@@ -177,10 +177,10 @@ test_apply_upgrades_itself_first_when_the_brewfile_does_not_list_it() {
 test_apply_continuing_without_the_self_upgrade_holds_macelium_back() {
   make_outdated_self_listed
   export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello'
-  run_tty 2 y y -- "$tool" apply
+  run_tty "$down" y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "3) Exit" "1 Homebrew upgrade" "Homebrew upgrades (1)" "Formulae:   hello" "Run them? [y/N]" \
-    "Upgrade   1 Homebrew package" "Go ahead? [Y/n]" "Apply complete"
+  assert_order "$out" "Exit" "1 Homebrew upgrade" "Homebrew upgrades (1)" "Formulae:   hello" "Run them?" \
+    "Upgrade   1 Homebrew package" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Formula dbaggott/tap/macelium"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=macelium dbaggott/tap/macelium"
   assert_not_contains "$STUB_LOG" "brew upgrade"
@@ -191,7 +191,7 @@ test_apply_continuing_without_the_self_upgrade_holds_macelium_back() {
 
 test_apply_continuing_with_only_macelium_to_upgrade_has_nothing_to_do() {
   make_outdated_self_listed
-  run_tty 2 -- "$tool" apply
+  run_tty "$down" -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes. This machine matches the state repo."
   assert_not_contains "$out" "Run them?"
@@ -200,7 +200,7 @@ test_apply_continuing_with_only_macelium_to_upgrade_has_nothing_to_do() {
 
 test_apply_stopping_at_the_self_upgrade_runs_nothing() {
   make_outdated_self_listed
-  run_tty 3 -- "$tool" apply
+  run_tty "$down$down" -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes made."
   assert_not_contains "$STUB_LOG" "brew upgrade"
@@ -233,8 +233,8 @@ test_apply_with_macelium_pinned_names_the_upgrade_and_goes_on() {
   export STUB_BREW_SELF_PINNED=1 STUB_BREW_OUTDATED=$'Formula hello'
   run_tty y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading." "Formulae:   hello" "Run them? [y/N]" "Apply complete"
-  assert_not_contains "$out" "3) Exit"
+  assert_order "$out" "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading." "Formulae:   hello" "Run them?" "Apply complete"
+  assert_not_contains "$out" "Exit"
   assert_not_contains "$STUB_LOG" "brew upgrade"
 }
 
@@ -259,7 +259,7 @@ test_apply_with_a_failed_self_check_warns_and_goes_on() {
   assert_status 0
   assert_order "$out" "1 Homebrew upgrade" "Warning: could not check for a newer macelium: \`brew outdated --json=v2 dbaggott/tap/macelium\` exited 1:" \
     "Formulae:   hello" "Apply complete"
-  assert_not_contains "$out" "3) Exit"
+  assert_not_contains "$out" "Exit"
   assert_not_contains "$STUB_LOG" "brew upgrade"
 }
 
@@ -297,9 +297,9 @@ test_apply_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_nothin
   git -C "$sandbox/other" push -q
   local before
   before=$(git -C "$state" rev-parse '@{u}')
-  run_tty 2 -- "$tool" apply
+  run_tty "$down" -- "$tool" apply
   assert_status 0
-  assert_order "$out" "is written to contract 3, and this macelium reads contract 2" "1) Upgrade macelium" "2) Exit" "No changes made."
+  assert_order "$out" "is written to contract 3, and this macelium reads contract 2" "Upgrade macelium" "Exit" "No changes made."
   assert_not_contains "$out" "Proceed without upgrading"
   [[ $(git -C "$state" rev-parse '@{u}') == "$before" ]] || fail "fetched"
   assert_not_contains "$STUB_LOG" "brew upgrade"
@@ -314,7 +314,7 @@ test_apply_for_a_newer_pulled_contract_offers_only_the_upgrade() {
   push_newer_manifest
   run_tty y '' -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Pull them first?" "is written to contract 3" "2) Exit"
+  assert_order "$out" "Pull them first?" "is written to contract 3" "Exit"
   assert_not_contains "$out" "Proceed without upgrading"
   assert_upgraded_and_execd
   assert_compared_nothing
@@ -327,7 +327,7 @@ test_apply_for_a_newer_contract_with_macelium_pinned_stops() {
   run_tty y -- "$tool" apply
   assert_status 1
   assert_order "$out" "is written to contract 3" "macelium 0.21.0 → 0.99.0 is available, but macelium is pinned. Unpin it (\`brew unpin macelium\`"
-  assert_not_contains "$out" "2) Exit"
+  assert_not_contains "$out" "Exit"
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_compared_nothing
 }
@@ -358,7 +358,7 @@ test_apply_after_a_self_upgrade_stops_on_a_newer_contract() {
   run_tty y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "is written to contract 3"
-  assert_not_contains "$out" "2) Exit"
+  assert_not_contains "$out" "Exit"
   assert_not_contains "$STUB_LOG" "brew outdated"
   assert_not_contains "$STUB_LOG" "brew upgrade"
 }
@@ -413,7 +413,7 @@ test_apply_declining_the_upgrades_still_applies_the_rest_without_upgrading() {
   run_tty r '' y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 file differs · 2 Homebrew upgrades" "── Files (1)" "── Homebrew upgrades (2)" "Casks:      zen" "Formulae:   hello" \
-    "Run them? [y/N]" "Use the repo's version   ~/.zshrc" "Go ahead? [Y/n]" "Apply complete"
+    "Run them?" "Use the repo's version   ~/.zshrc" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Upgrade   "
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
@@ -445,7 +445,7 @@ test_apply_shows_a_files_diff_with_its_sides_labeled() {
   assert_order "$out" "2 files differ" "── Files (2)" "1.   ~/.zshrc   edited on this Mac    repo version: +1 −40" \
     "2.   ~/.vimrc   changed in the repo   repo version: +1 −1" \
     "── 1 of 2 · ~/.zshrc · edited on this Mac" "- only on this Mac   + only in state" "@@ -1,40 +1,1 @@" "export EDITOR=vim" "-line 26" \
-    "… 14 more lines (d to show all)" "Choose r, s, or d to show the whole diff:" "-line 40" \
+    "… 14 more lines" "Show the whole diff  d" "-line 40" \
     "── 2 of 2 · ~/.vimrc · changed in the repo" "+set nonumber" "No changes made."
   assert_contains "$out" "  │ - only on this Mac   + only in state"
   assert_not_contains "$out" "+++ repo"
@@ -453,8 +453,11 @@ test_apply_shows_a_files_diff_with_its_sides_labeled() {
   # blindness keeps apart.
   assert_contains "$sandbox/typescript" $'\033[33m- only on this Mac\033[0m   \033[94m+ only in state'
   assert_contains "$sandbox/typescript" $'\033[33m-line 26'
-  # The whole diff scrolls the choices away, so they are shown again.
-  [[ $(grep -cx "  r) Use the repo's version" "$out") == 3 ]] || fail "the choices were not shown again after the whole diff"
+  # The whole diff scrolls the choices away, so they are asked again below
+  # it, with nothing more to show.
+  sed -n '/-line 40/,/── 2 of 2/p' "$out" >"$sandbox/after-diff"
+  assert_contains "$sandbox/after-diff" "Use the repo's version  r"
+  assert_not_contains "$sandbox/after-diff" "Show the whole diff"
   assert_not_contains "$out" "a/.zshrc"
   assert_not_contains "$out" "MM .zshrc"
 }

@@ -5,6 +5,11 @@
 
 # The terminal's end-of-file character, ^D, as an answer to run_tty.
 eof=$'\x04'
+# The Down and Up arrow keys, as answers to run_tty: each is sent with the
+# Enter that follows it, so "$down" alone picks the choice below the one
+# highlighted, and "$down$down" the one below that.
+# shellcheck disable=SC2034 # the tests read them
+down=$'\033[B' up=$'\033[A'
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 tool=$root/macelium
@@ -105,12 +110,16 @@ run_tty() {
       fi
     fi
     sleep 1
+    # A menu reads its keys in raw mode, where script sends no end-of-file
+    # when its input ends, so the end of the answers is sent as a key.
+    printf '%s' "$eof"
   } | bash -c 'echo $$ >"$1"; shift; exec script -q -F "$@"' _ "$pid" "$typescript" "$@" >/dev/null
   status=${PIPESTATUS[1]}
   [[ -e $typescript ]] || fail "script exited $status before writing its typescript"
-  # Colors are left out of $out, so that text a color splits still
-  # matches; $typescript keeps them.
-  tr -d '\r' <"$typescript" | sed $'s/\033\\[[0-9;]*m//g' >"$out"
+  # Colors and cursor movements are left out of $out, so that text they
+  # split still matches, and a menu's redraw, which moves up over the last,
+  # starts a line of its own; $typescript keeps them.
+  tr -d '\r' <"$typescript" | perl -pe 's/\e\[\d*A/\n/g; s/\e\[[0-9;?]*[A-Za-z]//g' >"$out"
   [[ ! -e $unsent ]] || fail "the terminal did not show ${after:-any output} in ${tty_answer_deadline}s, so the answers were not sent"
 }
 

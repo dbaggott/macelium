@@ -164,6 +164,8 @@ func (c *Component) Check(env *component.Env, _ bool) {
 			Component: name, Kind: component.Modified, Key: touchIDKey,
 			Current: "off", Declared: "on", Source: origin.Source, Local: origin.Local,
 			Summary: "Touch ID for sudo: off → on",
+			// Keeping it off for every Mac deletes the declaration.
+			AdoptRemoves: true,
 		}
 		item.Resolutions, item.Override = touchIDResolutions(origin)
 		c.macos.Found(append(c.macos.Items, item))
@@ -221,7 +223,7 @@ func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 			Current: current, Declared: setting.Declared(), Source: setting.Source, Local: setting.Local,
 			Summary: fmt.Sprintf("%s: %s → %s", setting.Name(), current, setting.Declared()),
 		}
-		item.Resolutions, item.Override = resolutions(setting, d, adoptions)
+		item.Resolutions, item.Override, item.AdoptRemoves = resolutions(setting, d, adoptions)
 		items = append(items, item)
 	}
 	c.macos.Found(items)

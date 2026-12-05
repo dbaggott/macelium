@@ -26,20 +26,20 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
   guided_mac
   export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
   local answer
-  for answer in 1 2 "$eof"; do
+  for answer in "$down" "$down$down" "$eof"; do
     rm -f "$STUB_LOG.signed-in"
     : >"$STUB_LOG"
     # The review's yes, then the remedy.
     if [[ $answer == "$eof" ]]; then
-      run_tty '' me 1 '' '' '' "$eof" "$eof" -- macelium-setup
+      run_tty '' me "$down" '' '' '' "$eof" "$eof" -- macelium-setup
     else
-      run_tty '' me 1 '' '' '' "$answer" -- macelium-setup
+      run_tty '' me "$down" '' '' '' "$answer" -- macelium-setup
     fi
     assert_status 1
     assert_order "$out" "Finding:     export API_TOKEN=REDACTED" "Which remedy?" \
-      "1) Remove the secret from its file, then run macelium setup again" \
-      "2) Move it to this Mac's local overlay, such as ~/.zshrc.local or ~/.gitconfig.local" \
-      "3) Mark it a false positive: add its fingerprint to $HOME/macelium-state/.gitleaksignore, which joins this commit"
+      "Remove the secret from its file, then run macelium setup again" \
+      "Move it to this Mac's local overlay, such as ~/.zshrc.local" \
+      "Mark it a false positive: add its fingerprint to"
     assert_not_contains "$out" "API_TOKEN=abc"
     assert_not_contains "$out" "==> Committing"
     [[ -z $(git -C "$HOME/macelium-state" rev-list --all) ]] || fail "it committed on $answer"
@@ -53,7 +53,7 @@ test_staterepo_setup_takes_the_fingerprint_remedy_into_the_same_commit() {
   guided_mac
   export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
   # The review's yes, the fingerprint remedy, then the second review's yes.
-  run_tty '' me 1 '' '' '' 3 '' -- macelium-setup
+  run_tty '' me "$down" '' '' '' "$down$down$down" '' -- macelium-setup
   assert_status 0
   local repo=$HOME/macelium-state
   [[ $(cat "$repo/.gitleaksignore") == home/dot_zshrc:generic-api-key:1 ]] || fail ".gitleaksignore: $(cat "$repo/.gitleaksignore")"
@@ -61,7 +61,7 @@ test_staterepo_setup_takes_the_fingerprint_remedy_into_the_same_commit() {
   [[ $(git -C "$repo" show --format= --name-only HEAD) == $'.gitleaksignore\nmacelium.conf' ]] ||
     fail "committed: $(git -C "$repo" show --format= --name-only HEAD)"
   [[ $(grep -A 1 -F "This change edits the secret scan's allowlist: .gitleaksignore." "$out" | tail -n 1) == \
-    "Commit this and push it to me/macelium-state? [Y/n] "* ]] || fail "the allowlist line is not above the prompt"
+    "Commit this and push it to me/macelium-state?"* ]] || fail "the allowlist line is not above the prompt"
   assert_order "$out" "+home/dot_zshrc:generic-api-key:1" "This change edits the secret scan's allowlist"
   [[ $(grep -c '^gitleaks git --pre-commit --staged' "$STUB_LOG") == 2 ]] || fail "the staged changes were not scanned again"
   assert_gitleaks_scans "$repo"
@@ -73,7 +73,7 @@ test_staterepo_setup_scans_the_whole_history_before_the_first_push() {
   git init -q --bare "$sandbox/empty.git"
   git config --global url."file://$sandbox/empty.git".insteadOf https://git.example.org/me/empty
   mkdir -p "$HOME/empty"
-  run_tty 2 https://git.example.org/me/empty '' '' -- macelium-setup
+  run_tty "$down" https://git.example.org/me/empty '' '' -- macelium-setup
   assert_status 0
   assert_contains "$STUB_LOG" "gitleaks git --log-opts=HEAD --no-banner"
   assert_not_contains "$STUB_LOG" "--not --remotes"
@@ -89,7 +89,7 @@ test_staterepo_init_commits_nothing_on_a_finding() {
   run_tty '' '' -- "$harness" __capture "$repo"
   assert_status 1
   assert_order "$out" "Finding:     export API_TOKEN=REDACTED" \
-    "3) Mark it a false positive: add these lines to $repo/.gitleaksignore, then run macelium setup to commit and push it:" \
+    "Mark it a false positive: add these lines to $repo/.gitleaksignore, then run macelium setup to commit and push it:" \
     "       home/dot_zshrc:generic-api-key:1" "macelium setup: gitleaks found what look like secrets in $repo, so nothing was committed"
   [[ -z $(git -C "$repo" rev-list --all) ]] || fail "it committed"
   assert_gitleaks_scans "$repo"
