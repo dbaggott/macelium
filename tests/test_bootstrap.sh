@@ -43,10 +43,15 @@ test_bootstrap_skips_init_notes_with_a_chezmoi_config() {
 
 # The banner.
 
-test_bootstrap_opens_with_the_banner() {
+test_setup_opens_with_the_banner_then_the_welcome_then_the_first_question() {
   make_state macelium.conf $'contract 1\n'
-  run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "________" "m a c e l i u m" "Checking what the bootstrap needs from macOS..."
+  chezmoi_config "$state"
+  run_tty '' -- "$tool" setup
+  assert_order "$out" "________" "m a c e l i u m" "Welcome to Macelium!" "This Mac is set up from $state" \
+    "==> Setting up this Mac from $state" "Checking what the bootstrap needs from macOS..."
+  [[ $(grep -c "m a c e l i u m" "$out") == 1 ]] || fail "the banner drew more than once"
+  run_tty -- "$tool" setup example/state "$sandbox/elsewhere"
+  assert_order "$out" "m a c e l i u m" "==> Path: $sandbox/elsewhere"
 }
 
 test_banner_skips_a_terminal_too_narrow_or_short() {

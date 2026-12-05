@@ -991,6 +991,7 @@ func (s *Session) Setup(args []string) int {
 	if !s.requireTerminal() {
 		return 1
 	}
+	term.Banner(s.Out, s.Version)
 	// The formula depends on gitleaks. Only a new state repo is scanned, but
 	// setup checks first, so it never stops partway for want of it.
 	if !run.Lookable("gitleaks") {

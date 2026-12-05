@@ -23,6 +23,8 @@ macelium refuses a state repo written to a newer contract than its own.
   this Mac into <path>" and "Setting up this Mac from <path>", and every
   message that said to run either command says to run `macelium setup`.
   The capture's commit message is "Capture this Mac with macelium setup".
+- `macelium setup` opens with the banner, before its first question,
+  rather than when it starts setting this Mac up.
 - `macelium setup` with no arguments looks on this Mac before asking
   anything. On a Mac set up from a state repo already, it offers to set
   it up again from that checkout, or to use a different state repo. Else

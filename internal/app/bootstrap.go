@@ -22,7 +22,6 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
-	"github.com/dbaggott/macelium/internal/term"
 )
 
 // Listing it needs Full Disk Access: it holds the system's privacy database.
@@ -353,7 +352,6 @@ func (s *Session) Bootstrap(checkout string) int {
 	if !s.requireTerminal() {
 		return 1
 	}
-	term.Banner(s.Out, s.Version)
 	if !findBrew() {
 		s.printError("Homebrew is not installed: see https://brew.sh")
 		return 1
