@@ -230,7 +230,7 @@ func (c *Component) Describe(_ *component.Env, item component.Item) (string, str
 func (c *Component) RestoreName(item component.Item) (string, string) {
 	switch item.Current {
 	case Replaced:
-		return "Reinstall macelium's hook, and keep the other one as " + hookName(item) + ".local, run first", "Install"
+		return "Reinstall macelium's hook, and keep the other one running as " + hookName(item) + ".local", "Install"
 	case Edited:
 		return "Reinstall macelium's hook, discarding the edits", "Install"
 	}

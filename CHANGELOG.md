@@ -28,7 +28,7 @@ macelium refuses a state repo written to a newer contract than its own.
 - A guard hook that another hook replaced, or that was edited on this Mac,
   says so ("replaced by another hook", "edited on this Mac") and what the
   hook protects against, and its question defaults to `r`, reinstalling
-  it: a replacing hook is kept as `<hook>.local`, run first, and edits are
+  it: a replacing hook keeps running as `<hook>.local`, and edits are
   discarded. Skipping says it leaves commits, or pushes, unchecked.
 - A dotfile's diff opens with a legend, `- only on this Mac   + only in
   <repo>`, in place of `--- this Mac` / `+++ repo`, and shows this Mac's
