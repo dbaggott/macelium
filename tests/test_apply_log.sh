@@ -26,14 +26,14 @@ test_apply_log_records_each_choice_the_go_ahead_and_the_outcome() {
   # The file's section uses the repo's version; the Homebrew items are gone
   # through one at a time, firefox kept for all Macs and extra for this Mac
   # only; the macOS section is skipped; then the go-ahead and the review.
-  run_tty r e m l s y y -- "$tool" apply
+  run_tty t e m l s y y -- "$tool" apply
   assert_status 0
   local log
   log=$(apply_log)
   assert_order "$log" "macelium $version apply" "Decisions:" \
-    "Use the repo's version:" "restore: dotfiles dotfile:~/.zshrc" \
-    "Keep and adopt:" "adopt-all: brew brew:cask:firefox" \
-    "Keep on this Mac only:" "adopt-local: brew brew:formula:extra" \
+    "Update this Mac from state:" "restore: dotfiles dotfile:~/.zshrc" \
+    "Update state from this Mac:" "adopt-all: brew brew:cask:firefox" \
+    "Keep this Mac's version on this Mac only:" "adopt-local: brew brew:formula:extra" \
     "Skip for now:" "skip: macos " \
     "Go ahead? yes" "Published: commit $(git -C "$state" rev-parse HEAD) pushed to origin/" \
     "Written on this Mac only: $HOME/.config/macelium/Brewfile.local" "Outcome: Apply complete"
@@ -45,7 +45,7 @@ test_apply_log_records_an_editor_offer_and_the_stop_with_no_restore_after_them()
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r e m y n -- "$tool" apply
+  run_tty t e m y n -- "$tool" apply
   assert_status 1
   local log
   log=$(apply_log)
@@ -61,7 +61,7 @@ test_apply_log_records_an_editor_offer_and_the_stop_with_no_restore_after_them()
 test_apply_log_records_the_decisions_and_a_declined_go_ahead() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r n -- "$tool" apply
+  run_tty t n -- "$tool" apply
   assert_status 0
   assert_order "$(apply_log)" "Decisions:" "restore: dotfiles dotfile:~/.zshrc" "Go ahead? no" "Outcome: no changes made."
 }
@@ -69,9 +69,9 @@ test_apply_log_records_the_decisions_and_a_declined_go_ahead() {
 test_apply_log_records_each_item_a_section_restores_and_the_outcome() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n'
-  run_tty r y -- "$tool" apply
+  run_tty t y -- "$tool" apply
   assert_status 0
-  assert_order "$(apply_log)" "Use the repo's version:" "restore: dotfiles dotfile:~/.a" "restore: dotfiles dotfile:~/.b" \
+  assert_order "$(apply_log)" "Update this Mac from state:" "restore: dotfiles dotfile:~/.a" "restore: dotfiles dotfile:~/.b" \
     "Outcome: Apply complete"
 }
 

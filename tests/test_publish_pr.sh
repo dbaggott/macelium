@@ -46,7 +46,7 @@ pr_repo() {
 adopt_all() {
   run_tty e m y y -- "$tool" apply
   assert_status 0
-  grep -qE "^ *Keep and adopt(, removing the override)?   " "$out" || fail "no adoption for all Macs in the summary"
+  grep -qE "^ *Update state from this Mac(, removing the override)?   " "$out" || fail "no adoption for all Macs in the summary"
   assert_contains "$out" "(a pull request to state)"
 }
 
@@ -147,7 +147,7 @@ test_publish_pr_restores_the_rest_leaving_the_awaiting_item_out() {
   adopt_all
   prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>9</integer>'
   : >"$STUB_LOG"
-  run_tty r y -- "$tool" apply
+  run_tty t y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 macOS setting differs" "Adopted, awaiting $url" "── macOS settings (1)" "com.example.mac other: 9 → 1"
   assert_contains "$STUB_LOG" "defaults write com.example.mac other"

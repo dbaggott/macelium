@@ -56,8 +56,8 @@ test_triage_mise_adopts_a_missing_runtime_for_all_macs_in_its_source_then_conver
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── mise (1)" "go  1.23.0 (missing)" "1 of 1 · mise" \
-    "Keep and adopt this Mac's version  m" "Keep this Mac's version on this Mac only  l" \
-    "Skip for now  s" "Keep and adopt   mise: go" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Apply complete"
+    "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" \
+    "Skip for now  s" "Update state from this Mac   mise: go" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Apply complete"
   assert_order "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23" \
     "chezmoi apply --force $(shared_config)"
   assert_not_contains "$STUB_LOG" "re-add"
@@ -234,7 +234,7 @@ test_triage_mise_creates_config_local_toml_with_mode_0600() {
 
 test_triage_mise_restores_a_missing_runtime() {
   missing_go
-  run_tty e r y -- "$tool" apply
+  run_tty e t y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "mise -C $HOME install"
   assert_not_contains "$STUB_LOG" "unuse"
@@ -254,8 +254,8 @@ test_triage_mise_shows_the_requests_of_a_runtime_config_local_toml_overrides() {
   assert_status 0
   assert_order "$out" "── mise (1)" "node  22.1.0 (missing)" "1 of 1 · mise" "  This Mac: not installed" \
     "  Local:    22 (~/.config/mise/config.local.toml)" "  Shared:   20 ($(shared_config))" \
-    "Use the value this Mac's override sets  r" "Use the shared repo value, removing this Mac's override  h" \
-    "Keep and adopt this Mac's value, removing this Mac's override  m" \
+    "Use the value this Mac's override sets  t" "Use the shared state value, removing this Mac's override  h" \
+    "Update state from this Mac, removing this Mac's override  m" \
     "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
 }
 
@@ -305,7 +305,7 @@ and_go_skipped() {
 test_triage_mise_installs_an_overridden_runtimes_local_request() {
   overridden
   and_go_skipped
-  run_tty e r s y -- "$tool" apply
+  run_tty e t s y -- "$tool" apply
   assert_status 0
   grep -qx "mise -C $HOME install node@22.1.0" "$STUB_LOG" || fail "no mise install node@22.1.0: $(cat "$STUB_LOG")"
   [[ $(cat "$(local_config)") == $'# mine\n[tools]\nnode = "22" # local' ]] || fail "config.local.toml changed"
@@ -329,7 +329,7 @@ test_triage_mise_offers_no_shared_request_for_a_runtime_only_config_local_toml_r
   run_tty e s -- "$tool" apply
   assert_status 0
   assert_order "$out" "  Local:    22 (~/.config/mise/config.local.toml)" "  Shared:   not declared" \
-    "Use the value this Mac's override sets  r" "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
-  assert_not_contains "$out" "Use the shared repo value"
+    "Use the value this Mac's override sets  t" "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
+  assert_not_contains "$out" "Use the shared state value"
   assert_not_contains "$out" "for all Macs"
 }

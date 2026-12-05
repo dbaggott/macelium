@@ -197,6 +197,9 @@ type Env struct {
 	Home string
 	// Repo is the checkout, or "" with RepoDetail saying why there is none.
 	Repo, RepoDetail string
+	// RepoName is what the state repo is called in what macelium shows, cut
+	// to fit a column.
+	RepoName string
 	// The parts of the state repo the manifest names, each an absolute path
 	// that may not exist. A missing one skips its part.
 	Brewfile, Settings, Apps string

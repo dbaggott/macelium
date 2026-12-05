@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/term"
 )
 
 func (s *Session) applyLog() string {
@@ -116,10 +117,11 @@ func (s *Session) Apply() int {
 	s.recordDecisions(decisions)
 	upgrade := false
 	if len(upgrades) > 0 {
-		if upgrade, ok = s.askUpgrades(upgrades); !ok {
+		var answer string
+		if upgrade, answer, ok = s.askUpgrades(upgrades); !ok {
 			return 1
 		}
-		s.recordUpgrades(upgrades, upgrade)
+		s.recordUpgrades(upgrades, answer)
 	}
 	changes := upgrade
 	for _, d := range decisions {
@@ -146,7 +148,7 @@ func (s *Session) Apply() int {
 		s.recordRefusals("A restore would still change these, which were skipped, or adopted with no edit that can stop it:", refused)
 		s.println("\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:")
 		s.println(component.Indent(strings.Join(lines, "\n")))
-		s.println("brew bundle cannot be kept from them. Choose \"" + choiceLabel(component.Restore) + "\" for them, or edit the Brewfile yourself, then run macelium apply again.")
+		s.println("brew bundle cannot be kept from them. Choose \"" + choiceLabel(component.Restore, s.stateRepoName()) + "\" for them, or edit the Brewfile yourself, then run macelium apply again.")
 		s.printStopped("no changes made")
 		return 1
 	}
@@ -156,7 +158,9 @@ func (s *Session) Apply() int {
 	}
 	s.printReady(decisions, n)
 	s.println()
-	if answer := s.confirmAs("Go ahead?", "Go ahead", "Stop, change nothing", true); answer != 0 {
+	// With nothing highlighted, an Enter typed ahead, as after an answering
+	// letter, cannot go ahead before the summary is read.
+	if answer := s.confirmAs("Go ahead?", "Go ahead", "Stop, change nothing", term.NoDefault); answer != 0 {
 		s.record("Go ahead? " + answerWord(answer))
 		s.println("No changes made.")
 		s.recordEnd("Outcome: no changes made.")

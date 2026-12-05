@@ -120,18 +120,25 @@ func gitPath(line string) string {
 // chezmoi help status describes the columns: the first is the target's
 // change since chezmoi last wrote it, the second what chezmoi apply would
 // do.
+// {repo} stands for the state repo's name.
 var statusLabels = map[string]string{
-	" M": "changed in the repo",
+	" M": "changed in {repo}",
 	"MM": "edited on this Mac",
-	" A": "new in the repo",
-	" D": "removed in the repo",
+	" A": "new in {repo}",
+	" D": "removed in {repo}",
 	"DA": "deleted on this Mac",
 	" R": "script to run",
 }
 
+// BothSides is the status of a target edited on this Mac whose source has
+// changed since chezmoi last wrote it, where either side's version loses
+// the other's edits.
+const BothSides = "edited on both sides"
+
 // Describe names a target's item by its path from the home directory, and
-// what its status says changed. A target edited on this Mac whose source
-// has changed since chezmoi last wrote it is edited on both sides.
+// what its status says changed, naming the state repo as env does. A
+// target edited on this Mac whose source has changed since chezmoi last
+// wrote it is edited on both sides.
 func (c *Component) Describe(env *component.Env, item component.Item) (string, string, bool) {
 	if item.Key == staleConfigKey {
 		return "chezmoi's config", "from an older config template", true
@@ -145,9 +152,13 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 		label = lastWritten[code[0]] + ", " + toApply[code[1]]
 	}
 	if code == "MM" && c.bothSides(item.Target) {
-		label = "edited on both sides"
+		label = BothSides
 	}
-	return path.Join("~", item.Summary[3:]), label, true
+	repo := env.RepoName
+	if repo == "" {
+		repo = "the state repo"
+	}
+	return path.Join("~", item.Summary[3:]), strings.ReplaceAll(label, "{repo}", repo), true
 }
 
 // bothSides reports whether a target's source has changed since chezmoi

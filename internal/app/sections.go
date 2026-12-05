@@ -3,12 +3,14 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -16,8 +18,8 @@ import (
 )
 
 // apply goes through what differs a section at a time: one per component
-// with items to decide, each with its own choice to use the state repo's
-// version of all of them, go through each, or skip them. An item with no
+// with items to decide, each with its own choice to update this Mac from
+// the state repo for all of them, decide each separately, or skip them. An item with no
 // safe restore is asked about on its own either way, and a silent one, such
 // as a missing guard hook, is never asked about. An item's question has no
 // default unless its item restores by default. The upgrades are a question
@@ -150,11 +152,70 @@ func rule(title string) string {
 // is a terminal.
 func (s *Session) printRule(title string) {
 	s.println()
+	s.println(paint(rule(title), bold, s.env().Color))
+}
+
+// printItemRule prints an item's heading as printRule does, in sgr, with
+// the state repo's name in its color.
+func (s *Session) printItemRule(title, sgr string) {
+	s.println()
+	line := rule(title)
 	if s.env().Color {
-		s.println("\033[1m" + rule(title) + "\033[0m")
-		return
+		line = sgr + s.paintRepo(line, sgr, true) + reset
 	}
-	s.println(rule(title))
+	s.println(line)
+}
+
+const (
+	bold  = "\033[1m"
+	reset = "\033[0m"
+	// warnColor marks an item edited on both sides, which either side's
+	// version loses the other's edits to.
+	warnColor = bold + macColor
+	// warnSign leads the name of an item edited on both sides, for a
+	// terminal without color.
+	warnSign = "⚠ "
+)
+
+// paint draws text in sgr when color is true.
+func paint(text, sgr string, color bool) string {
+	if !color || sgr == "" {
+		return text
+	}
+	return sgr + text + reset
+}
+
+// repoNameWidth is the most of the state repo's name a column shows.
+const repoNameWidth = 24
+
+// shownRepoName is the state repo's name as a column shows it: cut to
+// repoNameWidth, ending in … when cut.
+func (s *Session) shownRepoName() string {
+	name := s.stateRepoName()
+	if utf8.RuneCountInString(name) <= repoNameWidth {
+		return name
+	}
+	return term.Cut(name, repoNameWidth-1) + "…"
+}
+
+// paintRepo draws the state repo's name, its first occurrence in text, in
+// its color when color is true, going back to outer after it.
+func (s *Session) paintRepo(text, outer string, color bool) string {
+	if !color {
+		return text
+	}
+	for _, name := range []string{s.stateRepoName(), s.shownRepoName()} {
+		if strings.Contains(text, name) {
+			return strings.Replace(text, name, repoColor+name+reset+outer, 1)
+		}
+	}
+	return text
+}
+
+// bothSides reports whether an entry is a file edited on both sides.
+func (s *Session) bothSides(e entry) bool {
+	_, status, ok := s.describe(e)
+	return ok && status == dotfiles.BothSides
 }
 
 // describe returns an item's short name and how it differs, from its
@@ -198,26 +259,43 @@ func (s *Session) diffOf(e entry) (dotfiles.FileDiff, bool) {
 	return d, ok && len(d.Lines) > 0
 }
 
-// countsPhrase says what the repo's version of a target changes, or "" for
-// none, as for a script.
+// countsPhrase says what updating this Mac from the state repo changes in
+// a target, or "" for none, as for a script. chezmoi diff shows what
+// chezmoi apply would do, so its added lines are the ones this Mac gains.
 func countsPhrase(e entry, d dotfiles.FileDiff, ok bool) string {
 	if !ok || strings.HasPrefix(e.item.Summary, " R") {
 		return ""
 	}
-	return fmt.Sprintf("repo version: +%d −%d", d.Added, d.Removed)
+	return fmt.Sprintf("updating this Mac: +%d −%d", d.Added, d.Removed)
 }
 
-// listLine is an entry's line in its section's list.
+// listLine is an entry's line in its section's list, a file edited on both
+// sides marked as a warning, and its counts in the state repo's color, as
+// the choice to update this Mac from it is.
 func (s *Session) listLine(e entry) []string {
 	if name, status, ok := s.describe(e); ok {
+		color := s.env().Color
+		if status == dotfiles.BothSides {
+			name, status = paint(warnSign+name, warnColor, color), paint(status, warnColor, color)
+		} else {
+			status = s.paintRepo(status, "", color)
+		}
 		d, has := s.diffOf(e)
 		cols := []string{name, status}
 		if counts := countsPhrase(e, d, has); counts != "" {
-			cols = append(cols, counts)
+			cols = append(cols, paint(counts, repoColor, color))
 		}
 		return cols
 	}
 	return []string{e.item.Summary}
+}
+
+// sgrSequence is an SGR escape sequence, which takes no room on the screen.
+var sgrSequence = regexp.MustCompile("\033\\[[0-9;]*m")
+
+// width is how many columns text takes on the screen.
+func width(text string) int {
+	return utf8.RuneCountInString(sgrSequence.ReplaceAllString(text, ""))
 }
 
 // columns lays rows out in aligned columns, three spaces apart, the last
@@ -229,7 +307,7 @@ func columns(rows [][]string) []string {
 			if i >= len(widths) {
 				widths = append(widths, 0)
 			}
-			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+			widths[i] = max(widths[i], width(cell))
 		}
 	}
 	out := make([]string, len(rows))
@@ -238,7 +316,7 @@ func columns(rows [][]string) []string {
 		for j, cell := range r {
 			b.WriteString(cell)
 			if j < len(r)-1 {
-				b.WriteString(strings.Repeat(" ", widths[j]-utf8.RuneCountInString(cell)+3))
+				b.WriteString(strings.Repeat(" ", widths[j]-width(cell)+3))
 			}
 		}
 		out[i] = b.String()
@@ -263,10 +341,11 @@ func (s *Session) decide(secs []section, silent []entry) (decisions []decision, 
 	return decisions, 0, true
 }
 
-// decideSection lists a section's items, then asks whether to use the
-// repo's version of each that has a safe one, adopt this Mac's version of
-// each that can be adopted for all Macs without removing anything shared,
-// go through each, or skip them all. An item in neither set offered is
+// decideSection lists a section's items, then asks whether to update this
+// Mac from the state repo for each that has a safe restore, update the
+// state repo from this Mac for each that can be adopted for all Macs
+// without removing anything shared, decide each separately, or skip them
+// all. An item in neither set offered is
 // asked about on its own unless the section is skipped, and one with
 // nothing to choose is skipped without asking. With neither set, it goes
 // straight through the items.
@@ -317,17 +396,18 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 			as     component.Resolution
 		}
 		var options []option
+		repo := s.stateRepoName()
 		if len(restorable) > 0 {
-			label := bulkLabel("Use "+s.stateRepoName()+"'s version", len(restorable), len(askable))
-			options = append(options, option{term.Choice{Label: label, Key: 'r', Color: repoColor}, entry.restorable, component.Restore})
+			label := bulkLabel(choiceLabel(component.Restore, repo), len(restorable), len(askable)) + s.overwrites(restorable, "this Mac")
+			options = append(options, option{s.choice(label, component.Restore), entry.restorable, component.Restore})
 		}
 		if len(adoptable) > 0 {
-			label := bulkLabel("Adopt this Mac's version into "+s.stateRepoName(), len(adoptable), len(askable))
-			options = append(options, option{term.Choice{Label: label, Key: 'm', Color: macColor}, entry.adoptable, component.AdoptAll})
+			label := bulkLabel(choiceLabel(component.AdoptAll, repo), len(adoptable), len(askable)) + s.overwrites(adoptable, repo)
+			options = append(options, option{s.choice(label, component.AdoptAll), entry.adoptable, component.AdoptAll})
 		}
 		options = append(options,
-			option{choice: term.Choice{Label: "Go through each", Key: 'e'}, in: func(entry) bool { return false }},
-			option{choice: term.Choice{Label: "Skip these for now", Key: 's'}, in: func(entry) bool { return true }, as: component.Skip})
+			option{choice: term.Choice{Label: "Decide each separately", Key: 'e'}, in: func(entry) bool { return false }},
+			option{choice: term.Choice{Label: "Skip for now", Key: 's'}, in: func(entry) bool { return true }, as: component.Skip})
 		menu := term.Menu{Default: term.NoDefault}
 		for _, o := range options {
 			menu.Choices = append(menu.Choices, o.choice)
@@ -368,6 +448,36 @@ func bulkLabel(lead string, n, askable int) string {
 	return lead + " for all " + strconv.Itoa(n)
 }
 
+// overwrites says how many of entries are files edited on both sides, whose
+// edits a choice overwrites, or "" for none.
+func (s *Session) overwrites(entries []entry, whose string) string {
+	n := 0
+	for _, e := range entries {
+		if s.bothSides(e) {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (overwrites %s's edits to %d)", whose, n)
+}
+
+// choice is r's choice, labelled label: under r's key, in the color of the
+// side it keeps, with where it lands in bold and the state repo's name in
+// its color.
+func (s *Session) choice(label string, r component.Resolution) term.Choice {
+	repo := s.stateRepoName()
+	marks := []term.Mark{{Text: repo, Color: repoColor, Bold: r == component.AdoptAll}}
+	switch r {
+	case component.Restore:
+		marks = append(marks, term.Mark{Text: "this Mac", Bold: true})
+	case component.AdoptLocal:
+		marks = append(marks, term.Mark{Text: "this Mac only", Bold: true})
+	}
+	return term.Choice{Label: label, Key: choiceKey(r)[0], Color: sideColor(r), Marks: marks}
+}
+
 // pickOrStop asks a menu's question, and with no answer says the run
 // stopped.
 func (s *Session) pickOrStop(m term.Menu) (int, bool) {
@@ -405,6 +515,8 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 			continue
 		case !inHunk && line == "--- this Mac":
 			line = colorSide("-", "- only on this Mac", color) + "   " + colorSide("+", "+ only in "+s.stateRepoName(), color)
+		case strings.HasPrefix(line, "@@"):
+			line = paint(hunkLocation(line), grey, color)
 		default:
 			line = colorDiffLine(line, color)
 		}
@@ -416,11 +528,36 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 	return more > 0
 }
 
+// hunkHeader is a hunk's header in a git diff: the start of its lines on
+// each side, then what chezmoi names as the hunk's context.
+var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$`)
+
+// hunkLocation says where a hunk is, in place of its header: the line it
+// starts at in the state repo's version, or in this Mac's when the state
+// repo's has none, and its context, when the header gives one.
+func hunkLocation(header string) string {
+	m := hunkHeader.FindStringSubmatch(header)
+	if m == nil {
+		return header
+	}
+	start := m[2]
+	if start == "0" {
+		start = m[1]
+	}
+	loc := "line " + start
+	if context := strings.TrimSpace(m[3]); context != "" {
+		loc += " · in " + context
+	}
+	return loc
+}
+
 // The colors of a diff's two sides: yellow for this Mac's lines, blue for
-// the repo's, a pair that stays apart for red-green color blindness.
+// the repo's, a pair that stays apart for red-green color blindness, and
+// grey for what is neither.
 const (
 	macColor  = "\033[33m"
 	repoColor = "\033[94m"
+	grey      = "\033[90m"
 )
 
 // colorSide colors text in the color of the side, - for this Mac's or +
@@ -435,8 +572,8 @@ func colorSide(side, text string, color bool) string {
 	return macColor + text + "\033[0m"
 }
 
-// colorDiffLine colors a diff line: the repo's lines blue, this Mac's
-// yellow, and a hunk's header grey.
+// colorDiffLine colors a diff line: the repo's lines blue and this Mac's
+// yellow.
 func colorDiffLine(line string, color bool) string {
 	if !color {
 		return line
@@ -446,8 +583,6 @@ func colorDiffLine(line string, color bool) string {
 		return colorSide("+", line, color)
 	case strings.HasPrefix(line, "-"):
 		return colorSide("-", line, color)
-	case strings.HasPrefix(line, "@@"):
-		return "\033[90m" + line + "\033[0m"
 	}
 	return line
 }
@@ -459,15 +594,20 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	item := e.item
 	heading := fmt.Sprintf("%d of %d · ", n, total)
 	name, status, described := s.describe(e)
-	if described {
+	sgr := bold
+	switch {
+	case status == dotfiles.BothSides:
+		heading += warnSign + name + " · " + status
+		sgr = warnColor
+	case described:
 		heading += name + " · " + status
-	} else {
+	default:
 		heading += sectionTitle(e.c)
 	}
 	// A second blank line sets an item apart from the long diff that may
 	// end the one before it.
 	s.println()
-	s.printRule(heading)
+	s.printItemRule(heading, sgr)
 	// A described dotfile's heading says what its summary, chezmoi's status
 	// line, would.
 	d, hasDiff := s.diffOf(e)
@@ -489,14 +629,14 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	choices := e.choices()
 	menu := term.Menu{Default: term.NoDefault}
 	for i, r := range choices {
-		label := itemChoiceLabel(e, r)
+		label := itemChoiceLabel(e, r, s.stateRepoName())
 		if r == component.Restore && item.Destructive {
 			label += " (removes it)"
 		}
 		if r == component.Restore && item.RestoreByDefault {
 			menu.Default = i
 		}
-		menu.Choices = append(menu.Choices, term.Choice{Label: label, Key: choiceKey(r)[0], Color: sideColor(r)})
+		menu.Choices = append(menu.Choices, s.choice(label, r))
 	}
 	for {
 		m := menu
@@ -573,30 +713,59 @@ func (s *Session) printValues(item component.Item) {
 	}
 }
 
-// askUpgrades lists the upgrades and asks whether to run them, defaulting
-// to no. ok is false at end-of-file, having said the run stopped.
-func (s *Session) askUpgrades(items []component.Item) (yes, ok bool) {
+// askUpgrades lists the upgrades, a line each with its versions when brew
+// reports them, under their kind, and asks whether to run them, defaulting
+// to upgrading them all. It returns the label of the choice made. ok is
+// false at end-of-file, having said the run stopped.
+func (s *Session) askUpgrades(items []component.Item) (yes bool, answer string, ok bool) {
 	s.printRule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
+	color := s.env().Color
 	var kinds []string
-	names := map[string][]string{}
+	rows := map[string][][]string{}
 	for _, item := range items {
 		kind, name := "other", item.Summary
 		if parts := strings.SplitN(item.Key, ":", 3); len(parts) == 3 {
 			kind, name = parts[1], parts[2]
 		}
-		if _, seen := names[kind]; !seen {
+		if _, seen := rows[kind]; !seen {
 			kinds = append(kinds, kind)
 		}
-		names[kind] = append(names[kind], name)
+		// A tap's formula is named in full, its tap after its short name.
+		if tap, short, tapped := cutLast(name, "/"); tapped {
+			name = short + " " + paint("("+tap+")", term.Dim, color)
+		}
+		row := []string{name}
+		if item.Current != brew.Installed {
+			row = append(row, item.Current+" → "+item.Declared)
+		}
+		rows[kind] = append(rows[kind], row)
 	}
-	rows := make([][]string, len(kinds))
-	for i, kind := range kinds {
-		rows[i] = []string{upgradeKindLabel(kind) + ":", strings.Join(names[kind], ", ")}
+	for _, kind := range kinds {
+		s.println("  " + upgradeKindLabel(kind) + ":")
+		for _, line := range columns(rows[kind]) {
+			s.println("    " + line)
+		}
 	}
-	for _, line := range columns(rows) {
-		s.println("  " + line)
+	upgrade := "Upgrade all " + strconv.Itoa(len(items))
+	if len(items) == 1 {
+		upgrade = "Upgrade it"
 	}
-	return s.askYes("Run them?", false)
+	menu := term.Menu{Default: 0, Choices: []term.Choice{{Label: upgrade, Key: 'u'}, {Label: "Skip for now", Key: 's'}}}
+	s.println()
+	i, ok := s.pickOrStop(menu)
+	if !ok {
+		return false, "", false
+	}
+	return i == 0, menu.Choices[i].Label, true
+}
+
+// cutLast slices s around the last sep in it, reporting whether there was
+// one.
+func cutLast(s, sep string) (before, after string, found bool) {
+	if i := strings.LastIndex(s, sep); i >= 0 {
+		return s[:i], s[i+len(sep):], true
+	}
+	return "", s, false
 }
 
 func upgradeKindLabel(kind string) string {
@@ -609,19 +778,25 @@ func upgradeKindLabel(kind string) string {
 	return kind
 }
 
-// The go-ahead summary's groups, in order.
+// The go-ahead summary's groups, in order, in the menus' words, {repo}
+// standing for the state repo's name (groupLabel).
 const (
-	groupRestore       = "Use the repo's version"
+	groupRestore       = "Update this Mac from {repo}"
 	groupRestoreLocal  = "Use this Mac's override value"
-	groupRestoreShared = "Use the shared repo value, removing the override"
-	groupAdoptAll      = "Keep and adopt"
-	groupAdoptAllOver  = "Keep and adopt, removing the override"
-	groupAdoptLocal    = "Keep on this Mac only"
+	groupRestoreShared = "Use the shared {repo} value, removing the override"
+	groupAdoptAll      = "Update {repo} from this Mac"
+	groupAdoptAllOver  = "Update {repo} from this Mac, removing the override"
+	groupAdoptLocal    = "Keep this Mac's version on this Mac only"
 	groupAdoptOverride = "Keep on this Mac only, as its override"
 	groupInstall       = "Install"
 	groupUpgrade       = "Upgrade"
 	groupSkip          = "Skip for now"
 )
+
+// groupLabel is a group as the summary and the log name it.
+func (s *Session) groupLabel(g string) string {
+	return strings.ReplaceAll(g, "{repo}", s.shownRepoName())
+}
 
 var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupAdoptLocal, groupAdoptOverride, groupInstall, groupUpgrade, groupSkip}
 
@@ -659,14 +834,20 @@ func groupOf(d decision) string {
 }
 
 // printReady prints the go-ahead summary: each decision under its group,
-// with the adoptions for every Mac marked as committing to the state repo,
-// then the upgrades, when they run.
+// with the adoptions for every Mac marked as committing to the state repo
+// and each file edited on both sides saying whose edits it loses, then the
+// upgrades, when they run.
 func (s *Session) printReady(decisions []decision, upgrades int) {
+	color := s.env().Color
 	order, byGroup := grouped(decisions)
 	groups := map[string][]string{}
 	for g, ds := range byGroup {
 		for _, d := range ds {
-			groups[g] = append(groups[g], s.displayName(d.entry))
+			name := s.displayName(d.entry)
+			if loses := s.loses(d); loses != "" {
+				name = paint(warnSign+name+" — "+loses+"'s edits will be overwritten", warnColor, color)
+			}
+			groups[g] = append(groups[g], name)
 		}
 	}
 	if upgrades > 0 {
@@ -681,7 +862,7 @@ func (s *Session) printReady(decisions []decision, upgrades int) {
 		for i, name := range groups[g] {
 			label := ""
 			if i == 0 {
-				label = g
+				label = s.paintRepo(s.groupLabel(g), "", color)
 			}
 			if i == 0 && (g == groupAdoptAll || g == groupAdoptAllOver) {
 				name += "   " + s.commitsTo()
@@ -693,6 +874,21 @@ func (s *Session) printReady(decisions []decision, upgrades int) {
 	for _, line := range columns(rows) {
 		s.println("  " + line)
 	}
+}
+
+// loses names the side whose edits a decision overwrites, for a file edited
+// on both sides, or "" for none.
+func (s *Session) loses(d decision) string {
+	if !s.bothSides(d.entry) {
+		return ""
+	}
+	switch d.choice {
+	case component.Restore:
+		return "this Mac"
+	case component.AdoptAll:
+		return s.shownRepoName()
+	}
+	return ""
 }
 
 // grouped returns the go-ahead summary's groups in order, and each one's
@@ -723,7 +919,7 @@ func (s *Session) recordDecisions(decisions []decision) {
 		if len(groups[g]) == 0 {
 			continue
 		}
-		lines = append(lines, g+":")
+		lines = append(lines, s.groupLabel(g)+":")
 		for _, d := range groups[g] {
 			lines = append(lines, "  "+string(d.choice)+": "+itemRef(d.item))
 		}
@@ -731,21 +927,14 @@ func (s *Session) recordDecisions(decisions []decision) {
 	s.record(lines...)
 }
 
-// recordUpgrades records the answer to the upgrades' question, with each
-// upgrade's component and key.
-func (s *Session) recordUpgrades(items []component.Item, yes bool) {
-	lines := []string{fmt.Sprintf("Homebrew upgrades (%d), run them? %s", len(items), yesNo(yes))}
+// recordUpgrades records the choice made at the upgrades' question, with
+// each upgrade's component and key.
+func (s *Session) recordUpgrades(items []component.Item, answer string) {
+	lines := []string{fmt.Sprintf("Homebrew upgrades (%d): %s", len(items), answer)}
 	for _, item := range items {
 		lines = append(lines, itemRef(item))
 	}
 	s.record(lines...)
-}
-
-func yesNo(yes bool) string {
-	if yes {
-		return "yes"
-	}
-	return "no"
 }
 
 // answerWord says what a confirm's status answered.
@@ -761,7 +950,7 @@ func answerWord(status int) string {
 
 // commitsTo says where an adoption for every Mac goes.
 func (s *Session) commitsTo() string {
-	name := filepath.Base(s.repo)
+	name := s.shownRepoName()
 	if s.publish == staterepo.PR {
 		return "(a pull request to " + name + ")"
 	}

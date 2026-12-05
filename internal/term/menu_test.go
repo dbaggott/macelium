@@ -114,16 +114,14 @@ func TestArrowsWrapAround(t *testing.T) {
 	}
 }
 
-func TestALetterHighlightsItsChoiceAndEnterTakesIt(t *testing.T) {
-	st, _, finished := press(menu(NoDefault), "m")
-	if finished || st.cur != 1 {
-		t.Fatalf("m: finished %v, cur %d", finished, st.cur)
+func TestALetterTakesItsChoiceAtOnce(t *testing.T) {
+	for _, typed := range []string{"m", "M"} {
+		if _, chosen, finished := press(menu(0), typed); !finished || chosen != 1 {
+			t.Errorf("%s: chose %d, finished %v", typed, chosen, finished)
+		}
 	}
-	if _, chosen, _ := press(menu(NoDefault), "M\r"); chosen != 1 {
-		t.Errorf("M then Enter chose %d", chosen)
-	}
-	if st, _, _ := press(menu(0), "z"); st.cur != 0 {
-		t.Errorf("a letter no choice has moved the highlight to %d", st.cur)
+	if st, _, finished := press(menu(0), "z"); finished || st.cur != 0 {
+		t.Errorf("a letter no choice has: finished %v, highlight %d", finished, st.cur)
 	}
 }
 
@@ -152,6 +150,14 @@ func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 	}
 	if !strings.HasPrefix(w.String(), "\033[?25lWhich?\n") {
 		t.Errorf("the question is missing:\n%q", w.String())
+	}
+	// An Enter typed after an answering letter is the next menu's.
+	k = newKeys("m\r")
+	if chosen, ok := run(&w, k.r, k.soon, func(unix.Signal) {}, menu(0), 80, true); !ok || chosen != 1 {
+		t.Fatalf("m: chose %d, ok %v", chosen, ok)
+	}
+	if rest, _ := io.ReadAll(k.r); string(rest) != "\r" {
+		t.Errorf("left %q unread after a letter, want %q", rest, "\r")
 	}
 }
 
@@ -205,14 +211,14 @@ func TestLinesShowTheHighlightTheKeysAndTheHint(t *testing.T) {
 		"    \033[94mUse it\033[0m  \033[2mr\033[0m",
 		"    Keep it  \033[2mm\033[0m",
 		"    Neither",
-		"  \033[2m" + hintNone + "\033[0m",
+		"  \033[2m" + hint + "\033[0m",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("got\n%q\nwant\n%q", got, want)
 	}
 	st.cur = 0
 	got = st.lines(80, false)
-	if got[0] != "  \033[1m❯ \033[0m\033[1mUse it\033[0m  \033[2mr\033[0m" || !strings.Contains(got[3], hintHighlight) {
+	if got[0] != "  \033[1m❯ \033[0m\033[1mUse it\033[0m  \033[2mr\033[0m" || !strings.Contains(got[3], hint) {
 		t.Errorf("highlighted, without color: %q", got)
 	}
 }
@@ -223,7 +229,7 @@ func TestLinesShowTheHighlightTheKeysAndTheHint(t *testing.T) {
 // A menu whose choices have no letters says nothing of letters.
 func TestTheHintLeavesOutLettersWhenNoChoiceHasOne(t *testing.T) {
 	st := newMenuState(Menu{Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}})
-	for _, want := range []string{"↑↓ choose · esc quit", "choose one first: ↑↓"} {
+	for _, want := range []string{"↑↓ move · enter to choose · esc quit", "choose one first: ↑↓"} {
 		lines := st.lines(80, false)
 		if got := lines[len(lines)-1]; got != "  \033[2m"+want+"\033[0m" {
 			t.Errorf("hint %q, want %q", got, want)
@@ -231,8 +237,27 @@ func TestTheHintLeavesOutLettersWhenNoChoiceHasOne(t *testing.T) {
 		st.press(key{kind: keyEnter})
 	}
 	st.press(key{kind: keyDown})
-	if lines := st.lines(80, false); !strings.Contains(lines[len(lines)-1], "enter select · ↑↓ move · esc quit") {
+	if lines := st.lines(80, false); !strings.Contains(lines[len(lines)-1], hintNoLetters) {
 		t.Errorf("hint %q", lines[len(lines)-1])
+	}
+}
+
+// A mark is drawn apart from the rest of its label, on each line it is
+// wrapped onto, its color only in color.
+func TestLabelLinesDrawMarks(t *testing.T) {
+	c := Choice{Label: "Update this Mac from state", Color: "\033[94m", Marks: []Mark{{Text: "this Mac", Bold: true}, {Text: "state", Color: "\033[33m"}}}
+	got := c.labelLines(11, false, true)
+	want := []string{
+		"\033[94mUpdate \033[0m\033[1m\033[94mthis\033[0m",
+		"\033[1m\033[94mMac\033[0m\033[94m from\033[0m",
+		"\033[33mstate\033[0m",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("in color: got\n%q\nwant\n%q", got, want)
+	}
+	got = c.labelLines(80, false, false)
+	if want := "Update \033[1mthis Mac\033[0m from state"; len(got) != 1 || got[0] != want {
+		t.Errorf("without color: got %q, want %q", got, want)
 	}
 }
 

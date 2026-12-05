@@ -155,15 +155,17 @@ jobs:
           # cursor movements, each menu's redraw on lines of its own. It
           # goes through each item of every section. $RULES holds a line per
           # item it expects: a regular expression the item's screen, from its
-          # "n of m" heading to its choices, matches, then " => ", then the
-          # label of the choice to make; the upgrades are declined. $REMEDY
+          # "n of m" heading to its choices, matches, then " => ", then a
+          # regular expression the whole label of the choice to make
+          # matches; the upgrades are skipped. $REMEDY
           # is the place in the menu, from 1, of the remedy to choose on a
           # gitleaks finding, after $AT_REMEDY, when set, succeeds; with no
           # $REMEDY, a finding fails the run. A menu is answered once its hint
           # line is drawn, by its question, the line above its choices, or by
-          # its choices: a section's offers "Go through each", and an item's
-          # follows its heading. A choice is picked by its letter, or by Down
-          # presses where it has none, then Enter.
+          # its choices: a section's offers "Decide each separately", the
+          # upgrades' "Upgrade all <n>" or "Upgrade it", and an item's
+          # follows its heading. A choice is picked by its letter alone,
+          # which takes it, or by Down presses then Enter where it has none.
           apply_with() {
             /usr/bin/expect -c '
               set timeout 300
@@ -211,12 +213,12 @@ jobs:
                 -re {esc quit} {
                   if {$answered} { exp_continue }
                   set answered 1
-                  if {[regexp {^Run them\?$} $question]} {
-                    send "n\r"
+                  if {[dict exists $labels "Upgrade it"] || [llength [dict keys $labels {Upgrade all *}]]} {
+                    send "s"
                   } elseif {[regexp {^Go ahead\?$} $question]} {
-                    send "y\r"
+                    send "y"
                   } elseif {[regexp {^Commit this and push it to .*\?$} $question]} {
-                    send "y\r"
+                    send "y"
                   } elseif {[regexp {^Which remedy\?$} $question]} {
                     if {![info exists env(REMEDY)]} { puts "\nexpect: gitleaks found a secret where none was planted"; exit 1 }
                     if {[info exists env(AT_REMEDY)] && [catch {exec bash -c $env(AT_REMEDY)}]} {
@@ -224,14 +226,16 @@ jobs:
                       exit 1
                     }
                     send "[string repeat "\033\[B" $env(REMEDY)]\r"
-                  } elseif {[dict exists $labels "Go through each"]} {
-                    send "e\r"
+                  } elseif {[dict exists $labels "Decide each separately"]} {
+                    send "e"
                   } elseif {$question eq "" && $item ne ""} {
                     set want ""
                     foreach {re label} $rules { if {$want eq "" && [regexp -- $re $item]} { set want $label } }
                     if {$want eq ""} { puts "\nexpect: no rule names the item: $item"; exit 1 }
-                    if {![dict exists $labels $want]} { puts "\nexpect: $item does not offer: $want"; exit 1 }
-                    send "[dict get $labels $want]\r"
+                    set key ""
+                    dict for {label k} $labels { if {$key eq "" && [regexp -- "^(?:$want)\$" $label]} { set key $k } }
+                    if {$key eq ""} { puts "\nexpect: $item does not offer: $want"; exit 1 }
+                    send $key
                   } else {
                     # A menu this does not know is left waiting, for the
                     # timeout below.
@@ -290,11 +294,11 @@ jobs:
           echo "howdy from CI" >"$greeting"
           defaults write "$domain" greeting -string howdy
           defaults write "$domain" colors -array blue
-          RULES='\n  cask font-fira-code\r?\n => Keep and adopt this Mac'"'"'s version
-          ~/\.config/macelium-example/plain  => Keep and adopt this Mac'"'"'s version
-          example: [^\n]*\.config/macelium-example/greeting => Keep and adopt this Mac'"'"'s version
+          RULES='\n  cask font-fira-code\r?\n => Update \S+ from this Mac
+          ~/\.config/macelium-example/plain  => Update \S+ from this Mac
+          example: [^\n]*\.config/macelium-example/greeting => Update \S+ from this Mac
           com\.example\.macelium-example greeting: => Keep this Mac'"'"'s version on this Mac only
-          com\.example\.macelium-example colors: => Use the repo'"'"'s version' \
+          com\.example\.macelium-example colors: => Update this Mac from \S+' \
             apply_with "$RUNNER_TEMP/a1.log"
 
           [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] ||
@@ -320,7 +324,7 @@ jobs:
           head=$(git --git-dir="$remote" rev-parse main)
           token >>"$plain"
           line=$(wc -l <"$plain" | tr -d ' ')
-          rules='~/\.config/macelium-example/plain  => Keep and adopt this Mac'"'"'s version'
+          rules='~/\.config/macelium-example/plain  => Update \S+ from this Mac'
           # At the remedy, nothing is committed or pushed.
           RULES=$rules AT_REMEDY="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]" \
             REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
@@ -521,7 +525,7 @@ jobs:
           # the capture's questions, and exits with its status. A menu is
           # answered once its hint line is drawn, by its question, the line
           # above its choices: Enter takes the choice highlighted, Down the
-          # one below it, and y a yes.
+          # one below it, and y, alone, a yes.
           run_guided() {
             STATE_URL=$1 SET_UP_AGAIN=$2 /usr/bin/expect -c '
               set timeout 300
@@ -550,7 +554,7 @@ jobs:
                     send "\033\[B\r"
                   } elseif {[regexp {(Set up this Mac from that clone|out of the state repo)\?$} $question] ||
                             [regexp {^(Capture ~/|Commit this and push it to ).*\?$} $question]} {
-                    send "y\r"
+                    send "y"
                   } else {
                     set answered 0
                   }

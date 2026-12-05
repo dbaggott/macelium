@@ -49,15 +49,15 @@ func (s *Session) triageEntries() []entry {
 	return entries
 }
 
-// restorable reports whether a section's "use the repo's version" chooses
-// e: its item is decided and not one to ask about alone, and its component
+// restorable reports whether a section's "update this Mac from the state
+// repo" chooses e: its item is decided and not one to ask about alone, and its component
 // can make the restore.
 func (e entry) restorable() bool {
 	return e.item.Decided() && !e.item.Alone && slices.Contains(e.choices(), component.Restore)
 }
 
-// adoptable reports whether a section's "adopt this Mac's version"
-// chooses e: it can be adopted for all Macs, is not one to ask about alone,
+// adoptable reports whether a section's "update the state repo from this
+// Mac" chooses e: it can be adopted for all Macs, is not one to ask about alone,
 // is not overridden, and its adoption removes no declaration from the state
 // repo for every Mac, as a missing item's would.
 func (e entry) adoptable() bool {
@@ -68,13 +68,14 @@ func (e entry) adoptable() bool {
 // choiceOrder is the order the choices are listed in.
 var choiceOrder = []component.Resolution{component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Skip}
 
-// choiceKey is the key an item's screen lists a choice under: r for the
-// repo's version, h for the shared one, m for this Mac's in the repo for
-// all Macs, l for this Mac's on this Mac only, and s to skip.
+// choiceKey is the key an item's screen lists a choice under, naming
+// where it lands: t for this Mac from the state repo, m for macelium's
+// state repo from this Mac, l for this Mac only, h for the shared value,
+// and s to skip.
 func choiceKey(r component.Resolution) string {
 	switch r {
 	case component.Restore:
-		return "r"
+		return "t"
 	case component.RestoreShared:
 		return "h"
 	case component.AdoptAll:
@@ -85,18 +86,18 @@ func choiceKey(r component.Resolution) string {
 	return "s"
 }
 
-// choiceLabel says which way a choice goes: whose version the item ends up
-// with, and where.
-func choiceLabel(r component.Resolution) string {
+// choiceLabel says which way a choice goes, naming where it lands first,
+// with repo the state repo's name.
+func choiceLabel(r component.Resolution, repo string) string {
 	switch r {
 	case component.AdoptAll:
-		return "Keep and adopt this Mac's version"
+		return "Update " + repo + " from this Mac"
 	case component.AdoptLocal:
 		return "Keep this Mac's version on this Mac only"
 	case component.Restore:
-		return "Use the repo's version"
+		return "Update this Mac from " + repo
 	case component.RestoreShared:
-		return "Use the shared repo value, removing this Mac's override"
+		return "Use the shared " + repo + " value, removing this Mac's override"
 	}
 	return "Skip for now"
 }
@@ -104,7 +105,7 @@ func choiceLabel(r component.Resolution) string {
 // itemChoiceLabel is choiceLabel for an entry: in its component's words for
 // a restore it names, and naming the values for an item this Mac's overlay
 // overrides: this Mac's, the override's and the shared one.
-func itemChoiceLabel(e entry, r component.Resolution) string {
+func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 	item := e.item
 	if n, ok := e.c.(component.RestoreNamer); ok && r == component.Restore {
 		choice, _ := n.RestoreName(item)
@@ -114,17 +115,17 @@ func itemChoiceLabel(e entry, r component.Resolution) string {
 		return n.SkipName(item)
 	}
 	if item.Override == nil {
-		return choiceLabel(r)
+		return choiceLabel(r, repo)
 	}
 	switch r {
 	case component.AdoptAll:
-		return "Keep and adopt this Mac's value, removing this Mac's override"
+		return "Update " + repo + " from this Mac, removing this Mac's override"
 	case component.AdoptLocal:
 		return "Keep this Mac's value on this Mac only, as its override"
 	case component.Restore:
 		return "Use the value this Mac's override sets"
 	}
-	return choiceLabel(r)
+	return choiceLabel(r, repo)
 }
 
 // choices returns the choices an entry offers that its component can make:

@@ -12,7 +12,8 @@
 # is set. `outdated <formula>` prints its JSON, listing the formula as outdated when $STUB_BREW_SELF_OUTDATED
 # holds its installed and newest versions, "<installed> <newest>", and then exits 1, as Homebrew does for a
 # named formula; pinned when $STUB_BREW_SELF_PINNED is set. It fails with no JSON when $STUB_BREW_OUTDATED_FAILS
-# is set. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP and $HOMEBREW_BUNDLE_NO_UPGRADE when
+# is set. `outdated --json=v2` with no formula named prints $STUB_BREW_OUTDATED_VERSIONS as its JSON, a line each,
+# "<formula|cask> <name> <installed> <newest>", and exits 1 when it lists any. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP and $HOMEBREW_BUNDLE_NO_UPGRADE when
 # they are set.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
@@ -53,6 +54,17 @@ case ${1:-} in
     if [[ -n ${STUB_BREW_OUTDATED_FAILS:-} ]]; then
       echo "Error: No available formula with the name \"${!#}\"." >&2
       exit 1
+    fi
+    if [[ ${!#} == --json=v2 ]]; then
+      formulae='' casks=''
+      while read -r kind pkg installed newest; do
+        [[ -n $kind ]] || continue
+        json=$(printf '{"name": "%s", "installed_versions": ["%s"], "current_version": "%s", "pinned": false, "pinned_version": null}' "$pkg" "$installed" "$newest")
+        if [[ $kind == cask ]]; then casks+=${casks:+,}$json; else formulae+=${formulae:+,}$json; fi
+      done <<<"${STUB_BREW_OUTDATED_VERSIONS:-}"
+      printf '{"formulae": [%s], "casks": [%s]}\n' "$formulae" "$casks"
+      [[ -z $formulae$casks ]]
+      exit
     fi
     if [[ -z ${STUB_BREW_SELF_OUTDATED:-} ]]; then
       printf '{\n  "formulae": [],\n  "casks": []\n}\n'
