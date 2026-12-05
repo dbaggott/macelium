@@ -29,6 +29,13 @@ test_plan_compares_a_setting_whose_domain_is_a_path() {
   assert_contains "$STUB_LOG" "defaults export $HOME/Library/Preferences/com.example.plist -"
 }
 
+test_plan_fails_on_touch_id_sudo_with_arguments() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo yes\n'
+  run plan
+  assert_status 1
+  assert_contains "$err" "touch_id_sudo takes no arguments"
+}
+
 # The spinner while plan and apply check.
 
 test_with_spinner_turns_beside_its_label_then_clears_its_line() {

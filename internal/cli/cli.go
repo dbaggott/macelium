@@ -140,18 +140,6 @@ func newRoot() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Apply()) },
 	}
 
-	var file string
-	settings := &cobra.Command{
-		Use: "settings", Short: "Write the macOS settings that differ from the settings list", Args: maxArgs(0),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed("file") && file == "" {
-				return &usageError{"settings", "--file needs a path"}
-			}
-			return status(session(cmd).Settings(file))
-		},
-	}
-	settings.Flags().StringVar(&file, "file", "", "Read this settings list instead of the state repo's")
-
 	help := &cobra.Command{
 		Use: "help", Short: "Show the help for macelium or one of its commands",
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -182,12 +170,12 @@ func newRoot() *cobra.Command {
 		},
 	}
 
-	for _, c := range []*cobra.Command{setup, initCmd, bootstrap, plan, apply, settings} {
+	for _, c := range []*cobra.Command{setup, initCmd, bootstrap, plan, apply} {
 		if c.ValidArgsFunction == nil {
 			c.ValidArgsFunction = filesFor(c)
 		}
 	}
-	root.AddCommand(setup, initCmd, bootstrap, plan, apply, settings, help)
+	root.AddCommand(setup, initCmd, bootstrap, plan, apply, help)
 	if harnessCommands != nil {
 		root.AddCommand(harnessCommands()...)
 	}
@@ -206,8 +194,6 @@ func newRoot() *cobra.Command {
 		}
 		msg := err.Error()
 		switch {
-		case strings.HasPrefix(msg, "flag needs an argument:") && cmd.Name() == "settings":
-			return &usageError{name, "--file needs a path"}
 		case strings.HasPrefix(msg, "unknown flag: "):
 			return &usageError{name, "unknown option '" + strings.TrimPrefix(msg, "unknown flag: ") + "'"}
 		case strings.HasPrefix(msg, "unknown shorthand flag: "):

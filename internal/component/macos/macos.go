@@ -25,6 +25,9 @@ const name = "macos"
 // /etc/pam.d/sudo includes sudo_local, which survives system updates.
 const pamTIDLine = "auth       sufficient     pam_tid.so"
 
+// SudoLocal is the PAM file a new component turns Touch ID for sudo on in.
+var SudoLocal = "/etc/pam.d/sudo_local"
+
 const activateSettings = "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings"
 
 var (
@@ -33,8 +36,6 @@ var (
 )
 
 type Component struct {
-	// File is the settings list to read in place of the state repo's.
-	File string
 	// SudoLocal is the PAM file Touch ID for sudo goes in.
 	SudoLocal string
 
@@ -53,9 +54,6 @@ type Component struct {
 	// Leave holds the keys of the settings Write never writes, such as
 	// those whose adoption for every Mac awaits a pull request.
 	Leave map[string]bool
-	// Set when the operator declines Touch ID for sudo, so a run offers it
-	// once.
-	touchIDDeclined bool
 	// What each item the last Check found would adopt, by key: the values
 	// apply showed. Write's own check leaves it alone, so a restore that
 	// runs before the adoptions cannot change what they write.
@@ -72,22 +70,20 @@ var (
 	_ component.Restorer = (*Component)(nil)
 )
 
+// touchIDKey is the key of the item for Touch ID for sudo, which the list
+// declares and sudo does not take.
+const touchIDKey = "macos:touch_id_sudo"
+
 func New() component.Component { return NewComponent() }
 
-// NewComponent returns the component as its own type, for the commands
-// that write the settings outside a plan.
-func NewComponent() *Component { return &Component{SudoLocal: "/etc/pam.d/sudo_local"} }
+// NewComponent returns the component as its own type, for bootstrap, which
+// writes the settings outside a plan.
+func NewComponent() *Component { return &Component{SudoLocal: SudoLocal} }
 
 func (*Component) Name() string                 { return name }
 func (*Component) Stage() component.Stage       { return component.Machine }
 func (c *Component) Checks() []*component.Check { return []*component.Check{&c.macos} }
 func (c *Component) Warnings() []string         { return c.notes }
-
-// Skipped reports whether the last check found no settings list.
-func (c *Component) Skipped() bool { return c.macos.Result == component.Skipped }
-
-// Written reports whether the last write had a key to write.
-func (c *Component) Written() bool { return c.written }
 
 // SandboxNotes sets each of the list's sandboxed apps' state, and returns
 // why the settings of those that cannot be compared are not, a line each.
@@ -102,7 +98,7 @@ func SandboxNotes(home string, l *settings.List) []string {
 		switch {
 		case !paths.IsDir(container):
 			sb.State = "absent"
-			notes = append(notes, fmt.Sprintf("%s has not run yet, so its settings wait: open %s once, then run `macelium settings`", sb.App, sb.App))
+			notes = append(notes, fmt.Sprintf("%s has not run yet, so its settings wait: open %s once, then run `macelium apply`", sb.App, sb.App))
 		case func() bool {
 			_, err := os.ReadDir(filepath.Join(container, "Data/Library/Preferences"))
 			return err == nil
@@ -152,32 +148,38 @@ func key(s settings.Setting) string {
 	return k
 }
 
-// Check compares the settings the list declares with the machine's. Each
-// comparison exports afresh: apply's runs after chezmoi apply, whose
-// scripts may have written the keys.
+// Check compares the settings the list declares with the machine's, and
+// Touch ID for sudo, when it declares it, with sudo's. Each comparison
+// exports afresh: apply's runs after chezmoi apply, whose scripts may have
+// written the keys.
 func (c *Component) Check(env *component.Env, _ bool) {
 	c.adoptions = map[string]adoption{}
 	c.check(env, c.adoptions)
+	if c.macos.Result != component.Error && c.touchIDDiffers(c.list) {
+		origin := c.list.TouchID
+		c.macos.Found(append(c.macos.Items, component.Item{
+			Component: name, Kind: component.Modified, Key: touchIDKey,
+			Current: "off", Declared: "on", Source: origin.Source, Local: origin.Local,
+			Summary:     "Touch ID for sudo: off → on",
+			Resolutions: []component.Resolution{component.Restore},
+		}))
+	}
 }
 
-// check is Check, recording what each item would adopt in adoptions, when
-// there is one.
+// check compares the settings, recording what each item would adopt in
+// adoptions, when there is one.
 func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 	c.macos = component.Check{Name: "macos"}
 	c.list, c.differing, c.notes = nil, nil, nil
-	list := c.File
-	if list == "" {
-		if env.Repo == "" {
-			c.macos.Fail(env.RepoDetail)
-			return
-		}
-		list = env.Settings
-		if !paths.Exists(list) {
-			c.macos.Result = component.Skipped
-			return
-		}
+	if env.Repo == "" {
+		c.macos.Fail(env.RepoDetail)
+		return
 	}
-	l, detail := settings.Load(list, settings.LocalList(env.Home))
+	if !paths.Exists(env.Settings) {
+		c.macos.Result = component.Skipped
+		return
+	}
+	l, detail := settings.Load(env.Settings, settings.LocalList(env.Home))
 	if l == nil {
 		c.macos.Fail(detail)
 		return
@@ -223,29 +225,59 @@ func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 
 func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 	var warnings []string
-	if c.Skipped() && paths.IsFile(settings.LocalList(env.Home)) {
+	if c.macos.Result == component.Skipped && paths.IsFile(settings.LocalList(env.Home)) {
 		warnings = append(warnings, "macelium reads ~/.config/macelium/macos.local.sh only with the state repo's settings list, and "+env.Settings+" does not exist: its settings are not checked or written")
 	}
 	return []component.Section{{Text: component.List("macOS settings", component.Summaries(c.macos.Items))}}, warnings
 }
 
 // Restore writes the settings items name, when the plan found any: every
-// setting that differs when every item found, held ones included, is
-// chosen, else only those.
+// setting that differs when every setting item found, held ones included,
+// is chosen, else only those. It then turns on Touch ID for sudo, when its
+// item is chosen.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	if len(items) == 0 {
 		return nil
 	}
 	x.Heading("macOS settings")
+	var chosen []component.Item
+	touchID := false
+	for _, item := range items {
+		if item.Key == touchIDKey {
+			touchID = true
+		} else {
+			chosen = append(chosen, item)
+		}
+	}
+	if len(chosen) > 0 {
+		if err := c.writeChosen(x, env, chosen); err != nil {
+			return err
+		}
+	}
+	if touchID {
+		c.enableTouchID(x)
+	}
+	return nil
+}
+
+// writeChosen writes the settings chosen, which are every one found when
+// they number as many as the setting items found.
+func (c *Component) writeChosen(x component.Executor, env *component.Env, chosen []component.Item) error {
+	found := 0
+	for _, item := range c.macos.All() {
+		if item.Key != touchIDKey {
+			found++
+		}
+	}
 	c.only = nil
-	if len(items) < len(c.macos.All()) {
+	if len(chosen) < found {
 		c.only = map[string]bool{}
-		for _, item := range items {
+		for _, item := range chosen {
 			c.only[item.Key] = true
 		}
 	}
 	defer func() { c.only = nil }()
-	if err := c.Write(x, env, false); err != nil {
+	if err := c.Write(x, env); err != nil {
 		return err
 	}
 	if !c.written {
@@ -254,31 +286,28 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	return nil
 }
 
-// enableTouchIDSudo offers to turn on Touch ID for sudo, when the list
-// declares touch_id_sudo, the Mac has a finger enrolled and sudo does not
-// take it already.
-func (c *Component) enableTouchIDSudo(x component.Executor) {
-	if c.list == nil || !c.list.TouchID || c.touchIDDeclined {
-		return
+// touchIDDiffers reports whether l declares touch_id_sudo, this Mac has a
+// finger enrolled and sudo does not take Touch ID. It reads without sudo
+// and asks nothing, so an unattended plan can run it.
+func (c *Component) touchIDDiffers(l *settings.List) bool {
+	if l == nil || l.TouchID == nil {
+		return false
 	}
 	current, _ := os.ReadFile(c.SudoLocal)
 	if pamTID.Match(current) {
-		return
+		return false
 	}
 	// A Mac without Touch ID, or with no finger enrolled, has nothing to
-	// offer.
+	// turn on.
 	enrolled, _ := run.Output("bioutil", "-c")
-	if !enrolledRe.MatchString(enrolled) {
-		return
-	}
-	// chezmoi apply can run with no terminal; that counts as declining.
-	if !x.HasTerminal() {
-		x.Warn("no terminal, so Touch ID for sudo was skipped: run `macelium settings` in a terminal to be asked again")
-		return
-	}
-	if !x.Confirm("Enable Touch ID for sudo in "+c.SudoLocal+"? This uses sudo.", false) {
-		c.touchIDDeclined = true
-		x.Warn("Touch ID for sudo was skipped: run `macelium settings` to be asked again")
+	return enrolledRe.MatchString(enrolled)
+}
+
+// enableTouchID turns on Touch ID for sudo, when sudo does not take it
+// already, writing its line with sudo, which may ask for the password.
+func (c *Component) enableTouchID(x component.Executor) {
+	current, _ := os.ReadFile(c.SudoLocal)
+	if pamTID.Match(current) {
 		return
 	}
 	// An existing file's last line may lack its newline; the line goes on
@@ -295,11 +324,22 @@ func (c *Component) enableTouchIDSudo(x component.Executor) {
 	}
 }
 
-// OfferTouchID offers Touch ID for sudo as l declares it, before any
-// setting is written.
+// OfferTouchID asks whether to turn on Touch ID for sudo, when l declares
+// it and it is off, before any setting is written: bootstrap's one
+// question about it.
 func (c *Component) OfferTouchID(x component.Executor, l *settings.List) {
-	c.list = l
-	c.enableTouchIDSudo(x)
+	if !c.touchIDDiffers(l) {
+		return
+	}
+	if !x.HasTerminal() {
+		x.Warn("no terminal, so Touch ID for sudo was skipped: run `macelium apply` in a terminal to turn it on")
+		return
+	}
+	if !x.Confirm("Enable Touch ID for sudo in "+c.SudoLocal+"? This uses sudo.", false) {
+		x.Warn("Touch ID for sudo was skipped: run `macelium apply` to turn it on")
+		return
+	}
+	c.enableTouchID(x)
 }
 
 func (c *Component) writeSetting(x component.Executor, i int) bool {
@@ -342,7 +382,7 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 		}
 	}
 	if failed {
-		x.Warn("to write " + box.App + "'s settings, give the terminal Full Disk Access (System Settings → Privacy & Security → Full Disk Access), quit and reopen it, then run `macelium settings`")
+		x.Warn("to write " + box.App + "'s settings, give the terminal Full Disk Access (System Settings → Privacy & Security → Full Disk Access), quit and reopen it, then run `macelium apply`")
 	}
 	if wasRunning {
 		_ = exec.Command("open", "-ga", box.App).Run()
@@ -350,10 +390,9 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 }
 
 // Write compares the settings again, writes those that differ, but for
-// those Leave holds, then restarts the apps that read them. A failed write stops it, but for a
-// sandboxed app's, which warns. alwaysTouchID offers Touch ID for sudo on a
-// run that has no key to write too.
-func (c *Component) Write(x component.Executor, env *component.Env, alwaysTouchID bool) error {
+// those Leave holds, then restarts the apps that read them. A failed write
+// stops it, but for a sandboxed app's, which warns.
+func (c *Component) Write(x component.Executor, env *component.Env) error {
 	c.check(env, nil)
 	if c.macos.Result == component.Error {
 		return errors.New("could not read the macOS settings: " + c.macos.Detail)
@@ -374,9 +413,6 @@ func (c *Component) Write(x component.Executor, env *component.Env, alwaysTouchI
 	}
 	c.written = false
 	if len(c.differing) == 0 {
-		if alwaysTouchID {
-			c.enableTouchIDSudo(x)
-		}
 		return nil
 	}
 	c.written = true
@@ -428,6 +464,5 @@ func (c *Component) Write(x component.Executor, env *component.Env, alwaysTouchI
 	if failed != "" {
 		return errors.New("could not write " + failed)
 	}
-	c.enableTouchIDSudo(x)
 	return nil
 }

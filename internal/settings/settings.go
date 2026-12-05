@@ -22,8 +22,8 @@
 //	  app is quit for the writes, so it can't save its own values over them,
 //	  and reopened if it was running.
 //	touch_id_sudo
-//	  Offer to turn on Touch ID for sudo, when the Mac has a finger enrolled
-//	  and sudo does not take it already.
+//	  Turn on Touch ID for sudo, when the Mac has a finger enrolled: sudo
+//	  not taking it is drift.
 //
 // This Mac's own list, ~/.config/macelium/macos.local.sh, is read after the
 // state repo's. It takes every declaration above, and two only it takes:
@@ -115,7 +115,16 @@ type List struct {
 	Settings  []Setting
 	Restarts  []Restart
 	Sandboxes []Sandbox
-	TouchID   bool
+	// TouchID is where touch_id_sudo is declared, the state repo's list
+	// when both declare it, or nil when neither does.
+	TouchID *Origin
+}
+
+// Origin is the list a declaration is in, and whether that is this Mac's
+// own.
+type Origin struct {
+	Source string
+	Local  bool
 }
 
 var (
@@ -308,7 +317,9 @@ func (r *reading) declare(d declare.Declaration) string {
 		if len(args) != 0 {
 			return "touch_id_sudo takes no arguments"
 		}
-		l.TouchID = true
+		if l.TouchID == nil {
+			l.TouchID = &Origin{r.source, r.local}
+		}
 	case "unmanaged":
 		if !r.local {
 			return "unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"

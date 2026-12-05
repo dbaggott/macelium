@@ -13,6 +13,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/guard"
+	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -50,6 +51,14 @@ func init() {
 func init() {
 	if d, err := time.ParseDuration(os.Getenv("MACELIUM_HARNESS_APP_CHECK_TIMEOUT")); err == nil {
 		apps.CheckTimeout = d
+	}
+}
+
+// The test build's PAM file for Touch ID for sudo,
+// MACELIUM_HARNESS_SUDO_LOCAL when set.
+func init() {
+	if path := os.Getenv("MACELIUM_HARNESS_SUDO_LOCAL"); path != "" {
+		macos.SudoLocal = path
 	}
 }
 

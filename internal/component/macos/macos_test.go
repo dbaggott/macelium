@@ -11,60 +11,141 @@ import (
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
-// touchIDComponent is the component with a settings list that declares
-// touch_id_sudo or not, on a Mac with a finger enrolled, a sandbox PAM file
-// and a sudo that runs its command, and a terminal that declines.
-func touchIDComponent(t *testing.T, declared bool) (*Component, *componenttest.Executor) {
+// touchIDComponent is the component on a Mac with a finger enrolled, a
+// sandbox PAM file, a sudo that runs its command and a defaults that
+// exports every domain empty, and a state repo whose settings list is list.
+func touchIDComponent(t *testing.T, list string) (*Component, *component.Env) {
 	t.Helper()
 	componenttest.Stub(t, "bioutil", "echo 'User: 1 biometric template'")
 	componenttest.Stub(t, "sudo", `exec "$@"`)
+	componenttest.Stub(t, "defaults", `[ "$1" = export ] || exit 0
+echo '<plist version="1.0"><dict/></plist>'`)
+	componenttest.Stub(t, "killall", "exit 1")
+	home := t.TempDir()
+	path := filepath.Join(home, "macos.sh")
+	componenttest.Write(t, path, list)
 	c := NewComponent()
-	c.SudoLocal = filepath.Join(t.TempDir(), "sudo_local")
-	c.list = &settings.List{TouchID: declared}
-	return c, &componenttest.Executor{Terminal: true}
+	c.SudoLocal = filepath.Join(home, "sudo_local")
+	return c, &component.Env{Home: home, Repo: home, Settings: path}
 }
 
-func TestTouchIDIsOfferedOnlyWhenDeclared(t *testing.T) {
-	c, x := touchIDComponent(t, false)
-	c.enableTouchIDSudo(x)
-	if len(x.Asked) != 0 {
-		t.Errorf("offered with no touch_id_sudo: %q", x.Asked)
+func touchIDItem(items []component.Item) *component.Item {
+	for i := range items {
+		if items[i].Key == touchIDKey {
+			return &items[i]
+		}
 	}
-	c, x = touchIDComponent(t, true)
-	c.enableTouchIDSudo(x)
+	return nil
+}
+
+func TestTouchIDIsAnItemOnlyWhenDeclaredAndOff(t *testing.T) {
+	c, env := touchIDComponent(t, "")
+	c.Check(env, false)
+	if item := touchIDItem(c.macos.Items); item != nil {
+		t.Errorf("an item with no touch_id_sudo: %+v", item)
+	}
+	c, env = touchIDComponent(t, "touch_id_sudo\n")
+	c.Check(env, false)
+	item := touchIDItem(c.macos.Items)
+	if item == nil {
+		t.Fatalf("no item; check %+v", c.macos)
+	}
+	componenttest.AssertItem(t, *item, "macos", component.Modified)
+	if !item.Decided() || item.Offers(component.AdoptAll) || item.Offers(component.AdoptLocal) || item.Source != env.Settings || item.Summary != "Touch ID for sudo: off → on" {
+		t.Errorf("item %+v: want a restore only, from %s", item, env.Settings)
+	}
+	componenttest.Write(t, c.SudoLocal, pamTIDLine+"\n")
+	c.Check(env, false)
+	if c.macos.Result != component.Clean {
+		t.Errorf("with sudo taking Touch ID: %+v", c.macos)
+	}
+}
+
+func TestTouchIDIsNoItemWithNoFingerEnrolled(t *testing.T) {
+	c, env := touchIDComponent(t, "touch_id_sudo\n")
+	componenttest.Stub(t, "bioutil", "echo 'User: 0 biometric templates'")
+	c.Check(env, false)
+	if c.macos.Result != component.Clean {
+		t.Errorf("check %+v", c.macos)
+	}
+}
+
+// Choosing the item in apply is the question: its restore asks nothing.
+func TestRestoringTouchIDAsksNothing(t *testing.T) {
+	c, env := touchIDComponent(t, "touch_id_sudo\n")
+	c.Check(env, false)
+	x := &componenttest.Executor{Terminal: true}
+	if err := c.Restore(x, env, c.macos.Items); err != nil {
+		t.Fatal(err)
+	}
+	if len(x.Asked) != 0 {
+		t.Errorf("asked %q", x.Asked)
+	}
+	if got, _ := os.ReadFile(c.SudoLocal); string(got) != pamTIDLine+"\n" {
+		t.Errorf("sudo_local %q", got)
+	}
+}
+
+func TestRestoringASettingLeavesTouchIDAlone(t *testing.T) {
+	c, env := touchIDComponent(t, "touch_id_sudo\nsetting com.example.d k int 2\n")
+	c.Check(env, false)
+	if len(c.macos.Items) != 2 {
+		t.Fatalf("items %+v", c.macos.Items)
+	}
+	var setting []component.Item
+	for _, item := range c.macos.Items {
+		if item.Key != touchIDKey {
+			setting = append(setting, item)
+		}
+	}
+	x := &componenttest.Executor{Terminal: true, Answer: true}
+	if err := c.Restore(x, env, setting); err != nil {
+		t.Fatal(err)
+	}
+	if len(x.Asked) != 0 || !c.written {
+		t.Errorf("asked %q, written %v", x.Asked, c.written)
+	}
+	if _, err := os.Stat(c.SudoLocal); err == nil {
+		t.Error("sudo_local written")
+	}
+}
+
+// Bootstrap offers before its settings step, whose write asks nothing.
+func TestBootstrapAsksAboutTouchIDOnce(t *testing.T) {
+	c, env := touchIDComponent(t, "touch_id_sudo\nsetting com.example.d k int 2\n")
+	l, why := settings.Load(env.Settings, settings.LocalList(env.Home))
+	if l == nil {
+		t.Fatal(why)
+	}
+	x := &componenttest.Executor{Terminal: true}
+	c.OfferTouchID(x, l)
 	if len(x.Asked) != 1 || !strings.HasPrefix(x.Asked[0], "Enable Touch ID for sudo in "+c.SudoLocal) {
 		t.Errorf("asked %q", x.Asked)
 	}
-}
-
-// Bootstrap offers before its logged settings step, which writes through
-// another executor.
-func TestTouchIDDeclinedOnceIsNotOfferedAgain(t *testing.T) {
-	c, x := touchIDComponent(t, true)
-	c.enableTouchIDSudo(x)
-	step := &componenttest.Executor{Terminal: true}
-	c.enableTouchIDSudo(step)
-	if len(x.Asked)+len(step.Asked) != 1 {
-		t.Errorf("asked %d times, want once", len(x.Asked)+len(step.Asked))
-	}
-	if len(x.Warnings) != 1 || !strings.Contains(x.Warnings[0], "Touch ID for sudo was skipped") {
+	if len(x.Warnings) != 1 || !strings.Contains(x.Warnings[0], "run `macelium apply` to turn it on") {
 		t.Errorf("warnings %q", x.Warnings)
+	}
+	step := &componenttest.Executor{Terminal: true, Answer: true}
+	if err := c.Write(step, env); err != nil {
+		t.Fatal(err)
+	}
+	if len(step.Asked) != 0 {
+		t.Errorf("the settings step asked %q", step.Asked)
 	}
 }
 
 func TestTouchIDAcceptedAppendsTheLineOnItsOwn(t *testing.T) {
-	c, x := touchIDComponent(t, true)
-	if err := os.WriteFile(c.SudoLocal, []byte("# no final newline"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	x.Answer = true
-	c.enableTouchIDSudo(x)
+	c, env := touchIDComponent(t, "touch_id_sudo\n")
+	componenttest.Write(t, c.SudoLocal, "# no final newline")
+	l, _ := settings.Load(env.Settings, settings.LocalList(env.Home))
+	x := &componenttest.Executor{Terminal: true, Answer: true}
+	c.OfferTouchID(x, l)
 	got, _ := os.ReadFile(c.SudoLocal)
 	if want := "# no final newline\n" + pamTIDLine + "\n"; string(got) != want {
 		t.Errorf("sudo_local %q, want %q", got, want)
 	}
 	x.Asked = nil
-	c.enableTouchIDSudo(x)
+	c.OfferTouchID(x, l)
 	if len(x.Asked) != 0 {
 		t.Error("offered again once sudo takes Touch ID")
 	}
@@ -147,5 +228,22 @@ printf '<plist version="1.0"><dict><key>k</key><integer>%s</integer><key>j</key>
 	a := c.adoptions["macos:com.example.d:k"]
 	if a.current == nil || a.current.Values[0] != "5" {
 		t.Errorf("the adoption of k: %+v", a.current)
+	}
+}
+
+// Bootstrap leaves a setting whose adoption for every Mac awaits a pull
+// request.
+func TestWriteLeavesTheSettingsLeaveHolds(t *testing.T) {
+	c, env := touchIDComponent(t, "setting com.example.d k int 2\nsetting com.example.d j int 2\n")
+	componenttest.Stub(t, "defaults", `echo "defaults $*" >>`+filepath.Join(env.Home, "calls")+`
+[ "$1" = export ] || exit 0
+echo '<plist version="1.0"><dict/></plist>'`)
+	c.Leave = map[string]bool{"macos:com.example.d:k": true}
+	if err := c.Write(&componenttest.Executor{}, env); err != nil {
+		t.Fatal(err)
+	}
+	calls, _ := os.ReadFile(filepath.Join(env.Home, "calls"))
+	if strings.Contains(string(calls), "write com.example.d k ") || !strings.Contains(string(calls), "write com.example.d j ") {
+		t.Errorf("defaults calls:\n%s", calls)
 	}
 }

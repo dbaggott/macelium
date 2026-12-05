@@ -251,3 +251,42 @@ test_triage_macos_restores_nothing_for_an_override_it_cannot_remove_when_the_edi
   assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed"
   [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
 }
+
+# Runs the test build's plan, which reads this sandbox's PAM file in place
+# of /etc/pam.d/sudo_local, as run does.
+harness_plan() {
+  out=$sandbox/out err=$sandbox/err
+  "$harness" plan >"$out" 2>"$err" </dev/null
+  # shellcheck disable=SC2034 # assert_status reads it
+  status=$?
+}
+
+# The bioutil stub reports a finger enrolled.
+test_triage_macos_turns_on_touch_id_for_sudo_with_no_question_of_its_own() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  harness_plan
+  assert_status 2
+  assert_order "$out" "macOS settings" "Touch ID for sudo: off → on"
+  run_tty r y -- "$harness" apply
+  assert_status 0
+  assert_not_contains "$out" "Enable Touch ID"
+  [[ $(cat "$MACELIUM_HARNESS_SUDO_LOCAL") == 'auth       sufficient     pam_tid.so' ]] ||
+    fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
+  assert_contains "$STUB_LOG" "sudo tee -a $MACELIUM_HARNESS_SUDO_LOCAL"
+  harness_plan
+  assert_status 0
+}
+
+test_triage_macos_skipping_touch_id_for_sudo_leaves_it_to_the_next_plan() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\nsetting com.example.mac speed int 2\n'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  run_tty e r s y -- "$harness" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "defaults write com.example.mac speed -int 2"
+  assert_not_contains "$STUB_LOG" "sudo tee"
+  [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
+  harness_plan
+  assert_status 2
+  assert_contains "$out" "Touch ID for sudo: off → on"
+}
