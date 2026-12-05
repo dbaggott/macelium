@@ -308,7 +308,7 @@ func TestAdoptingTouchIDOffForThisMac(t *testing.T) {
 	for _, tc := range []struct{ name, shared, local, want string }{
 		{"the state repo's list alone", "touch_id_sudo\n", "setting d k int 1\n", "setting d k int 1\nunmanaged touch_id_sudo\n"},
 		{"this Mac's list alone", "", "touch_id_sudo\nsetting d k int 1\ntouch_id_sudo # again\n", "setting d k int 1\n"},
-		{"both lists", "touch_id_sudo\n", "touch_id_sudo # mine\n", "unmanaged touch_id_sudo # mine\n"},
+		{"both lists", "touch_id_sudo\n", "touch_id_sudo # mine\nsetting d k int 1\ntouch_id_sudo\n", "setting d k int 1\nunmanaged touch_id_sudo\n"},
 	} {
 		c, env := touchIDComponent(t, tc.shared)
 		path := settings.LocalList(env.Home)

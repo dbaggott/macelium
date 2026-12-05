@@ -114,7 +114,14 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 		case a.touchID != nil && a.touchID.Local:
 			return dropAllTouchID(path, text)
 		case a.touchID != nil:
-			return settings.EditTouchID(path, text, settings.UnmanagedTouchID, true)
+			// A local touch_id_sudo left beside the unmanaged line would
+			// contradict it.
+			text, dropped, why := dropAllTouchID(path, text)
+			if why != "" {
+				return text, false, why
+			}
+			edited, added, why := settings.EditTouchID(path, text, settings.UnmanagedTouchID, true)
+			return edited, dropped || added, why
 		case a.current != nil:
 			return settings.Edit(path, text, *a.setting, a.current.Declaration(), true)
 		case a.setting.Local && a.setting.Shared == nil:
