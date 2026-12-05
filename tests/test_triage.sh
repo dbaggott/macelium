@@ -606,3 +606,15 @@ test_triage_lists_each_upgrade_with_its_versions() {
   grep -qx "    zen" "$out" || fail "zen, with no versions, is not named alone"
   assert_contains "$STUB_LOG" "brew outdated --json=v2"
 }
+
+# A Ctrl-C typed right after the letter that answered a question still
+# interrupts macelium, before anything is written.
+test_triage_interrupts_on_a_ctrl_c_typed_right_after_a_letter() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  run_tty --after "Decide each separately" t $'\x03' -- "$tool" apply
+  assert_status 130
+  assert_contains "$out" "✔ Update this Mac from state for it"
+  assert_not_contains "$out" "Ready to apply"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+}

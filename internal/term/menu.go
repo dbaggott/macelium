@@ -72,9 +72,11 @@ const (
 //
 // It reads a byte at a time and stops at the key that answers it, so keys
 // typed ahead for a later question stay unread for it. After a letter
-// answers it, it waits as long as soon does for one more key: an Enter,
-// typed out of habit, is dropped, so that it cannot answer the next
-// question, and any other key is held for the next question to read.
+// answers it, it waits as long as soon does, a third of a second at most,
+// for one more key: an Enter, typed out of habit, is dropped, so that it
+// cannot answer the next question, a Ctrl-C or Ctrl-Z does what it does
+// in the menu, and any other key is put back at the head of the terminal's
+// input, where whatever reads next gets it as typed.
 func Select(m Menu) (int, bool) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
@@ -119,7 +121,7 @@ func Select(m Menu) (int, bool) {
 
 	_, cols := Size()
 	color := os.Getenv("NO_COLOR") == ""
-	in := &heldFirst{rest: readHeld(), r: ttyReader(fd)}
+	in := ttyReader(fd)
 	// The rest of an arrow key's sequence follows its Esc at once, so a
 	// third of a second without it, enough for a slow link, is a lone Esc.
 	soon := func() (byte, bool) {
@@ -146,35 +148,36 @@ func Select(m Menu) (int, bool) {
 		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
 	}
 	chosen, ok, next := run(tty, in, soon, raise, m, cols, color)
-	held = append(in.rest, next...)
+	if next != nil {
+		putBack(fd, raw, next)
+	}
 	return chosen, ok
 }
 
-// heldFirst reads rest, then r, asking r afresh on each read: a read of a
-// terminal with VMIN 0 that times out ends nothing.
-type heldFirst struct {
-	rest []byte
-	r    io.Reader
-}
-
-func (h *heldFirst) Read(b []byte) (int, error) {
-	if len(h.rest) > 0 {
-		n := copy(b, h.rest)
-		h.rest = h.rest[n:]
-		return n, nil
+// putBack puts keys read in raw mode back in a terminal's input, ahead of
+// any typed since, which it reads and puts back after them: TIOCSTI adds
+// to the end. In raw mode the terminal neither echoes them nor acts on
+// them yet; once its mode is restored it does both, as for keys typed. A
+// key TIOCSTI refuses is lost.
+func putBack(fd int, raw unix.Termios, keys []byte) {
+	now := raw
+	now.Cc[unix.VMIN], now.Cc[unix.VTIME] = 0, 0
+	if unix.IoctlSetTermios(fd, unix.TIOCSETA, &now) == nil {
+		rest := make([]byte, 256)
+		for {
+			n, _ := unix.Read(fd, rest)
+			if n <= 0 {
+				break
+			}
+			keys = append(keys, rest[:n]...)
+		}
+		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
 	}
-	return h.r.Read(b)
-}
-
-// held is what a menu read past its answer, which the next question reads
-// first.
-var held []byte
-
-// readHeld returns the bytes held for the next question, and holds none.
-func readHeld() []byte {
-	b := held
-	held = nil
-	return b
+	for _, b := range keys {
+		// TIOCSTI reads a char from the pointer, the int's first byte on
+		// a little-endian Mac.
+		_ = unix.IoctlSetPointerInt(fd, unix.TIOCSTI, int(b))
+	}
 }
 
 // ttyReader reads a terminal's descriptor with read(2) itself, so that a
@@ -193,7 +196,8 @@ func (r ttyReader) Read(b []byte) (int, error) {
 // from in, soon giving the next byte only when one follows at once, and
 // raise the signal of Ctrl-C, which does not return but in a test, or of
 // Ctrl-Z, which returns once the process resumes. It returns the byte that
-// soon read after an answering letter, unless it was an Enter.
+// soon read after an answering letter, to be put back, unless it was an
+// Enter, which it drops, or a Ctrl-C or Ctrl-Z, which it acts on.
 func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Signal), m Menu, cols int, color bool) (int, bool, []byte) {
 	st := newMenuState(m)
 	fmt.Fprint(w, "\033[?25l")
@@ -233,7 +237,15 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Si
 			fmt.Fprintln(w, "  ✔ "+strings.Join(label, "\n    "))
 			var next []byte
 			if k.kind == keyLetter {
-				if b, ok := soon(); ok && b != '\r' && b != '\n' {
+				b, ok := soon()
+				switch {
+				case !ok || b == '\r' || b == '\n':
+				case b == 0x03:
+					raise(unix.SIGINT)
+					return 0, false, nil
+				case b == 0x1a:
+					raise(unix.SIGTSTP)
+				default:
 					next = []byte{b}
 				}
 			}

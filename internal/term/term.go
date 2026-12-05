@@ -3,7 +3,6 @@
 package term
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -60,7 +59,7 @@ func Prompt(question string) (string, bool) {
 	}
 	defer tty.Close()
 	fmt.Fprint(tty, question)
-	return ReadLine(io.MultiReader(bytes.NewReader(readHeld()), tty))
+	return ReadLine(tty)
 }
 
 // WriteTTY writes s to /dev/tty, ignoring a terminal there is none of.

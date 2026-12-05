@@ -155,8 +155,8 @@ func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 }
 
 // After an answering letter, an Enter that soon reads is dropped, and any
-// other key it reads is handed on for the next question; a key past soon's
-// deadline is left unread.
+// other key it reads is handed back; a key past soon's deadline is left
+// unread.
 func TestRunDropsAnEnterSoonAfterAnAnsweringLetter(t *testing.T) {
 	for _, tc := range []struct {
 		after    time.Duration
@@ -169,12 +169,15 @@ func TestRunDropsAnEnterSoonAfterAnAnsweringLetter(t *testing.T) {
 		{20 * time.Millisecond, 'y', "y", false},
 		{400 * time.Millisecond, '\r', "", true},
 	} {
-		later := make(chan byte, 1)
+		// The key is typed tc.after the menu starts waiting for it.
+		later, waiting := make(chan byte, 1), make(chan struct{})
 		go func() {
+			<-waiting
 			time.Sleep(tc.after)
 			later <- tc.key
 		}()
 		soon := func() (byte, bool) {
+			close(waiting)
 			select {
 			case b := <-later:
 				return b, true
@@ -198,6 +201,21 @@ func TestRunDropsAnEnterSoonAfterAnAnsweringLetter(t *testing.T) {
 			}
 		}
 	}
+	// A Ctrl-C after the letter interrupts, and a Ctrl-Z suspends, keeping
+	// the answer.
+	for _, tc := range []struct {
+		typed string
+		sig   unix.Signal
+		ok    bool
+	}{{"m\x03", unix.SIGINT, false}, {"m\x1a", unix.SIGTSTP, true}} {
+		k := newKeys(tc.typed)
+		var w bytes.Buffer
+		var raised []unix.Signal
+		_, ok, next := run(&w, k.r, k.soon, func(sig unix.Signal) { raised = append(raised, sig) }, menu(0), 80, false)
+		if ok != tc.ok || next != nil || len(raised) != 1 || raised[0] != tc.sig {
+			t.Errorf("%q: ok %v, handed on %q, raised %v", tc.typed, ok, next, raised)
+		}
+	}
 	// Enter, which answers by the highlight, waits for nothing more.
 	k := newKeys("\r\r")
 	var w bytes.Buffer
@@ -206,17 +224,6 @@ func TestRunDropsAnEnterSoonAfterAnAnsweringLetter(t *testing.T) {
 	}
 	if rest, _ := io.ReadAll(k.r); string(rest) != "\r" {
 		t.Errorf("Enter left %q unread, want %q", rest, "\r")
-	}
-}
-
-// A held key is read before the terminal's.
-func TestHeldFirstReadsTheHeldKeysFirst(t *testing.T) {
-	h := &heldFirst{rest: []byte("y"), r: strings.NewReader("n")}
-	b := make([]byte, 1)
-	for _, want := range []string{"y", "n"} {
-		if n, _ := h.Read(b); n != 1 || string(b) != want {
-			t.Errorf("read %q, want %q", b[:n], want)
-		}
 	}
 }
 

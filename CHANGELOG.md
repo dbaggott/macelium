@@ -36,8 +36,9 @@ macelium refuses a state repo written to a newer contract than its own.
   `↑↓ move · enter to choose · esc quit` when its choices have no letters.
   An Enter typed within a third of a second after an answering letter is
   dropped, so it cannot answer the next question, such as the publish
-  review after `Go ahead?` or setup's next `Capture`; any other key typed
-  then is kept for the next question. `Go ahead?` also opens with nothing
+  review after `Go ahead?` or setup's next `Capture`. A Ctrl-C or Ctrl-Z
+  typed then still acts, and any other key is kept for whatever reads the
+  terminal next. `Go ahead?` also opens with nothing
   highlighted.
 - A dotfile's diff heads each hunk with the line it starts at and its
   context, `line 34 · in "plugins": {`, in place of git's `@@` header.
