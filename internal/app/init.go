@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,7 +15,6 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
-	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -242,34 +240,6 @@ func appendLocal(path, lines string) bool {
 	return err == nil && os.Chmod(path, 0o600) == nil
 }
 
-// Init captures this Mac into a new state repo at path, commits it, then
-// says what to do next.
-func (s *Session) Init(public bool, path string) int {
-	if !run.Lookable("gitleaks") {
-		s.printError("needs gitleaks to scan the state repo for secrets: brew install gitleaks")
-		return 1
-	}
-	name, email, ok := captureMac(s, public, path)
-	if !ok {
-		return 1
-	}
-	// Nothing is published, so there is no review: setup reviews the
-	// capture before its first push.
-	_, err := s.commitCapture(path, &staterepo.Author{Name: name, Email: email}, nil,
-		"run macelium setup to commit and push it")
-	switch {
-	case errors.Is(err, staterepo.ErrFound):
-		s.printError("gitleaks found what look like secrets in " + path + ", so nothing was committed")
-		return 1
-	case err != nil:
-		s.printError("committing " + path + " failed: " + err.Error())
-		return 1
-	}
-	s.printf("\nState repo: %s, with one commit and no remote.\n", path)
-	s.println("Next, push it to a new repo, then run macelium bootstrap " + path + ".")
-	return 0
-}
-
 // defaultAuthor returns the name and email to offer: git's, or else the
 // GitHub account's gh is signed in to.
 func defaultAuthor() (name, email string) {
@@ -389,7 +359,7 @@ func (s *Session) capture(public bool, path string) (string, string, bool) {
 		written = os.MkdirAll(filepath.Dir(f.path), 0o755) == nil && os.WriteFile(f.path, []byte(f.content), 0o644) == nil
 	}
 	if !written || s.interactive("git", "init", "-q", "-b", "main", path) != 0 {
-		s.printError("writing " + path + " failed: remove it and run macelium init again")
+		s.printError("writing " + path + " failed: remove it and run macelium setup again")
 		return "", "", false
 	}
 	if !appendLocal(filepath.Join(s.home, ".gitconfig.local"), gitconfigMoved) || !appendLocal(filepath.Join(s.home, ".zshrc.local"), zshrcMoved) {

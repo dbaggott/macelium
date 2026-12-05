@@ -1,5 +1,5 @@
-// Package app is macelium's commands: plan, apply, settings, bootstrap,
-// init and setup, over a state repo and this Mac.
+// Package app is macelium's commands: setup, plan and apply, over a state
+// repo and this Mac.
 package app
 
 import (

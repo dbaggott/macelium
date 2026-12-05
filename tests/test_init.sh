@@ -37,7 +37,7 @@ git_user() {
 test_init_writes_the_layout_and_one_commit() {
   init_mac
   git_user
-  run_tty '' '' n -- "$tool" init "$repo"
+  run_tty '' '' n -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(cat "$repo/macelium.conf") == *$'\ncontract 1' ]] || fail "macelium.conf: $(cat "$repo/macelium.conf")"
   [[ $(cat "$repo/.chezmoiroot") == home ]] || fail ".chezmoiroot: $(cat "$repo/.chezmoiroot")"
@@ -59,7 +59,7 @@ test_init_writes_the_layout_and_one_commit() {
 test_init_writes_the_brewfile_from_the_dump() {
   init_mac
   git_user
-  run_tty '' '' n -- "$tool" init "$repo"
+  run_tty '' '' n -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$STUB_LOG" "brew bundle dump --formula --cask --tap --file=-"
   [[ $(cat "$repo/Brewfile") == $'tap "dbaggott/tap"\nbrew "jq"\nbrew "dbaggott/tap/macelium", trusted: true, restart_service: :always\ncask "firefox"' ]] ||
@@ -70,7 +70,7 @@ test_init_adds_the_macelium_line_when_the_dump_has_none() {
   init_mac
   git_user
   export STUB_BREW_DUMP=$'brew "jq"'
-  run_tty '' '' n -- "$tool" init "$repo"
+  run_tty '' '' n -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(cat "$repo/Brewfile") == $'brew "jq"\nbrew "dbaggott/tap/macelium", trusted: true, restart_service: :always' ]] ||
     fail "Brewfile: $(cat "$repo/Brewfile")"
@@ -80,7 +80,7 @@ test_init_defaults_to_the_git_config_before_gh() {
   init_mac
   git_user
   export STUB_GH_USER='{"name":"Gh Name","id":42,"login":"gh-user"}'
-  run_tty 'Edited Name' '' n -- "$tool" init "$repo"
+  run_tty 'Edited Name' '' n -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "Name [Git Name]:"
   assert_contains "$out" "Email [git@example.com]:"
@@ -92,7 +92,7 @@ test_init_defaults_to_gh_and_commits_with_no_git_identity() {
   init_mac
   export GIT_CONFIG_NOSYSTEM=1
   export STUB_GH_USER='{"name":"Gh Name","id":42,"login":"gh-user"}'
-  run_tty '' '' -- "$tool" init "$repo"
+  run_tty '' '' -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "Name [Gh Name]:"
   assert_contains "$out" "Email [42+gh-user@users.noreply.github.com]:"
@@ -102,7 +102,7 @@ test_init_defaults_to_gh_and_commits_with_no_git_identity() {
 
 test_init_asks_with_no_default_when_neither_names_one() {
   init_mac
-  run_tty 'Typed "Name"' '' typed@example.com -- "$tool" init "$repo"
+  run_tty 'Typed "Name"' '' typed@example.com -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "Name: "
   assert_contains "$repo/home/.chezmoidata.toml" 'name = "Typed \"Name\""'
@@ -112,7 +112,7 @@ test_init_asks_with_no_default_when_neither_names_one() {
 test_init_offers_only_the_files_that_exist() {
   init_mac
   home_file .zshrc $'alias ll="ls -l"\n'
-  run_tty Name me@example.com n -- "$tool" init "$repo"
+  run_tty Name me@example.com n -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "~/.zshrc goes into the state repo, and will be published if the repo is public."
   assert_contains "$out" "a password manager or the Keychain"
@@ -125,7 +125,7 @@ test_init_public_says_the_files_will_be_published() {
   init_mac
   git_user
   home_file .config/mise/config.toml $'[tools]\nnode = "22"\n'
-  run_tty '' '' y y -- "$tool" init --public "$repo"
+  run_tty '' '' y y -- "$harness" __capture --public "$repo"
   assert_status 0
   assert_contains "$out" "~/.gitconfig goes into the state repo, and will be published with it, since the repo is public."
   assert_contains "$out" "~/.config/mise/config.toml goes into the state repo, and will be published with it, since the repo is public."
@@ -136,7 +136,7 @@ test_init_public_says_the_files_will_be_published() {
 test_init_templates_the_gitconfig() {
   init_mac
   home_file .gitconfig $'[user]\n\tname = Git Name\n\temail = git@example.com\n[alias]\n\tps = !docker ps --format \'{{.Names}}\'\n'
-  run_tty '' '' y -- "$tool" init "$repo"
+  run_tty '' '' y -- "$harness" __capture "$repo"
   assert_status 0
   local captured=$repo/home/dot_gitconfig.tmpl
   assert_contains "$captured" $'\tname = {{ .name }}'
@@ -150,7 +150,7 @@ test_init_templates_the_gitconfig() {
 test_init_gitconfig_template_renders_as_the_original() {
   init_mac
   home_file .gitconfig $'[user]\n\tname = Git Name\n\temail = git@example.com\n[alias]\n\tps = !docker ps --format \'{{.Names}} {{ .Image }}\'\n'
-  run_tty '' '' y -- "$tool" init "$repo"
+  run_tty '' '' y -- "$harness" __capture "$repo"
   assert_status 0
   # The real chezmoi, past the stub.
   local chezmoi rendered
@@ -165,7 +165,7 @@ test_init_keeps_a_gitconfig_include_that_is_already_last() {
   init_mac
   home_file .gitconfig $'[core]\n\teditor = vim\n[include]\n\tpath = ~/.gitconfig.local\n'
   home_file .gitconfig.local $'[user]\n\tname = Local Name\n\temail = local@example.com\n'
-  run_tty '' '' y -- "$tool" init "$repo"
+  run_tty '' '' y -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "Name [Local Name]:"
   [[ $(grep -c '^\[include\]' "$repo/home/dot_gitconfig.tmpl") == 1 ]] || fail "dot_gitconfig.tmpl: $(cat "$repo/home/dot_gitconfig.tmpl")"
@@ -180,7 +180,7 @@ test_init_commits_past_a_global_hook_and_signing() {
   git config --global core.hooksPath "$sandbox/hooks"
   git config --global commit.gpgsign true
   git config --global gpg.program false
-  run_tty '' '' n -- "$tool" init "$repo"
+  run_tty '' '' n -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(git -C "$repo" rev-list --count HEAD) == 1 ]] || fail "no commit"
 }
@@ -189,7 +189,7 @@ test_init_ends_the_zshrc_with_the_local_line() {
   init_mac
   git_user
   home_file .zshrc $'alias ll="ls -l"\n'
-  run_tty '' '' n y -- "$tool" init "$repo"
+  run_tty '' '' n y -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(cat "$repo/home/dot_zshrc") == $'alias ll="ls -l"\n[[ -r ~/.zshrc.local ]] && source ~/.zshrc.local' ]] ||
     fail "dot_zshrc: $(cat "$repo/home/dot_zshrc")"
@@ -225,7 +225,7 @@ test_init_moves_the_lines_that_look_like_secrets() {
   init_mac
   home_file .zshrc "$secret_zshrc"
   home_file .gitconfig "$secret_gitconfig"
-  run_tty '' '' y y y y -- "$tool" init "$repo"
+  run_tty '' '' y y y y -- "$harness" __capture "$repo"
   assert_status 0
   local line
   while IFS= read -r line; do
@@ -256,13 +256,13 @@ test_init_appends_to_a_local_file_and_keeps_declined_lines() {
   home_file .zshrc $'export GITHUB_TOKEN=abc\n'
   home_file .zshrc.local $'export EARLIER=1\n'
   chmod 644 "$HOME/.zshrc.local"
-  run_tty '' '' n y y -- "$tool" init "$repo"
+  run_tty '' '' n y y -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(cat "$HOME/.zshrc.local") == $'export EARLIER=1\nexport GITHUB_TOKEN=abc' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail ".zshrc.local mode $(stat -f %Lp "$HOME/.zshrc.local")"
 
   rm -rf "$repo"
-  run_tty '' '' n y n -- "$tool" init "$repo"
+  run_tty '' '' n y n -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$repo/home/dot_zshrc" 'export GITHUB_TOKEN=abc'
 }
@@ -273,9 +273,9 @@ test_init_refuses_a_path_that_is_not_empty() {
   touch "$sandbox/full/file" "$sandbox/plain-file"
   local path
   for path in "$sandbox/full" "$sandbox/plain-file"; do
-    run init "$path"
+    tool=$harness run __capture "$path"
     assert_status 1
-    assert_contains "$err" "macelium init: $path exists and is not empty"
+    assert_contains "$err" "macelium setup: $path exists and is not empty"
   done
   [[ $(ls -A "$sandbox/full") == file && ! -s $sandbox/plain-file ]] || fail "it wrote to the path"
   [[ ! -s $STUB_LOG ]] || fail "it ran: $(cat "$STUB_LOG")"
@@ -285,15 +285,9 @@ test_init_takes_an_empty_directory() {
   init_mac
   git_user
   mkdir -p "$repo"
-  run_tty '' '' n -- "$tool" init "$repo"
+  run_tty '' '' n -- "$harness" __capture "$repo"
   assert_status 0
   [[ -f $repo/macelium.conf ]] || fail "no macelium.conf"
-}
-
-test_init_without_a_path_prints_usage() {
-  run init --public
-  assert_status 1
-  assert_contains "$err" "Usage: macelium init [--public] <path>"
 }
 
 test_init_end_of_file_takes_the_defaults_and_declines_every_capture() {
@@ -302,7 +296,7 @@ test_init_end_of_file_takes_the_defaults_and_declines_every_capture() {
   home_file .zshrc $'alias ll="ls -l"\n'
   home_file .config/mise/config.toml $'[tools]\n'
   # The name, the email, three captures, and one more.
-  run_tty "$eof" "$eof" "$eof" "$eof" "$eof" "$eof" -- "$tool" init "$repo"
+  run_tty "$eof" "$eof" "$eof" "$eof" "$eof" "$eof" -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$repo/home/.chezmoidata.toml" 'name = "Git Name"'
   [[ $(git -C "$repo" ls-files home) == $'home/.chezmoi.toml.tmpl\nhome/.chezmoidata.toml' ]] ||
@@ -312,9 +306,9 @@ test_init_end_of_file_takes_the_defaults_and_declines_every_capture() {
 test_init_end_of_file_with_no_default_stops_with_nothing_written() {
   init_mac
   # The email, and one more.
-  run_tty Name "$eof" "$eof" -- "$tool" init "$repo"
+  run_tty Name "$eof" "$eof" -- "$harness" __capture "$repo"
   assert_status 1
-  assert_contains "$out" "macelium init: no answer, so nothing was written"
+  assert_contains "$out" "macelium setup: no answer, so nothing was written"
   [[ ! -e $repo ]] || fail "it wrote $repo"
   assert_not_contains "$STUB_LOG" "brew"
 }
@@ -324,9 +318,9 @@ test_init_end_of_file_after_a_partly_typed_name_stops_with_nothing_written() {
   git_user
   # The first $eof hands bash the typed text, the second ends its read, then
   # one more.
-  run_tty "Part$eof$eof" "$eof" -- "$tool" init "$repo"
+  run_tty "Part$eof$eof" "$eof" -- "$harness" __capture "$repo"
   assert_status 1
-  assert_contains "$out" "macelium init: no answer, so nothing was written"
+  assert_contains "$out" "macelium setup: no answer, so nothing was written"
   [[ ! -e $repo ]] || fail "it wrote $repo"
 }
 
@@ -341,8 +335,8 @@ test_ci_checks_step_has_a_timeout() {
 # Runs init, refused, with nothing written at the path or under ~.
 assert_init_refused() {
   listing_now
-  run_tty -- "$tool" init "$repo"
-  assert_refused init
+  run_tty -- "$harness" __capture "$repo"
+  assert_refused setup
   [[ ! -e $repo ]] || fail "init wrote $repo"
 }
 
@@ -377,7 +371,7 @@ assert_init_passes() {
   init_mac
   repo=$1
   git_user
-  run_tty '' '' n -- "$tool" init "$repo"
+  run_tty '' '' n -- "$harness" __capture "$repo"
   assert_status 0
   assert_not_contains "$out" "not macelium's"
   assert_contains "$out" "State repo: $repo, with one commit and no remote."

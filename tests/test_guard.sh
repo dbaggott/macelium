@@ -20,7 +20,7 @@ test_guard_bootstrap_installs_both_hooks_and_plan_reports_no_drift() {
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out
   rm -f "$(hooks_dir)/pre-commit" "$(hooks_dir)/pre-push"
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "==> Guard hooks" "Installed $(hooks_dir)/pre-commit" "Installed $(hooks_dir)/pre-push" \
     "No changes. This machine matches the state repo."
@@ -175,7 +175,7 @@ test_guard_writes_nothing_where_core_hooks_path_is_set_globally() {
   mkdir -p "$HOME/hooks"
   git config --global core.hooksPath "$HOME/hooks"
   assert_guard_writes_nothing_in "$HOME/hooks" "core.hooksPath is set in git's global config"
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_order "$out" "==> Guard hooks" "Not installed: pre-commit: missing from $HOME/hooks" "Steps:" "skipped Guard hooks"
 }
 

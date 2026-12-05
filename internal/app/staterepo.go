@@ -32,7 +32,7 @@ func (x changeSetUI) Choose(q string, options []string) (int, bool) {
 }
 
 // The message of the commit a capture makes.
-const captureMessage = "Capture this Mac with macelium init"
+const captureMessage = "Capture this Mac with macelium setup"
 
 // commitCapture commits everything in a repo captureMac wrote through a
 // change set, amending the commit there is when there is one, so a repo not

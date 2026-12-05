@@ -3,6 +3,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +15,8 @@ import (
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
+	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -27,18 +30,14 @@ func init() {
 		return
 	}
 	bootstrapCheckout = func(s *Session, checkout string) int {
-		stubLog("macelium bootstrap " + checkout)
+		stubLog("Setting up this Mac from " + checkout)
 		var status int
 		// Unset, it is 0.
 		_, _ = fmt.Sscan(os.Getenv("STUB_MACELIUM_STATUS"), &status)
 		return status
 	}
 	captureMac = func(s *Session, public bool, path string) (string, string, bool) {
-		flag := ""
-		if public {
-			flag = "--public "
-		}
-		stubLog("macelium init " + flag + path)
+		stubLog(captureHeading(public, path))
 		ok := os.MkdirAll(path, 0o755) == nil &&
 			os.WriteFile(filepath.Join(path, "macelium.conf"), []byte("contract 1\n"), 0o644) == nil &&
 			exec.Command("git", "init", "-q", "-b", "main", path).Run() == nil
@@ -73,6 +72,39 @@ func stubLog(line string) {
 	}
 	defer f.Close()
 	fmt.Fprintf(f, "%s tty=%s\n", line, tty)
+}
+
+// HarnessCapture runs setup's capture step on its own: it captures this
+// Mac into a new state repo at path and commits it, with no review, since
+// nothing is pushed.
+func HarnessCapture(version string, public bool, path string) int {
+	s := NewSession("setup", version)
+	if !run.Lookable("gitleaks") {
+		s.printError("needs gitleaks to scan the state repo for secrets: brew install gitleaks")
+		return 1
+	}
+	name, email, ok := captureMac(s, public, path)
+	if !ok {
+		return 1
+	}
+	_, err := s.commitCapture(path, &staterepo.Author{Name: name, Email: email}, nil,
+		"run macelium setup to commit and push it")
+	switch {
+	case errors.Is(err, staterepo.ErrFound):
+		s.printError("gitleaks found what look like secrets in " + path + ", so nothing was committed")
+		return 1
+	case err != nil:
+		s.printError("committing " + path + " failed: " + err.Error())
+		return 1
+	}
+	s.printf("\nState repo: %s, with one commit and no remote.\n", path)
+	return 0
+}
+
+// HarnessBootstrap runs setup's last step on its own: it sets this Mac up
+// from the checkout.
+func HarnessBootstrap(version, checkout string) int {
+	return NewSession("setup", version).Bootstrap(checkout)
 }
 
 // HarnessLoggedStep runs argv as a logged step named name, with its log at

@@ -104,30 +104,6 @@ func newRoot() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Setup(args)) },
 	}
 
-	var public bool
-	initCmd := &cobra.Command{
-		Use: "init", Short: "Capture this Mac into a new state repo",
-		Args: func(cmd *cobra.Command, args []string) error {
-			if len(args) == 0 {
-				return &usageError{"init", "missing <path>"}
-			}
-			return maxArgs(1)(cmd, args)
-		},
-		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Init(public, args[0])) },
-	}
-	initCmd.Flags().BoolVar(&public, "public", false, "Say, when offering each file, that the repo will be public")
-
-	bootstrap := &cobra.Command{
-		Use: "bootstrap", Short: "Set up this Mac from a state repo", Args: maxArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			checkout := ""
-			if len(args) > 0 {
-				checkout = args[0]
-			}
-			return status(session(cmd).Bootstrap(checkout))
-		},
-	}
-
 	var notify bool
 	plan := &cobra.Command{
 		Use: "plan", Short: "Show how this Mac differs from the state repo", Args: maxArgs(0),
@@ -170,12 +146,12 @@ func newRoot() *cobra.Command {
 		},
 	}
 
-	for _, c := range []*cobra.Command{setup, initCmd, bootstrap, plan, apply} {
+	for _, c := range []*cobra.Command{setup, plan, apply} {
 		if c.ValidArgsFunction == nil {
 			c.ValidArgsFunction = filesFor(c)
 		}
 	}
-	root.AddCommand(setup, initCmd, bootstrap, plan, apply, help)
+	root.AddCommand(setup, plan, apply, help)
 	if harnessCommands != nil {
 		root.AddCommand(harnessCommands()...)
 	}
@@ -208,18 +184,11 @@ func newRoot() *cobra.Command {
 }
 
 // filesFor completes a command's arguments as paths where it takes them:
-// init's and bootstrap's one, and setup's second.
+// setup's second.
 func filesFor(c *cobra.Command) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 	return func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-		switch c.Name() {
-		case "init", "bootstrap":
-			if len(args) == 0 {
-				return nil, cobra.ShellCompDirectiveDefault
-			}
-		case "setup":
-			if len(args) == 1 {
-				return nil, cobra.ShellCompDirectiveDefault
-			}
+		if c.Name() == "setup" && len(args) == 1 {
+			return nil, cobra.ShellCompDirectiveDefault
 		}
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}

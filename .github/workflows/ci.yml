@@ -77,30 +77,33 @@ jobs:
         run: make build
 
       # The steps below run the ./macelium built above.
-      # bootstrap needs a terminal, so it runs under script's. The example
-      # becomes a clone of a local bare repo, so its checkout has an upstream.
-      - name: Bootstrap the example, then plan it
+      # setup needs a terminal, so it runs under script's. The example
+      # becomes a clone of a local bare repo, which git reaches at a URL on a
+      # host other than GitHub, so setup takes the checkout as a clone of the
+      # repo it names, and the checkout has an upstream.
+      - name: Set this Mac up from the example, then plan it
         timeout-minutes: 15
         run: |
           set -euo pipefail
-          state="$RUNNER_TEMP/state"
+          state="$RUNNER_TEMP/state" url=https://git.example.com/ci/state.git
           git init -q --bare "$state.git"
+          git config --global url."file://$state.git".insteadOf "$url"
           cp -R example "$state"
           git -C "$state" init -q -b main
           git -C "$state" add -A
           git -C "$state" -c user.name=ci -c user.email=ci@example.com commit -q -m example
-          git -C "$state" remote add origin "$state.git"
+          git -C "$state" remote add origin "$url"
           git -C "$state" push -q -u origin main
 
-          script -q /dev/null "$GITHUB_WORKSPACE/macelium" bootstrap "$state" </dev/null
+          script -q /dev/null "$GITHUB_WORKSPACE/macelium" setup "$url" "$state" </dev/null
 
           # Again, now that the first run has written a real chezmoi config,
           # which names this checkout through its .chezmoiroot directory: the
           # refusal of a chezmoi setup that is not macelium's must pass it.
-          again="$RUNNER_TEMP/bootstrap-again.log"
-          script -q /dev/null "$GITHUB_WORKSPACE/macelium" bootstrap "$state" </dev/null | tee "$again"
+          again="$RUNNER_TEMP/setup-again.log"
+          script -q /dev/null "$GITHUB_WORKSPACE/macelium" setup "$url" "$state" </dev/null | tee "$again"
           if grep -qF "chezmoi setup that is not macelium's" "$again"; then
-            echo "the second bootstrap refused the chezmoi config the first wrote"
+            echo "the second setup refused the chezmoi config the first wrote"
             exit 1
           fi
 
@@ -470,7 +473,7 @@ jobs:
       # whose chezmoi config names a macelium checkout, as each of these
       # leaves it. Each state repo is a local bare repo that git reaches at a
       # URL on a host other than GitHub. expect answers each prompt by its
-      # text, as above, and `macelium init`'s too, capturing what the runner
+      # text, as above, and the capture's too, capturing what the runner
       # has.
       - name: Install with no argument, an existing repo on another host (A2) and a new one (A1)
         timeout-minutes: 30
@@ -479,15 +482,22 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Takes the state repo's URL. Runs install.sh with no argument,
-          # answering another host, the URL, the default path or the clone
-          # already there, and init's questions, and exits with its status.
+          # Takes the state repo's URL, and the answer to "This Mac is
+          # already set up from …": 1 to set it up again from there, 2 to use
+          # the state repo at the URL. Runs install.sh with no argument, answering another
+          # host, the URL, the default path or the clone already there, and
+          # the capture's questions, and exits with its status.
           run_guided() {
-            STATE_URL=$1 /usr/bin/expect -c '
+            STATE_URL=$1 SET_UP_AGAIN=$2 /usr/bin/expect -c '
               set timeout 300
+              set again 0
               spawn bash install.sh
               expect {
-                -ex {Choose 1 or 2 [1]: } { send "2\r"; exp_continue }
+                -ex {2) Use a different state repo} { set again 1; exp_continue }
+                -ex {Choose 1 or 2 [1]: } {
+                  if {$again} { send "$env(SET_UP_AGAIN)\r"; set again 0 } else { send "2\r" }
+                  exp_continue
+                }
                 -ex {git URL: } { send "$env(STATE_URL)\r"; exp_continue }
                 -re {Where do you want to (clone|keep) the [^\[]*\[} { send "\r"; exp_continue }
                 -ex {Set up this Mac from that clone? [Y/n] } { send "y\r"; exp_continue }
@@ -516,9 +526,10 @@ jobs:
             done
           }
 
-          # A2: a copy of the example, cloned and bootstrapped. The second
-          # run finds the clone, and the refusal of a chezmoi setup that is
-          # not macelium's passes the config the first wrote.
+          # A2: a copy of the example, cloned and set up from, on a Mac set up
+          # from another state repo. The second run sets this Mac up again
+          # from the checkout the first left, and the refusal of a chezmoi
+          # setup that is not macelium's passes the config the first wrote.
           src="$RUNNER_TEMP/a2-src" remote="$RUNNER_TEMP/a2.git"
           url=https://git.example.com/ci/example-state.git
           git init -q --bare -b main "$remote"
@@ -529,22 +540,25 @@ jobs:
           git -C "$src" push -q "$remote" main
           git config --global url."file://$remote".insteadOf "$url"
 
-          run_guided "$url"
+          run_guided "$url" 2
           a2="$RUNNER_TEMP/a2-again.log"
-          run_guided "$url" | tee "$a2"
-          assert_lines "$a2" "Clone: $HOME/Developer/example-state is already a clone of $url" \
-            "macelium bootstrap $HOME/Developer/example-state"
+          run_guided "$url" 1 | tee "$a2"
+          grep -qF "This Mac is already set up from $HOME/Developer/example-state ($url)." "$a2" || {
+            echo "A2: the second run did not offer the checkout the first left"
+            exit 1
+          }
+          assert_lines "$a2" "Setting up this Mac from $HOME/Developer/example-state"
           if grep -qF "chezmoi setup that is not macelium's" "$a2"; then
             echo "A2: the second run refused the chezmoi config the first wrote"
             exit 1
           fi
 
-          # A1: an empty repo, so setup takes the create flow: init captures
-          # the runner, setup reviews it, gitleaks scans the staged capture and
+          # A1: an empty repo, so setup takes the create flow: it captures
+          # the runner, reviews it, gitleaks scans the staged capture and
           # the commit to push, then the push and the bootstrap. Afterwards
           # plan finds nothing to list in the Homebrew or files sections.
           # Upgrades available are left out: they follow Homebrew's
-          # releases, not what init captured. Its runs skip brew bundle's
+          # releases, not what setup captured. Its runs skip brew bundle's
           # upgrades: the Brewfile is the runner's own, so they would upgrade
           # each of the runner's outdated packages, browsers included, which
           # tests nothing of macelium's.
@@ -553,11 +567,11 @@ jobs:
           git config --global url."file://$remote".insteadOf "$url"
 
           a1="$RUNNER_TEMP/a1.log"
-          HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" | tee "$a1"
-          assert_lines "$a1" "macelium init $HOME/Developer/state" "Review: what this commits to $url" \
+          HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 2 | tee "$a1"
+          assert_lines "$a1" "Capturing this Mac into $HOME/Developer/state" "Review: what this commits to $url" \
             "Scanning the staged changes in $HOME/Developer/state for secrets (gitleaks)" \
             "Committing $HOME/Developer/state" "Scanning the commits $url lacks for secrets (gitleaks)" "Pushing $HOME/Developer/state to $url" \
-            "macelium bootstrap $HOME/Developer/state"
+            "Setting up this Mac from $HOME/Developer/state"
           [[ -n $(git -C "$remote" for-each-ref) ]] || {
             echo "A1: nothing was pushed"
             exit 1
@@ -575,12 +589,12 @@ jobs:
             fi
           done
 
-          # A second run finds the repo pushed and the path its clone, so it
-          # reaches the bootstrap with no init and no push.
+          # A second run finds this Mac set up from the clone, and sets it up
+          # again from there with no capture and no push.
           a1="$RUNNER_TEMP/a1-again.log"
-          HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" | tee "$a1"
-          assert_lines "$a1" "Clone: $HOME/Developer/state is already a clone of $url" "macelium bootstrap $HOME/Developer/state"
-          for line in "macelium init" "Pushing"; do
+          HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 1 | tee "$a1"
+          assert_lines "$a1" "Setting up this Mac from $HOME/Developer/state"
+          for line in "Capturing this Mac" "Pushing"; do
             if grep -qF "==> $line" "$a1"; then
               echo "A1: the second run ran: $line"
               exit 1

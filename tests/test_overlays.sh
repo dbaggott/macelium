@@ -112,7 +112,7 @@ test_an_overlay_without_its_state_repo_file_is_warned_about() {
 test_bootstrap_preflight_names_an_exclusion_that_cannot_apply() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   local_file Brewfile.exclude $'cask "absent"\n'
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_status 1
   assert_contains "$out" "$HOME/.config/macelium/Brewfile.exclude:1: cask \"absent\""
   assert_not_contains "$out" "Could not list the apps Homebrew would take over"
