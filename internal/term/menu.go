@@ -101,9 +101,11 @@ func Select(m Menu) (int, bool) {
 	_, cols := Size()
 	color := os.Getenv("NO_COLOR") == ""
 	in := ttyReader(fd)
+	// The rest of an arrow key's sequence follows its Esc at once, so a
+	// third of a second without it, enough for a slow link, is a lone Esc.
 	soon := func() (byte, bool) {
 		quick := raw
-		quick.Cc[unix.VMIN], quick.Cc[unix.VTIME] = 0, 1
+		quick.Cc[unix.VMIN], quick.Cc[unix.VTIME] = 0, 3
 		if unix.IoctlSetTermios(fd, unix.TIOCSETA, &quick) != nil {
 			return 0, false
 		}
@@ -112,7 +114,14 @@ func Select(m Menu) (int, bool) {
 		n, _ := in.Read(b)
 		return b[0], n == 1
 	}
-	return run(tty, in, soon, m, cols, color)
+	// Ctrl-Z suspends macelium with the terminal as it was, as it does at a
+	// line prompt, and the menu is drawn again when it resumes.
+	suspend := func() {
+		restore()
+		_ = unix.Kill(0, unix.SIGTSTP)
+		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
+	}
+	return run(tty, in, soon, suspend, m, cols, color)
 }
 
 // ttyReader reads a terminal's descriptor with read(2) itself, so that a
@@ -129,8 +138,8 @@ func (r ttyReader) Read(b []byte) (int, error) {
 
 // run draws a menu on w, cols wide, and answers it from the keys read
 // from in, soon giving the byte after an Esc only when one follows it at
-// once.
-func run(w io.Writer, in io.Reader, soon func() (byte, bool), m Menu, cols int, color bool) (int, bool) {
+// once, and suspend stopping the process on Ctrl-Z until it resumes.
+func run(w io.Writer, in io.Reader, soon func() (byte, bool), suspend func(), m Menu, cols int, color bool) (int, bool) {
 	st := newMenuState(m)
 	fmt.Fprint(w, "\033[?25l")
 	if m.Question != "" {
@@ -147,6 +156,13 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), m Menu, cols int, 
 	}
 	for {
 		k := readKey(in, soon)
+		if k.kind == keySuspend {
+			suspend()
+			// What the shell printed meanwhile is below the menu, so it is
+			// drawn again under it.
+			fmt.Fprint(w, "\n\033[?25l"+drawn(lines))
+			continue
+		}
 		chosen, finished := st.press(k)
 		if finished {
 			top()
@@ -202,6 +218,7 @@ const (
 	keyDown
 	keyEnter
 	keyQuit
+	keySuspend
 	keyLetter
 )
 
@@ -216,6 +233,8 @@ func readKey(in io.Reader, soon func() (byte, bool)) key {
 	switch {
 	case b == 0x03 || b == 0x04:
 		return key{kind: keyQuit}
+	case b == 0x1a:
+		return key{kind: keySuspend}
 	case b == '\r' || b == '\n':
 		return key{kind: keyEnter}
 	case b == 0x1b:

@@ -36,6 +36,7 @@ func TestReadKeyTellsArrowsFromALoneEsc(t *testing.T) {
 		{"\n", key{kind: keyEnter}},
 		{"\x03", key{kind: keyQuit}},
 		{"\x04", key{kind: keyQuit}},
+		{"\x1a", key{kind: keySuspend}},
 		{"", key{kind: keyQuit}},
 		{"R", key{kind: keyLetter, letter: 'r'}},
 		{"m", key{kind: keyLetter, letter: 'm'}},
@@ -137,7 +138,7 @@ func TestEscCtrlCAndCtrlDQuit(t *testing.T) {
 func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 	k := newKeys("\033[B\ry\r")
 	var w bytes.Buffer
-	chosen, ok := run(&w, k.r, k.soon, Menu{Question: "Which?", Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}}, 80, true)
+	chosen, ok := run(&w, k.r, k.soon, func() {}, Menu{Question: "Which?", Default: NoDefault, Choices: []Choice{{Label: "One"}, {Label: "Two"}}}, 80, true)
 	if !ok || chosen != 0 {
 		t.Fatalf("chose %d, ok %v", chosen, ok)
 	}
@@ -152,10 +153,24 @@ func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 	}
 }
 
+// Ctrl-Z suspends, then the menu is drawn again and goes on.
+func TestRunSuspendsOnCtrlZAndGoesOn(t *testing.T) {
+	k := newKeys("\x1a\033[B\r")
+	var w bytes.Buffer
+	suspended := 0
+	chosen, ok := run(&w, k.r, k.soon, func() { suspended++ }, menu(NoDefault), 80, false)
+	if !ok || chosen != 0 || suspended != 1 {
+		t.Fatalf("chose %d, ok %v, suspended %d times", chosen, ok, suspended)
+	}
+	if n := strings.Count(w.String(), "Use it"); n != 4 {
+		t.Errorf("drew the menu's first choice %d times, want 4 (opened, resumed, moved, answered):\n%q", n, w.String())
+	}
+}
+
 func TestRunWithNoAnswerChoosesNothing(t *testing.T) {
 	k := newKeys("\033[B")
 	var w bytes.Buffer
-	if _, ok := run(&w, k.r, k.soon, menu(NoDefault), 80, true); ok {
+	if _, ok := run(&w, k.r, k.soon, func() {}, menu(NoDefault), 80, true); ok {
 		t.Error("end-of-file answered the menu")
 	}
 	if strings.Contains(w.String(), "✔") {
@@ -204,7 +219,7 @@ func TestLinesWrapToTheTerminalsWidth(t *testing.T) {
 	}
 	k := newKeys("\033[B\r")
 	var w bytes.Buffer
-	if _, ok := run(&w, k.r, k.soon, m, 40, false); !ok {
+	if _, ok := run(&w, k.r, k.soon, func() {}, m, 40, false); !ok {
 		t.Fatal("no answer")
 	}
 	if n := strings.Count(w.String(), "\033[4A"); n != 2 {
