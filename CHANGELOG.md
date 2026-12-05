@@ -19,7 +19,7 @@ macelium refuses a state repo written to a newer contract than its own.
 
 - `apply` records its triage in `~/Library/Logs/macelium-apply.log`,
   between its steps' output: a header for the run, the self-upgrade offer
-  and its answer, the decisions as soon as they are made, the answers to
+  and its answer, the decisions once every section is decided, the answers to
   the upgrades question, the go-ahead and the "for this Mac only instead?"
   offers, each refusal, `$EDITOR` offer and its outcome, each stop with its
   reason, and how the run ended. Items are named by their component and
