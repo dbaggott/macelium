@@ -8,8 +8,8 @@ eof=$'\x04'
 # The Down and Up arrow keys, as answers to run_tty: each is sent with the
 # Enter that follows it, so "$down" alone picks the choice below the one
 # highlighted, and "$down$down" the one below that.
-down=$'\033[B'
-up=$'\033[A'
+# shellcheck disable=SC2034 # the tests read them
+down=$'\033[B' up=$'\033[A'
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 tool=$root/macelium

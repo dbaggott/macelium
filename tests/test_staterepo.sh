@@ -36,11 +36,10 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
       run_tty '' me "$down" '' '' '' "$answer" -- macelium-setup
     fi
     assert_status 1
-    assert_order "$out" "Finding:     export API_TOKEN=REDACTED" \
+    assert_order "$out" "Finding:     export API_TOKEN=REDACTED" "Which remedy?" \
       "Remove the secret from its file, then run macelium setup again" \
-      "Move it to this Mac's local overlay, such as ~/.zshrc.local or ~/.gitconfig.local" \
-      "Mark it a false positive: add its fingerprint to $HOME/macelium-state/.gitleaksignore, which joins this commit" \
-      "Which remedy?" "Remove the secret" "Move it to this Mac's local overlay" "Mark it a false positive"
+      "Move it to this Mac's local overlay, such as ~/.zshrc.local" \
+      "Mark it a false positive: add its fingerprint to"
     assert_not_contains "$out" "API_TOKEN=abc"
     assert_not_contains "$out" "==> Committing"
     [[ -z $(git -C "$HOME/macelium-state" rev-list --all) ]] || fail "it committed on $answer"

@@ -7,6 +7,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -153,7 +154,11 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), m Menu, cols int, 
 				return 0, false
 			}
 			c := m.Choices[chosen]
-			fmt.Fprintln(w, "  ✔ "+paint(Cut(c.Label, cols-5), c.Color, color))
+			sgr := ""
+			if color {
+				sgr = c.Color
+			}
+			fmt.Fprintln(w, "  ✔ "+paint(strings.Join(wrap(c.Label, cols-5), "\n    "), sgr, true))
 			return chosen, true
 		}
 		top()
@@ -305,7 +310,8 @@ func (st *menuState) press(k key) (chosen int, finished bool) {
 	return 0, false
 }
 
-// lines are the menu's choices, each cut to fit in cols, then its hint.
+// lines are the menu's choices, each wrapped to fit in cols, then its
+// hint. A choice's letter follows its label's last line.
 func (st *menuState) lines(cols int, color bool) []string {
 	out := make([]string, 0, len(st.m.Choices)+1)
 	for i, c := range st.m.Choices {
@@ -314,16 +320,24 @@ func (st *menuState) lines(cols int, color bool) []string {
 			suffix = "  " + paint(string(c.Key), Dim, true)
 			room -= 3
 		}
-		label := Cut(c.Label, room)
-		if i == st.cur {
-			sgr := ""
-			if color {
-				sgr = c.Color
-			}
-			out = append(out, "  "+bold+"❯ "+sgr+label+reset+suffix)
-			continue
+		sgr := ""
+		if color {
+			sgr = c.Color
 		}
-		out = append(out, "    "+paint(label, c.Color, color)+suffix)
+		prefix := "    "
+		if i == st.cur {
+			sgr = bold + sgr
+			prefix = "  " + bold + "❯ " + reset
+		}
+		parts := wrap(c.Label, room)
+		for j, part := range parts {
+			line := prefix + paint(part, sgr, true)
+			if j == len(parts)-1 {
+				line += suffix
+			}
+			out = append(out, line)
+			prefix = "    "
+		}
 	}
 	hint := hintNone
 	switch {
@@ -333,4 +347,33 @@ func (st *menuState) lines(cols int, color bool) []string {
 		hint = hintChooseOne
 	}
 	return append(out, "  "+paint(Cut(hint, cols-3), Dim, true))
+}
+
+// wrap breaks s into lines of at most n characters, between words where it
+// can, and always into at least one.
+func wrap(s string, n int) []string {
+	n = max(n, 1)
+	var lines []string
+	line := ""
+	for _, word := range strings.Fields(s) {
+		for utf8.RuneCountInString(word) > n {
+			if line != "" {
+				lines = append(lines, line)
+				line = ""
+			}
+			r := []rune(word)
+			lines = append(lines, string(r[:n]))
+			word = string(r[n:])
+		}
+		switch {
+		case line == "":
+			line = word
+		case utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) <= n:
+			line += " " + word
+		default:
+			lines = append(lines, line)
+			line = word
+		}
+	}
+	return append(lines, line)
 }

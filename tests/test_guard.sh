@@ -93,7 +93,7 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   assert_order "$out" "── Guard hooks (2)" "pre-commit hook   replaced by another hook" \
     "── 1 of 2 · pre-commit hook · replaced by another hook" \
     "macelium's pre-commit hook protects against accidentally committing secrets into source control. Another hook has replaced it:" \
-    "❯ Reinstall macelium's hook, and keep the other one running as pre-commit" "Skip for now, leaving commits unchecked  s" \
+    "❯ Reinstall macelium's hook, and keep the other one running as" "Skip for now, leaving commits unchecked  s" \
     "── 2 of 2 · pre-push hook · replaced by another hook" "Skip for now, leaving pushes unchecked  s" \
     "Install   pre-commit hook" "Go ahead?"
   assert_not_contains "$out" "replaced by another hook → "

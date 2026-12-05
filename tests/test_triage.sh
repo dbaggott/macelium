@@ -102,6 +102,45 @@ test_triage_adopts_an_unlisted_entry_for_this_mac_only_with_no_commit() {
   assert_contains "$out" "Written on this Mac only: $(overlay Brewfile.local)"
 }
 
+# A missing entry is never in the section's adoption, which would remove
+# its declaration for every Mac.
+test_triage_offers_no_section_adoption_of_missing_entries() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\nbrew "jq"\n'
+  export STUB_BREW_MISSING=$'Formula wget\nFormula jq'
+  run_tty s y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "── Homebrew (2)" "Use state's version for all 2  r" "Go through each  e" "✔ Skip these for now"
+  assert_not_contains "$out" "Adopt this Mac's version into"
+}
+
+# The section's adoption covers what it can and goes through the rest one
+# at a time: here an unlisted entry is adopted, and the missing one asked
+# about on its own.
+test_triage_adopts_a_section_for_all_macs_and_goes_through_the_rest() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n'
+  export STUB_BREW_MISSING='Formula wget' STUB_BREW_UNLISTED=extra
+  run_tty m s n -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "── Homebrew (2)" "Use state's version for 1, and go through the other 1  r" \
+    "Adopt this Mac's version into state for 1, and go through the other 1  m" "✔ Adopt this Mac's version into state" \
+    "── 1 of 1 · Homebrew" "not installed → listed" "✔ Skip for now" \
+    "Keep and adopt   brew: formula extra" "Skip for now     brew: Formula wget" "✔ Stop, change nothing" "No changes made."
+  assert_not_contains "$out" "(asked on its own)"
+}
+
+# Arrow keys answer each kind of question, all typed ahead in one write:
+# from nothing highlighted Up reaches the last choice, Down the first, and
+# from a default each moves one away.
+test_triage_answers_each_kind_of_question_with_arrow_keys() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
+  run_tty "$up$up" "$down" "$up" "$down$up" -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "── Files (1)" "✔ Go through each" "── 1 of 1 · ~/.zshrc" "✔ Use the repo's version" \
+    "── Homebrew upgrades (1)" "❯ No" "✔ Yes" "Upgrade                  1 Homebrew package" "✔ Go ahead" "Apply complete"
+  assert_contains "$STUB_LOG" "chezmoi apply --force"
+}
+
 test_triage_adopts_a_missing_entry_for_this_mac_only_as_an_exclusion() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n'
   export STUB_BREW_MISSING='Formula wget'

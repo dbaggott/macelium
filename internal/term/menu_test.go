@@ -179,18 +179,35 @@ func TestLinesShowTheHighlightTheKeysAndTheHint(t *testing.T) {
 	}
 	st.cur = 0
 	got = st.lines(80, false)
-	if got[0] != "  \033[1m❯ Use it\033[0m  \033[2mr\033[0m" || !strings.Contains(got[3], hintHighlight) {
+	if got[0] != "  \033[1m❯ \033[0m\033[1mUse it\033[0m  \033[2mr\033[0m" || !strings.Contains(got[3], hintHighlight) {
 		t.Errorf("highlighted, without color: %q", got)
 	}
 }
 
-func TestLinesAreCutToTheTerminalsWidth(t *testing.T) {
-	st := newMenuState(Menu{Default: NoDefault, Choices: []Choice{{Label: strings.Repeat("x", 100), Key: 'x'}, {Label: strings.Repeat("y", 100)}}})
-	got := st.lines(40, false)
-	if n := len("    ") + 40 - 5 - 3; len(strings.TrimSuffix(got[0], "  \033[2mx\033[0m")) != n {
-		t.Errorf("a label with a key is %d wide, want %d: %q", len(got[0]), n, got[0])
+// A label wider than the terminal continues on the lines below it, between
+// words where it can, its letter after its last line, and a redraw moves up
+// over every line drawn.
+func TestLinesWrapToTheTerminalsWidth(t *testing.T) {
+	m := Menu{Default: 0, Choices: []Choice{
+		{Label: "Remove the secret from its file, then run macelium setup again.", Key: 'x'},
+		{Label: strings.Repeat("y", 70)},
+	}}
+	got := newMenuState(m).lines(40, false)
+	want := []string{
+		"  \033[1m❯ \033[0m\033[1mRemove the secret from its file,\033[0m",
+		"    \033[1mthen run macelium setup again.\033[0m  \033[2mx\033[0m",
+		"    " + strings.Repeat("y", 35),
+		"    " + strings.Repeat("y", 35),
 	}
-	if len(got[1]) != 4+40-5 {
-		t.Errorf("a label with no key is %d wide: %q", len(got[1]), got[1])
+	if strings.Join(got[:4], "\n") != strings.Join(want, "\n") || len(got) != 5 {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+	k := newKeys("\033[B\r")
+	var w bytes.Buffer
+	if _, ok := run(&w, k.r, k.soon, m, 40, false); !ok {
+		t.Fatal("no answer")
+	}
+	if n := strings.Count(w.String(), "\033[4A"); n != 2 {
+		t.Errorf("moved up over the 5 lines %d times, want 2:\n%q", n, w.String())
 	}
 }
