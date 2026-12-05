@@ -116,6 +116,20 @@ func newRoot() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Apply()) },
 	}
 
+	config := &cobra.Command{
+		Use: "config", Short: "Show or set this Mac's own settings",
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			var offered []string
+			for _, w := range app.ConfigCompletions(args) {
+				if strings.HasPrefix(w, toComplete) {
+					offered = append(offered, w)
+				}
+			}
+			return offered, cobra.ShellCompDirectiveNoFileComp
+		},
+		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Config(args)) },
+	}
+
 	help := &cobra.Command{
 		Use: "help", Short: "Show the help for macelium or one of its commands",
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -151,7 +165,7 @@ func newRoot() *cobra.Command {
 			c.ValidArgsFunction = filesFor(c)
 		}
 	}
-	root.AddCommand(setup, plan, apply, help)
+	root.AddCommand(setup, plan, apply, config, help)
 	if harnessCommands != nil {
 		root.AddCommand(harnessCommands()...)
 	}

@@ -27,7 +27,7 @@ brew install dbaggott/tap/macelium && macelium setup
 ## How it works
 
 1. **Onboard (once):** Captures your Mac's setup into a personal Git state repository, scanning for secrets via [gitleaks](https://github.com/gitleaks/gitleaks) prior to pushing.
-2. **Watch & sync (ongoing):** Schedules a Homebrew service to watch for drift and notifies you when your Mac and state repo diverge, allowing you to resolve the differences.
+2. **Watch & sync (ongoing):** Schedules a Homebrew service to watch for drift and notifies you when your Mac and state repo diverge, allowing you to resolve the differences. It checks every 4 hours by default, or on the schedule `macelium config schedule` sets for this Mac, and a Mac that slept through checks runs a single one when it wakes (see [The drift check's schedule](#the-drift-checks-schedule)).
 3. **Set up (new Mac):** Run the install command, or `macelium setup`, on a fresh machine: it finds your state repo, cloned on this Mac already or on your git host, and configures the machine from it. Run on a Mac it set up already, it offers to set it up again from the same state repo or to move to another one.
 
 ---
@@ -37,10 +37,19 @@ brew install dbaggott/tap/macelium && macelium setup
 | Command | What it does |
 | :--- | :--- |
 | `macelium setup` | Finds your state repo and sets this Mac up from it, or captures this Mac into a new one, resuming where it left off. It looks on this Mac first, for the clone you run it in or one directly in `~/Developer`, `~/git`, `~/src`, `~/code`, `~/Projects` or your home directory, then on GitHub as `<you>/macelium-state`, or at a git URL you give. A new state repo holds your Homebrew packages, dotfiles and settings; before its first push, setup shows the staged diff for review, then scans what it commits and what it pushes for secrets. |
-| `macelium plan [--notify]` | Compares your Mac against your state repo to report drift, with optional macOS notifications. |
+| `macelium plan [--notify]` | Compares your Mac against your state repo to report drift, with optional macOS notifications. With `--notify`, as the background service runs it, it checks only when one is due on this Mac's schedule. |
 | `macelium apply` | Resolves drift a section at a time: uses the repo's version, keeps this Mac's version for all Macs or for this Mac only, or skips it (see [Triage in `apply`](#triage-in-apply)). |
+| `macelium config [<setting> [<value>]]` | Shows or sets this Mac's own settings, kept in `~/.config/macelium/config`. Its one setting is `schedule` (see [The drift check's schedule](#the-drift-checks-schedule)). |
 
 For power users, `macelium setup [<owner>/<repo>|<git URL>] [<path>]` names the state repo, skipping the questions about where it is, and `<path>` where its clone is or goes. Without `<path>`, setup uses a clone of that repo it finds in the directories above, else clones it to the repo's name in the first of those code directories this Mac has, else in your home directory.
+
+### The drift check's schedule
+
+The Homebrew service runs `macelium plan --notify` on the hour, every hour, and it checks for drift only when a check is due on this Mac's schedule; otherwise it exits at once, printing nothing. The schedule is `every <N>h` (N from 1 to 24) or `daily <H>` (H from 0 to 23, local time), and `every 4h` by default. `macelium config schedule every 2h` or `macelium config schedule daily 9` sets it, `macelium config schedule default` puts it back, and `macelium config` lists it and where its value comes from. No `brew services restart` is needed. A check is due once the schedule's time has passed since the last one, however many hours went by, so a Mac that slept through several checks runs one when it wakes, not one for each. Each check that finds drift notifies, however often that is.
+
+`plan --notify` writes only `~/.local/state/macelium/last-check`, the time of the last check, besides the remote-tracking refs its `git fetch` updates: never the state repo, an overlay file or anything else macelium keeps. Nothing else reads it, and deleting it makes the next tick run a check.
+
+`~/.config/macelium/config` holds a `<key> <value>` line per setting, with `#` comment lines and blank lines, and is this Mac's alone; a setting for every Mac goes in the state repo's `macelium.conf`, which `macelium config` never writes. A line it can't use, such as a misspelled key, a repeated one or a bad value, is reported by `macelium config` and named in the drift log's line as `config_error=`, and every other line still applies. To give every Mac the same schedule, manage the file as a dotfile in the state repo (`chezmoi add ~/.config/macelium/config`): a change on one Mac then shows as dotfile drift, which Adopt for all Macs publishes.
 
 ### Triage in `apply`
 

@@ -62,6 +62,9 @@ type Session struct {
 	// Set on the plan a bootstrap runs at its end, and on plan --notify's,
 	// which no one watches.
 	afterBootstrap, unattended bool
+	// The bad lines of this Mac's settings file, or why it could not be
+	// read, for plan --notify's log line.
+	configError string
 
 	// The log a logged step's output goes to, and each step and how it
 	// ended.
