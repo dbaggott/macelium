@@ -505,7 +505,7 @@ test_setup_guided_resumes_at_the_push_when_gh_created_the_repo_but_did_not_push(
   : >"$STUB_LOG"
   run_tty '' '' '' -- macelium-setup
   assert_status 0
-  assert_contains "$out" "Found a state repo not pushed yet at $HOME/macelium-state: setup goes on from there, to push it."
+  assert_contains "$out" "Found a state repo not pushed yet at $HOME/macelium-state."
   assert_not_contains "$out" "Where do you want to keep the new state repo?"
   assert_contains "$out" "==> Capture: $HOME/macelium-state already holds the new state repo"
   assert_order "$out" "==> Pushing $HOME/macelium-state to me/macelium-state" "==> Setting up this Mac from"
@@ -523,13 +523,28 @@ test_setup_guided_resumes_at_the_create_when_the_capture_has_run() {
   : >"$STUB_LOG"
   run_tty '' me 1 '' '' -- macelium-setup
   assert_status 0
-  assert_order "$out" "Found a state repo not pushed yet at $HOME/git/state: setup goes on from there, to push it." \
+  assert_order "$out" "Found a state repo not pushed yet at $HOME/git/state." \
     "What source control provider do you use?"
   assert_not_contains "$out" "Where do you want to keep the new state repo?"
   assert_contains "$out" "==> Capture: $HOME/git/state already holds the new state repo"
   assert_not_contains "$STUB_LOG" "Capturing this Mac"
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --private --source $HOME/git/state --push" \
     "Setting up this Mac from $HOME/git/state tty=yes"
+}
+
+test_setup_guided_asks_the_path_when_the_capture_never_pushed_names_another_repo() {
+  guided_mac
+  export STUB_GH_LOGIN=me
+  committed_capture "$HOME/git/old"
+  git -C "$HOME/git/old" remote add origin https://github.com/me/old-state
+  : >"$STUB_LOG"
+  run_tty '' me 1 '' '' '' -- macelium-setup
+  assert_status 0
+  assert_order "$out" "Found a state repo not pushed yet at $HOME/git/old." \
+    "$HOME/git/old's remote names another repo than me/macelium-state, so it is not the new state repo." \
+    "Where do you want to keep the new state repo? [$HOME/git/macelium-state]:"
+  assert_order "$STUB_LOG" "Capturing this Mac into $HOME/git/macelium-state tty=yes" \
+    "Setting up this Mac from $HOME/git/macelium-state tty=yes"
 }
 
 test_setup_guided_resumes_at_the_create_when_init_has_run() {
@@ -671,7 +686,7 @@ test_setup_guided_resumes_at_the_push_on_another_host() {
   : >"$STUB_LOG"
   run_tty 2 https://git.example.org/me/empty '' -- macelium-setup
   assert_status 0
-  assert_contains "$out" "Found a state repo not pushed yet at $HOME/empty: setup goes on from there, to push it."
+  assert_contains "$out" "Found a state repo not pushed yet at $HOME/empty."
   assert_not_contains "$STUB_LOG" "Capturing this Mac"
   assert_order "$out" "==> Committing $HOME/empty" "==> Pushing $HOME/empty to https://git.example.org/me/empty" "==> Setting up this Mac from"
   assert_pushed "$sandbox/empty.git"

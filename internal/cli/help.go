@@ -44,9 +44,9 @@ Run ` + "`macelium <command> --help`" + ` for a command's options.
 `,
 	"setup": `Set this Mac up from its state repo. With no arguments it guides you. It
 looks on this Mac first: when this Mac is set up from a state repo already,
-it offers to set it up again from there, and otherwise it offers a clone of
-a state repo in the current directory or directly in ~/Developer, ~/git,
-~/src, ~/code, ~/Projects or your home directory. Failing those, it finds the
+it offers to set it up again from there, and otherwise it offers the clone
+of a state repo you run it in, or one directly in ~/Developer, ~/git, ~/src,
+~/code, ~/Projects or your home directory. Failing those, it finds the
 state repo on GitHub, as <you>/macelium-state, or on another git host, and
 clones it, or, when there is none, captures this Mac into a new one, scans it
 for secrets with gitleaks, and pushes it once you say to. Then it sets this

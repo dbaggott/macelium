@@ -36,7 +36,7 @@ brew install dbaggott/tap/macelium && macelium setup
 
 | Command | What it does |
 | :--- | :--- |
-| `macelium setup` | Finds your state repo and sets this Mac up from it, or captures this Mac into a new one, resuming where it left off. It looks on this Mac first, for a clone in the current directory or directly in `~/Developer`, `~/git`, `~/src`, `~/code`, `~/Projects` or your home directory, then on GitHub as `<you>/macelium-state`, or at a git URL you give. A new state repo holds your Homebrew packages, dotfiles and settings; before its first push, setup shows the staged diff for review, then scans what it commits and what it pushes for secrets. |
+| `macelium setup` | Finds your state repo and sets this Mac up from it, or captures this Mac into a new one, resuming where it left off. It looks on this Mac first, for the clone you run it in or one directly in `~/Developer`, `~/git`, `~/src`, `~/code`, `~/Projects` or your home directory, then on GitHub as `<you>/macelium-state`, or at a git URL you give. A new state repo holds your Homebrew packages, dotfiles and settings; before its first push, setup shows the staged diff for review, then scans what it commits and what it pushes for secrets. |
 | `macelium plan [--notify]` | Compares your Mac against your state repo to report drift, with optional macOS notifications. |
 | `macelium apply` | Resolves drift a section at a time: uses the repo's version, keeps this Mac's version for all Macs or for this Mac only, or skips it (see [Triage in `apply`](#triage-in-apply)). |
 

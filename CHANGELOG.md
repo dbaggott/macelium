@@ -28,8 +28,8 @@ macelium refuses a state repo written to a newer contract than its own.
 - `macelium setup` with no arguments looks on this Mac before asking
   anything. On a Mac set up from a state repo already, it offers to set
   it up again from that checkout, or to use a different state repo. Else
-  it offers a clone of a state repo in the current directory, or directly
-  in `~/Developer`, `~/git`, `~/src`, `~/code`, `~/Projects` or the home
+  it offers the clone of a state repo it runs in, or one directly in
+  `~/Developer`, `~/git`, `~/src`, `~/code`, `~/Projects` or the home
   directory, and sets this Mac up from it with no network check first;
   several are a numbered choice. A capture found there that was never
   pushed is pushed from where it is, with no question about its path.

@@ -17,11 +17,11 @@ import (
 )
 
 // setup finds the state repo, on this Mac first, and sets this Mac up from
-// it, or, when there is none, captures this Mac into a new one, and commits and pushes it
-// through a state repo change set, reviewed and scanned for secrets, then
-// sets this Mac up from it. Each step is
-// skipped when what it leaves is already there, so running it again goes on
-// from where it stopped.
+// it, or, when there is none, captures this Mac into a new one, and commits
+// and pushes it through a state repo change set, reviewed and scanned for
+// secrets, then sets this Mac up from it. Each step is skipped when what it
+// leaves is already there, so running it again goes on from where it
+// stopped.
 //
 // Its prompts read the terminal, and fail at end-of-file, even after a
 // partly typed reply, so a run whose terminal has gone away stops at a
@@ -148,8 +148,8 @@ func (u *setup) defaultPath() string {
 
 // readPathState sets pathState to what the path holds: empty, when it is
 // missing or an empty directory; named, a repo whose remote names the state
-// repo; unpushed, a repo with macelium.conf and no remote, as init leaves
-// it; else other. A repo counts only at its top level.
+// repo; unpushed, a repo with macelium.conf and no remote, as the capture
+// leaves it; else other. A repo counts only at its top level.
 func (u *setup) readPathState() {
 	u.pathState = "other"
 	if !paths.Exists(u.path) || paths.EmptyDir(u.path) {
@@ -213,9 +213,9 @@ var askingHomeDirs = map[string]bool{
 }
 
 // findClones returns the state repo checkouts on this Mac: the top level of
-// a git work tree with macelium.conf there, in the current directory's work
-// tree first, then each directory directly in a code directory and in the
-// home directory, each once.
+// a git work tree with macelium.conf there, in the work tree of the current
+// directory first, then each directory directly in a code directory and in
+// the home directory, each once.
 func (s *Session) findClones() []stateClone {
 	var clones []stateClone
 	seen := map[string]bool{}
@@ -592,13 +592,23 @@ func (u *setup) createStateRepo(create bool) int {
 		u.printStopped("pushing to " + u.name + " needs a GitHub sign-in")
 		return 1
 	}
-	if u.unpushed != "" {
-		u.path = u.unpushed
-	} else if !u.askPath("Where do you want to keep the new state repo?") {
-		return 1
+	// A capture found never pushed is the path, unless its remote names
+	// another repo, when the path is asked, as with none found.
+	u.path = u.unpushed
+	if u.path != "" {
+		u.readPathState()
+		if u.pathState == "other" {
+			u.println(u.path + "'s remote names another repo than " + u.name + ", so it is not the new state repo.")
+			u.path = ""
+		}
 	}
-	u.readPathState()
-	// A clone of the empty repo has nothing to push, and init refuses it.
+	if u.path == "" {
+		if !u.askPath("Where do you want to keep the new state repo?") {
+			return 1
+		}
+		u.readPathState()
+	}
+	// A clone of the empty repo has nothing to push, and the capture refuses it.
 	if u.pathState == "named" {
 		if _, status := run.Capture(nil, "git", "-C", u.path, "rev-parse", "-q", "--verify", "HEAD"); status != 0 {
 			u.pathState = "other"
@@ -853,7 +863,7 @@ func (u *setup) fromThisMac() (int, bool) {
 	}
 
 	if !clone.pushed {
-		u.println("Found a state repo not pushed yet at " + clone.path + ": setup goes on from there, to push it.")
+		u.println("Found a state repo not pushed yet at " + clone.path + ".")
 		u.unpushed = clone.path
 		return 0, false
 	}
