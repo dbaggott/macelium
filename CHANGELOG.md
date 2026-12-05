@@ -15,6 +15,20 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium init` writes it.
 
+## 0.26.0
+
+- Touch ID for sudo can be kept off. In `apply`, its item offers keeping
+  this Mac's version on this Mac only, which writes
+  `unmanaged touch_id_sudo` to `~/.config/macelium/macos.local.sh` (or,
+  when only that list declares `touch_id_sudo`, deletes its lines there),
+  and keeping and adopting it for all Macs, which deletes every
+  `touch_id_sudo` line from `macos.sh` and is offered only when this Mac's
+  list does not declare it too. `unmanaged touch_id_sudo` is a new
+  declaration valid only in `macos.local.sh`, so no contract changes: with
+  it, `plan` neither compares nor lists Touch ID for sudo and bootstrap
+  does not offer it, and with no list declaring `touch_id_sudo`, `plan`
+  exits 1 naming the line.
+
 ## 0.25.0
 
 - `macelium settings` is gone, with its `--file` option: `apply` writes

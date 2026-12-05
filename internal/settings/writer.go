@@ -154,15 +154,18 @@ type declared struct {
 }
 
 // hostDomain names a setting's host and domain, the first two parts of its
-// id.
+// id, or is the id of what has no domain, such as Touch ID for sudo.
 func hostDomain(id string) string {
 	parts := strings.SplitN(id, "\x00", 3)
+	if len(parts) < 2 {
+		return id
+	}
 	return parts[0] + "\x00" + parts[1]
 }
 
 // declarationsOf returns every declaration of the list text, the file at
-// path, and those that declare a setting or leave one unmanaged, or why the
-// list cannot be read.
+// path, and those that declare a setting or Touch ID for sudo, or leave one
+// unmanaged, or why the list cannot be read.
 func declarationsOf(path, text string) ([]declare.Declaration, []declared, string) {
 	f, errs, err := declare.Parse(path, []byte(text), declarations)
 	if err != nil {
@@ -181,6 +184,9 @@ func declarationsOf(path, text string) ([]declare.Declaration, []declared, strin
 		}
 		for _, s := range r.Settings {
 			out = append(out, declared{d, s.id(), hostDomain(s.id())})
+		}
+		if r.TouchID != nil {
+			out = append(out, declared{d, touchIDID, touchIDID})
 		}
 		for id := range r.unmanaged {
 			out = append(out, declared{d, id, hostDomain(id)})
@@ -209,11 +215,26 @@ func lineBounds(text string, offset int) (int, int) {
 // changed, and why it would not edit the list line by line, when it would
 // not.
 func Edit(path, text string, target Setting, line string, add bool) (string, bool, string) {
+	return edit(path, text, target.id(), target.Name(), line, add)
+}
+
+// UnmanagedTouchID is the line of this Mac's own list that leaves Touch ID
+// for sudo unmanaged.
+const UnmanagedTouchID = "unmanaged touch_id_sudo"
+
+// EditTouchID is Edit for Touch ID for sudo: the lines it finds are
+// touch_id_sudo and unmanaged touch_id_sudo, and one it adds goes at the
+// end.
+func EditTouchID(path, text, line string, add bool) (string, bool, string) {
+	return edit(path, text, touchIDID, "touch_id_sudo", line, add)
+}
+
+// edit is Edit for what id names, which a refusal calls name.
+func edit(path, text, id, name, line string, add bool) (string, bool, string) {
 	every, all, why := declarationsOf(path, text)
 	if why != "" {
 		return text, false, why
 	}
-	id := target.id()
 	found, after := -1, -1
 	for i, d := range all {
 		if d.id == id {
@@ -241,11 +262,11 @@ func Edit(path, text string, target Setting, line string, add bool) (string, boo
 	}
 	d := all[found]
 	if d.Line != d.EndLine {
-		return text, false, fmt.Sprintf("line %d declares %s over more than one line", d.Line, target.Name())
+		return text, false, fmt.Sprintf("line %d declares %s over more than one line", d.Line, name)
 	}
 	for _, other := range every {
 		if other.Start != d.Start && other.EndLine >= d.Line && other.Line <= d.Line {
-			return text, false, fmt.Sprintf("line %d declares %s and more", d.Line, target.Name())
+			return text, false, fmt.Sprintf("line %d declares %s and more", d.Line, name)
 		}
 	}
 	start, end := lineBounds(text, d.Start)

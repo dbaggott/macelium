@@ -51,8 +51,8 @@ func TestTouchIDIsAnItemOnlyWhenDeclaredAndOff(t *testing.T) {
 		t.Fatalf("no item; check %+v", c.macos)
 	}
 	componenttest.AssertItem(t, *item, "macos", component.Modified)
-	if !item.Decided() || item.Offers(component.AdoptAll) || item.Offers(component.AdoptLocal) || item.Source != env.Settings || item.Summary != "Touch ID for sudo: off → on" {
-		t.Errorf("item %+v: want a restore only, from %s", item, env.Settings)
+	if !item.Decided() || item.Source != env.Settings || item.Summary != "Touch ID for sudo: off → on" {
+		t.Errorf("item %+v: want a restore, from %s", item, env.Settings)
 	}
 	componenttest.Write(t, c.SudoLocal, pamTIDLine+"\n")
 	c.Check(env, false)
@@ -245,5 +245,124 @@ echo '<plist version="1.0"><dict/></plist>'`)
 	calls, _ := os.ReadFile(filepath.Join(env.Home, "calls"))
 	if strings.Contains(string(calls), "write com.example.d k ") || !strings.Contains(string(calls), "write com.example.d j ") {
 		t.Errorf("defaults calls:\n%s", calls)
+	}
+}
+
+func TestTouchIDOffersAdoptionsByWhereItIsDeclared(t *testing.T) {
+	for _, tc := range []struct {
+		name, shared, local string
+		all, override       bool
+	}{
+		{"the state repo's list alone", "touch_id_sudo\n", "", true, false},
+		{"this Mac's list alone", "", "touch_id_sudo\n", false, true},
+		{"both lists", "touch_id_sudo\n", "touch_id_sudo\n", false, false},
+	} {
+		c, env := touchIDComponent(t, tc.shared)
+		if tc.local != "" {
+			componenttest.Write(t, settings.LocalList(env.Home), tc.local)
+		}
+		c.Check(env, false)
+		item := touchIDItem(c.macos.Items)
+		if item == nil {
+			t.Fatalf("%s: no item; check %+v", tc.name, c.macos)
+		}
+		if !item.Offers(component.Restore) || !item.Offers(component.AdoptLocal) || item.Offers(component.AdoptAll) != tc.all || item.Offers(component.RestoreShared) {
+			t.Errorf("%s: resolutions %v", tc.name, item.Resolutions)
+		}
+		if (item.Override != nil) != tc.override || tc.override && *item.Override != (component.Override{}) {
+			t.Errorf("%s: override %+v", tc.name, item.Override)
+		}
+	}
+}
+
+func TestTouchIDUnmanagedIsNoItemAndNoQuestion(t *testing.T) {
+	c, env := touchIDComponent(t, "touch_id_sudo\n")
+	componenttest.Write(t, settings.LocalList(env.Home), "unmanaged touch_id_sudo\n")
+	c.Check(env, false)
+	if c.macos.Result != component.Clean {
+		t.Errorf("check %+v", c.macos)
+	}
+	l, why := settings.Load(env.Settings, settings.LocalList(env.Home))
+	if l == nil {
+		t.Fatal(why)
+	}
+	x := &componenttest.Executor{Terminal: true}
+	c.OfferTouchID(x, l)
+	if len(x.Asked) != 0 {
+		t.Errorf("asked %q", x.Asked)
+	}
+}
+
+func TestBootstrapLeavesTouchIDWhoseAdoptionAwaitsAPullRequest(t *testing.T) {
+	c, env := touchIDComponent(t, "touch_id_sudo\n")
+	l, _ := settings.Load(env.Settings, settings.LocalList(env.Home))
+	c.Leave = map[string]bool{touchIDKey: true}
+	x := &componenttest.Executor{Terminal: true}
+	c.OfferTouchID(x, l)
+	if len(x.Asked) != 0 {
+		t.Errorf("asked %q", x.Asked)
+	}
+}
+
+func TestAdoptingTouchIDOffForThisMac(t *testing.T) {
+	for _, tc := range []struct{ name, shared, local, want string }{
+		{"the state repo's list alone", "touch_id_sudo\n", "setting d k int 1\n", "setting d k int 1\nunmanaged touch_id_sudo\n"},
+		{"this Mac's list alone", "", "touch_id_sudo\nsetting d k int 1\ntouch_id_sudo # again\n", "setting d k int 1\n"},
+		{"both lists", "touch_id_sudo\n", "touch_id_sudo # mine\n", "unmanaged touch_id_sudo # mine\n"},
+	} {
+		c, env := touchIDComponent(t, tc.shared)
+		path := settings.LocalList(env.Home)
+		componenttest.Write(t, path, tc.local)
+		c.Check(env, false)
+		item := touchIDItem(c.macos.Items)
+		if item == nil {
+			t.Fatalf("%s: no item; check %+v", tc.name, c.macos)
+		}
+		written, refused, err := c.AdoptLocal(&componenttest.Executor{}, env, []component.Item{*item})
+		if err != nil || len(refused) != 0 || len(written) != 1 {
+			t.Fatalf("%s: wrote %q, refused %+v, %v", tc.name, written, refused, err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != tc.want {
+			t.Errorf("%s: macos.local.sh %q, want %q", tc.name, got, tc.want)
+		}
+		if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v", tc.name, info.Mode().Perm())
+		}
+		c.Check(env, false)
+		if touchIDItem(c.macos.Items) != nil {
+			t.Errorf("%s: Touch ID still an item", tc.name)
+		}
+		if _, err := os.Stat(c.SudoLocal); err == nil {
+			t.Errorf("%s: sudo_local written", tc.name)
+		}
+	}
+}
+
+// editWriter is a StateWriter that edits under root.
+type editWriter struct{ root string }
+
+func (w editWriter) Edit(edit func(root string) ([]string, error)) error {
+	_, err := edit(w.root)
+	return err
+}
+
+func (w editWriter) Run(write func(root string) error) error { return write(w.root) }
+
+func TestAdoptingTouchIDOffForEveryMacDeletesEveryLine(t *testing.T) {
+	c, env := touchIDComponent(t, "touch_id_sudo # one\nsetting d k int 1\ntouch_id_sudo\n")
+	c.Check(env, false)
+	item := touchIDItem(c.macos.Items)
+	if item == nil {
+		t.Fatalf("no item; check %+v", c.macos)
+	}
+	refused, err := c.Adopt(&componenttest.Executor{}, editWriter{env.Repo}, env, []component.Item{*item})
+	if err != nil || len(refused) != 0 {
+		t.Fatalf("refused %+v, %v", refused, err)
+	}
+	if got, _ := os.ReadFile(env.Settings); string(got) != "setting d k int 1\n" {
+		t.Errorf("macos.sh %q", got)
+	}
+	if got := c.Touches(env, []component.Item{*item}); len(got) != 1 || got[0] != "macos.sh" {
+		t.Errorf("touches %q", got)
 	}
 }
