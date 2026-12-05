@@ -157,9 +157,14 @@ func compare(dir Dir, hook, home string) (component.Item, bool, error) {
 		item.Kind, item.Current = component.Missing, "missing"
 		item.Summary = hook + ": missing from " + dir.Path
 		silent = true
+	case !ours && dir.Foreign != "":
+		// macelium never wrote a hook here, so nothing replaced one.
+		item.Current = "not macelium's"
+		item.Summary = fmt.Sprintf("%s: %s is not macelium's", hook, tilde(path, home))
 	case !ours && paths.Exists(path+".local"):
 		item.Current = Replaced
-		item.Summary = fmt.Sprintf("%s: %s is not macelium's, and %s.local exists too: merge them into %s.local and remove %s before reinstalling", hook, path, path, path, path)
+		short := tilde(path, home)
+		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. Another hook has replaced it, and %s.local exists too: merge them into %s.local and remove %s before reinstalling", hook, guards[hook], short, short, short)
 		blocked = true
 	case !ours:
 		item.Current = Replaced

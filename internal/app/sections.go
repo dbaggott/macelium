@@ -15,11 +15,12 @@ import (
 )
 
 // apply goes through what differs a section at a time: one per component
-// with items to decide, each with its own choice to use the repo's version
-// of all of them, go through each, or skip them. An item with no safe
-// restore is asked about on its own either way, and a silent one, such as a
-// missing guard hook, is never asked about. The upgrades are a question of
-// their own, and nothing runs until the go-ahead.
+// with items to decide, each with its own choice to use the state repo's
+// version of all of them, go through each, or skip them. An item with no
+// safe restore is asked about on its own either way, and a silent one, such
+// as a missing guard hook, is never asked about. An item's question has no
+// default unless its item restores by default. The upgrades are a question
+// of their own, and nothing runs until the go-ahead.
 
 // section is a component's items that apply asks about together.
 type section struct {
@@ -375,13 +376,16 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 		lines = lines[:limit]
 	}
 	// The gutter keeps a diff's lines apart from the headings and choices
-	// around it. The side labels give way to a legend saying whose lines
-	// are whose.
+	// around it. The side labels, before the first hunk, give way to a
+	// legend saying whose lines are whose; a hunk's line that reads like one
+	// is the file's.
+	inHunk := false
 	for _, line := range lines {
-		switch line {
-		case "+++ repo":
+		inHunk = inHunk || strings.HasPrefix(line, "@@")
+		switch {
+		case !inHunk && line == "+++ repo":
 			continue
-		case "--- this Mac":
+		case !inHunk && line == "--- this Mac":
 			line = colorSide("-", "- only on this Mac", color) + "   " + colorSide("+", "+ only in "+s.stateRepoName(), color)
 		default:
 			line = colorDiffLine(line, color)
