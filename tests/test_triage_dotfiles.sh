@@ -41,7 +41,7 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
   before=$(remote_commits)
   run_tty e m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "m) Keep and adopt this Mac's version" \
+  assert_order "$out" "Keep and adopt this Mac's version  m" \
     "Keep and adopt   ~/.config/app/plain   (commits to state)" "Apply complete"
   assert_not_contains "$out" "on this Mac only"
   assert_contains "$STUB_LOG" "chezmoi --source $state/home re-add $HOME/.config/app/plain"
@@ -78,7 +78,7 @@ test_triage_dotfiles_offers_to_edit_a_modify_script_again_while_its_target_still
   run_tty e m y y n -- "$tool" apply
   assert_status 0
   [[ $(grep -c . "$sandbox/edited") == 2 ]] || fail "the editor ran: $(cat "$sandbox/edited")"
-  assert_contains "$out" "$HOME/.config/app/merged still differs from its edited source (MM .config/app/merged). Edit it again? [Y/n]"
+  assert_contains "$out" "$HOME/.config/app/merged still differs from its edited source (MM .config/app/merged). Edit it again?"
   assert_order "$out" "Not adopted: MM .config/app/merged" "$HOME/.config/app/merged still differs from its edited source." \
     "Nothing to commit: no adoption for all Macs was written." "Apply complete"
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
@@ -90,8 +90,8 @@ test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_ma
   before=$(git -C "$state" rev-parse HEAD)
   run_tty e l y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "m) Keep and adopt this Mac's version" \
-    "l) Keep this Mac's version on this Mac only" "Keep on this Mac only   ~/.zshrc" "Apply complete"
+  assert_order "$out" "Keep and adopt this Mac's version  m" \
+    "Keep this Mac's version on this Mac only  l" "Keep on this Mac only   ~/.zshrc" "Apply complete"
   [[ $(cat "$HOME/.zshrc.local") == $'export A=1\nexport B=2' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/.zshrc.local")"
   assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.zshrc"
@@ -114,7 +114,7 @@ test_triage_dotfiles_keeps_a_gitconfig_line_in_its_section_when_moving_it_to_the
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_a_line_was_removed() {
   dotfile .zshrc dot_zshrc $'shared\nsource ~/.zshrc.local\n' $'shared\nexport A=1\n'
   run_tty e s -- "$tool" apply
-  assert_order "$out" "m) Keep and adopt this Mac's version" "s) Skip for now" \
+  assert_order "$out" "Keep and adopt this Mac's version  m" "Skip for now  s" \
     "No changes made."
   assert_not_contains "$out" "on this Mac only"
 }
@@ -122,7 +122,7 @@ test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_a_line_was_remove
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_the_source_does_not_read_the_companion() {
   dotfile .zshrc dot_zshrc $'shared\n' $'shared\nexport A=1\n'
   run_tty e s -- "$tool" apply
-  assert_order "$out" "m) Keep and adopt this Mac's version" "s) Skip for now" \
+  assert_order "$out" "Keep and adopt this Mac's version  m" "Skip for now  s" \
     "No changes made."
   assert_not_contains "$out" "on this Mac only"
 }
@@ -135,8 +135,9 @@ test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write
   export STUB_CHEZMOI_SOURCES=$'.secret\tencrypted_dot_secret.age\n.external\tdot_external\nsetup.sh\trun_setup.sh\n.old\tdot_old'
   run_tty e s s s s s -- "$tool" apply
   assert_status 0
-  [[ $(grep -cx "  r) Use the repo's version" "$out") == 5 ]] || fail "$(grep -cx "  r) Use the repo's version" "$out") items offer it first"
-  [[ $(grep -c "s) Skip for now" "$out") == 5 ]] || fail "$(grep -c "s) Skip for now" "$out") items offer Skip second"
+  local offers
+  offers=$(grep -A1 -x "    Use the repo's version  r" "$out" | grep -cx "    Skip for now  s")
+  [[ $offers == 5 ]] || fail "$offers items offer the repo's version, then Skip"
   assert_not_contains "$out" "Keep this Mac's version"
 }
 
@@ -145,10 +146,10 @@ test_triage_dotfiles_asks_about_a_stale_config_on_its_own_and_restores_it_with_c
   export STUB_CHEZMOI_STATUS=$' M .zshrc\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
   run_tty r r y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1.   ~/.zshrc           changed in the repo" "2.   chezmoi's config   from an older config template (asked on its own)" "r) Use state's version for 1, and go through the other 1" \
+  assert_order "$out" "1.   ~/.zshrc           changed in the repo" "2.   chezmoi's config   from an older config template (asked on its own)" "Use state's version for 1, and go through the other 1  r" \
     "1 of 1 · chezmoi's config · from an older config template" "rendered from an older config template → the config template as it is" \
-    "s) Skip for now" "Choose r or s:" "Ready to apply" "Use the repo's version   ~/.zshrc" "                         chezmoi's config" \
-    "Go ahead? [Y/n]" "Apply complete"
+    "Skip for now  s" "Ready to apply" "Use the repo's version   ~/.zshrc" "                         chezmoi's config" \
+    "Go ahead?" "Apply complete"
   assert_order "$STUB_LOG" "chezmoi init" "chezmoi apply --force"
 }
 

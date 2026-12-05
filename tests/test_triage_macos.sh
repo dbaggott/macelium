@@ -45,8 +45,8 @@ test_triage_macos_adopts_a_changed_key_for_all_macs_in_its_line_keeping_the_comm
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1.   com.example.mac speed: 5 → 2" "1 of 1 · macOS settings" "  5 → 2 ($state/macos.sh)" \
-    "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now" \
-    "Keep and adopt   macos: com.example.mac speed: 5 → 2   (commits to state)" "Go ahead? [Y/n]" "Apply complete"
+    "Keep and adopt this Mac's version  m" "Keep this Mac's version on this Mac only  l" "Skip for now  s" \
+    "Keep and adopt   macos: com.example.mac speed: 5 → 2   (commits to state)" "Go ahead?" "Apply complete"
   [[ $(cat "$state/macos.sh") == $'# Keys\nsetting com.example.mac speed int 5 # fast\nsetting com.example.mac other int 1' ]] ||
     fail "macos.sh: $(cat "$state/macos.sh")"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -90,7 +90,7 @@ test_triage_macos_offers_only_restore_and_skip_for_a_dict() {
   prefs com.example.mac '<key>shape</key><dict><key>a</key><string>b</string></dict>'
   run_tty e s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1 of 1 · macOS settings" "(dictionary) → flat ($state/macos.sh)" "s) Skip for now"
+  assert_order "$out" "1 of 1 · macOS settings" "(dictionary) → flat ($state/macos.sh)" "Skip for now  s"
   assert_not_contains "$out" "Keep this Mac's"
 }
 
@@ -102,7 +102,7 @@ test_triage_macos_refuses_a_declaration_spanning_lines_and_offers_the_editor() {
   assert_status 0
   assert_contains "$out" "Not adopted: com.example.mac speed: 5 → 2"
   assert_contains "$out" "macos.sh: line 1 declares com.example.mac speed over more than one line, so macelium won't edit it line by line."
-  assert_contains "$out" "Open $state/macos.sh in your editor to make the change yourself? [y/N]"
+  assert_contains "$out" "Open $state/macos.sh in your editor to make the change yourself?"
   assert_contains "$out" "Nothing to commit"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
 }
@@ -120,10 +120,10 @@ test_triage_macos_shows_the_three_values_of_an_overridden_key() {
   run_tty e s -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 of 1 · macOS settings" "  This Mac: 5" "  Local:    3 ($(local_list))" \
-    "  Shared:   2 ($state/macos.sh)" "r) Use the value this Mac's override sets" \
-    "h) Use the shared repo value, removing this Mac's override" \
-    "m) Keep and adopt this Mac's value, removing this Mac's override" \
-    "l) Keep this Mac's value on this Mac only, as its override" "s) Skip for now"
+    "  Shared:   2 ($state/macos.sh)" "Use the value this Mac's override sets  r" \
+    "Use the shared repo value, removing this Mac's override  h" \
+    "Keep and adopt this Mac's value, removing this Mac's override  m" \
+    "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
 }
 
 test_triage_macos_keeps_an_overridden_keys_value_on_this_mac_only() {
@@ -199,7 +199,7 @@ test_triage_macos_restores_the_shared_value_of_a_key_at_it_by_removing_the_overr
   prefs com.example.mac '<key>speed</key><integer>2</integer><key>other</key><integer>1</integer>'
   run_tty e h y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "  This Mac: 2" "r) Use the value this Mac's override sets" "h) Use the shared repo value, removing this Mac's override" "s) Skip for now"
+  assert_order "$out" "  This Mac: 2" "Use the value this Mac's override sets  r" "Use the shared repo value, removing this Mac's override  h" "Skip for now  s"
   assert_not_contains "$out" "Keep this Mac's value"
   assert_not_contains "$STUB_LOG" "defaults write"
   [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
@@ -327,8 +327,8 @@ test_triage_macos_keeps_touch_id_for_sudo_off_on_this_mac_only() {
   head=$(git -C "$state" rev-parse HEAD)
   run_tty e l y -- "$harness" apply
   assert_status 0
-  assert_order "$out" "off → on ($state/macos.sh)" "r) Use the repo's version" \
-    "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now"
+  assert_order "$out" "off → on ($state/macos.sh)" "Use the repo's version  r" \
+    "Keep and adopt this Mac's version  m" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
   [[ $(cat "$(local_list)") == 'unmanaged touch_id_sudo' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
   [[ $(stat -f %Lp "$(local_list)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_list)")"
   [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
@@ -363,8 +363,8 @@ test_triage_macos_drops_touch_id_for_sudo_only_this_macs_list_declares() {
   export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
   run_tty e l y -- "$harness" apply
   assert_status 0
-  assert_order "$out" "Shared:   not declared" "r) Use the value this Mac's override sets" "l) " "s) Skip for now"
-  assert_not_contains "$out" "m) "
+  assert_order "$out" "Shared:   not declared" "Use the value this Mac's override sets  r" "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
+  assert_not_contains "$out" "Keep and adopt"
   [[ $(cat "$(local_list)") == 'setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
   [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
   harness_plan
@@ -377,8 +377,8 @@ test_triage_macos_keeps_touch_id_for_sudo_both_lists_declare_off_on_this_mac_onl
   export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
   run_tty e l y -- "$harness" apply
   assert_status 0
-  assert_order "$out" "r) Use the repo's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now"
-  assert_not_contains "$out" "m) "
+  assert_order "$out" "Use the repo's version  r" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
+  assert_not_contains "$out" "Keep and adopt"
   [[ $(cat "$(local_list)") == 'unmanaged touch_id_sudo' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
   [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
   harness_plan

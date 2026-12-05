@@ -64,9 +64,9 @@ test_triage_brew_shows_the_three_values_of_an_overridden_entry() {
   assert_status 0
   assert_order "$out" "── Homebrew (1)" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  This Mac: linked" \
     "  Local:    brew \"node\", link: false # local ($(local_brewfile))" "  Shared:   brew \"node\" # shared ($state/Brewfile)" \
-    "r) Use the value this Mac's override sets" "h) Use the shared repo value, removing this Mac's override" \
-    "m) Keep and adopt this Mac's value, removing this Mac's override" \
-    "l) Keep this Mac's value on this Mac only, as its override" "s) Skip for now"
+    "Use the value this Mac's override sets  r" "Use the shared repo value, removing this Mac's override  h" \
+    "Keep and adopt this Mac's value, removing this Mac's override  m" \
+    "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
 }
 
 test_triage_brew_keeps_an_overridden_entrys_link_on_all_macs_and_removes_the_override_after_the_push() {
@@ -127,7 +127,7 @@ test_triage_brew_refuses_an_overridden_entry_inside_a_ruby_block_and_offers_the_
   assert_status 0
   assert_contains "$out" "Not adopted: Formula node needs to be unlinked."
   assert_contains "$out" "Brewfile: its line 2 is inside a Ruby block, so macelium won't edit it line by line."
-  assert_contains "$out" "Open $state/Brewfile in your editor to make the change yourself? [y/N]"
+  assert_contains "$out" "Open $state/Brewfile in your editor to make the change yourself?"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
   [[ $(cat "$(local_brewfile)") == 'brew "node", link: false' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
 }
@@ -142,7 +142,7 @@ test_triage_brew_refuses_a_pin_adopted_for_this_mac_beside_a_local_entry_spannin
   assert_status 1
   assert_contains "$out" "Not adopted: Formula node needs to be pinned."
   assert_contains "$out" "brew \"node\" is not on a single line of its own in the Brewfile or Brewfile.local, so macelium won't edit it line by line."
-  assert_contains "$out" "Open $(local_brewfile) in your editor to make the change yourself? [y/N]"
+  assert_contains "$out" "Open $(local_brewfile) in your editor to make the change yourself?"
   [[ $(cat "$(local_brewfile)") == $'brew "node",\n  args: []' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
   assert_not_contains "$STUB_LOG" "brew pin"
@@ -166,7 +166,7 @@ test_triage_brew_adopts_an_unpinned_shared_entry_for_this_mac_only_with_a_local_
   run_tty e l y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Homebrew (1)" "Formula node needs to be pinned." "1 of 1 · Homebrew" \
-    "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now"
+    "Keep and adopt this Mac's version  m" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
   [[ $(cat "$(local_brewfile)") == 'brew "node", args: ["x"] # lts' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   assert_not_contains "$STUB_LOG" "brew pin"
   run plan
