@@ -16,9 +16,9 @@ const synced = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n"
 // what chezmoi last wrote.
 func mergeSetup(t *testing.T, mac, repo string) (*Component, *component.Env, component.Item) {
 	t.Helper()
-	home := t.TempDir()
-	env := &component.Env{Home: home, StateDir: filepath.Join(home, ".local/state/macelium")}
-	target, source := filepath.Join(home, ".plain"), filepath.Join(t.TempDir(), "dot_plain")
+	home, checkout := t.TempDir(), t.TempDir()
+	env := &component.Env{Home: home, Repo: checkout, StateDir: filepath.Join(home, ".local/state/macelium")}
+	target, source := filepath.Join(home, ".plain"), filepath.Join(checkout, "dot_plain")
 	componenttest.Write(t, target, mac)
 	componenttest.Write(t, source, repo)
 	base, _ := basePath(env, target)
@@ -63,20 +63,69 @@ func TestMergeRefusesOverlappingEditsAndAStaleBase(t *testing.T) {
 	}
 }
 
-// A base already current is not rewritten, and chezmoi is not asked for
-// its source.
-func TestCaptureBasesLeavesACurrentBaseAlone(t *testing.T) {
-	componenttest.Stub(t, "chezmoi", `echo called >>"$CALLS"`)
-	calls := filepath.Join(t.TempDir(), "calls")
-	t.Setenv("CALLS", calls)
+// A merge that is the source as it is stays on this Mac on undo: it holds
+// both sides' edits, and adopting it changes nothing.
+func TestMergeUndoKeepsAMergeThatIsTheSource(t *testing.T) {
+	repo := "one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n"
+	c, env, item := mergeSetup(t, "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n", repo)
+	_, _, undo, err := c.Merge(env, []component.Item{item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := undo(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(item.Target); string(got) != repo {
+		t.Errorf("the target after undo: %q", got)
+	}
+}
+
+// Edits git merge-file cannot merge, as in a binary file, are an error,
+// not an overlap.
+func TestMergeTellsAnErrorFromAnOverlap(t *testing.T) {
+	dir := t.TempDir()
+	componenttest.Write(t, dir+"/base", "a\x00b\n")
+	componenttest.Write(t, dir+"/mac", "a\x00c\n")
+	componenttest.Write(t, dir+"/repo", "a\x00d\n")
+	if _, conflicts, err := merge(dir+"/base", dir+"/mac", dir+"/repo"); err == nil || conflicts != 0 {
+		t.Errorf("binary: %d conflicts, err %v", conflicts, err)
+	}
+	componenttest.Write(t, dir+"/base", "a\n")
+	componenttest.Write(t, dir+"/mac", "b\n")
+	componenttest.Write(t, dir+"/repo", "c\n")
+	if _, conflicts, err := merge(dir+"/base", dir+"/mac", dir+"/repo"); err != nil || conflicts != 1 {
+		t.Errorf("overlap: %d conflicts, err %v", conflicts, err)
+	}
+}
+
+// A current base is kept as it is, and the base of a target whose source
+// is no longer a plain file, or that chezmoi no longer manages, is removed.
+func TestCaptureBasesRemovesTheBasesOfTargetsNoLongerPlainFiles(t *testing.T) {
 	c, env, item := mergeSetup(t, synced, synced)
+	secret, gone := filepath.Join(env.Home, ".secret"), filepath.Join(env.Home, ".gone")
+	encrypted := filepath.Join(env.Repo, "encrypted_dot_secret.age")
+	componenttest.Write(t, encrypted, "x")
+	for _, target := range []string{secret, gone} {
+		path, _ := basePath(env, target)
+		if err := writePrivate(path, []byte("secret\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	componenttest.Stub(t, "chezmoi", `printf '{".plain": {"absolute": "`+item.Target+`", "sourceAbsolute": "`+item.Source+`"}, ".secret": {"absolute": "`+secret+`", "sourceAbsolute": "`+encrypted+`"}}'`)
 	captureBases(env, c.written)
-	if _, err := os.Stat(calls); err == nil {
-		t.Errorf("chezmoi ran for a current base")
-	}
 	if _, ok := validBase(env, item.Target, c.written[item.Target]); !ok {
-		t.Errorf("the base is no longer current")
+		t.Errorf("the plain file's base is gone")
 	}
+	for _, target := range []string{secret, gone} {
+		if path, _ := basePath(env, target); fileExists(path) {
+			t.Errorf("%s's base is kept", target)
+		}
+	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func TestDiffFilesKeepsTheHunksAndCountsTheLines(t *testing.T) {

@@ -308,3 +308,19 @@ test_triage_dotfiles_falls_back_to_whole_file_choices_for_a_template() {
   assert_not_contains "$out" "Merge both"
   assert_not_contains "$out" "Changed on this Mac"
 }
+
+# A merge that is the state repo's version as it is commits nothing, and
+# leaves this Mac with both sides' edits.
+test_triage_dotfiles_keeps_a_merge_that_is_the_state_repos_version() {
+  synced_dotfile .config/app/plain dot_config/app/plain
+  printf 'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
+  repo_edit dot_config/app/plain $'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n'
+  export_author
+  local before
+  before=$(remote_commits)
+  run_tty e b y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "✔ Merge both" "Nothing to commit: no adoption for all Macs was written." "Apply complete"
+  [[ $(cat "$HOME/.config/app/plain") == $'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight' ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
+  [[ $(remote_commits) == "$before" ]] || fail "it committed"
+}

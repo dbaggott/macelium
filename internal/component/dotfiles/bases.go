@@ -76,11 +76,14 @@ func validBase(env *component.Env, target, recorded string) (string, bool) {
 
 // captureBases keeps as its base each target with a plain-file source whose
 // contents are what chezmoi last wrote to it, written being those hashes by
-// target. A base that is already current is left as it is, so only a
-// target that needs a base asks chezmoi for its source. A failure costs
-// only the base, so it is not reported: the file shows as it would with no
-// base.
+// target, and removes the base of any target that no longer has a
+// plain-file source, so a file since encrypted keeps no plaintext copy. A
+// base that is already current is left as it is. One chezmoi managed names
+// every source, and with no base kept or wanted it is not run. A failure
+// costs only the base, so it is not reported: the file shows as it would
+// with no base.
 func captureBases(env *component.Env, written map[string]string) {
+	kept := keptBases(env)
 	want := map[string][]byte{}
 	for target, recorded := range written {
 		path, ok := basePath(env, target)
@@ -100,12 +103,17 @@ func captureBases(env *component.Env, written map[string]string) {
 		}
 		want[target] = data
 	}
-	if len(want) == 0 {
+	if len(want) == 0 && len(kept) == 0 {
 		return
 	}
 	sources, err := managedSources()
 	if err != nil {
 		return
+	}
+	for target, path := range kept {
+		if source, ok := sources[target]; !ok || sourceKind(source) != plainFile {
+			_ = os.Remove(path)
+		}
 	}
 	for target, data := range want {
 		if source, ok := sources[target]; ok && sourceKind(source) == plainFile {
@@ -113,6 +121,25 @@ func captureBases(env *component.Env, written map[string]string) {
 			_ = writePrivate(path, data)
 		}
 	}
+}
+
+// keptBases returns the path of each base kept, by its target.
+func keptBases(env *component.Env) map[string]string {
+	kept := map[string]string{}
+	if env.StateDir == "" {
+		return kept
+	}
+	dir := basesDir(env)
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".base-") {
+			return nil
+		}
+		if rel, err := filepath.Rel(dir, path); err == nil {
+			kept[filepath.Join(env.Home, rel)] = path
+		}
+		return nil
+	})
+	return kept
 }
 
 // managedSources returns the source of each file chezmoi manages, by
@@ -162,11 +189,12 @@ func writePrivate(path string, data []byte) error {
 }
 
 // Sides is what each side of a file edited on both sides changed since the
-// last sync, as diffs against its base, and whether those edits merge
-// without overlapping.
+// last sync, as diffs against its base, and whether those edits merge, or
+// else overlap. Edits git merge-file cannot merge at all, as in a binary
+// file, do neither.
 type Sides struct {
-	Mac, Repo FileDiff
-	Merges    bool
+	Mac, Repo       FileDiff
+	Merges, Overlap bool
 }
 
 // Sides returns the sides of the target of an item edited on both sides
@@ -209,8 +237,9 @@ func (c *Component) compareSides(env *component.Env, it *component.Item) {
 	if err != nil {
 		return
 	}
-	_, merges := merge(base, it.Target, it.Source)
-	c.sides[it.Target] = Sides{Mac: mac, Repo: repo, Merges: merges}
+	_, conflicts, err := merge(base, it.Target, it.Source)
+	merges := err == nil && conflicts == 0
+	c.sides[it.Target] = Sides{Mac: mac, Repo: repo, Merges: merges, Overlap: err == nil && conflicts > 0}
 	if merges {
 		it.Resolutions = append(it.Resolutions, component.MergeBoth)
 	}
@@ -242,21 +271,29 @@ func diffFiles(a, b string) (FileDiff, error) {
 }
 
 // merge returns the merge of the edits target and source each made to
-// base, and whether they merged with none overlapping.
-func merge(base, target, source string) ([]byte, bool) {
+// base, and how many of them overlap, or an error when git merge-file
+// cannot merge them at all.
+func merge(base, target, source string) (merged []byte, conflicts int, err error) {
 	cmd := exec.Command("git", "merge-file", "-p", "-q", target, base, source)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if cmd.Run() != nil {
-		return nil, false
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	err = cmd.Run()
+	// git merge-file exits with the number of conflicts, up to 127, and
+	// negative, so 255, on an error.
+	if status := run.Status(err); err != nil && (status < 1 || status > 127) {
+		return nil, 0, errors.New(run.Failure("git merge-file", strings.TrimSpace(errs.String()), status))
+	} else if err != nil {
+		return nil, status, nil
 	}
-	return out.Bytes(), true
+	return out.Bytes(), 0, nil
 }
 
 // Merge writes to this Mac each item's merge of the edits it and its
 // source made since the last sync, for Adopt to adopt, refusing an item
-// whose sides no longer merge or whose base is no longer current. undo puts
-// the targets written back as they were.
+// Adopt would refuse, or whose sides no longer merge or whose base is no
+// longer current. undo puts the targets written back as they were, but for
+// a merge that is the source as it is: that file now holds both sides'
+// edits, and adopting it changes nothing.
 func (c *Component) Merge(env *component.Env, items []component.Item) (merged []component.Item, refused []component.Refusal, undo func() error, err error) {
 	originals := map[string][]byte{}
 	undo = func() error {
@@ -268,14 +305,18 @@ func (c *Component) Merge(env *component.Env, items []component.Item) (merged []
 	}
 	for _, item := range items {
 		target := item.Target
+		if !inCheckout(env, item.Source) || sourceKind(item.Source) != plainFile {
+			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is no longer a plain file in the checkout"})
+			continue
+		}
 		base, ok := validBase(env, target, c.written[target])
 		if !ok {
 			refused = append(refused, component.Refusal{Item: item, Why: target + " no longer has a current copy of what was last synced"})
 			continue
 		}
-		result, ok := merge(base, target, item.Source)
-		if !ok {
-			refused = append(refused, component.Refusal{Item: item, Why: "the edits to " + target + " on this Mac and in the state repo now overlap"})
+		result, conflicts, merr := merge(base, target, item.Source)
+		if merr != nil || conflicts > 0 {
+			refused = append(refused, component.Refusal{Item: item, Why: "the edits to " + target + " on this Mac and in the state repo no longer merge"})
 			continue
 		}
 		data, rerr := os.ReadFile(target)
@@ -286,7 +327,9 @@ func (c *Component) Merge(env *component.Env, items []component.Item) (merged []
 		if werr := os.WriteFile(target, result, 0o600); werr != nil {
 			return merged, refused, undo, errors.Join(werr, os.WriteFile(target, data, 0o600))
 		}
-		originals[target] = data
+		if source, serr := os.ReadFile(item.Source); serr != nil || !bytes.Equal(source, result) {
+			originals[target] = data
+		}
 		merged = append(merged, item)
 	}
 	return merged, refused, undo, nil

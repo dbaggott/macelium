@@ -21,7 +21,8 @@ macelium refuses a state repo written to a newer contract than its own.
 - Whenever a check finds a dotfile whose contents are what chezmoi last
   wrote to it, macelium keeps them as the file's base, under
   `~/.local/state/macelium/dotfile-bases/` with mode 0600, for plain-file
-  sources only. A base counts while chezmoi's recorded hash still matches it.
+  sources only, and removes a base once its file is no longer a managed plain
+  file. A base counts while chezmoi's recorded hash still matches it.
 - A file edited on both sides with a base shows each side's changes since the
   last sync: `this Mac +A −R · <repo> +A −R` in its list line, and
   "Changed on this Mac" and "Changed in `<repo>`" diffs on its screen. `c`

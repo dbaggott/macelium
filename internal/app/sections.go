@@ -690,7 +690,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	switch {
 	case hasSides:
 		truncated = s.printSides(sides, diffLimit)
-		if !sides.Merges {
+		if sides.Overlap {
 			s.println()
 			s.println("  Edits overlap; choose one side.")
 		}
