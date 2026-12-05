@@ -81,7 +81,7 @@ func choiceKey(r component.Resolution) string {
 func choiceLabel(r component.Resolution) string {
 	switch r {
 	case component.AdoptAll:
-		return "Keep this Mac's version, and put it in the repo for all Macs"
+		return "Keep and adopt this Mac's version"
 	case component.AdoptLocal:
 		return "Keep this Mac's version on this Mac only"
 	case component.Restore:
@@ -106,7 +106,7 @@ func itemChoiceLabel(e entry, r component.Resolution) string {
 	}
 	switch r {
 	case component.AdoptAll:
-		return "Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override"
+		return "Keep and adopt this Mac's value, removing this Mac's override"
 	case component.AdoptLocal:
 		return "Keep this Mac's value on this Mac only, as its override"
 	case component.Restore:

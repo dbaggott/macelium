@@ -83,7 +83,7 @@ test_triage_apps_adopts_for_all_macs_with_adopt_in_one_commit_of_what_it_changed
   run_tty m y y -- "$tool" apply
   assert_status 0
   # A two-field line shows its summary only, as before values were added.
-  assert_order "$out" "1.   one: the thing differs" "1 of 1 · Apps" "m) Keep this Mac's version, and put it in the repo for all Macs" \
+  assert_order "$out" "1.   one: the thing differs" "1 of 1 · Apps" "m) Keep and adopt this Mac's version" \
     "l) Keep this Mac's version on this Mac only" "s) Skip for now"
   assert_not_contains "$out" "This Mac:"
   assert_not_contains "$out" "→"
@@ -224,7 +224,7 @@ test_triage_apps_adopts_a_listed_target_for_all_macs_with_the_apps_adopt() {
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1.   one: MM .config/app/greeting" "1 of 1 · Apps" \
-    "m) Keep this Mac's version, and put it in the repo for all Macs" "s) Skip for now"
+    "m) Keep and adopt this Mac's version" "s) Skip for now"
   assert_contains "$STUB_LOG" "adopt ~/.config/app/greeting"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "re-add"
@@ -316,7 +316,7 @@ test_example_app_shows_the_three_values_and_the_five_choices_of_an_overridden_co
   assert_order "$out" "1.   example: the color is red, not green" "1 of 1 · Apps" "  This Mac: red" "  Local:    green" \
     "  Shared:   blue ($state/apps/example)" "r) Use the value this Mac's override sets" \
     "h) Use the shared repo value, removing this Mac's override" \
-    "m) Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override" \
+    "m) Keep and adopt this Mac's value, removing this Mac's override" \
     "l) Keep this Mac's value on this Mac only, as its override" "s) Skip for now"
 }
 

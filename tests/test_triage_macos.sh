@@ -45,7 +45,7 @@ test_triage_macos_adopts_a_changed_key_for_all_macs_in_its_line_keeping_the_comm
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1.   com.example.mac speed: 5 → 2" "1 of 1 · macOS settings" "  5 → 2 ($state/macos.sh)" \
-    "m) Keep this Mac's version, and put it in the repo for all Macs" "l) Keep this Mac's version on this Mac only" "s) Skip for now" \
+    "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now" \
     "Put in the repo, all Macs   macos: com.example.mac speed: 5 → 2   (commits to state)" "Go ahead? [Y/n]" "Apply complete"
   [[ $(cat "$state/macos.sh") == $'# Keys\nsetting com.example.mac speed int 5 # fast\nsetting com.example.mac other int 1' ]] ||
     fail "macos.sh: $(cat "$state/macos.sh")"
@@ -122,7 +122,7 @@ test_triage_macos_shows_the_three_values_of_an_overridden_key() {
   assert_order "$out" "1 of 1 · macOS settings" "  This Mac: 5" "  Local:    3 ($(local_list))" \
     "  Shared:   2 ($state/macos.sh)" "r) Use the value this Mac's override sets" \
     "h) Use the shared repo value, removing this Mac's override" \
-    "m) Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override" \
+    "m) Keep and adopt this Mac's value, removing this Mac's override" \
     "l) Keep this Mac's value on this Mac only, as its override" "s) Skip for now"
 }
 

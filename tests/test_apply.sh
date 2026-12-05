@@ -440,10 +440,15 @@ test_apply_shows_a_files_diff_with_its_sides_labeled() {
   assert_status 0
   assert_order "$out" "2 files differ" "── Files (2)" "1.   ~/.zshrc   edited on this Mac    repo version: +1 −40" \
     "2.   ~/.vimrc   changed in the repo   repo version: +1 −1" \
-    "── 1 of 2 · ~/.zshrc · edited on this Mac" "--- this Mac" "+++ repo" "@@ -1,40 +1,1 @@" "export EDITOR=vim" "-line 26" \
+    "── 1 of 2 · ~/.zshrc · edited on this Mac" "- only on this Mac   + only in state" "@@ -1,40 +1,1 @@" "export EDITOR=vim" "-line 26" \
     "… 14 more lines (d to show all)" "Choose r, s, or d to show the whole diff:" "-line 40" \
     "── 2 of 2 · ~/.vimrc · changed in the repo" "+set nonumber" "No changes made."
-  assert_contains "$out" "  │ --- this Mac"
+  assert_contains "$out" "  │ - only on this Mac   + only in state"
+  assert_not_contains "$out" "+++ repo"
+  # This Mac's side is yellow and the repo's blue, a pair red-green color
+  # blindness keeps apart.
+  assert_contains "$sandbox/typescript" $'\033[33m- only on this Mac\033[0m   \033[94m+ only in state'
+  assert_contains "$sandbox/typescript" $'\033[33m-line 26'
   # The whole diff scrolls the choices away, so they are shown again.
   [[ $(grep -cx "  r) Use the repo's version" "$out") == 3 ]] || fail "the choices were not shown again after the whole diff"
   assert_not_contains "$out" "a/.zshrc"

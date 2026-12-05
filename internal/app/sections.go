@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 )
 
@@ -304,12 +305,13 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	}
 	ask := askable
 	if len(restorable) > 0 {
-		use := "Use your state repo's version of all " + strconv.Itoa(len(restorable))
+		repo := "Use your " + s.stateRepoName() + " repo's version"
+		use := repo + " of all " + strconv.Itoa(len(restorable))
 		if len(restorable) == 1 && len(askable) == 1 {
-			use = "Use your state repo's version of it"
+			use = repo + " of it"
 		}
 		if len(alone) > 0 {
-			use = fmt.Sprintf("Use your state repo's version of %d, and go through the other %d", len(restorable), len(alone))
+			use = fmt.Sprintf("%s of %d, and go through the other %d", repo, len(restorable), len(alone))
 		}
 		s.println()
 		answer, ok := s.askKey([]string{"r", "e", "s"}, use, "Go through each", "Skip these for now")
@@ -373,9 +375,18 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 		lines = lines[:limit]
 	}
 	// The gutter keeps a diff's lines apart from the headings and choices
-	// around it.
+	// around it. The side labels give way to a legend saying whose lines
+	// are whose.
 	for _, line := range lines {
-		s.println("  │ " + colorDiffLine(line, color))
+		switch line {
+		case "+++ repo":
+			continue
+		case "--- this Mac":
+			line = colorSide("-", "- only on this Mac", color) + "   " + colorSide("+", "+ only in "+s.stateRepoName(), color)
+		default:
+			line = colorDiffLine(line, color)
+		}
+		s.println("  │ " + line)
 	}
 	if more > 0 {
 		s.printf("  │ … %d more lines (d to show all)\n", more)
@@ -383,20 +394,38 @@ func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
 	return more > 0
 }
 
-// colorDiffLine colors a diff line: what the repo's version adds green,
-// what it removes red, and a hunk's header cyan. The side labels stay
-// plain.
+// The colors of a diff's two sides: yellow for this Mac's lines, blue for
+// the repo's, a pair that stays apart for red-green color blindness.
+const (
+	macColor  = "\033[33m"
+	repoColor = "\033[94m"
+)
+
+// colorSide colors text in the color of the side, - for this Mac's or +
+// for the repo's, when color is true.
+func colorSide(side, text string, color bool) string {
+	if !color {
+		return text
+	}
+	if side == "+" {
+		return repoColor + text + "\033[0m"
+	}
+	return macColor + text + "\033[0m"
+}
+
+// colorDiffLine colors a diff line: the repo's lines blue, this Mac's
+// yellow, and a hunk's header grey.
 func colorDiffLine(line string, color bool) string {
-	if !color || line == "--- this Mac" || line == "+++ repo" {
+	if !color {
 		return line
 	}
 	switch {
 	case strings.HasPrefix(line, "+"):
-		return "\033[32m" + line + "\033[0m"
+		return colorSide("+", line, color)
 	case strings.HasPrefix(line, "-"):
-		return "\033[31m" + line + "\033[0m"
+		return colorSide("-", line, color)
 	case strings.HasPrefix(line, "@@"):
-		return "\033[36m" + line + "\033[0m"
+		return "\033[90m" + line + "\033[0m"
 	}
 	return line
 }
@@ -438,10 +467,11 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 			labels[i] += " (removes it)"
 		}
 	}
+	color := s.env().Color
 	printChoices := func() {
 		s.println()
 		for i, label := range labels {
-			s.printf("  %s) %s\n", keys[i], label)
+			s.printf("  %s) %s\n", colorKey(keys[i], color), label)
 		}
 	}
 	printChoices()
@@ -463,6 +493,41 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 			return choices[i], true
 		}
 	}
+}
+
+// colorKey colors a choice's key in the color of the side it keeps: the
+// repo's for r and h, this Mac's for m and l.
+func colorKey(key string, color bool) string {
+	switch key {
+	case "r", "h":
+		return colorSide("+", key, color)
+	case "m", "l":
+		return colorSide("-", key, color)
+	}
+	return key
+}
+
+// stateRepoName returns what the state repo is called: the last part of
+// the URL its checkout fetches from, or else the checkout's directory name,
+// or "state" with no checkout.
+func (s *Session) stateRepoName() string {
+	if s.repoName != "" {
+		return s.repoName
+	}
+	if s.repo == "" {
+		return "state"
+	}
+	url, _ := run.Output("git", "-C", s.repo, "ls-remote", "--get-url")
+	url = strings.TrimSpace(url)
+	switch _, path, ok := parseGitURL(url); {
+	case ok:
+		s.repoName = path[strings.LastIndex(path, "/")+1:]
+	case url != "" && url != "origin":
+		s.repoName = strings.TrimSuffix(filepath.Base(strings.TrimSuffix(url, "/")), ".git")
+	default:
+		s.repoName = filepath.Base(s.repo)
+	}
+	return s.repoName
 }
 
 // keyQuestion asks for one of keys, and offers d to show the whole diff

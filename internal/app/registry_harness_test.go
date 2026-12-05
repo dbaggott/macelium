@@ -253,7 +253,7 @@ func TestAnOverriddenItemGetsTheThreeValuesAndRestoreShared(t *testing.T) {
 	want := "  thing: here → local\n" +
 		"  This Mac: here\n  Local:    local (/local/file)\n  Shared:   shared (shared/file)\n\n" +
 		"  r) Use the value this Mac's override sets\n  h) Use the shared repo value, removing this Mac's override\n" +
-		"  m) Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override\n" +
+		"  m) Keep and adopt this Mac's value, removing this Mac's override\n" +
 		"  l) Keep this Mac's value on this Mac only, as its override\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)

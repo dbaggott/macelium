@@ -41,7 +41,7 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
   before=$(remote_commits)
   run_tty e m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "m) Keep this Mac's version, and put it in the repo for all Macs" \
+  assert_order "$out" "m) Keep and adopt this Mac's version" \
     "Put in the repo, all Macs   ~/.config/app/plain   (commits to state)" "Apply complete"
   assert_not_contains "$out" "on this Mac only"
   assert_contains "$STUB_LOG" "chezmoi --source $state/home re-add $HOME/.config/app/plain"
@@ -90,7 +90,7 @@ test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_ma
   before=$(git -C "$state" rev-parse HEAD)
   run_tty e l y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "m) Keep this Mac's version, and put it in the repo for all Macs" \
+  assert_order "$out" "m) Keep and adopt this Mac's version" \
     "l) Keep this Mac's version on this Mac only" "Keep on this Mac only   ~/.zshrc" "Apply complete"
   [[ $(cat "$HOME/.zshrc.local") == $'export A=1\nexport B=2' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/.zshrc.local")"
@@ -114,7 +114,7 @@ test_triage_dotfiles_keeps_a_gitconfig_line_in_its_section_when_moving_it_to_the
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_a_line_was_removed() {
   dotfile .zshrc dot_zshrc $'shared\nsource ~/.zshrc.local\n' $'shared\nexport A=1\n'
   run_tty e s -- "$tool" apply
-  assert_order "$out" "m) Keep this Mac's version, and put it in the repo for all Macs" "s) Skip for now" \
+  assert_order "$out" "m) Keep and adopt this Mac's version" "s) Skip for now" \
     "No changes made."
   assert_not_contains "$out" "on this Mac only"
 }
@@ -122,7 +122,7 @@ test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_a_line_was_remove
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_the_source_does_not_read_the_companion() {
   dotfile .zshrc dot_zshrc $'shared\n' $'shared\nexport A=1\n'
   run_tty e s -- "$tool" apply
-  assert_order "$out" "m) Keep this Mac's version, and put it in the repo for all Macs" "s) Skip for now" \
+  assert_order "$out" "m) Keep and adopt this Mac's version" "s) Skip for now" \
     "No changes made."
   assert_not_contains "$out" "on this Mac only"
 }

@@ -65,7 +65,7 @@ test_triage_brew_shows_the_three_values_of_an_overridden_entry() {
   assert_order "$out" "── Homebrew (1)" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  This Mac: linked" \
     "  Local:    brew \"node\", link: false # local ($(local_brewfile))" "  Shared:   brew \"node\" # shared ($state/Brewfile)" \
     "r) Use the value this Mac's override sets" "h) Use the shared repo value, removing this Mac's override" \
-    "m) Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override" \
+    "m) Keep and adopt this Mac's value, removing this Mac's override" \
     "l) Keep this Mac's value on this Mac only, as its override" "s) Skip for now"
 }
 
@@ -166,7 +166,7 @@ test_triage_brew_adopts_an_unpinned_shared_entry_for_this_mac_only_with_a_local_
   run_tty e l y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Homebrew (1)" "Formula node needs to be pinned." "1 of 1 · Homebrew" \
-    "m) Keep this Mac's version, and put it in the repo for all Macs" "l) Keep this Mac's version on this Mac only" "s) Skip for now"
+    "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now"
   [[ $(cat "$(local_brewfile)") == 'brew "node", args: ["x"] # lts' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   assert_not_contains "$STUB_LOG" "brew pin"
   run plan

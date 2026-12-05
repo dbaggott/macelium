@@ -56,7 +56,7 @@ test_triage_mise_adopts_a_missing_runtime_for_all_macs_in_its_source_then_conver
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── mise (1)" "go  1.23.0 (missing)" "1 of 1 · mise" \
-    "m) Keep this Mac's version, and put it in the repo for all Macs" "l) Keep this Mac's version on this Mac only" \
+    "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" \
     "s) Skip for now" "Put in the repo, all Macs" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Apply complete"
   assert_order "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23" \
     "chezmoi apply --force $(shared_config)"
@@ -255,7 +255,7 @@ test_triage_mise_shows_the_requests_of_a_runtime_config_local_toml_overrides() {
   assert_order "$out" "── mise (1)" "node  22.1.0 (missing)" "1 of 1 · mise" "  This Mac: not installed" \
     "  Local:    22 (~/.config/mise/config.local.toml)" "  Shared:   20 ($(shared_config))" \
     "r) Use the value this Mac's override sets" "h) Use the shared repo value, removing this Mac's override" \
-    "m) Keep this Mac's value, and put it in the repo for all Macs, removing this Mac's override" \
+    "m) Keep and adopt this Mac's value, removing this Mac's override" \
     "l) Keep this Mac's value on this Mac only, as its override" "s) Skip for now"
 }
 

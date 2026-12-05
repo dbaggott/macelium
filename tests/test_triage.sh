@@ -37,7 +37,7 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
   assert_order "$out" "1 file differs · 1 Homebrew item differs" "── Files (1) " "1.   ~/.zshrc   changed in the repo" \
     "r) Use your state repo's version of it" "e) Go through each" "s) Skip these for now" "Choose r, e or s:" \
     "── Homebrew (1) " "1.   formula extra" "1 of 1 · Homebrew" "installed → not listed" "r) Use the repo's version (removes it)" \
-    "m) Keep this Mac's version, and put it in the repo for all Macs" "l) Keep this Mac's version on this Mac only" \
+    "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" \
     "s) Skip for now" "Choose r, m, l or s:" \
     "── Ready to apply " "Use the repo's version   ~/.zshrc" "Skip for now             brew: formula extra" "Go ahead? [Y/n]" "Apply complete"
   (($(grep -o "Choose r, m, l or s:" "$out" | wc -l) == 2)) || fail "the empty answer was not asked again"
