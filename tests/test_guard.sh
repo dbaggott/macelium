@@ -87,10 +87,10 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   assert_status 2
   assert_contains "$out" "pre-commit: $dir/pre-commit is not macelium's; reinstalling moves it to pre-commit.local, which runs first"
   # A hook not macelium's is asked about on its own.
-  run_tty 1 1 y -- "$tool" apply
+  run_tty r r y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (2)" "pre-commit hook (secret scan)   not macelium's" \
-    "── 1 of 2 · pre-commit hook (secret scan) · not macelium's" "1) Reinstall macelium's hook" "2) Skip for now" "Choose 1–2 [2]:" \
+    "── 1 of 2 · pre-commit hook (secret scan) · not macelium's" "r) Reinstall macelium's hook" "s) Skip for now" "Choose r or s:" \
     "── 2 of 2 · pre-push hook (secret scan) · not macelium's" "Install   pre-commit hook (secret scan)" "Go ahead? [Y/n]"
   assert_not_contains "$out" "Go through each"
   grep -qx '# macelium-guard v[0-9]*' "$dir/pre-commit" || fail "pre-commit is not macelium's"
@@ -122,9 +122,9 @@ test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
   for change in deleted unmarked version content mode; do
     case $change in
       deleted) rm "$dir/pre-push" ; want="pre-push: missing from $dir" answers=(y) ;;
-      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="pre-push: $dir/pre-push is not macelium's" answers=(1 y) ;;
+      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="pre-push: $dir/pre-push is not macelium's" answers=(r y) ;;
       version) sed -i '' 's/^# macelium-guard v.*/# macelium-guard v0/' "$dir/pre-push" ; want="pre-push: macelium-guard v0, and this macelium writes v" answers=(y) ;;
-      content) echo 'exit 0' >>"$dir/pre-push" ; want="pre-push: differs from what this macelium writes" answers=(1 y) ;;
+      content) echo 'exit 0' >>"$dir/pre-push" ; want="pre-push: differs from what this macelium writes" answers=(r y) ;;
       mode) chmod -x "$dir/pre-push" ; want="pre-push: $dir/pre-push is not executable, so git does not run it" answers=(y) ;;
     esac
     run plan
@@ -139,7 +139,7 @@ test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
       assert_order "$out" "guard hook needs installing"
       assert_not_contains "$out" "── Guard hooks"
     else
-      assert_contains "$out" "1) Reinstall macelium's hook"
+      assert_contains "$out" "r) Reinstall macelium's hook"
     fi
     # Reinstalling over the unmarked hook moved it aside, where it would run
     # first and keep the next change from starting from macelium's alone.
@@ -225,7 +225,7 @@ test_guard_skips_a_hook_it_cannot_install_and_still_commits_an_adoption() {
   printf '#!/bin/bash\necho own local\n' >"$dir/pre-push.local"
   chmod +x "$dir/pre-push" "$dir/pre-push.local"
   before=$(git --git-dir="$sandbox/state.git" rev-list --count HEAD)
-  run_tty 2 y y -- "$tool" apply
+  run_tty m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (1)" "merge them into $dir/pre-push.local and remove $dir/pre-push before reinstalling (skipped)" \
     "Put in the repo, all Macs   brew: cask firefox" "Skip for now                pre-push hook (secret scan)" "Go ahead? [Y/n]" "Apply complete"

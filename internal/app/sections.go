@@ -304,15 +304,15 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	}
 	ask := askable
 	if len(restorable) > 0 {
-		use := "Use the repo's version of all " + strconv.Itoa(len(restorable))
+		use := "Use your state repo's version of all " + strconv.Itoa(len(restorable))
 		if len(restorable) == 1 && len(askable) == 1 {
-			use = "Use the repo's version of it"
+			use = "Use your state repo's version of it"
 		}
 		if len(alone) > 0 {
-			use = fmt.Sprintf("Use the repo's version of %d, and go through the other %d", len(restorable), len(alone))
+			use = fmt.Sprintf("Use your state repo's version of %d, and go through the other %d", len(restorable), len(alone))
 		}
 		s.println()
-		answer, ok := s.askKey([]string{"r", "m", "s"}, use, "Go through each", "Skip these for now")
+		answer, ok := s.askKey([]string{"r", "e", "s"}, use, "Go through each", "Skip these for now")
 		if !ok {
 			return nil, false
 		}
@@ -346,9 +346,8 @@ func (s *Session) askKey(keys []string, choices ...string) (string, bool) {
 	for i, c := range choices {
 		s.printf("  %s) %s\n", keys[i], c)
 	}
-	question := "Choose " + strings.Join(keys[:len(keys)-1], ", ") + " or " + keys[len(keys)-1]
 	for {
-		answer, ok := s.ask(question, "")
+		answer, ok := s.ask(keyQuestion(keys, false), "")
 		if !ok {
 			return "", false
 		}
@@ -430,34 +429,29 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		truncated = s.printDiff(d, diffLimit)
 	}
 	choices := e.choices()
-	def := len(choices)
+	keys := make([]string, len(choices))
 	labels := make([]string, len(choices))
 	for i, r := range choices {
+		keys[i] = choiceKey(r)
 		labels[i] = itemChoiceLabel(e, r)
 		if r == component.Restore && item.Destructive {
 			labels[i] += " (removes it)"
-		} else if r == component.Restore && !item.Prompts && !item.Alone {
-			def = i + 1
 		}
 	}
 	printChoices := func() {
 		s.println()
 		for i, label := range labels {
-			s.printf("  %d) %s\n", i+1, label)
+			s.printf("  %s) %s\n", keys[i], label)
 		}
 	}
 	printChoices()
-	question := fmt.Sprintf("Choose 1–%d", len(choices))
 	for {
-		q := question
-		if truncated {
-			q += ", or d to show the whole diff"
-		}
-		answer, ok := s.ask(q, strconv.Itoa(def))
+		answer, ok := s.ask(keyQuestion(keys, truncated), "")
 		if !ok {
 			return "", false
 		}
-		if truncated && strings.EqualFold(answer, "d") {
+		answer = strings.ToLower(strings.TrimSpace(answer))
+		if truncated && answer == "d" {
 			s.println()
 			s.printDiff(d, 0)
 			truncated = false
@@ -465,10 +459,19 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 			printChoices()
 			continue
 		}
-		if i, err := strconv.Atoi(answer); err == nil && i >= 1 && i <= len(choices) {
-			return choices[i-1], true
+		if i := slices.Index(keys, answer); i >= 0 {
+			return choices[i], true
 		}
 	}
+}
+
+// keyQuestion asks for one of keys, and offers d to show the whole diff
+// when withDiff is true.
+func keyQuestion(keys []string, withDiff bool) string {
+	if withDiff {
+		return "Choose " + strings.Join(keys, ", ") + ", or d to show the whole diff"
+	}
+	return "Choose " + strings.Join(keys[:len(keys)-1], ", ") + " or " + keys[len(keys)-1]
 }
 
 // printValues prints an item's values: this Mac's and the declared one,

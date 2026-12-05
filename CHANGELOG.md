@@ -16,6 +16,19 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium init` writes it.
 
+## 0.24.0
+
+- Each item's choices in `apply` are keyed by letter instead of numbered,
+  and none is the default: `r` uses the repo's version, `m` keeps this
+  Mac's version and puts it in the repo for all Macs, `l` keeps it on this
+  Mac only, `h` uses the shared repo value over this Mac's override, and
+  `s` skips it for now. With a diff cut short, `d` still shows all of it.
+- A section's choices are `r` to use your state repo's version, `e` to go
+  through each, and `s` to skip, in place of `r`, `m` and `s`.
+- The offer of a newer macelium reads "Upgrade macelium, then proceed",
+  "Proceed without upgrading" and "Exit", and the upgraded `apply` opens
+  with "Upgraded macelium to <version>."
+
 ## 0.23.0
 
 - `apply` no longer prints the plan, which stays `plan`'s. It says in one
