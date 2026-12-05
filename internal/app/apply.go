@@ -37,8 +37,11 @@ func (s *Session) Apply() int {
 		return 1
 	}
 	upgradedFrom := os.Getenv("MACELIUM_UPGRADED_FROM")
+	s.useStepLog(s.applyLog())
+	s.runHeader = "macelium " + s.Version + " apply"
 	if upgradedFrom != "" {
 		s.printf("\nUpgraded macelium to %s.\n\n", s.Version)
+		s.runHeader += ", upgraded from " + upgradedFrom
 	}
 	s.findCheckout()
 	if s.manifestFailed {
@@ -110,11 +113,13 @@ func (s *Session) Apply() int {
 	if !ok {
 		return status
 	}
+	s.recordDecisions(decisions)
 	upgrade := false
 	if len(upgrades) > 0 {
 		if upgrade, ok = s.askUpgrades(upgrades); !ok {
 			return 1
 		}
+		s.recordUpgrades(upgrades, upgrade)
 	}
 	changes := upgrade
 	for _, d := range decisions {
@@ -122,6 +127,7 @@ func (s *Session) Apply() int {
 	}
 	if !changes {
 		s.println("\nNo changes made.")
+		s.recordEnd("Outcome: no changes made.")
 		return 0
 	}
 	// A skipped item a restore would still change, or an adopted one no edit
@@ -137,6 +143,7 @@ func (s *Session) Apply() int {
 		for i, r := range refused {
 			lines[i] = refusalLine(r.Refusal)
 		}
+		s.recordRefusals("A restore would still change these, which were skipped, or adopted with no edit that can stop it:", refused)
 		s.println("\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:")
 		s.println(component.Indent(strings.Join(lines, "\n")))
 		s.println("brew bundle cannot be kept from them. Choose \"" + choiceLabel(component.Restore) + "\" for them, or edit the Brewfile yourself, then run macelium apply again.")
@@ -149,9 +156,12 @@ func (s *Session) Apply() int {
 	}
 	s.printReady(decisions, n)
 	s.println()
-	if s.confirm("Go ahead?", true) != 0 {
+	if answer := s.confirm("Go ahead?", true); answer != 0 {
+		s.record("Go ahead? " + answerWord(answer))
 		s.println("No changes made.")
+		s.recordEnd("Outcome: no changes made.")
 		return 0
 	}
+	s.record("Go ahead? yes")
 	return s.execute(decisions, upgrade)
 }

@@ -253,7 +253,8 @@ test_triage_offers_this_mac_only_when_a_secret_is_to_move_to_the_overlay() {
 
 # R23: plan --notify writes nothing macelium writes but the remote-tracking
 # refs its fetch updates: not the state repo's working tree, index, local
-# branches, HEAD, config or hooks, any overlay file, or the state directory.
+# branches, HEAD, config or hooks, any overlay file, the state directory or
+# the apply log.
 test_plan_notify_changes_nothing_macelium_writes() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' \
     macos.sh $'setting com.example.notify greeting string hello\n' \
@@ -265,6 +266,8 @@ test_plan_notify_changes_nothing_macelium_writes() {
   printf '' >"$(overlay Brewfile.exclude)"
   printf 'setting com.example.notify other string x\n' >"$(overlay macos.local.sh)"
   echo old >"$HOME/.local/state/macelium/apps-hooks.sha"
+  mkdir -p "$HOME/Library/Logs"
+  echo earlier >"$HOME/Library/Logs/macelium-apply.log"
   # A hook missing and one changed, which the guard check reports.
   local hooks
   hooks=$(git -C "$state" rev-parse --path-format=absolute --git-common-dir)/hooks
@@ -283,8 +286,8 @@ test_plan_notify_changes_nothing_macelium_writes() {
     git -C "$state" rev-parse HEAD
     git -C "$state" symbolic-ref HEAD
     cat "$state/.git/config"
-    ls -lR "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium"
-    cat "$hooks"/* "$HOME/.config/macelium"/* "$HOME/.local/state/macelium"/*
+    ls -lR "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs"
+    cat "$hooks"/* "$HOME/.config/macelium"/* "$HOME/.local/state/macelium"/* "$HOME/Library/Logs"/*
     find "$state" -path "$state/.git" -prune -o -type f -print | sort | xargs shasum
   }
   local before

@@ -129,6 +129,7 @@ func (s *Session) offerSelfUpgrade(refusal string) (int, bool) {
 		return 1, true
 	}
 	n, _ := strconv.Atoi(answer)
+	s.record("Self-upgrade: " + availableLine(release) + ". Answer: " + choices[n-1])
 	switch choices[n-1] {
 	case upgrade:
 		s.upgradeSelf(u)
@@ -138,6 +139,7 @@ func (s *Session) offerSelfUpgrade(refusal string) (int, bool) {
 		return 0, false
 	}
 	s.println("No changes made.")
+	s.recordEnd("Outcome: no changes made.")
 	return 0, true
 }
 

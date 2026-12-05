@@ -15,6 +15,16 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium init` writes it.
 
+## 0.26.0
+
+- `apply` records its triage in `~/Library/Logs/macelium-apply.log`,
+  between its steps' output: a header for the run, the self-upgrade offer
+  and its answer, the decisions as soon as they are made, the answers to
+  the upgrades question, the go-ahead and the "for this Mac only instead?"
+  offers, each refusal, `$EDITOR` offer and its outcome, each stop with its
+  reason, and how the run ended. Items are named by their component and
+  key, never by their values. Before, the log held only the steps' output.
+
 ## 0.25.0
 
 - `macelium settings` is gone, with its `--file` option: `apply` writes
