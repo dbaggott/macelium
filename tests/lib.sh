@@ -8,8 +8,9 @@ eof=$'\x04'
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 tool=$root/macelium
-# The test build of macelium, with the hidden commands and the stand-ins
-# for setup's bootstrap and init that tests/run.sh builds.
+# The test build of macelium that tests/run.sh builds, with the hidden
+# commands, __capture and __bootstrap among them, which run one of setup's
+# steps on its own, and the stand-ins for those steps.
 harness=$root/tests/.build/macelium-harness
 # shellcheck disable=SC2034 # the tests read it
 version=$(cat "$root/VERSION")
@@ -210,7 +211,7 @@ assert_refused() {
   assert_contains "$out" "Save the old chezmoi source if it holds anything not saved elsewhere"
   assert_contains "$out" "Keep a copy of any age or gpg key file"
   assert_contains "$out" "Run \`chezmoi purge\`"
-  assert_contains "$out" "The files left in place are what \`macelium init\` captures."
+  assert_contains "$out" "The files left in place are what \`macelium setup\` captures."
   assert_not_contains "$out" "checkout not found"
   assert_not_contains "$STUB_LOG" "chezmoi init"
   assert_not_contains "$STUB_LOG" "sudo"

@@ -348,8 +348,7 @@ func findBrew() bool {
 	return false
 }
 
-// Bootstrap sets up this Mac from the checkout, or from the one chezmoi's
-// config names when checkout is "".
+// Bootstrap sets up this Mac from the checkout, the step setup ends on.
 func (s *Session) Bootstrap(checkout string) int {
 	if !s.requireTerminal() {
 		return 1
@@ -359,28 +358,18 @@ func (s *Session) Bootstrap(checkout string) int {
 		s.printError("Homebrew is not installed: see https://brew.sh")
 		return 1
 	}
-	rerun := "macelium bootstrap"
-	dir := ""
-	if checkout != "" {
-		abs, err := filepath.Abs(checkout)
-		if err == nil {
-			abs, err = filepath.EvalSymlinks(abs)
-		}
-		if err != nil || !paths.IsDir(abs) {
-			s.printError("no directory " + checkout)
-			return 1
-		}
-		dir = abs
+	dir, err := filepath.Abs(checkout)
+	if err == nil {
+		dir, err = filepath.EvalSymlinks(dir)
+	}
+	if err != nil || !paths.IsDir(dir) {
+		s.printError("no directory " + checkout)
+		return 1
 	}
 	if !s.refuseForeignChezmoi() {
 		return 1
 	}
-	if dir != "" {
-		s.useCheckout(dir)
-		rerun += " " + shellQuote(dir)
-	} else {
-		s.findCheckout()
-	}
+	s.useCheckout(dir)
 	if s.repo == "" {
 		s.printError(s.repoDetail)
 		return 1
@@ -481,7 +470,7 @@ func (s *Session) Bootstrap(checkout string) int {
 	s.printWarnings()
 	s.println()
 	if failed > 0 {
-		s.printf("Bootstrap finished with %d failed: fix what is shown above, or in %s, and run `%s` again; finished steps are skipped.\n", failed, s.bootstrapLog(), rerun)
+		s.printf("Bootstrap finished with %d failed: fix what is shown above, or in %s, and run `macelium setup` again; finished steps are skipped.\n", failed, s.bootstrapLog())
 		return 1
 	}
 	s.printOutcome("Bootstrap complete")

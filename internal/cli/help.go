@@ -6,7 +6,7 @@ import (
 )
 
 // commands is the commands macelium --help lists, in its order.
-var commands = []string{"setup", "init", "bootstrap", "plan", "apply", "help"}
+var commands = []string{"setup", "plan", "apply", "help"}
 
 // synopsis returns a command's synopsis, the arguments after `macelium`, or
 // "" when there is no such command; "" names macelium itself.
@@ -16,10 +16,6 @@ func synopsis(command string) string {
 		return "<command> [<options>]"
 	case "setup":
 		return "setup [<owner>/<repo>|<git URL>] [<path>]"
-	case "init":
-		return "init [--public] <path>"
-	case "bootstrap":
-		return "bootstrap [<checkout>]"
 	case "plan":
 		return "plan [--notify]"
 	case "apply":
@@ -36,8 +32,6 @@ at its root, listing its packages, runtimes, files and macOS settings.
 
 Commands:
   setup      Find or create the state repo, and set this Mac up from it
-  init       Capture this Mac into a new state repo
-  bootstrap  Set up this Mac from a state repo
   plan       Show how this Mac differs from the state repo
   apply      Bring this Mac in line with the state repo
   help       Show the help for macelium or one of its commands
@@ -48,32 +42,21 @@ Options:
 
 Run ` + "`macelium <command> --help`" + ` for a command's options.
 `,
-	"setup": `Set this Mac up from its state repo, cloning it to <path> and bootstrapping
-it. With no arguments it guides you: it finds the state repo on GitHub, as
-<you>/macelium-state, or on another git host, or, when there is none,
-captures this Mac into a new one with init, scans it for secrets with
-gitleaks, and pushes it once you say to. Running it again goes on from where
-it stopped. It needs a terminal.
+	"setup": `Set this Mac up from its state repo. With no arguments it guides you. It
+looks on this Mac first: when this Mac is set up from a state repo already,
+it offers to set it up again from there, and otherwise it offers a clone of
+a state repo in the current directory or directly in ~/Developer, ~/git,
+~/src, ~/code, ~/Projects or your home directory. Failing those, it finds the
+state repo on GitHub, as <you>/macelium-state, or on another git host, and
+clones it, or, when there is none, captures this Mac into a new one, scans it
+for secrets with gitleaks, and pushes it once you say to. Then it sets this
+Mac up from it, which can run again at any point. Running setup again goes on
+from where it stopped. It needs a terminal.
 
-<path> defaults to the state repo's name in the first of ~/Developer, ~/git,
+<owner>/<repo> or <git URL> names the state repo, and <path> where its clone
+is or goes. Without <path>, it is a clone of that repo in one of the
+directories above, else the repo's name in the first of ~/Developer, ~/git,
 ~/src, ~/code and ~/Projects this Mac has, else in your home directory.
-
-Options:
-  -h, --help  Show this help
-`,
-	"init": `Capture this Mac into a new state repo at <path>, a missing or empty
-directory: a Brewfile of what Homebrew installed, your name and email, and,
-each on a yes, ~/.gitconfig, ~/.zshrc and the mise config. It commits once,
-and neither pushes nor bootstraps.
-
-Options:
-  --public    Say, when offering each file, that the repo will be public
-  -h, --help  Show this help
-`,
-	"bootstrap": `Set up this Mac from <checkout>, or else from the checkout chezmoi's config
-names: initialize chezmoi, apply the files, then run each chezmoi script,
-brew bundle, mise install, the macOS settings and the apps hooks, each as a
-step of its own. It can run again at any point. It needs a terminal.
 
 Options:
   -h, --help  Show this help

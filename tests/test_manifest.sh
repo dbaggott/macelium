@@ -10,7 +10,7 @@ test_newer_contract_asks_for_an_upgrade_and_runs_nothing() {
   assert_contains "$err" "is written to contract 3, and this macelium reads contract 2: upgrade macelium"
   assert_not_contains "$err" "holds more than declarations"
 
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_status 1
   assert_contains "$out" "upgrade macelium"
 

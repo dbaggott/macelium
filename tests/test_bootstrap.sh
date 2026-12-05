@@ -3,17 +3,20 @@
 
 test_bootstrap_refuses_a_directory_without_manifest() {
   mkdir -p "$sandbox/not-state"
-  run_tty -- "$tool" bootstrap "$sandbox/not-state"
+  run_tty -- "$harness" __bootstrap "$sandbox/not-state"
   assert_status 1
-  assert_contains "$out" "macelium bootstrap: no macelium.conf in $sandbox/not-state"
+  assert_contains "$out" "macelium setup: no macelium.conf in $sandbox/not-state"
 }
 
-test_bootstrap_without_argument_uses_chezmoi_source_path() {
+test_setup_on_a_mac_set_up_already_bootstraps_the_checkout_chezmoi_names() {
   # The stray line stops the bootstrap at its preflight, naming the list.
   make_state macelium.conf $'contract 1\n' \
     macos.sh $'defaults write com.example key -bool true\n'
-  run_tty -- "$tool" bootstrap
+  chezmoi_config "$state"
+  run_tty '' -- "$tool" setup
   assert_status 1
+  assert_order "$out" "This Mac is set up from $state ($sandbox/state.git)." "1) Set it up again from there" \
+    "2) Use a different state repo" "==> Setting up this Mac from $state"
   assert_contains "$STUB_LOG" "chezmoi source-path"
   assert_contains "$out" "$state/macos.sh:1: defaults write com.example key -bool true"
 }
@@ -25,7 +28,7 @@ notes_state() {
 
 test_bootstrap_prints_init_notes_before_chezmoi_init() {
   notes_state
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_order "$out" "NOTES: chezmoi asks for your name." "==> chezmoi init" "STUB chezmoi init"
 }
 
@@ -33,7 +36,7 @@ test_bootstrap_skips_init_notes_with_a_chezmoi_config() {
   notes_state
   mkdir -p "$HOME/.config/chezmoi"
   touch "$HOME/.config/chezmoi/chezmoi.toml"
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_contains "$out" "STUB chezmoi init"
   assert_not_contains "$out" "NOTES:"
 }
@@ -42,7 +45,7 @@ test_bootstrap_skips_init_notes_with_a_chezmoi_config() {
 
 test_bootstrap_opens_with_the_banner() {
   make_state macelium.conf $'contract 1\n'
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_order "$out" "________" "m a c e l i u m" "Checking what the bootstrap needs from macOS..."
 }
 
@@ -91,7 +94,7 @@ test_banner_ends_on_a_blank_line() {
 test_bootstrap_says_what_it_does_before_sudo_asks() {
   make_state macelium.conf $'contract 1\n' Brewfile $'cask "example"\n'
   export STUB_SUDO_ASKS=1
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_order "$out" "Macelium will now configure your computer according to your specifications." \
     "password one or more times as part of installation." "STUB sudo Password:"
 }
@@ -241,7 +244,7 @@ test_logged_step_returns_at_once_when_its_command_does() {
 test_bootstrap_applies_a_script_whose_path_has_a_space() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_MANAGED=$'.local/run once/setup.sh\n.local/other.sh\n'
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   # The log joins arguments with spaces, so it shows a split path as one
   # apply line for each fragment.
   local applies
@@ -253,7 +256,7 @@ test_bootstrap_applies_a_script_whose_path_has_a_space() {
 test_bootstrap_script_reading_input_leaves_the_list_alone() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_MANAGED=$'.local/first.sh\n.local/second.sh\n' STUB_CHEZMOI_APPLY_READS=1
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_contains "$STUB_LOG" "chezmoi apply --source $state $HOME/.local/first.sh"
   assert_contains "$STUB_LOG" "chezmoi apply --source $state $HOME/.local/second.sh"
   assert_not_contains "$STUB_LOG" "read stdin: .local/"
@@ -263,13 +266,13 @@ test_bootstrap_script_reading_input_leaves_the_list_alone() {
 # A chezmoi setup that is not macelium's is refused, with a checkout named
 # and with none, before anything changes. The checkout named is a state repo.
 
-# Bootstraps with the checkout and without, each refused.
+# Bootstraps the checkout, and runs setup with no argument, each refused.
 assert_bootstrap_refused() {
   listing_now
-  run_tty -- "$tool" bootstrap "$state"
-  assert_refused bootstrap
-  run_tty -- "$tool" bootstrap
-  assert_refused bootstrap
+  run_tty -- "$harness" __bootstrap "$state"
+  assert_refused setup
+  run_tty -- "$tool" setup
+  assert_refused setup
 }
 
 test_bootstrap_refuses_a_config_naming_a_git_tree_without_manifest() {
@@ -290,9 +293,9 @@ test_bootstrap_refuses_a_config_naming_a_missing_source() {
 test_bootstrap_names_a_missing_directory_before_refusing_a_setup() {
   other_source
   chezmoi_config "$other"
-  run_tty -- "$tool" bootstrap "$sandbox/missing"
+  run_tty -- "$harness" __bootstrap "$sandbox/missing"
   assert_status 1
-  assert_contains "$out" "macelium bootstrap: no directory $sandbox/missing"
+  assert_contains "$out" "macelium setup: no directory $sandbox/missing"
   assert_not_contains "$out" "not macelium's"
 }
 
@@ -315,15 +318,16 @@ test_bootstrap_takes_a_config_naming_another_checkout() {
   local named=$state
   git clone -q "$sandbox/state.git" "$sandbox/second"
   chezmoi_config "$named"
-  run_tty -- "$tool" bootstrap "$sandbox/second"
+  run_tty -- "$harness" __bootstrap "$sandbox/second"
   assert_contains "$out" "STUB chezmoi init"
   assert_not_contains "$out" "not macelium's"
 }
 
-test_bootstrap_takes_a_config_naming_the_chezmoiroot_directory() {
+test_setup_takes_a_config_naming_the_chezmoiroot_directory() {
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_zshrc $'x\n'
   chezmoi_config "$state/home"
-  run_tty -- "$tool" bootstrap
+  run_tty '' -- "$tool" setup
+  assert_contains "$out" "==> Setting up this Mac from $state"
   assert_contains "$out" "STUB chezmoi init"
   assert_not_contains "$out" "not macelium's"
 }
@@ -331,7 +335,7 @@ test_bootstrap_takes_a_config_naming_the_chezmoiroot_directory() {
 test_bootstrap_takes_no_config_and_an_empty_source_directory() {
   make_state macelium.conf $'contract 1\n'
   mkdir -p "$HOME/.local/share/chezmoi"
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_contains "$out" "STUB chezmoi init"
   assert_not_contains "$out" "not macelium's"
 }
@@ -341,7 +345,7 @@ test_bootstrap_takes_no_config_and_an_empty_source_directory() {
 test_bootstrap_warns_when_filevault_is_off_and_goes_on() {
   make_state macelium.conf $'contract 1\n'
   export STUB_FDESETUP_STATUS='FileVault is Off.'
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_order "$out" "FYI: Your macOS FileVault is off." "Macelium will now configure your computer" "==> chezmoi init" "Steps:"
   grep -A2 -F "FYI: Your macOS FileVault is off." "$out" | tail -n 2 | head -n 1 | grep -q '^best practice' ||
     fail "the FileVault note's lines are not consecutive"
@@ -349,18 +353,18 @@ test_bootstrap_warns_when_filevault_is_off_and_goes_on() {
     fail "no FileVault warning at the end"
   assert_contains "$out" "Bootstrap complete, with 1 warning."
   export STUB_FDESETUP_STATUS=$'FileVault is Off.\nA line after it.'
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_contains "$out" "FYI: Your macOS FileVault is off."
 }
 
 test_bootstrap_says_nothing_of_filevault_when_on_or_unknown() {
   make_state macelium.conf $'contract 1\n'
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_contains "$STUB_LOG" "fdesetup status"
   assert_contains "$out" "STUB chezmoi init"
   assert_not_contains "$out" "FileVault"
   export STUB_FDESETUP_FAILS=1
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_contains "$out" "STUB chezmoi init"
   assert_not_contains "$out" "FileVault"
 }
@@ -369,10 +373,10 @@ test_bootstrap_says_nothing_of_filevault_when_on_or_unknown() {
 
 test_bootstrap_says_where_unlisted_packages_came_from_only_when_there_are_some() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_order "$out" "==> Differences from the state repo (macelium plan)" "No changes. This machine matches the state repo." "Steps:"
   assert_not_contains "$out" "before the bootstrap"
   export STUB_BREW_UNLISTED=extra
-  run_tty -- "$tool" bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
   assert_order "$out" "Homebrew: installed but not listed" "They were on this Mac before the bootstrap" "formula extra"
 }

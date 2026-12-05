@@ -16,10 +16,12 @@ test_help_prints_the_usage_and_every_command() {
   assert_status 0
   assert_contains "$out" "Usage: macelium <command> [<options>]"
   local command
-  for command in init bootstrap plan apply help; do
+  for command in setup plan apply help; do
     grep -qE "^  $command " "$out" || fail "--help does not list $command"
   done
-  ! grep -qE "^  settings " "$out" || fail "--help lists settings"
+  for command in settings init bootstrap; do
+    ! grep -qE "^  $command " "$out" || fail "--help lists $command"
+  done
   run -h
   assert_status 0
   assert_contains "$out" "Usage: macelium <command> [<options>]"
@@ -37,7 +39,7 @@ test_no_command_prints_the_help_and_fails() {
 
 test_a_command_help_prints_its_usage_and_runs_nothing() {
   local command
-  for command in init bootstrap plan apply; do
+  for command in setup plan apply; do
     run "$command" --help
     assert_status 0
     assert_contains "$out" "Usage: macelium $command"
@@ -45,9 +47,9 @@ test_a_command_help_prints_its_usage_and_runs_nothing() {
     assert_status 0
     assert_contains "$out" "Usage: macelium $command"
   done
-  run init --public -h
+  run setup example/state -h
   assert_status 0
-  assert_contains "$out" "Usage: macelium init [--public] <path>"
+  assert_contains "$out" "Usage: macelium setup [<owner>/<repo>|<git URL>] [<path>]"
   [[ ! -s $STUB_LOG ]] || fail "a --help ran something: $(cat "$STUB_LOG")"
 }
 
@@ -65,9 +67,16 @@ test_an_unknown_command_or_option_names_it_with_the_usage() {
   run apply now
   assert_status 1
   assert_contains "$err" "macelium apply: unexpected argument 'now'"
-  run settings
+  local command
+  for command in settings init bootstrap; do
+    run "$command"
+    assert_status 1
+    assert_contains "$err" "macelium: unknown command '$command'"
+    assert_contains "$err" "Usage: macelium <command> [<options>]"
+  done
+  run help init
   assert_status 1
-  assert_contains "$err" "macelium: unknown command 'settings'"
+  assert_contains "$err" "macelium help: unknown command 'init'"
   run help frobnicate
   assert_status 1
   assert_contains "$err" "macelium help: unknown command 'frobnicate'"
@@ -103,11 +112,8 @@ test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers pl) == plan ]] || fail "macelium pl: $(offers pl)"
   [[ $(offers plan --n) == --notify ]] || fail "plan --n: $(offers plan --n)"
   [[ $(offers help app) == apply ]] || fail "help app: $(offers help app)"
-  local words
-  for words in 'init a-' 'bootstrap a-' 'setup me/state a-'; do
-    # shellcheck disable=SC2086 # each case is its words
-    [[ -z $(offers $words) && $(directive $words) == :0 ]] || fail "$words: not left to the shell's path completion"
-  done
+  [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
+    fail "setup me/state a-: not left to the shell's path completion"
 }
 
 test_the_generated_completions_parse() {

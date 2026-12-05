@@ -8,12 +8,32 @@ macelium refuses a state repo written to a newer contract than its own.
 - **1**: the state repo's layout, the manifest's `contract`, `brewfile`,
   `settings`, `apps` and `init_notes` declarations, the settings list's
   declarations including `touch_id_sudo`, the apps' `after-apply`, `watches`
-  and `manual-steps` files, the commands `bootstrap [<checkout>]`,
-  `plan [--notify]`, `apply` and `--version` and their exit statuses, and the files macelium keeps on the
+  and `manual-steps` files, the commands
+  `setup [<owner>/<repo>|<git URL>] [<path>]`, `plan [--notify]`, `apply`
+  and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 - **2**: contract 1, and the manifest's `publish push|pr` declaration. A
   manifest that declares nothing newer is written to contract 1, as
-  `macelium init` writes it.
+  `macelium setup` writes it.
+
+## 0.26.0
+
+- `macelium init` and `macelium bootstrap` are gone: they were steps of
+  `macelium setup`, which runs them. Its step headings read "Capturing
+  this Mac into <path>" and "Setting up this Mac from <path>", and every
+  message that said to run either command says to run `macelium setup`.
+  The capture's commit message is "Capture this Mac with macelium setup".
+- `macelium setup` with no arguments looks on this Mac before asking
+  anything. On a Mac set up from a state repo already, it offers to set
+  it up again from that checkout, or to use a different state repo. Else
+  it offers a clone of a state repo in the current directory, or directly
+  in `~/Developer`, `~/git`, `~/src`, `~/code`, `~/Projects` or the home
+  directory, and sets this Mac up from it with no network check first;
+  several are a numbered choice. A capture found there that was never
+  pushed is pushed from where it is, with no question about its path.
+- `macelium setup <owner>/<repo>` with no path uses a clone of that repo
+  in those directories, rather than cloning a second copy to the default
+  path.
 
 ## 0.25.0
 

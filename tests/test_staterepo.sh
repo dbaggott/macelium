@@ -86,11 +86,11 @@ test_staterepo_init_commits_nothing_on_a_finding() {
   export STUB_BREW_DUMP='brew "jq"' STUB_GITLEAKS_FINDS=1
   git config --global user.name 'Git Name'
   git config --global user.email git@example.com
-  run_tty '' '' -- "$tool" init "$repo"
+  run_tty '' '' -- "$harness" __capture "$repo"
   assert_status 1
   assert_order "$out" "Finding:     export API_TOKEN=REDACTED" \
     "3) Mark it a false positive: add these lines to $repo/.gitleaksignore, then run macelium setup to commit and push it:" \
-    "       home/dot_zshrc:generic-api-key:1" "macelium init: gitleaks found what look like secrets in $repo, so nothing was committed"
+    "       home/dot_zshrc:generic-api-key:1" "macelium setup: gitleaks found what look like secrets in $repo, so nothing was committed"
   [[ -z $(git -C "$repo" rev-list --all) ]] || fail "it committed"
   assert_gitleaks_scans "$repo"
 }

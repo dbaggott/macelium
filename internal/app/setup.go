@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/paths"
@@ -15,8 +16,8 @@ import (
 	"github.com/dbaggott/macelium/internal/term"
 )
 
-// setup finds the state repo and sets this Mac up from it, or, when there
-// is none, captures this Mac into a new one, and commits and pushes it
+// setup finds the state repo, on this Mac first, and sets this Mac up from
+// it, or, when there is none, captures this Mac into a new one, and commits and pushes it
 // through a state repo change set, reviewed and scanned for secrets, then
 // sets this Mac up from it. Each step is
 // skipped when what it leaves is already there, so running it again goes on
@@ -105,7 +106,13 @@ func (r stateRepo) names(remote string) bool {
 type setup struct {
 	*Session
 	stateRepo
-	path, pathState    string
+	path, pathState string
+	// unpushed is a capture found on this Mac that was never pushed, which
+	// a new state repo is pushed from rather than asking its path; declined
+	// says a clone found on this Mac was turned down, so it is not offered
+	// again.
+	unpushed           string
+	declined           bool
 	login              string
 	signedIn, toldSign bool
 	wentOn             bool
@@ -122,12 +129,16 @@ func dirname(p string) string {
 	return filepath.Dir(trimmed)
 }
 
+// codeDirs are the directories under the home directory that people keep
+// code in, in the order setup looks in them.
+var codeDirs = []string{"Developer", "git", "src", "code", "Projects"}
+
 // defaultPath returns where the state repo goes when no path is given: in
 // the first of the directories people keep code in that this Mac has, else
 // the home directory.
 func (u *setup) defaultPath() string {
 	base := u.repoPath[strings.LastIndex(u.repoPath, "/")+1:]
-	for _, dir := range []string{"Developer", "git", "src", "code", "Projects"} {
+	for _, dir := range codeDirs {
 		if paths.IsDir(filepath.Join(u.home, dir)) {
 			return u.home + "/" + dir + "/" + base
 		}
@@ -148,15 +159,10 @@ func (u *setup) readPathState() {
 	if !paths.IsDir(u.path) {
 		return
 	}
-	top, status := run.Output("git", "-C", u.path, "rev-parse", "--show-toplevel")
-	abs, err := filepath.Abs(u.path)
-	if err == nil {
-		abs, err = filepath.EvalSymlinks(abs)
-	}
-	if status != 0 || err != nil || top != abs {
+	if _, ok := gitTopLevel(u.path); !ok {
 		return
 	}
-	remote, _ := run.Output("git", "-C", u.path, "config", "--get", "remote.origin.url")
+	remote := originOf(u.path)
 	if remote != "" {
 		if u.names(remote) {
 			u.pathState = "named"
@@ -164,6 +170,86 @@ func (u *setup) readPathState() {
 	} else if paths.IsFile(filepath.Join(u.path, "macelium.conf")) {
 		u.pathState = "unpushed"
 	}
+}
+
+// gitTopLevel returns the directory, with its symlinks resolved, when it is
+// the top level of a git work tree.
+func gitTopLevel(dir string) (string, bool) {
+	top, status := run.Output("git", "-C", dir, "rev-parse", "--show-toplevel")
+	abs, err := filepath.Abs(dir)
+	if err == nil {
+		abs, err = filepath.EvalSymlinks(abs)
+	}
+	return abs, status == 0 && err == nil && top == abs
+}
+
+// originOf returns the URL of a repo's origin, or "" when it has none.
+func originOf(repo string) string {
+	remote, _ := run.Output("git", "-C", repo, "config", "--get", "remote.origin.url")
+	return remote
+}
+
+// stateClone is a state repo checkout on this Mac, its origin's URL, or ""
+// when it has none, and whether git has ever read or pushed origin's
+// branches, which a capture whose push did not happen has not.
+type stateClone struct {
+	path, origin string
+	pushed       bool
+}
+
+// String names the checkout and where it was cloned from.
+func (c stateClone) String() string {
+	if !c.pushed {
+		return c.path + " (not pushed yet)"
+	}
+	return c.path + " (" + c.origin + ")"
+}
+
+// macOS asks before a terminal app reads inside these, and no state repo
+// is cloned as one of them.
+var askingHomeDirs = map[string]bool{
+	"Desktop": true, "Documents": true, "Downloads": true, "Library": true,
+	"Movies": true, "Music": true, "Pictures": true,
+}
+
+// findClones returns the state repo checkouts on this Mac: the top level of
+// a git work tree with macelium.conf there, in the current directory's work
+// tree first, then each directory directly in a code directory and in the
+// home directory, each once.
+func (s *Session) findClones() []stateClone {
+	var clones []stateClone
+	seen := map[string]bool{}
+	add := func(dir string) {
+		if !paths.IsFile(filepath.Join(dir, "macelium.conf")) {
+			return
+		}
+		top, ok := gitTopLevel(dir)
+		if !ok || seen[top] {
+			return
+		}
+		seen[top] = true
+		c := stateClone{path: top, origin: originOf(top)}
+		if c.origin != "" {
+			refs, _ := run.Output("git", "-C", top, "for-each-ref", "--count=1", "refs/remotes/origin")
+			c.pushed = refs != ""
+		}
+		clones = append(clones, c)
+	}
+	if wd, err := os.Getwd(); err == nil {
+		if top, status := run.Output("git", "-C", wd, "rev-parse", "--show-toplevel"); status == 0 {
+			add(top)
+		}
+	}
+	for _, dir := range append(codeDirs, "") {
+		entries, _ := os.ReadDir(filepath.Join(s.home, dir))
+		for _, e := range entries {
+			if dir == "" && askingHomeDirs[e.Name()] {
+				continue
+			}
+			add(filepath.Join(s.home, dir, e.Name()))
+		}
+	}
+	return clones
 }
 
 // ask asks a question with its default, which may be empty, and returns
@@ -398,8 +484,8 @@ func (u *setup) findRepo(anonymous bool) bool {
 }
 
 // cloneAndBootstrap clones the state repo to the path, unless it already
-// holds the clone, and bootstraps it, then offers the GitHub sign-in when
-// offerSignIn is set.
+// holds the clone, and sets this Mac up from it, then offers the GitHub
+// sign-in when offerSignIn is set.
 func (u *setup) cloneAndBootstrap(offerSignIn, cloned bool) int {
 	if cloned {
 		u.heading("Clone: " + u.path + " is already a clone of " + u.name)
@@ -410,8 +496,13 @@ func (u *setup) cloneAndBootstrap(offerSignIn, cloned bool) int {
 			return 1
 		}
 	}
+	return u.setUpFrom(offerSignIn)
+}
 
-	u.heading("macelium bootstrap " + u.path)
+// setUpFrom sets this Mac up from the checkout at the path, then offers the
+// GitHub sign-in when offerSignIn is set.
+func (u *setup) setUpFrom(offerSignIn bool) int {
+	u.heading("Setting up this Mac from " + u.path)
 	if status := bootstrapCheckout(u.Session, u.path); status != 0 {
 		return status
 	}
@@ -432,11 +523,11 @@ func (u *setup) cloneAndBootstrap(offerSignIn, cloned bool) int {
 }
 
 // cloneAskedPath is the guided form's clone: it offers the clone at the
-// default path when there is one, unless askFirst, else asks the path, then
-// clones and bootstraps, offering the sign-in after when GitHub read the
-// repo without one.
+// default path when there is one, unless askFirst or a clone found on this
+// Mac was turned down, else asks the path, then clones and bootstraps,
+// offering the sign-in after when GitHub read the repo without one.
 func (u *setup) cloneAskedPath(askFirst bool) int {
-	if !askFirst {
+	if !askFirst && !u.declined {
 		u.path = u.defaultPath()
 		u.readPathState()
 		if u.pathState == "named" {
@@ -493,15 +584,17 @@ func (u *setup) createOnGitHub() error {
 }
 
 // createStateRepo, for a GitHub repo to create (create) or a repo with no
-// refs, asks the path, captures this Mac there with init, commits and
-// publishes it once the operator says to, and bootstraps it, each step
-// skipped when the path shows it done.
+// refs, asks the path, unless a capture never pushed was found, captures
+// this Mac there, commits and publishes it once the operator says to, and
+// sets this Mac up from it, each step skipped when the path shows it done.
 func (u *setup) createStateRepo(create bool) int {
 	if u.github && !u.signInToGitHub() {
 		u.printStopped("pushing to " + u.name + " needs a GitHub sign-in")
 		return 1
 	}
-	if !u.askPath("Where do you want to keep the new state repo?") {
+	if u.unpushed != "" {
+		u.path = u.unpushed
+	} else if !u.askPath("Where do you want to keep the new state repo?") {
 		return 1
 	}
 	u.readPathState()
@@ -520,7 +613,7 @@ func (u *setup) createStateRepo(create bool) int {
 		return 1
 	}
 	if create {
-		choice, ok := u.choose("Who can read the new repo?", "1", "only you (private)", "anyone (public), including everything init captures")
+		choice, ok := u.choose("Who can read the new repo?", "1", "only you (private)", "anyone (public), including everything this captures from this Mac")
 		if !ok {
 			return 1
 		}
@@ -533,25 +626,29 @@ func (u *setup) createStateRepo(create bool) int {
 		u.println("Homebrew applications and, if you choose, your git, shell and mise settings.")
 		u.println("You'll be asked a few questions about what to include. Nothing is installed or")
 		u.println("changed on your computer during this step.")
-		flag := ""
-		if u.public {
-			flag = "--public "
-		}
-		u.heading("macelium init " + flag + u.path)
+		u.heading(captureHeading(u.public, u.path))
 		if _, _, ok := captureMac(u.Session, u.public, u.path); !ok {
-			u.printStopped("macelium init failed")
+			u.printStopped("capturing this Mac failed")
 			return 1
 		}
 	} else {
-		u.heading("macelium init: " + u.path + " already holds the new state repo")
+		u.heading("Capture: " + u.path + " already holds the new state repo")
 	}
 
 	if status, ok := u.commitAndPublish(create); !ok {
 		return status
 	}
 
-	u.heading("macelium bootstrap " + u.path)
-	return bootstrapCheckout(u.Session, u.path)
+	return u.setUpFrom(false)
+}
+
+// captureHeading names the step that captures this Mac into a new state
+// repo at path, public or not.
+func captureHeading(public bool, path string) string {
+	if public {
+		return "Capturing this Mac into " + path + ", for a public repo"
+	}
+	return "Capturing this Mac into " + path
 }
 
 // commitAndPublish commits the capture at the path through a change set,
@@ -643,10 +740,14 @@ func (u *setup) askRepo(question, invalid string) int {
 	return u.goOnFromFound("")
 }
 
-// guided, with no argument, asks where the state repo is, finds it, and
-// clones it, or creates it when there is none.
+// guided, with no argument, sets this Mac up from a state repo already on
+// it, or else asks where the state repo is, finds it, and clones it, or
+// creates it when there is none.
 func (u *setup) guided() int {
 	term.WriteTTY("\n\nWelcome to Macelium!  You will now be guided through the setup.\n\n")
+	if status, done := u.fromThisMac(); done {
+		return status
+	}
 	choice, ok := u.choose("What source control provider do you use?", "1", "GitHub", "another git provider")
 	if !ok {
 		return 1
@@ -687,6 +788,78 @@ func (u *setup) guided() int {
 		return u.askRepo("", "")
 	}
 	return u.goOnFromFound("")
+}
+
+// fromThisMac looks on this Mac for its state repo before asking where it
+// is. When chezmoi's config names a checkout, which refuseForeignChezmoi
+// has taken as macelium's, it offers to set this Mac up again from there;
+// otherwise it offers the clones findClones finds. A capture never pushed
+// that is chosen sets unpushed, for the rest of the flow to push. It
+// reports done when it set this Mac up or the run stopped, and otherwise
+// the guided flow goes on, past any clone on this Mac.
+func (u *setup) fromThisMac() (int, bool) {
+	if u.chezmoiConfigFile() != "" {
+		if checkout, ok := chezmoiCheckout(); ok {
+			current := checkout
+			if origin := originOf(checkout); origin != "" {
+				current += " (" + origin + ")"
+			}
+			choice, ok := u.choose("This Mac is set up from "+current+".", "1",
+				"Set it up again from there", "Use a different state repo")
+			if !ok {
+				return 1, true
+			}
+			if choice == "2" {
+				return 0, false
+			}
+			u.path = checkout
+			return u.setUpFrom(false), true
+		}
+	}
+
+	clones := u.findClones()
+	var clone stateClone
+	switch len(clones) {
+	case 0:
+		return 0, false
+	case 1:
+		clone = clones[0]
+		if clone.pushed {
+			yes, ok := u.askYes("Found your state repo at "+clone.String()+". Set up this Mac from it?", true)
+			if !ok {
+				return 1, true
+			}
+			if !yes {
+				u.declined = true
+				return 0, false
+			}
+		}
+	default:
+		choices := make([]string, len(clones), len(clones)+1)
+		for i, c := range clones {
+			choices[i] = c.String()
+		}
+		choice, ok := u.choose("Found these state repos on this Mac. Which one do you want to set up this Mac from?", "",
+			append(choices, "none of these")...)
+		if !ok {
+			return 1, true
+		}
+		n, _ := strconv.Atoi(choice)
+		if n > len(clones) {
+			u.declined = true
+			return 0, false
+		}
+		clone = clones[n-1]
+	}
+
+	if !clone.pushed {
+		u.println("Found a state repo not pushed yet at " + clone.path + ": setup goes on from there, to push it.")
+		u.unpushed = clone.path
+		return 0, false
+	}
+	u.path = clone.path
+	host, _, ok := parseGitURL(clone.origin)
+	return u.setUpFrom(ok && strings.EqualFold(host, "github.com")), true
 }
 
 // confirmSignedIn, with gh signed in already, says as whom, and asks
@@ -771,14 +944,15 @@ func (u *setup) askUsername() int {
 
 // foundWithoutSignIn takes the state repo findRepo found without a
 // sign-in: it confirms it, or offers the clone of it at the default path,
-// then goes on from it, or asks for another repo.
+// unless a clone found on this Mac was turned down, then goes on from it,
+// or asks for another repo.
 func (u *setup) foundWithoutSignIn() int {
 	question := "Set up this Mac from it?"
 	if u.found == "refs" {
 		u.println("Found " + u.url + ".")
 		u.path = u.defaultPath()
 		u.readPathState()
-		if u.pathState == "named" {
+		if u.pathState == "named" && !u.declined {
 			return u.cloneAskedPath(false)
 		}
 	} else {
@@ -793,6 +967,17 @@ func (u *setup) foundWithoutSignIn() int {
 		return u.goOnFromFound("ask")
 	}
 	return u.askRepo("", "")
+}
+
+// clonePath returns where the state repo's clone is when no path is given:
+// the first clone of it findClones finds, else defaultPath.
+func (u *setup) clonePath() string {
+	for _, c := range u.findClones() {
+		if c.pushed && u.names(c.origin) {
+			return c.path
+		}
+	}
+	return u.defaultPath()
 }
 
 // Setup takes the state repo, as <owner>/<repo> on GitHub or a git URL, and
@@ -819,9 +1004,10 @@ func (s *Session) Setup(args []string) int {
 		return u.guided()
 	}
 
-	u.path = u.defaultPath()
 	if len(args) > 1 && args[1] != "" {
 		u.path = args[1]
+	} else {
+		u.path = u.clonePath()
 	}
 	s.heading("Path: " + u.path)
 	// The path is checked before the network, so a wrong one changes

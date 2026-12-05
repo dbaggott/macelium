@@ -28,7 +28,7 @@ brew install dbaggott/tap/macelium && macelium setup
 
 1. **Onboard (once):** Captures your Mac's setup into a personal Git state repository, scanning for secrets via [gitleaks](https://github.com/gitleaks/gitleaks) prior to pushing.
 2. **Watch & sync (ongoing):** Schedules a Homebrew service to watch for drift and notifies you when your Mac and state repo diverge, allowing you to resolve the differences.
-3. **Bootstrap (new Mac):** Configures a fresh machine directly from your state repo using a single install command.
+3. **Set up (new Mac):** Run the install command, or `macelium setup`, on a fresh machine: it finds your state repo, cloned on this Mac already or on your git host, and configures the machine from it. Run on a Mac it set up already, it offers to set it up again from the same state repo or to move to another one.
 
 ---
 
@@ -36,11 +36,11 @@ brew install dbaggott/tap/macelium && macelium setup
 
 | Command | What it does |
 | :--- | :--- |
-| `macelium setup [<owner>/<repo>\|<git URL>] [<path>]` | Locates or creates a state repository to set up or capture your Mac, resuming where it left off. Before the first push it shows the staged diff for review, then scans what it commits and what it pushes for secrets. |
-| `macelium init [--public] <path>` | Initializes a new state repository with your current Homebrew packages, dotfiles, and settings, and commits it once a secret scan of what it commits finds nothing. |
-| `macelium bootstrap [<checkout>]` | Configures a Mac using an existing state repository. |
+| `macelium setup` | Finds your state repo and sets this Mac up from it, or captures this Mac into a new one, resuming where it left off. It looks on this Mac first, for a clone in the current directory or directly in `~/Developer`, `~/git`, `~/src`, `~/code`, `~/Projects` or your home directory, then on GitHub as `<you>/macelium-state`, or at a git URL you give. A new state repo holds your Homebrew packages, dotfiles and settings; before its first push, setup shows the staged diff for review, then scans what it commits and what it pushes for secrets. |
 | `macelium plan [--notify]` | Compares your Mac against your state repo to report drift, with optional macOS notifications. |
 | `macelium apply` | Resolves drift a section at a time: uses the repo's version, keeps this Mac's version for all Macs or for this Mac only, or skips it (see [Triage in `apply`](#triage-in-apply)). |
+
+For power users, `macelium setup [<owner>/<repo>|<git URL>] [<path>]` names the state repo, skipping the questions about where it is, and `<path>` where its clone is or goes. Without `<path>`, setup uses a clone of that repo it finds in the directories above, else clones it to the repo's name in the first of those code directories this Mac has, else in your home directory.
 
 ### Triage in `apply`
 
@@ -70,11 +70,11 @@ apps/<app>/          Per-app hooks, file watches, manual steps, and drift script
 ```
 
 ### Shared values, machine overrides, and secrets
-* **Shared across Macs:** Personal values like your name and email live in `home/.chezmoidata.toml` (populated by `macelium init`) and render into templates like `dot_gitconfig.tmpl`.
-* **Machine-specific overrides:** Keep work identities or machine-only shell tweaks out of the repo in `~/.gitconfig.local` and `~/.zshrc.local`. `macelium init` automatically wires `[include]` and `source` hooks into your managed configs.
+* **Shared across Macs:** Personal values like your name and email live in `home/.chezmoidata.toml` (filled in when `macelium setup` captures your Mac) and render into templates like `dot_gitconfig.tmpl`.
+* **Machine-specific overrides:** Keep work identities or machine-only shell tweaks out of the repo in `~/.gitconfig.local` and `~/.zshrc.local`. When `macelium setup` captures your Mac, it wires `[include]` and `source` hooks into your managed configs.
 * **This Mac only:** Packages and settings that differ on one Mac live in its own files under `~/.config/macelium/`, which never enter the state repo: `Brewfile.local` adds packages, `Brewfile.exclude` leaves out entries of the state repo's `Brewfile`, and `macos.local.sh` overrides settings or leaves them unmanaged (see [Configuration reference](#configuration-reference)).
 * **Every write is scanned:** Each commit macelium makes to the state repo is scanned with gitleaks, as is each push, and a finding stops it however you answer. Remove the secret, move it to `~/.zshrc.local` or `~/.gitconfig.local`, or, for a false positive, add its fingerprint to the repo's `.gitleaksignore`, which joins the same commit, shows in the review, and is scanned again.
-* **Commits and pushes made by hand are scanned too:** `bootstrap`, and `setup` through it, install a `pre-commit` and a `pre-push` hook in the state repo's checkout that run the same gitleaks scans on what you commit and push yourself, in the checkout or in a worktree of it. A hook that was already there is kept as `pre-commit.local` or `pre-push.local`, and runs first. `macelium plan` reports a hook that is missing or changed as `guard` drift. `apply` reinstalls a missing, older or non-executable hook without asking, asks before replacing a hook that isn't macelium's or one you edited, and skips one it can't install, saying what to do. When `core.hooksPath` is set in your global or system git config, or points inside the work tree, macelium writes no hooks: plan reports them as undecided and names the directory where they would go.
+* **Commits and pushes made by hand are scanned too:** `setup` installs a `pre-commit` and a `pre-push` hook in the state repo's checkout that run the same gitleaks scans on what you commit and push yourself, in the checkout or in a worktree of it. A hook that was already there is kept as `pre-commit.local` or `pre-push.local`, and runs first. `macelium plan` reports a hook that is missing or changed as `guard` drift. `apply` reinstalls a missing, older or non-executable hook without asking, asks before replacing a hook that isn't macelium's or one you edited, and skips one it can't install, saying what to do. When `core.hooksPath` is set in your global or system git config, or points inside the work tree, macelium writes no hooks: plan reports them as undecided and names the directory where they would go.
 * **Never commit secrets:** Even in a private repo, secrets end up on every machine and backup. Resolve secrets on demand via a password manager or macOS Keychain—never inside a chezmoi template, as background `plan --notify` runs will block or fail on interactive prompts.
 
 ## Configuration reference
@@ -108,7 +108,7 @@ Declarative macOS settings, one per line (`\` supported for line continuation). 
 * `disabled_hotkey <id> <character> <key code> <modifiers>` — Disables a `com.apple.symbolichotkeys` entry while preserving its key combination.
 * `restart_on_change <domain> <app>` — App to restart after modifying `<domain>` (defaults to restarting Dock, Finder, SystemUIServer, and ControlCenter).
 * `sandboxed_app <domain> <app>` — Manages preferences in `~/Library/Containers/<domain>` (requires Full Disk Access; quits and reopens the app if running).
-* `touch_id_sudo` — Enables Touch ID for `sudo` in `/etc/pam.d/sudo_local` when Touch ID is enrolled: bootstrap asks first, and `plan` and `apply` list it under macOS settings while it is off.
+* `touch_id_sudo` — Enables Touch ID for `sudo` in `/etc/pam.d/sudo_local` when Touch ID is enrolled: `setup` asks first, and `plan` and `apply` list it under macOS settings while it is off.
 </details>
 
 <details>
@@ -137,7 +137,7 @@ unmanaged com.apple.dock autohide
 Each app folder can include the files below, each optional. The scripts run with bash: `check`, `adopt-local` and `drop-local` from the state repo's root, `adopt` from the change set's root, and `after-apply` from wherever macelium was run, so it should find its own files from its own path, as the example's do with `${BASH_SOURCE[0]}`. A macelium older than 0.18.0 ignores all but the first three.
 * `after-apply` — Idempotent bash script run after `apply`, and re-run whenever the hook or any watched file changes. Failures are logged without blocking other hooks. It is also the restore of the app's own items.
 * `watches` — git pathspecs (one per line, relative to repo root) whose matching files trigger `after-apply` when modified.
-* `manual-steps` — Checklist items printed at the end of `macelium bootstrap`.
+* `manual-steps` — Checklist items printed at the end of `macelium setup`.
 * `check` — Reports the app's own drift, read-only, with nothing on stdin and 30 seconds to finish, `plan --notify`'s runs included. It exits 0 when nothing differs, or 2 having printed one item per line, `<key>\t<summary>`, or `<key>\t<summary>\t<current>\t<shared>\t<local>` to show the item's value on this Mac, in the state repo and in this Mac's own overlay, an empty field being a value the app does not have. Any other exit, a timeout, a line of neither shape, or a key printed twice is a failed `hooks` check naming the app. Its items are listed under "Apps" and counted under `hooks=`.
 * `adopt <key>` — Writes this Mac's value of the item into the state repo. It runs from the root of the change set, with `MACELIUM_REPO` naming it; every file it changed is committed, so an adoption for all Macs that includes an app's item needs a checkout with no uncommitted changes. If it fails, nothing is committed.
 * `adopt-local <key>` — Writes this Mac's value into files on this Mac only.
@@ -149,5 +149,5 @@ Each app folder can include the files below, each optional. The scripts run with
 <summary><strong>Under the hood (Chezmoi & Brewfile internals)</strong></summary>
 
 * **Chezmoi `sourceDir`:** Macelium locates your state repo via `chezmoi source-path`. Your repo's config template sets `sourceDir = {{ .chezmoi.workingTree | quote }}`, making it easy to test changes against a git worktree via `chezmoi init --source <worktree>`.
-* **Brewfile service line:** `macelium init` adds `brew "dbaggott/tap/macelium", trusted: true, restart_service: :always` to your `Brewfile`. `trusted: true` allows third-party tap execution, and `:always` avoids `brew bundle` errors when reloading an already-running background drift-check service.
+* **Brewfile service line:** When `macelium setup` captures your Mac, it adds `brew "dbaggott/tap/macelium", trusted: true, restart_service: :always` to your `Brewfile`. `trusted: true` allows third-party tap execution, and `:always` avoids `brew bundle` errors when reloading an already-running background drift-check service.
 </details>
