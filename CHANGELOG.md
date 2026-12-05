@@ -23,13 +23,19 @@ macelium refuses a state repo written to a newer contract than its own.
   Mac's version and puts it in the repo for all Macs, `l` keeps it on this
   Mac only, `h` uses the shared repo value over this Mac's override, and
   `s` skips it for now. With a diff cut short, `d` still shows all of it.
-  Adopting for all Macs reads "Keep and adopt this Mac's version".
+  Adopting for all Macs reads "Keep and adopt this Mac's version", and
+  the go-ahead summary groups it under "Keep and adopt".
+- A guard hook that another hook replaced, or that was edited on this Mac,
+  says so ("replaced by another hook", "edited on this Mac") and what the
+  hook protects against, and its question defaults to `r`, reinstalling
+  it: a replacing hook is kept as `<hook>.local`, run first, and edits are
+  discarded. Skipping says it leaves commits, or pushes, unchecked.
 - A dotfile's diff opens with a legend, `- only on this Mac   + only in
   <repo>`, in place of `--- this Mac` / `+++ repo`, and shows this Mac's
   lines yellow and the repo's blue instead of red and green.
-- A section's choices are `r` to use your state repo's version, naming
-  the repo, such as "Use your macelium-state repo's version of all 3", `e`
-  to go through each, and `s` to skip, in place of `r`, `m` and `s`.
+- A section's choices are `r` to use the state repo's version, naming
+  it, such as "Use macelium-state's version for all 3", `e` to go through
+  each, and `s` to skip, in place of `r`, `m` and `s`.
 - The offer of a newer macelium reads "Upgrade macelium, then proceed",
   "Proceed without upgrading" and "Exit", and the upgraded `apply` opens
   with "Upgraded macelium to <version>."

@@ -101,6 +101,9 @@ func itemChoiceLabel(e entry, r component.Resolution) string {
 		choice, _ := n.RestoreName(item)
 		return choice
 	}
+	if n, ok := e.c.(component.SkipNamer); ok && r == component.Skip {
+		return n.SkipName(item)
+	}
 	if item.Override == nil {
 		return choiceLabel(r)
 	}

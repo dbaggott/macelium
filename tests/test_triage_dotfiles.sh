@@ -42,7 +42,7 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "m) Keep and adopt this Mac's version" \
-    "Put in the repo, all Macs   ~/.config/app/plain   (commits to state)" "Apply complete"
+    "Keep and adopt   ~/.config/app/plain   (commits to state)" "Apply complete"
   assert_not_contains "$out" "on this Mac only"
   assert_contains "$STUB_LOG" "chezmoi --source $state/home re-add $HOME/.config/app/plain"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
@@ -145,7 +145,7 @@ test_triage_dotfiles_asks_about_a_stale_config_on_its_own_and_restores_it_with_c
   export STUB_CHEZMOI_STATUS=$' M .zshrc\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
   run_tty r r y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1.   ~/.zshrc           changed in the repo" "2.   chezmoi's config   from an older config template (asked on its own)" "r) Use your state repo's version of 1, and go through the other 1" \
+  assert_order "$out" "1.   ~/.zshrc           changed in the repo" "2.   chezmoi's config   from an older config template (asked on its own)" "r) Use state's version for 1, and go through the other 1" \
     "1 of 1 · chezmoi's config · from an older config template" "rendered from an older config template → the config template as it is" \
     "s) Skip for now" "Choose r or s:" "Ready to apply" "Use the repo's version   ~/.zshrc" "                         chezmoi's config" \
     "Go ahead? [Y/n]" "Apply complete"

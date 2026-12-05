@@ -46,7 +46,7 @@ pr_repo() {
 adopt_all() {
   run_tty e m y y -- "$tool" apply
   assert_status 0
-  assert_contains "$out" "Put in the repo, all Macs"
+  grep -qE "^ *Keep and adopt(, removing the override)?   " "$out" || fail "no adoption for all Macs in the summary"
   assert_contains "$out" "(a pull request to state)"
 }
 

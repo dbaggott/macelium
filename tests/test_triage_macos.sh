@@ -46,7 +46,7 @@ test_triage_macos_adopts_a_changed_key_for_all_macs_in_its_line_keeping_the_comm
   assert_status 0
   assert_order "$out" "1.   com.example.mac speed: 5 → 2" "1 of 1 · macOS settings" "  5 → 2 ($state/macos.sh)" \
     "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" "s) Skip for now" \
-    "Put in the repo, all Macs   macos: com.example.mac speed: 5 → 2   (commits to state)" "Go ahead? [Y/n]" "Apply complete"
+    "Keep and adopt   macos: com.example.mac speed: 5 → 2   (commits to state)" "Go ahead? [Y/n]" "Apply complete"
   [[ $(cat "$state/macos.sh") == $'# Keys\nsetting com.example.mac speed int 5 # fast\nsetting com.example.mac other int 1' ]] ||
     fail "macos.sh: $(cat "$state/macos.sh")"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"

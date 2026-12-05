@@ -35,7 +35,7 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
   run_tty r '' s y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 file differs · 1 Homebrew item differs" "── Files (1) " "1.   ~/.zshrc   changed in the repo" \
-    "r) Use your state repo's version of it" "e) Go through each" "s) Skip these for now" "Choose r, e or s:" \
+    "r) Use state's version for it" "e) Go through each" "s) Skip these for now" "Choose r, e or s:" \
     "── Homebrew (1) " "1.   formula extra" "1 of 1 · Homebrew" "installed → not listed" "r) Use the repo's version (removes it)" \
     "m) Keep and adopt this Mac's version" "l) Keep this Mac's version on this Mac only" \
     "s) Skip for now" "Choose r, m, l or s:" \
@@ -63,7 +63,7 @@ test_triage_adopts_an_unlisted_cask_for_all_macs_in_one_commit() {
   before=$(remote_commits)
   run_tty m y y -- "$tool" apply
   assert_status 0
-  assert_contains "$out" "Put in the repo, all Macs   brew: cask firefox   (commits to state)"
+  assert_contains "$out" "Keep and adopt   brew: cask firefox   (commits to state)"
   assert_contains "$out" "Apply complete"
   [[ $(cat "$state/Brewfile") == $'# Browsers\ncask "chrome" # work\ncask "firefox"\n\n# Tools\nbrew "hello"' ]] ||
     fail "Brewfile: $(cat "$state/Brewfile")"

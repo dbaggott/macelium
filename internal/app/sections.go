@@ -305,13 +305,13 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	}
 	ask := askable
 	if len(restorable) > 0 {
-		repo := "Use your " + s.stateRepoName() + " repo's version"
-		use := repo + " of all " + strconv.Itoa(len(restorable))
+		repo := "Use " + s.stateRepoName() + "'s version"
+		use := repo + " for all " + strconv.Itoa(len(restorable))
 		if len(restorable) == 1 && len(askable) == 1 {
-			use = repo + " of it"
+			use = repo + " for it"
 		}
 		if len(alone) > 0 {
-			use = fmt.Sprintf("%s of %d, and go through the other %d", repo, len(restorable), len(alone))
+			use = fmt.Sprintf("%s for %d, and go through the other %d", repo, len(restorable), len(alone))
 		}
 		s.println()
 		answer, ok := s.askKey([]string{"r", "e", "s"}, use, "Go through each", "Skip these for now")
@@ -449,15 +449,26 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	// A described dotfile's heading says what its summary, chezmoi's status
 	// line, would.
 	d, hasDiff := s.diffOf(e)
-	if !described || item.Target == "" {
+	switch {
+	case !described:
 		s.println("  " + item.Summary)
 		s.printValues(item)
+	case item.Target == "":
+		s.println("  " + item.Summary)
+		// Values that only repeat the heading's status are left out.
+		if status != item.Current {
+			s.printValues(item)
+		}
 	}
 	truncated := false
 	if hasDiff {
 		truncated = s.printDiff(d, diffLimit)
 	}
 	choices := e.choices()
+	def := ""
+	if item.RestoreByDefault && slices.Contains(choices, component.Restore) {
+		def = choiceKey(component.Restore)
+	}
 	keys := make([]string, len(choices))
 	labels := make([]string, len(choices))
 	for i, r := range choices {
@@ -476,7 +487,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	}
 	printChoices()
 	for {
-		answer, ok := s.ask(keyQuestion(keys, truncated), "")
+		answer, ok := s.ask(keyQuestion(keys, truncated), def)
 		if !ok {
 			return "", false
 		}
@@ -601,8 +612,8 @@ const (
 	groupRestore       = "Use the repo's version"
 	groupRestoreLocal  = "Use this Mac's override value"
 	groupRestoreShared = "Use the shared repo value, removing the override"
-	groupAdoptAll      = "Put in the repo, all Macs"
-	groupAdoptAllOver  = "Put in the repo, all Macs, removing the override"
+	groupAdoptAll      = "Keep and adopt"
+	groupAdoptAllOver  = "Keep and adopt, removing the override"
 	groupAdoptLocal    = "Keep on this Mac only"
 	groupAdoptOverride = "Keep on this Mac only, as its override"
 	groupInstall       = "Install"

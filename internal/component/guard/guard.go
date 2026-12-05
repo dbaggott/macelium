@@ -29,6 +29,7 @@ var (
 	_ component.Restorer     = (*Component)(nil)
 	_ component.Describer    = (*Component)(nil)
 	_ component.RestoreNamer = (*Component)(nil)
+	_ component.SkipNamer    = (*Component)(nil)
 )
 
 func New() component.Component { return NewComponent() }
@@ -119,7 +120,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	}
 	var items []component.Item
 	for _, hook := range Hooks {
-		item, ok, err := compare(dir, hook)
+		item, ok, err := compare(dir, hook, env.Home)
 		if err != nil {
 			c.guard.Fail(err.Error())
 			return
@@ -132,8 +133,9 @@ func (c *Component) Check(env *component.Env, _ bool) {
 }
 
 // compare returns the item for the hook, and whether it differs from what
-// this macelium writes.
-func compare(dir Dir, hook string) (component.Item, bool, error) {
+// this macelium writes. home is the home directory, which the item's
+// summary writes as ~.
+func compare(dir Dir, hook, home string) (component.Item, bool, error) {
 	path := filepath.Join(dir.Path, hook)
 	item := component.Item{
 		Component: name, Key: "guard:hook:" + hook, Source: path,
@@ -156,20 +158,20 @@ func compare(dir Dir, hook string) (component.Item, bool, error) {
 		item.Summary = hook + ": missing from " + dir.Path
 		silent = true
 	case !ours && paths.Exists(path+".local"):
-		item.Current = "not macelium's"
+		item.Current = Replaced
 		item.Summary = fmt.Sprintf("%s: %s is not macelium's, and %s.local exists too: merge them into %s.local and remove %s before reinstalling", hook, path, path, path, path)
 		blocked = true
 	case !ours:
-		item.Current = "not macelium's"
-		item.Summary = fmt.Sprintf("%s: %s is not macelium's; reinstalling moves it to %s.local, which runs first", hook, path, hook)
+		item.Current = Replaced
+		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. Another hook has replaced it: %s", hook, guards[hook], tilde(path, home))
 		alone = true
 	case v != fmt.Sprint(Version):
 		item.Current = "macelium-guard v" + v
 		item.Summary = fmt.Sprintf("%s: macelium-guard v%s, and this macelium writes v%d", hook, v, Version)
 		silent = true
 	case text != Script(hook):
-		item.Current = "changed"
-		item.Summary = hook + ": differs from what this macelium writes"
+		item.Current = Edited
+		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. It has been edited on this Mac: %s", hook, guards[hook], tilde(path, home))
 		alone = true
 	case info == nil || info.Mode().Perm()&0o111 == 0:
 		// git skips a hook it cannot execute.
@@ -185,18 +187,59 @@ func compare(dir Dir, hook string) (component.Item, bool, error) {
 	} else {
 		item.Resolutions = []component.Resolution{component.Restore}
 		item.Silent, item.Alone, item.Blocked = silent, alone, blocked
+		// The secret scan is worth having: a hook asked about alone is
+		// reinstalled unless the answer says otherwise.
+		item.RestoreByDefault = alone
 	}
 	return item, true, nil
 }
 
-// Describe names a hook's item by the hook, and how it differs.
-func (c *Component) Describe(_ *component.Env, item component.Item) (string, string, bool) {
-	return strings.TrimPrefix(item.Key, "guard:hook:") + " hook (secret scan)", item.Current, true
+// How a hook asked about alone differs: another hook has taken its place,
+// or macelium's has been edited.
+const (
+	Replaced = "replaced by another hook"
+	Edited   = "edited on this Mac"
+)
+
+// guards says what each hook keeps secrets out of source control by
+// checking, and checks names what it checks.
+var (
+	guards = map[string]string{"pre-commit": "committing", "pre-push": "pushing"}
+	checks = map[string]string{"pre-commit": "commits", "pre-push": "pushes"}
+)
+
+// tilde returns path with home written as ~.
+func tilde(path, home string) string {
+	if rest, ok := strings.CutPrefix(path, home+"/"); ok && home != "" {
+		return "~/" + rest
+	}
+	return path
 }
 
-// RestoreName names a hook's restore as reinstalling it.
-func (c *Component) RestoreName(component.Item) (string, string) {
+func hookName(item component.Item) string {
+	return strings.TrimPrefix(item.Key, "guard:hook:")
+}
+
+// Describe names a hook's item by the hook, and how it differs.
+func (c *Component) Describe(_ *component.Env, item component.Item) (string, string, bool) {
+	return hookName(item) + " hook", item.Current, true
+}
+
+// RestoreName names a hook's restore as reinstalling it, keeping a hook
+// that replaced it as its .local, which runs first.
+func (c *Component) RestoreName(item component.Item) (string, string) {
+	switch item.Current {
+	case Replaced:
+		return "Reinstall macelium's hook, and keep the other one as " + hookName(item) + ".local, run first", "Install"
+	case Edited:
+		return "Reinstall macelium's hook, discarding the edits", "Install"
+	}
 	return "Reinstall macelium's hook", "Install"
+}
+
+// SkipName says what skipping a hook leaves unchecked.
+func (c *Component) SkipName(item component.Item) string {
+	return "Skip for now, leaving " + checks[hookName(item)] + " unchecked"
 }
 
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {

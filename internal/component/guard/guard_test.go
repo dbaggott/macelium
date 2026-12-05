@@ -63,10 +63,10 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 
 	path := filepath.Join(hooks, "pre-push")
 	for change, want := range map[string]string{
-		"unmarked":       "not macelium's",
+		"unmarked":       Replaced,
 		"version":        "macelium-guard v0",
 		"damaged marker": "macelium-guard v1-local",
-		"content":        "changed",
+		"content":        Edited,
 		"mode":           "not executable",
 	} {
 		text := Script("pre-push")
@@ -115,7 +115,7 @@ func TestReinstallingMovesADanglingSymlinkAside(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, items := check(t, repo)
-	if len(items) != 2 || items[0].Current != "not macelium's" {
+	if len(items) != 2 || items[0].Current != Replaced {
 		t.Fatalf("items %+v", items)
 	}
 	if _, err := NewComponent().Install(&componenttest.Executor{}, &component.Env{Repo: repo}); err != nil {
@@ -234,7 +234,7 @@ func TestOnlyAReinstallThatLosesNothingIsSilent(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, items = check(t, repo)
-	if len(items) != 2 || items[0].Silent || !items[0].Alone || items[0].Current != "changed" || !items[1].Blocked || items[1].Silent {
+	if len(items) != 2 || items[0].Silent || !items[0].Alone || items[0].Current != Edited || !items[1].Blocked || items[1].Silent {
 		t.Errorf("changed, then not macelium's with a .local: %+v", items)
 	}
 }
