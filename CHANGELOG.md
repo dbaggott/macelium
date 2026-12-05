@@ -35,11 +35,11 @@ macelium refuses a state repo written to a newer contract than its own.
   state repo for all Macs, for every item that can be adopted without
   removing anything shared: not an overridden item, one asked about on its
   own, one missing here, or one whose adoption deletes its declaration,
-  such as a macOS setting unset here or Touch ID for sudo kept off. A section of Homebrew packages that are
-  installed but not in the Brewfile now gets the section question.
+  such as a macOS setting unset here or Touch ID for sudo kept off. A
+  section of Homebrew packages that are installed but not in the Brewfile
+  now gets the section question.
 - The go-ahead's choices are "Go ahead" and "Stop, change nothing". A dotfile
   whose diff is cut short offers "Show the whole diff" as its last choice.
-||||||| 90ddfb5
 
 ## 0.29.0
 
