@@ -703,6 +703,8 @@ test_finish_capture_syncs_the_captured_files_and_starts_the_service_then_names_a
   assert_status 0
   assert_order "$out" "==> Connecting this Mac to state" "==> Starting macelium's drift check" \
     "✔ This Mac is captured in me/state." \
+    ".zshrc now loads ~/.zshrc.local." "Put anything that belongs only on this Mac in that .local file." \
+    "Macelium will check for drift in the background." \
     "Next, run \`macelium apply\`. It offers to upgrade any out-of-date Homebrew packages."
   local text
   for text in "Go ahead?" "Homebrew upgrades" "── Steps" "── Manual steps" "Guard hooks" "Installed "; do
@@ -727,6 +729,7 @@ test_finish_capture_leaves_symlinks_to_apply() {
   assert_status 0
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_contains "$out" "It goes through what still differs on this Mac"
+  assert_not_contains "$out" "now loads"
 }
 
 test_finish_capture_leaves_to_apply_a_mode_it_would_open_up() {
@@ -751,6 +754,18 @@ test_finish_capture_goes_on_past_a_failure_and_exits_1() {
   assert_status 1
   assert_order "$out" "chezmoi: apply failed" "==> Starting macelium's drift check" \
     "✔ This Mac is captured in me/state." "It offers to fix what failed above"
+  assert_not_contains "$out" "now loads"
+}
+
+test_finish_capture_promises_no_drift_check_it_did_not_start() {
+  captured_state
+  STUB_BREW_BUNDLE_FAILS=1 run_tty -- "$harness" __finish-capture "$state" .zshrc
+  assert_status 1
+  assert_not_contains "$out" "check for drift in the background"
+  printf 'brew "hello"\n' >"$state/Brewfile"
+  run_tty -- "$harness" __finish-capture "$state" .zshrc
+  assert_status 0
+  assert_not_contains "$out" "check for drift in the background"
 }
 
 # setup's offer of a newer macelium, made once.

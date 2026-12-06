@@ -13,6 +13,12 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.44.1
+
+- `setup`'s introduction to the capture is shorter. Once the capture is pushed,
+  `setup` says which of `~/.gitconfig` and `~/.zshrc` now load a `.local` file,
+  and that macelium will check for drift in the background.
+
 ## 0.44.0
 
 - `setup` ends once it has captured this Mac and pushed the new state repo. It

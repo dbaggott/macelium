@@ -1060,7 +1060,7 @@ test_setup_guided_says_what_init_records_before_it_runs() {
   run_tty '' me '' '' '' '' -- macelium-setup
   assert_status 0
   assert_contains "$out" "Where do you want to keep the new state repo? [$HOME/.local/share/macelium/macelium-state]:"
-  assert_order "$out" "Macelium will now record your computer's current setup" \
+  assert_order "$out" "Macelium will now record your computer's current setup." \
     "Every file is scanned for passwords and other credentials with gitleaks before" "==> Capturing this Mac into $HOME/.local/share/macelium/macelium-state"
 }
 

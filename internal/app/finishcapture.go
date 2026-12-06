@@ -24,7 +24,9 @@ func (s *Session) FinishCapture(checkout string) bool {
 	}
 	s.syncCaptured()
 	failed := s.failedSteps()
-	if err := brew.StartSelfService(s.executor(), s.env()); err != nil && s.failedSteps() == failed {
+	started, err := brew.StartSelfService(s.executor(), s.env())
+	s.driftCheckStarted = started
+	if err != nil && s.failedSteps() == failed {
 		s.recordStep("Drift check", "failed")
 		s.println("Could not start macelium's drift check: " + err.Error())
 	}
@@ -57,6 +59,7 @@ func (s *Session) syncCaptured() {
 	for _, rel := range synced {
 		delete(s.capturedFiles, rel)
 	}
+	s.syncedFiles = synced
 }
 
 // targetsOf returns the path of a file under the home directory and those of
