@@ -430,7 +430,7 @@ test_apply_running_the_upgrades_lets_brew_bundle_upgrade() {
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
 
-# Choose which ones opens a checklist of the upgrades, every one checked.
+# Decide each separately opens a checklist of the upgrades, every one checked.
 # The unchecked ones are held back with brew bundle's skip lists, which
 # leave the rest to upgrade, and the go-ahead and the log name both.
 test_apply_choosing_which_upgrades_holds_back_the_unchecked_ones() {
@@ -439,13 +439,13 @@ test_apply_choosing_which_upgrades_holds_back_the_unchecked_ones() {
     STUB_BREW_OUTDATED_VERSIONS=$'formula hello 2.12 2.13\ncask zen 1.0 1.1'
   run_tty t e ' ' y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Homebrew upgrades (2)" "Upgrade all 2  u" "Choose which ones  e" "Skip for now  s" \
+  assert_order "$out" "── Homebrew upgrades (2)" "Upgrade all 2  u" "Decide each separately  e" "Skip for now  s" \
     "[x] zen     1.0 → 1.1" "[x] hello   2.12 → 2.13" "space check · a all · n none · enter confirm · esc quit" \
     "✔ 1 of 2 checked" "Upgrade                      hello" "Hold back                    zen" "Go ahead?" "Apply complete"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_CASK_SKIP=zen"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
-  assert_order "$(apply_log_path)" "Homebrew upgrades (2): Choose which ones" "brew brew:cask:zen" "brew brew:formula:hello" \
+  assert_order "$(apply_log_path)" "Homebrew upgrades (2): Decide each separately" "brew brew:cask:zen" "brew brew:formula:hello" \
     "Upgrade:" "  brew brew:formula:hello" "Hold back:" "  brew brew:cask:zen" "Go ahead? yes"
 }
 
@@ -471,7 +471,7 @@ test_apply_choosing_no_upgrade_upgrades_none() {
   assert_order "$out" "✔ 0 of 1 checked" "Update this Mac from state   ~/.zshrc" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Hold back"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
-  assert_order "$(apply_log_path)" "Homebrew upgrades (1): Choose which ones" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello"
+  assert_order "$(apply_log_path)" "Homebrew upgrades (1): Decide each separately" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello"
   assert_not_contains "$(apply_log_path)" "Upgrade:"
 }
 
@@ -481,7 +481,7 @@ test_apply_offers_no_upgrade_checklist_when_none_can_be_held_back() {
   export STUB_BREW_OUTDATED='npm Package left-pad'
   run_tty s -- "$tool" apply
   assert_contains "$out" "Upgrade it  u"
-  assert_not_contains "$out" "Choose which ones"
+  assert_not_contains "$out" "Decide each separately"
 }
 
 # Esc at the checklist is no answer, which stops the run.

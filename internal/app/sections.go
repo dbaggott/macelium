@@ -873,7 +873,7 @@ func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.
 	if len(items) == 1 {
 		upgrade = "Upgrade it"
 	}
-	choose := term.Choice{Label: "Choose which ones", Key: 'e'}
+	choose := term.Choice{Label: "Decide each separately", Key: 'e'}
 	choices := []term.Choice{{Label: upgrade, Key: 'u'}, {Label: "Skip for now", Key: 's'}}
 	// A checklist whose every row stays checked would choose nothing.
 	if slices.ContainsFunc(items, s.canHoldBack) {
