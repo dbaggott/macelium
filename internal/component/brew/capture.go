@@ -133,15 +133,18 @@ func (d *Dump) Split(shared []bool) (brewfile, local string) {
 	return strings.Join(sharedLines, "\n") + "\n", local
 }
 
-// withoutEntries returns a Brewfile's text without the simple, top-level
-// lines listing entries, which brew bundle dump names.
+// conditional is a line's code with an if or unless modifier.
+var conditional = regexp.MustCompile(`\s(if|unless)\s`)
+
+// withoutEntries returns a Brewfile's text without the simple, top-level,
+// unconditional lines listing entries, which brew bundle dump names.
 func withoutEntries(text string, entries []entryRef) string {
 	b := parseBrewfile(text)
 	var kept []string
 	for i, line := range b.lines {
 		word, name, ok := simpleEntry(line)
 		listed := entryRef{word, name}
-		if ok && b.depth[i] == 0 && slices.ContainsFunc(entries, func(e entryRef) bool { return e.same(listed) }) {
+		if ok && b.depth[i] == 0 && !conditional.MatchString(codeOf(line)) && slices.ContainsFunc(entries, func(e entryRef) bool { return e.same(listed) }) {
 			continue
 		}
 		kept = append(kept, line)

@@ -22,3 +22,10 @@ func TestSameMatchesADumpedEntryToAListedOne(t *testing.T) {
 		}
 	}
 }
+
+func TestWithoutEntriesKeepsConditionalLines(t *testing.T) {
+	kept := "brew \"jq\", link: false if ENV[\"X\"]\nif true\n  brew \"jq\"\nend\n"
+	if got := withoutEntries("brew \"jq\", link: false # if needed\n"+kept, []entryRef{{"brew", "jq"}}); got != kept {
+		t.Errorf("left %q", got)
+	}
+}
