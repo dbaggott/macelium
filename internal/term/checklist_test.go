@@ -142,3 +142,11 @@ func TestAChecklistTallerThanTheScreenShowsAWindowAroundTheCursor(t *testing.T) 
 		t.Fatalf("wrapped to e: %q", got)
 	}
 }
+
+func TestUncheckedItemsStartUncheckedUnlessLocked(t *testing.T) {
+	c := checklist()
+	c.Unchecked, c.Locked = []bool{true, true}, []bool{false, true}
+	if st := newChecklistState(c); !slices.Equal(st.checked, []bool{false, true, true}) {
+		t.Errorf("checked %v", st.checked)
+	}
+}

@@ -86,7 +86,7 @@ test_staterepo_init_commits_nothing_on_a_finding() {
   export STUB_BREW_DUMP='brew "jq"' STUB_GITLEAKS_FINDS=1
   git config --global user.name 'Git Name'
   git config --global user.email git@example.com
-  run_tty '' '' -- "$harness" __capture "$repo"
+  run_tty '' '' m -- "$harness" __capture "$repo"
   assert_status 1
   assert_order "$out" "Finding:     export API_TOKEN=REDACTED" \
     "Mark it a false positive: add these lines to $repo/.gitleaksignore, then run macelium setup to commit and push it:" \

@@ -707,6 +707,9 @@ func (s *Session) printValues(item component.Item) {
 	}
 }
 
+// decideEach is the choice that opens a checklist.
+var decideEach = term.Choice{Label: "Decide each separately", Key: 'e'}
+
 // askUpgrades lists the upgrades (printUpgrades) and asks whether to run them, defaulting
 // to upgrading them all, or which of them to run, in a checklist. It
 // returns the upgrades to run and those unchecked in the checklist, and the
@@ -717,11 +720,10 @@ func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.
 	if len(items) == 1 {
 		upgrade = "Upgrade it"
 	}
-	choose := term.Choice{Label: "Decide each separately", Key: 'e'}
 	choices := []term.Choice{{Label: upgrade, Key: 'u'}, {Label: "Skip for now", Key: 's'}}
 	// A checklist whose every row stays checked would choose nothing.
 	if slices.ContainsFunc(items, s.canHoldBack) {
-		choices = slices.Insert(choices, 1, choose)
+		choices = slices.Insert(choices, 1, decideEach)
 	}
 	menu := term.Menu{Default: 0, Choices: choices}
 	i, ok := s.pickOrStop(menu)
@@ -755,32 +757,53 @@ func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.
 // them after it; plan prints only it.
 func (s *Session) printUpgrades(items []component.Item) {
 	s.ui().Rule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
-	var kinds []string
-	rows := map[string][][]string{}
-	for _, item := range items {
+	rows := make([]packageRow, len(items))
+	for i, item := range items {
 		kind, name, versions := upgradeRow(item)
-		if _, seen := rows[kind]; !seen {
-			kinds = append(kinds, kind)
-		}
-		// A tap's formula is named in full, its tap after its short name.
-		if tap, short, tapped := cutLast(name, "/"); tapped {
-			name = short + " " + s.ui().Paint("("+tap+")", ui.Dim)
-		}
+		name = packageName(s.ui(), kind, name)
 		if item.Note != "" {
 			name += " (" + s.ui().Warning(item.Note) + ")"
 		}
-		row := []string{name}
+		rows[i] = packageRow{kind, []string{name}}
 		if versions != "" {
-			row = append(row, versions)
+			rows[i].cells = append(rows[i].cells, versions)
 		}
-		rows[kind] = append(rows[kind], row)
+	}
+	s.printByKind(rows)
+}
+
+// packageRow is a Homebrew package as printByKind lists it: its kind, as
+// an item's key has it, and its line's columns.
+type packageRow struct {
+	kind  string
+	cells []string
+}
+
+// printByKind lists packages, a line each under their kind.
+func (s *Session) printByKind(rows []packageRow) {
+	var kinds []string
+	cells := map[string][][]string{}
+	for _, r := range rows {
+		if _, seen := cells[r.kind]; !seen {
+			kinds = append(kinds, r.kind)
+		}
+		cells[r.kind] = append(cells[r.kind], r.cells)
 	}
 	for _, kind := range kinds {
-		s.println("  " + upgradeKindLabel(kind) + ":")
-		for _, line := range ui.Columns(rows[kind]) {
+		s.println("  " + packageKindLabel(kind) + ":")
+		for _, line := range ui.Columns(cells[kind]) {
 			s.println("    " + line)
 		}
 	}
+}
+
+// packageName is a package's name as p draws it in a list: one named with
+// its tap has the tap after its short name.
+func packageName(p ui.Printer, kind, name string) string {
+	if tap, short, tapped := cutLast(name, "/"); tapped && kind != "tap" {
+		return short + " " + p.Paint("("+tap+")", ui.Dim)
+	}
+	return name
 }
 
 // upgradeRow returns an upgrade's kind and name, as its key gives them, and
@@ -804,10 +827,8 @@ func (s *Session) checklistRows(items []component.Item) (rows []string, locked [
 	cells := make([][]string, len(items))
 	locked = make([]bool, len(items))
 	for i, item := range items {
-		_, name, versions := upgradeRow(item)
-		if tap, short, tapped := cutLast(name, "/"); tapped {
-			name = short + " (" + tap + ")"
-		}
+		kind, name, versions := upgradeRow(item)
+		name = packageName(ui.Printer{}, kind, name)
 		if item.Note != "" {
 			name += " (" + ui.WarnSign + " " + item.Note + ")"
 		}
@@ -823,11 +844,17 @@ func (s *Session) checklistRows(items []component.Item) (rows []string, locked [
 			cells[i] = []string{c[0], c[2]}
 		}
 	}
-	rows = ui.Columns(cells)
+	return checklistColumns(cells), locked
+}
+
+// checklistColumns lines up a checklist's rows, with no spaces at their
+// ends.
+func checklistColumns(cells [][]string) []string {
+	rows := ui.Columns(cells)
 	for i, row := range rows {
 		rows[i] = strings.TrimRight(row, " ")
 	}
-	return rows, locked
+	return rows
 }
 
 // canHoldBack reports whether the component that found an upgrade can hold
@@ -860,8 +887,10 @@ func cutLast(s, sep string) (before, after string, found bool) {
 	return "", s, false
 }
 
-func upgradeKindLabel(kind string) string {
+func packageKindLabel(kind string) string {
 	switch kind {
+	case "tap":
+		return "Taps"
 	case "cask":
 		return "Casks"
 	case "formula":

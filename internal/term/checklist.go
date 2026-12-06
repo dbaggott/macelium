@@ -12,12 +12,13 @@ import (
 
 // Checklist is a question answered by checking some of its items, each a
 // line of its own. Question, when not "", is written once above them.
-// Every item is checked when it opens, and an item Locked names stays
-// checked whatever is pressed.
+// Every item is checked when it opens but those Unchecked names, and an
+// item Locked names is checked whatever Unchecked says or is pressed.
 type Checklist struct {
-	Question string
-	Items    []string
-	Locked   []bool
+	Question  string
+	Items     []string
+	Locked    []bool
+	Unchecked []bool
 }
 
 const checklistHint = "↑↓ move · space check · a all · n none · enter confirm · esc quit"
@@ -101,11 +102,11 @@ type checklistState struct {
 }
 
 func newChecklistState(c Checklist) *checklistState {
-	checked := make([]bool, len(c.Items))
-	for i := range checked {
-		checked[i] = true
+	st := &checklistState{c: c, checked: make([]bool, len(c.Items))}
+	for i := range st.checked {
+		st.checked[i] = i >= len(c.Unchecked) || !c.Unchecked[i] || st.locked(i)
 	}
-	return &checklistState{c: c, checked: checked}
+	return st
 }
 
 // press takes a key, and reports whether it ends the checklist, and

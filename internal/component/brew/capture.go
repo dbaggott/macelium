@@ -1,0 +1,194 @@
+package brew
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Dump is what brew bundle dump wrote of this Mac's formulae, casks and
+// taps, for setup to split between the state repo's Brewfile and
+// Brewfile.local. Packages are those to choose between, by kind.
+type Dump struct {
+	Packages []Package
+	blocks   []dumpBlock
+	local    string
+	listed   []entryRef
+}
+
+// Package is a formula, a cask, or a tap that no formula or cask dumped
+// comes from. Kind is as in an item's key. Own says it is macelium, which
+// is always shared, and Local that Brewfile.local already lists it.
+type Package struct {
+	Kind, Name string
+	Own, Local bool
+	entry      entryRef
+}
+
+// dumpBlock is an entry's line of the dump, after its description's. A line
+// that is no entry has none.
+type dumpBlock struct {
+	entry entryRef
+	lines []string
+}
+
+// ParseDump reads brew bundle dump's output, with macelium's own line in
+// place of the one dumped, or last when there is none, and local,
+// Brewfile.local's text.
+func ParseDump(dump, local string) *Dump {
+	d := &Dump{local: local}
+	for _, line := range strings.Split(local, "\n") {
+		if m := anyEntryLine.FindStringSubmatch(line); m != nil {
+			d.listed = append(d.listed, entryRef{m[1], m[2] + m[3]})
+		}
+	}
+
+	own := dumpBlock{entryRef{"brew", SelfFormula}, []string{`brew "` + SelfFormula + `", trusted: true, restart_service: :always`}}
+	found := false
+	var pending []string
+	if dump != "" {
+		for _, line := range strings.Split(dump, "\n") {
+			if strings.HasPrefix(line, "#") {
+				pending = append(pending, line)
+				continue
+			}
+			var b dumpBlock
+			if m := entryLine.FindStringSubmatch(line); m != nil {
+				b.entry = entryRef{m[1], m[2] + m[3]}
+			}
+			if b.entry == own.entry {
+				line, found = own.lines[0], true
+			}
+			b.lines = append(pending, line)
+			pending = nil
+			d.blocks = append(d.blocks, b)
+		}
+	}
+	if !found {
+		d.blocks = append(d.blocks, own)
+	}
+
+	used := map[string]bool{}
+	for _, b := range d.blocks {
+		used[tapOf(b.entry)] = true
+	}
+	for _, kind := range []string{"formula", "cask", "tap"} {
+		for _, b := range d.blocks {
+			if b.entry.word != brewfileWords[kind] || (kind == "tap" && used[b.entry.name]) {
+				continue
+			}
+			p := Package{Kind: kind, Name: b.entry.name, Own: b.entry == own.entry, entry: b.entry}
+			p.Local = !p.Own && slices.ContainsFunc(d.listed, b.entry.same)
+			d.Packages = append(d.Packages, p)
+		}
+	}
+	return d
+}
+
+// Split returns the state repo's Brewfile, with the packages shared, one
+// for each of d.Packages, says to share, and Brewfile.local's text with the
+// rest added at its end, less those it lists. A tap that packages come from
+// is shared when one of them is.
+func (d *Dump) Split(shared []bool) (brewfile, local string) {
+	toShare := map[entryRef]bool{}
+	var keptLocal []entryRef
+	for i, p := range d.Packages {
+		if !shared[i] {
+			keptLocal = append(keptLocal, p.entry)
+			continue
+		}
+		toShare[p.entry] = true
+		if tap := tapOf(p.entry); tap != "" {
+			toShare[entryRef{"tap", tap}] = true
+		}
+	}
+	for _, e := range d.listed {
+		if !slices.ContainsFunc(d.Packages, func(p Package) bool { return toShare[p.entry] && e.same(p.entry) }) {
+			keptLocal = append(keptLocal, e)
+		}
+	}
+
+	var sharedLines, localLines []string
+	for _, b := range d.blocks {
+		switch {
+		case b.entry.word == "tap" && toShare[b.entry]:
+			sharedLines = append(sharedLines, trustOnlyShared(b, keptLocal)...)
+		case b.entry.word == "" || toShare[b.entry]:
+			sharedLines = append(sharedLines, b.lines...)
+		case !slices.ContainsFunc(d.listed, b.entry.same):
+			localLines = append(localLines, b.lines...)
+		}
+	}
+	local = d.local
+	if len(localLines) > 0 {
+		if local != "" && !strings.HasSuffix(local, "\n") {
+			local += "\n"
+		}
+		local += strings.Join(localLines, "\n") + "\n"
+	}
+	return strings.Join(sharedLines, "\n") + "\n", local
+}
+
+// tapOf returns the tap a formula or a cask that brew bundle dump names
+// comes from, or "" for any other entry.
+func tapOf(e entryRef) string {
+	if e.word != "brew" && e.word != "cask" {
+		return ""
+	}
+	if i := strings.LastIndex(e.name, "/"); i >= 0 {
+		return e.name[:i]
+	}
+	if e.word == "cask" {
+		return "homebrew/cask"
+	}
+	return "homebrew/core"
+}
+
+// same reports whether brew reads two entries as the same one, whatever
+// their case, a tap's homebrew- prefix, or whether a package is named with
+// its tap. It does not know a package's aliases.
+func (e entryRef) same(other entryRef) bool {
+	if e.word != other.word {
+		return false
+	}
+	a := strings.Replace(strings.ToLower(e.name), "/homebrew-", "/", 1)
+	b := strings.Replace(strings.ToLower(other.name), "/homebrew-", "/", 1)
+	if a == b || e.word == "tap" {
+		return a == b
+	}
+	aTap, bTap := strings.Contains(a, "/"), strings.Contains(b, "/")
+	return aTap != bTap && a[strings.LastIndex(a, "/")+1:] == b[strings.LastIndex(b, "/")+1:]
+}
+
+// The packages a dumped tap's trusted: option names, and each list of them.
+var (
+	tapTrust     = regexp.MustCompile(`, trusted: \{ (.*) \}$`)
+	tapTrustList = regexp.MustCompile(`(\w+): \[([^\]]*)\]`)
+)
+
+// trustOnlyShared returns a tap's lines, its trusted: option naming none of
+// the packages kept local.
+func trustOnlyShared(tap dumpBlock, keptLocal []entryRef) []string {
+	last := len(tap.lines) - 1
+	line := tap.lines[last]
+	m := tapTrust.FindStringSubmatchIndex(line)
+	if m == nil {
+		return tap.lines
+	}
+	words := map[string]string{"formulae": "brew", "casks": "cask"}
+	var lists []string
+	for _, list := range tapTrustList.FindAllStringSubmatch(line[m[2]:m[3]], -1) {
+		names := slices.DeleteFunc(strings.Split(list[2], ", "), func(quoted string) bool {
+			e := entryRef{words[list[1]], tap.entry.name + "/" + strings.Trim(quoted, `"`)}
+			return slices.ContainsFunc(keptLocal, e.same)
+		})
+		if len(names) > 0 {
+			lists = append(lists, list[1]+": ["+strings.Join(names, ", ")+"]")
+		}
+	}
+	line = line[:m[0]]
+	if len(lists) > 0 {
+		line += ", trusted: { " + strings.Join(lists, ", ") + " }"
+	}
+	return append(slices.Clone(tap.lines[:last]), line)
+}

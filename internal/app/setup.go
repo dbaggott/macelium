@@ -632,6 +632,7 @@ func (u *setup) createStateRepo(create bool) int {
 		u.println("Every file is scanned for passwords and other credentials with gitleaks before")
 		u.println("being committed.")
 		u.ui().Step(captureHeading(u.public, u.path))
+		u.repoName = u.repoPath[strings.LastIndex(u.repoPath, "/")+1:]
 		if _, _, ok := captureMac(u.Session, u.visibility(), u.path); !ok {
 			u.printStopped("capturing this Mac failed")
 			return 1

@@ -89,6 +89,7 @@ func HarnessCapture(version, visibility, path string) int {
 		s.printError("needs gitleaks to scan the state repo for secrets: brew install gitleaks")
 		return 1
 	}
+	s.repoName = filepath.Base(path)
 	name, email, ok := captureMac(s, visibility, path)
 	if !ok {
 		return 1

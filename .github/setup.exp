@@ -49,6 +49,9 @@ expect {
       send "n"
     } elseif {[regexp {^How do you want to set up this Mac\?$} $question]} {
       send "i"
+    } elseif {[regexp {^── Homebrew packages \(} $question]} {
+      # The capture's, whose first choice shares them all.
+      send "m"
     } elseif {[regexp {^── } $question]} {
       # A section's rule, an item's heading or the upgrades' rule: each
       # menu's "Skip for now".

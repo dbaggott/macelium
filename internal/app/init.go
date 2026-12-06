@@ -62,29 +62,52 @@ func askValue(question, def string) (string, bool) {
 	}
 }
 
-// initBrewfile returns this Mac's formulae, casks and taps as a Brewfile,
-// with macelium's own line in place of the one brew bundle dump writes, or
-// last when it writes none.
-func initBrewfile() (string, bool) {
-	own := `brew "` + brew.SelfFormula + `", trusted: true, restart_service: :always`
-	dump, status := runStdout("brew", "bundle", "dump", "--formula", "--cask", "--tap", "--file=-")
-	if status != 0 {
-		return "", false
-	}
-	var lines []string
-	found := false
-	if dump != "" {
-		for _, line := range strings.Split(dump, "\n") {
-			if strings.HasPrefix(line, `brew "`+brew.SelfFormula+`"`) {
-				line, found = own, true
-			}
-			lines = append(lines, line)
+// choosePackages lists this Mac's Homebrew packages, dump's, and asks which
+// to share, in the state repo's Brewfile, and which to keep on this Mac
+// only. With none but macelium, which is always shared, it asks nothing. ok
+// is false with no answer.
+func (s *Session) choosePackages(dump *brew.Dump) (shared []bool, ok bool) {
+	packages := dump.Packages
+	shared = make([]bool, len(packages))
+	n := 0
+	for i, p := range packages {
+		if shared[i] = !p.Local; shared[i] {
+			n++
 		}
 	}
-	if !found {
-		lines = append(lines, own)
+	if !slices.ContainsFunc(packages, func(p brew.Package) bool { return !p.Own }) {
+		return shared, true
 	}
-	return strings.Join(lines, "\n"), true
+
+	s.ui().Rule(fmt.Sprintf("Homebrew packages (%d)", len(packages)))
+	rows := make([]packageRow, len(packages))
+	for i, p := range packages {
+		rows[i] = packageRow{p.Kind, []string{packageName(s.ui(), p.Kind, p.Name)}}
+		if p.Local {
+			rows[i].cells = append(rows[i].cells, s.ui().Paint("(this Mac only)", ui.Dim))
+		}
+	}
+	s.printByKind(rows)
+	i, ok := s.pick(term.Menu{Choices: []term.Choice{
+		s.choice(fmt.Sprintf("Capture all %d into %s", n, s.stateRepoName()), component.AdoptAll, false),
+		decideEach,
+	}})
+	if !ok || i == 0 {
+		return shared, ok
+	}
+
+	cells := make([][]string, len(packages))
+	locked, unchecked := make([]bool, len(packages)), make([]bool, len(packages))
+	for i, p := range packages {
+		cells[i] = []string{packageName(ui.Printer{}, p.Kind, p.Name), ""}
+		if locked[i], unchecked[i] = p.Own, p.Local; p.Own {
+			cells[i][1] = "(always shared)"
+		}
+	}
+	return s.check(term.Checklist{
+		Question: "Checked: " + s.stateRepoName() + ". Unchecked: this Mac only.",
+		Items:    checklistColumns(cells), Locked: locked, Unchecked: unchecked,
+	})
 }
 
 // runStdout runs a command whose errors go to the terminal, and returns its
@@ -375,7 +398,8 @@ func ownerOnly(info os.FileInfo) bool { return info.Mode().Perm()&0o077 == 0 }
 
 // capture captures this Mac into a new state repo at path, a git repo with
 // nothing committed and no remote, and returns the name and email it asked
-// for. visibility is the repo's, as staterepo.Review has it.
+// for. visibility is the repo's, as staterepo.Review has it, and
+// s.repoName its name.
 func (s *Session) capture(visibility, path string) (string, string, bool) {
 	if !s.refuseForeignChezmoi() {
 		return "", "", false
@@ -399,11 +423,24 @@ func (s *Session) capture(visibility, path string) (string, string, bool) {
 	}
 
 	s.ui().Step("Listing your Homebrew packages")
-	brewfile, ok := initBrewfile()
-	if !ok {
+	dumped, status := runStdout("brew", "bundle", "dump", "--formula", "--cask", "--tap", "--file=-")
+	if status != 0 {
 		s.printError("brew bundle dump failed, so nothing was written")
 		return "", "", false
 	}
+	localPath := brew.LocalBrewfile(s.home)
+	oldLocal, err := component.ReadText(localPath)
+	if err != nil {
+		s.printError("reading " + localPath + " failed, so nothing was written: " + err.Error())
+		return "", "", false
+	}
+	dump := brew.ParseDump(dumped, oldLocal)
+	shared, ok := s.choosePackages(dump)
+	if !ok {
+		s.printError("no answer, so nothing was written")
+		return "", "", false
+	}
+	brewfile, newLocal := dump.Split(shared)
 
 	var gitconfig, zshrc, mise, gitconfigMoved, zshrcMoved string
 	if paths.IsFile(filepath.Join(s.home, ".gitconfig")) {
@@ -436,7 +473,7 @@ func (s *Session) capture(visibility, path string) (string, string, bool) {
 	files := []struct{ path, content string }{
 		{filepath.Join(path, "macelium.conf"), fmt.Sprintf("# The manifest: https://github.com/dbaggott/macelium#configuration-reference\ncontract %d\n", KnownContract)},
 		{filepath.Join(path, ".chezmoiroot"), "home\n"},
-		{filepath.Join(path, "Brewfile"), brewfile + "\n"},
+		{filepath.Join(path, "Brewfile"), brewfile},
 		{filepath.Join(path, "macos.sh"), "# The macOS settings every machine has, a declaration a line:\n# https://github.com/dbaggott/macelium#configuration-reference\n"},
 		{filepath.Join(home, ".chezmoi.toml.tmpl"), "{{- /* macelium finds the state repo through chezmoi source-path, so the\n       config names this checkout as chezmoi's source. */ -}}\nsourceDir = {{ .chezmoi.workingTree | quote }}\n"},
 		{filepath.Join(home, ".chezmoidata.toml"), "# Values every machine shares, which templates read as {{ .git_name }}\n# and {{ .git_email }}. One machine's differences go in ~/.gitconfig.local and\n# ~/.zshrc.local, never here.\ngit_name = " + settings.Quote(name) + "\ngit_email = " + settings.Quote(email) + "\n"},
@@ -460,6 +497,13 @@ func (s *Session) capture(visibility, path string) (string, string, bool) {
 	if !written || s.interactive("git", "init", "-q", "-b", "main", path) != 0 {
 		s.printError("writing " + path + " failed: remove it and run macelium setup again")
 		return "", "", false
+	}
+	if newLocal != oldLocal {
+		if err := component.WriteOverlay(localPath, newLocal); err != nil {
+			s.printError("writing " + localPath + " failed: remove " + path + " and run macelium setup again: " + err.Error())
+			return "", "", false
+		}
+		s.println("Listed the packages for this Mac only in ~/.config/macelium/Brewfile.local.")
 	}
 	if !appendLocal(filepath.Join(s.home, ".gitconfig.local"), gitconfigMoved) || !appendLocal(filepath.Join(s.home, ".zshrc.local"), zshrcMoved) {
 		s.printError("moving the secrets to the .local files failed; they stay in ~/.gitconfig and ~/.zshrc, and out of the state repo")
