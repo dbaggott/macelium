@@ -75,10 +75,11 @@ macelium pushes commits directly to your state repo's branch rather than opening
 * **Add this package to `<repo>`**, or **to Brewfile.local (this Mac only):** The first two choices' names for a package, tap, App Store app or VS Code extension that isn't in your `Brewfile`. The label names which: "Add this app", "Add this extension".
 * **Ignore this package on this Mac:** For a package, tap, App Store app or VS Code extension in your shared `Brewfile` that this Mac doesn't have, leaves it out on this Mac, in `Brewfile.exclude`. Your other Macs still get it. For an App Store app or VS Code extension that only this Mac has, stops showing it, recorded in `~/.config/macelium/ignored`.
 * **Remove this package from `<repo>`**, or **from Brewfile.local:** Deletes the line of a package, tap, App Store app or VS Code extension this Mac doesn't have, for all Macs or for this one. If it's a cask and this Mac has its own copy of the app, the app stays and is ignored on this Mac.
+* **Replace it with Homebrew's version:** Offered when your `Brewfile` lists a cask and this Mac already has a different version of the app that doesn't update itself, which Homebrew won't take over. Homebrew deletes your copy and installs its own; if the app is running, `apply` asks you to quit it first. **Keep your copy, and ignore this app on this Mac** leaves it as it is, and **Remove this app from `<repo>`** stops listing it for all Macs. When another cask you have installed already provides the app, as `iterm2@beta` does for `iterm2`, you can only ignore or remove it. Whatever you choose, everything else still installs.
 * **Merge both:** Offered for a dotfile edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
 * **Skip for now:** Leaves the item as it is, to show again next time.
 
-None of these choices take effect until you confirm the summary at the end. Each run's decisions and output are logged to `~/Library/Logs/macelium-apply.log`.
+None of these choices take effect until you confirm the summary at the end. One question can come after it: when this Mac's copy of an app looks like the same version as Homebrew's, `apply` has Homebrew take it over without asking, and if Homebrew refuses, asks then whether to replace it. Each run's decisions and output are logged to `~/Library/Logs/macelium-apply.log`.
 
 To undo an Ignore, run `macelium config ignored`, uncheck what you want shown again, and run `macelium apply`.
 

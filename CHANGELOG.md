@@ -13,6 +13,19 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.48.0
+
+- When a `Brewfile` lists a cask and this Mac has a different version of the
+  app, `apply` and `setup` ask whether to replace it with Homebrew's, keep your
+  copy and ignore the app on this Mac, or remove it from `<repo>`. Before,
+  Homebrew's refusal failed the whole `brew bundle` step every time. Casks
+  whose apps update themselves are taken over as before.
+- When another installed cask already provides a listed cask's app, they ask
+  whether to ignore or remove the listed one, and `setup` no longer asks for
+  permission to change that app.
+- A replacement that fails leaves the rest of `apply` to run, and has it exit
+  1.
+
 ## 0.47.0
 
 - `plan`, `plan --notify` and `apply` notice App Store apps in `/Applications`

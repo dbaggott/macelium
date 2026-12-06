@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
@@ -21,11 +22,28 @@ func (x executor) UI() ui.Printer                  { return x.s.ui() }
 func (x executor) Warn(lines string)               { x.s.warn(lines) }
 func (x executor) HasTerminal() bool               { return x.s.hasTerminal() }
 func (x executor) Confirm(q string, def bool) bool { return x.s.confirm(q, def) == 0 }
+func (x executor) Pick(m term.Menu) (int, bool) {
+	i, ok := x.s.pick(m)
+	answer := "no answer"
+	if ok {
+		answer = m.Choices[i].Label
+	}
+	x.s.record(m.Question + " " + answer)
+	return i, ok
+}
 func (x executor) Interactive(name string, args ...string) int {
 	return x.s.interactive(name, args...)
 }
 func (x executor) LoggedStep(name string, argv ...string) int {
 	return x.s.runLoggedStep(name, command(argv...))
+}
+func (x executor) Attempt(name, refusal string, argv ...string) (int, bool) {
+	status, output := x.s.runStepOutput(name, command(argv...))
+	refused := status != 0 && strings.Contains(output, refusal)
+	if refused {
+		x.s.stepResults[len(x.s.stepResults)-1].result = "refused"
+	}
+	return status, refused
 }
 func (x executor) FailedStep(name, why string) {
 	x.s.ui().Step(name)

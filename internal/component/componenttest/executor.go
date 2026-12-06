@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
@@ -34,6 +35,10 @@ func (x *Executor) Confirm(question string, _ bool) bool {
 	x.Asked = append(x.Asked, question)
 	return x.Answer
 }
+func (x *Executor) Pick(m term.Menu) (int, bool) {
+	x.Asked = append(x.Asked, m.Question)
+	return 0, x.Answer
+}
 func (x *Executor) Interactive(name string, args ...string) int {
 	cmd := run.Command(name, args...)
 	cmd.Stdout, cmd.Stderr = &x.Output, &x.Output
@@ -41,6 +46,11 @@ func (x *Executor) Interactive(name string, args ...string) int {
 }
 func (x *Executor) LoggedStep(_ string, argv ...string) int {
 	return x.Interactive(argv[0], argv[1:]...)
+}
+func (x *Executor) Attempt(name, refusal string, argv ...string) (int, bool) {
+	before := x.Output.Len()
+	status := x.LoggedStep(name, argv...)
+	return status, status != 0 && strings.Contains(x.Output.String()[before:], refusal)
 }
 func (x *Executor) FailedStep(name, why string) {
 	x.UI().Step(name)

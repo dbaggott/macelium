@@ -85,10 +85,10 @@ func storeApps(env *component.Env, brewfiles string) []component.Item {
 		return nil
 	}
 	// When brew info fails, each app is reported.
-	managed, _ := managedApps()
+	owners, _ := installedApps()
 	var unmanaged []component.Item
 	for i, item := range items {
-		if !managed[bundles[i]] {
+		if owners[bundles[i]] == "" {
 			unmanaged = append(unmanaged, item)
 		}
 	}

@@ -581,6 +581,15 @@ var wholeDiffChoice = term.Choice{Label: "Show the whole diff", Key: 'd', Color:
 // and asks which of its choices to make, returning the one chosen. ok is
 // false at end-of-file, having said the run stopped.
 func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, ok bool) {
+	choice, ok = s.pickItem(e, n, total)
+	if !ok {
+		s.printStopped("no answer")
+	}
+	return choice, ok
+}
+
+// pickItem is askItem, saying nothing at end-of-file.
+func (s *Session) pickItem(e entry, n, total int) (choice component.Resolution, ok bool) {
 	item := e.item
 	heading := fmt.Sprintf("%d of %d · ", n, total)
 	name, status, described := s.describe(e)
@@ -600,6 +609,11 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	// line, would.
 	d, hasDiff := s.diffOf(e)
 	switch {
+	case item.Question != "":
+		s.println("  " + item.Question)
+		if overrideWords(item) {
+			s.printValues(item)
+		}
 	case !described:
 		s.println("  " + item.Summary)
 		s.printValues(item)
@@ -638,7 +652,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		if ignores(item, r) {
 			as = component.Ignore
 		}
-		c := s.choice(label, as, item.Override != nil)
+		c := s.choice(label, as, overrideWords(item))
 		if !e.labels(r) {
 			c.Marks = nil
 		}
@@ -659,7 +673,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 			m.Choices = append(slices.Clone(m.Choices), term.Choice{Label: "Compare the two copies", Key: 'c', Color: ui.Dim})
 			extras = append(extras, copies)
 		}
-		i, ok := s.pickOrStop(m)
+		i, ok := s.pick(m)
 		if !ok {
 			return "", false
 		}
@@ -938,6 +952,7 @@ const (
 	groupRestore       = "Update this Mac from {repo}"
 	groupRestoreLocal  = "Update this Mac from its override"
 	groupRestoreShared = "Update this Mac from {repo} (removes the override)"
+	groupReplace       = "Replace with Homebrew's version"
 	groupAdoptAll      = "Update {repo} from this Mac"
 	groupAdoptAllOver  = "Update {repo} from this Mac (removes the override)"
 	groupMergeBoth     = "Merge both"
@@ -959,12 +974,12 @@ func (s *Session) groupLabel(g string) string {
 	return strings.ReplaceAll(g, "{repo}", s.shownRepoName())
 }
 
-var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupMergeBoth, groupAdoptLocal, groupAdoptOverride, groupAdd, groupAddLocal, groupIgnore, groupRemove, groupRemoveLocal, groupInstall, groupUpgrade, groupHoldBack, groupSkip}
+var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupReplace, groupAdoptAll, groupAdoptAllOver, groupMergeBoth, groupAdoptLocal, groupAdoptOverride, groupAdd, groupAddLocal, groupIgnore, groupRemove, groupRemoveLocal, groupInstall, groupUpgrade, groupHoldBack, groupSkip}
 
 // groupOf names the go-ahead summary's group of a decision, a restore its
 // component names under the group it names.
 func groupOf(d decision) string {
-	overridden := d.item.Override != nil
+	overridden := overrideWords(d.item)
 	if ignores(d.item, d.choice) {
 		return groupIgnore
 	}
@@ -975,6 +990,8 @@ func groupOf(d decision) string {
 			return group
 		}
 		switch {
+		case d.item.Replace != "":
+			return groupReplace
 		case d.item.Silent:
 			return groupInstall
 		case overridden:

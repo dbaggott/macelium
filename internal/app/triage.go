@@ -76,6 +76,10 @@ func (e entry) ignorable() bool {
 // choiceOrder is the order the choices are listed in.
 var choiceOrder = []component.Resolution{component.MergeBoth, component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Ignore, component.Skip}
 
+// questionOrder is choiceOrder for an item with a question of its own, whose
+// choices for this Mac come before the one for every Mac.
+var questionOrder = []component.Resolution{component.Restore, component.AdoptLocal, component.AdoptAll, component.Skip}
+
 // choiceKey is the key a choice is listed under, naming the version it
 // keeps: r for the state repo's, whatever it is called, m for this Mac's,
 // for every Mac, l for this Mac's, on this Mac only, o for the override's,
@@ -137,16 +141,22 @@ func isNew(item component.Item) bool {
 
 // ignores reports whether making r for item ignores it on this Mac: Ignore,
 // or the AdoptLocal of a missing item the state repo lists, which excludes
-// it.
+// it, or of one whose app this Mac keeps its own copy of.
 func ignores(item component.Item, r component.Resolution) bool {
-	return r == component.Ignore || r == component.AdoptLocal && removes(item) && !item.Local
+	return r == component.Ignore || r == component.AdoptLocal && removes(item) && (!item.Local || item.Replace != "")
 }
 
 // removes reports whether an item is a missing one whose adoption is worded
 // as removing or ignoring it. One this Mac's overlay overrides keeps the
-// override's words.
+// override's words, unless it asks whether to replace an app.
 func removes(item component.Item) bool {
-	return item.Kind == component.Missing && item.Noun != "" && item.Override == nil
+	return item.Kind == component.Missing && item.Noun != "" && !overrideWords(item)
+}
+
+// overrideWords reports whether an item's choices are worded as those of one
+// this Mac's overlay overrides.
+func overrideWords(item component.Item) bool {
+	return item.Override != nil && item.Replace == ""
 }
 
 // itemChoiceLabel is choiceLabel for an entry: in its component's words for
@@ -164,6 +174,10 @@ func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 	}
 	this := "this " + string(item.Noun)
 	switch {
+	case r == component.Restore && item.Replace != "":
+		return item.Replace
+	case r == component.AdoptLocal && item.Replace != "":
+		return "Keep your copy, and ignore " + this + " on this Mac"
 	case ignores(item, r):
 		return "Ignore " + this + " on this Mac"
 	case r == component.AdoptAll && isNew(item):
@@ -174,7 +188,7 @@ func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 		return "Remove " + this + " from " + repo
 	case r == component.AdoptLocal && removes(item):
 		return "Remove " + this + " from " + overlayName(item.Noun)
-	case item.Override == nil:
+	case !overrideWords(item):
 		return choiceLabel(r, repo)
 	}
 	switch r {
@@ -202,8 +216,12 @@ func (e entry) choices() []component.Resolution {
 	if e.item.Blocked {
 		return []component.Resolution{component.Skip}
 	}
+	order := choiceOrder
+	if e.item.Question != "" {
+		order = questionOrder
+	}
 	var out []component.Resolution
-	for _, r := range choiceOrder {
+	for _, r := range order {
 		if !e.item.Offers(r) {
 			continue
 		}
@@ -467,23 +485,11 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		if !ok || len(items) == 0 {
 			continue
 		}
-		s.ui().Step("Adopting for this Mac only: " + c.Name())
-		written, refused, err := a.AdoptLocal(x, env, items)
-		overlays = s.wrote(overlays, written)
-		for _, r := range refused {
-			if edited[editKey(r)] {
-				continue
-			}
-			if _, eerr := s.offerEditor(notAdopted, r, filepath.Dir(r.Path), nil); eerr != nil {
-				s.warn(eerr.Error())
-			}
-		}
-		if err != nil {
+		var err error
+		if overlays, err = s.adoptLocal(c, a, items, overlays, edited); err != nil {
 			s.stopKeeping(err.Error(), overlays)
 			return 1
 		}
-		s.finishAdopting(c, items)
-		overlays = s.ignoreLeftovers(c, items, overlays)
 	}
 
 	// The overrides of the items chosen RestoreShared go before the
@@ -527,7 +533,8 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	}
 
 	// 2. The restores, each of only the items chosen Restore or
-	// RestoreShared.
+	// RestoreShared. late are the decisions made while they run.
+	var late []decision
 	for _, c := range s.components {
 		r, ok := c.(component.Restorer)
 		if !ok || s.leavesAlone(c) {
@@ -538,6 +545,20 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 			if !kept[item.Key] {
 				items = append(items, item)
 			}
+		}
+		if t, ok := c.(component.TakerOver); ok {
+			asked := s.takeOver(c, t, items)
+			late = append(late, asked...)
+			if local := chosen(asked, c, component.AdoptLocal); len(local) > 0 {
+				var err error
+				if overlays, err = s.adoptLocal(c, c.(component.LocalAdopter), local, overlays, edited); err != nil {
+					s.stopKeeping(err.Error(), overlays)
+					return 1
+				}
+			}
+			items = slices.DeleteFunc(items, func(item component.Item) bool {
+				return slices.ContainsFunc(asked, func(d decision) bool { return d.item.Key == item.Key })
+			})
 		}
 		failedBefore := s.failedSteps()
 		err := r.Restore(x, env, items)
@@ -562,6 +583,20 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		}
 	}
 
+	for _, c := range s.components {
+		if len(chosen(late, c, component.AdoptAll)) == 0 {
+			continue
+		}
+		var ok bool
+		if cs, ok = s.openLate(cs, c, late); !ok {
+			continue
+		}
+		decisions = replaceDecisions(decisions, late)
+		if !slices.Contains(adopting, c) {
+			adopting = append(adopting, c)
+		}
+	}
+
 	// 3. One change set for every adoption for every Mac.
 	if cs != nil {
 		if overlays, ok = s.adopt(cs, decisions, adopting, overlays, edited); !ok {
@@ -573,6 +608,85 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		s.record("Written on this Mac only: " + strings.Join(overlays, ", "))
 	}
 	return 0
+}
+
+// adoptLocal adopts items for this Mac only through a, which is c, offering
+// the editor for each it refuses that is not edited for already, and
+// returns overlays with the files that wrote.
+func (s *Session) adoptLocal(c component.Component, a component.LocalAdopter, items []component.Item, overlays []string, edited map[string]bool) ([]string, error) {
+	s.ui().Step("Adopting for this Mac only: " + c.Name())
+	written, refused, err := a.AdoptLocal(s.executor(), s.env(), items)
+	overlays = s.wrote(overlays, written)
+	for _, r := range refused {
+		if edited[editKey(r)] {
+			continue
+		}
+		if _, eerr := s.offerEditor(notAdopted, r, filepath.Dir(r.Path), nil); eerr != nil {
+			s.warn(eerr.Error())
+		}
+	}
+	if err != nil {
+		return overlays, err
+	}
+	s.finishAdopting(c, items)
+	return s.ignoreLeftovers(c, items, overlays), nil
+}
+
+// takeOver runs t, which is c, over items, and asks about each item it
+// refused, then replaces those chosen Restore. It returns what was chosen
+// for each item asked about, one with no answer being skipped. A step that
+// fails stops nothing, and has apply exit 1 at its end.
+func (s *Session) takeOver(c component.Component, t component.TakerOver, items []component.Item) []decision {
+	x := s.executor()
+	refused, failed := t.TakeOver(x, items)
+	s.notTakenOver += len(failed)
+	var asked []decision
+	for i, item := range refused {
+		e := entry{c, item}
+		choice, ok := s.pickItem(e, i+1, len(refused))
+		if !ok {
+			choice = component.Skip
+		}
+		asked = append(asked, decision{e, choice})
+	}
+	s.recordDecisions(asked)
+	_, failed = t.TakeOver(x, chosen(asked, c, component.Restore))
+	s.notTakenOver += len(failed)
+	return asked
+}
+
+// openLate readies cs, opening it when there is none, for the adoptions for
+// every Mac of asked, chosen while the restores ran. It runs after them, so
+// that a pull it offers changes nothing they install. With a checkout that
+// cannot take the adoptions, it lists that as a failed step, and reports
+// false.
+func (s *Session) openLate(cs *staterepo.ChangeSet, c component.Component, asked []decision) (*staterepo.ChangeSet, bool) {
+	touches := c.(component.Adopter).Touches(s.env(), chosen(asked, c, component.AdoptAll))
+	var err error
+	if cs != nil {
+		err = cs.Touch(touches)
+	} else {
+		cs, err = staterepo.Open(s.changeSetUI(), s.repo, touches)
+	}
+	if err != nil {
+		s.executor().FailedStep("Removing from "+s.stateRepoName(), err.Error())
+		s.notTakenOver++
+	}
+	return cs, err == nil
+}
+
+// replaceDecisions returns decisions with each of asked in place of the
+// earlier one for its item.
+func replaceDecisions(decisions, asked []decision) []decision {
+	decisions = slices.Clone(decisions)
+	for _, a := range asked {
+		for i, d := range decisions {
+			if d.c == a.c && d.item.Key == a.item.Key {
+				decisions[i] = a
+			}
+		}
+	}
+	return decisions
 }
 
 // wrote says which of this Mac's files were written, and returns overlays

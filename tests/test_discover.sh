@@ -199,7 +199,7 @@ test_adding_to_this_mac_lists_mas_there_unless_a_brewfile_does() {
 test_adding_an_app_warns_when_mas_cannot_be_installed() {
   one_of_each
   no_mas
-  export STUB_BREW_INSTALL_FAILS=1
+  export STUB_BREW_INSTALL_FAILS=mas
   run_tty e l s y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "brew install mas failed, so the next plan reports the App Store apps as missing"
