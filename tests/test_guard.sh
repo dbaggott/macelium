@@ -88,7 +88,7 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   assert_order "$out" "── Guard hooks (2)" "1.   pre-commit hook   replaced by another hook" "2.   pre-push hook     replaced by another hook"
   # A hook not macelium's is asked about on its own, and reinstalling it is
   # the default.
-  run_tty '' t y -- "$tool" apply
+  run_tty '' r y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (2)" "pre-commit hook   replaced by another hook" \
     "── 1 of 2 · pre-commit hook · replaced by another hook" \
@@ -127,9 +127,9 @@ test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
   for change in deleted unmarked version content mode; do
     case $change in
       deleted) rm "$dir/pre-push" ; want="missing" answers=(y) ;;
-      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="replaced by another hook" answers=(t y) ;;
+      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="replaced by another hook" answers=(r y) ;;
       version) sed -i '' 's/^# macelium-guard v.*/# macelium-guard v0/' "$dir/pre-push" ; want="macelium-guard v0" answers=(y) ;;
-      content) echo 'exit 0' >>"$dir/pre-push" ; want="edited on this Mac" answers=(t y) ;;
+      content) echo 'exit 0' >>"$dir/pre-push" ; want="edited on this Mac" answers=(r y) ;;
       mode) chmod -x "$dir/pre-push" ; want="not executable" answers=(y) ;;
     esac
     run plan

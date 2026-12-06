@@ -112,7 +112,7 @@ watching_apps() {
 test_triage_apps_runs_the_hooks_watching_what_an_adoption_for_all_macs_changed_after_the_push() {
   watching_apps
   export_author
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   echo mine >"$HOME/one"
   : >"$STUB_LOG"
@@ -128,13 +128,13 @@ test_triage_apps_runs_the_hooks_watching_what_an_adoption_for_all_macs_changed_a
 test_triage_apps_runs_no_hook_and_leaves_them_pending_when_an_adoption_deletes_a_file() {
   watching_apps
   export_author
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   # One's adopt also deletes what two watches.
   echo 'rm config/two' >>"$state/apps/one/adopt"
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -qam "adopt deletes"
   git -C "$state" push -q
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   echo mine >"$HOME/one"
   : >"$STUB_LOG"
@@ -307,7 +307,7 @@ test_triage_apps_a_target_listed_by_an_app_with_no_adopt_stays_a_dotfile() {
 
 test_triage_apps_restores_a_listed_target_with_chezmoi_apply_on_it() {
   target_app
-  run_tty e t y -- "$tool" apply
+  run_tty e r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.config/app/greeting"
   assert_not_contains "$STUB_LOG" "adopt"
@@ -316,7 +316,7 @@ test_triage_apps_restores_a_listed_target_with_chezmoi_apply_on_it() {
 test_triage_apps_using_the_repos_version_in_each_section_with_a_listed_target_names_each_target() {
   target_app
   export STUB_CHEZMOI_STATUS=$'MM .config/app/greeting\nMM .other\n'
-  run_tty t t y -- "$tool" apply
+  run_tty r r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.other"
   assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.config/app/greeting"
@@ -343,7 +343,7 @@ example_overridden() {
   make_state
   mkdir -p "$HOME/.config/macelium-example"
   echo hello >"$HOME/.config/macelium-example/greeting"
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   [[ $(cat "$(live_color)") == blue ]] || fail "after the hooks ran, the color is $(cat "$(live_color)")"
   echo red >"$(live_color)"
   echo green >"$(local_color)"
@@ -364,7 +364,7 @@ test_example_app_reports_no_item_once_its_hooks_ran() {
   make_state
   mkdir -p "$HOME/.config/macelium-example"
   echo hello >"$HOME/.config/macelium-example/greeting"
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   run plan
   assert_status 0
@@ -373,20 +373,20 @@ test_example_app_reports_no_item_once_its_hooks_ran() {
 
 test_example_app_shows_the_three_values_and_the_five_choices_of_an_overridden_color() {
   example_overridden
-  run_tty e s -- "$tool" apply
+  run_tty s -- "$tool" apply
   assert_status 0
   assert_order "$out" "1.   example: the color is red, not green" "1 of 1 · Apps" "  This Mac: red" "  Local:    green" \
-    "  Shared:   blue ($state/apps/example)" "Use the value this Mac's override sets  t" \
-    "Use the shared state value, removing this Mac's override  h" \
-    "Update state from this Mac, removing this Mac's override  m" \
-    "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
+    "  Shared:   blue ($state/apps/example)" "Update this Mac from its override  o" \
+    "Update this Mac from state (removes this Mac's override)  r" \
+    "Update state from this Mac (removes this Mac's override)  m" \
+    "Keep this Mac's value on this Mac only (replaces its override)  l" "Skip for now  s"
 }
 
 test_example_app_keeps_an_overridden_color_on_this_mac_only_with_adopt_local() {
   example_overridden
   local before
   before=$(remote_commits)
-  run_tty e l y -- "$tool" apply
+  run_tty l y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_color)") == red ]] || fail "color.local: $(cat "$(local_color)")"
   [[ $(stat -f %Lp "$(local_color)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_color)")"
@@ -401,7 +401,7 @@ test_example_app_keeps_an_overridden_color_on_all_macs_and_drops_the_override_af
   export_author
   local before
   before=$(remote_commits)
-  run_tty e m y y -- "$tool" apply
+  run_tty m y y -- "$tool" apply
   assert_status 0
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD) == apps/example/color ]] ||
@@ -418,7 +418,7 @@ test_example_app_keeps_the_override_when_the_push_fails() {
   export_author
   printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
   chmod +x "$sandbox/state.git/hooks/pre-receive"
-  run_tty e m y y -- "$tool" apply
+  run_tty m y y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "but not pushed"
   assert_not_contains "$out" "drop-local"
@@ -427,7 +427,7 @@ test_example_app_keeps_the_override_when_the_push_fails() {
 
 test_example_app_restores_an_overridden_colors_local_value_with_after_apply() {
   example_overridden
-  run_tty e t y -- "$tool" apply
+  run_tty o y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(live_color)") == green ]] || fail "the color is $(cat "$(live_color)")"
   [[ $(cat "$(local_color)") == green ]] || fail "color.local: $(cat "$(local_color)")"
@@ -435,7 +435,7 @@ test_example_app_restores_an_overridden_colors_local_value_with_after_apply() {
 
 test_example_app_restores_an_overridden_colors_shared_value_with_drop_local_then_after_apply() {
   example_overridden
-  run_tty e h y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   assert_order "$out" "example: drop-local color" "Wrote $(local_color)" "==> Apps hooks" \
     "Written on this Mac only: $(local_color)"
@@ -452,7 +452,7 @@ test_example_app_adopts_the_greeting_into_the_chezmoi_data() {
   make_state
   mkdir -p "$HOME/.config/macelium-example"
   echo hello >"$HOME/.config/macelium-example/greeting"
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   echo "hi there" >"$HOME/.config/macelium-example/greeting"
   export STUB_CHEZMOI_STATUS=$'MM .config/macelium-example/greeting\n'
   export_author
@@ -470,6 +470,6 @@ test_triage_apps_offers_no_adoption_for_all_macs_of_an_overridden_value_without_
   run_tty e s s -- "$tool" apply
   assert_status 0
   assert_order "$out" "2 of 2 · Apps" "  This Mac: red" "  Local:    green" "  Shared:   blue ($state/apps/one)" \
-    "Use the value this Mac's override sets  t" "Keep this Mac's value on this Mac only, as its override  l"
+    "Update this Mac from its override  o" "Keep this Mac's value on this Mac only (replaces its override)  l"
   assert_not_contains "$out" "for all Macs"
 }
