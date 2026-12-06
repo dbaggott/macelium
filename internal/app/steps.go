@@ -91,10 +91,10 @@ func (s *Session) record(lines ...string) {
 	_, _ = log.WriteString(b.String())
 }
 
-// recordEnd records how apply ended, as line, with the logged steps that
-// failed.
-func (s *Session) recordEnd(line string) {
-	lines := []string{line}
+// recordEnd records how apply ended, as line and the lines after it, with
+// the logged steps that failed.
+func (s *Session) recordEnd(line string, more ...string) {
+	lines := append([]string{line}, more...)
 	for _, r := range s.stepResults {
 		if r.result == "failed" {
 			lines = append(lines, "Failed step: "+r.name)

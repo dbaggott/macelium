@@ -399,7 +399,7 @@ adopt_on_github() {
 
 test_triage_review_calls_out_a_public_repo_and_defaults_to_no() {
   adopt_on_github PUBLIC
-  assert_contains "$STUB_LOG" "gh repo view github.com/example/state --json visibility --jq .visibility"
+  assert_contains "$STUB_LOG" "gh repo view github.com/example/state --json isEmpty,visibility"
   assert_order "$out" "Visibility: PUBLIC. Anyone can read https://github.com/example/state" \
     "Commit this and push it to https://github.com/example/state?" "❯ No" "declined at the review"
   [[ $(remote_commits) == 1 ]] || fail "it pushed"
@@ -626,4 +626,53 @@ test_triage_interrupts_on_a_ctrl_c_typed_right_after_a_letter() {
   assert_contains "$out" "✔ Update this file on this Mac from state"
   assert_not_contains "$out" "Ready to apply"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
+}
+
+# Takes GitHub's REST responses, each a path and its JSON, for the push
+# check of https://github.com/example/state, which adopt_on_github makes the
+# checkout's remote.
+github_api() {
+  export STUB_GH_API_DIR=$sandbox/gh-api
+  mkdir -p "$STUB_GH_API_DIR"
+  while (($#)); do
+    printf '%s' "$2" >"$STUB_GH_API_DIR/${1//\//_}.json"
+    shift 2
+  done
+}
+
+test_apply_stops_before_anything_when_github_would_refuse_the_push() {
+  local branch head api=repos/example/state
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
+  git -C "$state" remote set-url origin https://github.com/example/state
+  export_author
+  export STUB_BREW_UNLISTED_CASKS=firefox STUB_GH_VISIBILITY=PRIVATE
+  branch=$(git -C "$state" symbolic-ref --short HEAD)
+  github_api "$api" '{"archived": false, "permissions": {"admin": false, "push": true}}' \
+    "$api/branches/$branch" "{\"name\": \"$branch\"}" \
+    "$api/branches/$branch/protection" '{"required_pull_request_reviews": {}, "required_status_checks": {"contexts": ["ci"]}, "enforce_admins": {"enabled": false}}' \
+    "$api/rules/branches/$branch" '[]'
+  run_tty m y '' -- "$tool" apply
+  assert_status 1
+  assert_order "$out" \
+    "macelium apply: stopped: github.com/example/state won't accept macelium's pushes to $branch" \
+    "  • $branch requires a pull request (branch protection)." \
+    "    Fix: in the repo's Settings → Branches, edit $branch's rule and clear \"Require a pull request before merging\"." \
+    "  • $branch requires status checks to pass (branch protection)." \
+    "    Fix: in the repo's Settings → Branches, edit $branch's rule and clear \"Require status checks to pass before merging\"." \
+    "Nothing was changed. Fix the repo, then run macelium apply again."
+  assert_not_contains "$out" "Comparing this machine"
+  head=$(git -C "$state" rev-list --count HEAD)
+  [[ $head == 1 ]] || fail "the checkout has $head commits"
+  [[ $(remote_commits) == 1 ]] || fail "it pushed"
+  assert_contains "$HOME/Library/Logs/macelium-apply.log" "Stopped: github.com/example/state won't accept macelium's pushes to $branch"
+  assert_contains "$HOME/Library/Logs/macelium-apply.log" "  • $branch requires a pull request (branch protection)."
+}
+
+test_apply_says_nothing_of_a_push_check_that_cannot_run() {
+  adopt_on_github PRIVATE
+  assert_status 0
+  assert_contains "$STUB_LOG" "gh api --hostname github.com repos/example/state"
+  assert_not_contains "$out" "macelium's pushes"
+  assert_contains "$out" "Apply complete"
 }

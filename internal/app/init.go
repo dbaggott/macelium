@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/forge"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
@@ -241,42 +241,24 @@ func appendLocal(path, lines string) bool {
 }
 
 // defaultAuthor returns the name and email to offer: git's, or else the
-// GitHub account's gh is signed in to.
+// account the default forge is signed in to's.
 func defaultAuthor() (name, email string) {
 	name, _ = run.Output("git", "config", "--global", "--includes", "user.name")
 	email, _ = run.Output("git", "config", "--global", "--includes", "user.email")
-	if (name != "" && email != "") || !run.Lookable("gh") {
+	if name != "" && email != "" {
 		return
 	}
-	if _, status := run.Capture(nil, "gh", "auth", "status"); status != 0 {
+	accountName, accountEmail, err := forge.Default().Account()
+	if err != nil {
 		return
 	}
-	out, status := run.Output("gh", "api", "user")
-	if status != 0 {
-		return
+	if name == "" {
+		name = accountName
 	}
-	var user struct {
-		Name  *string `json:"name"`
-		ID    any     `json:"id"`
-		Login *string `json:"login"`
-	}
-	if json.Unmarshal([]byte(out), &user) != nil {
-		return
-	}
-	if name == "" && user.Name != nil {
-		name = *user.Name
-	}
-	if email == "" && user.ID != nil && user.Login != nil {
-		email = fmt.Sprintf("%v+%s@users.noreply.github.com", jsonNumber(user.ID), *user.Login)
+	if email == "" {
+		email = accountEmail
 	}
 	return
-}
-
-func jsonNumber(v any) string {
-	if f, ok := v.(float64); ok {
-		return fmt.Sprintf("%.0f", f)
-	}
-	return fmt.Sprint(v)
 }
 
 // capture captures this Mac into a new state repo at path, a git repo with
@@ -335,7 +317,7 @@ func (s *Session) capture(public bool, path string) (string, string, bool) {
 
 	home := filepath.Join(path, "home")
 	files := []struct{ path, content string }{
-		{filepath.Join(path, "macelium.conf"), fmt.Sprintf("# The manifest: https://github.com/dbaggott/macelium#configuration-reference\ncontract %d\n", baseContract)},
+		{filepath.Join(path, "macelium.conf"), fmt.Sprintf("# The manifest: https://github.com/dbaggott/macelium#configuration-reference\ncontract %d\n", KnownContract)},
 		{filepath.Join(path, ".chezmoiroot"), "home\n"},
 		{filepath.Join(path, "Brewfile"), brewfile + "\n"},
 		{filepath.Join(path, "macos.sh"), "# The macOS settings every machine has, a declaration a line:\n# https://github.com/dbaggott/macelium#configuration-reference\n"},

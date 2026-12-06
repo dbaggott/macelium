@@ -231,23 +231,6 @@ printf '<plist version="1.0"><dict><key>k</key><integer>%s</integer><key>j</key>
 	}
 }
 
-// Bootstrap leaves a setting whose adoption for every Mac awaits a pull
-// request.
-func TestWriteLeavesTheSettingsLeaveHolds(t *testing.T) {
-	c, env := touchIDComponent(t, "setting com.example.d k int 2\nsetting com.example.d j int 2\n")
-	componenttest.Stub(t, "defaults", `echo "defaults $*" >>`+filepath.Join(env.Home, "calls")+`
-[ "$1" = export ] || exit 0
-echo '<plist version="1.0"><dict/></plist>'`)
-	c.Leave = map[string]bool{"macos:com.example.d:k": true}
-	if err := c.Write(&componenttest.Executor{}, env); err != nil {
-		t.Fatal(err)
-	}
-	calls, _ := os.ReadFile(filepath.Join(env.Home, "calls"))
-	if strings.Contains(string(calls), "write com.example.d k ") || !strings.Contains(string(calls), "write com.example.d j ") {
-		t.Errorf("defaults calls:\n%s", calls)
-	}
-}
-
 func TestTouchIDOffersAdoptionsByWhereItIsDeclared(t *testing.T) {
 	for _, tc := range []struct {
 		name, shared, local string
@@ -286,17 +269,6 @@ func TestTouchIDUnmanagedIsNoItemAndNoQuestion(t *testing.T) {
 	if l == nil {
 		t.Fatal(why)
 	}
-	x := &componenttest.Executor{Terminal: true}
-	c.OfferTouchID(x, l)
-	if len(x.Asked) != 0 {
-		t.Errorf("asked %q", x.Asked)
-	}
-}
-
-func TestBootstrapLeavesTouchIDWhoseAdoptionAwaitsAPullRequest(t *testing.T) {
-	c, env := touchIDComponent(t, "touch_id_sudo\n")
-	l, _ := settings.Load(env.Settings, settings.LocalList(env.Home))
-	c.Leave = map[string]bool{touchIDKey: true}
 	x := &componenttest.Executor{Terminal: true}
 	c.OfferTouchID(x, l)
 	if len(x.Asked) != 0 {

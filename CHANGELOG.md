@@ -12,9 +12,31 @@ macelium refuses a state repo written to a newer contract than its own.
   `setup [<owner>/<repo>|<git URL>] [<path>]`, `plan [--notify]`, `apply`
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
-- **2**: contract 1, and the manifest's `publish push|pr` declaration. A
-  manifest that declares nothing newer is written to contract 1, as
-  `macelium setup` writes it.
+
+## 0.37.0
+
+- `apply` and `setup` stop before publishing to a state repo GitHub would
+  refuse a direct push to: an archived repo, an account with no write
+  access, or a branch whose classic protection or a ruleset requires a pull
+  request, status checks, signed commits or a merge queue, locks it,
+  restricts updates, or restricts creating it. `apply` checks first, before
+  it pulls or asks anything, so nothing is committed or changed; `setup`
+  checks before it captures into an existing empty repo, and after creating
+  a new one and before pushing to it. The stop names each reason and how to
+  fix it, and exits 1. A check that can't run, such as off GitHub or with
+  `gh` signed out, says nothing.
+- `setup` creates a new repo with `gh repo create <owner>/<repo>
+  --private|--public`, then pushes the capture with git, where it ran
+  `gh repo create --source <path> --push`. `gh repo view` names the repo as
+  `github.com/<owner>/<repo>`.
+- `publish pr` is gone, and with it contract 2: macelium publishes only by
+  pushing the checkout's branch. `plan` no longer lists adoptions awaiting
+  their pull requests, and `~/.local/state/macelium/pending.json` is no
+  longer read. A state repo on contract 2 is read as one for a newer
+  macelium, which no upgrade fixes: remove its `publish` line and set
+  `contract 1` in its `macelium.conf`.
+- The review before a commit says `Pushes to <repo>, branch <branch>.`, where
+  it said `Publishes to <repo>, branch <branch>, by push.`
 
 ## 0.36.1
 

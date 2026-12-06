@@ -232,12 +232,10 @@ type decided struct {
 
 // noEdit reports whether no edit by hand can resolve a refusal of an
 // adopted item: it names no file; or the file is the state repo's, and the
-// item is adopted for this Mac only, whose edit would be for every Mac, or
-// the adoption publishes by pr, whose edit is in a worktree that no restore
-// on this Mac reads.
-func (s *Session) noEdit(r decided) bool {
+// item is adopted for this Mac only, whose edit would be for every Mac.
+func noEdit(r decided) bool {
 	shared := r.Path != "" && !filepath.IsAbs(r.Path)
-	return r.Path == "" || shared && (r.choice == component.AdoptLocal || s.publish == staterepo.PR)
+	return r.Path == "" || shared && r.choice == component.AdoptLocal
 }
 
 // refusalLine returns a refusal on one line: its item, then why.
@@ -286,7 +284,7 @@ func (s *Session) editUnskippable(decisions []decision, cs *staterepo.ChangeSet)
 		var ran bool
 		var err error
 		switch {
-		case s.noEdit(r):
+		case noEdit(r):
 			r.Path = ""
 			_, err = s.offerEditor(notAdopted, r.Refusal, "", nil)
 		case filepath.IsAbs(r.Path):
@@ -367,27 +365,11 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	// take the adoptions stops apply before anything changes.
 	var cs *staterepo.ChangeSet
 	if len(adopting) > 0 {
-		open := staterepo.Open
-		if s.publish == staterepo.PR {
-			open = staterepo.OpenPR
-		}
 		var err error
-		if cs, err = open(s.changeSetUI(), s.repo, touches); err != nil {
+		if cs, err = staterepo.Open(s.changeSetUI(), s.repo, touches); err != nil {
 			s.printStopped(err.Error())
 			return 1
 		}
-		// The pull request goes to the repo the branch is pushed to, not
-		// the one gh would pick from the checkout's remotes. Only a
-		// github.com URL names it as gh takes it: an ssh host alias or an
-		// insteadOf shorthand is left to gh, which resolves those itself.
-		if host, path, ok := parseGitURL(pushURL(cs)); ok && cs.Mode == staterepo.PR && strings.EqualFold(host, "github.com") {
-			cs.PRRepo = "github.com/" + path
-		}
-		defer func() {
-			if err := cs.Close(); err != nil {
-				s.printError(err.Error())
-			}
-		}()
 	}
 	// An adopted item a restore would still change gets its edit by hand
 	// first, so the restores never install what was adopted away.
@@ -522,9 +504,7 @@ func (s *Session) wrote(overlays, written []string) []string {
 // adopt writes the adoptions for every Mac through cs, then commits and
 // pushes them, and once they are pushed removes this Mac's overrides of
 // the items adopted and brings the dotfiles the push changed in line
-// (converge), returning overlays with the files that wrote. In PR mode it
-// records the items as awaiting the pull request instead, which holds the
-// override removal until it merges. An item
+// (converge), returning overlays with the files that wrote. An item
 // edited for by hand already, which the writer then finds nothing to do
 // for, counts as adopted. On a stop it reverts what the change set's
 // writers changed, says why, and returns false, with no override removed.
@@ -624,24 +604,10 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 		return overlays, false
 	}
 	if err := cs.Publish(nil); err != nil {
-		why := "committed in " + cs.Where() + ", but not pushed: " + err.Error()
-		if cs.Pushed() {
-			why = err.Error() + "; until the branch merges, what it adopts shows as drift, which a restore would undo on this Mac"
-		}
-		s.stopKeeping(why, overlays)
+		s.stopKeeping("committed in "+cs.Root+", but not pushed: "+err.Error(), overlays)
 		return overlays, false
 	}
 	s.recordPublished(cs)
-	if cs.Mode == staterepo.PR {
-		// The overrides go, and the deployed files catch up as drift, once
-		// the pull request merges (pending.go).
-		if err := s.recordPending(cs.PRURL, adopting, adopted); err != nil {
-			s.warn("could not record what " + cs.PRURL + " adopts as awaiting it: " + err.Error() + "; until it merges, what it adopts shows as drift, which a restore would undo on this Mac")
-		} else {
-			s.println("\nUntil " + cs.PRURL + " merges, plan lists what it adopts as awaiting it, and apply leaves that as it is on this Mac.")
-		}
-		return overlays, true
-	}
 	overlays = s.dropAdoptedOverrides(adopting, adopted, overlays)
 	s.converge(cs, differing, recordErr)
 	s.convergeHooks(cs, hooksCurrent, hooksErr)
@@ -744,32 +710,32 @@ func (s *Session) dropAdoptedOverrides(adopting []component.Component, adopted [
 
 // adoptReview returns the review of an adoption: its target is the URL the
 // remote pushes to as configured, its pushurl else its url, before any
-// insteadOf rewrites it, and, on github.com, its visibility as gh reports
-// it. Off GitHub, or when gh fails, it shows none and defaults to no.
+// insteadOf rewrites it, and, on a forge, its visibility as the forge
+// reports it. Off a forge, or when the forge can't say, it shows none and
+// defaults to no.
 func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review {
-	remote := pushURL(cs)
+	remote := pushURL(cs.Root, cs.Remote)
 	r := &staterepo.Review{Target: remote, KnownOnly: true}
-	if host, path, ok := parseGitURL(remote); ok && strings.EqualFold(host, "github.com") {
-		// The host, as gh otherwise takes GH_HOST's.
-		if v, status := run.Output("gh", "repo", "view", "github.com/"+path, "--json", "visibility", "--jq", ".visibility"); status == 0 {
-			r.Visibility = strings.ToUpper(strings.TrimSpace(v))
+	if f, path := forgeOf(remote); f != nil {
+		if repo, err := f.Lookup(path); err == nil {
+			r.Visibility = repo.Visibility
 		}
 	}
 	return r
 }
 
-// pushURL returns the URL cs's remote pushes to as configured, its pushurl
-// else its url, before any insteadOf rewrites it, or the remote's name when
-// it has neither.
-func pushURL(cs *staterepo.ChangeSet) string {
-	remote, _ := run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".pushurl")
-	if remote == "" {
-		remote, _ = run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".url")
+// pushURL returns the URL a checkout's remote pushes to as configured, its
+// pushurl else its url, before any insteadOf rewrites it, or the remote's
+// name when it has neither.
+func pushURL(root, remote string) string {
+	url, _ := run.Output("git", "-C", root, "config", "--get", "remote."+remote+".pushurl")
+	if url == "" {
+		url, _ = run.Output("git", "-C", root, "config", "--get", "remote."+remote+".url")
 	}
-	if remote == "" {
-		remote = cs.Remote
+	if url == "" {
+		url = remote
 	}
-	return remote
+	return url
 }
 
 // adoptLocallyInstead offers, for each adopted item that offers it, to
@@ -865,13 +831,8 @@ func (s *Session) offerEditor(lead string, r component.Refusal, root string, cs 
 	return true, err
 }
 
-// recordPublished records the commit or pull request an adoption for every
-// Mac published.
+// recordPublished records the commit an adoption for every Mac published.
 func (s *Session) recordPublished(cs *staterepo.ChangeSet) {
-	if cs.Mode == staterepo.PR {
-		s.record("Published: pull request " + cs.PRURL)
-		return
-	}
 	head, _ := run.Output("git", "-C", cs.Root, "rev-parse", "HEAD")
 	s.record("Published: commit " + strings.TrimSpace(head) + " pushed to " + cs.Remote + "/" + cs.Branch)
 }

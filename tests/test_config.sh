@@ -65,12 +65,12 @@ test_config_refuses_an_unknown_key_and_points_manifest_keys_to_macelium_conf() {
   assert_status 1
   assert_contains "$err" "macelium config: 'colour' is not a setting. The settings are: schedule"
   local key
-  for key in publish contract brewfile; do
-    run config "$key" pr
+  for key in contract brewfile settings; do
+    run config "$key" x
     assert_status 1
     assert_contains "$err" "macelium config: $key is set for every Mac in macelium.conf in the state repo, not here"
   done
-  run config publish
+  run config brewfile
   assert_status 1
   [[ ! -e $(config_file) ]] || fail "it wrote the file"
   [[ ! -s $STUB_LOG ]] || fail "it ran something: $(cat "$STUB_LOG")"

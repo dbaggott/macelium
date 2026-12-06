@@ -245,10 +245,10 @@ test_setup_signs_in_before_the_clone_when_github_refuses_an_anonymous_read() {
 # nothing. gh is signed out until auth login, which signs in as the next of
 # the logins $STUB_GH_LOGIN lists, the last again once they run out, and
 # fails when it is unset; sign_in_as signs it in before a run. Its repo create
-# refuses --private when $STUB_GH_PRIVATE_REFUSED is set, and creates the
-# repo but fails to push to it when $STUB_GH_PUSH_FAILS is; its repo view
-# fails as on a network error when $STUB_GH_VIEW_FAILS is. chezmoi's data
-# names Ann Lee <ann@example.com>, who authors the capture's commit.
+# refuses --private when $STUB_GH_PRIVATE_REFUSED is set; its repo view
+# fails as on a network error when $STUB_GH_VIEW_FAILS is. Its api answers
+# as tests/stubs/gh's does, from $STUB_GH_API_DIR. chezmoi's data names Ann
+# Lee <ann@example.com>, who authors the capture's commit.
 guided_mac() {
   cloneable_state
   mkdir -p "$sandbox/github"
@@ -278,21 +278,22 @@ case "$1 ${2:-}" in
       expose "${repo%.git}"
     done
     ;;
-  "api user") [[ -e $signed ]] && cat "$signed" ;;
   "repo view")
+    # gh repo view github.com/<owner>/<repo> --json isEmpty,visibility
     [[ -e $signed ]] || exit 1
     [[ -z ${STUB_GH_VIEW_FAILS:-} ]] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
-    if [[ ! -d $root/$3.git ]]; then
-      echo "GraphQL: Could not resolve to a Repository with the name '$3'. (repository)" >&2
+    repo=${3#github.com/}
+    if [[ ! -d $root/$repo.git ]]; then
+      echo "GraphQL: Could not resolve to a Repository with the name '$repo'. (repository)" >&2
       exit 1
     fi
     empty=true visibility=PRIVATE
-    [[ -z $(git -C "$root/$3.git" for-each-ref) ]] || empty=false
-    [[ ! -e $root/$3.public ]] || visibility=PUBLIC
-    [[ ${4:-} != --json ]] || echo "$empty $visibility"
+    [[ -z $(git -C "$root/$repo.git" for-each-ref) ]] || empty=false
+    [[ ! -e $root/$repo.public ]] || visibility=PUBLIC
+    echo "{\"isEmpty\":$empty,\"visibility\":\"$visibility\"}"
     ;;
   "repo create")
-    # gh repo create <name> --private|--public --source <dir> --push
+    # gh repo create <name> --private|--public
     if [[ $4 == --private && -n ${STUB_GH_PRIVATE_REFUSED:-} ]]; then
       echo "GraphQL: private repositories are not available on this plan" >&2
       exit 1
@@ -300,15 +301,21 @@ case "$1 ${2:-}" in
     git init -q --bare "$root/$3.git"
     [[ $4 != --public ]] || touch "$root/$3.public"
     expose "$3"
-    git -C "$6" remote add origin "https://github.com/$3"
-    [[ -z ${STUB_GH_PUSH_FAILS:-} ]] || exit 1
-    git -C "$6" push -q -u origin HEAD
+    ;;
+  "api --hostname")
+    [[ -e $signed ]] || exit 4
+    [[ $4 != user ]] || { cat "$signed"; exit; }
+    [[ -n ${STUB_GH_API_DIR:-} ]] || exit 4
+    path=${4%%\?*}
+    file=$STUB_GH_API_DIR/${path//\//_}.json
+    [[ -f $file ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    cat "$file"
     ;;
   *) exit 1 ;;
 esac
 STUB
   chmod +x "$sandbox/bin/gh"
-  unset STUB_GH_LOGIN STUB_GH_PRIVATE_REFUSED STUB_GH_PUSH_FAILS STUB_GH_VIEW_FAILS
+  unset STUB_GH_LOGIN STUB_GH_PRIVATE_REFUSED STUB_GH_VIEW_FAILS STUB_GH_API_DIR
   export STUB_CHEZMOI_DATA='{"name": "Ann Lee", "email": "ann@example.com"}'
 }
 
@@ -397,7 +404,7 @@ test_setup_guided_finds_a_private_github_repo_after_the_sign_in() {
   github_repo me/macelium-state private
   run_tty '' me '' -- macelium-setup
   assert_status 0
-  assert_order "$STUB_LOG" "gh auth login" "gh auth setup-git" "gh api user" "gh repo view me/macelium-state" \
+  assert_order "$STUB_LOG" "gh auth login" "gh auth setup-git" "gh api --hostname github.com user" "gh repo view github.com/me/macelium-state" \
     "Setting up this Mac from $HOME/macelium-state tty=yes"
   assert_order "$out" "No public me/macelium-state found; signing in to look for a private one." \
     "==> Signed in to GitHub as me" "Found https://github.com/me/macelium-state."
@@ -413,7 +420,7 @@ test_setup_guided_has_an_account_created_with_no_username() {
   assert_status 0
   assert_order "$out" "You'll need a GitHub account. Opening https://github.com/signup in your browser." \
     "Create the account there, then come back and press Enter to sign in" "==> Signed in to GitHub as me"
-  assert_order "$STUB_LOG" "open https://github.com/signup" "gh auth login" "gh api user"
+  assert_order "$STUB_LOG" "open https://github.com/signup" "gh auth login" "gh api --hostname github.com user"
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/macelium-state tty=yes"
 }
 
@@ -438,7 +445,7 @@ test_setup_guided_creates_a_private_github_repo_the_first_time_then_resumes_at_t
   assert_status 0
   assert_order "$out" "Who can read the new repo?" "only you (private)" "anyone (public), including everything this captures from this Mac"
   assert_order "$STUB_LOG" "Capturing this Mac into $HOME/macelium-state tty=yes" \
-    "gh repo create me/macelium-state --private --source $HOME/macelium-state --push" \
+    "gh repo create me/macelium-state --private" \
     "Setting up this Mac from $HOME/macelium-state tty=yes"
   assert_pushed "$sandbox/github/me/macelium-state.git"
   assert_upstream "$HOME/macelium-state"
@@ -465,7 +472,7 @@ test_setup_guided_creates_a_public_github_repo() {
   assert_order "$out" "Visibility: PUBLIC. Anyone can read me/macelium-state, and everything this pushes." \
     "Commit this and push it to me/macelium-state?"
   assert_order "$STUB_LOG" "Capturing this Mac into $HOME/macelium-state, for a public repo tty=yes" \
-    "gh repo create me/macelium-state --public --source $HOME/macelium-state --push" \
+    "gh repo create me/macelium-state --public" \
     "Setting up this Mac from $HOME/macelium-state tty=yes"
   [[ -e $sandbox/github/me/macelium-state.public ]] || fail "not created public"
 }
@@ -492,15 +499,28 @@ test_setup_guided_stops_when_public_is_declined_after_github_refuses_private() {
   assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
-test_setup_guided_resumes_at_the_push_when_gh_created_the_repo_but_did_not_push() {
+# The repo setup creates is born blocked, as an org's ruleset can make it:
+# setup stops after creating it and before pushing, and once the repo is
+# fixed, the next run pushes.
+test_setup_guided_stops_when_the_repo_it_creates_is_born_blocked_then_resumes_at_the_push() {
   guided_mac
-  export STUB_GH_LOGIN=me STUB_GH_PUSH_FAILS=1
+  export STUB_GH_LOGIN=me STUB_GH_API_DIR=$sandbox/gh-api
+  mkdir -p "$STUB_GH_API_DIR"
+  printf '%s' '{"archived": false, "permissions": {"admin": true, "push": true}}' >"$STUB_GH_API_DIR/repos_me_macelium-state.json"
+  printf '%s' '[{"type": "creation", "ruleset_id": 7}]' >"$STUB_GH_API_DIR/repos_me_macelium-state_rules_branches_main.json"
+  printf '%s' '{"id": 7, "name": "org rules", "current_user_can_bypass": "never"}' >"$STUB_GH_API_DIR/repos_me_macelium-state_rulesets_7.json"
   run_tty '' me "$down" '' '' '' -- macelium-setup
   assert_status 1
-  assert_contains "$out" "macelium setup: stopped: gh created me/macelium-state but did not push to it; run macelium setup again to push"
+  assert_order "$out" \
+    "macelium setup: stopped: github.com/me/macelium-state won't accept macelium's pushes to main" \
+    "  • main doesn't exist yet, and creating it is restricted (ruleset \"org rules\")." \
+    "    Fix: in Settings → Rules → Rulesets, edit \"org rules\" and remove that rule, or add yourself to its bypass list." \
+    "The repo was created but nothing was pushed. Fix the repo, then run macelium setup again."
+  assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" "gh api --hostname github.com repos/me/macelium-state"
+  [[ -z $(git -C "$sandbox/github/me/macelium-state.git" for-each-ref) ]] || fail "it pushed"
   assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 
-  unset STUB_GH_PUSH_FAILS
+  rm -r "$STUB_GH_API_DIR"
   forget_private_repo me/macelium-state
   : >"$STUB_LOG"
   run_tty '' '' '' -- macelium-setup
@@ -528,7 +548,7 @@ test_setup_guided_resumes_at_the_create_when_the_capture_has_run() {
   assert_not_contains "$out" "Where do you want to keep the new state repo?"
   assert_contains "$out" "==> Capture: $HOME/git/state already holds the new state repo"
   assert_not_contains "$STUB_LOG" "Capturing this Mac"
-  assert_order "$STUB_LOG" "gh repo create me/macelium-state --private --source $HOME/git/state --push" \
+  assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" \
     "Setting up this Mac from $HOME/git/state tty=yes"
 }
 
@@ -556,8 +576,24 @@ test_setup_guided_resumes_at_the_create_when_init_has_run() {
   assert_status 0
   assert_contains "$out" "==> Capture: $HOME/macelium-state already holds the new state repo"
   assert_not_contains "$STUB_LOG" "Capturing this Mac"
-  assert_order "$STUB_LOG" "gh repo create me/macelium-state --private --source $HOME/macelium-state --push" \
+  assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" \
     "Setting up this Mac from $HOME/macelium-state tty=yes"
+}
+
+test_setup_guided_stops_before_capturing_into_an_empty_repo_that_refuses_pushes() {
+  guided_mac
+  export STUB_GH_LOGIN=me STUB_GH_API_DIR=$sandbox/gh-api
+  github_repo me/macelium-state private empty
+  mkdir -p "$STUB_GH_API_DIR"
+  printf '%s' '{"archived": true, "permissions": {"admin": true, "push": true}}' >"$STUB_GH_API_DIR/repos_me_macelium-state.json"
+  run_tty '' me '' '' -- macelium-setup
+  assert_status 1
+  assert_order "$out" \
+    "macelium setup: stopped: github.com/me/macelium-state won't accept macelium's pushes to main" \
+    "  • The repo is archived." "    Fix: unarchive it in Settings → General." \
+    "Nothing was changed. Fix the repo, then run macelium setup again."
+  assert_not_contains "$STUB_LOG" "Capturing this Mac"
+  [[ ! -e $HOME/macelium-state ]] || fail "it wrote $HOME/macelium-state"
 }
 
 test_setup_guided_pushes_into_an_empty_github_repo() {
@@ -593,7 +629,7 @@ test_setup_guided_stops_when_gh_cannot_say_whether_the_repo_exists() {
   export STUB_GH_LOGIN=me STUB_GH_VIEW_FAILS=1
   run_tty '' me "$eof" "$eof" -- macelium-setup
   assert_status 1
-  assert_order "$out" "HTTP 502: Bad Gateway" "macelium setup: stopped: gh repo view me/macelium-state failed"
+  assert_order "$out" "HTTP 502: Bad Gateway" "macelium setup: stopped: gh repo view github.com/me/macelium-state failed"
   assert_not_contains "$out" "No macelium-state repo found"
   assert_not_contains "$STUB_LOG" "Capturing this Mac"
 }
@@ -750,7 +786,7 @@ test_setup_guided_signs_in_to_another_account_when_the_signed_in_one_is_declined
   assert_status 0
   assert_order "$out" "Continue as me?" "==> Signing in to GitHub" "==> Signed in to GitHub as bob"
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/macelium-state tty=yes"
-  assert_contains "$STUB_LOG" "gh repo view bob/macelium-state"
+  assert_contains "$STUB_LOG" "gh repo view github.com/bob/macelium-state"
 }
 
 test_setup_guided_signs_in_as_the_username_given_when_gh_signs_in_as_another() {
@@ -761,7 +797,7 @@ test_setup_guided_signs_in_as_the_username_given_when_gh_signs_in_as_another() {
   assert_status 0
   assert_order "$out" "==> Signed in to GitHub as me" "gh is signed in as me, not bob." "sign in as bob" "continue as me" \
     "==> Signing in to GitHub as bob" "==> Signed in to GitHub as bob"
-  assert_contains "$STUB_LOG" "gh repo view bob/macelium-state"
+  assert_contains "$STUB_LOG" "gh repo view github.com/bob/macelium-state"
 }
 
 test_setup_guided_goes_on_as_the_signed_in_account_when_asked_to() {
@@ -771,7 +807,7 @@ test_setup_guided_goes_on_as_the_signed_in_account_when_asked_to() {
   run_tty '' bob "$down" '' -- macelium-setup
   assert_status 0
   assert_contains "$out" "gh is signed in as me, not bob."
-  assert_contains "$STUB_LOG" "gh repo view me/macelium-state"
+  assert_contains "$STUB_LOG" "gh repo view github.com/me/macelium-state"
   [[ $(grep -c 'gh auth login' "$STUB_LOG") == 1 ]] || fail "it signed in again"
 }
 
@@ -963,7 +999,7 @@ test_setup_guided_reviews_the_staged_diff_then_scans_it_and_the_push() {
   run_tty '' me "$down" '' '' '' -- macelium-setup
   assert_status 0
   assert_order "$out" "==> Review: what this commits to me/macelium-state" "+contract 1" \
-    "Publishes to me/macelium-state, branch main, by push." "Visibility: PRIVATE." \
+    "Pushes to me/macelium-state, branch main." "Visibility: PRIVATE." \
     "Commit this and push it to me/macelium-state?" \
     "==> Scanning the staged changes in $HOME/macelium-state for secrets (gitleaks)" \
     "No secrets detected in the staged changes." "==> Committing $HOME/macelium-state" \

@@ -1,0 +1,13 @@
+{
+  "full_name": "dbaggott/macelium-push-check-scratch",
+  "archived": false,
+  "visibility": "public",
+  "default_branch": "main",
+  "permissions": {
+    "admin": true,
+    "maintain": true,
+    "push": true,
+    "triage": true,
+    "pull": true
+  }
+}
