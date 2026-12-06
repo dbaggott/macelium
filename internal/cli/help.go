@@ -92,9 +92,10 @@ Options:
 `,
 	"apply": `Say what differs, ask how to resolve each difference, then carry out your
 choices: update the state repo from this Mac, for all Macs, keep this Mac's
-version on this Mac only, or update this Mac from the state repo with
-chezmoi apply, brew bundle, mise install, the macOS settings and the apps'
-hooks. It removes nothing you didn't choose to remove. It needs a terminal.
+version on this Mac only, ignore it on this Mac (macelium config ignored
+undoes that), or update this Mac from the state repo with chezmoi apply,
+brew bundle, mise install, the macOS settings and the apps' hooks. It
+removes nothing you didn't choose to remove. It needs a terminal.
 
 Options:
   -h, --help  Show this help
@@ -110,6 +111,10 @@ Settings:
   schedule  When the background drift check runs: every <N>h, N from 1 to
             24, or daily <H>, H from 0 to 23 in local time. Default every 4h.
             A Mac that slept through checks runs one when it wakes.
+
+macelium config ignored lists what this Mac ignores, kept in
+~/.config/macelium/ignored and Brewfile.exclude. On a terminal it is a
+checklist: what you uncheck is shown again by plan and apply.
 
 Options:
   -h, --help  Show this help

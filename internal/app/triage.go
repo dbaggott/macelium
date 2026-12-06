@@ -67,14 +67,20 @@ func (e entry) adoptable() bool {
 		slices.Contains(e.choices(), component.AdoptAll)
 }
 
+// ignorable reports whether a section's "ignore on this Mac" chooses e: it
+// is new, offers Ignore, and is not one to ask about alone.
+func (e entry) ignorable() bool {
+	return isNew(e.item) && !e.item.Alone && slices.Contains(e.choices(), component.Ignore)
+}
+
 // choiceOrder is the order the choices are listed in.
-var choiceOrder = []component.Resolution{component.MergeBoth, component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Skip}
+var choiceOrder = []component.Resolution{component.MergeBoth, component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Ignore, component.Skip}
 
 // choiceKey is the key a choice is listed under, naming the version it
 // keeps: r for the state repo's, whatever it is called, m for this Mac's,
 // for every Mac, l for this Mac's, on this Mac only, o for the override's,
-// b for both sides' edits, and s to skip. overridden says whether the
-// item is one this Mac's overlay overrides, whose Restore keeps the
+// b for both sides' edits, i to ignore, and s to skip. overridden says
+// whether the item is one this Mac's overlay overrides, whose Restore keeps the
 // override's value and whose RestoreShared the repo's.
 func choiceKey(r component.Resolution, overridden bool) string {
 	switch r {
@@ -91,6 +97,8 @@ func choiceKey(r component.Resolution, overridden bool) string {
 		return "l"
 	case component.MergeBoth:
 		return "b"
+	case component.Ignore:
+		return "i"
 	}
 	return "s"
 }
@@ -113,9 +121,38 @@ func choiceLabel(r component.Resolution, repo string) string {
 	return "Skip for now"
 }
 
+// overlayName is the file this Mac's overlay adds a noun's items to.
+func overlayName(n component.Noun) string {
+	if n == component.Setting {
+		return "macos.local.sh"
+	}
+	return "Brewfile.local"
+}
+
+// isNew reports whether an item is one this Mac has and nothing lists,
+// whose adoption adds it.
+func isNew(item component.Item) bool {
+	return item.Kind == component.Unlisted && item.Noun != ""
+}
+
+// ignores reports whether making r for item ignores it on this Mac: Ignore,
+// or the AdoptLocal of a missing item the state repo lists, which excludes
+// it.
+func ignores(item component.Item, r component.Resolution) bool {
+	return r == component.Ignore || r == component.AdoptLocal && removes(item) && !item.Local
+}
+
+// removes reports whether an item is a missing one whose adoption is worded
+// as removing or ignoring it. One this Mac's overlay overrides keeps the
+// override's words.
+func removes(item component.Item) bool {
+	return item.Kind == component.Missing && item.Noun != "" && item.Override == nil
+}
+
 // itemChoiceLabel is choiceLabel for an entry: in its component's words for
-// a restore it names, and, for an item this Mac's overlay overrides, saying
-// which value it updates this Mac from and what it does to the override.
+// a restore it names; saying whether it adds, ignores or removes an item
+// with a noun; and, for an item this Mac's overlay overrides, saying which
+// value it updates this Mac from and what it does to the override.
 func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 	item := e.item
 	if !e.labels(r) && r == component.Restore {
@@ -125,7 +162,19 @@ func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 	if !e.labels(r) {
 		return e.c.(component.SkipNamer).SkipName(item)
 	}
-	if item.Override == nil {
+	this := "this " + string(item.Noun)
+	switch {
+	case ignores(item, r):
+		return "Ignore " + this + " on this Mac"
+	case r == component.AdoptAll && isNew(item):
+		return "Add " + this + " to " + repo
+	case r == component.AdoptLocal && isNew(item):
+		return "Add " + this + " to " + overlayName(item.Noun) + " (this Mac only)"
+	case r == component.AdoptAll && removes(item):
+		return "Remove " + this + " from " + repo
+	case r == component.AdoptLocal && removes(item):
+		return "Remove " + this + " from " + overlayName(item.Noun)
+	case item.Override == nil:
 		return choiceLabel(r, repo)
 	}
 	switch r {
@@ -398,6 +447,20 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	s.prepareRestores(upgrade)
 
 	// 1. This Mac's overlays.
+	var ignoring []component.Ignored
+	for _, d := range decisions {
+		if d.choice == component.Ignore {
+			ignoring = append(ignoring, d.item.Ignored)
+		}
+	}
+	if len(ignoring) > 0 {
+		s.ui().Step("Ignoring on this Mac")
+		var err error
+		if overlays, err = s.ignore(ignoring, overlays); err != nil {
+			s.stopKeeping(err.Error(), overlays)
+			return 1
+		}
+	}
 	for _, c := range s.components {
 		a, ok := c.(component.LocalAdopter)
 		items := chosen(decisions, c, component.AdoptLocal)
@@ -419,6 +482,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 			s.stopKeeping(err.Error(), overlays)
 			return 1
 		}
+		overlays = s.ignoreLeftovers(c, items, overlays)
 	}
 
 	// The overrides of the items chosen RestoreShared go before the
@@ -524,7 +588,8 @@ func (s *Session) wrote(overlays, written []string) []string {
 
 // adopt writes the adoptions for every Mac through cs, then commits and
 // pushes them, and once they are pushed removes this Mac's overrides of
-// the items adopted and brings the dotfiles the push changed in line
+// the items adopted, ignores what the removed ones leave on this Mac
+// (ignoreLeftovers), and brings the dotfiles the push changed in line
 // (converge), returning overlays with the files that wrote. An item
 // edited for by hand already, which the writer then finds nothing to do
 // for, counts as adopted. On a stop it reverts what the change set's
@@ -630,6 +695,10 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	}
 	s.recordPublished(cs)
 	overlays = s.dropAdoptedOverrides(adopting, adopted, overlays)
+	for _, c := range adopting {
+		mine := slices.DeleteFunc(slices.Clone(adopted), func(item component.Item) bool { return item.Component != c.Name() })
+		overlays = s.ignoreLeftovers(c, mine, overlays)
+	}
 	s.converge(cs, differing, recordErr)
 	s.convergeHooks(cs, hooksCurrent, hooksErr)
 	return overlays, true

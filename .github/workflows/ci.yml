@@ -290,7 +290,7 @@ jobs:
           echo "howdy from CI" >"$greeting"
           defaults write "$domain" greeting -string howdy
           defaults write "$domain" colors -array blue
-          RULES='\n  cask font-fira-code\r?\n => Update \S+ from this Mac
+          RULES='\n  cask font-fira-code\r?\n => Add this package to \S+
           ~/\.config/macelium-example/plain  => Update \S+ from this Mac
           example: [^\n]*\.config/macelium-example/greeting => Update \S+ from this Mac
           com\.example\.macelium-example greeting: => Keep this Mac'"'"'s version on this Mac only

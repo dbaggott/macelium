@@ -340,14 +340,14 @@ func (s *Session) decide(secs []section, silent []entry) (decisions []decision, 
 // decideSection lists a section's items, then asks whether to update this
 // Mac from the state repo for each that has a safe restore, update the
 // state repo from this Mac for each that can be adopted for all Macs
-// without removing anything shared, decide each separately, or skip them
-// all. An item in neither set offered is
+// without removing anything shared, ignore each new one that can be, decide
+// each separately, or skip them all. An item in no set offered is
 // asked about on its own unless the section is skipped, and one with
-// nothing to choose is skipped without asking. With neither set, it goes
+// nothing to choose is skipped without asking. With no set, it goes
 // straight through the items.
 func (s *Session) decideSection(sec section) ([]decision, bool) {
-	restorable, adoptable, askable := sec.sets()
-	bulk := len(restorable) > 0 || len(adoptable) > 0
+	sets := sec.sets()
+	askable := sets.askable
 	s.printSection(sec)
 	var decisions []decision
 	for _, e := range sec.entries {
@@ -356,7 +356,7 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 		}
 	}
 	ask := askable
-	if bulk {
+	if sets.bulk() {
 		// Each bulk choice decides its set, and goes through the rest.
 		type option struct {
 			choice term.Choice
@@ -366,13 +366,18 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 		var options []option
 		repo := s.stateRepoName()
 		noun := itemNoun(sec.entries[0].c)
-		if len(restorable) > 0 {
-			label := bulkLabel(component.Restore, repo, noun, len(restorable), len(askable), s.anyBothSides(restorable))
+		if n := len(sets.restorable); n > 0 {
+			label := bulkLabel(component.Restore, repo, noun, n, len(askable), false, s.anyBothSides(sets.restorable))
 			options = append(options, option{s.choice(label, component.Restore, false), entry.restorable, component.Restore})
 		}
-		if len(adoptable) > 0 {
-			label := bulkLabel(component.AdoptAll, repo, noun, len(adoptable), len(askable), s.anyBothSides(adoptable))
+		if n := len(sets.adoptable); n > 0 {
+			adds := !slices.ContainsFunc(sets.adoptable, func(e entry) bool { return !isNew(e.item) })
+			label := bulkLabel(component.AdoptAll, repo, noun, n, len(askable), adds, s.anyBothSides(sets.adoptable))
 			options = append(options, option{s.choice(label, component.AdoptAll, false), entry.adoptable, component.AdoptAll})
+		}
+		if n := len(sets.ignorable); n > 0 {
+			label := bulkLabel(component.Ignore, repo, noun, n, len(askable), false, false)
+			options = append(options, option{s.choice(label, component.Ignore, false), entry.ignorable, component.Ignore})
 		}
 		options = append(options,
 			option{choice: term.Choice{Label: "Decide each separately", Key: 'e'}, in: func(entry) bool { return false }},
@@ -404,23 +409,43 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	return decisions, true
 }
 
-// sets returns a section's entries that its bulk choices can decide: those
+// bulkSets are a section's entries that its bulk choices can decide: those
 // "update this Mac from the state repo" chooses, those "update the state
-// repo from this Mac" chooses, and every one with a choice to make.
-func (sec section) sets() (restorable, adoptable, askable []entry) {
+// repo from this Mac" chooses, and, when there are two or more, those
+// "ignore on this Mac" chooses; and every one with a choice to make.
+type bulkSets struct{ restorable, adoptable, ignorable, askable []entry }
+
+// bulk reports whether the section has a bulk choice.
+func (b bulkSets) bulk() bool {
+	return len(b.restorable)+len(b.adoptable)+len(b.ignorable) > 0
+}
+
+// decides reports whether one of the bulk choices decides e.
+func (b bulkSets) decides(e entry) bool {
+	return e.restorable() || e.adoptable() || len(b.ignorable) > 0 && e.ignorable()
+}
+
+func (sec section) sets() bulkSets {
+	var b bulkSets
 	for _, e := range sec.entries {
 		if len(e.choices()) == 1 {
 			continue
 		}
-		askable = append(askable, e)
+		b.askable = append(b.askable, e)
 		if e.restorable() {
-			restorable = append(restorable, e)
+			b.restorable = append(b.restorable, e)
 		}
 		if e.adoptable() {
-			adoptable = append(adoptable, e)
+			b.adoptable = append(b.adoptable, e)
+		}
+		if e.ignorable() {
+			b.ignorable = append(b.ignorable, e)
 		}
 	}
-	return restorable, adoptable, askable
+	if len(b.ignorable) < 2 {
+		b.ignorable = nil
+	}
+	return b
 }
 
 // printSection prints a section's rule and its list, a numbered row per
@@ -428,8 +453,7 @@ func (sec section) sets() (restorable, adoptable, askable []entry) {
 // has a bulk choice, one it does not decide marked as asked on its own.
 // apply asks about the section after it; plan prints only it.
 func (s *Session) printSection(sec section) {
-	restorable, adoptable, _ := sec.sets()
-	bulk := len(restorable) > 0 || len(adoptable) > 0
+	sets := sec.sets()
 	s.ui().Rule(fmt.Sprintf("%s (%d)", sec.title, len(sec.entries)))
 	rows := make([][]string, len(sec.entries))
 	for i, e := range sec.entries {
@@ -439,7 +463,7 @@ func (s *Session) printSection(sec section) {
 			// Its summary says why there is nothing to choose, and what to
 			// do instead.
 			cols = []string{e.item.Summary + " (skipped)"}
-		case bulk && !e.restorable() && !e.adoptable():
+		case sets.bulk() && !sets.decides(e):
 			cols[len(cols)-1] += " (asked on its own)"
 		}
 		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, cols...)
@@ -469,14 +493,19 @@ func itemNoun(c component.Component) noun {
 	return noun{"item", "items"}
 }
 
-// bulkLabel is a section's choice to make r, Restore or AdoptAll, for n of
-// its askable items: all of them, the only one, or n of them with the
-// others one at a time, naming where they land and, when bothSides, that
-// some is a file edited on both sides whose edits it loses. repo is the
-// state repo's name.
-func bulkLabel(r component.Resolution, repo string, items noun, n, askable int, bothSides bool) string {
-	where := "on this Mac from " + repo
-	if r == component.AdoptAll {
+// bulkLabel is a section's choice to make r, Restore, AdoptAll or Ignore,
+// for n of its askable items: all of them, the only one, or n of them with
+// the others one at a time, naming where they land and, when bothSides, that
+// some is a file edited on both sides whose edits it loses. adds is whether
+// an AdoptAll's items are all new. repo is the state repo's name.
+func bulkLabel(r component.Resolution, repo string, items noun, n, askable int, adds, bothSides bool) string {
+	verb, where := "Update ", "on this Mac from "+repo
+	switch {
+	case r == component.Ignore:
+		verb, where = "Ignore ", "on this Mac"
+	case r == component.AdoptAll && adds:
+		verb, where = "Add ", "to "+repo
+	case r == component.AdoptAll:
 		where = "in " + repo + " from this Mac"
 	}
 	what := "all " + strconv.Itoa(n) + " " + items.many
@@ -488,7 +517,7 @@ func bulkLabel(r component.Resolution, repo string, items noun, n, askable int, 
 	case n == 1:
 		what = "this " + items.one
 	}
-	label := "Update " + what + " " + where
+	label := verb + what + " " + where
 	if n < askable {
 		label += ", and go through the other " + strconv.Itoa(askable-n)
 	}
@@ -511,12 +540,12 @@ func (s *Session) anyBothSides(entries []entry) bool {
 func (s *Session) choice(label string, r component.Resolution, overridden bool) term.Choice {
 	var marks []term.Mark
 	switch r {
-	case component.Restore, component.RestoreShared:
+	case component.Restore, component.RestoreShared, component.Ignore:
 		marks = append(marks, term.Mark{Text: "this Mac", Bold: true})
 	case component.AdoptAll:
 		marks = append(marks, term.Mark{Text: s.stateRepoName(), Bold: true})
 	case component.AdoptLocal:
-		marks = append(marks, term.Mark{Text: "this Mac only", Bold: true})
+		marks = append(marks, term.Mark{Text: "Brewfile.local", Bold: true}, term.Mark{Text: "macos.local.sh", Bold: true}, term.Mark{Text: "this Mac only", Bold: true})
 	}
 	marks = append(marks, term.Mark{Text: ui.WarnSign, Bold: true, Color: ui.Mac})
 	return term.Choice{Label: label, Key: choiceKey(r, overridden)[0], Color: sideColor(r, overridden), Marks: marks}
@@ -605,7 +634,11 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		if r == component.Restore && item.RestoreByDefault {
 			menu.Default = i
 		}
-		c := s.choice(label, r, item.Override != nil)
+		as := r
+		if ignores(item, r) {
+			as = component.Ignore
+		}
+		c := s.choice(label, as, item.Override != nil)
 		if !e.labels(r) {
 			c.Marks = nil
 		}
@@ -648,16 +681,16 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 }
 
 // sideColor is the color of the side whose version a choice keeps: the
-// repo's for a restore, this Mac's for an adoption or for restoring an
-// overridden item to its override's value, and none for a skip or a
-// merge, which keeps both. overridden is as for choiceKey.
+// repo's for a restore, this Mac's for an adoption, an ignore or for
+// restoring an overridden item to its override's value, and none for a skip
+// or a merge, which keeps both. overridden is as for choiceKey.
 func sideColor(r component.Resolution, overridden bool) string {
 	switch {
 	case r == component.Restore && overridden:
 		return ui.Mac
 	case r == component.Restore, r == component.RestoreShared:
 		return ui.Repo
-	case r == component.AdoptAll, r == component.AdoptLocal:
+	case r == component.AdoptAll, r == component.AdoptLocal, r == component.Ignore:
 		return ui.Mac
 	}
 	return ""
@@ -881,6 +914,11 @@ const (
 	groupMergeBoth     = "Merge both"
 	groupAdoptLocal    = "Keep this Mac's version on this Mac only"
 	groupAdoptOverride = "Keep on this Mac only (replaces the override)"
+	groupAdd           = "Add to {repo}"
+	groupAddLocal      = "Add to this Mac only"
+	groupIgnore        = "Ignore on this Mac"
+	groupRemove        = "Remove from {repo}"
+	groupRemoveLocal   = "Remove from Brewfile.local"
 	groupInstall       = "Install"
 	groupUpgrade       = "Upgrade"
 	groupHoldBack      = "Hold back"
@@ -892,12 +930,15 @@ func (s *Session) groupLabel(g string) string {
 	return strings.ReplaceAll(g, "{repo}", s.shownRepoName())
 }
 
-var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupMergeBoth, groupAdoptLocal, groupAdoptOverride, groupInstall, groupUpgrade, groupHoldBack, groupSkip}
+var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupMergeBoth, groupAdoptLocal, groupAdoptOverride, groupAdd, groupAddLocal, groupIgnore, groupRemove, groupRemoveLocal, groupInstall, groupUpgrade, groupHoldBack, groupSkip}
 
 // groupOf names the go-ahead summary's group of a decision, a restore its
 // component names under the group it names.
 func groupOf(d decision) string {
 	overridden := d.item.Override != nil
+	if ignores(d.item, d.choice) {
+		return groupIgnore
+	}
 	switch d.choice {
 	case component.Restore:
 		if n, ok := d.c.(component.RestoreNamer); ok {
@@ -916,13 +957,23 @@ func groupOf(d decision) string {
 	case component.MergeBoth:
 		return groupMergeBoth
 	case component.AdoptAll:
-		if overridden {
+		switch {
+		case overridden:
 			return groupAdoptAllOver
+		case isNew(d.item):
+			return groupAdd
+		case removes(d.item):
+			return groupRemove
 		}
 		return groupAdoptAll
 	case component.AdoptLocal:
-		if overridden {
+		switch {
+		case overridden:
 			return groupAdoptOverride
+		case isNew(d.item):
+			return groupAddLocal
+		case removes(d.item):
+			return groupRemoveLocal
 		}
 		return groupAdoptLocal
 	}

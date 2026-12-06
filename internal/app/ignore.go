@@ -1,0 +1,148 @@
+package app
+
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/term"
+)
+
+// ignoredWord is config's argument that shows and changes what this Mac
+// ignores.
+const ignoredWord = "ignored"
+
+// leaveOutIgnored takes the items this Mac ignores out of what the checks
+// of components found. A check left with none is clean. With a record it
+// can't read, it warns and leaves none out.
+func (s *Session) leaveOutIgnored(components []component.Component) {
+	recorded, err := ignored.Read(s.home)
+	if err != nil {
+		s.warn("could not read what this Mac ignores: " + err.Error())
+		return
+	}
+	keys := map[string]bool{}
+	for _, r := range recorded {
+		keys[r.Key] = true
+	}
+	for _, c := range components {
+		for _, check := range c.Checks() {
+			isIgnored := func(item component.Item) bool { return item.Offers(component.Ignore) && keys[item.Ignored.Key] }
+			if check.Result == component.Drift && slices.ContainsFunc(check.Items, isIgnored) {
+				check.Found(slices.DeleteFunc(check.Items, isIgnored))
+			}
+		}
+	}
+}
+
+// ignore records items as ignored on this Mac, and returns overlays with
+// the record when that wrote it.
+func (s *Session) ignore(items []component.Ignored, overlays []string) ([]string, error) {
+	wrote, err := ignored.Add(s.home, items)
+	if wrote && err == nil {
+		overlays = s.wrote(overlays, []string{ignored.File(s.home)})
+	}
+	return overlays, err
+}
+
+// ignoreLeftovers records as ignored what c says this Mac still has of
+// items, whose declarations were removed, so no later check offers to add
+// it back. It returns overlays with the record when that wrote it. A
+// failure is a warning, since the removal is done.
+func (s *Session) ignoreLeftovers(c component.Component, items []component.Item, overlays []string) []string {
+	f, ok := c.(component.LeftoverFinder)
+	if !ok {
+		return overlays
+	}
+	left, findErr := f.Leftovers(s.env(), items)
+	overlays, err := s.ignore(left, overlays)
+	if err = errors.Join(findErr, err); err != nil {
+		s.warn("could not record the removed packages' apps as ignored on this Mac: " + err.Error())
+	}
+	return overlays
+}
+
+// ignoredEntry is something this Mac ignores, and whether Brewfile.exclude
+// names it, rather than the record.
+type ignoredEntry struct {
+	component.Ignored
+	excluded bool
+}
+
+// ignoredEntries returns what this Mac ignores: what the record holds, then
+// what Brewfile.exclude names.
+func (s *Session) ignoredEntries() ([]ignoredEntry, error) {
+	recorded, err := ignored.Read(s.home)
+	if err != nil {
+		return nil, err
+	}
+	excluded, err := brew.Excluded(s.home)
+	if err != nil {
+		return nil, err
+	}
+	var entries []ignoredEntry
+	for _, r := range recorded {
+		entries = append(entries, ignoredEntry{r, false})
+	}
+	for _, e := range excluded {
+		entries = append(entries, ignoredEntry{e, true})
+	}
+	return entries, nil
+}
+
+// configIgnored asks, in a checklist, which of what this Mac ignores to go
+// on ignoring, and stops ignoring the rest. Without a terminal it prints
+// what this Mac ignores, a line each. It returns config's exit status.
+func (s *Session) configIgnored() int {
+	entries, err := s.ignoredEntries()
+	if err != nil {
+		s.printError(err.Error())
+		return 1
+	}
+	if len(entries) == 0 {
+		s.println("Nothing is ignored on this Mac.")
+		return 0
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name
+	}
+	if !interactive() {
+		s.println(strings.Join(names, "\n"))
+		return 0
+	}
+	checked, ok := s.checkOrStop(term.Checklist{Question: "Checked: ignored on this Mac. Unchecked: shown again.", Items: names})
+	if !ok {
+		return 1
+	}
+	var recorded, excluded, shown []string
+	for i, e := range entries {
+		switch {
+		case checked[i]:
+			continue
+		case e.excluded:
+			excluded = append(excluded, e.Key)
+		default:
+			recorded = append(recorded, e.Key)
+		}
+		shown = append(shown, e.Name)
+	}
+	if len(shown) == 0 {
+		return 0
+	}
+	if len(recorded) > 0 {
+		err = ignored.Remove(s.home, recorded)
+	}
+	if err == nil && len(excluded) > 0 {
+		err = brew.Unexclude(s.home, excluded)
+	}
+	if err != nil {
+		s.printError(err.Error())
+		return 1
+	}
+	s.println("No longer ignored: " + strings.Join(shown, ", ") + ". Run `macelium apply`.")
+	return 0
+}
