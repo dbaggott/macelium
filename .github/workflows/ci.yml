@@ -242,8 +242,8 @@ jobs:
                   }
                   exp_continue
                 }
-                -re {^Name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
-                -re {^Email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
+                -re {^Git name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
+                -re {^Git email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
                 timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
                 eof
               }
@@ -517,8 +517,8 @@ jobs:
                 }
                 -ex {git URL: } { send "$env(STATE_URL)\r"; exp_continue }
                 -re {Where do you want to (clone|keep) the [^\[]*\[} { send "\r"; exp_continue }
-                -re {^Name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
-                -re {^Email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
+                -re {^Git name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
+                -re {^Git email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
                 timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
                 eof
               }
@@ -566,8 +566,8 @@ jobs:
           fi
 
           # A1: an empty repo, so setup takes the create flow: it captures
-          # the runner, reviews it, gitleaks scans the staged capture and
-          # the commit to push, then the push and the bootstrap. Afterwards
+          # the runner, gitleaks scans the staged capture, then the review,
+          # the scan of the commit to push, the push and the bootstrap. Then
           # plan finds nothing to list in the Homebrew or files sections.
           # Upgrades available are left out: they follow Homebrew's
           # releases, not what setup captured. Its runs skip brew bundle's

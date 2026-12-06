@@ -547,7 +547,7 @@ func (u *setup) createOnForge(branch string) error {
 	visibility := map[bool]string{false: "private", true: "public"}
 	u.heading("Creating " + u.repoPath + " on GitHub, " + visibility[u.public])
 	if err := u.forge.Create(u.terminal(), u.repoPath, u.public); err != nil {
-		if u.public || u.confirm("GitHub did not create a private repo, for the reason above. Create a public one, which anyone can read, everything captured in it included?", false) != 0 {
+		if u.public || u.confirm("GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it shows the world details of your Mac's configuration.", false) != 0 {
 			return err
 		}
 		u.heading("Creating " + u.repoPath + " on GitHub, public")
@@ -605,7 +605,7 @@ func (u *setup) createStateRepo(create bool) int {
 		return 1
 	}
 	if create {
-		choice, ok := u.choose("Who can read the new repo?", 0, "only you (private)", "anyone (public), including everything this captures from this Mac")
+		choice, ok := u.choose("Who can read the new repo?", 0, "only you (private)", "anyone (public), not recommended: it shows the world details of your Mac's configuration")
 		if !ok {
 			return 1
 		}
@@ -619,10 +619,14 @@ func (u *setup) createStateRepo(create bool) int {
 		u.println()
 		u.println("Macelium will now record your computer's current setup, this includes: your")
 		u.println("Homebrew applications and, if you choose, your git, shell and mise settings.")
-		u.println("You'll be asked a few questions about what to include. Nothing is installed or")
-		u.println("changed on your computer during this step.")
+		u.println("You'll be asked a few questions about what to include. Nothing is installed, and")
+		u.println("your files stay as they are, apart from any secrets you choose to copy to")
+		u.println("~/.gitconfig.local or ~/.zshrc.local.")
+		u.println()
+		u.println("Every file is scanned for passwords and other credentials with gitleaks before")
+		u.println("anything is committed.")
 		u.heading(captureHeading(u.public, u.path))
-		if _, _, ok := captureMac(u.Session, u.public, u.path); !ok {
+		if _, _, ok := captureMac(u.Session, u.visibility(), u.path); !ok {
 			u.printStopped("capturing this Mac failed")
 			return 1
 		}
@@ -635,6 +639,17 @@ func (u *setup) createStateRepo(create bool) int {
 	}
 
 	return u.setUpFrom(false)
+}
+
+// visibility returns the state repo's, as staterepo.Review has it.
+func (u *setup) visibility() string {
+	switch {
+	case u.forge == nil:
+		return ""
+	case u.public:
+		return "PUBLIC"
+	}
+	return "PRIVATE"
 }
 
 // captureHeading names the step that captures this Mac into a new state
@@ -651,13 +666,7 @@ func captureHeading(public bool, path string) string {
 // first (create). On a no at the review it ends the run with status 0, and
 // on any other stop with 1.
 func (u *setup) commitAndPublish(create bool) (int, bool) {
-	review := &staterepo.Review{Target: u.name}
-	if u.forge != nil {
-		review.Visibility = "PRIVATE"
-		if u.public {
-			review.Visibility = "PUBLIC"
-		}
-	}
+	review := &staterepo.Review{Target: u.name, Visibility: u.visibility()}
 	c, err := u.commitCapture(u.path, nil, review, "run macelium setup again")
 	switch {
 	case errors.Is(err, staterepo.ErrDeclined):
@@ -984,6 +993,9 @@ func (s *Session) Setup(args []string) int {
 		return 1
 	}
 	term.Banner(s.Out, s.Version)
+	if status, stop := s.setupSelfUpgrade(args); stop {
+		return status
+	}
 	// The formula depends on gitleaks. Only a new state repo is scanned, but
 	// setup checks first, so it never stops partway for want of it.
 	if !run.Lookable("gitleaks") {

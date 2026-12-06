@@ -2,6 +2,7 @@ package staterepo
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,6 +47,44 @@ func ScanUnpushed(root, remote string) (*Findings, error) {
 		logOpts = "HEAD --not --remotes=" + remote
 	}
 	return scan(root, "--log-opts="+logOpts)
+}
+
+// Lines is a range of a text's lines, both ends included, from 1.
+type Lines struct{ First, Last int }
+
+// ScanText returns the lines of text that gitleaks finds secrets on. It
+// reads no allowlist, and is no gate: what it passes is scanned again once
+// staged.
+func ScanText(text string) ([]Lines, error) {
+	dir, err := os.MkdirTemp("", "macelium-gitleaks-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	report := filepath.Join(dir, "report.json")
+	// From dir, where there is no .gitleaksignore for it to read.
+	out, status := run.CaptureIn(dir, strings.NewReader(text), "gitleaks", "stdin", "--no-banner", "--redact",
+		"--log-level", "warn", "--exit-code", fmt.Sprint(foundStatus), "--report-format", "json", "--report-path", report)
+	switch status {
+	case 0:
+		return nil, nil
+	case foundStatus:
+	default:
+		return nil, errors.New(run.Failure("gitleaks stdin", out, status))
+	}
+	data, err := os.ReadFile(report)
+	if err != nil {
+		return nil, err
+	}
+	var found []struct{ StartLine, EndLine int }
+	if err := json.Unmarshal(data, &found); err != nil {
+		return nil, err
+	}
+	lines := make([]Lines, len(found))
+	for i, f := range found {
+		lines[i] = Lines{f.StartLine, f.EndLine}
+	}
+	return lines, nil
 }
 
 // scan runs gitleaks git with mode's arguments on root, from root and

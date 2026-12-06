@@ -13,6 +13,24 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.41.0
+
+- `setup` checks for a newer macelium after its banner, and offers the
+  upgrade `apply` and `plan` offer, then goes on with the same arguments.
+  That menu has letters: `u`, `p` and `x`.
+- `setup` scans each file with gitleaks before asking whether to capture it,
+  and says what it found. It gives its advice on where to keep secrets only
+  when it finds one. A file holding secrets macelium can't move, such as a
+  key that spans lines, defaults to not being captured.
+- `setup` and `apply` scan a commit for secrets before its review, where
+  they scanned it after, and the review says that it passed. A change staged
+  by hand during the review stops the commit.
+- The name and email `setup` asks for are named as your git identity, and a
+  new state repo keeps them as `git_name` and `git_email`, where it kept
+  `name` and `email`. A state repo that has those goes on working.
+- `setup` marks where each file it shows begins and ends, says who will be
+  able to read it, and no longer recommends a public state repo.
+
 ## 0.40.0
 
 - The drift check's notifications say what is wrong and what to run. Drift

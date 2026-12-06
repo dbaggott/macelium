@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -15,6 +15,7 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
+	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -106,7 +107,6 @@ func secretLines(gitconfig bool, content string) []int {
 			numbers = append(numbers, i+1)
 		}
 	}
-	sort.Ints(numbers)
 	return numbers
 }
 
@@ -160,9 +160,9 @@ func gitconfigTemplate(content string) string {
 			user = userHeader.MatchString(lower)
 			out = append(out, line)
 		case user && nameKey.MatchString(lower):
-			out = append(out, line[:len(nameKey.FindString(lower))]+" {{ .name }}")
+			out = append(out, line[:len(nameKey.FindString(lower))]+" {{ .git_name }}")
 		case user && emailKey.MatchString(lower):
-			out = append(out, line[:len(emailKey.FindString(lower))]+" {{ .email }}")
+			out = append(out, line[:len(emailKey.FindString(lower))]+" {{ .git_email }}")
 		default:
 			out = append(out, line)
 		}
@@ -186,39 +186,75 @@ func readTrimmed(path string) string {
 	return strings.TrimRight(string(data), "\n")
 }
 
-// offerCapture shows a file under the home directory, and asks whether to
-// capture it, saying anything more there is to say.
-func (s *Session) offerCapture(rel string, public bool, more string) bool {
-	where := "and will be published if the repo is public"
-	if public {
-		where = "and will be published with it, since the repo is public"
+// offerCapture shows a file under the home directory, says whether it looks
+// to hold secrets and who will be able to read it, and asks whether to
+// capture it into a repo of the visibility given. Lines that look like
+// secrets it offers to move to local, the file's .local file, or "" when it
+// has none. It returns the file as it goes into the state repo, and the
+// lines moved.
+func (s *Session) offerCapture(rel, local, visibility string) (kept, moved string, ok bool) {
+	gitconfig := rel == ".gitconfig"
+	kept = readTrimmed(filepath.Join(s.home, rel))
+	s.printRule("~/" + rel)
+	s.println(kept)
+	s.println(paint(rule("end of ~/"+rel), bold, s.env().Color))
+	s.println()
+
+	numbers, spans, err := findSecrets(gitconfig, kept)
+	// Part of a secret that spans lines, such as a quoted key, can't be told
+	// from the statement around it, so moving it could break both files.
+	movable := local != "" && !spans
+	lines := ""
+	switch {
+	case len(numbers) > 0:
+		lines = splitLines(false, numbers, gitconfig, kept)
+		s.println(paint(warnSign, warnColor, s.env().Color) + " These lines look like secrets:")
+		s.println("  " + strings.ReplaceAll(lines, "\n", "\n  "))
+		s.println("Secrets are better kept in a password manager or the Keychain, read by the command that needs them.")
+		if movable {
+			s.println("If you capture this file, you can move them to ~/" + local + ", which stays on this Mac.")
+		} else {
+			s.println("Take them out of the file before you capture it: macelium can't move them for you.")
+		}
+	case err == nil:
+		s.println("✔ No secrets found in ~/" + rel + ".")
 	}
-	s.heading("~/" + rel)
-	data, _ := os.ReadFile(filepath.Join(s.home, rel))
-	_, _ = s.Out.Write(data)
-	s.printf("\n~/%s goes into the state repo, %s.\n", rel, where)
-	if more != "" {
-		s.println(more)
+	if err != nil {
+		s.println("gitleaks could not scan ~/" + rel + " now; it is scanned again before anything is committed.")
 	}
-	return s.confirm("Capture ~/"+rel+"?", true) == 0
+
+	switch visibility {
+	case "PUBLIC":
+		s.println("~/" + rel + " will be public: anyone can read your state repo.")
+	case "":
+		s.println("~/" + rel + " goes into your state repo, where anyone who can read that repo can read it.")
+	default:
+		s.println("~/" + rel + " goes into your private state repo.")
+	}
+	if s.confirm("Capture ~/"+rel+"?", len(numbers) == 0 || movable) != 0 {
+		return "", "", false
+	}
+	if len(numbers) > 0 && movable &&
+		s.confirm("Move the lines that look like secrets to ~/"+local+", kept on this Mac only and out of the state repo?", true) == 0 {
+		return splitLines(true, numbers, gitconfig, kept), lines, true
+	}
+	return kept, "", true
 }
 
-// offerMove lists the lines of a file under the home directory that look
-// like secrets, and offers to move them to its .local file. It returns the
-// file as it goes into the state repo, and the lines moved.
-func (s *Session) offerMove(gitconfig bool, rel, local string) (kept, moved string) {
-	kept = readTrimmed(filepath.Join(s.home, rel))
-	numbers := secretLines(gitconfig, kept)
-	if len(numbers) == 0 {
-		return kept, ""
+// findSecrets returns the numbers of the lines that look like secrets, to
+// secretLines or to gitleaks, and whether any of gitleaks's findings spans
+// lines. When gitleaks fails, it returns why, with what secretLines found.
+func findSecrets(gitconfig bool, content string) (numbers []int, spans bool, err error) {
+	numbers = secretLines(gitconfig, content)
+	found, err := staterepo.ScanText(content)
+	for _, f := range found {
+		spans = spans || f.Last > f.First
+		for n := f.First; n <= f.Last; n++ {
+			numbers = append(numbers, n)
+		}
 	}
-	lines := splitLines(false, numbers, gitconfig, kept)
-	s.println("These lines look like secrets:")
-	s.println("  " + strings.ReplaceAll(lines, "\n", "\n  "))
-	if s.confirm("Move them to ~/"+local+", kept on this Mac only and out of the state repo?", true) == 0 {
-		return splitLines(true, numbers, gitconfig, kept), lines
-	}
-	return kept, ""
+	slices.Sort(numbers)
+	return slices.Compact(numbers), spans, err
 }
 
 // appendLocal appends lines to a .local file, leaving it mode 0600, since
@@ -263,8 +299,8 @@ func defaultAuthor() (name, email string) {
 
 // capture captures this Mac into a new state repo at path, a git repo with
 // nothing committed and no remote, and returns the name and email it asked
-// for.
-func (s *Session) capture(public bool, path string) (string, string, bool) {
+// for. visibility is the repo's, as staterepo.Review has it.
+func (s *Session) capture(visibility, path string) (string, string, bool) {
 	if !s.refuseForeignChezmoi() {
 		return "", "", false
 	}
@@ -274,11 +310,12 @@ func (s *Session) capture(public bool, path string) (string, string, bool) {
 	}
 
 	defaultName, defaultEmail := defaultAuthor()
-	s.println("Your name and email go into the state repo, for every machine's git config, and author its first commit.")
-	name, ok := askValue("Name", defaultName)
+	s.println("Your git identity, for the git config on every Mac you set up and for macelium's")
+	s.println("commits to your state repo.")
+	name, ok := askValue("Git name", defaultName)
 	var email string
 	if ok {
-		email, ok = askValue("Email", defaultEmail)
+		email, ok = askValue("Git email", defaultEmail)
 	}
 	if !ok {
 		s.printError("no answer, so nothing was written")
@@ -293,26 +330,27 @@ func (s *Session) capture(public bool, path string) (string, string, bool) {
 	}
 
 	var gitconfig, zshrc, mise, gitconfigMoved, zshrcMoved string
-	if paths.IsFile(filepath.Join(s.home, ".gitconfig")) && s.offerCapture(".gitconfig", public, "") {
-		var kept string
-		kept, gitconfigMoved = s.offerMove(true, ".gitconfig", ".gitconfig.local")
-		gitconfig = gitconfigTemplate(kept)
+	if paths.IsFile(filepath.Join(s.home, ".gitconfig")) {
+		if kept, moved, ok := s.offerCapture(".gitconfig", ".gitconfig.local", visibility); ok {
+			gitconfig, gitconfigMoved = gitconfigTemplate(kept), moved
+		}
 	}
-	if paths.IsFile(filepath.Join(s.home, ".zshrc")) && s.offerCapture(".zshrc", public,
-		"Secrets are better kept in a password manager or the Keychain, read by the command that needs them.") {
-		zshrc, zshrcMoved = s.offerMove(false, ".zshrc", ".zshrc.local")
-		lastLine := ""
-		for _, l := range strings.Split(zshrc, "\n") {
-			if strings.TrimSpace(l) != "" {
-				lastLine = l
+	if paths.IsFile(filepath.Join(s.home, ".zshrc")) {
+		if kept, moved, ok := s.offerCapture(".zshrc", ".zshrc.local", visibility); ok {
+			zshrc, zshrcMoved = kept, moved
+			lastLine := ""
+			for _, l := range strings.Split(zshrc, "\n") {
+				if strings.TrimSpace(l) != "" {
+					lastLine = l
+				}
+			}
+			if lastLine != zshrcLocalLine {
+				zshrc += "\n" + zshrcLocalLine
 			}
 		}
-		if lastLine != zshrcLocalLine {
-			zshrc += "\n" + zshrcLocalLine
-		}
 	}
-	if paths.IsFile(filepath.Join(s.home, ".config/mise/config.toml")) && s.offerCapture(".config/mise/config.toml", public, "") {
-		mise = readTrimmed(filepath.Join(s.home, ".config/mise/config.toml"))
+	if paths.IsFile(filepath.Join(s.home, ".config/mise/config.toml")) {
+		mise, _, _ = s.offerCapture(".config/mise/config.toml", "", visibility)
 	}
 
 	home := filepath.Join(path, "home")
@@ -322,7 +360,7 @@ func (s *Session) capture(public bool, path string) (string, string, bool) {
 		{filepath.Join(path, "Brewfile"), brewfile + "\n"},
 		{filepath.Join(path, "macos.sh"), "# The macOS settings every machine has, a declaration a line:\n# https://github.com/dbaggott/macelium#configuration-reference\n"},
 		{filepath.Join(home, ".chezmoi.toml.tmpl"), "{{- /* macelium finds the state repo through chezmoi source-path, so the\n       config names this checkout as chezmoi's source. */ -}}\nsourceDir = {{ .chezmoi.workingTree | quote }}\n"},
-		{filepath.Join(home, ".chezmoidata.toml"), "# Values every machine shares, which templates read as {{ .name }} and\n# {{ .email }}. One machine's differences go in ~/.gitconfig.local and\n# ~/.zshrc.local, never here.\nname = " + settings.Quote(name) + "\nemail = " + settings.Quote(email) + "\n"},
+		{filepath.Join(home, ".chezmoidata.toml"), "# Values every machine shares, which templates read as {{ .git_name }}\n# and {{ .git_email }}. One machine's differences go in ~/.gitconfig.local and\n# ~/.zshrc.local, never here.\ngit_name = " + settings.Quote(name) + "\ngit_email = " + settings.Quote(email) + "\n"},
 	}
 	if gitconfig != "" {
 		files = append(files, struct{ path, content string }{filepath.Join(home, "dot_gitconfig.tmpl"), gitconfig + "\n"})
