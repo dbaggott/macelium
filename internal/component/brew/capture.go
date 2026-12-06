@@ -94,7 +94,7 @@ func (d *Dump) Split(shared []bool) (brewfile, local string) {
 	var keptLocal []entryRef
 	for i, p := range d.Packages {
 		if !shared[i] {
-			keptLocal = append(keptLocal, p.entry)
+			keptLocal = append(keptLocal, p.entry.inTap())
 			continue
 		}
 		toShare[p.entry] = true
@@ -103,7 +103,7 @@ func (d *Dump) Split(shared []bool) (brewfile, local string) {
 		}
 	}
 	for _, e := range d.listed {
-		if !slices.ContainsFunc(d.Packages, func(p Package) bool { return toShare[p.entry] && e.same(p.entry) }) {
+		if !slices.ContainsFunc(d.Packages, func(p Package) bool { return toShare[p.entry] && p.entry.same(e) }) {
 			keptLocal = append(keptLocal, e)
 		}
 	}
@@ -144,20 +144,29 @@ func tapOf(e entryRef) string {
 	return "homebrew/core"
 }
 
-// same reports whether brew reads two entries as the same one, whatever
-// their case, a tap's homebrew- prefix, or whether a package is named with
-// its tap. It does not know a package's aliases.
-func (e entryRef) same(other entryRef) bool {
-	if e.word != other.word {
+// inTap returns an entry brew bundle dump names, a formula or a cask named
+// with its tap.
+func (e entryRef) inTap() entryRef {
+	if tap := tapOf(e); tap != "" && !strings.Contains(e.name, "/") {
+		e.name = tap + "/" + e.name
+	}
+	return e
+}
+
+// same reports whether an entry brew bundle dump names is the one a
+// Brewfile lists, whatever their case or a tap's homebrew- prefix. A
+// package listed without its tap can come from any. It does not know a
+// package's aliases.
+func (e entryRef) same(listed entryRef) bool {
+	if e.word != listed.word {
 		return false
 	}
-	a := strings.Replace(strings.ToLower(e.name), "/homebrew-", "/", 1)
-	b := strings.Replace(strings.ToLower(other.name), "/homebrew-", "/", 1)
-	if a == b || e.word == "tap" {
-		return a == b
+	name := strings.ToLower(e.inTap().name)
+	other := strings.Replace(strings.ToLower(listed.name), "/homebrew-", "/", 1)
+	if e.word != "tap" && !strings.Contains(other, "/") {
+		return name[strings.LastIndex(name, "/")+1:] == other
 	}
-	aTap, bTap := strings.Contains(a, "/"), strings.Contains(b, "/")
-	return aTap != bTap && a[strings.LastIndex(a, "/")+1:] == b[strings.LastIndex(b, "/")+1:]
+	return name == other
 }
 
 // The packages a dumped tap's trusted: option names, and each list of them.
