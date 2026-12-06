@@ -7,8 +7,8 @@
 # it names by $STATE_URL, on a host other than GitHub, at the default path
 # or the clone already there. It captures what this Mac has, commits and
 # pushes it, declines the GitHub sign-in, which would open a browser, and
-# installs everything from the state repo, skipping the upgrades, any item
-# asked about on its own and, after a capture, any section, then goes ahead.
+# installs everything from an existing state repo, skipping the upgrades and
+# any item asked about on its own, then goes ahead.
 #
 # A menu is answered once its hint line is drawn, by its question: the last
 # line before its choices that starts with no space, which for an item's

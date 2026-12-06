@@ -146,7 +146,7 @@ func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 	if rest, _ := io.ReadAll(k.r); string(rest) != "y\r" {
 		t.Errorf("left %q unread, want %q", rest, "y\r")
 	}
-	if !strings.HasSuffix(w.String(), "  \033[32m✔\033[0m One\n") {
+	if !strings.HasSuffix(w.String(), "  \033[38;5;34m✔\033[0m One\n") {
 		t.Errorf("the answer's line is missing:\n%q", w.String())
 	}
 	if !strings.HasPrefix(w.String(), "\n\033[?25l\033[1mWhich?\033[0m\n") {

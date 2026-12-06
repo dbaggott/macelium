@@ -109,18 +109,6 @@ func itemRef(item component.Item) string {
 	return item.Component + " " + item.Key
 }
 
-// runTerminalStep runs a step's command on the terminal, which its prompts
-// need, and records the step.
-func (s *Session) runTerminalStep(name string, argv ...string) bool {
-	s.ui().Step(name)
-	if s.interactive(argv[0], argv[1:]...) == 0 {
-		s.recordStep(name, "ok")
-		return true
-	}
-	s.recordStep(name, "failed")
-	return false
-}
-
 // runLoggedStep runs a step with its output in the log, showing only
 // Homebrew's progress lines and the step's status (term.StepView), records
 // the step, and returns its exit status.

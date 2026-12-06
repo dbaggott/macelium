@@ -64,14 +64,18 @@ func init() {
 			},
 		}
 		capture.Flags().StringVar(&visibility, "visibility", "", "the repo's visibility, unknown when empty")
-		var captured bool
 		bootstrap := &cobra.Command{
-			Use: "__bootstrap [--captured] <checkout>", Hidden: true, Args: cobra.ExactArgs(1),
+			Use: "__bootstrap <checkout>", Hidden: true, Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return status(app.HarnessBootstrap(Version, args[0], captured))
+				return status(app.HarnessBootstrap(Version, args[0]))
 			},
 		}
-		bootstrap.Flags().BoolVar(&captured, "captured", false, "the checkout is a capture of this Mac made just now")
-		return []*cobra.Command{banner, step, spinner, installGuard, capture, bootstrap}
+		finishCapture := &cobra.Command{
+			Use: "__finish-capture <checkout> [<file>...]", Hidden: true, Args: cobra.MinimumNArgs(1),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return status(app.HarnessFinishCapture(Version, args[0], args[1:]))
+			},
+		}
+		return []*cobra.Command{banner, step, spinner, installGuard, capture, bootstrap, finishCapture}
 	}
 }

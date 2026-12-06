@@ -953,7 +953,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		failures = append(failures, step+" failed")
 	}
 	if c.selfLineAlone && (c.goOn || len(failures) == 0) {
-		if err := runSelfLine(x, env); err != nil {
+		if err := runSelfLine(x, env, "brew bundle, macelium's own line, without its upgrade"); err != nil {
 			failures = append(failures, err.Error())
 		}
 	}
@@ -1073,16 +1073,15 @@ func (c *Component) KeepSelfLine() { c.keepSelfLine = true }
 // that one bad cask leaves the rest of a new Mac set up.
 func (c *Component) GoOnPastFailures() { c.goOn = true }
 
-// IsSelfService reports whether an item is macelium's own service, which
-// its Brewfile line starts.
-func IsSelfService(item component.Item) bool {
-	return item.Key == "brew:service:"+selfName || item.Key == "brew:service:"+SelfFormula
+// StartSelfService starts macelium's own service, the drift check, through
+// its Brewfile line, upgrading nothing.
+func StartSelfService(x component.Executor, env *component.Env) error {
+	return runSelfLine(x, env, "Starting macelium's drift check")
 }
 
 // runSelfLine runs macelium's own Brewfile lines on their own, upgrading
-// nothing, for a held-back macelium whose line is kept while the other
-// upgrades run.
-func runSelfLine(x component.Executor, env *component.Env) error {
+// nothing, as the logged step named step.
+func runSelfLine(x component.Executor, env *component.Env, step string) error {
 	brewfiles, err := Brewfiles(env)
 	if err != nil {
 		return err
@@ -1095,7 +1094,7 @@ func runSelfLine(x component.Executor, env *component.Env) error {
 	}
 	if len(lines) == 0 {
 		if mentions(brewfiles, entryRef{"brew", selfName}) || mentions(brewfiles, entryRef{"brew", SelfFormula}) {
-			x.Warn("macelium's Brewfile entry is no simple single line, so it did not run without its upgrade: run `brew services start macelium` if the drift check's service is not running")
+			x.Warn("macelium's Brewfile entry is no simple single line, so it could not be run on its own: run `brew services start macelium` if the drift check's service is not running")
 		}
 		return nil
 	}
@@ -1111,7 +1110,6 @@ func runSelfLine(x component.Executor, env *component.Env) error {
 	os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
 	defer restoreEnv("HOMEBREW_BUNDLE_BREW_SKIP", skips, skipSet)
 	defer restoreEnv("HOMEBREW_BUNDLE_NO_UPGRADE", noUpgrade, noUpgradeSet)
-	const step = "brew bundle, macelium's own line, without its upgrade"
 	if x.LoggedStepInput(step, strings.Join(lines, "\n")+"\n", "brew", "bundle", "--file=-") != 0 {
 		return errors.New(step + " failed")
 	}

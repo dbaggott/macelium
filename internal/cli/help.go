@@ -54,10 +54,14 @@ one directly in ~/.local/share/macelium, ~/Developer, ~/git, ~/src, ~/code,
 ~/Projects or your home directory. Failing those, it finds the state repo on
 GitHub, as <you>/macelium-state, or on another git host, and clones it, or,
 when there is none, captures this Mac into a new one, scans it for secrets
-with gitleaks, and pushes it once you say to. Then it shows what differs, asks
-how to set this Mac up and about Homebrew upgrades, and changes no dotfile,
-package or macOS setting until you confirm. Running setup again goes on from
-where it stopped. It needs a terminal.
+with gitleaks, and pushes it once you say to.
+
+After a capture, setup updates the captured files to load their .local files,
+starts macelium's background drift check, and leaves the rest, Homebrew
+upgrades included, to macelium apply. From an existing state repo, it shows
+what differs, asks how to set this Mac up and about Homebrew upgrades, and
+changes no dotfile, package or macOS setting until you confirm. Running setup
+again goes on from where it stopped. It needs a terminal.
 
 With a newer macelium available and not pinned, it first offers to upgrade
 macelium, which then runs the upgraded setup. Answered Exit, it exits 0.

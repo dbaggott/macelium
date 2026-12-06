@@ -81,7 +81,7 @@ if [[ -z $repo_only ]]; then
   fi
   # ~/.config/macelium's files one by one, as they can be written by hand.
   for path in ~/.local/share/macelium/macelium-state ~/.config/macelium ~/.config/macelium/* \
-    ~/.local/state/macelium ~/Library/Logs/macelium-{apply,bootstrap,drift}.log; do
+    ~/.local/state/macelium ~/Library/Logs/macelium-{apply,bootstrap,drift,setup}.log; do
     if [[ -e $path || -L $path ]]; then present+=("$path"); fi
   done
   if command -v brew >/dev/null && brew list --formula "$formula" >/dev/null 2>&1; then installed=1; fi
@@ -132,5 +132,5 @@ fi
 rm -rf ~/.local/share/macelium/macelium-state
 rmdir ~/.local/share/macelium 2>/dev/null || true
 rm -rf ~/.config/macelium ~/.local/state/macelium
-rm -f ~/Library/Logs/macelium-{apply,bootstrap,drift}.log
+rm -f ~/Library/Logs/macelium-{apply,bootstrap,drift,setup}.log
 echo "Done."

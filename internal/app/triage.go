@@ -31,7 +31,6 @@ type entry struct {
 type decision struct {
 	entry
 	choice component.Resolution
-	group  string
 }
 
 // triageEntries returns the items apply triages, in registry order: all

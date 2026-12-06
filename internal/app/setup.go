@@ -21,7 +21,7 @@ import (
 // setup finds the state repo, on this Mac first, and sets this Mac up from
 // it, or, when there is none, captures this Mac into a new one, and commits
 // and pushes it through a state repo change set, reviewed and scanned for
-// secrets, then sets this Mac up from it. Each step is skipped when what it
+// secrets, then connects this Mac to it and leaves the rest to apply. Each step is skipped when what it
 // leaves is already there, so running it again goes on from where it
 // stopped.
 //
@@ -493,10 +493,10 @@ func (u *setup) cloneAndBootstrap(offerSignIn, cloned bool) int {
 }
 
 // setUpFrom sets this Mac up from the checkout at the path, then offers the
-// GitHub sign-in when offerSignIn is set, and says where the checkout is.
+// GitHub sign-in when offerSignIn is set.
 func (u *setup) setUpFrom(offerSignIn bool) int {
 	u.ui().Step("Setting up this Mac from " + u.path)
-	if status := bootstrapCheckout(u.Session, u.path, u.captured); status != 0 {
+	if status := bootstrapCheckout(u.Session, u.path); status != 0 {
 		return status
 	}
 
@@ -512,11 +512,6 @@ func (u *setup) setUpFrom(offerSignIn bool) int {
 			u.ui().Note("GitHub sign-in: skipped; run gh auth login and gh auth setup-git to push from this machine")
 		}
 	}
-	at := u.path
-	if abs, err := filepath.Abs(at); err == nil {
-		at = abs
-	}
-	u.ui().Note("Your state repo is at " + at + "; chezmoi cd opens a shell there")
 	return 0
 }
 
@@ -581,8 +576,8 @@ func (u *setup) createOnForge(branch string) error {
 // createStateRepo, for a GitHub repo to create (create) or a repo with no
 // refs, asks the path, unless a capture never pushed was found, checks that
 // a repo with no refs takes macelium's pushes, captures this Mac there,
-// commits and publishes it once the operator says to, and sets this Mac up
-// from it, each step skipped when the path shows it done.
+// commits and publishes it once the operator says to, and connects this Mac
+// to it, each step skipped when the path shows it done.
 func (u *setup) createStateRepo(create bool) int {
 	if u.forge != nil && !u.signIn(false) {
 		u.printStopped("pushing to " + u.name + " needs a GitHub sign-in")
@@ -633,9 +628,12 @@ func (u *setup) createStateRepo(create bool) int {
 		u.println()
 		u.println("Macelium will now record your computer's current setup, this includes: your")
 		u.println("Homebrew applications and, if you choose, your git, shell and mise settings.")
-		u.println("You'll be asked a few questions about what to include. Nothing is installed, and")
-		u.println("your files stay as they are, apart from any secrets you choose to copy to")
-		u.println("~/.gitconfig.local or ~/.zshrc.local.")
+		u.println("You'll be asked a few questions about what to include. No packages are installed")
+		u.println("or upgraded.")
+		u.println()
+		u.println("Once you confirm the push, the git and shell files you capture are updated to load")
+		u.println("~/.gitconfig.local and ~/.zshrc.local, where any secrets you choose to move go, and")
+		u.println("macelium's background drift check starts.")
 		u.println()
 		u.println("Every file is scanned for passwords and other credentials with gitleaks before")
 		u.println("anything is committed.")
@@ -653,7 +651,29 @@ func (u *setup) createStateRepo(create bool) int {
 		return status
 	}
 
-	return u.setUpFrom(false)
+	return u.endCapture()
+}
+
+// endCapture connects this Mac to the state repo just pushed, and ends setup
+// by naming apply as the next step.
+func (u *setup) endCapture() int {
+	if !finishCapture(u.Session, u.path) {
+		return 1
+	}
+	u.ui().Done("This Mac is captured in " + u.name + ".")
+	failed := u.failedSteps() > 0
+	next := "It offers to upgrade any out-of-date Homebrew packages."
+	switch {
+	case failed:
+		next = "It offers to fix what failed above,\nand to upgrade any out-of-date Homebrew packages."
+	case !u.captured || len(u.capturedFiles) > 0:
+		next = "It goes through what still differs on this Mac,\nand offers to upgrade any out-of-date Homebrew packages."
+	}
+	u.ui().Note("Next, run `macelium apply`. " + next)
+	if failed {
+		return 1
+	}
+	return 0
 }
 
 // visibility returns the state repo's, as staterepo.Review has it.
@@ -1004,10 +1024,15 @@ func (s *Session) Setup(args []string) int {
 		return 1
 	}
 	term.Banner(s.Out, s.Version)
-	// The formula depends on gitleaks. Only a new state repo is scanned, but
-	// setup checks first, so it never stops partway for want of it.
+	// The formula depends on gitleaks and chezmoi. Only a new state repo is
+	// scanned, but setup checks first, so it never stops partway for want of
+	// either.
 	if !run.Lookable("gitleaks") {
 		s.printError("needs gitleaks to scan a new state repo for secrets: brew install gitleaks")
+		return 1
+	}
+	if !run.Lookable("chezmoi") {
+		s.printError("needs chezmoi to manage your dotfiles: brew install chezmoi")
 		return 1
 	}
 	if status, stop := s.setupSelfUpgrade(args); stop {

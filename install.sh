@@ -26,7 +26,7 @@ install_macelium() {
   local bold='' green='' reset=''
   if [[ -t 1 ]]; then
     bold=$'\033[1m' reset=$'\033[0m'
-    [[ -n ${NO_COLOR:-} ]] || green=$'\033[32m'
+    [[ -n ${NO_COLOR:-} ]] || green=$'\033[38;5;34m'
   fi
   step() { printf '%s==> %s%s\n' "$bold" "$1" "$reset"; }
   finished() { printf '%s✔%s %s\n' "$green" "${green:+$reset}" "$1"; }

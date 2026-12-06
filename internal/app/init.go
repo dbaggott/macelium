@@ -195,6 +195,7 @@ func readTrimmed(path string) string {
 func (s *Session) offerCapture(rel, local, visibility string) (kept, moved string, ok bool) {
 	gitconfig := rel == ".gitconfig"
 	kept = readTrimmed(filepath.Join(s.home, rel))
+	content := kept
 	p := s.ui()
 	p.Rule("~/" + rel)
 	p.Text(kept, ui.Mac, 0)
@@ -231,6 +232,10 @@ func (s *Session) offerCapture(rel, local, visibility string) (kept, moved strin
 	if s.confirm(question, len(fixed) == 0) != 0 {
 		return "", "", false
 	}
+	if s.capturedFiles == nil {
+		s.capturedFiles = map[string]string{}
+	}
+	s.capturedFiles[rel] = content
 	if len(movable) > 0 &&
 		s.confirm("Move the lines that look like secrets to ~/"+local+", kept on this Mac only and out of the state repo?", true) == 0 {
 		return splitLines(true, movable, gitconfig, kept), lines, true
@@ -345,6 +350,29 @@ func defaultAuthor() (name, email string) {
 	return
 }
 
+// sourceName returns the path in chezmoi's source of a file under the home
+// directory, marking private the file, and each directory it is in, that
+// only its owner can read here, as chezmoi add does.
+func (s *Session) sourceName(rel string) string {
+	var names []string
+	path := s.home
+	for _, name := range strings.Split(rel, "/") {
+		path = filepath.Join(path, name)
+		if rest, dotted := strings.CutPrefix(name, "."); dotted {
+			name = "dot_" + rest
+		}
+		if info, err := os.Stat(path); err == nil && ownerOnly(info) {
+			name = "private_" + name
+		}
+		names = append(names, name)
+	}
+	return filepath.Join(names...)
+}
+
+// ownerOnly reports whether a file or directory gives no one but its owner
+// any access.
+func ownerOnly(info os.FileInfo) bool { return info.Mode().Perm()&0o077 == 0 }
+
 // capture captures this Mac into a new state repo at path, a git repo with
 // nothing committed and no remote, and returns the name and email it asked
 // for. visibility is the repo's, as staterepo.Review has it.
@@ -399,6 +427,9 @@ func (s *Session) capture(visibility, path string) (string, string, bool) {
 	}
 	if paths.IsFile(filepath.Join(s.home, ".config/mise/config.toml")) {
 		mise, _, _ = s.offerCapture(".config/mise/config.toml", "", visibility)
+		if mise == "" {
+			delete(s.capturedFiles, ".config/mise/config.toml")
+		}
 	}
 
 	home := filepath.Join(path, "home")
@@ -411,13 +442,13 @@ func (s *Session) capture(visibility, path string) (string, string, bool) {
 		{filepath.Join(home, ".chezmoidata.toml"), "# Values every machine shares, which templates read as {{ .git_name }}\n# and {{ .git_email }}. One machine's differences go in ~/.gitconfig.local and\n# ~/.zshrc.local, never here.\ngit_name = " + settings.Quote(name) + "\ngit_email = " + settings.Quote(email) + "\n"},
 	}
 	if gitconfig != "" {
-		files = append(files, struct{ path, content string }{filepath.Join(home, "dot_gitconfig.tmpl"), gitconfig + "\n"})
+		files = append(files, struct{ path, content string }{filepath.Join(home, s.sourceName(".gitconfig")+".tmpl"), gitconfig + "\n"})
 	}
 	if zshrc != "" {
-		files = append(files, struct{ path, content string }{filepath.Join(home, "dot_zshrc"), zshrc + "\n"})
+		files = append(files, struct{ path, content string }{filepath.Join(home, s.sourceName(".zshrc")), zshrc + "\n"})
 	}
 	if mise != "" {
-		files = append(files, struct{ path, content string }{filepath.Join(home, "dot_config/mise/config.toml"), mise + "\n"})
+		files = append(files, struct{ path, content string }{filepath.Join(home, s.sourceName(".config/mise/config.toml")), mise + "\n"})
 	}
 	written := os.MkdirAll(home, 0o755) == nil
 	for _, f := range files {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Read-only. Reports the example's color when it is not the one declared:
 # this Mac's own, in ~/.config/macelium-example/color.local, else the one
-# every Mac shares, in color. Neither bootstrap nor after-apply writes
+# every Mac shares, in color. Neither setup nor after-apply writes
 # color.local: it exists only once a color is adopted for this Mac only.
 set -euo pipefail
 dir=$(dirname "${BASH_SOURCE[0]}")
