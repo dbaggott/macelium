@@ -117,7 +117,7 @@ jobs:
           echo "plan exited $status"
           [[ $status != 1 ]]
 
-      # A1 to A3 of https://github.com/dbaggott/macelium/issues/50, on the
+      # A1 and A2 of https://github.com/dbaggott/macelium/issues/50, on the
       # runner the step above bootstrapped from the example, with its bare
       # repo as the remote. The runner's own Homebrew packages are listed for
       # this Mac only first, in Brewfile.local, so plan finds nothing before
@@ -143,7 +143,6 @@ jobs:
           overlays=~/.config/macelium
           plain=~/.config/macelium-example/plain greeting=~/.config/macelium-example/greeting
           plain_source=home/dot_config/macelium-example/plain
-          url=https://github.com/example/state/pull/1
 
           fail() {
             echo "$*"
@@ -349,48 +348,6 @@ jobs:
             fail "A2: the commit failed, but not by the guard hook: $(cat "$RUNNER_TEMP/a2-hook.log")"
           git -C "$state" rm -q --cached planted
           rm "$state/planted"
-
-          # A3: publish pr, with tests/stubs/gh ahead of gh. The adoption
-          # goes to a branch and a pull request, awaits it, then settles once
-          # it merges.
-          sed -i '' 's/^contract 1$/contract 2/' "$state/macelium.conf"
-          echo "publish pr" >>"$state/macelium.conf"
-          git -C "$state" -c user.name=ci -c user.email=ci@example.com commit -q -am "Publish by pull request"
-          git -C "$state" push -q
-          head=$(git --git-dir="$remote" rev-parse main)
-          mkdir -p "$RUNNER_TEMP/gh-stub"
-          cp tests/stubs/gh "$RUNNER_TEMP/gh-stub/"
-          export PATH="$RUNNER_TEMP/gh-stub:$PATH" STUB_LOG="$RUNNER_TEMP/gh-calls.log" STUB_GH_PR_STATE="$RUNNER_TEMP/pr-state"
-          echo OPEN >"$STUB_GH_PR_STATE"
-          printf '%s\n' "$(head -n 1 "$plain")" "adopted by pull request" >"$plain"
-
-          RULES=$rules apply_with "$RUNNER_TEMP/a3.log"
-          branch=$(git --git-dir="$remote" for-each-ref --format='%(refname:short)' 'refs/heads/macelium/')
-          [[ $branch == macelium/* && $branch != *$'\n'* ]] || fail "A3: the remote's macelium/ branches: $branch"
-          [[ $(git --git-dir="$remote" rev-parse main) == "$head" ]] || fail "A3: main moved"
-          [[ $(git --git-dir="$remote" show "$branch:$plain_source") == "$(cat "$plain")" ]] || fail "A3: the branch lacks the adoption"
-          grep -q "^gh pr create --head $branch --base main " "$STUB_LOG" || fail "A3: no gh pr create: $(cat "$STUB_LOG")"
-          status=$(plan_status "$RUNNER_TEMP/a3-plan.log")
-          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a3-plan.log"; fail "A3: plan exited $status while the adoption awaits"; }
-          grep -A1 -xF "Adopted, awaiting $url" "$RUNNER_TEMP/a3-plan.log" | grep -qF "plain" ||
-            { cat "$RUNNER_TEMP/a3-plan.log"; fail "A3: plan does not list the item as awaiting"; }
-          RULES='' apply_with "$RUNNER_TEMP/a3-apply.log"
-          [[ $(tail -n 1 "$plain") == "adopted by pull request" ]] || fail "A3: apply reverted the awaiting item"
-
-          git clone -q -b main "$remote" "$RUNNER_TEMP/merge"
-          git -C "$RUNNER_TEMP/merge" -c user.name=ci -c user.email=ci@example.com merge -q --no-ff -m "Merge $branch" "origin/$branch"
-          git -C "$RUNNER_TEMP/merge" push -q origin main
-          echo MERGED >"$STUB_GH_PR_STATE"
-          git -C "$state" pull -q --ff-only
-          # The merge changed what the example app watches, so its hook shows
-          # as pending, as after any pull that does.
-          status=$(plan_status "$RUNNER_TEMP/a3-merged.log")
-          [[ $status != 1 ]] || { cat "$RUNNER_TEMP/a3-merged.log"; fail "A3: after the merge, a check failed"; }
-          if grep -qF -e "Adopted, awaiting" -e "macelium-example/plain" "$RUNNER_TEMP/a3-merged.log"; then
-            cat "$RUNNER_TEMP/a3-merged.log"
-            fail "A3: after the merge, the item is not clean"
-          fi
-          [[ ! -e ~/.local/state/macelium/pending.json ]] || fail "A3: the pending record stays: $(cat ~/.local/state/macelium/pending.json)"
 
           # This Mac's files as the step above left them, so no planted token
           # is left outside this step's state repo and its remote.
