@@ -279,6 +279,21 @@ func (c *Component) checkUnlisted(env *component.Env, brewfiles string) {
 // repo's.
 type sources struct{ shared, local, localText string }
 
+// ofItem is of for the entry an item names: the Brewfile with a line
+// starting that entry, the local one first, else as of says.
+func (s sources) ofItem(item component.Item, sharedText, name string) (string, bool) {
+	if word, name, ok := leaveEntry(item); ok {
+		e := entryRef{word, name}
+		switch {
+		case mentions(s.localText, e):
+			return s.local, true
+		case mentions(sharedText, e):
+			return s.shared, false
+		}
+	}
+	return s.of(name)
+}
+
 func newSources(env *component.Env) sources {
 	local := LocalBrewfile(env.Home)
 	data, _ := os.ReadFile(local)
@@ -378,7 +393,7 @@ func (c *Component) checkMissing(env *component.Env, brewfiles string) {
 				item.Key = e.key()
 				item.Noun = entryNoun(item)
 				item.Current = "not " + m[2]
-				item.Source, item.Local = src.of(e.name)
+				item.Source, item.Local = src.ofItem(item, sharedText, e.name)
 				item.Resolutions = missingResolutions(item, m[2])
 				c.overriddenItem(env, d, &item, m[2])
 			}

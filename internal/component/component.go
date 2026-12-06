@@ -362,7 +362,7 @@ type Overrider interface {
 // to add back, such as an app that its cask did not install. Leftovers
 // returns those of items, whose removal is done, and published when it is
 // for every Mac, for apply to record as ignored. It leaves out an item still
-// declared.
+// declared. With an error it may still return some.
 type LeftoverFinder interface {
 	Leftovers(env *Env, items []Item) ([]Ignored, error)
 }

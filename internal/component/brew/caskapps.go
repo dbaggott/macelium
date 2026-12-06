@@ -2,6 +2,7 @@ package brew
 
 import (
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 
@@ -21,25 +22,9 @@ func AppsToAdopt(casks []string) ([]string, string) {
 	if len(casks) == 0 {
 		return nil, ""
 	}
-	const command = "brew info --cask --json=v2"
-	out, errs, status := run.Split("brew", append([]string{"info", "--cask", "--json=v2"}, casks...)...)
-	if status != 0 {
-		if errs != "" {
-			return nil, errs
-		}
-		return nil, run.Failure(command, "", status)
-	}
-	var parsed struct {
-		Casks []struct {
-			Installed *string                      `json:"installed"`
-			Artifacts []map[string]json.RawMessage `json:"artifacts"`
-		} `json:"casks"`
-	}
-	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
-		return nil, "brew info printed no JSON: " + err.Error()
-	}
+	infos, why := caskInfo(casks...)
 	var apps []string
-	for _, c := range parsed.Casks {
+	for _, c := range infos {
 		if c.Installed != nil {
 			continue
 		}
@@ -49,7 +34,33 @@ func AppsToAdopt(casks []string) ([]string, string) {
 			}
 		}
 	}
-	return apps, ""
+	return apps, why
+}
+
+// cask is what brew info says of a cask: the version installed, or nil, and
+// its artifacts.
+type cask struct {
+	Installed *string                      `json:"installed"`
+	Artifacts []map[string]json.RawMessage `json:"artifacts"`
+}
+
+// caskInfo returns what brew info says of the casks args name, or why it
+// could not say.
+func caskInfo(args ...string) ([]cask, string) {
+	out, errs, status := run.Split("brew", append([]string{"info", "--cask", "--json=v2"}, args...)...)
+	if status != 0 {
+		if errs != "" {
+			return nil, errs
+		}
+		return nil, run.Failure("brew info --cask --json=v2", "", status)
+	}
+	var parsed struct {
+		Casks []cask `json:"casks"`
+	}
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		return nil, "brew info printed no JSON: " + err.Error()
+	}
+	return parsed.Casks, ""
 }
 
 // ignoredApp returns how an app is ignored: by its bundle ID, under its
@@ -65,7 +76,8 @@ func ignoredApp(path string) (component.Ignored, bool) {
 var _ component.LeftoverFinder = (*Component)(nil)
 
 // Leftovers returns the apps this Mac has of the missing casks among items
-// that neither Brewfile names any longer.
+// that neither Brewfile names any longer, less an app another installed cask
+// installs, as a cask's beta may.
 func (c *Component) Leftovers(env *component.Env, items []component.Item) ([]component.Ignored, error) {
 	shared, err := component.ReadText(env.Brewfile)
 	if err != nil {
@@ -75,22 +87,41 @@ func (c *Component) Leftovers(env *component.Env, items []component.Item) ([]com
 	if err != nil {
 		return nil, err
 	}
-	var out []component.Ignored
+	var apps []string
+	var failed []error
 	for _, item := range items {
 		word, name, ok := itemEntry(item)
 		e := entryRef{word, name}
 		if !ok || word != "cask" || item.Kind != component.Missing || mentions(shared, e) || mentions(local, e) {
 			continue
 		}
-		// Each on its own, since one cask brew info does not know, which
-		// may be why its line was removed, fails the call for them all. Such
-		// a cask has no app to find.
-		apps, _ := AppsToAdopt([]string{name})
-		for _, path := range apps {
-			if app, ok := ignoredApp(path); ok {
-				out = append(out, app)
-			}
+		// Each on its own, since one that fails fails the call for them all.
+		// A cask Homebrew no longer has, which may be why its line was
+		// removed, has no app to find.
+		found, why := AppsToAdopt([]string{name})
+		if why != "" && !strings.Contains(why, "is unavailable") {
+			failed = append(failed, errors.New(why))
+		}
+		apps = append(apps, found...)
+	}
+	if len(apps) == 0 {
+		return nil, errors.Join(failed...)
+	}
+	installed, why := caskInfo("--installed")
+	if why != "" {
+		return nil, errors.Join(append(failed, errors.New(why))...)
+	}
+	managed := map[string]bool{}
+	for _, cask := range installed {
+		for _, artifact := range cask.Artifacts {
+			managed[appBundle(artifact)] = true
 		}
 	}
-	return out, nil
+	var out []component.Ignored
+	for _, path := range apps {
+		if app, ok := ignoredApp(path); ok && !managed[filepath.Base(path)] {
+			out = append(out, app)
+		}
+	}
+	return out, errors.Join(failed...)
 }

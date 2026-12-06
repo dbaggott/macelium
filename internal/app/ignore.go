@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -56,11 +57,9 @@ func (s *Session) ignoreLeftovers(c component.Component, items []component.Item,
 	if !ok {
 		return overlays
 	}
-	left, err := f.Leftovers(s.env(), items)
-	if err == nil {
-		overlays, err = s.ignore(left, overlays)
-	}
-	if err != nil {
+	left, findErr := f.Leftovers(s.env(), items)
+	overlays, err := s.ignore(left, overlays)
+	if err = errors.Join(findErr, err); err != nil {
 		s.warn("could not record the removed packages' apps as ignored on this Mac: " + err.Error())
 	}
 	return overlays

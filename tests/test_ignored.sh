@@ -197,3 +197,24 @@ test_a_missing_tap_is_called_a_tap() {
   assert_status 0
   assert_order "$out" "Remove this tap from state  m" "Ignore this tap on this Mac  i"
 }
+
+test_removing_a_casks_line_records_no_app_another_installed_cask_has() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
+  example_app
+  STUB_BREW_CASK_APPS+=$'\n--installed Example App.app'
+  run_tty e m y y -- "$harness" apply
+  assert_status 0
+  [[ ! -e $(record) ]] || fail "recorded: $(cat "$(record)")"
+}
+
+# The local Brewfile's formula of the same name is not the cask's line.
+test_a_missing_cask_is_removed_from_the_brewfile_that_lists_the_cask() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "docker"\n'
+  mkdir -p "$HOME/.config/macelium"
+  printf 'brew "docker"\n' >"$HOME/.config/macelium/Brewfile.local"
+  export STUB_BREW_MISSING='Cask docker'
+  run_tty e s -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Remove this package from state  m" "Ignore this package on this Mac  i"
+  assert_not_contains "$out" "from Brewfile.local"
+}

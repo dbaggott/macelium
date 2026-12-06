@@ -15,7 +15,8 @@
 # is set. `outdated --json=v2` with no formula named prints $STUB_BREW_OUTDATED_VERSIONS as its JSON, a line each,
 # "<formula|cask> <name> <installed> <newest>", and exits 1 when it lists any. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP, $HOMEBREW_BUNDLE_CASK_SKIP and
 # $HOMEBREW_BUNDLE_NO_UPGRADE when they are set. `info --cask --json=v2 <cask>...` prints the JSON of each cask
-# named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", and fails when
+# named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", --installed being named
+# for the installed casks', and fails when
 # $STUB_BREW_INFO_FAILS is set.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
