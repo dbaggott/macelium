@@ -33,6 +33,7 @@ func (s *Session) runChecks(full bool, stages ...component.Stage) {
 		wg.Go(func() { c.Check(env, full) })
 	}
 	wg.Wait()
+	s.leaveOutIgnored(run)
 	for _, c := range run {
 		for _, w := range c.Warnings() {
 			s.warn(w)

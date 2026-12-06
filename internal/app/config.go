@@ -47,6 +47,7 @@ func ConfigCompletions(args []string) []string {
 		for _, s := range configSettings {
 			words = append(words, s.Key)
 		}
+		words = append(words, ignoredWord)
 	case 1:
 		for _, s := range configSettings {
 			if s.Key == args[0] {
@@ -62,16 +63,24 @@ func badLine(b localconfig.BadLine) string {
 	return fmt.Sprintf("%s line %d: %q %s", configName, b.Number, b.Text, b.Problem)
 }
 
-// Config prints this Mac's settings, or with a key that one, or with a key
-// and a value sets it, and returns config's exit status.
+// Config prints this Mac's settings and how much it ignores, or with a key
+// that one, or with a key and a value sets it, and returns config's exit
+// status.
 func (s *Session) Config(args []string) int {
+	if len(args) > 0 && args[0] == ignoredWord {
+		if len(args) > 1 {
+			s.printError(ignoredWord + " takes no value: run `macelium config " + ignoredWord + "` to change what is ignored")
+			return 1
+		}
+		return s.configIgnored()
+	}
 	f, err := localconfig.Read(s.configFile(), configSettings)
 	if err != nil {
 		s.printError("could not read " + configName + ": " + err.Error())
 		return 1
 	}
 	if len(args) == 0 {
-		return s.printSettings(f, f.Settings())
+		return s.printConfig(f)
 	}
 	key := args[0]
 	setting, ok := f.Setting(key)
@@ -105,10 +114,38 @@ func (s *Session) Config(args []string) int {
 	return 0
 }
 
+// printConfig prints every setting, then how much this Mac ignores, and
+// returns 1 when the settings file has a bad line or what is ignored can't
+// be read, having said so.
+func (s *Session) printConfig(f *localconfig.File) int {
+	rows := settingRows(f, f.Settings())
+	entries, err := s.ignoredEntries()
+	if err == nil {
+		count := fmt.Sprintf("%d items", len(entries))
+		if len(entries) == 1 {
+			count = "1 item"
+		}
+		rows = append(rows, configRow{ignoredWord, count, "macelium config " + ignoredWord})
+	}
+	s.printRows(rows)
+	status := s.printBadLines(f)
+	if err != nil {
+		s.printError(err.Error())
+		return 1
+	}
+	return status
+}
+
 // printSettings prints settings as they stand, then each bad line, and
 // returns 1 when there is one.
 func (s *Session) printSettings(f *localconfig.File, settings []localconfig.Setting) int {
 	s.printSettingLines(f, settings)
+	return s.printBadLines(f)
+}
+
+// printBadLines prints each bad line of the settings file, and returns 1
+// when there is one.
+func (s *Session) printBadLines(f *localconfig.File) int {
 	for _, b := range f.Bad {
 		s.printError(badLine(b))
 	}
@@ -118,21 +155,35 @@ func (s *Session) printSettings(f *localconfig.File, settings []localconfig.Sett
 	return 0
 }
 
-// printSettingLines prints a line per setting: its key, its value, and
-// where the value comes from, in columns.
-func (s *Session) printSettingLines(f *localconfig.File, settings []localconfig.Setting) {
-	keyWidth, valueWidth := 0, 0
-	for _, setting := range settings {
-		value, _ := f.Get(setting.Key)
-		keyWidth, valueWidth = max(keyWidth, len(setting.Key)), max(valueWidth, len(value))
-	}
-	for _, setting := range settings {
+// configRow is a line config prints: a key, its value, and where the value
+// comes from or is changed.
+type configRow struct{ key, value, from string }
+
+func settingRows(f *localconfig.File, settings []localconfig.Setting) []configRow {
+	rows := make([]configRow, len(settings))
+	for i, setting := range settings {
 		value, fromFile := f.Get(setting.Key)
-		from := resetWord
+		rows[i] = configRow{setting.Key, value, resetWord}
 		if fromFile {
-			from = configName
+			rows[i].from = configName
 		}
-		s.printf("%-*s  %-*s  (%s)\n", keyWidth, setting.Key, valueWidth, value, from)
+	}
+	return rows
+}
+
+// printSettingLines prints a line per setting.
+func (s *Session) printSettingLines(f *localconfig.File, settings []localconfig.Setting) {
+	s.printRows(settingRows(f, settings))
+}
+
+// printRows prints a line per row, in columns.
+func (s *Session) printRows(rows []configRow) {
+	keyWidth, valueWidth := 0, 0
+	for _, r := range rows {
+		keyWidth, valueWidth = max(keyWidth, len(r.key)), max(valueWidth, len(r.value))
+	}
+	for _, r := range rows {
+		s.printf("%-*s  %-*s  (%s)\n", keyWidth, r.key, valueWidth, r.value, r.from)
 	}
 }
 

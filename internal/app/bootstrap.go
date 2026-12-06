@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -42,10 +41,9 @@ func terminalApp() string {
 	return "your terminal app"
 }
 
-// appsToAdopt returns the path of each app brew bundle would adopt: one in
-// /Applications that a cask brewfiles lists would install, while
-// Homebrew has not installed that cask. It returns why when the casks cannot
-// be read.
+// appsToAdopt returns the path of each app brew bundle would adopt, of the
+// casks brewfiles lists (brew.AppsToAdopt). It returns why when the casks
+// cannot be read.
 func (s *Session) appsToAdopt(brewfiles string) ([]string, string) {
 	cmd := exec.Command("brew", "bundle", "list", "--cask", "--file=-")
 	cmd.Stdin = strings.NewReader(brewfiles)
@@ -61,53 +59,7 @@ func (s *Session) appsToAdopt(brewfiles string) ([]string, string) {
 			casks = append(casks, line)
 		}
 	}
-	if len(casks) == 0 {
-		return nil, ""
-	}
-	cmd = exec.Command("brew", append([]string{"info", "--cask", "--json=v2"}, casks...)...)
-	stderr.Reset()
-	cmd.Stderr = &stderr
-	info, err := cmd.Output()
-	if err != nil {
-		return nil, failureOf("brew info --cask --json=v2", stderr.String(), err)
-	}
-	var parsed struct {
-		Casks []struct {
-			Installed *string          `json:"installed"`
-			Artifacts []map[string]any `json:"artifacts"`
-		} `json:"casks"`
-	}
-	if err := json.Unmarshal(info, &parsed); err != nil {
-		return nil, "brew info printed no JSON: " + err.Error()
-	}
-	var apps []string
-	for _, c := range parsed.Casks {
-		if c.Installed != nil {
-			continue
-		}
-		for _, artifact := range c.Artifacts {
-			app, ok := artifact["app"].([]any)
-			if !ok || len(app) == 0 {
-				continue
-			}
-			// An app artifact is its source path, then options whose target,
-			// when given, is the name it is installed under.
-			name, _ := app[0].(string)
-			for _, opt := range app[1:] {
-				if m, ok := opt.(map[string]any); ok {
-					if target, ok := m["target"].(string); ok {
-						name = target
-						break
-					}
-				}
-			}
-			name = name[strings.LastIndex(name, "/")+1:]
-			if paths.IsDir("/Applications/" + name) {
-				apps = append(apps, "/Applications/"+name)
-			}
-		}
-	}
-	return apps, ""
+	return brew.AppsToAdopt(casks)
 }
 
 // failureOf describes a command that failed, from its errors, or from how

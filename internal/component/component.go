@@ -47,10 +47,29 @@ const (
 	// RestoreShared brings this Mac in line with the state repo's declared
 	// value, removing the local overlay's that overrides it.
 	RestoreShared Resolution = "restore-shared"
+	// Ignore records the item as ignored on this Mac, for every later plan
+	// and apply to leave out. An item offers it by its Ignored, not by its
+	// Resolutions.
+	Ignore Resolution = "ignore"
 	// Skip leaves the item as it is, to show again at the next plan. Every
 	// item offers it, so no item lists it.
 	Skip Resolution = "skip"
 )
+
+// Noun is what an item's choices call it.
+type Noun string
+
+const (
+	App       Noun = "app"
+	Package   Noun = "package"
+	Tap       Noun = "tap"
+	Extension Noun = "extension"
+	Setting   Noun = "setting"
+)
+
+// Ignored is something ignored on this Mac: the key it is recorded under,
+// such as app:com.example.app, and its name as shown to the operator.
+type Ignored struct{ Key, Name string }
 
 // Item is one difference a check found.
 type Item struct {
@@ -67,10 +86,17 @@ type Item struct {
 	Local  bool
 	// Summary is the item on one line, as plan lists it.
 	Summary string
-	// Resolutions are the ways the item can be resolved, besides Skip. An
-	// item with no restore, or only one that restoring a whole section in
-	// apply never chooses, is undecided: plan says what to do about it, and
-	// apply asks about it on its own.
+	// Noun has an unlisted item's choices add it rather than update the
+	// state repo, and a missing one's ignore or remove it. With "", they
+	// are worded as any other item's.
+	Noun Noun
+	// Ignored is how the item is recorded when it is ignored, or zero for
+	// an item that does not offer Ignore.
+	Ignored Ignored
+	// Resolutions are the ways the item can be resolved, besides Skip and
+	// Ignore. An item with no restore, or only one that restoring a whole
+	// section in apply never chooses, is undecided: plan says what to do
+	// about it, and apply asks about it on its own.
 	Resolutions []Resolution
 	// Destructive is an item whose restore removes something from this
 	// Mac, which restoring a whole section never chooses.
@@ -124,8 +150,11 @@ type Override struct {
 
 // Offers reports whether the item can be resolved by r.
 func (i Item) Offers(r Resolution) bool {
-	if r == Skip {
+	switch r {
+	case Skip:
 		return true
+	case Ignore:
+		return i.Ignored.Key != ""
 	}
 	for _, have := range i.Resolutions {
 		if have == r {
@@ -326,6 +355,16 @@ type Adopter interface {
 // for those adopted for every Mac once the adoption is published.
 type Overrider interface {
 	DropOverrides(x Executor, env *Env, items []Item) (written []string, refused []Refusal, err error)
+}
+
+// LeftoverFinder is a component whose missing item, once its declaration is
+// removed, may leave behind on this Mac something a later check would offer
+// to add back, such as an app that its cask did not install. Leftovers
+// returns those of items, whose removal is done, and published when it is
+// for every Mac, for apply to record as ignored. It leaves out an item still
+// declared.
+type LeftoverFinder interface {
+	Leftovers(env *Env, items []Item) ([]Ignored, error)
 }
 
 // Refusal is an item a writer would not edit line by line, since its

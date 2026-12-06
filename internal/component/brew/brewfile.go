@@ -50,6 +50,19 @@ func itemEntry(item component.Item) (word, name string, ok bool) {
 	return word, name, ok && known && name != ""
 }
 
+// entryNoun is what the choices call an item whose entry the writer can
+// edit, or "" for any other.
+func entryNoun(item component.Item) component.Noun {
+	word, _, ok := itemEntry(item)
+	switch {
+	case !ok:
+		return ""
+	case word == "tap":
+		return component.Tap
+	}
+	return component.Package
+}
+
 // Lines that open and close a Ruby block, judged on a line's code with its
 // strings emptied and its comment cut. A modifier, as in `brew "x" if c`,
 // starts no block, since the line starts with its statement.

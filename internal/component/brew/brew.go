@@ -259,12 +259,14 @@ func (c *Component) checkUnlisted(env *component.Env, brewfiles string) {
 	case status == 1 && unlistedEntry.MatchString(out):
 		var items []component.Item
 		for _, e := range unlistedEntries(out) {
-			items = append(items, component.Item{
+			item := component.Item{
 				Component: name, Kind: component.Unlisted, Key: e.key(),
 				Current: "installed", Declared: "not listed", Source: env.Brewfile, Summary: e.String(),
 				Resolutions: []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore},
 				Destructive: true,
-			})
+			}
+			item.Noun = entryNoun(item)
+			items = append(items, item)
 		}
 		c.unlisted.Found(items)
 	default:
@@ -374,6 +376,7 @@ func (c *Component) checkMissing(env *component.Env, brewfiles string) {
 			if m := bundleEntry.FindStringSubmatch(rest); m != nil {
 				e := checkEntry(m[1])
 				item.Key = e.key()
+				item.Noun = entryNoun(item)
 				item.Current = "not " + m[2]
 				item.Source, item.Local = src.of(e.name)
 				item.Resolutions = missingResolutions(item, m[2])
