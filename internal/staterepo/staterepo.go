@@ -13,12 +13,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/repo"
+	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 var (
@@ -38,8 +42,9 @@ var (
 // UI is what a change set talks to the operator through.
 type UI interface {
 	component.Executor
-	// Ask asks a yes-or-no question. ok is false when no answer came.
-	Ask(question string, def bool) (yes, ok bool)
+	// Ask asks a yes-or-no question, offering too, unless whole is nil, to
+	// show the whole diff, with whole. ok is false when no answer came.
+	Ask(question string, def bool, whole func()) (yes, ok bool)
 	// Value asks for a value, offering def.
 	Value(question, def string) (string, bool)
 	// Choose asks for one of options and returns its index.
@@ -300,7 +305,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 		if err := c.allowlistStaged(); err != nil {
 			return err
 		}
-		c.ui.Heading("Scanning the staged changes in " + c.Root + " for secrets (gitleaks)")
+		c.ui.UI().Step("Scanning the staged changes in " + c.Root + " for secrets (gitleaks)")
 		tree, err := c.stagedTree()
 		if err != nil {
 			return err
@@ -311,7 +316,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 			return c.showFailure(err)
 		}
 		if f == nil {
-			fmt.Fprintln(c.ui.Out(), "No secrets detected in the staged changes.")
+			c.ui.UI().StepDone("No secrets detected in the staged changes.")
 			break
 		}
 		// A false positive's fingerprint joins this change set and shows in
@@ -349,7 +354,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	} else if staged != scanned {
 		return fmt.Errorf("what is staged in %s changed after it was scanned", c.Root)
 	}
-	c.ui.Heading("Committing " + c.Root)
+	c.ui.UI().Step("Committing " + c.Root)
 	args := []string{"-C", c.Root, "-c", "user.name=" + name, "-c", "user.email=" + email}
 	if opts.NoSign {
 		args = append(args, "-c", "commit.gpgsign=false")
@@ -437,10 +442,12 @@ func (c *ChangeSet) stagedTree() (string, error) {
 	return tree, nil
 }
 
-// review shows the staged diff, where it goes and how, and asks whether to
-// commit and publish it, defaulting as Review says.
+// review lists the files the staged diff changes, shows each one's part,
+// where it goes and how, and asks whether to commit and publish it,
+// defaulting as Review says. A long part is cut short, and shown whole on
+// request, only for a repo known not to be public.
 func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
-	args := []string{"-C", c.Root, "diff", "--cached", "--no-color", "--no-ext-diff"}
+	args := []string{"-C", c.Root, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/"}
 	if opts.Amend {
 		base, err := c.amendBase()
 		if err != nil {
@@ -452,31 +459,63 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 	if status != 0 {
 		return false, false, fmt.Errorf("git diff --cached in %s failed:\n%s", c.Root, diff)
 	}
-	out := c.ui.Out()
 	r := opts.Review
-	c.ui.Heading("Review: what this commits to " + r.Target)
-	if diff == "" {
-		fmt.Fprintln(out, "(no changes)")
-	} else {
-		fmt.Fprintln(out, diff)
+	p, files := c.ui.UI(), gitdiff.Parse(diff)
+	count := strconv.Itoa(len(files)) + " files"
+	if len(files) == 1 {
+		count = "1 file"
 	}
-	fmt.Fprintf(out, "\nPushes to %s, branch %s.\n", r.Target, c.Branch)
+	p.Rule("Ready to push to " + r.Target + " (" + count + ")")
+	rows := make([][]string, len(files))
+	for i, f := range files {
+		rows[i] = []string{strconv.Itoa(i+1) + ".", f.Path, fileChange(f), p.Paint(fmt.Sprintf("+%d −%d", f.Added, f.Removed), ui.Repo)}
+	}
+	p.Rows(rows)
+	show := func(limit int) (cut bool) {
+		for i, f := range files {
+			p.Rule(fmt.Sprintf("%d of %d · %s · %s", i+1, len(files), f.Path, fileChange(f)))
+			cut = p.CommitDiff(f, limit) || cut
+		}
+		return cut
+	}
 	public := r.Visibility == "PUBLIC"
+	limit := 0
+	if r.Visibility != "" && !public {
+		limit = ui.DiffLimit
+	}
+	var whole func()
+	if show(limit) {
+		whole = func() { show(0) }
+	}
+
 	switch {
 	case public:
-		fmt.Fprintf(out, "Visibility: PUBLIC. Anyone can read %s, and everything this pushes.\n", r.Target)
+		p.Note("Public repo, branch " + c.Branch + ". Anyone can read it, and everything this pushes.")
 	case r.Visibility != "":
-		fmt.Fprintf(out, "Visibility: %s.\n", r.Visibility)
+		p.Note(r.Visibility[:1] + strings.ToLower(r.Visibility[1:]) + " repo, branch " + c.Branch + ".")
 	case r.KnownOnly:
-		fmt.Fprintf(out, "Visibility: unknown, so this defaults to no: %s is not on github.com, or gh could not say.\n", r.Target)
+		p.Note("Branch " + c.Branch + ". Visibility unknown, so this defaults to no: " + r.Target + " is not on github.com, or gh could not say.")
+	default:
+		p.Note("Branch " + c.Branch + ".")
 	}
-	fmt.Fprintln(out, "Secret scan: passed. gitleaks found no secrets in these changes.")
-	if files := allowlistChanges(diff); len(files) > 0 {
-		fmt.Fprintf(out, "This change edits the secret scan's allowlist: %s.\n", strings.Join(files, ", "))
+	if found := allowlistChanges(files); len(found) > 0 {
+		p.Warn("This change edits the secret scan's allowlist: " + strings.Join(found, ", ") + ".")
 	}
+	p.Done("gitleaks found no secrets in these changes.")
 	def := !public && (r.Visibility != "" || !r.KnownOnly)
-	yes, ok = c.ui.Ask("Commit this and push it to "+r.Target+"?", def)
+	yes, ok = c.ui.Ask("Commit this and push it to "+r.Target+"?", def, whole)
 	return yes, ok, nil
+}
+
+// fileChange says what a commit does to a file.
+func fileChange(f gitdiff.File) string {
+	switch {
+	case f.New:
+		return "new"
+	case f.Deleted:
+		return "removed"
+	}
+	return "changed"
 }
 
 // amendBase returns what an amended commit's diff is against: HEAD's
@@ -498,25 +537,16 @@ var allowlistFiles = []string{".gitleaksignore", ".gitleaks.toml"}
 // allowlistChanges returns what in a diff changes the secret scan's
 // allowlist: each allowlist file it touches, and "a gitleaks:allow comment"
 // when a line it adds or removes holds one.
-func allowlistChanges(diff string) []string {
+func allowlistChanges(files []gitdiff.File) []string {
 	var found []string
 	comment := false
-	for _, line := range strings.Split(diff, "\n") {
-		if name, ok := strings.CutPrefix(line, "diff --git a/"); ok {
-			name, _, _ = strings.Cut(name, " b/")
-			for _, f := range allowlistFiles {
-				if filepath.Base(name) == f {
-					found = append(found, name)
-				}
-			}
-			continue
+	for _, f := range files {
+		if slices.Contains(allowlistFiles, filepath.Base(f.Path)) {
+			found = append(found, f.Path)
 		}
-		if strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "---") {
-			continue
-		}
-		if (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) && strings.Contains(line, "gitleaks:allow") {
-			comment = true
-		}
+		comment = comment || slices.ContainsFunc(f.Lines, func(line string) bool {
+			return (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) && strings.Contains(line, "gitleaks:allow")
+		})
 	}
 	if comment {
 		found = append(found, "a gitleaks:allow comment")
@@ -664,7 +694,7 @@ func (c *ChangeSet) Publish(before func() error) error {
 	if err := c.allowlistCommitted(); err != nil {
 		return err
 	}
-	c.ui.Heading("Scanning the commits " + c.target + " lacks for secrets (gitleaks)")
+	c.ui.UI().Step("Scanning the commits " + c.target + " lacks for secrets (gitleaks)")
 	f, err := ScanUnpushed(c.Root, c.Remote)
 	if err != nil {
 		return c.showFailure(err)
@@ -673,13 +703,13 @@ func (c *ChangeSet) Publish(before func() error) error {
 		_, _ = c.remedy(f, false)
 		return ErrFound
 	}
-	fmt.Fprintln(c.ui.Out(), "No secrets detected in the commits to push.")
+	c.ui.UI().StepDone("No secrets detected in the commits to push.")
 	if before != nil {
 		if err := before(); err != nil {
 			return err
 		}
 	}
-	c.ui.Heading("Pushing " + c.Root + " to " + c.target)
+	c.ui.UI().Step("Pushing " + c.Root + " to " + c.target)
 	if c.ui.Interactive("git", "-C", c.Root, "push", "-u", c.Remote, "HEAD") != 0 {
 		return errors.New("git push to " + c.target + " failed")
 	}

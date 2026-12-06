@@ -111,11 +111,17 @@ func New(out io.Writer, terminal bool) Printer {
 	return Printer{out: out, bold: terminal, color: terminal && Colors()}
 }
 
-// Color reports whether the printer draws in color.
-func (p Printer) Color() bool { return p.color }
-
 // Paint draws text in sgr when the printer draws in color.
 func (p Printer) Paint(text, sgr string) string { return Paint(text, sgr, p.color) }
+
+// PaintIn draws text in sgr inside text drawn in outer, which it goes back
+// to after.
+func (p Printer) PaintIn(text, sgr, outer string) string {
+	if !p.color {
+		return text
+	}
+	return sgr + text + Reset + outer
+}
 
 // Warning is text marked as a warning, the sign alone in color, so that
 // yellow text still means this Mac's side.
@@ -126,7 +132,7 @@ func (p Printer) Warning(text string) string {
 func (p Printer) println(text string) { fmt.Fprintln(p.out, text) }
 
 // Rule heads something to read or decide, after a blank line: a section, an
-// item or a file. A color in title goes back to bold after it.
+// item or a file. A color in title is drawn with PaintIn, in Bold.
 func (p Printer) Rule(title string) {
 	const columns = 60
 	line := "── " + title + " " + strings.Repeat("─", max(3, columns-width(title)-4))

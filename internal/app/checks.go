@@ -4,17 +4,14 @@ import (
 	"sync"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/term"
 )
 
 // env returns what the components read about this run.
 func (s *Session) env() *component.Env {
-	f := s.outFile()
 	return &component.Env{
 		Home: s.home, Repo: s.repo, RepoDetail: s.repoDetail,
 		Brewfile: s.stateBrewfile, Settings: s.stateSettings, Apps: s.stateApps,
-		StateDir: s.stateDir(), Color: f != nil && term.IsTerminal(f),
-		Unattended: s.unattended,
+		StateDir: s.stateDir(), Unattended: s.unattended,
 	}
 }
 

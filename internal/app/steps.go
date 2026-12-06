@@ -16,6 +16,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // The output lines of a logged step the terminal shows: Homebrew's
@@ -81,7 +82,7 @@ func (s *Session) record(lines ...string) {
 	defer log.Close()
 	var b strings.Builder
 	if !s.headerRecorded {
-		fmt.Fprintf(&b, "\n==> %s %s\n", timestamp(), s.runHeader)
+		fmt.Fprintf(&b, "\n"+ui.StepMark+"%s %s\n", timestamp(), s.runHeader)
 		s.headerRecorded = true
 	}
 	fmt.Fprintf(&b, "%s %s\n", timestamp(), lines[0])
@@ -111,7 +112,7 @@ func itemRef(item component.Item) string {
 // runTerminalStep runs a step's command on the terminal, which its prompts
 // need, and records the step.
 func (s *Session) runTerminalStep(name string, argv ...string) bool {
-	s.heading(name)
+	s.ui().Step(name)
 	if s.interactive(argv[0], argv[1:]...) == 0 {
 		s.recordStep(name, "ok")
 		return true
@@ -124,11 +125,11 @@ func (s *Session) runTerminalStep(name string, argv ...string) bool {
 // Homebrew's progress lines and the step's status (term.StepView), records
 // the step, and returns its exit status.
 func (s *Session) runLoggedStep(name string, st step) int {
-	s.heading(fmt.Sprintf("%s (output in %s)", name, s.stepLog))
+	s.ui().Step(fmt.Sprintf("%s (output in %s)", name, s.stepLog))
 	log := s.openStepLog()
 	if log != nil {
 		defer log.Close()
-		fmt.Fprintf(log, "\n==> %s %s\n", timestamp(), st)
+		fmt.Fprintf(log, "\n"+ui.StepMark+"%s %s\n", timestamp(), st)
 	}
 	onTTY := false
 	if f := s.outFile(); f != nil && term.IsTerminal(f) {

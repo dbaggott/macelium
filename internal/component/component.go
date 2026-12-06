@@ -7,6 +7,8 @@ package component
 import (
 	"io"
 	"strings"
+
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // Kind is what sort of difference a drift item is.
@@ -205,9 +207,6 @@ type Env struct {
 	Brewfile, Settings, Apps string
 	// StateDir is where macelium keeps what it records about this Mac.
 	StateDir string
-	// Color is whether the output is a terminal, for a command whose own
-	// output can be in color.
-	Color bool
 	// Unattended is a run no one is watching: plan --notify's.
 	Unattended bool
 }
@@ -217,8 +216,8 @@ type Env struct {
 type Executor interface {
 	Out() io.Writer
 	Err() io.Writer
-	// Heading prints a step's or a section's name as a heading.
-	Heading(name string)
+	// UI prints to Out all but plain text.
+	UI() ui.Printer
 	// Warn takes warnings, a line each, which the command gives at its end.
 	Warn(lines string)
 	// Confirm asks a yes-or-no question on the terminal, which HasTerminal

@@ -1195,7 +1195,7 @@ func (c *Component) SelfRelease() (component.Release, error) {
 // --prefix: this process's path can name the old keg, which the upgrade
 // replaced.
 func (c *Component) UpgradeSelf(x component.Executor) (string, string) {
-	x.Heading("brew upgrade " + SelfFormula)
+	x.UI().Step("brew upgrade " + SelfFormula)
 	if x.Interactive("brew", "upgrade", SelfFormula) != 0 {
 		fmt.Fprintln(x.Out(), "No changes made.")
 		return "", ""

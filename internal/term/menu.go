@@ -11,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // Choice is one of the answers a menu offers: its label, the letter that
@@ -37,21 +39,13 @@ type Mark struct {
 const NoDefault = -1
 
 // Menu is a question with a fixed set of answers. Question, when not "",
-// is written once above the choices. Default is the index of the choice
+// is written once above the choices, after a blank line. Default is the index of the choice
 // highlighted when it opens, or NoDefault.
 type Menu struct {
 	Question string
 	Choices  []Choice
 	Default  int
 }
-
-// Dim is the SGR sequence of a choice that is not an answer.
-const Dim = "\033[2m"
-
-const (
-	bold  = "\033[1m"
-	reset = "\033[0m"
-)
 
 // A menu's hints, and their forms for a menu whose choices have no
 // letters.
@@ -177,7 +171,7 @@ func inRaw(widget func(t rawTerm) (next []byte)) bool {
 		_ = unix.Kill(0, sig)
 		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
 	}
-	t := rawTerm{w: tty, in: in, soon: soon, raise: raise, rows: rows, cols: cols, color: os.Getenv("NO_COLOR") == ""}
+	t := rawTerm{w: tty, in: in, soon: soon, raise: raise, rows: rows, cols: cols, color: ui.Colors()}
 	if next := widget(t); next != nil {
 		putBack(fd, raw, next)
 	}
@@ -230,10 +224,7 @@ func (r ttyReader) Read(b []byte) (int, error) {
 // Enter, which it drops, or a Ctrl-C or Ctrl-Z, which it acts on.
 func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Signal), m Menu, cols int, color bool) (int, bool, []byte) {
 	st := newMenuState(m)
-	fmt.Fprint(w, "\033[?25l")
-	if m.Question != "" {
-		fmt.Fprintln(w, m.Question)
-	}
+	open(w, m.Question)
 	lines := st.lines(cols, color)
 	fmt.Fprint(w, drawn(lines))
 	top := func() {
@@ -264,7 +255,7 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Si
 				return 0, false, nil
 			}
 			label := m.Choices[chosen].labelLines(cols-5, false, color)
-			fmt.Fprintln(w, "  ✔ "+strings.Join(label, "\n    "))
+			fmt.Fprintln(w, "  "+ui.DoneMark(color)+" "+strings.Join(label, "\n    "))
 			var next []byte
 			if k.kind == keyLetter {
 				b, ok := soon()
@@ -287,6 +278,16 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Si
 	}
 }
 
+// open starts a menu or a checklist on w: it hides the cursor, then writes a
+// blank line, which sets it apart from what is above, and its question,
+// when it has one.
+func open(w io.Writer, question string) {
+	fmt.Fprint(w, "\033[?25l\n")
+	if question != "" {
+		fmt.Fprintln(w, ui.Question(question))
+	}
+}
+
 // drawn joins a menu's lines for drawing, leaving the cursor at the end of
 // the last, so that a redraw moves up over all of them.
 func drawn(lines []string) string {
@@ -298,13 +299,6 @@ func drawn(lines []string) string {
 		b.WriteString("\r" + l + "\033[K")
 	}
 	return b.String()
-}
-
-func paint(s, sgr string, color bool) string {
-	if !color || sgr == "" {
-		return s
-	}
-	return sgr + s + reset
 }
 
 // key is a key a menu reads: an arrow, Enter, a quit, a letter, or none it
@@ -445,12 +439,12 @@ func (st *menuState) lines(cols int, color bool) []string {
 	for i, c := range st.m.Choices {
 		suffix, room := "", cols-5
 		if c.Key != 0 {
-			suffix = "  " + paint(string(c.Key), Dim, true)
+			suffix = "  " + ui.Paint(string(c.Key), ui.Dim, true)
 			room -= 3
 		}
 		prefix := "    "
 		if i == st.cur {
-			prefix = "  " + bold + "❯ " + reset
+			prefix = "  " + ui.Bold + "❯ " + ui.Reset
 		}
 		parts := c.labelLines(room, i == st.cur, color)
 		for j, part := range parts {
@@ -472,7 +466,7 @@ func (st *menuState) lines(cols int, color bool) []string {
 	case letters:
 		h = hint
 	}
-	return append(out, "  "+paint(Cut(h, cols-3), Dim, true))
+	return append(out, "  "+ui.Paint(Cut(h, cols-3), ui.Dim, true))
 }
 
 // style is how a rune of a label is drawn.
@@ -483,7 +477,7 @@ type style struct {
 
 func (s style) sgr() string {
 	if s.bold {
-		return bold + s.color
+		return ui.Bold + s.color
 	}
 	return s.color
 }
@@ -536,7 +530,7 @@ func (c Choice) labelLines(n int, strong, color bool) []string {
 			for end < len(runes) && at+end < len(styles) && styles[at+end] == st {
 				end++
 			}
-			b.WriteString(paint(string(runes[k:end]), st.sgr(), true))
+			b.WriteString(ui.Paint(string(runes[k:end]), st.sgr(), true))
 			k = end
 		}
 		out[j] = b.String()

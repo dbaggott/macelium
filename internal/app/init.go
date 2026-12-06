@@ -19,6 +19,7 @@ import (
 	"github.com/dbaggott/macelium/internal/settings"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // The line a captured ~/.zshrc ends with, and the section a captured
@@ -43,11 +44,8 @@ var (
 // End-of-file on an empty reply gives the default, and fails when there is
 // none; after a partly typed reply, it fails.
 func askValue(question, def string) (string, bool) {
-	if def != "" {
-		question += " [" + def + "]"
-	}
 	for {
-		answer, ok := term.Prompt(question + ": ")
+		answer, ok := term.Prompt(ui.Prompt(question, def))
 		if !ok {
 			term.WriteTTY("\n")
 			if answer != "" || def == "" {
@@ -189,18 +187,18 @@ func readTrimmed(path string) string {
 }
 
 // offerCapture shows a file under the home directory, says whether it looks
-// to hold secrets and who will be able to read it, and asks whether to
-// capture it into a repo of the visibility given. The lines that look like
+// to hold secrets, and asks whether to
+// capture it into a repo of the visibility given, saying so when it is
+// public. The lines that look like
 // secrets and can be moved it offers to move to local, the file's .local
 // file, or "" when it has none; with any that can't, it defaults to no. It
 // returns the file as it goes into the state repo, and the lines moved.
 func (s *Session) offerCapture(rel, local, visibility string) (kept, moved string, ok bool) {
 	gitconfig := rel == ".gitconfig"
 	kept = readTrimmed(filepath.Join(s.home, rel))
-	s.printRule("~/" + rel)
-	s.println(kept)
-	s.println(paint(rule("end of ~/"+rel), bold, s.env().Color))
-	s.println()
+	p := s.ui()
+	p.Rule("~/" + rel)
+	p.Text(kept, ui.Mac, 0)
 
 	movable, fixed, err := findSecrets(gitconfig, kept)
 	if local == "" {
@@ -209,33 +207,29 @@ func (s *Session) offerCapture(rel, local, visibility string) (kept, moved strin
 	lines := ""
 	if len(movable) > 0 {
 		lines = splitLines(false, movable, gitconfig, kept)
-		s.println(paint(warnSign, warnColor, s.env().Color) + " These lines look like secrets. If you capture this file, you can move them to")
+		p.Warn("These lines look like secrets. If you capture this file, you can move them to")
 		s.println("~/" + local + ", which stays on this Mac:")
 		s.println(component.Indent(lines))
 	}
 	if len(fixed) > 0 {
-		s.println(paint(warnSign, warnColor, s.env().Color) + " These lines look like secrets, and macelium can't move them safely. Take them out")
+		p.Warn("These lines look like secrets, and macelium can't move them safely. Take them out")
 		s.println("of the file yourself before you capture it:")
 		s.println(component.Indent(splitLines(false, fixed, gitconfig, kept)))
 	}
 	if len(movable)+len(fixed) > 0 {
 		s.println("Secrets are better kept in a password manager or the Keychain, read by the command that needs them.")
 	} else if err == nil {
-		s.println("✔ No secrets found in ~/" + rel + ".")
+		p.Done("No secrets found in ~/" + rel + ".")
 	}
 	if err != nil {
-		s.println("gitleaks could not scan ~/" + rel + " now; it is scanned again before anything is committed.")
+		p.Note("gitleaks could not scan ~/" + rel + " now; it is scanned again before anything is committed.")
 	}
 
-	switch visibility {
-	case "PUBLIC":
-		s.println("~/" + rel + " will be public: anyone can read your state repo.")
-	case "":
-		s.println("~/" + rel + " goes into your state repo, where anyone who can read that repo can read it.")
-	default:
-		s.println("~/" + rel + " goes into your private state repo.")
+	question := "Capture ~/" + rel + "?"
+	if visibility == "PUBLIC" {
+		question = "Capture ~/" + rel + " into your public state repo? Anyone can read it."
 	}
-	if s.confirm("Capture ~/"+rel+"?", len(fixed) == 0) != 0 {
+	if s.confirm(question, len(fixed) == 0) != 0 {
 		return "", "", false
 	}
 	if len(movable) > 0 &&
@@ -377,7 +371,7 @@ func (s *Session) capture(visibility, path string) (string, string, bool) {
 		return "", "", false
 	}
 
-	s.heading("brew bundle dump --formula --cask --tap")
+	s.ui().Step("Listing your Homebrew packages")
 	brewfile, ok := initBrewfile()
 	if !ok {
 		s.printError("brew bundle dump failed, so nothing was written")

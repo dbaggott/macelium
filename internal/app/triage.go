@@ -405,7 +405,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		if !ok || len(items) == 0 {
 			continue
 		}
-		s.heading("Adopting for this Mac only: " + c.Name())
+		s.ui().Step("Adopting for this Mac only: " + c.Name())
 		written, refused, err := a.AdoptLocal(x, env, items)
 		overlays = s.wrote(overlays, written)
 		for _, r := range refused {
@@ -433,7 +433,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		if !ok || len(items) == 0 {
 			continue
 		}
-		s.heading("Removing this Mac's overrides: " + c.Name())
+		s.ui().Step("Removing this Mac's overrides: " + c.Name())
 		written, refused, err := o.DropOverrides(x, env, items)
 		overlays = s.wrote(overlays, written)
 		for _, r := range refused {
@@ -557,7 +557,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	hooksCurrent, hooksErr := apps.Current(env)
 	for _, c := range adopting {
 		items := chosen(decisions, c, component.AdoptAll)
-		s.heading("Adopting for all Macs: " + c.Name())
+		s.ui().Step("Adopting for all Macs: " + c.Name())
 		var unmerged []component.Refusal
 		if merging := chosen(decisions, c, component.MergeBoth); len(merging) > 0 {
 			merged, refused, undo, err := c.(component.Merger).Merge(env, merging)
@@ -667,7 +667,7 @@ func (s *Session) converge(cs *staterepo.ChangeSet, differing map[string]bool, r
 	if len(force) == 0 {
 		return
 	}
-	s.heading("Bringing this Mac's dotfiles in line with what was published")
+	s.ui().Step("Bringing this Mac's dotfiles in line with what was published")
 	if s.interactive("chezmoi", append([]string{"apply", "--force"}, force...)...) != 0 {
 		s.warn("chezmoi apply failed on " + strings.Join(force, ", ") + later)
 	}
@@ -713,7 +713,7 @@ func (s *Session) dropAdoptedOverrides(adopting []component.Component, adopted [
 		if len(items) == 0 {
 			continue
 		}
-		s.heading("Removing this Mac's overrides: " + c.Name())
+		s.ui().Step("Removing this Mac's overrides: " + c.Name())
 		written, refused, err := o.DropOverrides(s.executor(), env, items)
 		overlays = s.wrote(overlays, written)
 		stays := func(item component.Item, why string) {

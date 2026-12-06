@@ -242,7 +242,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	if len(items) == 0 {
 		return nil
 	}
-	x.Heading("macOS settings")
+	x.UI().Step("macOS settings")
 	var chosen []component.Item
 	touchID := false
 	for _, item := range items {

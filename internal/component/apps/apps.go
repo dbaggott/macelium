@@ -290,7 +290,7 @@ func Converge(x component.Executor, env *component.Env, changed []string) error 
 		return errors.New("could not hash the apps hooks: " + hash)
 	}
 	if len(hooks) > 0 {
-		x.Heading("Apps hooks")
+		x.UI().Step("Apps hooks")
 		if !runHooks(x, hooks) {
 			return errors.New("an apps hook failed")
 		}
@@ -337,7 +337,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		}
 	}
 	if len(targets) > 0 {
-		x.Heading("chezmoi apply")
+		x.UI().Step("chezmoi apply")
 		if x.Interactive("chezmoi", append([]string{"apply", "--force", "--recursive=false"}, targets...)...) != 0 {
 			return errors.New("chezmoi apply failed")
 		}
@@ -345,7 +345,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	if !all && len(apps) == 0 {
 		return nil
 	}
-	x.Heading("Apps hooks")
+	x.UI().Step("Apps hooks")
 	if all {
 		if !Run(x, env) {
 			return errors.New("an apps hook failed")

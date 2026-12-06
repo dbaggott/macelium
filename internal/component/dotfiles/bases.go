@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -118,7 +119,7 @@ func baseFile(env *component.Env, target, source, recorded string) (path string,
 // else overlap. Edits git merge-file cannot merge at all, as in a binary
 // file, do neither.
 type Sides struct {
-	Mac, Repo       FileDiff
+	Mac, Repo       gitdiff.File
 	Merges, Overlap bool
 }
 
@@ -174,27 +175,16 @@ func (c *Component) compareSides(env *component.Env, it *component.Item) {
 
 // diffFiles returns what changed from file a to file b, its hunks only,
 // with the lines each adds and removes counted.
-func diffFiles(a, b string) (FileDiff, error) {
+func diffFiles(a, b string) (gitdiff.File, error) {
 	out, errs, status := run.Split("git", "diff", "--no-index", "--no-color", "--no-ext-diff", "-U3", "--", a, b)
 	if status > 1 {
-		return FileDiff{}, errors.New(run.Failure("git diff", strings.TrimSpace(out+"\n"+errs), status))
+		return gitdiff.File{}, errors.New(run.Failure("git diff", strings.TrimSpace(out+"\n"+errs), status))
 	}
-	var d FileDiff
-	inHunk := false
-	for _, line := range strings.Split(out, "\n") {
-		inHunk = inHunk || strings.HasPrefix(line, "@@")
-		if !inHunk {
-			continue
-		}
-		switch {
-		case strings.HasPrefix(line, "+"):
-			d.Added++
-		case strings.HasPrefix(line, "-"):
-			d.Removed++
-		}
-		d.Lines = append(d.Lines, line)
+	files := gitdiff.Parse(out)
+	if len(files) == 0 {
+		return gitdiff.File{}, nil
 	}
-	return d, nil
+	return files[0], nil
 }
 
 // merge returns the merge of the edits target and source each made to

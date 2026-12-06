@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,8 +11,10 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // apply goes through what differs a section at a time: one per component
@@ -153,55 +154,12 @@ func (s *Session) overview(secs []section, silent []entry, auto []decision, upgr
 	return strings.TrimSpace(line)
 }
 
-// rule returns a section's heading: its title on a horizontal rule.
-func rule(title string) string {
-	const width = 60
-	n := max(3, width-utf8.RuneCountInString(title)-4)
-	return "── " + title + " " + strings.Repeat("─", n)
-}
-
-// printRule prints a heading after a blank line, in bold when the output
-// is a terminal.
-func (s *Session) printRule(title string) {
-	s.println()
-	s.println(paint(rule(title), bold, s.env().Color))
-}
-
-// printItemRule prints an item's heading as printRule does, with the
-// state repo's name in its color and a warning's sign in warnColor.
+// printItemRule prints an item's heading, with the state repo's name and a
+// warning's sign in color.
 func (s *Session) printItemRule(title string) {
-	s.println()
-	line := rule(title)
-	if s.env().Color {
-		line = s.paintRepo(line, bold, true)
-		line = strings.Replace(line, warnSign, warnColor+warnSign+reset+bold, 1)
-		line = bold + line + reset
-	}
-	s.println(line)
-}
-
-const (
-	bold  = "\033[1m"
-	reset = "\033[0m"
-	// warnColor draws a warning's sign, and nothing else, so that yellow
-	// text still means this Mac's side.
-	warnColor = bold + macColor
-	// warnSign leads a warning, which shows on a terminal without color too.
-	warnSign = "⚠"
-)
-
-// warning is text marked as a warning: warnSign before it, the sign alone
-// in warnColor when color is true.
-func warning(text string, color bool) string {
-	return paint(warnSign, warnColor, color) + " " + text
-}
-
-// paint draws text in sgr when color is true.
-func paint(text, sgr string, color bool) string {
-	if !color || sgr == "" {
-		return text
-	}
-	return sgr + text + reset
+	p := s.ui()
+	title = s.paintRepo(title, ui.Bold)
+	p.Rule(strings.Replace(title, ui.WarnSign, p.PaintIn(ui.WarnSign, ui.Bold+ui.Mac, ui.Bold), 1))
 }
 
 // repoNameWidth is the most of the state repo's name a column shows.
@@ -218,16 +176,13 @@ func (s *Session) shownRepoName() string {
 }
 
 // paintRepo draws the state repo's name, its last occurrence in text, in
-// its color when color is true, going back to outer after it. The last,
+// its color, going back to outer after it. The last,
 // since the name ends the text that names it, as an item's status ends its
 // heading, after a path that may hold the same word.
-func (s *Session) paintRepo(text, outer string, color bool) string {
-	if !color {
-		return text
-	}
+func (s *Session) paintRepo(text, outer string) string {
 	for _, name := range []string{s.stateRepoName(), s.shownRepoName()} {
 		if i := strings.LastIndex(text, name); i >= 0 {
-			return text[:i] + repoColor + name + reset + outer + text[i+len(name):]
+			return text[:i] + s.ui().PaintIn(name, ui.Repo, outer) + text[i+len(name):]
 		}
 	}
 	return text
@@ -262,7 +217,7 @@ func (s *Session) displayName(e entry) string {
 // diffs returns each dotfile target's diff, read once per run, by the
 // dotfiles check when it diffed them. Items show no diff when that check
 // failed, which says why, or when chezmoi diff fails here, which warns.
-func (s *Session) diffs() map[string]dotfiles.FileDiff {
+func (s *Session) diffs() map[string]gitdiff.File {
 	if s.fileDiffs == nil {
 		for _, c := range s.components {
 			if d, ok := c.(*dotfiles.Component); ok {
@@ -276,7 +231,7 @@ func (s *Session) diffs() map[string]dotfiles.FileDiff {
 		d, err := dotfiles.Diffs(s.env())
 		if err != nil {
 			s.warn("could not show the dotfiles' diffs: " + err.Error())
-			d = map[string]dotfiles.FileDiff{}
+			d = map[string]gitdiff.File{}
 		}
 		s.fileDiffs = d
 	}
@@ -297,9 +252,9 @@ func (s *Session) readDiffs(secs []section) {
 }
 
 // diffOf returns an item's diff, when it is for a dotfile target with one.
-func (s *Session) diffOf(e entry) (dotfiles.FileDiff, bool) {
+func (s *Session) diffOf(e entry) (gitdiff.File, bool) {
 	if e.item.Target == "" {
-		return dotfiles.FileDiff{}, false
+		return gitdiff.File{}, false
 	}
 	d, ok := s.diffs()[e.item.Target]
 	return d, ok && len(d.Lines) > 0
@@ -323,12 +278,12 @@ func (s *Session) sidesPhrase(sides dotfiles.Sides) string {
 
 // sidePhrase counts one side's changes since the last sync, this Mac's
 // when mac is true and else the state repo's, in that side's color.
-func (s *Session) sidePhrase(mac bool, d dotfiles.FileDiff) string {
-	side, sgr := s.shownRepoName(), repoColor
+func (s *Session) sidePhrase(mac bool, d gitdiff.File) string {
+	side, sgr := s.shownRepoName(), ui.Repo
 	if mac {
-		side, sgr = "this Mac", macColor
+		side, sgr = "this Mac", ui.Mac
 	}
-	return paint(fmt.Sprintf("%s +%d −%d", side, d.Added, d.Removed), sgr, s.env().Color)
+	return s.ui().Paint(fmt.Sprintf("%s +%d −%d", side, d.Added, d.Removed), sgr)
 }
 
 // countsPhrase counts the changes since the last sync of a dotfile target:
@@ -341,7 +296,7 @@ func (s *Session) countsPhrase(e entry, status string) string {
 		return s.sidesPhrase(sides)
 	}
 	if status == dotfiles.BothSides {
-		return paint("no last-synced copy", term.Dim, s.env().Color)
+		return s.ui().Paint("no last-synced copy", ui.Dim)
 	}
 	d, has := s.diffOf(e)
 	dc, isDotfiles := e.c.(*dotfiles.Component)
@@ -358,12 +313,11 @@ func (s *Session) countsPhrase(e entry, status string) string {
 // a file edited on both sides marked as a warning, and its counts.
 func (s *Session) listLine(e entry) []string {
 	if name, status, ok := s.describe(e); ok {
-		color := s.env().Color
 		counts := s.countsPhrase(e, status)
 		if status == dotfiles.BothSides {
-			status = warning(status, color)
+			status = s.ui().Warning(status)
 		} else {
-			status = s.paintRepo(status, "", color)
+			status = s.paintRepo(status, "")
 		}
 		cols := []string{name, status}
 		if counts != "" {
@@ -372,40 +326,6 @@ func (s *Session) listLine(e entry) []string {
 		return cols
 	}
 	return []string{e.item.Summary}
-}
-
-// sgrSequence is an SGR escape sequence, which takes no room on the screen.
-var sgrSequence = regexp.MustCompile("\033\\[[0-9;]*m")
-
-// width is how many columns text takes on the screen.
-func width(text string) int {
-	return utf8.RuneCountInString(sgrSequence.ReplaceAllString(text, ""))
-}
-
-// columns lays rows out in aligned columns, three spaces apart, the last
-// column of each row unpadded.
-func columns(rows [][]string) []string {
-	var widths []int
-	for _, r := range rows {
-		for i, cell := range r[:len(r)-1] {
-			if i >= len(widths) {
-				widths = append(widths, 0)
-			}
-			widths[i] = max(widths[i], width(cell))
-		}
-	}
-	out := make([]string, len(rows))
-	for i, r := range rows {
-		var b strings.Builder
-		for j, cell := range r {
-			b.WriteString(cell)
-			if j < len(r)-1 {
-				b.WriteString(strings.Repeat(" ", widths[j]-width(cell)+3))
-			}
-		}
-		out[i] = b.String()
-	}
-	return out
 }
 
 // decide goes through each section, then decides the silent entries
@@ -469,7 +389,6 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 		for _, o := range options {
 			menu.Choices = append(menu.Choices, o.choice)
 		}
-		s.println()
 		i, ok := s.pickOrStop(menu)
 		if !ok {
 			return nil, false
@@ -519,7 +438,7 @@ func (sec section) sets() (restorable, adoptable, askable []entry) {
 func (s *Session) printSection(sec section) {
 	restorable, adoptable, _ := sec.sets()
 	bulk := len(restorable) > 0 || len(adoptable) > 0
-	s.printRule(fmt.Sprintf("%s (%d)", sec.title, len(sec.entries)))
+	s.ui().Rule(fmt.Sprintf("%s (%d)", sec.title, len(sec.entries)))
 	rows := make([][]string, len(sec.entries))
 	for i, e := range sec.entries {
 		cols := s.listLine(e)
@@ -533,25 +452,18 @@ func (s *Session) printSection(sec section) {
 		}
 		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, cols...)
 	}
-	s.printRows(rows)
+	s.ui().Rows(rows)
 }
 
 // printSilent prints the silent entries, which apply installs without
 // asking, under a rule of their own, in a section's row style.
 func (s *Session) printSilent(silent []entry) {
-	s.printRule(fmt.Sprintf("Installed without asking (%d)", len(silent)))
+	s.ui().Rule(fmt.Sprintf("Installed without asking (%d)", len(silent)))
 	rows := make([][]string, len(silent))
 	for i, e := range silent {
 		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, s.listLine(e)...)
 	}
-	s.printRows(rows)
-}
-
-// printRows prints a list's rows in aligned columns, indented.
-func (s *Session) printRows(rows [][]string) {
-	for _, line := range columns(rows) {
-		s.println("  " + line)
-	}
+	s.ui().Rows(rows)
 }
 
 // noun is the singular and plural of what a section's items are.
@@ -589,7 +501,7 @@ func bulkLabel(r component.Resolution, repo string, items noun, n, askable int, 
 		label += ", and go through the other " + strconv.Itoa(askable-n)
 	}
 	if bothSides {
-		label += " (" + warnSign + " " + losesEdits(r, repo) + ")"
+		label += " (" + ui.WarnSign + " " + losesEdits(r, repo) + ")"
 	}
 	return label
 }
@@ -602,7 +514,7 @@ func (s *Session) anyBothSides(entries []entry) bool {
 
 // choice is r's choice, labelled label: under r's key, in the color of the
 // side it keeps, with where it lands in bold and a warning's sign in
-// warnColor. overridden says whether its item is one this Mac's overlay
+// color. overridden says whether its item is one this Mac's overlay
 // overrides, whose Restore keeps the override's value.
 func (s *Session) choice(label string, r component.Resolution, overridden bool) term.Choice {
 	var marks []term.Mark
@@ -614,7 +526,7 @@ func (s *Session) choice(label string, r component.Resolution, overridden bool) 
 	case component.AdoptLocal:
 		marks = append(marks, term.Mark{Text: "this Mac only", Bold: true})
 	}
-	marks = append(marks, term.Mark{Text: warnSign, Bold: true, Color: macColor})
+	marks = append(marks, term.Mark{Text: ui.WarnSign, Bold: true, Color: ui.Mac})
 	return term.Choice{Label: label, Key: choiceKey(r, overridden)[0], Color: sideColor(r, overridden), Marks: marks}
 }
 
@@ -628,140 +540,21 @@ func (s *Session) pickOrStop(m term.Menu) (int, bool) {
 	return i, ok
 }
 
-// diffLimit is how many lines of a diff an item's screen shows before
-// offering the rest.
-const diffLimit = 30
-
-// printDiff prints a diff's lines, at most limit of them when limit is not
-// 0, in color when the output is a terminal, and reports whether it left
-// any out.
-func (s *Session) printDiff(d dotfiles.FileDiff, limit int) bool {
-	color := s.env().Color
-	lines := d.Lines
-	more := 0
-	if limit > 0 && len(lines) > limit {
-		more = len(lines) - limit
-		lines = lines[:limit]
-	}
-	// The gutter keeps a diff's lines apart from the headings and choices
-	// around it. The side labels, before the first hunk, give way to a
-	// legend saying whose lines are whose; a hunk's line that reads like one
-	// is the file's.
-	inHunk := false
-	for _, line := range lines {
-		inHunk = inHunk || strings.HasPrefix(line, "@@")
-		switch {
-		case !inHunk && line == "+++ repo":
-			continue
-		case !inHunk && line == "--- this Mac":
-			line = colorSide("-", "- only on this Mac", color) + "   " + colorSide("+", "+ only in "+s.stateRepoName(), color)
-		case strings.HasPrefix(line, "@@"):
-			line = paint(hunkLocation(line), grey, color)
-		default:
-			line = colorDiffLine(line, color)
-		}
-		s.println("  │ " + line)
-	}
-	if more > 0 {
-		s.printf("  │ … %d more lines\n", more)
-	}
-	return more > 0
-}
-
-// printSideDiff prints what one side changed since the last sync, under
-// title, its changed lines in sgr, at most limit of them when limit is not
-// 0, and reports whether it left any out.
-func (s *Session) printSideDiff(title, sgr string, d dotfiles.FileDiff, limit int) bool {
-	color := s.env().Color
-	s.println("  " + paint(title, bold+sgr, color))
-	lines := d.Lines
-	more := 0
-	if limit > 0 && len(lines) > limit {
-		more = len(lines) - limit
-		lines = lines[:limit]
-	}
-	for _, line := range lines {
-		switch {
-		case strings.HasPrefix(line, "@@"):
-			line = paint(hunkLocation(line), grey, color)
-		case strings.HasPrefix(line, "+"), strings.HasPrefix(line, "-"):
-			line = paint(line, sgr, color)
-		}
-		s.println("  │ " + line)
-	}
-	if more > 0 {
-		s.printf("  │ … %d more lines\n", more)
-	}
-	return more > 0
-}
-
 // printSides prints what each side of a file changed since the last sync,
 // at most limit lines of each when limit is not 0, and reports whether it
 // left any out.
 func (s *Session) printSides(sides dotfiles.Sides, limit int) bool {
-	cut := s.printSideDiff("Changed on this Mac", macColor, sides.Mac, limit)
+	p := s.ui()
+	s.println("  " + p.Paint("Changed on this Mac", ui.Bold+ui.Mac))
+	cut := p.SideDiff(sides.Mac, ui.Mac, limit)
 	s.println()
-	return s.printSideDiff("Changed in "+s.stateRepoName(), repoColor, sides.Repo, limit) || cut
+	s.println("  " + p.Paint("Changed in "+s.stateRepoName(), ui.Bold+ui.Repo))
+	return p.SideDiff(sides.Repo, ui.Repo, limit) || cut
 }
 
-// hunkHeader is a hunk's header in a git diff: the start of its lines on
-// each side, then what chezmoi names as the hunk's context.
-var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$`)
-
-// hunkLocation says where a hunk is, in place of its header: the line it
-// starts at in the state repo's version, or in this Mac's when the state
-// repo's has none, and its context, when the header gives one.
-func hunkLocation(header string) string {
-	m := hunkHeader.FindStringSubmatch(header)
-	if m == nil {
-		return header
-	}
-	start := m[2]
-	if start == "0" {
-		start = m[1]
-	}
-	loc := "line " + start
-	if context := strings.TrimSpace(m[3]); context != "" {
-		loc += " · in " + context
-	}
-	return loc
-}
-
-// The colors of a diff's two sides: yellow for this Mac's lines, blue for
-// the repo's, a pair that stays apart for red-green color blindness, and
-// grey for what is neither.
-const (
-	macColor  = "\033[33m"
-	repoColor = "\033[94m"
-	grey      = "\033[90m"
-)
-
-// colorSide colors text in the color of the side, - for this Mac's or +
-// for the repo's, when color is true.
-func colorSide(side, text string, color bool) string {
-	if !color {
-		return text
-	}
-	if side == "+" {
-		return repoColor + text + "\033[0m"
-	}
-	return macColor + text + "\033[0m"
-}
-
-// colorDiffLine colors a diff line: the repo's lines blue and this Mac's
-// yellow.
-func colorDiffLine(line string, color bool) string {
-	if !color {
-		return line
-	}
-	switch {
-	case strings.HasPrefix(line, "+"):
-		return colorSide("+", line, color)
-	case strings.HasPrefix(line, "-"):
-		return colorSide("-", line, color)
-	}
-	return line
-}
+// wholeDiffChoice is offered beside a question's answers when the diff
+// above it was cut short.
+var wholeDiffChoice = term.Choice{Label: "Show the whole diff", Key: 'd', Color: ui.Dim}
 
 // askItem shows an entry, the nth of total, with its diff when it has one,
 // and asks which of its choices to make, returning the one chosen. ok is
@@ -772,7 +565,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	name, status, described := s.describe(e)
 	switch {
 	case status == dotfiles.BothSides:
-		heading += name + " · " + warning(status, false)
+		heading += name + " · " + ui.WarnSign + " " + status
 	case described:
 		heading += name + " · " + status
 	default:
@@ -802,13 +595,13 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	truncated := false
 	switch {
 	case hasSides:
-		truncated = s.printSides(sides, diffLimit)
+		truncated = s.printSides(sides, ui.DiffLimit)
 		if sides.Overlap {
 			s.println()
 			s.println("  Edits overlap; choose one side.")
 		}
 	case hasDiff:
-		truncated = s.printDiff(d, diffLimit)
+		truncated = s.ui().SidesDiff(d, s.stateRepoName(), ui.DiffLimit)
 	}
 	choices := e.choices()
 	menu := term.Menu{Default: term.NoDefault}
@@ -834,14 +627,13 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		m := menu
 		var extras []int
 		if truncated {
-			m.Choices = append(slices.Clone(m.Choices), term.Choice{Label: "Show the whole diff", Key: 'd', Color: term.Dim})
+			m.Choices = append(slices.Clone(m.Choices), wholeDiffChoice)
 			extras = append(extras, wholeDiff)
 		}
 		if hasSides && hasDiff {
-			m.Choices = append(slices.Clone(m.Choices), term.Choice{Label: "Compare the two copies", Key: 'c', Color: term.Dim})
+			m.Choices = append(slices.Clone(m.Choices), term.Choice{Label: "Compare the two copies", Key: 'c', Color: ui.Dim})
 			extras = append(extras, copies)
 		}
-		s.println()
 		i, ok := s.pickOrStop(m)
 		if !ok {
 			return "", false
@@ -852,12 +644,12 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		s.println()
 		switch {
 		case extras[i-len(choices)] == copies:
-			s.printDiff(d, 0)
+			s.ui().SidesDiff(d, s.stateRepoName(), 0)
 		case hasSides:
 			s.printSides(sides, 0)
 			truncated = false
 		default:
-			s.printDiff(d, 0)
+			s.ui().SidesDiff(d, s.stateRepoName(), 0)
 			truncated = false
 		}
 	}
@@ -870,11 +662,11 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 func sideColor(r component.Resolution, overridden bool) string {
 	switch {
 	case r == component.Restore && overridden:
-		return macColor
+		return ui.Mac
 	case r == component.Restore, r == component.RestoreShared:
-		return repoColor
+		return ui.Repo
 	case r == component.AdoptAll, r == component.AdoptLocal:
-		return macColor
+		return ui.Mac
 	}
 	return ""
 }
@@ -940,7 +732,6 @@ func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.
 		choices = slices.Insert(choices, 1, choose)
 	}
 	menu := term.Menu{Default: 0, Choices: choices}
-	s.println()
 	i, ok := s.pickOrStop(menu)
 	if !ok {
 		return nil, nil, "", false
@@ -971,8 +762,7 @@ func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.
 // its versions when brew reports them, under their kind. apply asks about
 // them after it; plan prints only it.
 func (s *Session) printUpgrades(items []component.Item) {
-	s.printRule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
-	color := s.env().Color
+	s.ui().Rule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
 	var kinds []string
 	rows := map[string][][]string{}
 	for _, item := range items {
@@ -982,10 +772,10 @@ func (s *Session) printUpgrades(items []component.Item) {
 		}
 		// A tap's formula is named in full, its tap after its short name.
 		if tap, short, tapped := cutLast(name, "/"); tapped {
-			name = short + " " + paint("("+tap+")", term.Dim, color)
+			name = short + " " + s.ui().Paint("("+tap+")", ui.Dim)
 		}
 		if item.Note != "" {
-			name += " (" + warning(item.Note, color) + ")"
+			name += " (" + s.ui().Warning(item.Note) + ")"
 		}
 		row := []string{name}
 		if versions != "" {
@@ -995,7 +785,7 @@ func (s *Session) printUpgrades(items []component.Item) {
 	}
 	for _, kind := range kinds {
 		s.println("  " + upgradeKindLabel(kind) + ":")
-		for _, line := range columns(rows[kind]) {
+		for _, line := range ui.Columns(rows[kind]) {
 			s.println("    " + line)
 		}
 	}
@@ -1027,7 +817,7 @@ func (s *Session) checklistRows(items []component.Item) (rows []string, locked [
 			name = short + " (" + tap + ")"
 		}
 		if item.Note != "" {
-			name += " (" + warnSign + " " + item.Note + ")"
+			name += " (" + ui.WarnSign + " " + item.Note + ")"
 		}
 		cells[i] = []string{name, versions, ""}
 		if !s.canHoldBack(item) {
@@ -1041,7 +831,7 @@ func (s *Session) checklistRows(items []component.Item) (rows []string, locked [
 			cells[i] = []string{c[0], c[2]}
 		}
 	}
-	rows = columns(cells)
+	rows = ui.Columns(cells)
 	for i, row := range rows {
 		rows[i] = strings.TrimRight(row, " ")
 	}
@@ -1157,7 +947,6 @@ func groupOf(d decision) string {
 // back, and otherwise their count, on Upgrade's line. A heading says where
 // its group's commits go when its label does not.
 func (s *Session) printReady(decisions []decision, upgrades, held []component.Item) {
-	color := s.env().Color
 	order, byGroup := grouped(decisions)
 	headings := map[string]string{}
 	groups := map[string][]string{}
@@ -1165,7 +954,7 @@ func (s *Session) printReady(decisions []decision, upgrades, held []component.It
 		for _, d := range ds {
 			name := s.displayName(d.entry)
 			if loses := s.loses(d); loses != "" {
-				name += " " + warning(loses, color)
+				name += " " + s.ui().Warning(loses)
 			}
 			groups[g] = append(groups[g], name)
 		}
@@ -1184,14 +973,14 @@ func (s *Session) printReady(decisions []decision, upgrades, held []component.It
 	case len(upgrades) > 1:
 		headings[groupUpgrade] = groupUpgrade + " " + strconv.Itoa(len(upgrades)) + " Homebrew packages"
 	}
-	s.printRule("Ready to apply")
+	s.ui().Rule("Ready to apply")
 	for _, g := range order {
 		heading := headings[g]
 		if heading == "" && len(groups[g]) == 0 {
 			continue
 		}
 		if heading == "" {
-			heading = s.paintRepo(s.groupLabel(g), "", color)
+			heading = s.paintRepo(s.groupLabel(g), "")
 		}
 		if g == groupMergeBoth {
 			heading += " " + s.commitsTo()

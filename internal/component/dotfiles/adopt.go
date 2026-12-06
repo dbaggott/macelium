@@ -153,7 +153,7 @@ func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items [
 		if err != nil {
 			return written, refused, err
 		}
-		x.Heading("chezmoi apply")
+		x.UI().Step("chezmoi apply")
 		if x.Interactive("chezmoi", "apply", "--force", target) != 0 {
 			why := "chezmoi apply failed on " + target + ", so " + path + " is as it was"
 			if err := undo(); err != nil {

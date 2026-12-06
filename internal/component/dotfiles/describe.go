@@ -8,26 +8,18 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
 )
-
-// FileDiff is one target's part of chezmoi diff: its lines, headed
-// --- this Mac and +++ repo, and how many lines the repo's version adds and
-// removes.
-type FileDiff struct {
-	Lines          []string
-	Added, Removed int
-}
 
 // Diffs runs chezmoi diff, without color, and returns each target's part,
 // by its path on this Mac. chezmoi diff shows what chezmoi apply would do,
 // so a line it removes is on this Mac now, and one it adds is the repo's.
-func Diffs(env *component.Env) (map[string]FileDiff, error) {
+func Diffs(env *component.Env) (map[string]gitdiff.File, error) {
 	// Split: chezmoi warns on stderr, of a stale config say, which is no
 	// part of any file's diff.
 	out, errs, status := run.Split("chezmoi", "diff", "--no-pager", "--color=false")
@@ -38,82 +30,15 @@ func Diffs(env *component.Env) (map[string]FileDiff, error) {
 }
 
 // splitDiff splits a git-format diff, whose paths are relative to home,
-// into each file's part, by path, its git header lines left out and its
-// side labels rewritten.
-func splitDiff(home, diff string) map[string]FileDiff {
-	out := map[string]FileDiff{}
-	var target string
-	var cur *FileDiff
-	inHunk := false
-	flush := func() {
-		if cur != nil && target != "" {
-			out[filepath.Join(home, target)] = *cur
+// into each file's part, by path.
+func splitDiff(home, diff string) map[string]gitdiff.File {
+	out := map[string]gitdiff.File{}
+	for _, f := range gitdiff.Parse(diff) {
+		if f.Path != "" {
+			out[filepath.Join(home, f.Path)] = f
 		}
-	}
-	for _, line := range strings.Split(diff, "\n") {
-		if strings.HasPrefix(line, "diff --git ") {
-			flush()
-			target, cur, inHunk = gitPath(line), &FileDiff{}, false
-			continue
-		}
-		if cur == nil {
-			continue
-		}
-		switch {
-		case inHunk:
-			switch {
-			case strings.HasPrefix(line, "+"):
-				cur.Added++
-			case strings.HasPrefix(line, "-"):
-				cur.Removed++
-			}
-		case strings.HasPrefix(line, "@@"):
-			inHunk = true
-		case strings.HasPrefix(line, "index "):
-			continue
-		case strings.HasPrefix(line, "--- "):
-			if p, ok := strings.CutPrefix(unquote(line[4:]), "a/"); ok {
-				target = p
-			}
-			line = "--- this Mac"
-		case strings.HasPrefix(line, "+++ "):
-			if p, ok := strings.CutPrefix(unquote(line[4:]), "b/"); ok {
-				target = p
-			}
-			line = "+++ repo"
-		}
-		cur.Lines = append(cur.Lines, line)
-	}
-	flush()
-	for k, d := range out {
-		for len(d.Lines) > 0 && d.Lines[len(d.Lines)-1] == "" {
-			d.Lines = d.Lines[:len(d.Lines)-1]
-		}
-		out[k] = d
 	}
 	return out
-}
-
-// unquote returns a path as a git diff header names it, unquoted: git
-// quotes a path with a quote or a byte outside printable ASCII in it, C
-// style, which Go's quoting reads.
-func unquote(path string) string {
-	if strings.HasPrefix(path, `"`) {
-		if p, err := strconv.Unquote(path); err == nil {
-			return p
-		}
-	}
-	return path
-}
-
-// gitPath returns the path a diff --git line names, from its b/ side, for
-// a path with no spaces; the ---/+++ lines name it otherwise.
-func gitPath(line string) string {
-	fields := strings.Fields(strings.TrimPrefix(line, "diff --git "))
-	if len(fields) == 2 {
-		return strings.TrimPrefix(fields[1], "b/")
-	}
-	return ""
 }
 
 // statusLabels name what each of chezmoi status's codes says changed, as
@@ -182,22 +107,22 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 // shows what chezmoi apply would do to this Mac. ok is false for a status
 // naming both sides, a file edited on both sides among them, or a script,
 // and for a file chezmoi never wrote, which no side changed since.
-func (c *Component) SideChange(item component.Item, d FileDiff) (mac bool, change FileDiff, ok bool) {
+func (c *Component) SideChange(item component.Item, d gitdiff.File) (mac bool, change gitdiff.File, ok bool) {
 	if len(item.Summary) < 2 || c.unwritten[item.Target] {
-		return false, FileDiff{}, false
+		return false, gitdiff.File{}, false
 	}
 	switch item.Summary[:2] {
 	case " M", " A", " D":
-		return false, FileDiff{Added: d.Added, Removed: d.Removed}, true
+		return false, gitdiff.File{Added: d.Added, Removed: d.Removed}, true
 	case "MM":
 		if c.bothSides(item.Target) {
-			return false, FileDiff{}, false
+			return false, gitdiff.File{}, false
 		}
 		fallthrough
 	case "DA":
-		return true, FileDiff{Added: d.Removed, Removed: d.Added}, true
+		return true, gitdiff.File{Added: d.Removed, Removed: d.Added}, true
 	}
-	return false, FileDiff{}, false
+	return false, gitdiff.File{}, false
 }
 
 // bothSides reports whether a target's source has changed since chezmoi

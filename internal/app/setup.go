@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/forge"
@@ -14,6 +15,7 @@ import (
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // setup finds the state repo, on this Mac first, and sets this Mac up from
@@ -258,15 +260,13 @@ func (s *Session) findClones() []stateClone {
 }
 
 // ask asks a question with its default, which may be empty, and returns
-// the reply, or the default when the reply is empty. At end-of-file, it
+// the reply, or the default when the reply is empty. A blank line sets it
+// apart from what is above. At end-of-file, it
 // says the run stopped. Unlike askValue, it never takes the default at
 // end-of-file, and an empty default allows an empty reply.
 func (s *Session) ask(question, def string) (string, bool) {
-	hint := ""
-	if def != "" {
-		hint = " [" + def + "]"
-	}
-	answer, ok := s.prompt(question + hint + ": ")
+	term.WriteTTY("\n")
+	answer, ok := s.prompt(ui.Prompt(question, def))
 	if !ok {
 		term.WriteTTY("\n")
 		s.printStopped("no answer")
@@ -286,12 +286,7 @@ func (s *Session) choose(question string, def int, choices ...string) (int, bool
 	for i, c := range choices {
 		menu.Choices[i] = term.Choice{Label: c}
 	}
-	i, ok := s.pick(menu)
-	if !ok {
-		s.printStopped("no answer")
-		return 0, false
-	}
-	return i, true
+	return s.pickOrStop(menu)
 }
 
 // confirm asks a question answered Yes or No, def's answer highlighted at
@@ -308,24 +303,41 @@ func (s *Session) confirm(question string, def bool) int {
 // keep y and n, and def the index of the one highlighted at first, or
 // term.NoDefault.
 func (s *Session) confirmAs(question, yes, no string, def int) int {
-	i, ok := s.pick(term.Menu{Question: question, Default: def, Choices: []term.Choice{{Label: yes, Key: 'y'}, {Label: no, Key: 'n'}}})
+	i, ok := s.pick(yesNo(question, yes, no, def))
 	if !ok {
 		return 2
 	}
 	return i
 }
 
+// yesNo is a yes-or-no question's menu, its answers labelled yes and no.
+func yesNo(question, yes, no string, def int) term.Menu {
+	return term.Menu{Question: question, Default: def, Choices: []term.Choice{{Label: yes, Key: 'y'}, {Label: no, Key: 'n'}}}
+}
+
 // askYes asks a yes-or-no question, as confirm does. With no answer, it
 // says the run stopped.
 func (s *Session) askYes(question string, def bool) (yes, ok bool) {
-	switch s.confirm(question, def) {
-	case 0:
-		return true, true
-	case 1:
-		return false, true
+	return s.askYesShowing(question, def, nil)
+}
+
+// askYesShowing is askYes, offering too, unless whole is nil, to show the
+// whole diff, which runs whole and asks again.
+func (s *Session) askYesShowing(question string, def bool, whole func()) (yes, ok bool) {
+	menu := yesNo(question, "Yes", "No", 1)
+	if def {
+		menu.Default = 0
 	}
-	s.printStopped("no answer")
-	return false, false
+	answers := menu.Choices
+	if whole != nil {
+		menu.Choices = append(slices.Clone(answers), wholeDiffChoice)
+	}
+	i, ok := s.pickOrStop(menu)
+	if ok && i == len(answers) {
+		whole()
+		return s.askYesShowing(question, def, nil)
+	}
+	return ok && i == 0, ok
 }
 
 // askPath sets path to the answer to where the state repo goes,
@@ -371,7 +383,7 @@ func (u *setup) tellSignIn(host string) {
 	if u.toldSign {
 		return
 	}
-	u.heading(host + " sign-in: " + signInNeeds)
+	u.ui().Note(host + " sign-in: " + signInNeeds)
 	u.toldSign = true
 }
 
@@ -386,7 +398,7 @@ func (u *setup) signIn(another bool) bool {
 		return true
 	}
 	if !another && !u.forge.SignedIn() {
-		u.heading("Signing in to GitHub")
+		u.ui().Step("Signing in to GitHub")
 	}
 	if err := u.forge.SignIn(u.terminal(), another); err != nil {
 		u.printError(err.Error())
@@ -398,7 +410,7 @@ func (u *setup) signIn(another bool) bool {
 		return false
 	}
 	u.login = login
-	u.heading("Signed in to GitHub as " + u.login)
+	u.ui().Done("Signed in to GitHub as " + u.login)
 	u.signedIn = true
 	return true
 }
@@ -469,9 +481,9 @@ func (u *setup) findRepo(anonymous bool) bool {
 // sign-in when offerSignIn is set.
 func (u *setup) cloneAndBootstrap(offerSignIn, cloned bool) int {
 	if cloned {
-		u.heading("Clone: " + u.path + " is already a clone of " + u.name)
+		u.ui().Done("Clone: " + u.path + " is already a clone of " + u.name)
 	} else {
-		u.heading("Cloning " + u.name + " to " + u.path)
+		u.ui().Step("Cloning " + u.name + " to " + u.path)
 		if os.MkdirAll(dirname(u.path), 0o755) != nil || u.interactive("git", "clone", u.url, u.path) != 0 {
 			u.printStopped("git clone " + u.url + " failed")
 			return 1
@@ -483,7 +495,7 @@ func (u *setup) cloneAndBootstrap(offerSignIn, cloned bool) int {
 // setUpFrom sets this Mac up from the checkout at the path, then offers the
 // GitHub sign-in when offerSignIn is set, and says where the checkout is.
 func (u *setup) setUpFrom(offerSignIn bool) int {
-	u.heading("Setting up this Mac from " + u.path)
+	u.ui().Step("Setting up this Mac from " + u.path)
 	if status := bootstrapCheckout(u.Session, u.path, u.captured); status != 0 {
 		return status
 	}
@@ -494,17 +506,17 @@ func (u *setup) setUpFrom(offerSignIn bool) int {
 	if offerSignIn && !u.forge.SignedIn() {
 		if u.confirm("Sign in to GitHub with gh, so you can push changes from this machine?", true) == 0 {
 			if !u.signIn(false) {
-				u.heading("GitHub sign-in: failed; run gh auth login and gh auth setup-git to push from this machine")
+				u.ui().Note("GitHub sign-in: failed; run gh auth login and gh auth setup-git to push from this machine")
 			}
 		} else {
-			u.heading("GitHub sign-in: skipped; run gh auth login and gh auth setup-git to push from this machine")
+			u.ui().Note("GitHub sign-in: skipped; run gh auth login and gh auth setup-git to push from this machine")
 		}
 	}
 	at := u.path
 	if abs, err := filepath.Abs(at); err == nil {
 		at = abs
 	}
-	u.heading("Your state repo is at " + at + "; chezmoi cd opens a shell there")
+	u.ui().Note("Your state repo is at " + at + "; chezmoi cd opens a shell there")
 	return 0
 }
 
@@ -547,12 +559,12 @@ func (u *setup) cloneAskedPath() int {
 // A repo born blocked fails with a *blockedError, having pushed nothing.
 func (u *setup) createOnForge(branch string) error {
 	visibility := map[bool]string{false: "private", true: "public"}
-	u.heading("Creating " + u.repoPath + " on GitHub, " + visibility[u.public])
+	u.ui().Step("Creating " + u.repoPath + " on GitHub, " + visibility[u.public])
 	if err := u.forge.Create(u.terminal(), u.repoPath, u.public); err != nil {
 		if u.public || u.confirm("GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it reveals your Mac's configuration.", false) != 0 {
 			return err
 		}
-		u.heading("Creating " + u.repoPath + " on GitHub, public")
+		u.ui().Step("Creating " + u.repoPath + " on GitHub, public")
 		if err := u.forge.Create(u.terminal(), u.repoPath, true); err != nil {
 			return err
 		}
@@ -627,14 +639,14 @@ func (u *setup) createStateRepo(create bool) int {
 		u.println()
 		u.println("Every file is scanned for passwords and other credentials with gitleaks before")
 		u.println("anything is committed.")
-		u.heading(captureHeading(u.public, u.path))
+		u.ui().Step(captureHeading(u.public, u.path))
 		if _, _, ok := captureMac(u.Session, u.visibility(), u.path); !ok {
 			u.printStopped("capturing this Mac failed")
 			return 1
 		}
 		u.captured = true
 	} else {
-		u.heading("Capture: " + u.path + " already holds the new state repo")
+		u.ui().Done("Capture: " + u.path + " already holds the new state repo")
 	}
 
 	if status, ok := u.commitAndPublish(create); !ok {
@@ -754,7 +766,7 @@ func (u *setup) askRepo(question, invalid string) int {
 // it, or else asks where the state repo is, finds it, and clones it, or
 // creates it when there is none.
 func (u *setup) guided() int {
-	term.WriteTTY("\n\nWelcome to Macelium!  You will now be guided through the setup.\n\n")
+	term.WriteTTY("\n\nWelcome to Macelium!  You will now be guided through the setup.\n")
 	if status, done := u.fromThisMac(); done {
 		return status
 	}
@@ -790,11 +802,11 @@ func (u *setup) guided() int {
 	}
 	switch u.found {
 	case "refs":
-		u.println("Found " + u.url + ".")
+		u.ui().Done("Found " + u.url + ".")
 	case "empty":
-		u.println("Found " + u.url + ", with nothing in it yet.")
+		u.ui().Done("Found " + u.url + ", with nothing in it yet.")
 	default:
-		choice, ok := u.choose("No macelium-state repo found for "+u.login+". Are you setting this up for the first time, or is your repo named something else?", term.NoDefault,
+		choice, ok := u.choose("No macelium-state repo found for "+u.login+". Are you setting this up for the first time, or is your repo named something else?", 0,
 			"first time: capture this Mac into a new "+u.login+"/macelium-state", "something else: give its name or URL")
 		if !ok {
 			return 1
@@ -870,7 +882,7 @@ func (u *setup) fromThisMac() (int, bool) {
 	}
 
 	if !clone.pushed {
-		u.println("Found a state repo not pushed yet at " + clone.path + ".")
+		u.ui().Note("Found a state repo not pushed yet at " + clone.path + ".")
 		u.unpushed = clone.path
 		return 0, false
 	}
@@ -882,13 +894,12 @@ func (u *setup) fromThisMac() (int, bool) {
 // confirmSignedIn, with gh signed in already, says as whom, and asks
 // whether to go on as that account or sign in to another, then signs in.
 func (u *setup) confirmSignedIn() bool {
-	u.println("gh is signed in to GitHub as " + u.login + ".")
-	choice, ok := u.choose("Continue as "+u.login+"?", 0, "yes", "no, sign in to another account")
+	choice, ok := u.choose("gh is signed in to GitHub as "+u.login+". Continue as "+u.login+"?", 0, "yes", "no, sign in to another account")
 	if !ok {
 		return false
 	}
 	if choice == 1 {
-		u.heading("Signing in to GitHub")
+		u.ui().Step("Signing in to GitHub")
 	}
 	return u.signIn(choice == 1)
 }
@@ -912,7 +923,7 @@ func (u *setup) askUsername() int {
 		u.printError("that is not a GitHub username")
 	}
 	if user == "" {
-		u.println("You'll need a GitHub account. Opening " + u.forge.SignUpURL() + " in your browser.")
+		u.ui().Note("You'll need a GitHub account. Opening " + u.forge.SignUpURL() + " in your browser.")
 		_ = exec.Command("open", u.forge.SignUpURL()).Run()
 		if _, ok := u.ask("Create the account there, then come back and press Enter to sign in", ""); !ok {
 			return 1
@@ -924,7 +935,7 @@ func (u *setup) askUsername() int {
 			u.wentOn = true
 			return u.foundWithoutSignIn()
 		}
-		u.println("No public " + user + "/macelium-state found; signing in to look for a private one.")
+		u.ui().Note("No public " + user + "/macelium-state found; signing in to look for a private one.")
 	}
 	if !u.signIn(false) {
 		u.printStopped("finding your state repo needs a GitHub sign-in")
@@ -940,7 +951,7 @@ func (u *setup) askUsername() int {
 	if choice != 0 {
 		return 0
 	}
-	u.heading("Signing in to GitHub as " + user)
+	u.ui().Step("Signing in to GitHub as " + user)
 	u.println("    (" + u.login + " stays signed in too; gh auth switch moves between them)")
 	if !u.signIn(true) {
 		return 1
@@ -955,12 +966,9 @@ func (u *setup) askUsername() int {
 // foundWithoutSignIn takes the state repo findRepo found without a
 // sign-in: it confirms it, then goes on from it, or asks for another repo.
 func (u *setup) foundWithoutSignIn() int {
-	question := "Set up this Mac from it?"
-	if u.found == "refs" {
-		u.println("Found " + u.url + ".")
-	} else {
-		u.println("Found " + u.url + ", with nothing in it yet.")
-		question = "Capture this Mac into it?"
+	question := "Found " + u.url + ". Set up this Mac from it?"
+	if u.found != "refs" {
+		question = "Found " + u.url + ", with nothing in it yet. Capture this Mac into it?"
 	}
 	yes, ok := u.askYes(question, true)
 	if !ok {
@@ -1017,7 +1025,7 @@ func (s *Session) Setup(args []string) int {
 	} else {
 		u.path = u.clonePath()
 	}
-	s.heading("Path: " + u.path)
+	s.ui().Note("Path: " + u.path)
 	// The path is checked before the network, so a wrong one changes
 	// nothing. Empty, or missing, it is cloned to; a clone of the state repo
 	// is used as it is.
@@ -1040,7 +1048,7 @@ func (s *Session) Setup(args []string) int {
 			u.tellSignIn(u.host)
 		}
 	} else if _, ok := u.forge.ReadRefs(u.repoPath, false); ok {
-		s.heading("GitHub sign-in: not needed, git can read " + u.name)
+		s.ui().Done("GitHub sign-in: not needed, git can read " + u.name)
 		offerSignIn = true
 	} else if !u.signIn(false) {
 		s.printStopped("git can't read " + u.name + " without a GitHub sign-in")
