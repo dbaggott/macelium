@@ -195,6 +195,7 @@ func readTrimmed(path string) string {
 func (s *Session) offerCapture(rel, local, visibility string) (kept, moved string, ok bool) {
 	gitconfig := rel == ".gitconfig"
 	kept = readTrimmed(filepath.Join(s.home, rel))
+	content := kept
 	p := s.ui()
 	p.Rule("~/" + rel)
 	p.Text(kept, ui.Mac, 0)
@@ -231,6 +232,10 @@ func (s *Session) offerCapture(rel, local, visibility string) (kept, moved strin
 	if s.confirm(question, len(fixed) == 0) != 0 {
 		return "", "", false
 	}
+	if s.captured == nil {
+		s.captured = map[string]string{}
+	}
+	s.captured[rel] = content
 	if len(movable) > 0 &&
 		s.confirm("Move the lines that look like secrets to ~/"+local+", kept on this Mac only and out of the state repo?", true) == 0 {
 		return splitLines(true, movable, gitconfig, kept), lines, true

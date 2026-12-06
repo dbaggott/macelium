@@ -82,7 +82,7 @@ func (s *Session) Apply() int {
 		s.println("\nNo changes made.")
 		return 1
 	}
-	t, status, ok := s.triage(s.triageEntries(), nil, warnings)
+	t, status, ok := s.triage(s.triageEntries(), warnings)
 	if !ok {
 		return status
 	}
@@ -136,16 +136,16 @@ func (t triaged) upgrade() bool { return len(t.upgrades) > 0 }
 
 // triage says in a line what differs, goes through it, a section at a time
 // (sections.go) or as setup has it (setupDecide), asks about the upgrades,
-// and asks to go ahead. auto are setup's decisions, made without asking.
+// and asks to go ahead.
 // ok is false when nothing is to run, with status the exit status, having
 // said why.
-func (s *Session) triage(entries []entry, auto []decision, warnings []string) (t triaged, status int, ok bool) {
+func (s *Session) triage(entries []entry, warnings []string) (t triaged, status int, ok bool) {
 	secs, silent := sections(entries)
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
-	differs := len(secs)+len(silent)+len(upgrades)+len(auto) > 0
+	differs := len(secs)+len(silent)+len(upgrades) > 0
 	recheck := s.setup != nil && s.setup.recheckApps
-	line := s.overview(secs, silent, auto, len(upgrades))
+	line := s.overview(secs, silent, len(upgrades))
 	s.println()
 	switch {
 	case differs:
@@ -168,7 +168,7 @@ func (s *Session) triage(entries []entry, auto []decision, warnings []string) (t
 	case !differs:
 		ok = true
 	case s.setup != nil:
-		decisions, status, ok = s.setupDecide(secs, silent, auto)
+		decisions, status, ok = s.setupDecide(secs, silent)
 	default:
 		decisions, status, ok = s.decide(secs, silent)
 	}

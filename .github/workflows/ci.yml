@@ -359,9 +359,9 @@ jobs:
           defaults write "$domain" greeting -string hello
 
       # Each bootstrap step's output goes to its log, not the job's.
-      - name: Print the bootstrap log
+      - name: Print the setup log
         if: failure()
-        run: cat ~/Library/Logs/macelium-bootstrap.log
+        run: cat ~/Library/Logs/macelium-setup.log
 
   # install.sh, then install.sh with no argument, on one runner, since the
   # second starts from the chezmoi config the first leaves.
@@ -509,7 +509,7 @@ jobs:
 
           # A1: an empty repo, so setup takes the create flow: it captures
           # the runner, gitleaks scans the staged capture, then the review,
-          # the scan of the commit to push, the push and the bootstrap. Then
+          # the scan of the commit to push, the push and connecting the Mac. Then
           # plan finds nothing to list in the Homebrew or files sections.
           # Upgrades available are left out: they follow Homebrew's
           # releases, not what setup captured. Its runs skip brew bundle's
@@ -525,7 +525,11 @@ jobs:
           assert_lines "$a1" "Capturing this Mac into $HOME/.local/share/macelium/state" \
             "Scanning the staged changes in $HOME/.local/share/macelium/state for secrets (gitleaks)" \
             "Committing $HOME/.local/share/macelium/state" "Scanning the commits $url lacks for secrets (gitleaks)" "Pushing $HOME/.local/share/macelium/state to $url" \
-            "Setting up this Mac from $HOME/.local/share/macelium/state"
+            "Connecting this Mac to state" "Starting macelium's drift check"
+          grep -qF "Next, run \`macelium apply\`." "$a1" || {
+            echo "A1: setup did not end by naming macelium apply"
+            exit 1
+          }
           grep -qF "Ready to push to $url" "$a1" || {
             echo "A1: no review"
             exit 1
@@ -558,9 +562,9 @@ jobs:
           done
 
       # Each bootstrap step's output goes to its log, not the job's.
-      - name: Print the bootstrap log
+      - name: Print the setup log
         if: failure()
-        run: cat ~/Library/Logs/macelium-bootstrap.log
+        run: cat ~/Library/Logs/macelium-setup.log
 
   ci-required:
     needs: [checks, e2e-bootstrap, e2e-install]

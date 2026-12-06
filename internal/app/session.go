@@ -56,6 +56,9 @@ type Session struct {
 	unattended bool
 	// setup is set on setup's run of apply's flow, and nil on any other.
 	setup *setupRun
+	// captured is each file setup's capture took into the state repo on this
+	// run, by its path under the home directory, with its content then.
+	captured map[string]string
 	// The bad lines of this Mac's settings file, or why it could not be
 	// read, for plan --notify's log line.
 	configError string

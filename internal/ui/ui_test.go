@@ -75,7 +75,7 @@ func TestCommitDiffShowsANewFilesContentAndAnEditedOnesChanges(t *testing.T) {
 
 // NO_COLOR leaves the bold.
 func TestNoColorKeepsBold(t *testing.T) {
-	for noColor, want := range map[string]string{"": "\n\033[1m==> x\033[0m\n\033[32m✔\033[0m y\n", "1": "\n\033[1m==> x\033[0m\n✔ y\n"} {
+	for noColor, want := range map[string]string{"": "\n\033[1m==> x\033[0m\n\033[38;5;34m✔\033[0m y\n", "1": "\n\033[1m==> x\033[0m\n✔ y\n"} {
 		t.Setenv("NO_COLOR", noColor)
 		var out strings.Builder
 		p := New(&out, true)

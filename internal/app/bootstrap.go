@@ -26,8 +26,8 @@ const fullDiskAccessProbe = "/Library/Application Support/com.apple.TCC"
 
 var caskName = regexp.MustCompile(`^[[:alnum:]@._/+-]+$`)
 
-func (s *Session) bootstrapLog() string {
-	return filepath.Join(s.home, "Library/Logs/macelium-bootstrap.log")
+func (s *Session) setupLog() string {
+	return filepath.Join(s.home, "Library/Logs/macelium-setup.log")
 }
 
 // terminalApp returns the name of the app running this process, from the
@@ -123,7 +123,7 @@ func failureOf(command, stderr string, err error) string {
 // process a change inside the app's bundle. A refusal by ownership is left
 // to the sudo that brew runs.
 func (s *Session) mayChangeApp(app string, problem func(string)) bool {
-	probe := filepath.Join(app, "Contents", ".macelium-bootstrap-probe")
+	probe := filepath.Join(app, "Contents", ".macelium-setup-probe")
 	if err := os.Mkdir(probe, 0o755); err != nil {
 		return !errors.Is(err, syscall.EPERM)
 	}
@@ -134,7 +134,7 @@ func (s *Session) mayChangeApp(app string, problem func(string)) bool {
 }
 
 // checkPreflight changes nothing. It returns what needs fixing before the
-// bootstrap can run, each problem and its fix a paragraph.
+// setup can run, each problem and its fix a paragraph.
 func (s *Session) checkPreflight() string {
 	var problems []string
 	problem := func(p string) { problems = append(problems, p+"\n") }
@@ -313,18 +313,16 @@ func sameDir(a, b string) bool {
 	return aerr == nil && berr == nil && os.SameFile(ai, bi)
 }
 
-// Bootstrap sets up this Mac from the checkout, the step setup ends on:
-// it connects this Mac to the state repo, through chezmoi's config and the
-// checkout's guard hooks, then goes through what differs as apply does
-// (setupApply), and changes this Mac only once it has the go-ahead.
-// captured is a Mac this run captured into the checkout.
-func (s *Session) Bootstrap(checkout string, captured bool) int {
+// openCheckout takes the checkout as the state repo to set this Mac up
+// from. It fails, having said why, without a terminal or Homebrew, with a
+// chezmoi setup that is not macelium's, or with no state repo there.
+func (s *Session) openCheckout(checkout string) bool {
 	if !s.requireTerminal() {
-		return 1
+		return false
 	}
 	if !findBrew() {
 		s.printError("Homebrew is not installed: see https://brew.sh")
-		return 1
+		return false
 	}
 	dir, err := filepath.Abs(checkout)
 	if err == nil {
@@ -332,50 +330,74 @@ func (s *Session) Bootstrap(checkout string, captured bool) int {
 	}
 	if err != nil || !paths.IsDir(dir) {
 		s.printError("no directory " + checkout)
-		return 1
+		return false
 	}
 	if !s.refuseForeignChezmoi() {
-		return 1
+		return false
 	}
 	s.useCheckout(dir)
 	if s.repo == "" {
 		s.printError(s.repoDetail)
+		return false
+	}
+	return true
+}
+
+// connect connects this Mac to the state repo, through chezmoi's config and
+// the checkout's guard hooks, changing none of this Mac's dotfiles, packages
+// or settings. It fails, having said why, when chezmoi's config does not
+// come to name the checkout; hooks it can't install are only recorded.
+func (s *Session) connect() bool {
+	s.useStepLog(s.setupLog())
+	s.runHeader = "macelium " + s.Version + " setup"
+	s.printInitNotes()
+	s.ui().Step("Connecting this Mac to " + s.stateRepoName())
+	step := "Connect this Mac to " + s.stateRepoName()
+	if s.interactive("chezmoi", "init", "--source", s.repo) != 0 {
+		s.recordStep(step, "failed")
+		s.printStopped("chezmoi init failed")
+		return false
+	}
+	// Every chezmoi command from here on reads the source chezmoi's config
+	// names, so another would overwrite this Mac's files with its own.
+	if named, err := chezmoiCheckout(); err != nil || !sameDir(named, s.repo) {
+		s.recordStep(step, "failed")
+		s.printStopped("chezmoi's config does not name "+s.repo+" as its source",
+			"Set `sourceDir = {{ .chezmoi.workingTree | quote }}` in the state repo's .chezmoi.toml.tmpl, then run macelium setup again.")
+		return false
+	}
+	s.recordStep(step, "ok")
+	// The hooks scan commits and pushes made by hand in the checkout. What
+	// installing them prints is shown only when one was not installed.
+	var out strings.Builder
+	switch skipped, err := guard.NewComponent().Install(s.child(&out).executor(), s.env()); {
+	case err != nil:
+		s.recordStep("Guard hooks", "failed")
+		s.println(out.String() + "Guard hooks failed: " + err.Error())
+	case skipped:
+		s.recordStep("Guard hooks", "skipped")
+		s.printf("%s", out.String())
+	}
+	return true
+}
+
+// Bootstrap sets up this Mac from the checkout of an existing state repo:
+// it connects this Mac to it, then goes through what differs as apply does
+// (setupApply), and changes this Mac only once it has the go-ahead.
+func (s *Session) Bootstrap(checkout string) int {
+	if !s.openCheckout(checkout) {
 		return 1
 	}
-
-	s.println("Checking what the bootstrap needs from macOS...")
+	s.println("Checking what setup needs from macOS...")
 	if problems := s.checkPreflight(); problems != "" {
 		fmt.Fprintf(s.Err, "\n%s", problems)
 		return 1
 	}
 	s.checkFileVault()
-	s.useStepLog(s.bootstrapLog())
-	s.runHeader = "macelium " + s.Version + " setup"
-
-	s.printInitNotes()
-	if !s.runTerminalStep("chezmoi init", "chezmoi", "init", "--source", s.repo) {
-		s.printStopped("chezmoi init failed")
+	if !s.connect() {
 		return 1
 	}
-	// Every chezmoi command from here on reads the source chezmoi's config
-	// names, so another would overwrite this Mac's files with its own.
-	if named, err := chezmoiCheckout(); err != nil || !sameDir(named, s.repo) {
-		s.printStopped("chezmoi's config does not name "+s.repo+" as its source",
-			"Set `sourceDir = {{ .chezmoi.workingTree | quote }}` in the state repo's .chezmoi.toml.tmpl, then run macelium setup again.")
-		return 1
-	}
-	// The hooks scan commits and pushes made by hand in the checkout.
-	s.ui().Step("Guard hooks")
-	switch skipped, err := guard.NewComponent().Install(s.executor(), s.env()); {
-	case err != nil:
-		s.recordStep("Guard hooks", "failed")
-		s.println("Failed: " + err.Error())
-	case skipped:
-		s.recordStep("Guard hooks", "skipped")
-	default:
-		s.recordStep("Guard hooks", "ok")
-	}
-	return s.setupApply(captured)
+	return s.setupApply()
 }
 
 // failedSteps counts the steps that failed.
@@ -405,10 +427,10 @@ func (s *Session) finishSetup(stopped bool) int {
 	s.printWarnings()
 	s.println()
 	if failed > 0 || stopped {
-		s.printf("Bootstrap finished with %d failed: fix what is shown above, or in %s, and run `macelium setup` again; what is done is not done again.\n", max(failed, 1), s.bootstrapLog())
+		s.printf("Setup finished with %d failed: fix what is shown above, or in %s, and run `macelium setup` again; what is done is not done again.\n", max(failed, 1), s.setupLog())
 		s.recordEnd(fmt.Sprintf("Outcome: %d failed.", max(failed, 1)))
 		return 1
 	}
-	s.printOutcome("Bootstrap complete")
+	s.printOutcome("Setup complete")
 	return 0
 }

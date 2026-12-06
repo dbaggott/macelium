@@ -17,7 +17,8 @@ import (
 
 // The SGR sequences macelium draws in. Yellow is this Mac's side and blue
 // the state repo's, a pair that stays apart for red-green color blindness,
-// and grey is neither's. Green is only a done mark's.
+// and grey is neither's. Green is only a done mark's, and a fixed color,
+// since some themes' own green is close to their yellow.
 const (
 	Bold  = "\033[1m"
 	Dim   = "\033[2m"
@@ -25,7 +26,7 @@ const (
 	Mac   = "\033[33m"
 	Repo  = "\033[94m"
 	Grey  = "\033[90m"
-	green = "\033[32m"
+	green = "\033[38;5;34m"
 )
 
 // The marks that lead a line, which show on a terminal without color too.

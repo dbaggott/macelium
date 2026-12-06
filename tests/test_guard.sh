@@ -22,7 +22,7 @@ test_guard_bootstrap_installs_both_hooks_and_plan_reports_no_drift() {
   rm -f "$(hooks_dir)/pre-commit" "$(hooks_dir)/pre-push"
   run_tty -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "==> Guard hooks" "Installed $(hooks_dir)/pre-commit" "Installed $(hooks_dir)/pre-push" \
+  assert_order "$out" "==> Connecting this Mac to state" \
     "No changes. This machine matches the state repo."
   local hook
   for hook in pre-commit pre-push; do
@@ -181,7 +181,7 @@ test_guard_writes_nothing_where_core_hooks_path_is_set_globally() {
   git config --global core.hooksPath "$HOME/hooks"
   assert_guard_writes_nothing_in "$HOME/hooks" "core.hooksPath is set in git's global config"
   run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "==> Guard hooks" "Not installed: pre-commit: missing from $HOME/hooks" "── Steps ─" "skipped Guard hooks"
+  assert_order "$out" "==> Connecting this Mac to state" "Not installed: pre-commit: missing from $HOME/hooks" "── Steps ─" "skipped Guard hooks"
 }
 
 test_guard_writes_nothing_where_core_hooks_path_is_inside_the_work_tree() {

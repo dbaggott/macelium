@@ -9,17 +9,15 @@ import (
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // Setup's last step goes through what differs as apply does, from its
 // triage on, with what a new Mac needs apart: a run that stops at no failed
-// check or step, a state repo it may not push to, and a capture's own edits
-// made without asking.
+// check or step, and a state repo it may not push to.
 
 // setupRun is what setup's run of apply's flow knows that apply's does not.
 type setupRun struct {
-	// captured is a Mac this run captured into a new state repo.
-	captured bool
 	// blocked says why the state repo takes no push from this Mac, when it
 	// does not, so setup offers nothing that updates it.
 	blocked string
@@ -29,13 +27,6 @@ type setupRun struct {
 	skipped     map[component.Component]bool
 	recheckApps bool
 }
-
-// The go-ahead summary's groups of the decisions setup makes without
-// asking right after a capture.
-const (
-	groupFinishDotfiles = "Finish connecting your dotfiles"
-	groupStartService   = "Start macelium's drift check (its Homebrew service)"
-)
 
 // recheckAppsLine is the go-ahead summary's line for an apps check that
 // failed.
@@ -52,9 +43,8 @@ const (
 // setupApply goes through what differs as apply does, then, with the
 // go-ahead, keeps sudo's credentials fresh, carries out the decisions,
 // checks the apps again when their check failed, and lists the steps.
-// captured is a Mac this run captured into the checkout.
-func (s *Session) setupApply(captured bool) int {
-	s.setup = &setupRun{captured: captured, skipped: map[component.Component]bool{}}
+func (s *Session) setupApply() int {
+	s.setup = &setupRun{skipped: map[component.Component]bool{}}
 	var blocked *blockedError
 	s.withSpinner("Fetching the state repo", func() {
 		blocked = s.checkoutBlocked()
@@ -75,8 +65,7 @@ func (s *Session) setupApply(captured bool) int {
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
 	_, warnings := s.planSections()
 	s.setupFailedChecks()
-	entries, auto := s.setupEntries()
-	t, status, ok := s.triage(entries, auto, warnings)
+	t, status, ok := s.triage(s.setupEntries(), warnings)
 	switch {
 	case t.nothing:
 		return s.finishSetup(false)
@@ -160,12 +149,10 @@ func (s *Session) leaveAlone(c component.Component, check *component.Check) {
 
 // setupEntries returns the entries setup goes through, those of a
 // component setup leaves alone left out, and the guard hooks', which setup
-// installed as it connected this Mac, saying how that went. Right after a
-// capture, it returns apart the decisions it makes without asking: the
-// files the capture edited, which it finishes connecting, and macelium's
-// service, which it starts. With a state repo this Mac can't push to, no
-// entry offers to update it.
-func (s *Session) setupEntries() (entries []entry, auto []decision) {
+// installed as it connected this Mac, saying how that went. With a state
+// repo this Mac can't push to, no entry offers to update it.
+func (s *Session) setupEntries() []entry {
+	var entries []entry
 	for _, e := range s.triageEntries() {
 		if s.leavesAlone(e.c) || s.setup.recheckApps && e.c.Name() == "apps" || e.c.Name() == "guard" {
 			continue
@@ -175,31 +162,18 @@ func (s *Session) setupEntries() (entries []entry, auto []decision) {
 				return r == component.AdoptAll || r == component.MergeBoth
 			})
 		}
-		switch _, isDotfiles := e.c.(*dotfiles.Component); {
-		case s.setup.captured && isDotfiles:
-			auto = append(auto, decision{entry: e, choice: component.Restore, group: groupFinishDotfiles})
-		case s.setup.captured && brew.IsSelfService(e.item):
-			auto = append(auto, decision{entry: e, choice: component.Restore, group: groupStartService})
-		default:
-			entries = append(entries, e)
-		}
+		entries = append(entries, e)
 	}
-	return entries, auto
+	return entries
 }
 
-// setupDecide makes setup's decisions. Right after a capture it takes the
-// decisions it made without asking, then goes through any other section as
-// apply does. Otherwise it first asks whether to install everything from
-// the state repo, go through it section by section, or stop here. ok is
-// false when setup is to stop, with status its exit status.
-func (s *Session) setupDecide(secs []section, silent []entry, auto []decision) (decisions []decision, status int, ok bool) {
-	if s.setup.captured {
-		decisions, status, ok = s.decide(secs, silent)
-		return append(auto, decisions...), status, ok
-	}
+// setupDecide makes setup's decisions: it first asks whether to install
+// everything from the state repo, go through it section by section, or stop
+// here. ok is false when setup is to stop, with status its exit status.
+func (s *Session) setupDecide(secs []section, silent []entry) (decisions []decision, status int, ok bool) {
 	label := func(c string) string { return strings.ReplaceAll(c, "{repo}", s.stateRepoName()) }
 	choices := []term.Choice{
-		{Label: label(choiceInstallEverything), Key: 'i'},
+		{Label: label(choiceInstallEverything), Key: 'i', Color: ui.Repo},
 		{Label: choiceSectionBySection, Key: 'g'},
 		{Label: choiceStopHere, Key: 'x'},
 	}

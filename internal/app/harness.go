@@ -22,23 +22,25 @@ import (
 
 // The test build's stand-ins for what setup runs, with
 // MACELIUM_HARNESS_STUB_SETUP set: each records its call, and whether stdin
-// is a terminal, in $STUB_LOG; bootstrap exits $STUB_MACELIUM_STATUS, and
-// the capture writes a repo with macelium.conf and nothing committed, as the
+// is a terminal, in $STUB_LOG; the bootstrap and the end of a capture take
+// $STUB_MACELIUM_STATUS as their status, and the capture writes a repo with macelium.conf and nothing committed, as the
 // real one does.
 func init() {
 	if os.Getenv("MACELIUM_HARNESS_STUB_SETUP") == "" {
 		return
 	}
-	bootstrapCheckout = func(s *Session, checkout string, captured bool) int {
-		line := "Setting up this Mac from " + checkout
-		if captured {
-			line += ", just captured"
-		}
-		stubLog(line)
-		var status int
-		// Unset, it is 0.
+	// Unset, it is 0.
+	stubStatus := func() (status int) {
 		_, _ = fmt.Sscan(os.Getenv("STUB_MACELIUM_STATUS"), &status)
 		return status
+	}
+	bootstrapCheckout = func(s *Session, checkout string) int {
+		stubLog("Setting up this Mac from " + checkout)
+		return stubStatus()
+	}
+	finishCapture = func(s *Session, checkout string) bool {
+		stubLog("Finishing the capture in " + checkout)
+		return stubStatus() == 0
 	}
 	captureMac = func(s *Session, visibility, path string) (string, string, bool) {
 		stubLog(captureHeading(visibility == "PUBLIC", path))
@@ -106,9 +108,23 @@ func HarnessCapture(version, visibility, path string) int {
 }
 
 // HarnessBootstrap runs setup's last step on its own: it sets this Mac up
-// from the checkout, captured being a capture of this Mac made just now.
-func HarnessBootstrap(version, checkout string, captured bool) int {
-	return NewSession("setup", version).Bootstrap(checkout, captured)
+// from the checkout.
+func HarnessBootstrap(version, checkout string) int {
+	return NewSession("setup", version).Bootstrap(checkout)
+}
+
+// HarnessFinishCapture runs the end of setup's capture on its own, for a
+// checkout that files, paths under the home directory, were captured into
+// as they are now.
+func HarnessFinishCapture(version, checkout string, files []string) int {
+	s := NewSession("setup", version)
+	s.captured = map[string]string{}
+	for _, rel := range files {
+		s.captured[rel] = readTrimmed(filepath.Join(s.home, rel))
+	}
+	u := &setup{Session: s, path: checkout, captured: len(files) > 0}
+	u.name = "me/state"
+	return u.endCapture()
 }
 
 // HarnessLoggedStep runs argv as a logged step named name, with its log at

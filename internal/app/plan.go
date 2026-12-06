@@ -214,7 +214,7 @@ func (s *Session) notification() (title, message string) {
 		return checkFailed, "Couldn't check " + strings.Join(s.failedSections(), ", ") + ". Run `macelium plan`, or see ~/Library/Logs/macelium-drift.log."
 	default:
 		secs, silent := sections(s.triageEntries())
-		return "Macelium drift", s.overview(secs, silent, nil, 0) + " Run `macelium apply`."
+		return "Macelium drift", s.overview(secs, silent, 0) + " Run `macelium apply`."
 	}
 }
 

@@ -102,9 +102,8 @@ func (s *Session) upgradeItems() []component.Item {
 }
 
 // overview returns apply's one line of what differs: each section's count,
-// the silent installs, setup's decisions made without asking, by their
-// group, and the upgrades, then each Summarizer's sentence.
-func (s *Session) overview(secs []section, silent []entry, auto []decision, upgrades int) string {
+// the silent installs and the upgrades, then each Summarizer's sentence.
+func (s *Session) overview(secs []section, silent []entry, upgrades int) string {
 	var parts []string
 	for _, sec := range secs {
 		c := sec.entries[0].c
@@ -129,13 +128,6 @@ func (s *Session) overview(secs []section, silent []entry, auto []decision, upgr
 			parts = append(parts, itemsPhrase(c, installs[c])+" need installing")
 		}
 	}
-	var autoGroups []string
-	for _, d := range auto {
-		if g := lowerFirst(s.groupLabel(groupOf(d))); !slices.Contains(autoGroups, g) {
-			autoGroups = append(autoGroups, g)
-		}
-	}
-	parts = append(parts, autoGroups...)
 	switch {
 	case upgrades == 1:
 		parts = append(parts, "1 Homebrew upgrade")
@@ -902,12 +894,9 @@ func (s *Session) groupLabel(g string) string {
 
 var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupMergeBoth, groupAdoptLocal, groupAdoptOverride, groupInstall, groupUpgrade, groupHoldBack, groupSkip}
 
-// groupOf names the go-ahead summary's group of a decision: the one setup
-// gave it, else a restore its component names under the group it names.
+// groupOf names the go-ahead summary's group of a decision, a restore its
+// component names under the group it names.
 func groupOf(d decision) string {
-	if d.group != "" {
-		return d.group
-	}
 	overridden := d.item.Override != nil
 	switch d.choice {
 	case component.Restore:

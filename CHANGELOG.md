@@ -13,6 +13,21 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.44.0
+
+- `setup` ends once it has captured this Mac and pushed the new state repo. It
+  connects this Mac to the repo, updates the captured files to match it,
+  starts macelium's drift check, and names `macelium apply` as the next step,
+  which offers the Homebrew upgrades. It leaves to `apply` a captured file that
+  is a symlink or changed since. Setting up from an existing state repo
+  goes on as before.
+- `setup` says "setup" where it said "bootstrap", and its log is now
+  `~/Library/Logs/macelium-setup.log`.
+- `setup` shows `chezmoi init` and the guard hooks as one step, "Connecting
+  this Mac to <repo>", and no longer ends with where the state repo is.
+- The `✔` is the same green in every terminal theme, and `setup`'s "Install
+  everything from <repo>" is in the state repo's blue.
+
 ## 0.43.0
 
 - `setup`, `plan` and `apply` draw their output one way: a rule (`── … ──`)
