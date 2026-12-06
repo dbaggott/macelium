@@ -31,9 +31,9 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
     : >"$STUB_LOG"
     # The path, the visibility, then the remedy.
     if [[ $answer == "$eof" ]]; then
-      run_tty '' me "$down" '' '' "$eof" "$eof" -- macelium-setup
+      run_tty '' me '' '' '' "$eof" "$eof" -- macelium-setup
     else
-      run_tty '' me "$down" '' '' "$answer" -- macelium-setup
+      run_tty '' me '' '' '' "$answer" -- macelium-setup
     fi
     assert_status 1
     assert_order "$out" "Finding:     export API_TOKEN=REDACTED" "Which remedy?" \
@@ -53,16 +53,16 @@ test_staterepo_setup_takes_the_fingerprint_remedy_into_the_same_commit() {
   guided_mac
   export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
   # The path, the visibility, the fingerprint remedy, then the review's yes.
-  run_tty '' me "$down" '' '' "$down$down$down" '' -- macelium-setup
+  run_tty '' me '' '' '' "$down$down$down" '' -- macelium-setup
   assert_status 0
   local repo=$HOME/.local/share/macelium/macelium-state
   [[ $(cat "$repo/.gitleaksignore") == home/dot_zshrc:generic-api-key:1 ]] || fail ".gitleaksignore: $(cat "$repo/.gitleaksignore")"
   [[ $(git -C "$repo" rev-list --count HEAD) == 1 ]] || fail "more than one commit"
   [[ $(git -C "$repo" show --format= --name-only HEAD) == $'.gitleaksignore\nmacelium.conf' ]] ||
     fail "committed: $(git -C "$repo" show --format= --name-only HEAD)"
-  [[ $(grep -A 1 -F "This change edits the secret scan's allowlist: .gitleaksignore." "$out" | tail -n 1) == \
+  [[ $(grep -A 2 -F "This change edits the secret scan's allowlist: .gitleaksignore." "$out" | tail -n 1) == \
     "Commit this and push it to me/macelium-state?"* ]] || fail "the allowlist line is not above the prompt"
-  assert_order "$out" "+home/dot_zshrc:generic-api-key:1" "This change edits the secret scan's allowlist"
+  assert_order "$out" "  │ home/dot_zshrc:generic-api-key:1" "This change edits the secret scan's allowlist"
   [[ $(grep -c '^gitleaks git --pre-commit --staged' "$STUB_LOG") == 2 ]] || fail "the staged changes were not scanned again"
   assert_gitleaks_scans "$repo"
   assert_pushed "$sandbox/github/me/macelium-state.git"

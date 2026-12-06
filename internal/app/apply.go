@@ -220,7 +220,6 @@ func (s *Session) triage(entries []entry, auto []decision, warnings []string) (t
 	if recheck {
 		s.println("  " + recheckAppsLine)
 	}
-	s.println()
 	// With nothing highlighted, an Enter typed ahead, as after an answering
 	// letter, cannot go ahead before the summary is read.
 	if answer := s.confirmAs("Go ahead?", "Go ahead", "Stop, change nothing", term.NoDefault); answer != 0 {

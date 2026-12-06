@@ -6,6 +6,8 @@ import (
 	"strconv"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // Checklist is a question answered by checking some of its items, each a
@@ -46,11 +48,10 @@ func runChecklist(w io.Writer, in io.Reader, soon func() (byte, bool), raise fun
 	st := newChecklistState(c)
 	// The line the cursor is on is not one a redraw can move up to.
 	st.height = rows - 1
-	fmt.Fprint(w, "\033[?25l")
 	if c.Question != "" {
 		st.height--
-		fmt.Fprintln(w, c.Question)
 	}
+	open(w, c.Question)
 	lines := st.lines(cols, color)
 	fmt.Fprint(w, drawn(lines))
 	top := func() {
@@ -78,7 +79,7 @@ func runChecklist(w io.Writer, in io.Reader, soon func() (byte, bool), raise fun
 			if !confirmed {
 				return nil, false
 			}
-			fmt.Fprintln(w, "  ✔ "+st.count()+" checked")
+			fmt.Fprintln(w, "  "+ui.DoneMark(color)+" "+st.count()+" checked")
 			return st.checked, true
 		}
 		top()
@@ -182,10 +183,10 @@ func (st *checklistState) lines(cols int, color bool) []string {
 		}
 		label := Cut(item, cols-9)
 		if i == st.cur {
-			out = append(out, "  "+bold+"❯ "+reset+paint(box+label, bold, true))
+			out = append(out, "  "+ui.Bold+"❯ "+ui.Reset+ui.Paint(box+label, ui.Bold, true))
 			continue
 		}
 		out = append(out, "    "+box+label)
 	}
-	return append(out, "  "+paint(Cut(hint, cols-3), Dim, true))
+	return append(out, "  "+ui.Paint(Cut(hint, cols-3), ui.Dim, true))
 }

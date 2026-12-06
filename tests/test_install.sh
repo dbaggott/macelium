@@ -76,7 +76,7 @@ test_install_installs_macelium_and_hands_over_to_setup_with_its_arguments() {
   export STUB_MACELIUM_STATUS=3
   run_tty -- bash "$installer" example/state "$sandbox/a path"
   assert_status 3
-  assert_contains "$out" "==> Homebrew: already installed"
+  assert_contains "$out" "✔ Homebrew: already installed"
   assert_contains "$out" "==> Installing macelium"
   assert_order "$STUB_LOG" "brew install dbaggott/tap/macelium" "macelium setup example/state $sandbox/a path tty=yes"
 }
@@ -86,7 +86,7 @@ test_install_taps_again_when_the_tap_clone_fails() {
   export STUB_BREW_TAP_FAILS=2
   run_tty -- bash "$installer" example/state
   assert_status 0
-  assert_contains "$out" "==> Tapping dbaggott/tap failed; trying again in 10 seconds"
+  assert_contains "$out" "Tapping dbaggott/tap failed; trying again in 10 seconds"
   assert_order "$STUB_LOG" "sleep 10" "brew install dbaggott/tap/macelium"
   [[ $(grep -c '^brew tap dbaggott/tap$' "$STUB_LOG") == 3 ]] || fail "brew tap calls: $(cat "$STUB_LOG")"
 }
@@ -113,7 +113,7 @@ test_install_says_an_installed_macelium_is_the_latest() {
   touch "$STUB_LOG.installed"
   run_tty -- bash "$installer"
   assert_status 0
-  assert_contains "$out" "==> macelium: already installed, the latest version (1.0.0)"
+  assert_contains "$out" "✔ macelium: already installed, the latest version (1.0.0)"
   assert_not_contains "$STUB_LOG" "brew install"
 }
 
@@ -123,7 +123,7 @@ test_install_upgrades_an_installed_macelium_before_the_setup() {
   export STUB_MACELIUM_LATEST=1.1.0
   run_tty -- bash "$installer" example/state
   assert_status 0
-  assert_contains "$out" "==> macelium: upgraded from 1.0.0 to 1.1.0"
+  assert_contains "$out" "✔ macelium: upgraded from 1.0.0 to 1.1.0"
   assert_order "$STUB_LOG" "brew upgrade dbaggott/tap/macelium" "macelium setup example/state tty=yes"
   assert_not_contains "$STUB_LOG" "brew install"
 }

@@ -12,27 +12,31 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/gitdiff"
 )
 
-// ui answers the review with yes, unless no is set, running before first,
-// and the remedy with choice. It records each review's default.
-type ui struct {
+// fakeUI answers the review with yes, unless no is set, running before first,
+// and the remedy with choice. It records each review's
+// default, and whether it cut a file short.
+type fakeUI struct {
 	componenttest.Executor
 	no       bool
 	before   func()
 	choice   int
 	defaults []bool
+	cut      []bool
 }
 
-func (u *ui) Ask(_ string, def bool) (bool, bool) {
+func (u *fakeUI) Ask(_ string, def bool, whole func()) (bool, bool) {
 	u.defaults = append(u.defaults, def)
+	u.cut = append(u.cut, whole != nil)
 	if u.before != nil {
 		u.before()
 	}
 	return !u.no, true
 }
-func (u *ui) Value(_, def string) (string, bool)  { return def, true }
-func (u *ui) Choose(string, []string) (int, bool) { return u.choice, true }
+func (u *fakeUI) Value(_, def string) (string, bool)  { return def, true }
+func (u *fakeUI) Choose(string, []string) (int, bool) { return u.choice, true }
 
 func git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
@@ -104,7 +108,7 @@ func author() *Author { return &Author{"Ann Lee", "ann@example.com"} }
 func TestAnEditDuringTheReviewStaysOutOfTheCommit(t *testing.T) {
 	root, log := sandbox(t)
 	brewfile := filepath.Join(root, "Brewfile")
-	u := &ui{before: func() {
+	u := &fakeUI{before: func() {
 		f, _ := os.OpenFile(os.Getenv("STUB_LOG"), os.O_APPEND|os.O_WRONLY, 0)
 		_, _ = f.WriteString("review\n")
 		_ = f.Close()
@@ -142,7 +146,7 @@ func TestAnEditDuringTheReviewStaysOutOfTheCommit(t *testing.T) {
 func TestStagingDuringTheReviewStopsTheCommit(t *testing.T) {
 	root, _ := sandbox(t)
 	head := git(t, root, "rev-parse", "HEAD")
-	c := edited(t, root, &ui{before: func() {
+	c := edited(t, root, &fakeUI{before: func() {
 		write(t, filepath.Join(root, "late"), "x\n")
 		git(t, root, "add", "late")
 	}})
@@ -158,7 +162,7 @@ func TestStagingDuringTheReviewStopsTheCommit(t *testing.T) {
 // An amend's scan covers what HEAD's commit holds already.
 func TestAnAmendIsScannedWhole(t *testing.T) {
 	root, log := sandbox(t)
-	if err := edited(t, root, &ui{}).Commit(Commit{Message: "m", Author: author(), Amend: true}); err != nil {
+	if err := edited(t, root, &fakeUI{}).Commit(Commit{Message: "m", Author: author(), Amend: true}); err != nil {
 		t.Fatal(err)
 	}
 	m := regexp.MustCompile(`gitleaks git --log-opts=-1 (\w+) `).FindStringSubmatch(read(t, log))
@@ -182,7 +186,7 @@ func TestTheAuthorIsTheGitIdentityInTheChezmoiData(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-		if err := edited(t, root, &ui{}).Commit(Commit{Message: "m"}); err != nil {
+		if err := edited(t, root, &fakeUI{}).Commit(Commit{Message: "m"}); err != nil {
 			t.Fatal(err)
 		}
 		if got := git(t, root, "log", "-1", "--format=%an <%ae>"); got != want {
@@ -193,7 +197,7 @@ func TestTheAuthorIsTheGitIdentityInTheChezmoiData(t *testing.T) {
 
 func TestGate2ScansWhatNoRemoteBranchHas(t *testing.T) {
 	root, log := sandbox(t)
-	c, err := Open(&ui{}, root, nil)
+	c, err := Open(&fakeUI{}, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,11 +215,11 @@ func TestGate2ScansWhatNoRemoteBranchHas(t *testing.T) {
 func TestOpenRefusesUncommittedChangesToWhatItTouches(t *testing.T) {
 	root, _ := sandbox(t)
 	write(t, filepath.Join(root, "Brewfile"), "brew \"other\"\n")
-	_, err := Open(&ui{}, root, []string{"Brewfile", "macelium.conf"})
+	_, err := Open(&fakeUI{}, root, []string{"Brewfile", "macelium.conf"})
 	if err == nil || !strings.HasSuffix(err.Error(), "uncommitted changes to what this change touches: Brewfile") {
 		t.Errorf("err %v", err)
 	}
-	if _, err := Open(&ui{}, root, []string{"macelium.conf"}); err != nil {
+	if _, err := Open(&fakeUI{}, root, []string{"macelium.conf"}); err != nil {
 		t.Errorf("untouched path refused: %v", err)
 	}
 }
@@ -223,7 +227,7 @@ func TestOpenRefusesUncommittedChangesToWhatItTouches(t *testing.T) {
 func TestOpenRefusesADetachedHead(t *testing.T) {
 	root, _ := sandbox(t)
 	git(t, root, "checkout", "-q", "--detach")
-	if _, err := Open(&ui{}, root, nil); err == nil || !strings.Contains(err.Error(), "not on a branch") {
+	if _, err := Open(&fakeUI{}, root, nil); err == nil || !strings.Contains(err.Error(), "not on a branch") {
 		t.Errorf("err %v", err)
 	}
 }
@@ -236,10 +240,10 @@ func TestOpenOffersThePullWhenBehind(t *testing.T) {
 	git(t, filepath.Dir(root), "clone", "-q", filepath.Join(filepath.Dir(root), "state.git"), other)
 	git(t, other, "commit", "-q", "--allow-empty", "-m", "ahead")
 	git(t, other, "push", "-q")
-	if _, err := Open(&ui{}, root, nil); err == nil || !strings.Contains(err.Error(), "behind its upstream") {
+	if _, err := Open(&fakeUI{}, root, nil); err == nil || !strings.Contains(err.Error(), "behind its upstream") {
 		t.Errorf("declined: err %v", err)
 	}
-	u := &ui{}
+	u := &fakeUI{}
 	u.Answer = true
 	if _, err := Open(u, root, nil); err != nil {
 		t.Errorf("pulled: err %v\n%s", err, u.Output.String())
@@ -254,7 +258,7 @@ func TestOpenOffersThePullWhenBehind(t *testing.T) {
 func TestAFailedReparseLeavesTheRepoAsItWas(t *testing.T) {
 	root, log := sandbox(t)
 	before := git(t, root, "status", "--porcelain", "--untracked-files=all")
-	c, err := Open(&ui{}, root, []string{"Brewfile", "macos.sh"})
+	c, err := Open(&fakeUI{}, root, []string{"Brewfile", "macos.sh"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +284,7 @@ func TestAFailedReparseLeavesTheRepoAsItWas(t *testing.T) {
 func TestRunTakesWhatTheWriterChanged(t *testing.T) {
 	root, _ := sandbox(t)
 	write(t, filepath.Join(root, "notes"), "the operator's\n")
-	c, err := Open(&ui{}, root, nil)
+	c, err := Open(&fakeUI{}, root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +313,7 @@ func TestAFindingStopsTheCommitUntilItsFingerprintJoinsIt(t *testing.T) {
 			return []string{"home/dot_zshrc"}, nil
 		})
 	}
-	u := &ui{choice: 0}
+	u := &fakeUI{choice: 0}
 	c, _ := Open(u, root, nil)
 	edit(c)
 	if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); !errors.Is(err, ErrFound) {
@@ -319,7 +323,7 @@ func TestAFindingStopsTheCommitUntilItsFingerprintJoinsIt(t *testing.T) {
 		t.Errorf("status %q", got)
 	}
 
-	u = &ui{choice: 2}
+	u = &fakeUI{choice: 2}
 	c, _ = Open(u, root, nil)
 	c.Include("home/dot_zshrc")
 	if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); err != nil {
@@ -346,7 +350,7 @@ func TestADeclinedFingerprintIsDiscarded(t *testing.T) {
 			git(t, root, "push", "-q")
 		}
 		t.Setenv("STUB_GITLEAKS_FINDS", "1")
-		c := edited(t, root, &ui{choice: 2, no: true})
+		c := edited(t, root, &fakeUI{choice: 2, no: true})
 		if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); !errors.Is(err, ErrDeclined) {
 			t.Fatalf("err %v", err)
 		}
@@ -361,7 +365,7 @@ func TestADeclinedFingerprintIsDiscarded(t *testing.T) {
 		}
 
 		t.Setenv("STUB_GITLEAKS_FINDS", "")
-		if err := edited(t, root, &ui{}).Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); err != nil {
+		if err := edited(t, root, &fakeUI{}).Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); err != nil {
 			t.Errorf("a later commit: %v", err)
 		}
 	}
@@ -369,7 +373,7 @@ func TestADeclinedFingerprintIsDiscarded(t *testing.T) {
 
 func TestTheReviewDefaultsToNoForAPublicRepo(t *testing.T) {
 	root, _ := sandbox(t)
-	u := &ui{no: true}
+	u := &fakeUI{no: true}
 	c, _ := Open(u, root, nil)
 	_ = c.Edit(func(root string) ([]string, error) {
 		write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
@@ -379,7 +383,7 @@ func TestTheReviewDefaultsToNoForAPublicRepo(t *testing.T) {
 	if !errors.Is(err, ErrDeclined) || !reflect.DeepEqual(u.defaults, []bool{false}) {
 		t.Errorf("err %v, defaults %v", err, u.defaults)
 	}
-	if !strings.Contains(u.Output.String(), "Visibility: PUBLIC.") {
+	if !strings.Contains(u.Output.String(), "Public repo, branch main.") {
 		t.Errorf("output:\n%s", u.Output.String())
 	}
 	if got := git(t, root, "diff", "--cached", "--name-only"); got != "" {
@@ -395,12 +399,12 @@ func TestAKnownOnlyReviewDefaultsToNoWhenTheVisibilityIsUnknown(t *testing.T) {
 		def        bool
 		says       string
 	}{
-		{"", false, "Visibility: unknown, so this defaults to no"},
-		{"PRIVATE", true, "Visibility: PRIVATE."},
-		{"PUBLIC", false, "Visibility: PUBLIC."},
+		{"", false, "Visibility unknown, so this defaults to no"},
+		{"PRIVATE", true, "Private repo, branch main."},
+		{"PUBLIC", false, "Public repo, branch main."},
 	} {
 		root, _ := sandbox(t)
-		u := &ui{no: true}
+		u := &fakeUI{no: true}
 		cs, _ := Open(u, root, nil)
 		_ = cs.Edit(func(root string) ([]string, error) {
 			write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
@@ -413,6 +417,29 @@ func TestAKnownOnlyReviewDefaultsToNoWhenTheVisibilityIsUnknown(t *testing.T) {
 	}
 }
 
+// A long file is cut short only for a repo known not to be public.
+func TestTheReviewShowsAllThatMayBePublic(t *testing.T) {
+	for visibility, cut := range map[string]bool{"PRIVATE": true, "PUBLIC": false, "": false} {
+		root, _ := sandbox(t)
+		u := &fakeUI{no: true}
+		cs, _ := Open(u, root, nil)
+		_ = cs.Edit(func(root string) ([]string, error) {
+			write(t, filepath.Join(root, "long file"), strings.Repeat("x\n", 40)+"last\n")
+			return []string{"long file"}, nil
+		})
+		_ = cs.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state", Visibility: visibility}})
+		out := u.Output.String()
+		if !reflect.DeepEqual(u.cut, []bool{cut}) || strings.Contains(out, "  │ last\n") == cut {
+			t.Errorf("%q: cut %v, output:\n%s", visibility, u.cut, out)
+		}
+		for _, want := range []string{"── Ready to push to me/state (1 file) ─", "  1.   long file   new   +41 −0\n", "── 1 of 1 · long file · new ─"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%q: no %q in:\n%s", visibility, want, out)
+			}
+		}
+	}
+}
+
 // The commit runs the repo's own hooks, and none set for every repo.
 func TestTheCommitRunsTheReposOwnHooks(t *testing.T) {
 	root, _ := sandbox(t)
@@ -421,7 +448,7 @@ func TestTheCommitRunsTheReposOwnHooks(t *testing.T) {
 	_ = os.Chmod(filepath.Join(global, "pre-commit"), 0o755)
 	git(t, root, "config", "--global", "core.hooksPath", global)
 	commit := func(entry string) error {
-		c, _ := Open(&ui{}, root, nil)
+		c, _ := Open(&fakeUI{}, root, nil)
 		_ = c.Edit(func(root string) ([]string, error) {
 			write(t, filepath.Join(root, "Brewfile"), "brew \""+entry+"\"\n")
 			return []string{"Brewfile"}, nil
@@ -440,17 +467,17 @@ func TestTheCommitRunsTheReposOwnHooks(t *testing.T) {
 }
 
 func TestAllowlistChanges(t *testing.T) {
-	diff := "diff --git a/.gitleaksignore b/.gitleaksignore\n+++ b/.gitleaksignore\n+x\n" +
-		"diff --git a/home/dot_zshrc b/home/dot_zshrc\n--- a/home/dot_zshrc\n+export A=b # gitleaks:allow\n"
-	if got := allowlistChanges(diff); !reflect.DeepEqual(got, []string{".gitleaksignore", "a gitleaks:allow comment"}) {
+	diff := "diff --git a/.gitleaksignore b/.gitleaksignore\n+++ b/.gitleaksignore\n@@ -0,0 +1 @@\n+x\n" +
+		"diff --git a/home/dot_zshrc b/home/dot_zshrc\n--- a/home/dot_zshrc\n@@ -0,0 +1 @@\n+export A=b # gitleaks:allow\n"
+	if got := allowlistChanges(gitdiff.Parse(diff)); !reflect.DeepEqual(got, []string{".gitleaksignore", "a gitleaks:allow comment"}) {
 		t.Errorf("got %q", got)
 	}
-	if got := allowlistChanges("diff --git a/Brewfile b/Brewfile\n+brew \"x\"\n"); got != nil {
+	if got := allowlistChanges(gitdiff.Parse("diff --git a/Brewfile b/Brewfile\n@@ -0,0 +1 @@\n+brew \"x\"\n")); got != nil {
 		t.Errorf("got %q", got)
 	}
 }
 
-func edited(t *testing.T, root string, u *ui) *ChangeSet {
+func edited(t *testing.T, root string, u *fakeUI) *ChangeSet {
 	t.Helper()
 	c, err := Open(u, root, nil)
 	if err != nil {
@@ -467,7 +494,7 @@ func TestTheCommitRefusesWhatElseIsStaged(t *testing.T) {
 	root, _ := sandbox(t)
 	write(t, filepath.Join(root, "notes.txt"), "mine\n")
 	git(t, root, "add", "notes.txt")
-	c := edited(t, root, &ui{})
+	c := edited(t, root, &fakeUI{})
 	err := c.Commit(Commit{Message: "m", Author: author()})
 	if err == nil || !strings.HasSuffix(err.Error(), "has staged changes outside this change: notes.txt") {
 		t.Errorf("err %v", err)
@@ -486,7 +513,7 @@ func TestGate1RefusesAnAllowlistTheCommitDoesNotHold(t *testing.T) {
 	git(t, root, "commit", "-q", "-m", "ignore")
 	write(t, filepath.Join(root, ".gitleaksignore"), "home/dot_zshrc:generic-api-key:1\n")
 	write(t, log, "")
-	c := edited(t, root, &ui{})
+	c := edited(t, root, &fakeUI{})
 	err := c.Commit(Commit{Message: "m", Author: author()})
 	if err == nil || !strings.Contains(err.Error(), "allowlist that are not staged") {
 		t.Errorf("err %v", err)
@@ -498,7 +525,7 @@ func TestGate1RefusesAnAllowlistTheCommitDoesNotHold(t *testing.T) {
 
 func TestAnAmendTakesTheAuthorGiven(t *testing.T) {
 	root, _ := sandbox(t)
-	c := edited(t, root, &ui{})
+	c := edited(t, root, &fakeUI{})
 	if err := c.Commit(Commit{Message: "m", Author: author(), Amend: true}); err != nil {
 		t.Fatal(err)
 	}

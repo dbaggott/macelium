@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // Executor is a component.Executor writing to a buffer. It answers each
@@ -21,9 +22,9 @@ type Executor struct {
 	Warnings []string
 }
 
-func (x *Executor) Out() io.Writer      { return &x.Output }
-func (x *Executor) Err() io.Writer      { return &x.Output }
-func (x *Executor) Heading(name string) { x.Output.WriteString("\n==> " + name + "\n") }
+func (x *Executor) Out() io.Writer { return &x.Output }
+func (x *Executor) Err() io.Writer { return &x.Output }
+func (x *Executor) UI() ui.Printer { return ui.New(&x.Output, false) }
 func (x *Executor) Warn(lines string) {
 	if lines != "" {
 		x.Warnings = append(x.Warnings, lines)
@@ -43,7 +44,7 @@ func (x *Executor) LoggedStep(_ string, argv ...string) int {
 	return x.Interactive(argv[0], argv[1:]...)
 }
 func (x *Executor) FailedStep(name, why string) {
-	x.Heading(name)
+	x.UI().Step(name)
 	x.Output.WriteString("Failed: " + why + "\n")
 }
 func (x *Executor) LoggedStepInput(_, input string, argv ...string) int {

@@ -257,7 +257,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	if len(items) == 0 {
 		return nil
 	}
-	x.Heading("Guard hooks")
+	x.UI().Step("Guard hooks")
 	return installItems(x, env, items)
 }
 

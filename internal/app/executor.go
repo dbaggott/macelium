@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // executor is a session as the components' resolutions run through it.
@@ -16,7 +17,7 @@ func (s *Session) executor() executor { return executor{s} }
 
 func (x executor) Out() io.Writer                  { return x.s.Out }
 func (x executor) Err() io.Writer                  { return x.s.Err }
-func (x executor) Heading(name string)             { x.s.heading(name) }
+func (x executor) UI() ui.Printer                  { return x.s.ui() }
 func (x executor) Warn(lines string)               { x.s.warn(lines) }
 func (x executor) HasTerminal() bool               { return x.s.hasTerminal() }
 func (x executor) Confirm(q string, def bool) bool { return x.s.confirm(q, def) == 0 }
@@ -27,7 +28,7 @@ func (x executor) LoggedStep(name string, argv ...string) int {
 	return x.s.runLoggedStep(name, command(argv...))
 }
 func (x executor) FailedStep(name, why string) {
-	x.s.heading(name)
+	x.s.ui().Step(name)
 	x.s.println("Failed: " + why)
 	x.s.recordStep(name, "failed")
 }

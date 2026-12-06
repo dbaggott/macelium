@@ -114,29 +114,28 @@ test_init_offers_only_the_files_that_exist() {
   home_file .zshrc $'alias ll="ls -l"\n'
   run_tty Name me@example.com n -- "$harness" __capture "$repo"
   assert_status 0
-  assert_order "$out" "── ~/.zshrc ───" 'alias ll="ls -l"' "── end of ~/.zshrc ───" "✔ No secrets found in ~/.zshrc." \
-    "~/.zshrc goes into your state repo, where anyone who can read that repo can read it." "Capture ~/.zshrc?"
+  assert_order "$out" "── ~/.zshrc ───" '  │ alias ll="ls -l"' "✔ No secrets found in ~/.zshrc." "Capture ~/.zshrc?"
   assert_not_contains "$out" "a password manager or the Keychain"
   assert_not_contains "$out" "── ~/.gitconfig"
   assert_not_contains "$out" "── ~/.config/mise"
   [[ ! -e $repo/home/dot_zshrc ]] || fail "captured on no"
 }
 
-test_init_says_who_can_read_the_files() {
+test_init_says_when_the_files_will_be_public() {
   init_mac
   git_user
   home_file .config/mise/config.toml $'[tools]\nnode = "22"\n'
   run_tty '' '' y y -- "$harness" __capture --visibility PUBLIC "$repo"
   assert_status 0
-  assert_contains "$out" "~/.gitconfig will be public: anyone can read your state repo."
-  assert_contains "$out" "~/.config/mise/config.toml will be public: anyone can read your state repo."
+  assert_contains "$out" "Capture ~/.gitconfig into your public state repo? Anyone can read it."
+  assert_contains "$out" "Capture ~/.config/mise/config.toml into your public state repo? Anyone can read it."
   cmp -s "$HOME/.config/mise/config.toml" "$repo/home/dot_config/mise/config.toml" || fail "the mise config changed"
 
   rm -rf "$repo"
   run_tty '' '' y y -- "$harness" __capture --visibility PRIVATE "$repo"
   assert_status 0
-  assert_contains "$out" "~/.gitconfig goes into your private state repo."
-  assert_not_contains "$out" "will be public"
+  assert_contains "$out" "Capture ~/.gitconfig?"
+  assert_not_contains "$out" "public"
 }
 
 # Before each file's question, gitleaks scans it, besides macelium's own

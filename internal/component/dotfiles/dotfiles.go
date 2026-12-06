@@ -13,6 +13,7 @@ import (
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
+	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -27,7 +28,7 @@ type Component struct {
 	// Whether chezmoi's config was rendered from an older config template,
 	// and the diff of the targets chezmoi status lists, by target (Diffs).
 	configStale bool
-	diffs       map[string]FileDiff
+	diffs       map[string]gitdiff.File
 	// Whether chezmoi status listed a target an app lists, whose item is
 	// the app's.
 	appTargets bool
@@ -234,9 +235,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 // FileDiffs returns the diff of each target the last full Check found, by
 // its path on this Mac, and whether that Check settled them: it diffed
 // them, or it failed, leaving none to show.
-func (c *Component) FileDiffs() (map[string]FileDiff, bool) {
+func (c *Component) FileDiffs() (map[string]gitdiff.File, bool) {
 	if c.diffs == nil && c.chezmoi.Result == component.Error {
-		return map[string]FileDiff{}, true
+		return map[string]gitdiff.File{}, true
 	}
 	return c.diffs, c.diffs != nil
 }
@@ -257,7 +258,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	for _, item := range items {
 		switch {
 		case item.Key == staleConfigKey:
-			x.Heading("chezmoi init")
+			x.UI().Step("chezmoi init")
 			if x.Interactive("chezmoi", "init") != 0 {
 				return errors.New("chezmoi init failed")
 			}
@@ -281,7 +282,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		case len(scripts) > 0:
 			args = append(args, "--exclude", "scripts")
 		}
-		x.Heading("chezmoi apply")
+		x.UI().Step("chezmoi apply")
 		if x.Interactive("chezmoi", args...) != 0 {
 			if !c.scriptsApart {
 				return errors.New("chezmoi apply failed")

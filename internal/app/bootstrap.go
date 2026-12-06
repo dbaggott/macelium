@@ -365,7 +365,7 @@ func (s *Session) Bootstrap(checkout string, captured bool) int {
 		return 1
 	}
 	// The hooks scan commits and pushes made by hand in the checkout.
-	s.heading("Guard hooks")
+	s.ui().Step("Guard hooks")
 	switch skipped, err := guard.NewComponent().Install(s.executor(), s.env()); {
 	case err != nil:
 		s.recordStep("Guard hooks", "failed")
@@ -393,12 +393,12 @@ func (s *Session) failedSteps() int {
 // then says how setup ended: failed when a step did, or stopped, as
 // execute does, having said why.
 func (s *Session) finishSetup(stopped bool) int {
-	s.println("\nSteps:")
+	s.ui().Rule("Steps")
 	for _, r := range s.stepResults {
 		s.printf("  %-7s %s\n", r.result, r.name)
 	}
 	failed := s.failedSteps()
-	s.println("\nManual steps:")
+	s.ui().Rule("Manual steps")
 	for _, line := range s.remaining() {
 		s.println("  - " + line)
 	}

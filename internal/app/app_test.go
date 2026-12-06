@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // A section's choices name how many of its items they update and where,
@@ -59,13 +59,13 @@ func TestChoiceKeysAndColorsNameTheVersionKept(t *testing.T) {
 		overridden bool
 		key, color string
 	}{
-		{component.Restore, false, "r", repoColor},
-		{component.Restore, true, "o", macColor},
-		{component.RestoreShared, true, "r", repoColor},
-		{component.AdoptAll, false, "m", macColor},
-		{component.AdoptAll, true, "m", macColor},
-		{component.AdoptLocal, false, "l", macColor},
-		{component.AdoptLocal, true, "l", macColor},
+		{component.Restore, false, "r", ui.Repo},
+		{component.Restore, true, "o", ui.Mac},
+		{component.RestoreShared, true, "r", ui.Repo},
+		{component.AdoptAll, false, "m", ui.Mac},
+		{component.AdoptAll, true, "m", ui.Mac},
+		{component.AdoptLocal, false, "l", ui.Mac},
+		{component.AdoptLocal, true, "l", ui.Mac},
 		{component.MergeBoth, false, "b", ""},
 		{component.Skip, true, "s", ""},
 	} {
@@ -201,32 +201,6 @@ func TestValidateStateFilesReparsesWhatTheManifestNames(t *testing.T) {
 	write("macelium.conf", "contract 1\nnonsense\n")
 	if err := validateStateFiles(root, []string{"macelium.conf"}); err == nil || !strings.Contains(err.Error(), "holds more than declarations") {
 		t.Errorf("macelium.conf: %v", err)
-	}
-}
-
-// A diff's side labels give way to the legend, but a line of the file that
-// reads like one is shown as it is.
-func TestPrintDiffReplacesOnlyTheHeadersWithTheLegend(t *testing.T) {
-	var out strings.Builder
-	s := &Session{Out: &out, repoName: "state"}
-	s.printDiff(dotfiles.FileDiff{Lines: []string{"--- this Mac", "+++ repo", "@@ -1,2 +1,2 @@", "--- this Mac", "+++ repo"}}, 0)
-	want := "  │ - only on this Mac   + only in state\n  │ line 1\n  │ --- this Mac\n  │ +++ repo\n"
-	if out.String() != want {
-		t.Errorf("printDiff printed\n%s\nwant\n%s", out.String(), want)
-	}
-}
-
-// A hunk's header gives way to where it starts, and its context.
-func TestHunkLocation(t *testing.T) {
-	for header, want := range map[string]string{
-		`@@ -34,8 +34,7 @@     "dnbg-workflow@dnbg": {`: `line 34 · in "dnbg-workflow@dnbg": {`,
-		"@@ -1,2 +3 @@":   "line 3",
-		"@@ -5,2 +0,0 @@": "line 5",
-		"not a header @@": "not a header @@",
-	} {
-		if got := hunkLocation(header); got != want {
-			t.Errorf("%q: got %q, want %q", header, got, want)
-		}
 	}
 }
 

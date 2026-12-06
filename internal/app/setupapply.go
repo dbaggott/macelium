@@ -203,7 +203,6 @@ func (s *Session) setupDecide(secs []section, silent []entry, auto []decision) (
 		{Label: choiceSectionBySection, Key: 'g'},
 		{Label: choiceStopHere, Key: 'x'},
 	}
-	s.println()
 	i, ok := s.pickOrStop(term.Menu{Question: "How do you want to set up this Mac?", Choices: choices, Default: term.NoDefault})
 	if !ok {
 		return nil, 1, false

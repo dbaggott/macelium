@@ -20,8 +20,10 @@ var _ staterepo.UI = changeSetUI{}
 
 func (s *Session) changeSetUI() changeSetUI { return changeSetUI{s.executor()} }
 
-func (x changeSetUI) Ask(q string, def bool) (bool, bool) { return x.s.askYes(q, def) }
-func (x changeSetUI) Value(q, def string) (string, bool)  { return x.s.ask(q, def) }
+func (x changeSetUI) Ask(q string, def bool, whole func()) (bool, bool) {
+	return x.s.askYesShowing(q, def, whole)
+}
+func (x changeSetUI) Value(q, def string) (string, bool) { return x.s.ask(q, def) }
 func (x changeSetUI) Choose(q string, options []string) (int, bool) {
 	return x.s.choose(q, term.NoDefault, options...)
 }

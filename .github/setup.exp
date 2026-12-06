@@ -43,7 +43,7 @@ expect {
     } elseif {[regexp {^What source control provider do you use\?$} $question]} {
       send "\033\[B\r"
     } elseif {[regexp {(Set up this Mac from that clone|out of the state repo|Pull them first)\?$} $question] ||
-              [regexp {^(Capture ~/|Commit this and push it to ).*\?$} $question]} {
+              [regexp {^(Capture ~/|Commit this and push it to )} $question]} {
       send "y"
     } elseif {[regexp {so you can push changes from this machine\?$} $question]} {
       send "n"
@@ -60,10 +60,10 @@ expect {
     }
     exp_continue
   }
-  -ex {git URL: } { send "$env(STATE_URL)\r"; exp_continue }
-  -re {Where do you want to (clone|keep) the [^\[]*\[} { send "\r"; exp_continue }
-  -re {^Git name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
-  -re {^Git email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
+  -re {git URL(?:\x1b\[[0-9;]*m)*: } { send "$env(STATE_URL)\r"; exp_continue }
+  -re {Where do you want to (clone|keep) the [^?]*\?(?:\x1b\[[0-9;]*m)* \[} { send "\r"; exp_continue }
+  -re {^(?:\x1b\[[0-9;]*m)*Git name(?:\x1b\[[0-9;]*m)*( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
+  -re {^(?:\x1b\[[0-9;]*m)*Git email(?:\x1b\[[0-9;]*m)*( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
   timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
   eof
 }

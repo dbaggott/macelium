@@ -194,7 +194,6 @@ func (s *Session) askSelfUpgrade(u component.SelfUpgrader, release component.Rel
 		s.printError(refusal)
 		choices = slices.Delete(choices, 1, 2)
 	}
-	s.println()
 	n, ok := s.pickOrStop(term.Menu{Question: availableLine(release) + ".", Choices: choices})
 	if !ok {
 		return selfStopped

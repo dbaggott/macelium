@@ -11,8 +11,9 @@ import (
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // KnownContract is the newest manifest contract this macelium reads.
@@ -47,7 +48,7 @@ type Session struct {
 	// that may not exist. A missing one skips its part.
 	stateBrewfile, stateSettings, stateApps, stateInitNotes string
 	// Each dotfile target's diff, once apply has read them.
-	fileDiffs map[string]dotfiles.FileDiff
+	fileDiffs map[string]gitdiff.File
 
 	// An instance of each registered component, in registry order.
 	components []component.Component
@@ -155,9 +156,10 @@ func (s *Session) printOutcome(outcome string) {
 	s.recordEnd("Outcome: " + line)
 }
 
-// heading prints a step's or a section's name as a heading.
-func (s *Session) heading(name string) {
-	s.printf("\n==> %s\n", name)
+// ui prints to the session's output all but plain text.
+func (s *Session) ui() ui.Printer {
+	f := s.outFile()
+	return ui.New(s.Out, f != nil && term.IsTerminal(f))
 }
 
 // printError prints a message to stderr, naming the command.

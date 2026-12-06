@@ -81,7 +81,7 @@ func (s *Session) planStatus() int {
 
 // planSections returns the components' own sections, in stage then
 // registry order, and the warnings about them.
-func (s *Session) planSections() (texts, warnings []string) {
+func (s *Session) planSections() (listed []component.Section, warnings []string) {
 	env := s.env()
 	for _, stage := range []component.Stage{component.Checkout, component.Machine} {
 		for _, c := range s.components {
@@ -90,12 +90,10 @@ func (s *Session) planSections() (texts, warnings []string) {
 			}
 			sections, w := c.Plan(env)
 			warnings = append(warnings, w...)
-			for _, section := range sections {
-				texts = append(texts, section.Text)
-			}
+			listed = append(listed, sections...)
 		}
 	}
-	return texts, warnings
+	return listed, warnings
 }
 
 // printFailedChecks prints each failed check's detail to stderr.
@@ -133,12 +131,15 @@ const noChangesLine = "No changes. This machine matches the state repo."
 // which apply installs without asking, and the upgrades'. The failed
 // checks, the warnings and the tally follow.
 func (s *Session) printPlan() {
-	texts, warnings := s.planSections()
+	listed, warnings := s.planSections()
 	secs, silent := sections(s.triageEntries())
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
-	for _, text := range texts {
-		s.printf("%s", text)
+	for _, l := range listed {
+		if len(l.Lines) > 0 {
+			s.ui().Rule(l.Title)
+			s.println(component.Indent(strings.Join(l.Lines, "\n")))
+		}
 	}
 	for _, sec := range secs {
 		s.printSection(sec)

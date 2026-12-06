@@ -509,6 +509,15 @@ test_apply_marks_no_upgrade_running_when_the_check_fails() {
   assert_not_contains "$out" "(running)"
 }
 
+test_apply_shows_a_change_of_mode_alone() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=$' M .run\n'
+  export STUB_CHEZMOI_DIFF=$'diff --git a/.run b/.run\nold mode 100644\nnew mode 100755\n'
+  run_tty e s -- "$tool" apply
+  assert_order "$out" "── 1 of 1 · ~/.run" "  │ old mode 100644" "  │ new mode 100755" "No changes made."
+  assert_not_contains "$out" "only on this Mac"
+}
+
 # A dotfile's line says which side changed and how, in that side's
 # counts; its screen shows its diff with the sides labeled, in a gutter, cut
 # short when long, and d shows it all, then the choices again.
@@ -525,7 +534,7 @@ test_apply_shows_a_files_diff_with_its_sides_labeled() {
   assert_order "$out" "2 files differ" "── Files (2)" "1.   ~/.zshrc   edited on this Mac   this Mac +40 −1" \
     "2.   ~/.vimrc   changed in state     state +1 −1" \
     "── 1 of 2 · ~/.zshrc · edited on this Mac" "- only on this Mac   + only in state" "line 1" "export EDITOR=vim" "-line 26" \
-    "… 14 more lines" "Show the whole diff  d" "-line 40" \
+    "… 13 more lines" "Show the whole diff  d" "-line 40" \
     "── 2 of 2 · ~/.vimrc · changed in state" "+set nonumber" "No changes made."
   assert_contains "$out" "  │ - only on this Mac   + only in state"
   assert_not_contains "$out" "+++ repo"

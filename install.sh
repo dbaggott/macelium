@@ -20,6 +20,17 @@ install_macelium() {
     return 1
   }
 
+  # How macelium's output looks (internal/ui), for what install.sh says
+  # before macelium is installed: step says what it is doing now, and
+  # finished what is done, or already was.
+  local bold='' green='' reset=''
+  if [[ -t 1 ]]; then
+    bold=$'\033[1m' reset=$'\033[0m'
+    [[ -n ${NO_COLOR:-} ]] || green=$'\033[32m'
+  fi
+  step() { printf '%s==> %s%s\n' "$bold" "$1" "$reset"; }
+  finished() { printf '%s✔%s %s\n' "$green" "${green:+$reset}" "$1"; }
+
   # Sets brew to the first of the prefixes Homebrew installs to that holds
   # it, or to nothing.
   local brew=''
@@ -84,10 +95,10 @@ install_macelium() {
     label=$(sed -n 's/^ *\* Label: \(Command Line Tools.*\)$/\1/p' <<<"$spun" | sort -V | tail -n 1)
     if [[ -z $label ]]; then
       rm -f "$placeholder"
-      echo "==> Command Line Tools for Xcode: Homebrew's installer installs them, and macOS shows no progress while it does, which can take 15 minutes or more"
+      echo "Command Line Tools for Xcode: Homebrew's installer installs them, and macOS shows no progress while it does, which can take 15 minutes or more"
       return 0
     fi
-    echo "==> Installing $label"
+    step "Installing $label"
     echo "    macOS shows no progress for this download, and it can take 15 minutes or more."
     # shellcheck disable=SC2024 # the terminal is sudo's input, not a file it writes
     sudo -v </dev/tty || {
@@ -105,7 +116,7 @@ install_macelium() {
       return 1
     fi
     rm -f "$placeholder"
-    echo "==> $label: installed"
+    finished "$label: installed"
   }
 
   # Upgrades macelium when its tap has a newer one, and says which version
@@ -121,9 +132,9 @@ install_macelium() {
     fi
     after=$(brew list --versions dbaggott/tap/macelium)
     if [[ $after == "$before" ]]; then
-      echo "==> macelium: already installed, the latest version (${after##* })"
+      finished "macelium: already installed, the latest version (${after##* })"
     else
-      echo "==> macelium: upgraded from ${before##* } to ${after##* }"
+      finished "macelium: upgraded from ${before##* } to ${after##* }"
     fi
   }
 
@@ -135,7 +146,7 @@ install_macelium() {
     for attempt in 1 2 3 4; do
       brew tap dbaggott/tap && return 0
       ((attempt < 4)) || break
-      echo "==> Tapping dbaggott/tap failed; trying again in 10 seconds"
+      echo "Tapping dbaggott/tap failed; trying again in 10 seconds"
       sleep 10
     done
     echo "install.sh: stopped: brew tap dbaggott/tap failed" >&2
@@ -147,14 +158,14 @@ install_macelium() {
   # macelium, on PATH.
   install_tools() {
     if command -v brew >/dev/null; then
-      echo "==> Homebrew: already installed"
+      finished "Homebrew: already installed"
     else
       find_brew
       if [[ -n $brew ]]; then
-        echo "==> Homebrew: already installed"
+        finished "Homebrew: already installed"
       else
         install_command_line_tools || return 1
-        echo "==> Installing Homebrew"
+        step "Installing Homebrew"
         /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/tty || {
           echo "install.sh: stopped: the Homebrew installer failed" >&2
           return 1
@@ -172,7 +183,7 @@ install_macelium() {
       upgrade_macelium || return 1
     else
       tap_macelium || return 1
-      echo "==> Installing macelium"
+      step "Installing macelium"
       brew install dbaggott/tap/macelium </dev/tty || {
         echo "install.sh: stopped: brew install dbaggott/tap/macelium failed" >&2
         return 1

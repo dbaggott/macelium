@@ -400,7 +400,7 @@ adopt_on_github() {
 test_triage_review_calls_out_a_public_repo_and_defaults_to_no() {
   adopt_on_github PUBLIC
   assert_contains "$STUB_LOG" "gh repo view github.com/example/state --json isEmpty,visibility"
-  assert_order "$out" "Visibility: PUBLIC. Anyone can read https://github.com/example/state" \
+  assert_order "$out" "Anyone can read it, and everything this pushes." \
     "Commit this and push it to https://github.com/example/state?" "❯ No" "declined at the review"
   [[ $(remote_commits) == 1 ]] || fail "it pushed"
 }
@@ -408,7 +408,7 @@ test_triage_review_calls_out_a_public_repo_and_defaults_to_no() {
 test_triage_review_of_a_private_repo_defaults_to_yes() {
   adopt_on_github PRIVATE
   assert_status 0
-  assert_order "$out" "Visibility: PRIVATE." "Commit this and push it to https://github.com/example/state?" "❯ Yes" "Apply complete"
+  assert_order "$out" "Private repo, branch " "Commit this and push it to https://github.com/example/state?" "❯ Yes" "Apply complete"
   [[ $(remote_commits) == 2 ]] || fail "it did not push"
 }
 
@@ -428,7 +428,7 @@ test_triage_review_is_not_answered_by_an_enter_typed_after_the_go_ahead() {
 
 test_triage_review_defaults_to_no_when_gh_cannot_say() {
   adopt_on_github
-  assert_order "$out" "Visibility: unknown, so this defaults to no" "❯ No" "declined at the review"
+  assert_order "$out" "Visibility unknown, so this defaults to no" "❯ No" "declined at the review"
   [[ $(remote_commits) == 1 ]] || fail "it pushed"
 }
 
@@ -437,7 +437,7 @@ test_triage_review_off_github_defaults_to_no_and_calls_no_gh() {
   export_author
   export STUB_BREW_UNLISTED_CASKS=firefox
   run_tty m y --after "Commit this and push it to" '' -- "$tool" apply
-  assert_contains "$out" "Visibility: unknown, so this defaults to no: $sandbox/state.git is not on github.com"
+  assert_contains "$out" "Visibility unknown, so this defaults to no: $sandbox/state.git is not on github.com"
   assert_contains "$out" "declined at the review"
   assert_not_contains "$STUB_LOG" "gh "
 }
@@ -490,7 +490,7 @@ test_triage_offers_the_editor_on_adopting_a_missing_entry_that_spans_lines_befor
   run_tty e m y y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Ready to apply " "Not adopted: Formula wget needs to be installed" \
-    "Open $state/Brewfile in your editor to make the change yourself?" "==> brew bundle" "Review: what this commits" "Apply complete"
+    "Open $state/Brewfile in your editor to make the change yourself?" "==> brew bundle" "Ready to push to" "Apply complete"
   assert_order "$STUB_LOG" "edit $state/Brewfile" "brew bundle --file=-"
   [[ $(grep -c "^edit " "$STUB_LOG") == 1 ]] || fail "the editor ran more than once"
   [[ $(brew_bundle_stdin 1) != *wget* ]] || fail "brew bundle read wget: $(brew_bundle_stdin 1)"

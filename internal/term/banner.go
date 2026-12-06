@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // The banner's mushrooms, each stage its rows, top first, of one odd width
@@ -51,7 +53,7 @@ func Banner(w io.Writer, version string) {
 		return
 	}
 	b := &banner{w: w, styles: map[byte]string{}}
-	if os.Getenv("NO_COLOR") == "" {
+	if ui.Colors() {
 		b.styles = map[byte]string{
 			'g': "\033[38;5;94m", 'h': "\033[38;5;180m", 't': "\033[1;38;5;230m", 's': "\033[38;5;223m",
 			'c': "\033[38;5;167m", 'd': "\033[1;38;5;231m", 'w': "\033[1;38;5;223m",

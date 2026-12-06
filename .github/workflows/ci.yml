@@ -243,8 +243,8 @@ jobs:
                   }
                   exp_continue
                 }
-                -re {^Git name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
-                -re {^Git email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
+                -re {^(?:\x1b\[[0-9;]*m)*Git name(?:\x1b\[[0-9;]*m)*( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
+                -re {^(?:\x1b\[[0-9;]*m)*Git email(?:\x1b\[[0-9;]*m)*( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
                 timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
                 eof
               }
@@ -438,7 +438,7 @@ jobs:
           for skipped in "Homebrew: already installed" "macelium: already installed" \
             "GitHub sign-in: not needed, git can read" "Clone: $HOME/.local/share/macelium/example is already a clone" \
             "GitHub sign-in: skipped"; do
-            grep -qF "==> $skipped" "$again" || {
+            grep -qF "$skipped" "$again" || {
               echo "the second run did not skip: $skipped"
               exit 1
             }
@@ -522,10 +522,14 @@ jobs:
 
           a1="$RUNNER_TEMP/a1.log"
           HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 2 | tee "$a1"
-          assert_lines "$a1" "Capturing this Mac into $HOME/.local/share/macelium/state" "Review: what this commits to $url" \
+          assert_lines "$a1" "Capturing this Mac into $HOME/.local/share/macelium/state" \
             "Scanning the staged changes in $HOME/.local/share/macelium/state for secrets (gitleaks)" \
             "Committing $HOME/.local/share/macelium/state" "Scanning the commits $url lacks for secrets (gitleaks)" "Pushing $HOME/.local/share/macelium/state to $url" \
             "Setting up this Mac from $HOME/.local/share/macelium/state"
+          grep -qF "Ready to push to $url" "$a1" || {
+            echo "A1: no review"
+            exit 1
+          }
           [[ -n $(git -C "$remote" for-each-ref) ]] || {
             echo "A1: nothing was pushed"
             exit 1
@@ -536,12 +540,10 @@ jobs:
           script -q /dev/null macelium plan </dev/null | tr -d '\r' | tee "$plan" || status=$?
           echo "plan exited $status"
           [[ $status != 1 ]]
-          for heading in "Files" "Homebrew: listed but not installed" "Homebrew: installed but not listed — keep or remove each"; do
-            if grep -qxF "$heading" "$plan"; then
-              echo "A1: plan lists differences under $heading"
-              exit 1
-            fi
-          done
+          if grep -E '── (Files|Homebrew|Installed without asking) \(' "$plan"; then
+            echo "A1: plan lists differences under the headings above"
+            exit 1
+          fi
 
           # A second run finds this Mac set up from the clone, and sets it up
           # again from there with no capture and no push.
