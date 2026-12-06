@@ -46,7 +46,7 @@ test_triage_macos_adopts_a_changed_key_for_all_macs_in_its_line_keeping_the_comm
   assert_status 0
   assert_order "$out" "1.   com.example.mac speed: 5 → 2" "1 of 1 · macOS settings" "  5 → 2 ($state/macos.sh)" \
     "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" "Skip for now  s" \
-    "Update state from this Mac   macos: com.example.mac speed: 5 → 2   (commits to state)" "Go ahead?" "Apply complete"
+    "Update state from this Mac" "macos: com.example.mac speed: 5 → 2" "Go ahead?" "Apply complete"
   [[ $(cat "$state/macos.sh") == $'# Keys\nsetting com.example.mac speed int 5 # fast\nsetting com.example.mac other int 1' ]] ||
     fail "macos.sh: $(cat "$state/macos.sh")"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -66,7 +66,7 @@ test_triage_macos_adopts_a_section_without_deleting_a_declaration() {
   assert_status 0
   assert_order "$out" "── macOS settings (3)" "gone: (not set) → x" "Touch ID for sudo: off → on" \
     "Update all 3 macOS settings on this Mac from state  r" "Update 1 macOS setting in state from this Mac, and go through the other" \
-    "Update state from this Mac   macos: com.example.mac speed: 5 → 2" "✔ Stop, change nothing" "No changes made."
+    "Update state from this Mac" "macos: com.example.mac speed: 5 → 2" "✔ Stop, change nothing" "No changes made."
   assert_order "$out" "── 1 of 2 · macOS settings" "(not set) → x ($state/macos.sh)" \
     "── 2 of 2 · macOS settings" "off → on ($state/macos.sh)" "── Ready to apply"
 }
@@ -207,8 +207,8 @@ test_triage_macos_leaves_an_overridden_key_out_of_the_sections_restore() {
   assert_order "$out" "── macOS settings (2)" "speed: 5 → 3 (asked on its own)" \
     "Update 1 macOS setting on this Mac from state, and go through the other" "Decide each separately  e" \
     "1 of 1 · macOS settings" "  This Mac: 5" "Update this Mac from its override  o" \
-    "Update this Mac from state          macos: com.example.mac other: 9 → 1" \
-    "Update this Mac from its override   macos: com.example.mac speed: 5 → 3"
+    "Update this Mac from state" "macos: com.example.mac other: 9 → 1" \
+    "Update this Mac from its override" "macos: com.example.mac speed: 5 → 3"
   assert_contains "$STUB_LOG" "defaults write com.example.mac speed -int 3"
   assert_contains "$STUB_LOG" "defaults write com.example.mac other -int 1"
 }

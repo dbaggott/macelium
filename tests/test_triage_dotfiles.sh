@@ -42,7 +42,7 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Update state from this Mac  m" \
-    "Update state from this Mac   ~/.config/app/plain   (commits to state)" "Apply complete"
+    "Update state from this Mac" "~/.config/app/plain" "Apply complete"
   assert_not_contains "$out" "on this Mac only"
   assert_contains "$STUB_LOG" "chezmoi --source $state/home re-add $HOME/.config/app/plain"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
@@ -91,7 +91,7 @@ test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_ma
   run_tty e l y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Update state from this Mac  m" \
-    "Keep this Mac's version on this Mac only  l" "Keep this Mac's version on this Mac only   ~/.zshrc" "Apply complete"
+    "Keep this Mac's version on this Mac only  l" "Keep this Mac's version on this Mac only" "~/.zshrc" "Apply complete"
   [[ $(cat "$HOME/.zshrc.local") == $'export A=1\nexport B=2' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/.zshrc.local")"
   assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.zshrc"
@@ -148,7 +148,7 @@ test_triage_dotfiles_asks_about_a_stale_config_on_its_own_and_restores_it_with_c
   assert_status 0
   assert_order "$out" "1.   ~/.zshrc           changed in state" "2.   chezmoi's config   from an older config template (asked on its own)" "Update 1 file on this Mac from state, and go through the other 1  r" \
     "1 of 1 · chezmoi's config · from an older config template" "rendered from an older config template → the config template as it is" \
-    "Skip for now  s" "Ready to apply" "Update this Mac from state   ~/.zshrc" "                         chezmoi's config" \
+    "Skip for now  s" "Ready to apply" "Update this Mac from state" "~/.zshrc" "    chezmoi's config" \
     "Go ahead?" "Apply complete"
   assert_order "$STUB_LOG" "chezmoi init" "chezmoi apply --force"
 }
@@ -184,7 +184,8 @@ test_triage_dotfiles_counts_the_changes_of_the_side_that_changed() {
 
 # A file edited on both sides is marked in its section's list and on its
 # own screen, a bulk choice says whose edits it loses, and so does the
-# go-ahead summary for each such file. Only the ⚠ is yellow.
+# go-ahead summary for each such file whose edits on this Mac it loses.
+# Only the ⚠ is yellow.
 test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   dotfile .config/app/plain dot_config/app/plain $'shared\n' $'shared\nmine\n'
   # What chezmoi last wrote of the file is not what it renders now.
@@ -194,17 +195,19 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   assert_order "$out" "── Files (1)" "1.   ~/.config/app/plain   ⚠ edited on both sides" \
     "Update this file on this Mac from state (⚠ loses edits on this Mac)  r" \
     "Update this file in state from this Mac (⚠ loses edits in state)  m" \
-    "── Ready to apply" "Update state from this Mac   ~/.config/app/plain ⚠ loses edits in state" \
+    "── Ready to apply" "Update state from this Mac" "~/.config/app/plain" \
     "✔ Stop, change nothing"
   assert_contains "$sandbox/typescript" $'~/.config/app/plain   \033[1m\033[33m⚠\033[0m edited on both sides'
-  assert_contains "$sandbox/typescript" $'~/.config/app/plain \033[1m\033[33m⚠\033[0m loses edits in state'
+  # The summary leaves out edits lost in state, whose history keeps them.
+  assert_not_contains <(sed -n '/Ready to apply/,$p' "$out") "loses edits in state"
   assert_not_contains "$sandbox/typescript" $'\033[33m~/.config/app/plain'
   assert_not_contains "$sandbox/typescript" $'\033[33medited on both sides'
 
   run_tty e r n -- "$tool" apply
   assert_status 0
   assert_order "$out" "── 1 of 1 · ~/.config/app/plain · ⚠ edited on both sides" "✔ Update this Mac from state" \
-    "Update this Mac from state   ~/.config/app/plain ⚠ loses edits on this Mac" "✔ Stop, change nothing"
+    "Update this Mac from state" "~/.config/app/plain ⚠ loses edits on this Mac" "✔ Stop, change nothing"
+  assert_contains "$sandbox/typescript" $'~/.config/app/plain \033[1m\033[33m⚠\033[0m loses edits on this Mac'
   assert_contains "$sandbox/typescript" $'\033[1m── 1 of 1 · ~/.config/app/plain · \033[1m\033[33m⚠\033[0m\033[1m edited on both sides'
 
   assert_not_contains "$STUB_LOG" "re-add"
@@ -279,7 +282,7 @@ test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {
     "── 1 of 1 · ~/.config/app/plain · ⚠ edited on both sides" \
     "Changed on this Mac" "-two" "+TWO" "Changed in state" "-seven" "+SEVEN" "+nine" \
     "Merge both  b" "Compare the two copies  c" "- only on this Mac   + only in state" "✔ Merge both" \
-    "── Ready to apply" "Merge both   ~/.config/app/plain   (commits to state)" \
+    "── Ready to apply" "Merge both (commits to state)" "~/.config/app/plain" \
     "Merged both sides' edits into $HOME/.config/app/plain" "Apply complete"
   assert_not_contains "$out" "Edits overlap"
   local merged=$'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\nnine'
