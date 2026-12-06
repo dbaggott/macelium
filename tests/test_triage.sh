@@ -38,11 +38,12 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
   assert_status 0
   assert_order "$out" "1 file differs · 1 Homebrew item differs" "── Files (1) " "1.   ~/.zshrc   changed in state" \
     "Update this file on this Mac from state  r" "Decide each separately  e" "Skip for now  s" "↑↓ move · enter or letter to choose · esc quit" \
-    "── Homebrew (1) " "1.   formula extra" "Update this Homebrew item in state from this Mac  m" \
+    "── Homebrew (1) " "1.   formula extra" "Add this Homebrew item to state  m" \
     "1 of 1 · Homebrew" "installed → not listed" "Update this Mac from state (removes it)  r" \
-    "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" \
+    "Add this package to state  m" "Add this package to Brewfile.local (this Mac only)  l" \
     "Skip for now  s" "choose one first: ↑↓ or a letter" "✔ Skip for now" \
     "── Ready to apply " "Update this Mac from state" "    ~/.zshrc" "Skip for now" "brew: formula extra" "Go ahead?" "Apply complete"
+  assert_not_contains "$out" "Ignore"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_not_contains "$STUB_LOG" "brew uninstall"
 }
@@ -65,7 +66,7 @@ test_triage_adopts_an_unlisted_cask_for_all_macs_in_one_commit() {
   before=$(remote_commits)
   run_tty m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Ready to apply" "Update state from this Mac" "brew: cask firefox"
+  assert_order "$out" "── Ready to apply" "Add to state" "brew: cask firefox"
   assert_contains "$out" "Apply complete"
   [[ $(cat "$state/Brewfile") == $'# Browsers\ncask "chrome" # work\ncask "firefox"\n\n# Tools\nbrew "hello"' ]] ||
     fail "Brewfile: $(cat "$state/Brewfile")"
@@ -99,7 +100,7 @@ test_triage_adopts_an_unlisted_entry_for_this_mac_only_with_no_commit() {
   [[ $(stat -f %Lp "$(overlay Brewfile.local)") == 600 ]] || fail "mode $(stat -f %Lp "$(overlay Brewfile.local)")"
   [[ $(git -C "$state" rev-parse HEAD) == "$before" ]] || fail "it committed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
-  assert_contains "$out" "Written on this Mac only: $(overlay Brewfile.local)"
+  assert_order "$out" "── Ready to apply" "Add to this Mac only" "brew: cask firefox" "Written on this Mac only: $(overlay Brewfile.local)"
 }
 
 # A missing entry is never in the section's adoption, which would remove
@@ -110,7 +111,8 @@ test_triage_offers_no_section_adoption_of_missing_entries() {
   run_tty s y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Homebrew (2)" "Update all 2 Homebrew items on this Mac from state  r" "Decide each separately  e" "✔ Skip for now"
-  assert_not_contains "$out" "Update state from this Mac"
+  assert_not_contains "$out" "Remove"
+  assert_not_contains "$out" "Ignore"
 }
 
 # The section's adoption covers what it can and goes through the rest one
@@ -122,9 +124,9 @@ test_triage_adopts_a_section_for_all_macs_and_goes_through_the_rest() {
   run_tty m s n -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Homebrew (2)" "Update 1 Homebrew item on this Mac from state, and go through the other" \
-    "Update 1 Homebrew item in state from this Mac, and go through the other" "✔ Update 1 Homebrew item in state from this Mac" \
+    "Add 1 Homebrew item to state, and go through the other" "✔ Add 1 Homebrew item to state" \
     "── 1 of 1 · Homebrew" "not installed → listed" "✔ Skip for now" \
-    "Update state from this Mac" "brew: formula extra" "Skip for now" "brew: Formula wget" "✔ Stop, change nothing" "No changes made."
+    "Add to state" "brew: formula extra" "Skip for now" "brew: Formula wget" "✔ Stop, change nothing" "No changes made."
   assert_not_contains "$out" "(asked on its own)"
 }
 
@@ -144,8 +146,10 @@ test_triage_answers_each_kind_of_question_with_arrow_keys() {
 test_triage_adopts_a_missing_entry_for_this_mac_only_as_an_exclusion() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n'
   export STUB_BREW_MISSING='Formula wget'
-  run_tty e l y -- "$tool" apply
+  run_tty e i y -- "$tool" apply
   assert_status 0
+  assert_order "$out" "Update this Mac from state  r" "Remove this package from state  m" "Ignore this package on this Mac  i" "Skip for now  s" \
+    "── Ready to apply" "Ignore on this Mac" "brew: Formula wget"
   [[ $(cat "$(overlay Brewfile.exclude)") == 'brew "wget"' ]] || fail "Brewfile.exclude: $(cat "$(overlay Brewfile.exclude)")"
   [[ $(stat -f %Lp "$(overlay Brewfile.exclude)") == 600 ]] || fail "mode $(stat -f %Lp "$(overlay Brewfile.exclude)")"
   [[ $(brew_bundle_stdin 1) != *wget* ]] || fail "brew bundle read wget: $(brew_bundle_stdin 1)"
@@ -158,7 +162,9 @@ test_triage_adopts_a_missing_entry_from_brewfile_local_for_this_mac_only_by_dele
   export STUB_BREW_MISSING='Formula tree'
   run_tty e l y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Update this Mac from state  r" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
+  assert_order "$out" "Update this Mac from state  r" "Remove this package from Brewfile.local  l" "Skip for now  s" \
+    "── Ready to apply" "Remove from Brewfile.local" "brew: Formula tree"
+  assert_not_contains "$out" "Ignore"
   [[ $(cat "$(overlay Brewfile.local)") == $'# mine\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
   [[ ! -e $(overlay Brewfile.exclude) ]] || fail "it wrote an exclusion"
 }
@@ -240,7 +246,7 @@ test_triage_runs_no_command_while_it_asks() {
   local planned ran
   planned=$(sort "$STUB_LOG")
   : >"$STUB_LOG"
-  run_tty e r e m l n -- "$tool" apply
+  run_tty e r e m i n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes made."
   ran=$(sort "$STUB_LOG")
@@ -558,7 +564,7 @@ test_triage_puts_back_brewfile_local_when_a_later_edit_is_declined() {
 test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_only_that_no_exclusion_matches() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
-  run_tty e l -- "$tool" apply
+  run_tty e i -- "$tool" apply
   assert_status 1
   assert_order "$out" "which were skipped, or adopted with no edit that can stop it:" \
     'installed — brew "wget" is not on a single line of its own' "macelium apply: stopped: no changes made"

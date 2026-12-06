@@ -12,8 +12,8 @@ import (
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
-// A section's choices name how many of its items they update and where,
-// and warn when some is a file edited on both sides.
+// A section's choices name how many of its items they update, add or ignore
+// and where, and warn when some is a file edited on both sides.
 func TestBulkLabelNamesTheItemsAndWarnsOfLostEdits(t *testing.T) {
 	files := noun{"file", "files"}
 	restore, adopt := component.Restore, component.AdoptAll
@@ -36,12 +36,27 @@ func TestBulkLabelNamesTheItemsAndWarnsOfLostEdits(t *testing.T) {
 		{restore, 1, 1, true, "Update this file on this Mac from macelium-state (⚠ loses edits on this Mac)"},
 		{adopt, 2, 3, true, "Update 2 files in macelium-state from this Mac, and go through the other 1 (⚠ loses edits in macelium-state)"},
 	} {
-		if got := bulkLabel(c.r, "macelium-state", files, c.n, c.askable, c.bothSides); got != c.want {
+		if got := bulkLabel(c.r, "macelium-state", files, c.n, c.askable, false, c.bothSides); got != c.want {
 			t.Errorf("bulkLabel(%s, %d of %d, %v) = %q, want %q", c.r, c.n, c.askable, c.bothSides, got, c.want)
 		}
 	}
-	if got := bulkLabel(restore, "s", itemNoun(&unnamedComponent{}), 1, 1, false); got != "Update this item on this Mac from s" {
+	if got := bulkLabel(restore, "s", itemNoun(&unnamedComponent{}), 1, 1, false, false); got != "Update this item on this Mac from s" {
 		t.Errorf("a component outside sectionNames: %q", got)
+	}
+	for _, c := range []struct {
+		r          component.Resolution
+		n, askable int
+		want       string
+	}{
+		{adopt, 9, 9, "Add all 9 files to macelium-state"},
+		{adopt, 1, 1, "Add this file to macelium-state"},
+		{adopt, 4, 9, "Add 4 files to macelium-state, and go through the other 5"},
+		{component.Ignore, 9, 9, "Ignore all 9 files on this Mac"},
+		{component.Ignore, 4, 9, "Ignore 4 files on this Mac, and go through the other 5"},
+	} {
+		if got := bulkLabel(c.r, "macelium-state", files, c.n, c.askable, c.r == adopt, false); got != c.want {
+			t.Errorf("bulkLabel(%s, %d of %d) of new items = %q, want %q", c.r, c.n, c.askable, got, c.want)
+		}
 	}
 }
 
@@ -66,6 +81,7 @@ func TestChoiceKeysAndColorsNameTheVersionKept(t *testing.T) {
 		{component.AdoptAll, true, "m", ui.Mac},
 		{component.AdoptLocal, false, "l", ui.Mac},
 		{component.AdoptLocal, true, "l", ui.Mac},
+		{component.Ignore, false, "i", ui.Mac},
 		{component.MergeBoth, false, "b", ""},
 		{component.Skip, true, "s", ""},
 	} {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -130,6 +131,42 @@ func readExclusions(path string) ([]exclusion, error) {
 		return nil, fmt.Errorf("these lines of the exclusion file are not a brew, cask or tap line naming one entry:\n%s", strings.Join(wrong, "\n"))
 	}
 	return exclusions, nil
+}
+
+// Excluded returns the entries the exclusion file names, each once, its Key
+// for Unexclude.
+func Excluded(home string) ([]component.Ignored, error) {
+	exclusions, err := readExclusions(ExcludeFile(home))
+	if err != nil {
+		return nil, err
+	}
+	var out []component.Ignored
+	for _, e := range exclusions {
+		kind := e.kind
+		if kind == "brew" {
+			kind = "formula"
+		}
+		entry := component.Ignored{Key: e.kind + ":" + e.name, Name: kind + " " + e.name}
+		if !slices.Contains(out, entry) {
+			out = append(out, entry)
+		}
+	}
+	return out, nil
+}
+
+// Unexclude deletes from the exclusion file every line of the entries that
+// keys, Excluded's, name.
+func Unexclude(home string, keys []string) error {
+	path := ExcludeFile(home)
+	text, err := component.ReadText(path)
+	if err != nil {
+		return err
+	}
+	lines := slices.DeleteFunc(strings.SplitAfter(text, "\n"), func(line string) bool {
+		m := entryLine.FindStringSubmatch(strings.TrimSpace(line))
+		return m != nil && slices.Contains(keys, m[1]+":"+m[2]+m[3])
+	})
+	return component.WriteOverlay(path, strings.Join(lines, ""))
 }
 
 // simpleEntry returns the kind and name of a Brewfile entry whose whole

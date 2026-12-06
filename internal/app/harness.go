@@ -13,6 +13,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
+	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/run"
@@ -64,6 +65,14 @@ func init() {
 func init() {
 	if path := os.Getenv("MACELIUM_HARNESS_SUDO_LOCAL"); path != "" {
 		macos.SudoLocal = path
+	}
+}
+
+// The test build's folder that casks install apps in,
+// MACELIUM_HARNESS_APPLICATIONS when set.
+func init() {
+	if path := os.Getenv("MACELIUM_HARNESS_APPLICATIONS"); path != "" {
+		brew.Applications = path
 	}
 }
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Records the call, and appends any Brewfile it reads on stdin to $STUB_BREW_STDIN after a line naming the
-# call. `bundle cleanup` lists $STUB_BREW_UNLISTED, a formula a line, and $STUB_BREW_UNLISTED_CASKS, a cask a
-# line, as installed but not listed, and fails when $STUB_BREW_CLEANUP_FAILS is set; `bundle check` lists $STUB_BREW_MISSING, an entry a line as brew bundle
+# call. `bundle cleanup` lists $STUB_BREW_UNLISTED, a formula a line, $STUB_BREW_UNLISTED_CASKS, a cask a
+# line, and $STUB_BREW_UNLISTED_TAPS, a tap a line, as installed but not listed, and fails when $STUB_BREW_CLEANUP_FAILS is set; `bundle check` lists $STUB_BREW_MISSING, an entry a line as brew bundle
 # check names it ("Formula <name>"), as not installed, $STUB_BREW_UNMET, a line each as brew bundle check words
 # it ("Formula <name> needs to be unlinked."), and without --no-upgrade $STUB_BREW_OUTDATED, an entry a line
 # named as in $STUB_BREW_MISSING, as having an upgrade; every other check finds nothing. `list --pinned
@@ -15,8 +15,9 @@
 # is set. `outdated --json=v2` with no formula named prints $STUB_BREW_OUTDATED_VERSIONS as its JSON, a line each,
 # "<formula|cask> <name> <installed> <newest>", and exits 1 when it lists any. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP, $HOMEBREW_BUNDLE_CASK_SKIP and
 # $HOMEBREW_BUNDLE_NO_UPGRADE when they are set. `info --cask --json=v2 <cask>...` prints the JSON of each cask
-# named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", and fails when
-# $STUB_BREW_INFO_FAILS is set.
+# named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", --installed being named
+# for the installed casks'. It fails, calling the cask unavailable, when $STUB_BREW_INFO_FAILS is set, and
+# with $STUB_BREW_INFO_ERROR when that is.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
   [[ -n ${STUB_BREW_DUMP:-} ]] && printf '%s\n' "$STUB_BREW_DUMP"
@@ -49,6 +50,10 @@ case ${1:-} in
   info)
     if [[ -n ${STUB_BREW_INFO_FAILS:-} ]]; then
       echo "Error: Cask '${!#}' is unavailable." >&2
+      exit 1
+    fi
+    if [[ -n ${STUB_BREW_INFO_ERROR:-} ]]; then
+      echo "Error: $STUB_BREW_INFO_ERROR" >&2
       exit 1
     fi
     casks=''
@@ -137,7 +142,11 @@ case ${1:-} in
           echo "Would uninstall formulae:"
           printf '%s\n' "$STUB_BREW_UNLISTED"
         fi
-        [[ -z ${STUB_BREW_UNLISTED_CASKS:-}${STUB_BREW_UNLISTED:-} ]] || exit 1
+        if [[ -n ${STUB_BREW_UNLISTED_TAPS:-} ]]; then
+          echo "Would untap:"
+          printf '%s\n' "$STUB_BREW_UNLISTED_TAPS"
+        fi
+        [[ -z ${STUB_BREW_UNLISTED_CASKS:-}${STUB_BREW_UNLISTED:-}${STUB_BREW_UNLISTED_TAPS:-} ]] || exit 1
         ;;
       --file=*)
         [[ -n ${HOMEBREW_BUNDLE_BREW_SKIP:-} ]] && echo "HOMEBREW_BUNDLE_BREW_SKIP=$HOMEBREW_BUNDLE_BREW_SKIP" >>"$STUB_LOG"

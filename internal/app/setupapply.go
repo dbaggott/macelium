@@ -204,8 +204,9 @@ func (s *Session) goOnLine() string {
 
 // installEverything decides each item as a section's choice to update this
 // Mac from the state repo does, and the silent entries Restore. It skips
-// without asking an item whose restore removes something from this Mac,
-// such as a package only this Mac has, and asks about each other item
+// without asking an item that can be ignored, left for the next apply, and
+// one whose restore removes something from this Mac, such as a package only
+// this Mac has, and asks about each other item
 // apart, those to ask about alone among them, such as a file chezmoi never
 // wrote.
 func (s *Session) installEverything(secs []section, silent []entry) ([]decision, int, bool) {
@@ -214,7 +215,7 @@ func (s *Session) installEverything(secs []section, silent []entry) ([]decision,
 	for _, sec := range secs {
 		for _, e := range sec.entries {
 			switch {
-			case len(e.choices()) == 1:
+			case len(e.choices()) == 1, e.item.Offers(component.Ignore):
 				decisions = append(decisions, decision{entry: e, choice: component.Skip})
 			case e.restorable():
 				decisions = append(decisions, decision{entry: e, choice: component.Restore})
