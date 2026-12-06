@@ -103,7 +103,7 @@ test_triage_mise_adopts_for_all_macs_but_leaves_a_global_config_differing_from_i
   [[ $(cat "$(shared_config)") == "$edited" ]] || fail "config.toml: $(cat "$(shared_config)")"
   run plan
   assert_status 2
-  assert_contains "$out" "MM .config/mise/config.toml"
+  assert_order "$out" "── Files (1)" "1.   ~/.config/mise/config.toml   edited on this Mac"
 }
 
 test_triage_mise_refuses_a_runtime_whose_unuse_removes_nothing() {

@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and err
-# plan's warnings about per-machine Brewfiles it does not read, and its
-# comparison of the macOS settings.
+# plan's warnings about per-machine Brewfiles it does not read, its
+# comparison of the macOS settings, and its lists of what differs.
 
 test_plan_warns_when_local_brewfile_has_no_state_brewfile() {
   make_state macelium.conf $'contract 1\n'
@@ -98,4 +98,85 @@ test_plan_names_a_newer_macelium_first() {
   assert_not_contains "$out" "→ 0.99.0"
   assert_not_contains "$STUB_LOG" "brew update"
   assert_not_contains "$STUB_LOG" "brew outdated"
+}
+
+# plan prints apply's lists of what differs, without its questions.
+
+# Takes a file of output, \r and escapes kept or not. Prints the section
+# lists in it: each rule but an item's, the go-ahead summary's and the
+# silent entries', with the lines under it up to a blank line.
+section_lists() {
+  tr -d '\r' <"$1" | awk '
+    /^(\033\[[0-9;]*m)*── / { keep = ($0 !~ /── ([0-9]+ of [0-9]+|Ready to apply|Installed without asking) /) }
+    /^$/ { keep = 0 }
+    keep'
+}
+
+# A file edited on both sides, one with a diff to count, an unlisted cask,
+# a macOS setting, a missing guard hook, which apply installs without
+# asking, and an upgrade.
+drift_state() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_config/app/plain $'shared\n' \
+    Brewfile $'brew "hello"\n' macos.sh $'setting com.example greeting string hello\n'
+  mkdir -p "$HOME/.config/app"
+  printf 'shared\nmine\n' >"$HOME/.config/app/plain"
+  rm "$(git -C "$state" rev-parse --path-format=absolute --git-path hooks)/pre-push"
+  export STUB_CHEZMOI_STATUS=$'MM .config/app/plain\n M .zshrc\n' STUB_CHEZMOI_SOURCES=$'.config/app/plain\tdot_config/app/plain'
+  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
+  export STUB_CHEZMOI_DIFF=$'diff --git a/.zshrc b/.zshrc\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1 +1,2 @@\n-old\n+new\n+more\n'
+  export STUB_BREW_UNLISTED_CASKS=firefox STUB_BREW_OUTDATED='Formula hello'
+}
+
+test_plan_prints_the_section_lists_apply_prints_before_its_questions() {
+  drift_state
+  # Each section skipped, the upgrade chosen, and the go-ahead declined.
+  run_tty s s s u n -- "$tool" apply
+  assert_status 0
+  assert_contains "$out" "No changes made."
+  local applied planned
+  applied=$(section_lists "$sandbox/typescript")
+  [[ $applied == *$'\033[1m── Files (2) '* && $applied == *'── Homebrew upgrades (1) '* ]] || fail "apply's lists: $applied"
+  # On a terminal, in color, as apply draws them.
+  run_tty -- "$tool" plan
+  assert_status 2
+  planned=$(section_lists "$sandbox/typescript")
+  [[ $planned == "$applied" ]] || fail "plan's lists differ from apply's: $(diff <(echo "$applied") <(echo "$planned") | cat -v)"
+  # Off a terminal, without color.
+  run_tty s s s u n -- "$tool" apply
+  applied=$(section_lists "$out")
+  run plan
+  assert_status 2
+  planned=$(section_lists "$out")
+  [[ $planned == "$applied" ]] || fail "plan's lists differ from apply's: $(diff <(echo "$applied") <(echo "$planned"))"
+  if grep -q $'\033' "$out"; then fail "plan drew escapes off a terminal"; fi
+}
+
+test_plan_lists_the_upgrades_once_after_the_sections_and_names_each_silent_entry() {
+  drift_state
+  run plan
+  assert_status 2
+  assert_order "$out" "── macOS settings (1)" "── Installed without asking (1) " "1.   pre-push hook   missing" \
+    "── Homebrew upgrades (1) " "Formulae:" "hello" "Plan: 4 to change, 1 to upgrade, 1 undecided."
+  local n
+  n=$(grep -c "Homebrew upgrades" "$out")
+  ((n == 1)) || fail "the upgrades are listed $n times"
+  assert_not_contains "$out" "upgrades available"
+  # Lists, not diffs.
+  assert_not_contains "$out" "@@"
+  assert_not_contains "$out" "+more"
+}
+
+# A chezmoi diff that fails is the dotfiles check's failure, said once: the
+# files are still listed, with no counts.
+test_plan_reports_a_failed_chezmoi_diff_once() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_CHEZMOI_DIFF_FAILS=1
+  run plan
+  assert_status 1
+  assert_contains "$err" "Check 'chezmoi' failed: \`chezmoi diff\` exited 1"
+  assert_not_contains "$err" "could not show the dotfiles' diffs"
+  assert_order "$out" "── Files (1)" "1.   ~/.zshrc   changed in state" "Partial plan (error)"
+  local n
+  n=$(grep -c "^chezmoi diff" "$STUB_LOG")
+  ((n == 1)) || fail "ran chezmoi diff $n times"
 }

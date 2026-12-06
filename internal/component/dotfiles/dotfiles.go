@@ -24,9 +24,9 @@ var statusLine = regexp.MustCompile(`^[ ADMR]{2} `)
 type Component struct {
 	chezmoi component.Check
 	// Whether chezmoi's config was rendered from an older config template,
-	// and the diff of the targets chezmoi status lists.
+	// and the diff of the targets chezmoi status lists, by target (Diffs).
 	configStale bool
-	diff        string
+	diffs       map[string]FileDiff
 	// Whether chezmoi status listed a target an app lists, whose item is
 	// the app's.
 	appTargets bool
@@ -148,7 +148,7 @@ func sourceDir(repo string) string {
 // app lists is the app's item, not one of these.
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
-	c.configStale, c.diff, c.appTargets = false, "", false
+	c.configStale, c.diffs, c.appTargets = false, nil, false
 	c.stateRead, c.written, c.both, c.sides = false, nil, nil, nil
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
@@ -185,26 +185,27 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 	c.chezmoi.Found(items)
 	if full && (targets > 0 || c.appTargets) {
-		color := "false"
-		if env.Color {
-			color = "true"
-		}
-		out, status := run.Capture(nil, "chezmoi", "diff", "--no-pager", "--color="+color)
-		if status != 0 {
-			c.chezmoi.Fail(run.Failure("chezmoi diff", out, status))
+		if d, err := Diffs(env); err != nil {
+			c.chezmoi.Fail(err.Error())
 		} else {
-			c.diff = out
+			c.diffs = d
 		}
 	}
 }
 
-func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
-	text := component.List("Files", component.Summaries(c.chezmoi.Items))
-	// The diff is of every target, so it is shown only with one listed.
-	if c.diff != "" && (len(c.chezmoi.Items) > 0 || c.appTargets) {
-		text += "\n" + c.diff + "\n"
+// FileDiffs returns the diff of each target the last full Check found, by
+// its path on this Mac, and whether that Check settled them: it diffed
+// them, or it failed, leaving none to show.
+func (c *Component) FileDiffs() (map[string]FileDiff, bool) {
+	if c.diffs == nil && c.chezmoi.Result == component.Error {
+		return map[string]FileDiff{}, true
 	}
-	return []component.Section{{Text: text}}, nil
+	return c.diffs, c.diffs != nil
+}
+
+// Plan returns no sections: plan lists the files as apply does.
+func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
+	return nil, nil
 }
 
 // Restore regenerates a stale config with chezmoi init, then runs chezmoi

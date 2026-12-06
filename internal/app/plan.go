@@ -78,9 +78,9 @@ func (s *Session) planStatus() int {
 	return 0
 }
 
-// planSections returns plan's sections, in stage then registry order, the
-// advisory ones apart, and the warnings about them.
-func (s *Session) planSections() (main, advisory, warnings []string) {
+// planSections returns the components' own sections, in stage then
+// registry order, and the warnings about them.
+func (s *Session) planSections() (texts, warnings []string) {
 	env := s.env()
 	for _, stage := range []component.Stage{component.Checkout, component.Machine} {
 		for _, c := range s.components {
@@ -90,15 +90,11 @@ func (s *Session) planSections() (main, advisory, warnings []string) {
 			sections, w := c.Plan(env)
 			warnings = append(warnings, w...)
 			for _, section := range sections {
-				if section.Advisory {
-					advisory = append(advisory, section.Text)
-				} else {
-					main = append(main, section.Text)
-				}
+				texts = append(texts, section.Text)
 			}
 		}
 	}
-	return main, advisory, warnings
+	return texts, warnings
 }
 
 // printFailedChecks prints each failed check's detail to stderr.
@@ -133,12 +129,30 @@ func matchesLine(held int) string {
 	return "No changes. This machine matches the state repo."
 }
 
+// printPlan prints the components' own sections, then apply's lists of
+// what differs, without its questions: each section's, the silent entries',
+// which apply installs without asking, and the upgrades'. The items
+// awaiting their pull requests, the failed checks, the warnings and the
+// tally follow.
 func (s *Session) printPlan() {
-	main, advisory, warnings := s.planSections()
+	texts, warnings := s.planSections()
+	secs, silent := sections(s.triageEntries())
+	upgrades := s.upgradeItems()
+	s.readDiffs(secs)
 	awaiting, held := s.awaitingSections()
-	for _, text := range append(append(main, awaiting), advisory...) {
+	for _, text := range texts {
 		s.printf("%s", text)
 	}
+	for _, sec := range secs {
+		s.printSection(sec)
+	}
+	if len(silent) > 0 {
+		s.printSilent(silent)
+	}
+	if len(upgrades) > 0 {
+		s.printUpgrades(upgrades)
+	}
+	s.printf("%s", awaiting)
 	s.printFailedChecks()
 	s.printPlanWarnings(warnings)
 

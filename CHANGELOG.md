@@ -16,6 +16,20 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
+## 0.35.0
+
+- `plan` prints what differs as `apply` lists it before its questions: the
+  same section rules, numbered rows, counts, both-sides marks and colors,
+  drawn by the same code, with no diffs. The items `apply` installs without
+  asking, such as a missing guard hook, are listed under `Installed without
+  asking (N)`, and the Homebrew upgrades under `Homebrew upgrades (N)`, in
+  place of the `Homebrew: upgrades available` section. The components' own
+  sections are gone, the dotfiles' diff and the keep-or-remove commands for
+  unlisted Homebrew entries among them; the pending pull requests' section,
+  failed checks, warnings, the tally line, exit statuses and `plan --notify`
+  are as they were.
+- `apply` reads the dotfiles' diff once per run, where it read it twice.
+
 ## 0.34.0
 
 - `apply`'s upgrades question offers `e`, Choose which ones: a checklist of

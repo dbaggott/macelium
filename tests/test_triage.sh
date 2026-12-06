@@ -237,15 +237,13 @@ test_triage_runs_no_command_while_it_asks() {
   export STUB_BREW_UNLISTED_CASKS=firefox STUB_BREW_MISSING='Formula hello'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run plan
-  # Only plan's color differs, since apply's output is a terminal. apply
-  # also reads the dotfiles' diff without color, for each file's screen.
   local planned ran
-  planned=$(sed 's/--color=false/--color=true/' "$STUB_LOG" | sort)
+  planned=$(sort "$STUB_LOG")
   : >"$STUB_LOG"
   run_tty e t e m l n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes made."
-  ran=$(grep -vxF "chezmoi diff --no-pager --color=false" "$STUB_LOG" | sort)
+  ran=$(sort "$STUB_LOG")
   [[ $ran == "$planned" ]] || fail "ran: $(diff <(echo "$planned") <(echo "$ran"))"
   [[ ! -e $(overlay Brewfile.local) && ! -e $(overlay Brewfile.exclude) ]] || fail "it wrote an overlay"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"

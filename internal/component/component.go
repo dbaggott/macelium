@@ -260,16 +260,15 @@ type Component interface {
 	// Warnings returns what the last Check needs the operator to know, a
 	// line each, such as what it could not compare.
 	Warnings() []string
-	// Plan returns plan's sections for what the last Check found, and the
-	// warnings about them.
+	// Plan returns plan's sections for what the last Check found that the
+	// item lists plan shares with apply do not show, such as the commits
+	// the checkout lacks, and the warnings about them.
 	Plan(env *Env) ([]Section, []string)
 }
 
-// Section is a part of plan's output: its text, from a blank line on, and
-// whether it is advisory, which plan prints after every other section.
+// Section is a part of plan's output: its text, from a blank line on.
 type Section struct {
-	Text     string
-	Advisory bool
+	Text string
 }
 
 // List returns a section listing lines under heading, and "" for no lines.

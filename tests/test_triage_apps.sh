@@ -301,7 +301,7 @@ test_triage_apps_a_target_listed_by_an_app_with_no_adopt_stays_a_dotfile() {
   git -C "$state" push -q
   run plan
   assert_status 2
-  assert_order "$out" "Files" "  MM .config/app/greeting"
+  assert_order "$out" "── Files (1)" "1.   ~/.config/app/greeting   edited on this Mac"
   assert_not_contains "$out" "  one: MM"
 }
 

@@ -215,17 +215,9 @@ func pendingItem(env *component.Env) (*component.Item, error) {
 	}, nil
 }
 
-// Plan lists the hooks pending, then the apps' own items.
+// Plan returns nothing: plan lists the apps' items as apply does.
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
-	var pending, own []string
-	for _, item := range c.hooks.Items {
-		if item.Key == pendingKey {
-			pending = append(pending, item.Summary)
-		} else {
-			own = append(own, item.Summary)
-		}
-	}
-	return []component.Section{{Text: component.List("Apps hooks", pending) + component.List("Apps", own)}}, nil
+	return nil, nil
 }
 
 // Run runs every hook, and records the hash when all succeed. One that

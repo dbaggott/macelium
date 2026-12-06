@@ -153,7 +153,7 @@ test_triage_brew_reports_an_unpinned_pin_entry_and_restore_pins_it() {
   export STUB_BREW_PINNED_CASKS=firefox
   run plan
   assert_status 2
-  assert_order "$out" "Homebrew: listed with pin: true but not pinned" "  Formula node needs to be pinned."
+  assert_order "$out" "── Homebrew (1)" "1.   Formula node needs to be pinned."
   assert_not_contains "$out" "Cask firefox needs to be pinned."
   run_tty t y -- "$tool" apply
   assert_status 0

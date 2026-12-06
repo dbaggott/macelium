@@ -319,7 +319,7 @@ test_publish_pr_holds_only_the_adopted_kind_of_a_key() {
   assert_status 0
   export STUB_BREW_OUTDATED='Cask firefox'
   run plan
-  assert_order "$out" "Adopted, awaiting $url" "brew: cask firefox" "Homebrew: upgrades available" "  Cask firefox"
+  assert_order "$out" "── Homebrew upgrades (1)" "Casks:" "firefox" "Adopted, awaiting $url" "brew: cask firefox"
   grep -qF '"kind": "unlisted"' "$(pending)" || fail "pending.json: $(cat "$(pending)")"
 }
 

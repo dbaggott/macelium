@@ -85,7 +85,7 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   chmod +x "$dir/pre-commit" "$dir/pre-push"
   run plan
   assert_status 2
-  assert_contains "$out" "macelium's pre-commit hook protects against accidentally committing secrets into source control. Another hook has replaced it:"
+  assert_order "$out" "── Guard hooks (2)" "1.   pre-commit hook   replaced by another hook" "2.   pre-push hook     replaced by another hook"
   # A hook not macelium's is asked about on its own, and reinstalling it is
   # the default.
   run_tty '' t y -- "$tool" apply
@@ -126,15 +126,20 @@ test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
   dir=$(hooks_dir)
   for change in deleted unmarked version content mode; do
     case $change in
-      deleted) rm "$dir/pre-push" ; want="pre-push: missing from $dir" answers=(y) ;;
-      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="macelium's pre-push hook protects against accidentally pushing secrets into source control. Another hook has replaced it:" answers=(t y) ;;
-      version) sed -i '' 's/^# macelium-guard v.*/# macelium-guard v0/' "$dir/pre-push" ; want="pre-push: macelium-guard v0, and this macelium writes v" answers=(y) ;;
-      content) echo 'exit 0' >>"$dir/pre-push" ; want="macelium's pre-push hook protects against accidentally pushing secrets into source control. It has been edited on this Mac:" answers=(t y) ;;
-      mode) chmod -x "$dir/pre-push" ; want="pre-push: $dir/pre-push is not executable, so git does not run it" answers=(y) ;;
+      deleted) rm "$dir/pre-push" ; want="missing" answers=(y) ;;
+      unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="replaced by another hook" answers=(t y) ;;
+      version) sed -i '' 's/^# macelium-guard v.*/# macelium-guard v0/' "$dir/pre-push" ; want="macelium-guard v0" answers=(y) ;;
+      content) echo 'exit 0' >>"$dir/pre-push" ; want="edited on this Mac" answers=(t y) ;;
+      mode) chmod -x "$dir/pre-push" ; want="not executable" answers=(y) ;;
     esac
     run plan
     assert_status 2
-    assert_order "$out" "Guard hooks (the secret scan of commits and pushes made by hand)" "$want" "Plan: 1 to change"
+    # apply installs a hook it asks nothing about without asking.
+    if ((${#answers[@]} == 1)); then
+      assert_order "$out" "── Installed without asking (1)" "1.   pre-push hook   $want" "Plan: 1 to change"
+    else
+      assert_order "$out" "── Guard hooks (1)" "1.   pre-push hook   $want" "Plan: 1 to change"
+    fi
     run_due_notify
     assert_contains "$out" " guard=drift notified="
     run_tty "${answers[@]}" -- "$tool" apply
@@ -192,7 +197,7 @@ test_guard_installs_where_core_hooks_path_is_set_locally_outside_the_work_tree()
   out=$sandbox/out
   git -C "$state" config core.hooksPath "$sandbox/own-hooks"
   run plan
-  assert_contains "$out" "pre-commit: missing from $sandbox/own-hooks"
+  assert_order "$out" "── Installed without asking (2)" "1.   pre-commit hook   missing" "2.   pre-push hook     missing"
   run_tty y -- "$tool" apply
   assert_contains "$out" "2 guard hooks need installing"
   assert_status 0

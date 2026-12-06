@@ -3,7 +3,8 @@
 # $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED, or with
 # --path-style=all the JSON chezmoi does of each target $STUB_CHEZMOI_SOURCES
 # maps, and data
-# prints $STUB_CHEZMOI_DATA, else {}, diff prints $STUB_CHEZMOI_DIFF, state
+# prints $STUB_CHEZMOI_DATA, else {}, diff prints $STUB_CHEZMOI_DIFF, or
+# with $STUB_CHEZMOI_DIFF_FAILS set fails, state
 # dump prints $STUB_CHEZMOI_STATE, and cat prints one line, the same for
 # every target. With
 # $STUB_CHEZMOI_APPLY_READS set, apply reads a line from stdin and from fd 3,
@@ -103,7 +104,13 @@ case ${1:-} in
       printf '%s' "${STUB_CHEZMOI_MANAGED:-}"
     fi
     ;;
-  diff) printf '%s' "${STUB_CHEZMOI_DIFF:-}" ;;
+  diff)
+    if [[ -n ${STUB_CHEZMOI_DIFF_FAILS:-} ]]; then
+      echo "stub diff failure" >&2
+      exit 1
+    fi
+    printf '%s' "${STUB_CHEZMOI_DIFF:-}"
+    ;;
   state) printf '%s' "${STUB_CHEZMOI_STATE:-}" ;;
   cat) echo "rendered from the source" ;;
   data) if [[ -n ${STUB_CHEZMOI_DATA:-} ]]; then printf "%s\n" "$STUB_CHEZMOI_DATA"; else echo "{}"; fi ;;
