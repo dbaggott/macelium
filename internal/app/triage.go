@@ -50,10 +50,11 @@ func (s *Session) triageEntries() []entry {
 }
 
 // restorable reports whether a section's "update this Mac from the state
-// repo" chooses e: its item is decided and not one to ask about alone, and its component
-// can make the restore.
+// repo" chooses e: its item is decided, not one to ask about alone, and
+// not overridden, whose restore would keep its override's value rather
+// than the repo's, and its component can make the restore.
 func (e entry) restorable() bool {
-	return e.item.Decided() && !e.item.Alone && slices.Contains(e.choices(), component.Restore)
+	return e.item.Decided() && !e.item.Alone && e.item.Override == nil && slices.Contains(e.choices(), component.Restore)
 }
 
 // adoptable reports whether a section's "update the state repo from this
@@ -68,16 +69,21 @@ func (e entry) adoptable() bool {
 // choiceOrder is the order the choices are listed in.
 var choiceOrder = []component.Resolution{component.MergeBoth, component.Restore, component.RestoreShared, component.AdoptAll, component.AdoptLocal, component.Skip}
 
-// choiceKey is the key an item's screen lists a choice under, naming
-// where it lands: t for this Mac from the state repo, m for macelium's
-// state repo from this Mac, l for this Mac only, h for the shared value,
-// b for both sides' edits, and s to skip.
-func choiceKey(r component.Resolution) string {
+// choiceKey is the key a choice is listed under, naming the version it
+// keeps: r for the state repo's, whatever it is called, m for this Mac's,
+// for every Mac, l for this Mac's, on this Mac only, o for the override's,
+// b for both sides' edits, and s to skip. overridden says whether the
+// item is one this Mac's overlay overrides, whose Restore keeps the
+// override's value and whose RestoreShared the repo's.
+func choiceKey(r component.Resolution, overridden bool) string {
 	switch r {
 	case component.Restore:
-		return "t"
+		if overridden {
+			return "o"
+		}
+		return "r"
 	case component.RestoreShared:
-		return "h"
+		return "r"
 	case component.AdoptAll:
 		return "m"
 	case component.AdoptLocal:
@@ -99,7 +105,7 @@ func choiceLabel(r component.Resolution, repo string) string {
 	case component.Restore:
 		return "Update this Mac from " + repo
 	case component.RestoreShared:
-		return "Use the shared " + repo + " value, removing this Mac's override"
+		return "Update this Mac from " + repo + " (removes this Mac's override)"
 	case component.MergeBoth:
 		return "Merge both"
 	}
@@ -107,8 +113,8 @@ func choiceLabel(r component.Resolution, repo string) string {
 }
 
 // itemChoiceLabel is choiceLabel for an entry: in its component's words for
-// a restore it names, and naming the values for an item this Mac's overlay
-// overrides: this Mac's, the override's and the shared one.
+// a restore it names, and, for an item this Mac's overlay overrides, saying
+// which value it updates this Mac from and what it does to the override.
 func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 	item := e.item
 	if !e.labels(r) && r == component.Restore {
@@ -123,11 +129,11 @@ func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 	}
 	switch r {
 	case component.AdoptAll:
-		return "Update " + repo + " from this Mac, removing this Mac's override"
+		return "Update " + repo + " from this Mac (removes this Mac's override)"
 	case component.AdoptLocal:
-		return "Keep this Mac's value on this Mac only, as its override"
+		return "Keep this Mac's value on this Mac only (replaces its override)"
 	case component.Restore:
-		return "Use the value this Mac's override sets"
+		return "Update this Mac from its override"
 	}
 	return choiceLabel(r, repo)
 }

@@ -155,13 +155,15 @@ func (s *Session) printRule(title string) {
 	s.println(paint(rule(title), bold, s.env().Color))
 }
 
-// printItemRule prints an item's heading as printRule does, in sgr, with
-// the state repo's name in its color.
-func (s *Session) printItemRule(title, sgr string) {
+// printItemRule prints an item's heading as printRule does, with the
+// state repo's name in its color and a warning's sign in warnColor.
+func (s *Session) printItemRule(title string) {
 	s.println()
 	line := rule(title)
 	if s.env().Color {
-		line = sgr + s.paintRepo(line, sgr, true) + reset
+		line = s.paintRepo(line, bold, true)
+		line = strings.Replace(line, warnSign, warnColor+warnSign+reset+bold, 1)
+		line = bold + line + reset
 	}
 	s.println(line)
 }
@@ -169,13 +171,18 @@ func (s *Session) printItemRule(title, sgr string) {
 const (
 	bold  = "\033[1m"
 	reset = "\033[0m"
-	// warnColor marks an item edited on both sides, which either side's
-	// version loses the other's edits to.
+	// warnColor draws a warning's sign, and nothing else, so that yellow
+	// text still means this Mac's side.
 	warnColor = bold + macColor
-	// warnSign leads the name of an item edited on both sides, for a
-	// terminal without color.
-	warnSign = "⚠ "
+	// warnSign leads a warning, which shows on a terminal without color too.
+	warnSign = "⚠"
 )
+
+// warning is text marked as a warning: warnSign before it, the sign alone
+// in warnColor when color is true.
+func warning(text string, color bool) string {
+	return paint(warnSign, warnColor, color) + " " + text
+}
 
 // paint draws text in sgr when color is true.
 func paint(text, sgr string, color bool) string {
@@ -299,39 +306,56 @@ func (s *Session) sidesOf(e entry) (dotfiles.Sides, bool) {
 // sidesPhrase counts each side's changes since the last sync, each in its
 // side's color.
 func (s *Session) sidesPhrase(sides dotfiles.Sides) string {
-	color := s.env().Color
-	mac := fmt.Sprintf("this Mac +%d −%d", sides.Mac.Added, sides.Mac.Removed)
-	repo := fmt.Sprintf("%s +%d −%d", s.shownRepoName(), sides.Repo.Added, sides.Repo.Removed)
-	return paint(mac, macColor, color) + " · " + paint(repo, repoColor, color)
+	return s.sidePhrase(true, sides.Mac) + " · " + s.sidePhrase(false, sides.Repo)
 }
 
-// countsPhrase says what updating this Mac from the state repo changes in
-// a target, or "" for none, as for a script. chezmoi diff shows what
-// chezmoi apply would do, so its added lines are the ones this Mac gains.
-func countsPhrase(e entry, d dotfiles.FileDiff, ok bool) string {
-	if !ok || strings.HasPrefix(e.item.Summary, " R") {
+// sidePhrase counts one side's changes since the last sync, this Mac's
+// when mac is true and else the state repo's, in that side's color.
+func (s *Session) sidePhrase(mac bool, d dotfiles.FileDiff) string {
+	side, sgr := s.shownRepoName(), repoColor
+	if mac {
+		side, sgr = "this Mac", macColor
+	}
+	return paint(fmt.Sprintf("%s +%d −%d", side, d.Added, d.Removed), sgr, s.env().Color)
+}
+
+// countsPhrase counts the changes since the last sync of a dotfile target:
+// each side's, for a file edited on both sides with a current base; the
+// one side's its status names, from its diff; "no last-synced copy",
+// dim, for a file edited on both sides without a base; and "" for a status
+// that names no single side, or no diff to count.
+func (s *Session) countsPhrase(e entry, status string) string {
+	if sides, ok := s.sidesOf(e); ok {
+		return s.sidesPhrase(sides)
+	}
+	if status == dotfiles.BothSides {
+		return paint("no last-synced copy", term.Dim, s.env().Color)
+	}
+	d, has := s.diffOf(e)
+	dc, isDotfiles := e.c.(*dotfiles.Component)
+	if !has || !isDotfiles {
 		return ""
 	}
-	return fmt.Sprintf("updating this Mac: +%d −%d", d.Added, d.Removed)
+	if mac, change, ok := dc.SideChange(e.item, d); ok {
+		return s.sidePhrase(mac, change)
+	}
+	return ""
 }
 
-// listLine is an entry's line in its section's list, a file edited on both
-// sides marked as a warning, and its counts in the state repo's color, as
-// the choice to update this Mac from it is.
+// listLine is an entry's line in its section's list: its name, its status,
+// a file edited on both sides marked as a warning, and its counts.
 func (s *Session) listLine(e entry) []string {
 	if name, status, ok := s.describe(e); ok {
 		color := s.env().Color
+		counts := s.countsPhrase(e, status)
 		if status == dotfiles.BothSides {
-			name, status = paint(warnSign+name, warnColor, color), paint(status, warnColor, color)
+			status = warning(status, color)
 		} else {
 			status = s.paintRepo(status, "", color)
 		}
-		d, has := s.diffOf(e)
 		cols := []string{name, status}
-		if sides, ok := s.sidesOf(e); ok {
-			cols = append(cols, s.sidesPhrase(sides))
-		} else if counts := countsPhrase(e, d, has); counts != "" {
-			cols = append(cols, paint(counts, repoColor, color))
+		if counts != "" {
+			cols = append(cols, counts)
 		}
 		return cols
 	}
@@ -417,13 +441,14 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 		}
 		var options []option
 		repo := s.stateRepoName()
+		noun := itemNoun(sec.entries[0].c)
 		if len(restorable) > 0 {
-			label := bulkLabel(choiceLabel(component.Restore, repo), len(restorable), len(askable)) + s.overwrites(restorable, "this Mac")
-			options = append(options, option{s.choice(label, component.Restore), entry.restorable, component.Restore})
+			label := bulkLabel(component.Restore, repo, noun, len(restorable), len(askable), s.anyBothSides(restorable))
+			options = append(options, option{s.choice(label, component.Restore, false), entry.restorable, component.Restore})
 		}
 		if len(adoptable) > 0 {
-			label := bulkLabel(choiceLabel(component.AdoptAll, repo), len(adoptable), len(askable)) + s.overwrites(adoptable, repo)
-			options = append(options, option{s.choice(label, component.AdoptAll), entry.adoptable, component.AdoptAll})
+			label := bulkLabel(component.AdoptAll, repo, noun, len(adoptable), len(askable), s.anyBothSides(adoptable))
+			options = append(options, option{s.choice(label, component.AdoptAll, false), entry.adoptable, component.AdoptAll})
 		}
 		options = append(options,
 			option{choice: term.Choice{Label: "Decide each separately", Key: 'e'}, in: func(entry) bool { return false }},
@@ -517,46 +542,68 @@ func (s *Session) printRows(rows [][]string) {
 	}
 }
 
-// bulkLabel is a section's bulk choice, lead, for n of the askable items:
-// all of them, the only one, or n of them and the others one at a time.
-func bulkLabel(lead string, n, askable int) string {
-	switch {
-	case n < askable:
-		return fmt.Sprintf("%s for %d, and go through the other %d", lead, n, askable-n)
-	case n == 1:
-		return lead + " for it"
+// noun is the singular and plural of what a section's items are.
+type noun struct{ one, many string }
+
+// itemNoun is what c's items are, as its section's choices name them.
+func itemNoun(c component.Component) noun {
+	if names, ok := sectionNames[c.Name()]; ok {
+		return noun{names.one, names.many}
 	}
-	return lead + " for all " + strconv.Itoa(n)
+	return noun{"item", "items"}
 }
 
-// overwrites says how many of entries are files edited on both sides, whose
-// edits a choice overwrites, or "" for none.
-func (s *Session) overwrites(entries []entry, whose string) string {
-	n := 0
-	for _, e := range entries {
-		if s.bothSides(e) {
-			n++
-		}
+// bulkLabel is a section's choice to make r, Restore or AdoptAll, for n of
+// its askable items: all of them, the only one, or n of them with the
+// others one at a time, naming where they land and, when bothSides, that
+// some is a file edited on both sides whose edits it loses. repo is the
+// state repo's name.
+func bulkLabel(r component.Resolution, repo string, items noun, n, askable int, bothSides bool) string {
+	where := "on this Mac from " + repo
+	if r == component.AdoptAll {
+		where = "in " + repo + " from this Mac"
 	}
-	if n == 0 {
-		return ""
+	what := "all " + strconv.Itoa(n) + " " + items.many
+	switch {
+	case n < askable && n == 1:
+		what = "1 " + items.one
+	case n < askable:
+		what = strconv.Itoa(n) + " " + items.many
+	case n == 1:
+		what = "this " + items.one
 	}
-	return fmt.Sprintf(" (overwrites %s's edits to %d)", whose, n)
+	label := "Update " + what + " " + where
+	if n < askable {
+		label += ", and go through the other " + strconv.Itoa(askable-n)
+	}
+	if bothSides {
+		label += " (" + warnSign + " " + losesEdits(r, repo) + ")"
+	}
+	return label
+}
+
+// anyBothSides reports whether any of entries is a file edited on both
+// sides.
+func (s *Session) anyBothSides(entries []entry) bool {
+	return slices.ContainsFunc(entries, s.bothSides)
 }
 
 // choice is r's choice, labelled label: under r's key, in the color of the
-// side it keeps, with where it lands in bold and the state repo's name in
-// its color.
-func (s *Session) choice(label string, r component.Resolution) term.Choice {
-	repo := s.stateRepoName()
-	marks := []term.Mark{{Text: repo, Color: repoColor, Bold: r == component.AdoptAll}}
+// side it keeps, with where it lands in bold and a warning's sign in
+// warnColor. overridden says whether its item is one this Mac's overlay
+// overrides, whose Restore keeps the override's value.
+func (s *Session) choice(label string, r component.Resolution, overridden bool) term.Choice {
+	var marks []term.Mark
 	switch r {
-	case component.Restore:
+	case component.Restore, component.RestoreShared:
 		marks = append(marks, term.Mark{Text: "this Mac", Bold: true})
+	case component.AdoptAll:
+		marks = append(marks, term.Mark{Text: s.stateRepoName(), Bold: true})
 	case component.AdoptLocal:
 		marks = append(marks, term.Mark{Text: "this Mac only", Bold: true})
 	}
-	return term.Choice{Label: label, Key: choiceKey(r)[0], Color: sideColor(r), Marks: marks}
+	marks = append(marks, term.Mark{Text: warnSign, Bold: true, Color: macColor})
+	return term.Choice{Label: label, Key: choiceKey(r, overridden)[0], Color: sideColor(r, overridden), Marks: marks}
 }
 
 // pickOrStop asks a menu's question, and with no answer says the run
@@ -711,11 +758,9 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	item := e.item
 	heading := fmt.Sprintf("%d of %d · ", n, total)
 	name, status, described := s.describe(e)
-	sgr := bold
 	switch {
 	case status == dotfiles.BothSides:
-		heading += warnSign + name + " · " + status
-		sgr = warnColor
+		heading += name + " · " + warning(status, false)
 	case described:
 		heading += name + " · " + status
 	default:
@@ -724,7 +769,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	// A second blank line sets an item apart from the long diff that may
 	// end the one before it.
 	s.println()
-	s.printItemRule(heading, sgr)
+	s.printItemRule(heading)
 	// A described dotfile's heading says what its summary, chezmoi's status
 	// line, would.
 	d, hasDiff := s.diffOf(e)
@@ -763,7 +808,7 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 		if r == component.Restore && item.RestoreByDefault {
 			menu.Default = i
 		}
-		c := s.choice(label, r)
+		c := s.choice(label, r, item.Override != nil)
 		if !e.labels(r) {
 			c.Marks = nil
 		}
@@ -806,14 +851,17 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 	}
 }
 
-// sideColor is the color of the side a choice keeps: the repo's for a
-// restore, this Mac's for an adoption, and none for a skip or a merge,
-// which keeps both.
-func sideColor(r component.Resolution) string {
-	switch r {
-	case component.Restore, component.RestoreShared:
+// sideColor is the color of the side whose version a choice keeps: the
+// repo's for a restore, this Mac's for an adoption or for restoring an
+// overridden item to its override's value, and none for a skip or a
+// merge, which keeps both. overridden is as for choiceKey.
+func sideColor(r component.Resolution, overridden bool) string {
+	switch {
+	case r == component.Restore && overridden:
+		return macColor
+	case r == component.Restore, r == component.RestoreShared:
 		return repoColor
-	case component.AdoptAll, component.AdoptLocal:
+	case r == component.AdoptAll, r == component.AdoptLocal:
 		return macColor
 	}
 	return ""
@@ -925,7 +973,7 @@ func (s *Session) printUpgrades(items []component.Item) {
 			name = short + " " + paint("("+tap+")", term.Dim, color)
 		}
 		if item.Note != "" {
-			name += " " + paint("("+item.Note+")", warnColor, color)
+			name += " " + warning("("+item.Note+")", color)
 		}
 		row := []string{name}
 		if versions != "" {
@@ -1032,13 +1080,13 @@ func upgradeKindLabel(kind string) string {
 // standing for the state repo's name (groupLabel).
 const (
 	groupRestore       = "Update this Mac from {repo}"
-	groupRestoreLocal  = "Use this Mac's override value"
-	groupRestoreShared = "Use the shared {repo} value, removing the override"
+	groupRestoreLocal  = "Update this Mac from its override"
+	groupRestoreShared = "Update this Mac from {repo} (removes the override)"
 	groupAdoptAll      = "Update {repo} from this Mac"
-	groupAdoptAllOver  = "Update {repo} from this Mac, removing the override"
+	groupAdoptAllOver  = "Update {repo} from this Mac (removes the override)"
 	groupMergeBoth     = "Merge both"
 	groupAdoptLocal    = "Keep this Mac's version on this Mac only"
-	groupAdoptOverride = "Keep on this Mac only, as its override"
+	groupAdoptOverride = "Keep on this Mac only (replaces the override)"
 	groupInstall       = "Install"
 	groupUpgrade       = "Upgrade"
 	groupHoldBack      = "Hold back"
@@ -1100,7 +1148,7 @@ func (s *Session) printReady(decisions []decision, upgrades, held []component.It
 		for _, d := range ds {
 			name := s.displayName(d.entry)
 			if loses := s.loses(d); loses != "" {
-				name = paint(warnSign+name+" — "+loses+"'s edits will be overwritten", warnColor, color)
+				name += " " + warning(loses, color)
 			}
 			groups[g] = append(groups[g], name)
 		}
@@ -1158,17 +1206,23 @@ func (s *Session) holdBack(held []component.Item) {
 	}
 }
 
-// loses names the side whose edits a decision overwrites, for a file edited
-// on both sides, or "" for none.
+// loses says whose edits a decision overwrites, for a file edited on both
+// sides, or "" for none.
 func (s *Session) loses(d decision) string {
 	if !s.bothSides(d.entry) {
 		return ""
 	}
-	switch d.choice {
+	return losesEdits(d.choice, s.shownRepoName())
+}
+
+// losesEdits says whose edits r overwrites in a file edited on both sides,
+// with repo the state repo's name, or "" for a choice that keeps both.
+func losesEdits(r component.Resolution, repo string) string {
+	switch r {
 	case component.Restore:
-		return "this Mac"
+		return "loses edits on this Mac"
 	case component.AdoptAll:
-		return s.shownRepoName()
+		return "loses edits in " + repo
 	}
 	return ""
 }

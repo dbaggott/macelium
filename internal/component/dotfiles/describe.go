@@ -161,6 +161,31 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 	return path.Join("~", item.Summary[3:]), strings.ReplaceAll(label, "{repo}", repo), true
 }
 
+// SideChange returns the one side a target's status says changed since
+// chezmoi last wrote it, mac true for this Mac and false for the state
+// repo, and that side's change, from the target's diff. The other side is
+// still what chezmoi last wrote, so the diff between them is that change:
+// as it is for the repo's, and inverted for this Mac's, since chezmoi diff
+// shows what chezmoi apply would do to this Mac. ok is false for a status
+// naming both sides, a file edited on both sides among them, or a script.
+func (c *Component) SideChange(item component.Item, d FileDiff) (mac bool, change FileDiff, ok bool) {
+	if len(item.Summary) < 2 {
+		return false, FileDiff{}, false
+	}
+	switch item.Summary[:2] {
+	case " M", " A", " D":
+		return false, FileDiff{Added: d.Added, Removed: d.Removed}, true
+	case "MM":
+		if c.bothSides(item.Target) {
+			return false, FileDiff{}, false
+		}
+		fallthrough
+	case "DA":
+		return true, FileDiff{Added: d.Removed, Removed: d.Added}, true
+	}
+	return false, FileDiff{}, false
+}
+
 // bothSides reports whether a target's source has changed since chezmoi
 // last wrote it: the hash chezmoi recorded then differs from its target
 // contents now. It is false whenever that cannot be told, as for a symlink,
