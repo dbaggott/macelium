@@ -18,17 +18,16 @@ type Checklist struct {
 	Locked   []bool
 }
 
-// The checklist's hint.
 const checklistHint = "↑↓ move · space check · a all · n none · enter confirm · esc quit"
 
-// SelectMany asks a checklist's question on /dev/tty, reading its keys
-// there in raw mode, and returns whether each item is checked. Up and Down
-// move the cursor, wrapping around, Space checks or unchecks the item under
-// it, a checks them all, n none but the locked ones, and Enter confirms. Once confirmed, the
-// items give way to one line saying how many are checked. It returns false
-// when Esc or Ctrl-D is pressed, at end-of-file, and when /dev/tty cannot be
-// opened. Ctrl-C ends macelium as an interrupt does, and Ctrl-Z suspends
-// it.
+// SelectMany asks a checklist's question on /dev/tty, reading its keys there
+// in raw mode, and returns whether each item is checked. Up and Down move
+// the cursor, wrapping around, Space checks or unchecks the item under it, a
+// checks them all, n none but the locked ones, and Enter confirms. Once
+// confirmed, the items give way to one line saying how many are checked. It
+// returns false when Esc or Ctrl-D is pressed, at end-of-file, and when
+// /dev/tty cannot be opened. Ctrl-C ends macelium as an interrupt does, and
+// Ctrl-Z suspends it.
 func SelectMany(c Checklist) ([]bool, bool) {
 	var checked []bool
 	var answered bool
