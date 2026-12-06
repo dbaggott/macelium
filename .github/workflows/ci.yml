@@ -10,8 +10,6 @@ name: CI
 
 on:
   pull_request:
-    # `ready_for_review` runs CI when a draft is marked ready; the jobs skip while it is one.
-    types: [opened, synchronize, reopened, ready_for_review]
   # A run on main records the installer against the release the tap holds.
   push:
     branches: [main]
@@ -26,7 +24,6 @@ concurrency:
 
 jobs:
   checks:
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: macos-latest
     defaults:
       run:
@@ -56,7 +53,6 @@ jobs:
   # The example's bootstrap, then its triage and publishing, on one runner,
   # since the triage runs on the state repo the bootstrap sets up.
   e2e-bootstrap:
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: macos-latest
     defaults:
       run:
@@ -366,7 +362,6 @@ jobs:
   # install.sh, then install.sh with no argument, on one runner, since the
   # second starts from the chezmoi config the first leaves.
   e2e-install:
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
     runs-on: macos-latest
     defaults:
       run:
@@ -572,7 +567,7 @@ jobs:
     # !cancelled(), so a failed job above fails this check rather than skipping
     # it, which branch protection would take as a pass, while a run a newer
     # push cancelled stays cancelled.
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event.pull_request.draft == false) }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Require the checks and the end-to-end runs
