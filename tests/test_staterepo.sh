@@ -97,6 +97,6 @@ test_staterepo_init_commits_nothing_on_a_finding() {
 
 test_staterepo_no_code_bypasses_the_hooks_or_stages_everything() {
   local found
-  found=$(grep -rnE -e '--no-verify' -e '"add", "-A"' -e 'add -A' "$(dirname "$tool")/internal") || true
+  found=$(grep -rnE -e '--no-verify' -e '"add", "-A"' -e 'add -A' "$root/internal") || true
   [[ -z $found ]] || fail "found: $found"
 }

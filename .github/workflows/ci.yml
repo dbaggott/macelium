@@ -117,8 +117,9 @@ jobs:
       # A1 and A2 of https://github.com/dbaggott/macelium/issues/50, on the
       # runner the step above bootstrapped from the example, with its bare
       # repo as the remote. The runner's own Homebrew packages are listed for
-      # this Mac only first, in Brewfile.local, so plan finds nothing before
-      # the drift is made, and nothing after it is resolved. Each apply runs
+      # this Mac only first, in Brewfile.local, and its App Store apps
+      # and VS Code extensions ignored, so plan finds nothing before the drift
+      # is made, and nothing after it is resolved. Each apply runs
       # under expect, which answers each item by the label of the choice
       # its rules name for it, and fails on an item no rule names. The
       # planted tokens are made here, never committed to this repo, and once
@@ -280,6 +281,7 @@ jobs:
           mkdir -p "$overlays"
           brew bundle dump --file=- --formula --cask --tap |
             { grep -v -e '^brew "hello"$' -e '"dbaggott/tap' || true; } >"$overlays/Brewfile.local"
+          .github/ignore-installed.sh
           status=$(plan_status "$RUNNER_TEMP/plan-before.log")
           [[ $status == 0 ]] || { cat "$RUNNER_TEMP/plan-before.log"; fail "before any change, plan exited $status"; }
 
@@ -349,7 +351,7 @@ jobs:
           # This Mac's files as the step above left them, so no planted token
           # is left outside this step's state repo and its remote.
           brew uninstall --cask "$cask"
-          rm "$overlays/Brewfile.local" "$overlays/macos.local.sh"
+          rm "$overlays/Brewfile.local" "$overlays/macos.local.sh" "$overlays/ignored"
           cp "example/$plain_source" "$plain"
           echo "hello from the macelium example" >"$greeting"
           defaults write "$domain" greeting -string hello
@@ -505,7 +507,9 @@ jobs:
           # A1: an empty repo, so setup takes the create flow: it captures
           # the runner, gitleaks scans the staged capture, then the review,
           # the scan of the commit to push, the push and connecting the Mac. Then
-          # plan finds nothing to list in the Homebrew or files sections.
+          # plan finds nothing to list in the Homebrew or files sections, the
+          # runner's App Store apps and VS Code extensions, which setup
+          # does not capture, being ignored.
           # Upgrades available are left out: they follow Homebrew's
           # releases, not what setup captured. Its runs skip brew bundle's
           # upgrades: the Brewfile is the runner's own, so they would upgrade
@@ -535,6 +539,7 @@ jobs:
             exit 1
           }
 
+          .github/ignore-installed.sh
           plan="$RUNNER_TEMP/a1-plan.log"
           status=0
           script -q /dev/null macelium plan </dev/null | tr -d '\r' | tee "$plan" || status=$?

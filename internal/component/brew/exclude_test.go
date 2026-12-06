@@ -13,19 +13,20 @@ import (
 
 func TestSimpleEntryTakesOnlyAWholeStatementOnItsLine(t *testing.T) {
 	for line, want := range map[string]string{
-		`brew "hello"`:                                   "brew hello",
-		`  cask 'firefox'  # a browser`:                  "cask firefox",
-		`tap "me/tap"`:                                   "tap me/tap",
-		`brew "wget", args: ["with-x"], link: false`:     "brew wget",
-		`brew "a", args: ["do", "#,"]`:                   "brew a",
-		`brew "wget",`:                                   "",
-		`brew "wget", args: [`:                           "",
-		`brew "wget", \`:                                 "",
-		`brew "wget" do`:                                 "",
-		`brew "wget" if OS.mac?`:                         "",
-		`mas "Xcode", id: 497799835`:                     "",
-		`brew("hello")`:                                  "",
-		`# brew "hello"`:                                 "",
+		`brew "hello"`:                               "brew hello",
+		`  cask 'firefox'  # a browser`:              "cask firefox",
+		`tap "me/tap"`:                               "tap me/tap",
+		`brew "wget", args: ["with-x"], link: false`: "brew wget",
+		`brew "a", args: ["do", "#,"]`:               "brew a",
+		`brew "wget",`:                               "",
+		`brew "wget", args: [`:                       "",
+		`brew "wget", \`:                             "",
+		`brew "wget" do`:                             "",
+		`brew "wget" if OS.mac?`:                     "",
+		`mas "Xcode", id: 497799835`:                 "mas Xcode",
+		`npm "x"`:                                    "",
+		`brew("hello")`:                              "",
+		`# brew "hello"`:                             "",
 		`brew "x", restart_service: :always # a service`: "brew x",
 	} {
 		kind, name, ok := simpleEntry(line)
@@ -78,11 +79,11 @@ func TestSharedBrewfileNamesEachExclusionItCannotApply(t *testing.T) {
 	if err == nil || err.Error() != want {
 		t.Errorf("got %v, want:\n%s", err, want)
 	}
-	env = excludeEnv(t, "brew \"hello\"\n", "brew hello\nvscode \"x\"\nbrew \"hello\" # fine\n")
+	env = excludeEnv(t, "brew \"hello\"\n", "brew hello\nnpm \"x\"\nbrew \"hello\" # fine\n")
 	_, err = SharedBrewfile(env)
 	exclude = ExcludeFile(env.Home)
-	want = "these lines of the exclusion file are not a brew, cask or tap line naming one entry:\n" +
-		exclude + ":1: brew hello\n" + exclude + ":2: vscode \"x\""
+	want = "these lines of the exclusion file are not a brew, cask, tap, mas or vscode line naming one entry:\n" +
+		exclude + ":1: brew hello\n" + exclude + ":2: npm \"x\""
 	if err == nil || err.Error() != want {
 		t.Errorf("got %v, want:\n%s", err, want)
 	}
