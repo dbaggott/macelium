@@ -58,7 +58,7 @@ func (s *Session) Apply() int {
 		}
 	})
 	if blocked != nil {
-		s.stopBlocked(blocked.where, blocked.branch, blocked.blockers, "Nothing was changed. Fix the repo, then run macelium apply again.")
+		s.stopBlocked(blocked, "Nothing was changed. Fix the repo, then run macelium apply again.")
 		return 1
 	}
 	x := s.executor()

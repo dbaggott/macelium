@@ -543,8 +543,8 @@ func (u *setup) createOnForge(branch string) error {
 			return err
 		}
 	}
-	if blockers, err := u.forge.PushBlockers(u.repoPath, branch); err == nil && len(blockers) > 0 {
-		return &blockedError{u.forge.Host() + "/" + u.repoPath, branch, blockers}
+	if blocked := pushBlocked(u.url, branch); blocked != nil {
+		return blocked
 	}
 	if u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
 		return errors.New("git remote add origin " + u.url + " failed")
@@ -598,8 +598,8 @@ func (u *setup) createStateRepo(create bool) int {
 			return 1
 		}
 		u.public = choice != 0
-	} else if where, blockers := pushBlockers(u.url, captureBranch(u.path)); len(blockers) > 0 {
-		u.stopBlocked(where, captureBranch(u.path), blockers, "Nothing was changed. Fix the repo, then run macelium setup again.")
+	} else if blocked := pushBlocked(u.url, captureBranch(u.path)); blocked != nil {
+		u.stopBlocked(blocked, "Nothing was changed. Fix the repo, then run macelium setup again.")
 		return 1
 	}
 
@@ -672,7 +672,7 @@ func (u *setup) commitAndPublish(create bool) (int, bool) {
 	var blocked *blockedError
 	switch err := c.Publish(before); {
 	case errors.As(err, &blocked):
-		u.stopBlocked(blocked.where, blocked.branch, blocked.blockers, "The repo was created but nothing was pushed. Fix the repo, then run macelium setup again.")
+		u.stopBlocked(blocked, "The repo was created but nothing was pushed. Fix the repo, then run macelium setup again.")
 		return 1, false
 	case errors.Is(err, staterepo.ErrFound):
 		u.printStopped("gitleaks found what look like secrets in the commits to push, so nothing was pushed")

@@ -18,25 +18,25 @@ func forgeOf(url string) (forge.Forge, string) {
 	return forge.ForHost(host), path
 }
 
-// pushBlockers runs the push check of the repo at a git URL, for a direct
-// push to branch: where the repo is, as its forge names it, and why the
-// forge would refuse the push. It returns none when the URL is on no forge
-// or the check can't run, which says nothing, since a repo that blocks
-// macelium's pushes is the exception.
-func pushBlockers(url, branch string) (string, []forge.Blocker) {
+// pushBlocked runs the push check of the repo at a git URL, for a direct
+// push to branch, returning a *blockedError when its forge would refuse
+// the push. It returns nil when the URL is on no forge or the check can't
+// run, which says nothing, since a repo that blocks macelium's pushes is
+// the exception.
+func pushBlocked(url, branch string) *blockedError {
 	f, path := forgeOf(url)
 	if f == nil {
-		return "", nil
+		return nil
 	}
 	blockers, err := f.PushBlockers(path, branch)
-	if err != nil {
-		return "", nil
+	if err != nil || len(blockers) == 0 {
+		return nil
 	}
-	return f.Host() + "/" + path, blockers
+	return &blockedError{f.Host() + "/" + path, branch, blockers}
 }
 
-// blockedError is a repo whose forge would refuse macelium's push to
-// branch, for the blockers' reasons.
+// blockedError is a repo, as its forge names it, whose forge would refuse
+// macelium's push to branch, for the blockers' reasons.
 type blockedError struct {
 	where, branch string
 	blockers      []forge.Blocker
@@ -46,15 +46,15 @@ func (e *blockedError) Error() string {
 	return e.where + " won't accept macelium's pushes to " + e.branch
 }
 
-// stopBlocked says the run stopped because the repo at where won't take
-// macelium's pushes to branch: a bullet per blocker, with its fix, then
-// closing, which says what was changed and how to go on.
-func (s *Session) stopBlocked(where, branch string, blockers []forge.Blocker, closing string) {
+// stopBlocked says the run stopped because the repo won't take macelium's
+// pushes: a bullet per blocker, with its fix, then closing, which says what
+// was changed and how to go on.
+func (s *Session) stopBlocked(blocked *blockedError, closing string) {
 	var lines []string
-	for _, b := range blockers {
+	for _, b := range blocked.blockers {
 		lines = append(lines, "  • "+b.Reason, "    Fix: "+lowerFirst(b.Fix))
 	}
-	s.printStopped((&blockedError{where, branch, blockers}).Error(), append(lines, closing)...)
+	s.printStopped(blocked.Error(), append(lines, closing)...)
 }
 
 // lowerFirst returns s with its first letter in lower case, to follow a
@@ -76,11 +76,7 @@ func (s *Session) checkoutBlocked() *blockedError {
 	if remote == "" {
 		remote = "origin"
 	}
-	where, blockers := pushBlockers(pushURL(s.repo, remote), branch)
-	if len(blockers) == 0 {
-		return nil
-	}
-	return &blockedError{where, branch, blockers}
+	return pushBlocked(pushURL(s.repo, remote), branch)
 }
 
 // captureBranch returns the branch of the capture at path, or main, which
