@@ -65,8 +65,11 @@ Options:
   -h, --help  Show this help
 `,
 	"plan": `Show how this Mac differs from the state repo, changing nothing on it but a
-git fetch in the checkout and a brew update. Exits 0 when nothing differs,
-2 when anything but an available upgrade does, and 1 when a check failed.
+git fetch in the checkout and a brew update. On a terminal, with a newer
+macelium available and not pinned, it first offers to upgrade macelium,
+which then runs the upgraded plan. Exits 0 when nothing differs, 2 when
+anything but an available upgrade does, and 1 when a check failed or the
+upgrade offer was answered Exit, or not at all.
 
 Options:
   --notify    Print one log line, without the brew update, and post a macOS

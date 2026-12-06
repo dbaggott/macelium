@@ -21,7 +21,8 @@ macelium refuses a state repo written to a newer contract than its own.
 - Only a warning's `⚠` is yellow, so yellow text always means this Mac's
   side. A file edited on both sides reads `~/.zshrc   ⚠ edited on both
   sides` in its list and on its screen, an upgrade whose app is running
-  `google-chrome ⚠ (running)`, and the go-ahead summary names such a file
+  `google-chrome ⚠ (running)` in the upgrades list (the checklist is
+  unchanged), and the go-ahead summary names such a file
   `~/.zshrc ⚠ loses edits on this Mac` (or `in <repo>`).
 - A choice's label is drawn in one color, the state repo's name included,
   its destination bold.
