@@ -187,9 +187,8 @@ func readTrimmed(path string) string {
 }
 
 // offerCapture shows a file under the home directory, says whether it looks
-// to hold secrets, and asks whether to
-// capture it into a repo of the visibility given, saying so when it is
-// public. The lines that look like
+// to hold secrets, and asks whether to capture it into a repo of the
+// visibility given, saying so when it is public. The lines that look like
 // secrets and can be moved it offers to move to local, the file's .local
 // file, or "" when it has none; with any that can't, it defaults to no. It
 // returns the file as it goes into the state repo, and the lines moved.

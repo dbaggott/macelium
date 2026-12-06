@@ -17,6 +17,9 @@ func TestParseNamesEachFile(t *testing.T) {
 			t.Errorf("%q: got %+v, want %q", diff, files, want)
 		}
 	}
+	if got := (File{Path: "a\x1b[2Kb"}).Name(); got != `"a\x1b[2Kb"` {
+		t.Errorf("a control character is shown as %s", got)
+	}
 	if files := Parse(""); files != nil {
 		t.Errorf("no diff: got %+v", files)
 	}

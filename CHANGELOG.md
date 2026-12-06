@@ -19,7 +19,8 @@ macelium refuses a state repo written to a newer contract than its own.
   heads something to read or decide, `==>` is a step running now, and a green
   `✔` is something done or already so. `setup`'s statuses, `install.sh`'s,
   `setup`'s closing lists and `plan`'s list of commits to pull follow it.
-- Every question is bold, after a blank line.
+- Every question is bold, after a blank line, but the git name and email,
+  which are asked together.
 - `setup` highlights "first time" when it finds no `macelium-state` repo.
 - `setup` shows each file it offers to capture behind a gutter, in this Mac's
   color, and says who can read it only when the state repo is public.

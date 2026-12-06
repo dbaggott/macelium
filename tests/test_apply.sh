@@ -512,6 +512,15 @@ test_apply_marks_no_upgrade_running_when_the_check_fails() {
 # A dotfile's line says which side changed and how, in that side's
 # counts; its screen shows its diff with the sides labeled, in a gutter, cut
 # short when long, and d shows it all, then the choices again.
+test_apply_shows_a_change_of_mode_alone() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=$' M .run\n'
+  export STUB_CHEZMOI_DIFF=$'diff --git a/.run b/.run\nold mode 100644\nnew mode 100755\n'
+  run_tty e s -- "$tool" apply
+  assert_order "$out" "── 1 of 1 · ~/.run" "  │ old mode 100644" "  │ new mode 100755" "No changes made."
+  assert_not_contains "$out" "only on this Mac"
+}
+
 test_apply_shows_a_files_diff_with_its_sides_labeled() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$'MM .zshrc\n M .vimrc\n'

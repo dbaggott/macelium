@@ -36,7 +36,7 @@ is_shell_script() {
   case "$1" in
     *.sh | *.bash) return 0 ;;
   esac
-  head -n 1 "$1" | grep -Eq '^#!.*[/ ](ba|da|k)?sh([[:space:]]|$)'
+  grep -Eq '^#!.*[/ ](ba|da|k)?sh([[:space:]]|$)' <<<"$(head -n 1 "$1")"
 }
 
 echo "== go version pin"

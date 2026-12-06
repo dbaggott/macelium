@@ -39,8 +39,8 @@ type Mark struct {
 const NoDefault = -1
 
 // Menu is a question with a fixed set of answers. Question, when not "",
-// is written once above the choices, after a blank line. Default is the index of the choice
-// highlighted when it opens, or NoDefault.
+// is written once above the choices, after a blank line. Default is
+// the index of the choice highlighted when it opens, or NoDefault.
 type Menu struct {
 	Question string
 	Choices  []Choice

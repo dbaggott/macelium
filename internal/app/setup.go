@@ -261,9 +261,9 @@ func (s *Session) findClones() []stateClone {
 
 // ask asks a question with its default, which may be empty, and returns
 // the reply, or the default when the reply is empty. A blank line sets it
-// apart from what is above. At end-of-file, it
-// says the run stopped. Unlike askValue, it never takes the default at
-// end-of-file, and an empty default allows an empty reply.
+// apart from what is above. At end-of-file, it says the run stopped. Unlike
+// askValue, it never takes the default at end-of-file, and an empty default
+// allows an empty reply.
 func (s *Session) ask(question, def string) (string, bool) {
 	term.WriteTTY("\n")
 	answer, ok := s.prompt(ui.Prompt(question, def))

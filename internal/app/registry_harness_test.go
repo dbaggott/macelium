@@ -237,6 +237,7 @@ func overrideAnswers(s *Session, out *bytes.Buffer, answers ...string) {
 
 // writeMenu writes a menu's question, then each choice with its key.
 func writeMenu(out *bytes.Buffer, m term.Menu) {
+	out.WriteString("\n")
 	if m.Question != "" {
 		out.WriteString(m.Question + "\n")
 	}

@@ -176,9 +176,9 @@ func (s *Session) shownRepoName() string {
 }
 
 // paintRepo draws the state repo's name, its last occurrence in text, in
-// its color, going back to outer after it. The last,
-// since the name ends the text that names it, as an item's status ends its
-// heading, after a path that may hold the same word.
+// its color, going back to outer after it. The last, since the name ends
+// the text that names it, as an item's status ends its heading, after a
+// path that may hold the same word.
 func (s *Session) paintRepo(text, outer string) string {
 	for _, name := range []string{s.stateRepoName(), s.shownRepoName()} {
 		if i := strings.LastIndex(text, name); i >= 0 {
@@ -257,7 +257,7 @@ func (s *Session) diffOf(e entry) (gitdiff.File, bool) {
 		return gitdiff.File{}, false
 	}
 	d, ok := s.diffs()[e.item.Target]
-	return d, ok && len(d.Lines) > 0
+	return d, ok && len(d.Header)+len(d.Lines) > 0
 }
 
 // sidesOf returns what each side of a file edited on both sides changed

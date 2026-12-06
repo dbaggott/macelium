@@ -447,7 +447,7 @@ func (c *ChangeSet) stagedTree() (string, error) {
 // defaulting as Review says. A long part is cut short, and shown whole on
 // request, only for a repo known not to be public.
 func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
-	args := []string{"-C", c.Root, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/"}
+	args := []string{"-C", c.Root, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/"}
 	if opts.Amend {
 		base, err := c.amendBase()
 		if err != nil {
@@ -468,12 +468,12 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 	p.Rule("Ready to push to " + r.Target + " (" + count + ")")
 	rows := make([][]string, len(files))
 	for i, f := range files {
-		rows[i] = []string{strconv.Itoa(i+1) + ".", f.Path, fileChange(f), p.Paint(fmt.Sprintf("+%d −%d", f.Added, f.Removed), ui.Repo)}
+		rows[i] = []string{strconv.Itoa(i+1) + ".", f.Name(), fileChange(f), p.Paint(fmt.Sprintf("+%d −%d", f.Added, f.Removed), ui.Repo)}
 	}
 	p.Rows(rows)
 	show := func(limit int) (cut bool) {
 		for i, f := range files {
-			p.Rule(fmt.Sprintf("%d of %d · %s · %s", i+1, len(files), f.Path, fileChange(f)))
+			p.Rule(fmt.Sprintf("%d of %d · %s · %s", i+1, len(files), f.Name(), fileChange(f)))
 			cut = p.CommitDiff(f, limit) || cut
 		}
 		return cut
@@ -483,25 +483,31 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 	if r.Visibility != "" && !public {
 		limit = ui.DiffLimit
 	}
+	// Below the diff, so that they stay beside the question.
+	closing := func() {
+		switch {
+		case public:
+			p.Note("Public repo, branch " + c.Branch + ". Anyone can read it, and everything this pushes.")
+		case r.Visibility != "":
+			p.Note(r.Visibility[:1] + strings.ToLower(r.Visibility[1:]) + " repo, branch " + c.Branch + ".")
+		case r.KnownOnly:
+			p.Note("Branch " + c.Branch + ". Visibility unknown, so this defaults to no: " + r.Target + " is not on github.com, or gh could not say.")
+		default:
+			p.Note("Branch " + c.Branch + ".")
+		}
+		p.Done("gitleaks found no secrets in these changes.")
+		if found := allowlistChanges(files); len(found) > 0 {
+			p.Warn("This change edits the secret scan's allowlist: " + strings.Join(found, ", ") + ".")
+		}
+	}
 	var whole func()
 	if show(limit) {
-		whole = func() { show(0) }
+		whole = func() {
+			show(0)
+			closing()
+		}
 	}
-
-	switch {
-	case public:
-		p.Note("Public repo, branch " + c.Branch + ". Anyone can read it, and everything this pushes.")
-	case r.Visibility != "":
-		p.Note(r.Visibility[:1] + strings.ToLower(r.Visibility[1:]) + " repo, branch " + c.Branch + ".")
-	case r.KnownOnly:
-		p.Note("Branch " + c.Branch + ". Visibility unknown, so this defaults to no: " + r.Target + " is not on github.com, or gh could not say.")
-	default:
-		p.Note("Branch " + c.Branch + ".")
-	}
-	p.Done("gitleaks found no secrets in these changes.")
-	if found := allowlistChanges(files); len(found) > 0 {
-		p.Warn("This change edits the secret scan's allowlist: " + strings.Join(found, ", ") + ".")
-	}
+	closing()
 	def := !public && (r.Visibility != "" || !r.KnownOnly)
 	yes, ok = c.ui.Ask("Commit this and push it to "+r.Target+"?", def, whole)
 	return yes, ok, nil
@@ -542,7 +548,7 @@ func allowlistChanges(files []gitdiff.File) []string {
 	comment := false
 	for _, f := range files {
 		if slices.Contains(allowlistFiles, filepath.Base(f.Path)) {
-			found = append(found, f.Path)
+			found = append(found, f.Name())
 		}
 		comment = comment || slices.ContainsFunc(f.Lines, func(line string) bool {
 			return (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) && strings.Contains(line, "gitleaks:allow")

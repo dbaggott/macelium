@@ -4,6 +4,7 @@ package gitdiff
 import (
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // File is one file's part of a diff: its path, the header lines that say
@@ -15,6 +16,15 @@ type File struct {
 	Lines          []string
 	Added, Removed int
 	New, Deleted   bool
+}
+
+// Name is the file's path as it is shown, quoted when it holds a control
+// character, which a terminal would act on.
+func (f File) Name() string {
+	if strings.ContainsFunc(f.Path, unicode.IsControl) {
+		return strconv.Quote(f.Path)
+	}
+	return f.Path
 }
 
 // Parse returns each file's part of a diff, in order.
