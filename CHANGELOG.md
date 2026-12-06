@@ -13,6 +13,18 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.45.0
+
+- `apply`'s choices for a package or tap say what they do. One no `Brewfile`
+  lists is added: "Add this package to `<repo>`", or "to Brewfile.local (this
+  Mac only)". One a `Brewfile` lists and this Mac lacks is ignored or removed:
+  "Ignore this package on this Mac", which is now `i` rather than `l`, "Remove
+  this package from `<repo>`", and "Remove this package from Brewfile.local".
+- `macelium config ignored` shows what this Mac ignores and stops ignoring
+  what you uncheck.
+- Removing a cask's line while this Mac has its app records the app as ignored
+  on this Mac, in the new `~/.config/macelium/ignored`.
+
 ## 0.44.1
 
 - `setup`'s introduction to the capture is shorter. Once the capture is pushed,

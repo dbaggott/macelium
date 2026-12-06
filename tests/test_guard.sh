@@ -238,7 +238,7 @@ test_guard_skips_a_hook_it_cannot_install_and_still_commits_an_adoption() {
   run_tty m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (1)" "merge them into $dir/pre-push.local and remove $dir/pre-push before reinstalling (skipped)" \
-    "Update state from this Mac" "brew: cask firefox" "Skip for now" "pre-push hook" "Go ahead?" "Apply complete"
+    "Add to state" "brew: cask firefox" "Skip for now" "pre-push hook" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "==> Guard hooks"
   [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == $((before + 1)) ]] || fail "the adoption was not pushed"
   grep -qF 'own' "$dir/pre-push" || fail "the hook was replaced"

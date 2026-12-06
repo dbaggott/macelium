@@ -152,3 +152,14 @@ func TestRunsTakesOnlyAProcessRunningFromTheBundle(t *testing.T) {
 		}
 	}
 }
+
+func TestAnItemsNounIsItsEntrys(t *testing.T) {
+	for key, want := range map[string]component.Noun{
+		"brew:formula:jq": component.Package, "brew:cask:firefox": component.Package, "brew:tap:me/tap": component.Tap,
+		"brew:service:jq": "", "brew:vscode-extension:me.x": "",
+	} {
+		if got := entryNoun(component.Item{Key: key}); got != want {
+			t.Errorf("%s: %q, want %q", key, got, want)
+		}
+	}
+}

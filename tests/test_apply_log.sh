@@ -32,8 +32,8 @@ test_apply_log_records_each_choice_the_go_ahead_and_the_outcome() {
   log=$(apply_log)
   assert_order "$log" "macelium $version apply" "Decisions:" \
     "Update this Mac from state:" "restore: dotfiles dotfile:~/.zshrc" \
-    "Update state from this Mac:" "adopt-all: brew brew:cask:firefox" \
-    "Keep this Mac's version on this Mac only:" "adopt-local: brew brew:formula:extra" \
+    "Add to state:" "adopt-all: brew brew:cask:firefox" \
+    "Add to this Mac only:" "adopt-local: brew brew:formula:extra" \
     "Skip for now:" "skip: macos " \
     "Go ahead? yes" "Published: commit $(git -C "$state" rev-parse HEAD) pushed to origin/" \
     "Written on this Mac only: $HOME/.config/macelium/Brewfile.local" "Outcome: Apply complete"

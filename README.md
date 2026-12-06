@@ -41,8 +41,8 @@ brew install dbaggott/tap/macelium && macelium setup
 | :--- | :--- |
 | `macelium setup` | Captures this Mac into a new state repo or sets it up from an existing one, scanning files for secrets with gitleaks before committing or pushing. Pass `<owner>/<repo>` or a git URL to skip the questions about where the state repo is, and a `<path>` after it for where its clone is or goes. |
 | `macelium plan [--notify]` | Shows how this Mac differs from your state repo without changing anything. With `--notify`, checks only when due on this Mac's schedule and posts a macOS notification if drift is found. |
-| `macelium apply` | Walks through drift one section at a time so you can update this Mac, adopt changes into the state repo for all Macs, keep a local overlay on this Mac alone, or skip (see [Triage in `apply`](#triage-in-apply)). |
-| `macelium config [<setting> [<value>]]` | Shows or sets local settings for this Mac alone in `~/.config/macelium/config` (currently `schedule`). Shared settings for all Macs live in your state repo's `macelium.conf`. |
+| `macelium apply` | Walks through drift one section at a time so you can update this Mac, adopt changes into the state repo for all Macs, keep a local overlay on this Mac alone, ignore, or skip (see [Triage in `apply`](#triage-in-apply)). |
+| `macelium config [<setting> [<value>]]` | Shows or sets local settings for this Mac alone in `~/.config/macelium/config` (currently `schedule`). `macelium config ignored` shows what this Mac ignores, and undoes it. Shared settings for all Macs live in your state repo's `macelium.conf`. |
 
 > **Tip:** Run `chezmoi cd` from anywhere to open a shell directly inside your local state repo clone (stored in `~/.local/share/macelium/<repo>` by default).
 
@@ -65,10 +65,15 @@ macelium pushes commits directly to your state repo's branch rather than opening
 * **Update `<repo>` from this Mac:** Commits this Mac's version to the state repo, scanned for secrets with gitleaks first, and pushes it. Your other Macs pick it up when you run `apply` on them.
 * **Keep this Mac's version on this Mac only:** Saves the change in this Mac's local overlay: `~/.config/macelium/` for packages and macOS settings, `~/.config/mise/config.local.toml` for `mise` tools. Among dotfiles, only lines added to `~/.zshrc` or `~/.gitconfig` can be kept this way, in `~/.zshrc.local` or `~/.gitconfig.local`. An app's own settings need its `adopt-local` script.
 * **Update this Mac from `<repo>`:** Replaces this Mac's version with the state repo's. For a package that isn't in your `Brewfile`, this uninstalls it; the choice that updates a whole section at once never does.
+* **Add this package to `<repo>`**, or **to Brewfile.local (this Mac only):** The first two choices' names for a package or tap that isn't in your `Brewfile`.
+* **Ignore this package on this Mac:** For a package or tap in your shared `Brewfile` that this Mac doesn't have, leaves it out on this Mac, in `Brewfile.exclude`. Your other Macs still get it.
+* **Remove this package from `<repo>`**, or **from Brewfile.local:** Deletes the line of a package or tap this Mac doesn't have, for all Macs or for this one. If it's a cask and this Mac has its own copy of the app, the app stays and is ignored on this Mac.
 * **Merge both:** Offered for a dotfile edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
 * **Skip for now:** Leaves the item as it is, to show again next time.
 
 None of these choices take effect until you confirm the summary at the end. Each run's decisions and output are logged to `~/Library/Logs/macelium-apply.log`.
+
+To undo an Ignore, run `macelium config ignored`, uncheck what you want shown again, and run `macelium apply`.
 
 Use `↑` / `↓` and `Enter` (or press a choice's shortcut letter) to navigate prompts, and `Esc` to quit at any time.
 
@@ -150,6 +155,7 @@ Files on one Mac that change what the state repo declares for it alone. They are
 
 * `Brewfile.local` — A Brewfile of this Mac's own packages, checked and installed after the state repo's `Brewfile` (and only when the state repo has one).
 * `Brewfile.exclude` — Entries of the state repo's `Brewfile` to leave out on this Mac, one `brew "x"`, `cask "x"` or `tap "x"` line each, spelled as the `Brewfile` spells them (`#` comments allowed). An excluded entry is neither reported missing nor installed, nor reported unlisted when it is installed. Only an entry whose whole statement is on its own line can be excluded; an exclusion matching none makes `plan` exit 1, naming it.
+* `ignored` — What `plan` and `apply` leave out on this Mac besides the entries in `Brewfile.exclude`, a line each: a key such as `app:com.example.app`, a tab, and a name. `apply` writes it, and `macelium config ignored` lists both files' entries and removes those you uncheck.
 * `macos.local.sh` — This Mac's settings list, read after `macos.sh` by `plan` and `apply`. It takes every `macos.sh` declaration, and the last declaration of a setting wins; `restart_on_change` and `sandboxed_app` from both lists combine, and `touch_id_sudo` in either turns it on. Two declarations are valid only here:
   * `unmanaged [--current-host] <domain> <key>` — Neither compares nor writes the setting on this Mac. `unmanaged touch_id_sudo` does the same for Touch ID for sudo.
   * `unmanaged_hotkey <id>` — Neither compares nor writes the disabled hotkey on this Mac.
