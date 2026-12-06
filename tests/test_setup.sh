@@ -578,6 +578,22 @@ test_setup_guided_resumes_at_the_create_when_init_has_run() {
     "Setting up this Mac from $HOME/macelium-state tty=yes"
 }
 
+test_setup_guided_stops_before_capturing_into_an_empty_repo_that_refuses_pushes() {
+  guided_mac
+  export STUB_GH_LOGIN=me STUB_GH_API_DIR=$sandbox/gh-api
+  github_repo me/macelium-state private empty
+  mkdir -p "$STUB_GH_API_DIR"
+  printf '%s' '{"archived": true, "permissions": {"admin": true, "push": true}}' >"$STUB_GH_API_DIR/repos_me_macelium-state.json"
+  run_tty '' me '' '' -- macelium-setup
+  assert_status 1
+  assert_order "$out" \
+    "macelium setup: stopped: github.com/me/macelium-state won't accept macelium's pushes to main" \
+    "  • The repo is archived." "    Fix: unarchive it in Settings → General." \
+    "Nothing was changed. Fix the repo, then run macelium setup again."
+  assert_not_contains "$STUB_LOG" "Capturing this Mac"
+  [[ ! -e $HOME/macelium-state ]] || fail "it wrote $HOME/macelium-state"
+}
+
 test_setup_guided_pushes_into_an_empty_github_repo() {
   guided_mac
   export STUB_GH_LOGIN=me
