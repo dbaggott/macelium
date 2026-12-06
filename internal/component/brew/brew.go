@@ -67,6 +67,10 @@ type Component struct {
 	// back from this run's upgrades.
 	updateFailed string
 	heldBack     bool
+	// Whether a held-back macelium's own Brewfile line still runs, without
+	// its upgrade (KeepSelfLine), and whether this run's restore runs it on
+	// its own for that, as the other upgrades run.
+	keepSelfLine, selfLineAlone bool
 	// held are the upgrades apply holds back while it runs the rest.
 	held []entry
 	// edits are the option edits that keep what this Mac has, by the key
@@ -954,6 +958,11 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	if failed := install(x, env, true, leave); failed != "" {
 		return errors.New(failed + " failed")
 	}
+	if c.selfLineAlone {
+		if err := runSelfLine(x, env); err != nil {
+			return err
+		}
+	}
 	if err := pin(x, env, items); err != nil {
 		return err
 	}
@@ -1023,13 +1032,17 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 // one its skip lists match.
 // With macelium held back, it also leaves macelium out of every brew
 // bundle, under both names a Brewfile may write for it, its full name and
-// its short one.
+// its short one, unless its line is kept (KeepSelfLine): then no upgrade
+// running already holds it back, and with upgrades running, Restore runs
+// its line on its own, without them.
 func (c *Component) PrepareRestore(upgrade bool) {
-	if !upgrade || len(c.outdated.Items) == 0 {
+	noUpgrade := !upgrade || len(c.outdated.Items) == 0
+	if noUpgrade {
 		os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
 	}
+	c.selfLineAlone = c.heldBack && c.keepSelfLine && !noUpgrade
 	var formulae, casks []string
-	if c.heldBack {
+	if c.heldBack && (!c.keepSelfLine || !noUpgrade) {
 		formulae = append(formulae, selfName, SelfFormula)
 	}
 	if upgrade {
@@ -1044,6 +1057,63 @@ func (c *Component) PrepareRestore(upgrade bool) {
 	}
 	addSkips("HOMEBREW_BUNDLE_BREW_SKIP", formulae)
 	addSkips("HOMEBREW_BUNDLE_CASK_SKIP", casks)
+}
+
+// KeepSelfLine has a held-back macelium's Brewfile line still run, held
+// back from its upgrade alone: setup's, whose line starts the drift check's
+// service on a new Mac.
+func (c *Component) KeepSelfLine() { c.keepSelfLine = true }
+
+// IsSelfService reports whether an item is macelium's own service, which
+// its Brewfile line starts.
+func IsSelfService(item component.Item) bool {
+	return item.Key == "brew:service:"+selfName || item.Key == "brew:service:"+SelfFormula
+}
+
+// runSelfLine runs macelium's own Brewfile lines on their own, upgrading
+// nothing, for a held-back macelium whose line is kept while the other
+// upgrades run.
+func runSelfLine(x component.Executor, env *component.Env) error {
+	brewfiles, err := Brewfiles(env)
+	if err != nil {
+		return err
+	}
+	var lines []string
+	for _, line := range strings.Split(brewfiles, "\n") {
+		if word, name, ok := simpleAnyEntry(line); ok && word == "brew" && (name == selfName || name == SelfFormula) {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	skips, skipSet := os.LookupEnv("HOMEBREW_BUNDLE_BREW_SKIP")
+	noUpgrade, noUpgradeSet := os.LookupEnv("HOMEBREW_BUNDLE_NO_UPGRADE")
+	var others []string
+	for _, f := range strings.Fields(skips) {
+		if f != selfName && f != SelfFormula {
+			others = append(others, f)
+		}
+	}
+	os.Setenv("HOMEBREW_BUNDLE_BREW_SKIP", strings.Join(others, " "))
+	os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
+	defer restoreEnv("HOMEBREW_BUNDLE_BREW_SKIP", skips, skipSet)
+	defer restoreEnv("HOMEBREW_BUNDLE_NO_UPGRADE", noUpgrade, noUpgradeSet)
+	const step = "brew bundle, macelium's own line, without its upgrade"
+	if x.LoggedStepInput(step, strings.Join(lines, "\n")+"\n", "brew", "bundle", "--file=-") != 0 {
+		return errors.New(step + " failed")
+	}
+	return nil
+}
+
+// restoreEnv sets the environment variable v back to value, or unsets it
+// when it was not set.
+func restoreEnv(v, value string, set bool) {
+	if set {
+		os.Setenv(v, value)
+	} else {
+		_ = os.Unsetenv(v)
+	}
 }
 
 // addSkips adds names to the skip list in the environment variable v.
