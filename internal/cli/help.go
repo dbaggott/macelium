@@ -86,11 +86,11 @@ Options:
               recording when it ran: otherwise it prints nothing and exits 0
   -h, --help  Show this help
 `,
-	"apply": `Show the plan, ask how to resolve each difference, then apply your
-choices: adopt changes into the state repo for all Macs, keep them as local
-overlays on this Mac alone, or update this Mac from the state repo via
-chezmoi apply, brew bundle, mise install, macOS settings and app hooks. It
-never removes anything. It needs a terminal.
+	"apply": `Say what differs, ask how to resolve each difference, then carry out your
+choices: update the state repo from this Mac, for all Macs, keep this Mac's
+version on this Mac only, or update this Mac from the state repo with
+chezmoi apply, brew bundle, mise install, the macOS settings and the apps'
+hooks. It removes nothing you didn't choose to remove. It needs a terminal.
 
 Options:
   -h, --help  Show this help

@@ -13,6 +13,14 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.41.1
+
+- The help for `macelium`, `setup` and `apply` describes capturing this Mac
+  and resolving differences either way. `apply --help` no longer says that
+  `apply` never removes anything: it uninstalls an unlisted package when you
+  choose to update this Mac from the state repo for it.
+- The README is shorter, and describes `apply` by its menus' choices.
+
 ## 0.41.0
 
 - `setup` checks for a newer macelium after its banner, and offers the
