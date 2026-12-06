@@ -35,6 +35,7 @@ type Component struct {
 	// of each, by path, once read, whether each target asked about is edited
 	// on both sides, and the sides of those that can be compared (Sides).
 	stateRead bool
+	stateErr  error
 	recorded  map[string]chezmoistate.Entry
 	written   map[string]string
 	both      map[string]bool
@@ -120,6 +121,10 @@ func item(env *component.Env, line, source string, unwritten bool) component.Ite
 		return it
 	}
 	it.Source = out
+	// chezmoi re-add takes a file into a file's source only.
+	if unwritten && (!regular(it.Target) || !regular(it.Source)) {
+		return it
+	}
 	switch sourceKind(it.Source) {
 	case plainFile:
 		it.Resolutions = append(it.Resolutions, component.AdoptAll)
@@ -130,6 +135,11 @@ func item(env *component.Env, line, source string, unwritten bool) component.Ite
 		it.Resolutions = append(it.Resolutions, component.AdoptAll)
 	}
 	return it
+}
+
+func regular(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // staleConfigKey is the key of the item for a config rendered from an
@@ -165,7 +175,7 @@ func sourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diffs, c.appTargets = false, nil, false
-	c.stateRead, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil
+	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
 	c.unwritten = map[string]bool{}
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
@@ -186,7 +196,13 @@ func (c *Component) Check(env *component.Env, full bool) {
 				c.appTargets = true
 				continue
 			}
-			unwritten := chezmoistate.NeverWritten(c.recorded, target) && (line[:2] == " M" || line[:2] == " D")
+			unwritten := chezmoistate.NeverWritten(c.recorded, line[:2], target)
+			// Without chezmoi's record, this Mac's own file would pass for
+			// one to overwrite with the rest.
+			if unwritten && c.stateErr != nil {
+				c.chezmoi.Fail(c.stateErr.Error())
+				return
+			}
 			if unwritten {
 				c.unwritten[target] = true
 			}
@@ -234,8 +250,8 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 // apply over the targets items name: over every target when every target
 // item found is chosen and no target is an app's, as
 // before triage, else naming only theirs. With ScriptsApart, the scripts
-// are left out of that, then each runs as a step of its own, one that fails
-// stopping none after it.
+// are left out of that, then each runs as a step of its own, and a failure
+// of either stops nothing after it.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	var targets, scripts []component.Item
 	for _, item := range items {
@@ -251,10 +267,14 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 			targets = append(targets, item)
 		}
 	}
+	var failed []string
 	if len(targets) > 0 {
 		args := []string{"apply", "--force"}
 		switch {
 		case c.appTargets || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)):
+			// A directory's item is the directory alone: what it holds that
+			// differs has items of its own, which may be skipped.
+			args = append(args, "--recursive=false")
 			for _, item := range targets {
 				args = append(args, targetPath(env, item))
 			}
@@ -263,10 +283,12 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		}
 		x.Heading("chezmoi apply")
 		if x.Interactive("chezmoi", args...) != 0 {
-			return errors.New("chezmoi apply failed")
+			if !c.scriptsApart {
+				return errors.New("chezmoi apply failed")
+			}
+			failed = append(failed, "chezmoi apply")
 		}
 	}
-	var failed []string
 	for _, item := range scripts {
 		name := strings.TrimPrefix(item.Key, "dotfile:")
 		if x.LoggedStep(name, "chezmoi", "apply", "--force", targetPath(env, item)) != 0 {
@@ -274,7 +296,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		}
 	}
 	if len(failed) > 0 {
-		return errors.New("chezmoi scripts failed: " + strings.Join(failed, ", "))
+		return errors.New(strings.Join(failed, ", ") + " failed")
 	}
 	return nil
 }

@@ -469,16 +469,21 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 				items = append(items, item)
 			}
 		}
+		failedBefore := s.failedSteps()
 		err := r.Restore(x, env, items)
-		if s.setup != nil && len(items) > 0 {
+		if s.setup != nil {
 			// Setup goes on past a restore that fails, so one bad cask leaves
-			// the rest of a new Mac set up, and lists it among its steps.
-			result := "ok"
-			if err != nil {
-				result = "failed"
+			// the rest of a new Mac set up. A restore whose own steps list the
+			// failure is not listed again.
+			switch {
+			case err != nil:
 				s.println("Failed: " + err.Error())
+				if s.failedSteps() == failedBefore {
+					s.recordStep(sectionTitle(c), "failed")
+				}
+			case len(items) > 0:
+				s.recordStep(sectionTitle(c), "ok")
 			}
-			s.recordStep(sectionTitle(c), result)
 			continue
 		}
 		if err != nil {

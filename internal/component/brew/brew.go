@@ -1080,6 +1080,9 @@ func runSelfLine(x component.Executor, env *component.Env) error {
 		}
 	}
 	if len(lines) == 0 {
+		if mentions(brewfiles, entryRef{"brew", selfName}) || mentions(brewfiles, entryRef{"brew", SelfFormula}) {
+			x.Warn("macelium's Brewfile entry is no simple single line, so it did not run without its upgrade: run `brew services start macelium` if the drift check's service is not running")
+		}
 		return nil
 	}
 	skips, skipSet := os.LookupEnv("HOMEBREW_BUNDLE_BREW_SKIP")

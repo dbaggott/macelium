@@ -28,8 +28,6 @@ type setupRun struct {
 	// again once the rest is installed.
 	skipped     map[component.Component]bool
 	recheckApps bool
-	// stopped is a run the operator stopped at the first question.
-	stopped bool
 }
 
 // The go-ahead summary's groups of the decisions setup makes without
@@ -67,7 +65,8 @@ func (s *Session) setupApply(captured bool) int {
 		s.println("\nThis Mac can't push to " + s.stateRepoName() + " (" + s.setup.blocked + "), so nothing offered here updates it.")
 	}
 	if !s.updateCheckout() {
-		return s.finishSetup(true)
+		s.recordStep("git pull", "failed")
+		s.println("\nCould not pull, so this Mac is set up from the checkout as it is.")
 	}
 	if s.manifestFailed {
 		s.printError(s.repoDetail)
@@ -79,10 +78,16 @@ func (s *Session) setupApply(captured bool) int {
 	entries, auto := s.setupEntries()
 	t, status, ok := s.triage(entries, auto, warnings)
 	switch {
-	case !ok && (s.setup.stopped || status != 0):
-		return status
-	case !ok:
+	case t.nothing:
 		return s.finishSetup(false)
+	case !ok && status == 0:
+		s.println("This Mac is connected to " + s.stateRepoName() + ": " + s.goOnLine())
+		if s.failedSteps() > 0 {
+			return 1
+		}
+		return 0
+	case !ok:
+		return status
 	}
 	stopKeeper, ok := s.startSudo()
 	if !ok {
@@ -196,9 +201,8 @@ func (s *Session) setupDecide(secs []section, silent []entry, auto []decision) (
 	case 1:
 		return s.decide(secs, silent)
 	}
-	s.setup.stopped = true
-	s.println("\nNothing on this Mac was changed. It is connected to " + s.stateRepoName() + ": " + s.goOnLine())
-	s.recordEnd("Outcome: stopped before any change.")
+	s.println("\nNo changes made.")
+	s.recordEnd("Outcome: no changes made.")
 	return nil, 0, false
 }
 

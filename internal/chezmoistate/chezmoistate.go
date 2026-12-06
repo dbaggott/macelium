@@ -4,8 +4,11 @@ package chezmoistate
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
+	"strings"
 
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -16,35 +19,41 @@ type Entry struct {
 }
 
 // Read returns chezmoi's entry of each target it has written, by path, from
-// chezmoi state dump, or nil when it cannot be read.
-func Read() map[string]Entry {
-	out, status := run.Output("chezmoi", "state", "dump", "--format=json")
+// chezmoi state dump.
+func Read() (map[string]Entry, error) {
+	const command = "chezmoi state dump --format=json"
+	out, errs, status := run.Split("chezmoi", "state", "dump", "--format=json")
 	if status != 0 {
-		return nil
+		return nil, errors.New(run.Failure(command, strings.TrimSpace(errs), status))
 	}
 	var state struct {
 		EntryState map[string]Entry `json:"entryState"`
 	}
-	if json.Unmarshal([]byte(out), &state) != nil {
-		return nil
+	if err := json.Unmarshal([]byte(out), &state); err != nil {
+		return nil, errors.New(command + " printed no JSON: " + err.Error())
 	}
-	if state.EntryState == nil {
-		return map[string]Entry{}
-	}
-	return state.EntryState
+	return state.EntryState, nil
 }
 
-// NeverWritten reports whether target is a file on this Mac of which
-// recorded, as Read returns it, has no entry: one chezmoi found there, not
-// one it wrote. A directory is not one, since a change to its mode loses
-// nothing in it. With recorded nil, which cannot tell, it is false.
-func NeverWritten(recorded map[string]Entry, target string) bool {
-	if recorded == nil {
+// NeverWritten reports whether target, which chezmoi status lists under
+// code, is on this Mac with no entry in recorded, and chezmoi apply would
+// replace or remove it. A directory that stays one is not, since only its
+// mode changes; one the state repo removes, or has a file or a symlink in
+// place of, is, with all it holds.
+func NeverWritten(recorded map[string]Entry, code, target string) bool {
+	if code != " M" && code != " D" {
 		return false
 	}
 	if _, ok := recorded[target]; ok {
 		return false
 	}
 	info, err := os.Lstat(target)
-	return err == nil && !info.IsDir()
+	if err != nil {
+		return false
+	}
+	if !info.IsDir() || code == " D" {
+		return true
+	}
+	source, status := run.Output("chezmoi", "source-path", target)
+	return status != 0 || !paths.IsDir(source)
 }

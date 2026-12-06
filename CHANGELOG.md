@@ -33,6 +33,10 @@ macelium refuses a state repo written to a newer contract than its own.
 - `apply` and `setup` tell a file chezmoi never wrote from one the state repo
   changed: it reads "already on this Mac, differs from <repo>", is asked
   about on its own, and can be kept as this Mac's version.
+- Updating a directory from the state repo no longer also overwrites the
+  files in it that were skipped.
+- `setup` stops after `chezmoi init` when chezmoi's config names another
+  source, as with a state repo whose config template sets no `sourceDir`.
 
 ## 0.41.0
 

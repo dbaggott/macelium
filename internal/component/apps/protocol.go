@@ -214,13 +214,10 @@ func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
 	targets := Targets(env)
 	statuses, terr := targetStatus(env, targets)
 	var recorded map[string]chezmoistate.Entry
-	if len(statuses) > 0 {
-		recorded = chezmoistate.Read()
+	if len(statuses) > 0 && terr == nil {
+		recorded, terr = chezmoistate.Read()
 	}
-	unwritten := func(path string) bool {
-		code := statuses[path][:2]
-		return (code == " M" || code == " D") && chezmoistate.NeverWritten(recorded, path)
-	}
+	unwritten := func(path string) bool { return chezmoistate.NeverWritten(recorded, statuses[path][:2], path) }
 	wg.Wait()
 
 	var failed []string

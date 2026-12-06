@@ -225,7 +225,7 @@ test_triage_restores_only_the_dotfiles_and_settings_chosen() {
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n'
   run_tty e s r e s r y -- "$tool" apply
   assert_status 0
-  assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.b"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.b"
   assert_not_contains "$STUB_LOG" "$HOME/.a"
   assert_not_contains "$STUB_LOG" "defaults write com.example.triage one"
   assert_contains "$STUB_LOG" "defaults write com.example.triage two -string b"

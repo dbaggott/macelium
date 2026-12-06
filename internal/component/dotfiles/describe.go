@@ -230,7 +230,7 @@ func (c *Component) bothSides(target string) bool {
 func (c *Component) readState() {
 	if !c.stateRead {
 		c.stateRead = true
-		c.recorded = chezmoistate.Read()
+		c.recorded, c.stateErr = chezmoistate.Read()
 		c.written = contentHashes(c.recorded)
 		c.both = map[string]bool{}
 		c.sides = map[string]Sides{}

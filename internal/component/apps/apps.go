@@ -338,7 +338,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	}
 	if len(targets) > 0 {
 		x.Heading("chezmoi apply")
-		if x.Interactive("chezmoi", append([]string{"apply", "--force"}, targets...)...) != 0 {
+		if x.Interactive("chezmoi", append([]string{"apply", "--force", "--recursive=false"}, targets...)...) != 0 {
 			return errors.New("chezmoi apply failed")
 		}
 	}

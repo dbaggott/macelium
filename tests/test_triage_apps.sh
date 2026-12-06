@@ -309,7 +309,7 @@ test_triage_apps_restores_a_listed_target_with_chezmoi_apply_on_it() {
   target_app
   run_tty e r y -- "$tool" apply
   assert_status 0
-  assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.config/app/greeting"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.config/app/greeting"
   assert_not_contains "$STUB_LOG" "adopt"
 }
 
@@ -318,8 +318,8 @@ test_triage_apps_using_the_repos_version_in_each_section_with_a_listed_target_na
   export STUB_CHEZMOI_STATUS=$'MM .config/app/greeting\nMM .other\n'
   run_tty r r y -- "$tool" apply
   assert_status 0
-  assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.other"
-  assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.config/app/greeting"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.other"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.config/app/greeting"
   if grep -qx 'chezmoi apply --force' "$STUB_LOG"; then fail "chezmoi apply ran over every target"; fi
 }
 

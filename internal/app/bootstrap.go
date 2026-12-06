@@ -305,6 +305,14 @@ func findBrew() bool {
 	return false
 }
 
+// sameDir reports whether a and b are one directory, however each is
+// written.
+func sameDir(a, b string) bool {
+	ai, aerr := os.Stat(a)
+	bi, berr := os.Stat(b)
+	return aerr == nil && berr == nil && os.SameFile(ai, bi)
+}
+
 // Bootstrap sets up this Mac from the checkout, the step setup ends on:
 // it connects this Mac to the state repo, through chezmoi's config and the
 // checkout's guard hooks, then goes through what differs as apply does
@@ -349,6 +357,13 @@ func (s *Session) Bootstrap(checkout string, captured bool) int {
 		s.printStopped("chezmoi init failed")
 		return 1
 	}
+	// Every chezmoi command from here on reads the source chezmoi's config
+	// names, so another would overwrite this Mac's files with its own.
+	if named, err := chezmoiCheckout(); err != nil || !sameDir(named, s.repo) {
+		s.printStopped("chezmoi's config does not name "+s.repo+" as its source",
+			"Set `sourceDir = {{ .chezmoi.workingTree | quote }}` in the state repo's .chezmoi.toml.tmpl, then run macelium setup again.")
+		return 1
+	}
 	// The hooks scan commits and pushes made by hand in the checkout.
 	s.heading("Guard hooks")
 	switch skipped, err := guard.NewComponent().Install(s.executor(), s.env()); {
@@ -363,18 +378,26 @@ func (s *Session) Bootstrap(checkout string, captured bool) int {
 	return s.setupApply(captured)
 }
 
+// failedSteps counts the steps that failed.
+func (s *Session) failedSteps() int {
+	n := 0
+	for _, r := range s.stepResults {
+		if r.result == "failed" {
+			n++
+		}
+	}
+	return n
+}
+
 // finishSetup lists the steps and how each ended, and the manual steps,
 // then says how setup ended: failed when a step did, or stopped, as
 // execute does, having said why.
 func (s *Session) finishSetup(stopped bool) int {
 	s.println("\nSteps:")
-	failed := 0
 	for _, r := range s.stepResults {
 		s.printf("  %-7s %s\n", r.result, r.name)
-		if r.result == "failed" {
-			failed++
-		}
 	}
+	failed := s.failedSteps()
 	s.println("\nManual steps:")
 	for _, line := range s.remaining() {
 		s.println("  - " + line)

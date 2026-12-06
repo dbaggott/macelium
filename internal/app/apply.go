@@ -124,6 +124,8 @@ func (s *Session) updateCheckout() bool {
 type triaged struct {
 	decisions          []decision
 	upgrades, heldBack []component.Item
+	// nothing is a Mac with nothing to decide.
+	nothing bool
 }
 
 // upgrade reports whether brew bundle may upgrade: some upgrade was chosen.
@@ -152,6 +154,7 @@ func (s *Session) triage(entries []entry, auto []decision, warnings []string) (t
 	}
 	s.printPlanWarnings(warnings)
 	if !work {
+		t.nothing = true
 		return t, 0, false
 	}
 	var decisions []decision

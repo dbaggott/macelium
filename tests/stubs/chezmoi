@@ -3,7 +3,7 @@
 # $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED, data
 # prints $STUB_CHEZMOI_DATA, else {}, diff prints $STUB_CHEZMOI_DIFF, or
 # with $STUB_CHEZMOI_DIFF_FAILS set fails, state
-# dump prints $STUB_CHEZMOI_STATE, and cat prints one line, the same for
+# dump prints $STUB_CHEZMOI_STATE, else a state with no entries, and cat prints one line, the same for
 # every target. With
 # $STUB_CHEZMOI_APPLY_READS set, apply reads a line from stdin and from fd 3,
 # as a script might, and records each it gets.
@@ -98,7 +98,9 @@ case ${1:-} in
     fi
     printf '%s' "${STUB_CHEZMOI_DIFF:-}"
     ;;
-  state) printf '%s' "${STUB_CHEZMOI_STATE:-}" ;;
+  state)
+    if [[ -n ${STUB_CHEZMOI_STATE:-} ]]; then printf '%s' "$STUB_CHEZMOI_STATE"; else echo '{"entryState": {}}'; fi
+    ;;
   cat) echo "rendered from the source" ;;
   data) if [[ -n ${STUB_CHEZMOI_DATA:-} ]]; then printf "%s\n" "$STUB_CHEZMOI_DATA"; else echo "{}"; fi ;;
   init) echo "STUB chezmoi init" ;;
