@@ -440,7 +440,7 @@ func (s *Session) capture(visibility, path string) (string, string, bool) {
 		s.printError("no answer, so nothing was written")
 		return "", "", false
 	}
-	brewfile, newLocal := dump.Split(shared)
+	brewfile, newLocal, added := dump.Split(shared)
 
 	var gitconfig, zshrc, mise, gitconfigMoved, zshrcMoved string
 	if paths.IsFile(filepath.Join(s.home, ".gitconfig")) {
@@ -503,6 +503,8 @@ func (s *Session) capture(visibility, path string) (string, string, bool) {
 			s.printError("writing " + localPath + " failed: remove " + path + " and run macelium setup again: " + err.Error())
 			return "", "", false
 		}
+	}
+	if added {
 		s.println("Listed the packages for this Mac only in ~/.config/macelium/Brewfile.local.")
 	}
 	if !appendLocal(filepath.Join(s.home, ".gitconfig.local"), gitconfigMoved) || !appendLocal(filepath.Join(s.home, ".zshrc.local"), zshrcMoved) {

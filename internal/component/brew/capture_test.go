@@ -23,9 +23,20 @@ func TestSameMatchesADumpedEntryToAListedOne(t *testing.T) {
 	}
 }
 
-func TestWithoutEntriesKeepsConditionalLines(t *testing.T) {
-	kept := "brew \"jq\", link: false if ENV[\"X\"]\nif true\n  brew \"jq\"\nend\n"
-	if got := withoutEntries("brew \"jq\", link: false # if needed\n"+kept, []entryRef{{"brew", "jq"}}); got != kept {
-		t.Errorf("left %q", got)
+func TestWithoutDeletesWhatTheDumpStillSays(t *testing.T) {
+	d := ParseDump("# JSON processor\nbrew \"jq\", link: false", "")
+	for _, tc := range []struct{ text, want string }{
+		{"brew \"jq\"\n", ""},
+		{"brew \"jq\", link: false # if needed\n", ""},
+		{"# Mine\n# JSON processor\nbrew \"jq\"\nbrew \"wget\"\n", "# Mine\nbrew \"wget\"\n"},
+		{"# JSON processor\n# Mine\nbrew \"jq\"\n", "# JSON processor\n# Mine\n"},
+		{"brew \"jq\", link: true\n", "brew \"jq\", link: true\n"},
+		{"brew \"jq\", postinstall: \"x\"\n", "brew \"jq\", postinstall: \"x\"\n"},
+		{"brew \"jq\", link: false if ENV[\"X\"]\n", "brew \"jq\", link: false if ENV[\"X\"]\n"},
+		{"if true\n  brew \"jq\"\nend\n", "if true\n  brew \"jq\"\nend\n"},
+	} {
+		if got := d.without(tc.text, []entryRef{{"brew", "jq"}}); got != tc.want {
+			t.Errorf("%q: left %q, want %q", tc.text, got, tc.want)
+		}
 	}
 }

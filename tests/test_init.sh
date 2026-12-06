@@ -189,6 +189,21 @@ test_init_moves_a_checked_package_out_of_the_local_brewfile() {
   assert_contains "$repo/Brewfile" 'brew "jq"'
 }
 
+test_init_moves_a_package_with_its_description_and_tap() {
+  packages_mac
+  # mixed/tap keeps a package here, gone, which this Mac lacks; solo/tap none.
+  home_file .config/macelium/Brewfile.local $'tap "mixed/tap"\ntap "solo/tap", trusted: { formulae: ["dep"] }\n# JSON processor\nbrew "jq", args: ["HEAD"], link: false\n# Mine\n# A tool\nbrew "mixed/tap/tool", trusted: true\nbrew "mixed/tap/gone"\n# Solo app\ncask "solo/tap/solo"\ncask "firefox", greedy: true\n'
+  run_tty '' '' e --after "Unchecked: this Mac only." a '' --after "7 of 7 checked" n -- "$harness" __capture "$repo"
+  assert_status 0
+  [[ $(cat "$local_brewfile") == $'tap "mixed/tap"\n# Mine\nbrew "mixed/tap/gone"\ncask "firefox", greedy: true' ]] ||
+    fail "Brewfile.local: $(cat "$local_brewfile")"
+  assert_contains "$repo/Brewfile" 'tap "solo/tap", trusted: { formulae: ["dep"] }'
+  assert_contains "$repo/Brewfile" 'cask "firefox"'
+  assert_not_contains "$repo/Brewfile" greedy
+  # Nothing was added to it.
+  assert_not_contains "$out" "Listed the packages for this Mac only"
+}
+
 test_init_asks_nothing_when_macelium_is_the_only_package() {
   init_mac
   git_user

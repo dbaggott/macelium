@@ -36,12 +36,7 @@ type dumpBlock struct {
 // place of the one dumped, or last when there is none, and local,
 // Brewfile.local's text.
 func ParseDump(dump, local string) *Dump {
-	d := &Dump{local: local}
-	for _, line := range strings.Split(local, "\n") {
-		if m := anyEntryLine.FindStringSubmatch(line); m != nil {
-			d.listed = append(d.listed, entryRef{m[1], m[2] + m[3]})
-		}
-	}
+	d := &Dump{local: local, listed: listedEntries(local)}
 
 	own := dumpBlock{entryRef{"brew", SelfFormula}, []string{`brew "` + SelfFormula + `", trusted: true, restart_service: :always`}}
 	found := false
@@ -87,10 +82,10 @@ func ParseDump(dump, local string) *Dump {
 
 // Split returns the state repo's Brewfile, with the packages shared, one
 // for each of d.Packages, says to share, and Brewfile.local's text with the
-// rest added at its end, less those it lists, and without the lines of
-// those now shared that the writer can delete. A tap that packages come
-// from is shared when one of them is.
-func (d *Dump) Split(shared []bool) (brewfile, local string) {
+// rest added at its end, less those it lists, and whether any were. Those
+// it lists that are now shared are moved out of it (moveOut). A tap that
+// packages come from is shared when one of them is.
+func (d *Dump) Split(shared []bool) (brewfile, local string, added bool) {
 	toShare := map[entryRef]bool{}
 	var keptLocal, moved []entryRef
 	for i, p := range d.Packages {
@@ -123,34 +118,89 @@ func (d *Dump) Split(shared []bool) (brewfile, local string) {
 			localLines = append(localLines, b.lines...)
 		}
 	}
-	local = withoutEntries(d.local, moved)
-	if len(localLines) > 0 {
+	local = d.moveOut(moved, keptLocal)
+	if added = len(localLines) > 0; added {
 		if local != "" && !strings.HasSuffix(local, "\n") {
 			local += "\n"
 		}
 		local += strings.Join(localLines, "\n") + "\n"
 	}
-	return strings.Join(sharedLines, "\n") + "\n", local
+	return strings.Join(sharedLines, "\n") + "\n", local, added
 }
 
-// conditional is a line's code with an if or unless modifier.
-var conditional = regexp.MustCompile(`\s(if|unless)\s`)
+// listedEntries returns the entries a Brewfile's lines start, single-line
+// or not, in a Ruby block or not.
+func listedEntries(text string) []entryRef {
+	var entries []entryRef
+	for _, line := range strings.Split(text, "\n") {
+		if m := anyEntryLine.FindStringSubmatch(line); m != nil {
+			entries = append(entries, entryRef{m[1], m[2] + m[3]})
+		}
+	}
+	return entries
+}
 
-// withoutEntries returns a Brewfile's text without the simple, top-level,
-// unconditional lines listing entries, which brew bundle dump names.
-func withoutEntries(text string, entries []entryRef) string {
+// moveOut returns Brewfile.local's text without the entries moved, then
+// without the tap of each that no package still listed there, or in
+// keptLocal, comes from.
+func (d *Dump) moveOut(moved, keptLocal []entryRef) string {
+	local := d.without(d.local, moved)
+	needed := map[string]bool{}
+	for _, e := range append(listedEntries(local), keptLocal...) {
+		needed[tapOf(entryRef{e.word, e.canonical()})] = true
+		// One listed without its tap.
+		for _, p := range d.Packages {
+			if p.entry.same(e) {
+				needed[tapOf(p.entry)] = true
+			}
+		}
+	}
+	var taps []entryRef
+	for _, e := range moved {
+		if tap := tapOf(e); tap != "" && !needed[tap] {
+			taps = append(taps, entryRef{"tap", tap})
+		}
+	}
+	return d.without(local, taps)
+}
+
+// without returns a Brewfile's text without the lines listing entries, each
+// with the dumped description directly above it. It leaves a line that is
+// not a simple, top-level one, or that has an option, or an option's value,
+// the dumped line lacks, such as greedy: true, which brew bundle dump never
+// writes.
+func (d *Dump) without(text string, entries []entryRef) string {
 	b := parseBrewfile(text)
-	var kept []string
+	drop := make([]bool, len(b.lines))
 	for i, line := range b.lines {
 		word, name, ok := simpleEntry(line)
-		listed := entryRef{word, name}
-		if ok && b.depth[i] == 0 && !conditional.MatchString(codeOf(line)) && slices.ContainsFunc(entries, func(e entryRef) bool { return e.same(listed) }) {
+		if !ok || b.depth[i] > 0 {
 			continue
 		}
-		kept = append(kept, line)
+		for _, dumped := range d.blocks {
+			if !slices.Contains(entries, dumped.entry) || !dumped.entry.same(entryRef{word, name}) {
+				continue
+			}
+			last := len(dumped.lines) - 1
+			if !hasOptionsOf(dumped.lines[last], line) {
+				continue
+			}
+			drop[i] = true
+			if i >= last && slices.Equal(b.lines[i-last:i], dumped.lines[:last]) {
+				for j := i - last; j < i; j++ {
+					drop[j] = true
+				}
+			}
+		}
 	}
-	if len(kept) == len(b.lines) {
+	if !slices.Contains(drop, true) {
 		return text
+	}
+	var kept []string
+	for i, line := range b.lines {
+		if !drop[i] {
+			kept = append(kept, line)
+		}
 	}
 	b.lines = kept
 	return b.String()
@@ -180,6 +230,12 @@ func (e entryRef) inTap() entryRef {
 	return e
 }
 
+// canonical returns the name of an entry a Brewfile lists as brew reads it:
+// in lower case, its tap without a homebrew- prefix.
+func (e entryRef) canonical() string {
+	return strings.Replace(strings.ToLower(e.name), "/homebrew-", "/", 1)
+}
+
 // same reports whether an entry brew bundle dump names is the one a
 // Brewfile lists, whatever their case or a tap's homebrew- prefix. A
 // package listed without its tap can come from any. It does not know a
@@ -189,7 +245,7 @@ func (e entryRef) same(listed entryRef) bool {
 		return false
 	}
 	name := strings.ToLower(e.inTap().name)
-	other := strings.Replace(strings.ToLower(listed.name), "/homebrew-", "/", 1)
+	other := listed.canonical()
 	if e.word != "tap" && !strings.Contains(other, "/") {
 		return name[strings.LastIndex(name, "/")+1:] == other
 	}

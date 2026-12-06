@@ -637,6 +637,8 @@ func (u *setup) createStateRepo(create bool) int {
 			u.printStopped("capturing this Mac failed")
 			return 1
 		}
+		// From here the checkout names it.
+		u.repoName = ""
 		u.captured = true
 	} else {
 		u.ui().Done("Capture: " + u.path + " already holds the new state repo")
