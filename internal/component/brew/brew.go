@@ -67,16 +67,19 @@ type Component struct {
 	// back from this run's upgrades.
 	updateFailed string
 	heldBack     bool
+	// held are the upgrades apply holds back while it runs the rest.
+	held []entry
 	// edits are the option edits that keep what this Mac has, by the key
 	// of the item they adopt.
 	edits map[string]optionEdit
 }
 
 var (
-	_ component.Restorer     = (*Component)(nil)
-	_ component.Preparer     = (*Component)(nil)
-	_ component.SelfUpgrader = (*Component)(nil)
-	_ component.Overrider    = (*Component)(nil)
+	_ component.Restorer      = (*Component)(nil)
+	_ component.Preparer      = (*Component)(nil)
+	_ component.SelfUpgrader  = (*Component)(nil)
+	_ component.Overrider     = (*Component)(nil)
+	_ component.UpgradeHolder = (*Component)(nil)
 )
 
 func New() component.Component { return &Component{} }
@@ -596,8 +599,16 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 	// Only apply shows the versions, so a run no one watches skips the
 	// call.
 	var versions map[string]upgrade
+	var running map[string]bool
 	if len(entries) > 0 && !env.Unattended {
 		versions = outdatedVersions()
+		var casks []string
+		for _, text := range entries {
+			if e := checkEntry(text); e.kind == "Cask" {
+				casks = append(casks, e.name)
+			}
+		}
+		running = runningCasks(casks)
 	}
 	for i, text := range entries {
 		e := checkEntry(text)
@@ -614,8 +625,86 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 			Component: name, Kind: component.Outdated, Key: e.key(),
 			Current: v.installed, Declared: v.newest, Source: src, Local: local, Summary: text,
 		}
+		if e.kind == "Cask" && running[e.name] {
+			items[i].Note = "running"
+		}
 	}
 	c.outdated.Found(items)
+}
+
+// runningCasks returns which of the casks named have an app running: a
+// process whose executable is in the app's bundle, as brew info names it.
+// A cask brew info names no app of is not, nor is any when brew info or
+// pgrep fails.
+func runningCasks(casks []string) map[string]bool {
+	if len(casks) == 0 {
+		return nil
+	}
+	out, _, status := run.Split("brew", append([]string{"info", "--cask", "--json=v2"}, casks...)...)
+	var parsed struct {
+		Casks []struct {
+			Token     string                       `json:"token"`
+			Artifacts []map[string]json.RawMessage `json:"artifacts"`
+		} `json:"casks"`
+	}
+	if status != 0 || json.Unmarshal([]byte(out), &parsed) != nil {
+		return nil
+	}
+	bundles := map[string][]string{}
+	var patterns []string
+	for _, cask := range parsed.Casks {
+		for _, a := range cask.Artifacts {
+			if bundle := appBundle(a); bundle != "" {
+				bundles[cask.Token] = append(bundles[cask.Token], "/"+bundle+"/Contents/MacOS/")
+				patterns = append(patterns, regexp.QuoteMeta("/"+bundle+"/Contents/MacOS/"))
+			}
+		}
+	}
+	if len(patterns) == 0 {
+		return nil
+	}
+	// pgrep exits 1 when no process matches.
+	procs, _, status := run.Split("pgrep", "-lf", strings.Join(patterns, "|"))
+	if status != 0 {
+		return nil
+	}
+	running := map[string]bool{}
+	for token, paths := range bundles {
+		for _, p := range paths {
+			running[token] = running[token] || strings.Contains(procs, p)
+		}
+	}
+	return running
+}
+
+// appBundle returns the name of the app bundle a cask's artifact installs,
+// such as "Google Chrome.app", or "" for an artifact that is not an app.
+// An app artifact lists the bundle in the cask, optionally then where it
+// goes, and brew info adds that target in full for an installed cask.
+func appBundle(artifact map[string]json.RawMessage) string {
+	raw, ok := artifact["app"]
+	if !ok {
+		return ""
+	}
+	var target string
+	if json.Unmarshal(artifact["target"], &target) == nil && target != "" {
+		return filepath.Base(target)
+	}
+	var app []json.RawMessage
+	if json.Unmarshal(raw, &app) != nil || len(app) == 0 {
+		return ""
+	}
+	var to struct {
+		Target string `json:"target"`
+	}
+	if len(app) > 1 && json.Unmarshal(app[1], &to) == nil && to.Target != "" {
+		return filepath.Base(to.Target)
+	}
+	var source string
+	if json.Unmarshal(app[0], &source) != nil {
+		return ""
+	}
+	return filepath.Base(source)
 }
 
 // upgrade is a package's installed version and the newest one.
@@ -1021,17 +1110,58 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 
 // PrepareRestore keeps every step from upgrading when the plan has no
 // upgrade or the upgrades were declined, a state repo's chezmoi script that
-// runs brew bundle included.
+// runs brew bundle included. When they run, it leaves the upgrades held
+// back out of every brew bundle, which skipping an installed entry only
+// keeps from upgrading.
 // With macelium held back, it also leaves macelium out of every brew
-// bundle, which matches its skip list against an entry's name as the
-// Brewfile writes it and its full name.
+// bundle.
+// brew bundle matches its skip lists against an entry's name as the
+// Brewfile writes it, which for a tap's formula may be its full name or its
+// short one, so both are skipped.
 func (c *Component) PrepareRestore(upgrade bool) {
 	if !upgrade || len(c.outdated.Items) == 0 {
 		os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
 	}
+	var formulae, casks []string
 	if c.heldBack {
-		skip := strings.TrimSpace(os.Getenv("HOMEBREW_BUNDLE_BREW_SKIP") + " " + selfName + " " + SelfFormula)
-		os.Setenv("HOMEBREW_BUNDLE_BREW_SKIP", skip)
+		formulae = append(formulae, selfName, SelfFormula)
+	}
+	if upgrade {
+		for _, e := range c.held {
+			switch e.kind {
+			case "Formula":
+				if i := strings.LastIndex(e.name, "/"); i >= 0 {
+					formulae = append(formulae, e.name[i+1:])
+				}
+				formulae = append(formulae, e.name)
+			case "Cask":
+				casks = append(casks, e.name)
+			}
+		}
+	}
+	addSkips("HOMEBREW_BUNDLE_BREW_SKIP", formulae)
+	addSkips("HOMEBREW_BUNDLE_CASK_SKIP", casks)
+}
+
+// addSkips adds names to the skip list in the environment variable v.
+func addSkips(v string, names []string) {
+	if len(names) > 0 {
+		os.Setenv(v, strings.TrimSpace(os.Getenv(v)+" "+strings.Join(names, " ")))
+	}
+}
+
+// CanHoldBack reports whether brew bundle has a skip list for an upgrade's
+// kind: formulae and casks.
+func (c *Component) CanHoldBack(item component.Item) bool {
+	kind := checkEntry(item.Summary).kind
+	return kind == "Formula" || kind == "Cask"
+}
+
+func (c *Component) HoldBack(items []component.Item) {
+	for _, item := range items {
+		if c.CanHoldBack(item) {
+			c.held = append(c.held, checkEntry(item.Summary))
+		}
 	}
 }
 

@@ -134,7 +134,7 @@ test_triage_adopts_a_section_for_all_macs_and_goes_through_the_rest() {
 test_triage_answers_each_kind_of_question_with_arrow_keys() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
-  run_tty "$up$up" "$down" "$down$down" "$up$up" -- "$tool" apply
+  run_tty "$up$up" "$down" "$down$down$down" "$up$up" -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Files (1)" "✔ Decide each separately" "── 1 of 1 · ~/.zshrc" "✔ Update this Mac from state" \
     "── Homebrew upgrades (1)" "❯ Skip for now" "✔ Upgrade it" "Upgrade                      1 Homebrew package" "❯ Stop, change nothing" "✔ Go ahead" "Apply complete"

@@ -809,18 +809,16 @@ func (s *Session) printValues(item component.Item) {
 
 // askUpgrades lists the upgrades, a line each with its versions when brew
 // reports them, under their kind, and asks whether to run them, defaulting
-// to upgrading them all. It returns the label of the choice made. ok is
-// false at end-of-file, having said the run stopped.
-func (s *Session) askUpgrades(items []component.Item) (yes bool, answer string, ok bool) {
+// to upgrading them all, or which of them to run, in a checklist. It
+// returns the upgrades to run and those held back, and the label of the
+// choice made. ok is false at end-of-file, having said the run stopped.
+func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.Item, answer string, ok bool) {
 	s.printRule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
 	color := s.env().Color
 	var kinds []string
 	rows := map[string][][]string{}
 	for _, item := range items {
-		kind, name := "other", item.Summary
-		if parts := strings.SplitN(item.Key, ":", 3); len(parts) == 3 {
-			kind, name = parts[1], parts[2]
-		}
+		kind, name, versions := upgradeRow(item)
 		if _, seen := rows[kind]; !seen {
 			kinds = append(kinds, kind)
 		}
@@ -828,9 +826,12 @@ func (s *Session) askUpgrades(items []component.Item) (yes bool, answer string, 
 		if tap, short, tapped := cutLast(name, "/"); tapped {
 			name = short + " " + paint("("+tap+")", term.Dim, color)
 		}
+		if item.Note != "" {
+			name += " " + paint("("+item.Note+")", warnColor, color)
+		}
 		row := []string{name}
-		if item.Current != brew.Installed {
-			row = append(row, item.Current+" → "+item.Declared)
+		if versions != "" {
+			row = append(row, versions)
 		}
 		rows[kind] = append(rows[kind], row)
 	}
@@ -844,13 +845,76 @@ func (s *Session) askUpgrades(items []component.Item) (yes bool, answer string, 
 	if len(items) == 1 {
 		upgrade = "Upgrade it"
 	}
-	menu := term.Menu{Default: 0, Choices: []term.Choice{{Label: upgrade, Key: 'u'}, {Label: "Skip for now", Key: 's'}}}
+	menu := term.Menu{Default: 0, Choices: []term.Choice{{Label: upgrade, Key: 'u'}, {Label: "Choose which ones", Key: 'e'}, {Label: "Skip for now", Key: 's'}}}
 	s.println()
 	i, ok := s.pickOrStop(menu)
 	if !ok {
-		return false, "", false
+		return nil, nil, "", false
 	}
-	return i == 0, menu.Choices[i].Label, true
+	answer = menu.Choices[i].Label
+	switch i {
+	case 0:
+		return items, nil, answer, true
+	case 2:
+		return nil, items, answer, true
+	}
+	checked, ok := s.checkOrStop(term.Checklist{Items: s.checklistRows(items)})
+	if !ok {
+		return nil, nil, "", false
+	}
+	for j, item := range items {
+		if checked[j] {
+			chosen = append(chosen, item)
+		} else {
+			held = append(held, item)
+		}
+	}
+	return chosen, held, answer, true
+}
+
+// upgradeRow returns an upgrade's kind and name, as its key gives them, and
+// its versions, or "" when brew reports none.
+func upgradeRow(item component.Item) (kind, name, versions string) {
+	kind, name = "other", item.Summary
+	if parts := strings.SplitN(item.Key, ":", 3); len(parts) == 3 {
+		kind, name = parts[1], parts[2]
+	}
+	if item.Current != brew.Installed {
+		versions = item.Current + " → " + item.Declared
+	}
+	return kind, name, versions
+}
+
+// checklistRows are the upgrades as the checklist shows them, a row each
+// with its name, a tap's formula's tap after its short name, its note, and
+// its versions.
+func (s *Session) checklistRows(items []component.Item) []string {
+	rows := make([][]string, len(items))
+	for i, item := range items {
+		_, name, versions := upgradeRow(item)
+		if tap, short, tapped := cutLast(name, "/"); tapped {
+			name = short + " (" + tap + ")"
+		}
+		if item.Note != "" {
+			name += " (" + item.Note + ")"
+		}
+		rows[i] = []string{name, versions}
+	}
+	lines := columns(rows)
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " ")
+	}
+	return lines
+}
+
+// checkOrStop asks a checklist's question, saying the run stopped when it
+// has no answer.
+func (s *Session) checkOrStop(c term.Checklist) ([]bool, bool) {
+	checked, ok := s.check(c)
+	if !ok {
+		s.printStopped("no answer")
+	}
+	return checked, ok
 }
 
 // cutLast slices s around the last sep in it, reporting whether there was
@@ -885,6 +949,7 @@ const (
 	groupAdoptOverride = "Keep on this Mac only, as its override"
 	groupInstall       = "Install"
 	groupUpgrade       = "Upgrade"
+	groupHoldBack      = "Hold back"
 	groupSkip          = "Skip for now"
 )
 
@@ -893,7 +958,7 @@ func (s *Session) groupLabel(g string) string {
 	return strings.ReplaceAll(g, "{repo}", s.shownRepoName())
 }
 
-var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupMergeBoth, groupAdoptLocal, groupAdoptOverride, groupInstall, groupUpgrade, groupSkip}
+var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupAdoptAll, groupAdoptAllOver, groupMergeBoth, groupAdoptLocal, groupAdoptOverride, groupInstall, groupUpgrade, groupHoldBack, groupSkip}
 
 // groupOf names the go-ahead summary's group of a decision: a restore its
 // component names under the group it names.
@@ -933,8 +998,9 @@ func groupOf(d decision) string {
 // printReady prints the go-ahead summary: each decision under its group,
 // with the adoptions for every Mac marked as committing to the state repo
 // and each file edited on both sides saying whose edits it loses, then the
-// upgrades, when they run.
-func (s *Session) printReady(decisions []decision, upgrades int) {
+// upgrades, when they run: when some are held back, each by name under
+// Upgrade or Hold back, and otherwise their count.
+func (s *Session) printReady(decisions []decision, upgrades, held []component.Item) {
 	color := s.env().Color
 	order, byGroup := grouped(decisions)
 	groups := map[string][]string{}
@@ -947,12 +1013,14 @@ func (s *Session) printReady(decisions []decision, upgrades int) {
 			groups[g] = append(groups[g], name)
 		}
 	}
-	if upgrades > 0 {
-		phrase := "1 Homebrew package"
-		if upgrades > 1 {
-			phrase = strconv.Itoa(upgrades) + " Homebrew packages"
-		}
-		groups[groupUpgrade] = []string{phrase}
+	switch {
+	case len(upgrades) > 0 && len(held) > 0:
+		groups[groupUpgrade] = upgradeNames(upgrades)
+		groups[groupHoldBack] = upgradeNames(held)
+	case len(upgrades) == 1:
+		groups[groupUpgrade] = []string{"1 Homebrew package"}
+	case len(upgrades) > 1:
+		groups[groupUpgrade] = []string{strconv.Itoa(len(upgrades)) + " Homebrew packages"}
 	}
 	var rows [][]string
 	for _, g := range order {
@@ -970,6 +1038,31 @@ func (s *Session) printReady(decisions []decision, upgrades int) {
 	s.printRule("Ready to apply")
 	for _, line := range columns(rows) {
 		s.println("  " + line)
+	}
+}
+
+// upgradeNames are the upgrades' names, as their keys give them.
+func upgradeNames(items []component.Item) []string {
+	names := make([]string, len(items))
+	for i, item := range items {
+		_, names[i], _ = upgradeRow(item)
+	}
+	return names
+}
+
+// holdBack has the components that can hold back some of their upgrades
+// hold back theirs among held.
+func (s *Session) holdBack(held []component.Item) {
+	for _, c := range s.components {
+		if h, ok := c.(component.UpgradeHolder); ok {
+			var mine []component.Item
+			for _, item := range held {
+				if item.Component == c.Name() {
+					mine = append(mine, item)
+				}
+			}
+			h.HoldBack(mine)
+		}
 	}
 }
 
@@ -1025,11 +1118,22 @@ func (s *Session) recordDecisions(decisions []decision) {
 }
 
 // recordUpgrades records the choice made at the upgrades' question, with
-// each upgrade's component and key.
-func (s *Session) recordUpgrades(items []component.Item, answer string) {
+// each upgrade's component and key, and, when it was chosen which to run,
+// the upgrades run and those held back.
+func (s *Session) recordUpgrades(items []component.Item, answer string, run, held []component.Item) {
 	lines := []string{fmt.Sprintf("Homebrew upgrades (%d): %s", len(items), answer)}
 	for _, item := range items {
 		lines = append(lines, itemRef(item))
+	}
+	if len(run) > 0 && len(held) > 0 {
+		lines = append(lines, s.groupLabel(groupUpgrade)+":")
+		for _, item := range run {
+			lines = append(lines, "  "+itemRef(item))
+		}
+		lines = append(lines, s.groupLabel(groupHoldBack)+":")
+		for _, item := range held {
+			lines = append(lines, "  "+itemRef(item))
+		}
 	}
 	s.record(lines...)
 }

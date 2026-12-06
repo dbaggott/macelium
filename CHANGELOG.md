@@ -16,6 +16,18 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
+## 0.33.0
+
+- `apply`'s upgrades question offers `e`, Choose which ones: a checklist of
+  the upgrades, every one checked to start with, where Space toggles the one
+  under the cursor, `a` checks all, `n` none, and Enter confirms. The
+  unchecked ones are held back through `HOMEBREW_BUNDLE_BREW_SKIP` and
+  `HOMEBREW_BUNDLE_CASK_SKIP`, which a state repo's chezmoi script that runs
+  `brew bundle` sees too. The go-ahead summary lists the rest under Upgrade
+  and those under Hold back, and the apply log records both.
+- A cask whose app is running is marked `(running)` in the upgrades list and
+  the checklist.
+
 ## 0.32.0
 
 - Whenever a check finds a dotfile whose contents are what chezmoi last

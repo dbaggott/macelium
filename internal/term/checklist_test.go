@@ -1,0 +1,95 @@
+package term
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/sys/unix"
+)
+
+func checklist() Checklist {
+	return Checklist{Items: []string{"hello 1.0 → 1.1", "zen 2 → 3", "google-chrome 130 → 131 (running)"}}
+}
+
+// answer runs a checklist on the keys typed, returning which items it
+// leaves checked, whether it was confirmed, and what it drew.
+func answer(t *testing.T, typed string) ([]bool, bool, string) {
+	t.Helper()
+	var w bytes.Buffer
+	k := newKeys(typed)
+	raise := func(unix.Signal) { t.Fatal("raised a signal") }
+	checked, ok := runChecklist(&w, k.r, k.soon, raise, checklist(), 80, false)
+	return checked, ok, w.String()
+}
+
+func TestEveryItemStartsCheckedAndEnterConfirmsThem(t *testing.T) {
+	checked, ok, drawn := answer(t, "\r")
+	if !ok || !slices.Equal(checked, []bool{true, true, true}) {
+		t.Fatalf("checked %v, ok %v", checked, ok)
+	}
+	if !strings.Contains(drawn, "✔ 3 of 3 checked") {
+		t.Errorf("drew %q", drawn)
+	}
+}
+
+func TestSpaceTogglesTheItemUnderTheCursor(t *testing.T) {
+	for _, tc := range []struct {
+		typed string
+		want  []bool
+	}{
+		{" \r", []bool{false, true, true}},
+		{"  \r", []bool{true, true, true}},
+		{"\033[B \r", []bool{true, false, true}},
+		{"\033[A \r", []bool{true, true, false}},
+		{"\033[B\033[B\033[B \r", []bool{false, true, true}},
+	} {
+		if checked, ok, _ := answer(t, tc.typed); !ok || !slices.Equal(checked, tc.want) {
+			t.Errorf("%q: checked %v, ok %v, want %v", tc.typed, checked, ok, tc.want)
+		}
+	}
+}
+
+func TestAChecksAllAndNNone(t *testing.T) {
+	if checked, _, drawn := answer(t, "n\r"); !slices.Equal(checked, []bool{false, false, false}) || !strings.Contains(drawn, "0 of 3 checked") {
+		t.Errorf("n: checked %v, drew %q", checked, drawn)
+	}
+	if checked, _, _ := answer(t, "N\033[B \r"); !slices.Equal(checked, []bool{false, true, false}) {
+		t.Errorf("N then the second: checked %v", checked)
+	}
+	if checked, _, _ := answer(t, "n a\r"); !slices.Equal(checked, []bool{true, true, true}) {
+		t.Errorf("a: checked %v", checked)
+	}
+}
+
+func TestEscAndCtrlDLeaveTheChecklistUnanswered(t *testing.T) {
+	for _, typed := range []string{"\033", "\x04", " "} {
+		if checked, ok, _ := answer(t, typed); ok || checked != nil {
+			t.Errorf("%q: checked %v, ok %v", typed, checked, ok)
+		}
+	}
+}
+
+func TestChecklistLinesShowTheCursorTheBoxesAndTheHint(t *testing.T) {
+	st := newChecklistState(checklist())
+	st.press(key{kind: keyDown})
+	st.press(key{kind: keySpace})
+	lines := st.lines(80, false)
+	want := []string{
+		"    [x] hello 1.0 → 1.1",
+		"  " + bold + "❯ " + reset + bold + "[ ] zen 2 → 3" + reset,
+		"    [x] google-chrome 130 → 131 (running)",
+		"  " + Dim + checklistHint + reset,
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("lines\n%q\nwant\n%q", lines, want)
+	}
+}
+
+func TestChecklistLinesAreCutToTheTerminalsWidth(t *testing.T) {
+	lines := newChecklistState(checklist()).lines(20, false)
+	if got := lines[2]; got != "    [x] google-chro" {
+		t.Errorf("got %q", got)
+	}
+}

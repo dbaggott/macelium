@@ -78,9 +78,39 @@ const (
 // in the menu, and any other key is put back at the head of the terminal's
 // input, where whatever reads next gets it as typed.
 func Select(m Menu) (int, bool) {
+	var chosen int
+	var answered bool
+	if !inRaw(func(t rawTerm) []byte {
+		var next []byte
+		chosen, answered, next = run(t.w, t.in, t.soon, t.raise, m, t.cols, t.color)
+		return next
+	}) {
+		return 0, false
+	}
+	return chosen, answered
+}
+
+// rawTerm is /dev/tty in raw mode, as a widget reads and draws on it: w to
+// draw on, in to read keys from, soon giving the next byte only when one
+// follows at once, raise doing what Ctrl-C and Ctrl-Z do, and the width
+// and whether to draw in color.
+type rawTerm struct {
+	w     io.Writer
+	in    io.Reader
+	soon  func() (byte, bool)
+	raise func(unix.Signal)
+	cols  int
+	color bool
+}
+
+// inRaw runs widget on /dev/tty in raw mode, restoring the terminal's mode
+// after, and puts back in its input the keys widget returns. It returns
+// false, without running widget, when /dev/tty cannot be opened or put in
+// raw mode.
+func inRaw(widget func(t rawTerm) (next []byte)) bool {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
-		return 0, false
+		return false
 	}
 	defer tty.Close()
 	// Fd puts the descriptor in blocking mode, so that the reads below are
@@ -88,7 +118,7 @@ func Select(m Menu) (int, bool) {
 	fd := int(tty.Fd())
 	saved, err := unix.IoctlGetTermios(fd, unix.TIOCGETA)
 	if err != nil {
-		return 0, false
+		return false
 	}
 	raw := *saved
 	raw.Iflag &^= unix.ICRNL | unix.IXON
@@ -96,7 +126,7 @@ func Select(m Menu) (int, bool) {
 	raw.Cc[unix.VMIN], raw.Cc[unix.VTIME] = 1, 0
 	// TIOCSETA changes the mode at once, keeping the input not yet read.
 	if err := unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw); err != nil {
-		return 0, false
+		return false
 	}
 	restore := func() {
 		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, saved)
@@ -120,7 +150,6 @@ func Select(m Menu) (int, bool) {
 	}()
 
 	_, cols := Size()
-	color := os.Getenv("NO_COLOR") == ""
 	in := ttyReader(fd)
 	// The rest of an arrow key's sequence follows its Esc at once, so a
 	// third of a second without it, enough for a slow link, is a lone Esc.
@@ -137,7 +166,7 @@ func Select(m Menu) (int, bool) {
 	}
 	// Ctrl-C and Ctrl-Z do what they do at a line prompt, with the
 	// terminal as it was: Ctrl-C ends macelium as an interrupt does, and
-	// Ctrl-Z suspends it, the menu drawn again when it resumes.
+	// Ctrl-Z suspends it, the widget drawn again when it resumes.
 	raise := func(sig unix.Signal) {
 		restore()
 		if sig == unix.SIGINT {
@@ -147,11 +176,11 @@ func Select(m Menu) (int, bool) {
 		_ = unix.Kill(0, sig)
 		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
 	}
-	chosen, ok, next := run(tty, in, soon, raise, m, cols, color)
-	if next != nil {
+	t := rawTerm{w: tty, in: in, soon: soon, raise: raise, cols: cols, color: os.Getenv("NO_COLOR") == ""}
+	if next := widget(t); next != nil {
 		putBack(fd, raw, next)
 	}
-	return chosen, ok
+	return true
 }
 
 // putBack puts keys read in raw mode back in a terminal's input, ahead of
@@ -291,6 +320,7 @@ const (
 	keyUp
 	keyDown
 	keyEnter
+	keySpace
 	keyQuit
 	keyInterrupt
 	keySuspend
@@ -314,6 +344,8 @@ func readKey(in io.Reader, soon func() (byte, bool)) key {
 		return key{kind: keySuspend}
 	case b == '\r' || b == '\n':
 		return key{kind: keyEnter}
+	case b == ' ':
+		return key{kind: keySpace}
 	case b == 0x1b:
 		next, ok := soon()
 		if !ok {
