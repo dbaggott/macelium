@@ -932,6 +932,30 @@ test_setup_guided_moves_a_mac_set_up_already_to_another_state_repo() {
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/dotfiles tty=yes"
 }
 
+test_setup_guided_never_offers_the_checkout_being_replaced() {
+  guided_mac
+  github_repo me/macelium-state public
+  clone_state "$HOME/.local/share/macelium/macelium-state"
+  chezmoi_config "$HOME/.local/share/macelium/macelium-state"
+  run_tty "$down" '' me '' "$HOME/other" n -- macelium-setup
+  assert_status 0
+  assert_not_contains "$out" "It is already cloned at"
+  assert_contains "$out" "Where do you want to clone the state repo?"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/other tty=yes"
+}
+
+test_setup_guided_offers_another_clone_past_the_checkout_being_replaced() {
+  guided_mac
+  github_repo me/macelium-state public
+  clone_state "$HOME/.local/share/macelium/macelium-state"
+  chezmoi_config "$HOME/.local/share/macelium/macelium-state"
+  clone_state "$HOME/git/my-state"
+  run_tty "$down" '' me '' '' n -- macelium-setup
+  assert_status 0
+  assert_contains "$out" "It is already cloned at $HOME/git/my-state. Set up this Mac from that clone?"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/my-state tty=yes"
+}
+
 test_setup_guided_offers_a_clone_at_the_default_path_once_past_a_mac_set_up_already() {
   guided_mac
   github_repo me/macelium-state public

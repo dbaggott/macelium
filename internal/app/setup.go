@@ -508,8 +508,9 @@ func (u *setup) setUpFrom(offerSignIn bool) int {
 
 // cloneAskedPath is the guided form's clone: it offers the clone at
 // clonePath when there is one, unless it is the one being replaced or a
-// clone found on this Mac was turned down, else asks the path, then clones and bootstraps,
-// offering the sign-in after when GitHub read the repo without one.
+// clone found on this Mac was turned down, else asks the path, then clones
+// and bootstraps, offering the sign-in after when GitHub read the repo
+// without one.
 func (u *setup) cloneAskedPath() int {
 	if !u.declined {
 		u.path = u.clonePath()
