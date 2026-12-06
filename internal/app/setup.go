@@ -804,7 +804,7 @@ func (u *setup) guided() int {
 // the guided flow goes on, past any clone on this Mac.
 func (u *setup) fromThisMac() (int, bool) {
 	if u.chezmoiConfigFile() != "" {
-		if checkout, ok := chezmoiCheckout(); ok {
+		if checkout, err := chezmoiCheckout(); err == nil {
 			current := checkout
 			if origin := originOf(checkout); origin != "" {
 				current += " (" + origin + ")"

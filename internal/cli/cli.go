@@ -109,7 +109,7 @@ func newRoot() *cobra.Command {
 		Use: "plan", Short: "Show how this Mac differs from the state repo", Args: maxArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Plan(notify)) },
 	}
-	plan.Flags().BoolVar(&notify, "notify", false, "Print one log line, and post a notification when the exit status is not 0")
+	plan.Flags().BoolVar(&notify, "notify", false, "Print one log line, and post a notification when something needs attention")
 
 	apply := &cobra.Command{
 		Use: "apply", Short: "Bring this Mac in line with the state repo", Args: maxArgs(0),

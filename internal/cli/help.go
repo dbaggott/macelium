@@ -73,8 +73,10 @@ upgrade offer was answered Exit, or not at all.
 
 Options:
   --notify    Print one log line, without the brew update, and post a macOS
-              notification when the exit status is not 0. Only when a check
-              is due on this Mac's schedule (macelium config schedule),
+              notification saying what is wrong and what to run when the
+              exit status is not 0, unless the only check that failed is the
+              state repo's git fetch, as when offline. Only when a check is
+              due on this Mac's schedule (macelium config schedule),
               recording when it ran: otherwise it prints nothing and exits 0
   -h, --help  Show this help
 `,
