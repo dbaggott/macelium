@@ -500,6 +500,17 @@ test_setup_guided_creates_a_private_github_repo_the_first_time_then_resumes_at_t
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
 }
 
+test_setup_guided_names_the_new_repo_when_it_asks_about_packages() {
+  guided_mac
+  export STUB_GH_LOGIN=me STUB_BREW_DUMP='brew "jq"'
+  # The real capture, into a directory not named as the repo is, ended at the
+  # packages.
+  run_tty '' me '' "$sandbox/checkout" '' Name me@example.com "$eof" "$eof" -- "$harness" setup
+  assert_status 1
+  assert_contains "$out" "Capture all 2 into macelium-state"
+  assert_contains "$out" "macelium setup: stopped: capturing this Mac failed"
+}
+
 test_setup_guided_creates_a_public_github_repo() {
   guided_mac
   export STUB_GH_LOGIN=me

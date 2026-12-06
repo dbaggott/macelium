@@ -233,7 +233,11 @@ func (e entryRef) inTap() entryRef {
 // canonical returns the name of an entry a Brewfile lists as brew reads it:
 // in lower case, its tap without a homebrew- prefix.
 func (e entryRef) canonical() string {
-	return strings.Replace(strings.ToLower(e.name), "/homebrew-", "/", 1)
+	parts := strings.Split(strings.ToLower(e.name), "/")
+	if len(parts) > 1 {
+		parts[1] = strings.TrimPrefix(parts[1], "homebrew-")
+	}
+	return strings.Join(parts, "/")
 }
 
 // same reports whether an entry brew bundle dump names is the one a
