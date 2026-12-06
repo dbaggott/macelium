@@ -460,7 +460,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	// RestoreShared.
 	for _, c := range s.components {
 		r, ok := c.(component.Restorer)
-		if !ok {
+		if !ok || s.setup != nil && s.setup.skipped[c] {
 			continue
 		}
 		items := chosen(decisions, c, component.Restore)

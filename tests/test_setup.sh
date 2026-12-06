@@ -483,7 +483,7 @@ test_setup_guided_creates_a_private_github_repo_the_first_time_then_resumes_at_t
   assert_order "$out" "Who can read the new repo?" "only you (private)" "anyone (public), not recommended: it reveals your Mac's configuration"
   assert_order "$STUB_LOG" "Capturing this Mac into $HOME/.local/share/macelium/macelium-state tty=yes" \
     "gh repo create me/macelium-state --private" \
-    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state, just captured tty=yes"
   assert_pushed "$sandbox/github/me/macelium-state.git"
   assert_upstream "$HOME/.local/share/macelium/macelium-state"
   [[ ! -e $sandbox/github/me/macelium-state.public ]] || fail "created public"
@@ -510,7 +510,7 @@ test_setup_guided_creates_a_public_github_repo() {
     "Commit this and push it to me/macelium-state?"
   assert_order "$STUB_LOG" "Capturing this Mac into $HOME/.local/share/macelium/macelium-state, for a public repo tty=yes" \
     "gh repo create me/macelium-state --public" \
-    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state, just captured tty=yes"
   [[ -e $sandbox/github/me/macelium-state.public ]] || fail "not created public"
 }
 
@@ -522,7 +522,7 @@ test_setup_guided_offers_public_when_github_refuses_a_private_repo() {
   assert_order "$out" "GraphQL: private repositories are not available on this plan" \
     "GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it reveals your Mac's configuration."
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" "gh repo create me/macelium-state --public" \
-    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state, just captured tty=yes"
   assert_pushed "$sandbox/github/me/macelium-state.git"
 }
 
@@ -601,7 +601,7 @@ test_setup_guided_asks_the_path_when_the_capture_never_pushed_names_another_repo
     "$HOME/git/old's remote names another repo than me/macelium-state, so it is not the new state repo." \
     "Where do you want to keep the new state repo? [$HOME/.local/share/macelium/macelium-state]:"
   assert_order "$STUB_LOG" "Capturing this Mac into $HOME/.local/share/macelium/macelium-state tty=yes" \
-    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state, just captured tty=yes"
 }
 
 test_setup_guided_resumes_at_the_create_when_init_has_run() {
@@ -640,7 +640,7 @@ test_setup_guided_pushes_into_an_empty_github_repo() {
   run_tty '' me '' '' -- macelium-setup
   assert_status 0
   assert_not_contains "$out" "Who can read the new repo?"
-  assert_order "$STUB_LOG" "Capturing this Mac into $HOME/.local/share/macelium/macelium-state tty=yes" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_order "$STUB_LOG" "Capturing this Mac into $HOME/.local/share/macelium/macelium-state tty=yes" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state, just captured tty=yes"
   assert_not_contains "$STUB_LOG" "gh repo create"
   [[ $(git -C "$HOME/.local/share/macelium/macelium-state" config --get remote.origin.url) == https://github.com/me/macelium-state ]] ||
     fail "origin: $(git -C "$HOME/.local/share/macelium/macelium-state" config --get remote.origin.url)"
@@ -656,7 +656,7 @@ test_setup_guided_confirms_an_empty_public_github_repo_before_capturing_into_it(
   assert_contains "$out" "Found https://github.com/me/macelium-state, with nothing in it yet."
   assert_contains "$out" "Capture this Mac into it?"
   assert_order "$STUB_LOG" "gh auth login" "Capturing this Mac into $HOME/.local/share/macelium/macelium-state, for a public repo tty=yes" \
-    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state, just captured tty=yes"
   assert_not_contains "$STUB_LOG" "gh repo create"
   assert_pushed "$sandbox/github/me/macelium-state.git"
 }
@@ -742,7 +742,7 @@ test_setup_guided_pushes_into_an_empty_repo_on_another_host_at_an_empty_path() {
   run_tty "$down" https://git.example.org/me/empty '' '' -- macelium-setup
   assert_status 0
   assert_not_contains "$out" "Who can read the new repo?"
-  assert_order "$STUB_LOG" "Capturing this Mac into $HOME/.local/share/macelium/empty tty=yes" "Setting up this Mac from $HOME/.local/share/macelium/empty tty=yes"
+  assert_order "$STUB_LOG" "Capturing this Mac into $HOME/.local/share/macelium/empty tty=yes" "Setting up this Mac from $HOME/.local/share/macelium/empty, just captured tty=yes"
   [[ $(git -C "$HOME/.local/share/macelium/empty" config --get remote.origin.url) == https://git.example.org/me/empty ]] ||
     fail "origin: $(git -C "$HOME/.local/share/macelium/empty" config --get remote.origin.url)"
   assert_pushed "$sandbox/empty.git"

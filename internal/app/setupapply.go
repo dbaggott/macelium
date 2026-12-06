@@ -140,13 +140,15 @@ func (s *Session) skipped(c component.Component, check *component.Check) {
 }
 
 // setupEntries returns the entries setup goes through, those of a
-// component setup leaves alone left out, and, right after a capture, the
-// decisions it makes without asking: the files the capture edited, which
-// it finishes connecting, and macelium's service, which it starts. With a
-// state repo this Mac can't push to, no entry offers to update it.
+// component setup leaves alone left out, and the guard hooks', which setup
+// installed as it connected this Mac, saying how that went. Right after a
+// capture, it returns apart the decisions it makes without asking: the
+// files the capture edited, which it finishes connecting, and macelium's
+// service, which it starts. With a state repo this Mac can't push to, no
+// entry offers to update it.
 func (s *Session) setupEntries() (entries []entry, auto []decision) {
 	for _, e := range s.triageEntries() {
-		if s.setup.skipped[e.c] || s.setup.recheckApps && e.c.Name() == "apps" {
+		if s.setup.skipped[e.c] || s.setup.recheckApps && e.c.Name() == "apps" || e.c.Name() == "guard" {
 			continue
 		}
 		if s.setup.blocked != "" {

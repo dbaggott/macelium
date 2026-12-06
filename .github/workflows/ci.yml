@@ -77,10 +77,11 @@ jobs:
         run: make build
 
       # The steps below run the ./macelium built above.
-      # setup needs a terminal, so it runs under script's. The example
-      # becomes a clone of a local bare repo, which git reaches at a URL on a
-      # host other than GitHub, so setup takes the checkout as a clone of the
-      # repo it names, and the checkout has an upstream.
+      # setup needs a terminal and answers to its menus, so it runs under
+      # .github/setup.exp, which installs everything. The example becomes a
+      # clone of a local bare repo, which git reaches at a URL on a host other
+      # than GitHub, so setup takes the checkout as a clone of the repo it
+      # names, and the checkout has an upstream.
       - name: Set this Mac up from the example, then plan it
         timeout-minutes: 15
         run: |
@@ -95,13 +96,13 @@ jobs:
           git -C "$state" remote add origin "$url"
           git -C "$state" push -q -u origin main
 
-          script -q /dev/null "$GITHUB_WORKSPACE/macelium" setup "$url" "$state" </dev/null
+          /usr/bin/expect .github/setup.exp "$GITHUB_WORKSPACE/macelium" setup "$url" "$state"
 
           # Again, now that the first run has written a real chezmoi config,
           # which names this checkout through its .chezmoiroot directory: the
           # refusal of a chezmoi setup that is not macelium's must pass it.
           again="$RUNNER_TEMP/setup-again.log"
-          script -q /dev/null "$GITHUB_WORKSPACE/macelium" setup "$url" "$state" </dev/null | tee "$again"
+          /usr/bin/expect .github/setup.exp "$GITHUB_WORKSPACE/macelium" setup "$url" "$state" | tee "$again"
           if grep -qF "chezmoi setup that is not macelium's" "$again"; then
             echo "the second setup refused the chezmoi config the first wrote"
             exit 1
@@ -400,15 +401,9 @@ jobs:
       # a sign-in. The runner has Homebrew. A second run must skip every step
       # but the bootstrap.
       #
-      # expect answers install.sh's prompts by their text: under script, only
-      # the first read of the terminal gets end-of-file. It declines the
-      # GitHub sign-in, which would open a browser. A prompt it doesn't know
-      # fails the run after five minutes with no output. Its last pattern
-      # takes each line's text up to a carriage return or newline, so each
-      # line of output restarts the timeout, the status line's spinner frames
-      # included, while a prompt, which ends with no line break, waits for
-      # its own pattern. It leaves the line break in the buffer, where the
-      # patterns that start with \n need it.
+      # .github/setup.exp answers install.sh's prompts by their text: under
+      # script, only the first read of the terminal gets end-of-file. It
+      # declines the GitHub sign-in, which would open a browser.
       - name: Install from the example with install.sh, then again
         timeout-minutes: 15
         env:
@@ -433,17 +428,7 @@ jobs:
           git config --global url."file://$remote".insteadOf https://github.com/macelium-ci/example
 
           run_install() {
-            /usr/bin/expect -c '
-              set timeout 300
-              spawn bash install.sh macelium-ci/example
-              expect {
-                "so you can push changes from this machine?" { send "n\r"; exp_continue }
-                -re {[^\r\n]+(?=[\r\n])} { exp_continue }
-                timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
-                eof
-              }
-              exit [lindex [wait] 3]
-            '
+            /usr/bin/expect .github/setup.exp bash install.sh macelium-ci/example
           }
 
           run_install
@@ -475,55 +460,12 @@ jobs:
 
           # Takes the state repo's URL, and the answer to "This Mac is
           # already set up from …": 1 to set it up again from there, 2 to use
-          # the state repo at the URL. Runs install.sh with no argument, answering another
-          # host, the URL, the default path or the clone already there, and
-          # the capture's questions, and exits with its status. A menu is
-          # answered once its hint line is drawn, by its question, the line
-          # above its choices: Enter takes the choice highlighted, Down the
-          # one below it, and y, alone, a yes.
+          # the state repo at the URL. Runs install.sh with no argument under
+          # .github/setup.exp, which answers another host, the URL, the
+          # default path or the clone already there, the capture's questions
+          # and the rest of setup's, and exits with its status.
           run_guided() {
-            STATE_URL=$1 SET_UP_AGAIN=$2 /usr/bin/expect -c '
-              set timeout 300
-              set question ""
-              set answered 0
-              spawn bash install.sh
-              expect {
-                -re {^([^\n]*)\n} {
-                  set text [string map {"\r" ""} $expect_out(1,string)]
-                  regsub -all {\x1b\[[0-9]*A} $text "\n" text
-                  foreach line [split $text "\n"] {
-                    # A menu hides the cursor as it opens, before its
-                    # question.
-                    if {[string first "\x1b\[?25l" $line] >= 0} { set answered 0 }
-                    regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $line {} line
-                    if {[regexp {^\S} $line]} { set question $line }
-                  }
-                  exp_continue
-                }
-                -re {esc quit} {
-                  if {$answered} { exp_continue }
-                  set answered 1
-                  if {[regexp {^This Mac is already set up from } $question]} {
-                    if {$env(SET_UP_AGAIN) == 1} { send "\r" } else { send "\033\[B\r" }
-                  } elseif {[regexp {^What source control provider do you use\?$} $question]} {
-                    send "\033\[B\r"
-                  } elseif {[regexp {(Set up this Mac from that clone|out of the state repo)\?$} $question] ||
-                            [regexp {^(Capture ~/|Commit this and push it to ).*\?$} $question]} {
-                    send "y"
-                  } else {
-                    set answered 0
-                  }
-                  exp_continue
-                }
-                -ex {git URL: } { send "$env(STATE_URL)\r"; exp_continue }
-                -re {Where do you want to (clone|keep) the [^\[]*\[} { send "\r"; exp_continue }
-                -re {^Git name( \[[^]]*\])?: } { send "macelium CI\r"; exp_continue }
-                -re {^Git email( \[[^]]*\])?: } { send "ci@example.com\r"; exp_continue }
-                timeout { puts "\nexpect: no output for 300s, so a prompt it does not know is waiting"; exit 1 }
-                eof
-              }
-              exit [lindex [wait] 3]
-            '
+            STATE_URL=$1 SET_UP_AGAIN=$2 /usr/bin/expect .github/setup.exp bash install.sh
           }
 
           # Takes a log and the lines it must hold, each after its ==>.

@@ -628,18 +628,6 @@ test_triage_interrupts_on_a_ctrl_c_typed_right_after_a_letter() {
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
-# Takes GitHub's REST responses, each a path and its JSON, for the push
-# check of https://github.com/example/state, which adopt_on_github makes the
-# checkout's remote.
-github_api() {
-  export STUB_GH_API_DIR=$sandbox/gh-api
-  mkdir -p "$STUB_GH_API_DIR"
-  while (($#)); do
-    printf '%s' "$2" >"$STUB_GH_API_DIR/${1//\//_}.json"
-    shift 2
-  done
-}
-
 test_apply_stops_before_anything_when_github_would_refuse_the_push() {
   local branch head api=repos/example/state
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
