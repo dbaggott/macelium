@@ -110,6 +110,8 @@ type setup struct {
 	// again.
 	unpushed string
 	declined bool
+	// captured is a Mac this run captured into the new state repo.
+	captured bool
 	// replacing is the checkout this Mac is set up from, once the operator
 	// asks for a different state repo.
 	replacing          string
@@ -482,7 +484,7 @@ func (u *setup) cloneAndBootstrap(offerSignIn, cloned bool) int {
 // GitHub sign-in when offerSignIn is set, and says where the checkout is.
 func (u *setup) setUpFrom(offerSignIn bool) int {
 	u.heading("Setting up this Mac from " + u.path)
-	if status := bootstrapCheckout(u.Session, u.path); status != 0 {
+	if status := bootstrapCheckout(u.Session, u.path, u.captured); status != 0 {
 		return status
 	}
 
@@ -630,6 +632,7 @@ func (u *setup) createStateRepo(create bool) int {
 			u.printStopped("capturing this Mac failed")
 			return 1
 		}
+		u.captured = true
 	} else {
 		u.heading("Capture: " + u.path + " already holds the new state repo")
 	}

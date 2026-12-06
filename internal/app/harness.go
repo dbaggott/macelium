@@ -29,8 +29,12 @@ func init() {
 	if os.Getenv("MACELIUM_HARNESS_STUB_SETUP") == "" {
 		return
 	}
-	bootstrapCheckout = func(s *Session, checkout string) int {
-		stubLog("Setting up this Mac from " + checkout)
+	bootstrapCheckout = func(s *Session, checkout string, captured bool) int {
+		line := "Setting up this Mac from " + checkout
+		if captured {
+			line += ", just captured"
+		}
+		stubLog(line)
 		var status int
 		// Unset, it is 0.
 		_, _ = fmt.Sscan(os.Getenv("STUB_MACELIUM_STATUS"), &status)
@@ -102,9 +106,9 @@ func HarnessCapture(version, visibility, path string) int {
 }
 
 // HarnessBootstrap runs setup's last step on its own: it sets this Mac up
-// from the checkout.
-func HarnessBootstrap(version, checkout string) int {
-	return NewSession("setup", version).Bootstrap(checkout)
+// from the checkout, captured being a capture of this Mac made just now.
+func HarnessBootstrap(version, checkout string, captured bool) int {
+	return NewSession("setup", version).Bootstrap(checkout, captured)
 }
 
 // HarnessLoggedStep runs argv as a logged step named name, with its log at

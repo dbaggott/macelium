@@ -210,8 +210,6 @@ type Env struct {
 	Color bool
 	// Unattended is a run no one is watching: plan --notify's.
 	Unattended bool
-	// AfterBootstrap is a plan run straight after a bootstrap.
-	AfterBootstrap bool
 }
 
 // Executor is what a component's resolutions run through: the command's

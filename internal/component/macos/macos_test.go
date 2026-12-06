@@ -3,7 +3,6 @@ package macos
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -110,44 +109,24 @@ func TestRestoringASettingLeavesTouchIDAlone(t *testing.T) {
 	}
 }
 
-// Bootstrap offers before its settings step, whose write asks nothing.
-func TestBootstrapAsksAboutTouchIDOnce(t *testing.T) {
-	c, env := touchIDComponent(t, "touch_id_sudo\nsetting com.example.d k int 2\n")
-	l, why := settings.Load(env.Settings, settings.LocalList(env.Home))
-	if l == nil {
-		t.Fatal(why)
-	}
-	x := &componenttest.Executor{Terminal: true}
-	c.OfferTouchID(x, l)
-	if len(x.Asked) != 1 || !strings.HasPrefix(x.Asked[0], "Enable Touch ID for sudo in "+c.SudoLocal) {
-		t.Errorf("asked %q", x.Asked)
-	}
-	if len(x.Warnings) != 1 || !strings.Contains(x.Warnings[0], "run `macelium apply` to turn it on") {
-		t.Errorf("warnings %q", x.Warnings)
-	}
-	step := &componenttest.Executor{Terminal: true, Answer: true}
-	if err := c.Write(step, env); err != nil {
-		t.Fatal(err)
-	}
-	if len(step.Asked) != 0 {
-		t.Errorf("the settings step asked %q", step.Asked)
-	}
-}
-
-func TestTouchIDAcceptedAppendsTheLineOnItsOwn(t *testing.T) {
+func TestTouchIDRestoredAppendsTheLineOnItsOwn(t *testing.T) {
 	c, env := touchIDComponent(t, "touch_id_sudo\n")
 	componenttest.Write(t, c.SudoLocal, "# no final newline")
-	l, _ := settings.Load(env.Settings, settings.LocalList(env.Home))
+	c.Check(env, false)
+	if len(c.macos.Items) != 1 || c.macos.Items[0].Key != touchIDKey {
+		t.Fatalf("items %+v", c.macos.Items)
+	}
 	x := &componenttest.Executor{Terminal: true, Answer: true}
-	c.OfferTouchID(x, l)
+	if err := c.Restore(x, env, c.macos.Items); err != nil {
+		t.Fatal(err)
+	}
 	got, _ := os.ReadFile(c.SudoLocal)
 	if want := "# no final newline\n" + pamTIDLine + "\n"; string(got) != want {
 		t.Errorf("sudo_local %q, want %q", got, want)
 	}
-	x.Asked = nil
-	c.OfferTouchID(x, l)
-	if len(x.Asked) != 0 {
-		t.Error("offered again once sudo takes Touch ID")
+	c.Check(env, false)
+	if len(c.macos.Items) != 0 {
+		t.Errorf("an item once sudo takes Touch ID: %+v", c.macos.Items)
 	}
 }
 
@@ -264,15 +243,6 @@ func TestTouchIDUnmanagedIsNoItemAndNoQuestion(t *testing.T) {
 	c.Check(env, false)
 	if c.macos.Result != component.Clean {
 		t.Errorf("check %+v", c.macos)
-	}
-	l, why := settings.Load(env.Settings, settings.LocalList(env.Home))
-	if l == nil {
-		t.Fatal(why)
-	}
-	x := &componenttest.Executor{Terminal: true}
-	c.OfferTouchID(x, l)
-	if len(x.Asked) != 0 {
-		t.Errorf("asked %q", x.Asked)
 	}
 }
 

@@ -26,10 +26,12 @@ type entry struct {
 	item component.Item
 }
 
-// decision is what was chosen for an entry.
+// decision is what was chosen for an entry, and the go-ahead summary's
+// group for it, when setup made it without asking, else "".
 type decision struct {
 	entry
 	choice component.Resolution
+	group  string
 }
 
 // triageEntries returns the items apply triages, in registry order: all
@@ -346,8 +348,8 @@ func forAllMacs(decisions []decision, c component.Component) []component.Item {
 // execute carries out the decisions: this Mac's overlay writes, the
 // restores in registry order, then one change set for every adoption for
 // every Mac, after whose push the dotfiles it changed are brought in line.
-// upgrade is whether brew bundle may upgrade. It returns apply's exit
-// status.
+// upgrade is whether brew bundle may upgrade. It returns its exit status,
+// having said why it stopped, but not how the run ended.
 func (s *Session) execute(decisions []decision, upgrade bool) int {
 	x := s.executor()
 	env := s.env()
@@ -467,7 +469,19 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 				items = append(items, item)
 			}
 		}
-		if err := r.Restore(x, env, items); err != nil {
+		err := r.Restore(x, env, items)
+		if s.setup != nil && len(items) > 0 {
+			// Setup goes on past a restore that fails, so one bad cask leaves
+			// the rest of a new Mac set up, and lists it among its steps.
+			result := "ok"
+			if err != nil {
+				result = "failed"
+				s.println("Failed: " + err.Error())
+			}
+			s.recordStep(sectionTitle(c), result)
+			continue
+		}
+		if err != nil {
 			s.stopKeeping(err.Error(), overlays)
 			return 1
 		}
@@ -483,9 +497,6 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		s.println("\nWritten on this Mac only: " + strings.Join(overlays, ", "))
 		s.record("Written on this Mac only: " + strings.Join(overlays, ", "))
 	}
-	s.printWarnings()
-	s.println()
-	s.printOutcome("Apply complete")
 	return 0
 }
 

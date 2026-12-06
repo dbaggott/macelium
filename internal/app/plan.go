@@ -101,14 +101,18 @@ func (s *Session) planSections() (texts, warnings []string) {
 // printFailedChecks prints each failed check's detail to stderr.
 func (s *Session) printFailedChecks() {
 	for _, c := range s.checkTable() {
-		if c.Result != component.Error {
-			continue
+		if c.Result == component.Error {
+			s.printFailedCheck(c)
 		}
-		lines := strings.Split(c.Detail, "\n")
-		fmt.Fprintf(s.Err, "\nCheck '%s' failed: %s\n", c.Name, lines[0])
-		if len(lines) > 1 {
-			fmt.Fprintln(s.Err, component.Indent(strings.Join(lines[1:], "\n")))
-		}
+	}
+}
+
+// printFailedCheck prints a failed check's detail to stderr.
+func (s *Session) printFailedCheck(c *component.Check) {
+	lines := strings.Split(c.Detail, "\n")
+	fmt.Fprintf(s.Err, "\nCheck '%s' failed: %s\n", c.Name, lines[0])
+	if len(lines) > 1 {
+		fmt.Fprintln(s.Err, component.Indent(strings.Join(lines[1:], "\n")))
 	}
 }
 
@@ -209,7 +213,7 @@ func (s *Session) notification() (title, message string) {
 		return checkFailed, "Couldn't check " + strings.Join(s.failedSections(), ", ") + ". Run `macelium plan`, or see ~/Library/Logs/macelium-drift.log."
 	default:
 		secs, silent := sections(s.triageEntries())
-		return "Macelium drift", s.overview(secs, silent, 0) + " Run `macelium apply`."
+		return "Macelium drift", s.overview(secs, silent, nil, 0) + " Run `macelium apply`."
 	}
 }
 
@@ -357,11 +361,8 @@ func (s *Session) Plan(notifyMode bool) int {
 		return s.refuseMissingCheckout()
 	}
 	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
-	// Setup, which runs the plan after a bootstrap, has offered it already.
-	if !s.afterBootstrap {
-		if status, stop := s.planSelfUpgrade(); stop {
-			return status
-		}
+	if status, stop := s.planSelfUpgrade(); stop {
+		return status
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
 	s.printPlan()

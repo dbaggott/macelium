@@ -51,9 +51,10 @@ type Session struct {
 
 	// An instance of each registered component, in registry order.
 	components []component.Component
-	// Set on the plan a bootstrap runs at its end, and on plan --notify's,
-	// which no one watches.
-	afterBootstrap, unattended bool
+	// Set on plan --notify's run, which no one watches.
+	unattended bool
+	// setup is set on setup's run of apply's flow, and nil on any other.
+	setup *setupRun
 	// The bad lines of this Mac's settings file, or why it could not be
 	// read, for plan --notify's log line.
 	configError string

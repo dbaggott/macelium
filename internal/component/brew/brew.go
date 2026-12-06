@@ -759,13 +759,8 @@ func outdatedVersions() map[string]upgrade {
 	return versions
 }
 
-// Plan returns, after a bootstrap, a note on the entries installed but not
-// listed, and the warnings: plan lists the items as apply does.
+// Plan returns the warnings: plan lists the items as apply does.
 func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
-	var sections []component.Section
-	if env.AfterBootstrap && len(c.unlisted.Items) > 0 {
-		sections = append(sections, component.Section{Text: "\nThe Homebrew items installed but not listed were on this Mac before the bootstrap: the state repo doesn't list them.\n"})
-	}
 	var warnings []string
 	if paths.IsFile(LocalBrewfile(env.Home)) && !paths.Exists(env.Brewfile) {
 		warnings = append(warnings, "macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile, and "+env.Brewfile+" does not exist: its packages are not checked or installed")
@@ -773,7 +768,7 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 	if paths.IsFile(ExcludeFile(env.Home)) && !paths.Exists(env.Brewfile) {
 		warnings = append(warnings, "macelium reads ~/.config/macelium/Brewfile.exclude only with the state repo's Brewfile, and "+env.Brewfile+" does not exist: its exclusions apply to nothing")
 	}
-	return sections, warnings
+	return nil, warnings
 }
 
 // Install runs brew bundle over each Brewfile, on stdin, each a logged
