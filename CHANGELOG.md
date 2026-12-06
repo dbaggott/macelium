@@ -13,7 +13,7 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
-## 0.47.0
+## 0.48.0
 
 - When a `Brewfile` lists a cask and this Mac has a different version of the
   app, `apply` and `setup` ask whether to replace it with Homebrew's, keep your
