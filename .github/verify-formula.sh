@@ -7,14 +7,27 @@
 # verify job runs it on a macOS runner after writing the tap. It starts a
 # service, so it is for a runner, not for a Mac in use.
 #
-# Usage: .github/verify-formula.sh <formula>   e.g. dbaggott/tap/macelium
+# Usage: .github/verify-formula.sh <user>/<tap>/<formula>   e.g. dbaggott/tap/macelium
 set -euo pipefail
 
-(($# == 1)) || {
-  echo "usage: $0 <formula>" >&2
+(($# == 1)) && [[ $1 == */*/* ]] || {
+  echo "usage: $0 <user>/<tap>/<formula>" >&2
   exit 2
 }
 
+# release.yml runs this seconds after pushing the formula, when GitHub can
+# still refuse anonymous clones of the tap, so the tap is cloned first, with
+# retries.
+tap=${1%/*}
+for attempt in 1 2 3 4; do
+  brew tap "$tap" && break
+  ((attempt < 4)) || {
+    echo "FAILED: brew tap $tap failed 4 times"
+    exit 1
+  }
+  echo "Tapping $tap failed; trying again in 10 seconds"
+  sleep 10
+done
 brew install "$1"
 brew test macelium
 brew services start macelium

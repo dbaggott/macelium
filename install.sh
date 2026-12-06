@@ -127,6 +127,21 @@ install_macelium() {
     fi
   }
 
+  # Taps dbaggott/tap, trying again after a wait when the clone fails. For
+  # some seconds after a push to the tap, GitHub has refused anonymous clones
+  # of it (observed in CI, right after a release wrote the formula).
+  tap_macelium() {
+    local attempt
+    for attempt in 1 2 3 4; do
+      brew tap dbaggott/tap && return 0
+      ((attempt < 4)) || break
+      echo "==> Tapping dbaggott/tap failed; trying again in 10 seconds"
+      sleep 10
+    done
+    echo "install.sh: stopped: brew tap dbaggott/tap failed" >&2
+    return 1
+  }
+
   # Installs Homebrew and macelium, each unless it already is, and upgrades
   # a macelium already installed to the latest. Leaves brew, and so
   # macelium, on PATH.
@@ -156,6 +171,7 @@ install_macelium() {
     if brew list --formula dbaggott/tap/macelium >/dev/null 2>&1; then
       upgrade_macelium || return 1
     else
+      tap_macelium || return 1
       echo "==> Installing macelium"
       brew install dbaggott/tap/macelium </dev/tty || {
         echo "install.sh: stopped: brew install dbaggott/tap/macelium failed" >&2
