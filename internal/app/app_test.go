@@ -7,8 +7,72 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 )
+
+// A section's choices name how many of its items they update and where,
+// and warn when some is a file edited on both sides.
+func TestBulkLabelNamesTheItemsAndWarnsOfLostEdits(t *testing.T) {
+	files := noun{"file", "files"}
+	restore, adopt := component.Restore, component.AdoptAll
+	for _, c := range []struct {
+		r          component.Resolution
+		n, askable int
+		bothSides  bool
+		want       string
+	}{
+		{restore, 3, 3, false, "Update all 3 files on this Mac from macelium-state"},
+		{adopt, 3, 3, false, "Update all 3 files in macelium-state from this Mac"},
+		{restore, 1, 1, false, "Update this file on this Mac from macelium-state"},
+		{adopt, 1, 1, false, "Update this file in macelium-state from this Mac"},
+		{restore, 2, 3, false, "Update 2 files on this Mac from macelium-state, and go through the other 1"},
+		{adopt, 2, 3, false, "Update 2 files in macelium-state from this Mac, and go through the other 1"},
+		{restore, 1, 3, false, "Update 1 file on this Mac from macelium-state, and go through the other 2"},
+		{adopt, 1, 3, false, "Update 1 file in macelium-state from this Mac, and go through the other 2"},
+		{restore, 3, 3, true, "Update all 3 files on this Mac from macelium-state (⚠ loses edits on this Mac)"},
+		{adopt, 3, 3, true, "Update all 3 files in macelium-state from this Mac (⚠ loses edits in macelium-state)"},
+		{restore, 1, 1, true, "Update this file on this Mac from macelium-state (⚠ loses edits on this Mac)"},
+		{adopt, 2, 3, true, "Update 2 files in macelium-state from this Mac, and go through the other 1 (⚠ loses edits in macelium-state)"},
+	} {
+		if got := bulkLabel(c.r, "macelium-state", files, c.n, c.askable, c.bothSides); got != c.want {
+			t.Errorf("bulkLabel(%s, %d of %d, %v) = %q, want %q", c.r, c.n, c.askable, c.bothSides, got, c.want)
+		}
+	}
+	if got := bulkLabel(restore, "s", itemNoun(&unnamedComponent{}), 1, 1, false); got != "Update this item on this Mac from s" {
+		t.Errorf("a component outside sectionNames: %q", got)
+	}
+}
+
+// unnamedComponent is a component outside sectionNames.
+type unnamedComponent struct{ component.Component }
+
+func (*unnamedComponent) Name() string { return "other" }
+
+// A choice's key and color name the version it keeps: r and blue for the
+// state repo's, o and yellow for an override's, m and l and yellow for
+// this Mac's.
+func TestChoiceKeysAndColorsNameTheVersionKept(t *testing.T) {
+	for _, c := range []struct {
+		r          component.Resolution
+		overridden bool
+		key, color string
+	}{
+		{component.Restore, false, "r", repoColor},
+		{component.Restore, true, "o", macColor},
+		{component.RestoreShared, true, "r", repoColor},
+		{component.AdoptAll, false, "m", macColor},
+		{component.AdoptAll, true, "m", macColor},
+		{component.AdoptLocal, false, "l", macColor},
+		{component.AdoptLocal, true, "l", macColor},
+		{component.MergeBoth, false, "b", ""},
+		{component.Skip, true, "s", ""},
+	} {
+		if key, color := choiceKey(c.r, c.overridden), sideColor(c.r, c.overridden); key != c.key || color != c.color {
+			t.Errorf("%s (overridden %v): key %q color %q, want %q %q", c.r, c.overridden, key, color, c.key, c.color)
+		}
+	}
+}
 
 func TestShellQuoteIsBashsPrintfQ(t *testing.T) {
 	for _, s := range []string{

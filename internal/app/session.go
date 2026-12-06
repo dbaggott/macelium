@@ -185,10 +185,16 @@ func (s *Session) printStopped(why string) {
 	s.printError("stopped: " + why)
 }
 
+// interactive reports whether stdin and stdout are a terminal, where
+// someone can answer a question.
+func interactive() bool {
+	return term.IsTerminal(os.Stdin) && term.IsTerminal(os.Stdout)
+}
+
 // requireTerminal fails, having said why, unless stdin and stdout are a
 // terminal.
 func (s *Session) requireTerminal() bool {
-	if term.IsTerminal(os.Stdin) && term.IsTerminal(os.Stdout) {
+	if interactive() {
 		return true
 	}
 	s.printError("needs a terminal for its prompts")

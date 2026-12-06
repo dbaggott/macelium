@@ -52,7 +52,7 @@ test_triage_brew_reads_only_the_local_entry_of_an_overridden_one() {
   read=$(brew_stdin_of "bundle check --no-upgrade --verbose --file=-")
   [[ $read == $'brew "jq"\n\n# Mine\nbrew "node", link: false # local' ]] || fail "the check read: $read"
   export STUB_BREW_MISSING='Formula jq'
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   [[ $(brew_bundle_stdin 1) == 'brew "jq"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
   [[ $(brew_bundle_stdin 2) == $'# Mine\nbrew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
@@ -60,13 +60,13 @@ test_triage_brew_reads_only_the_local_entry_of_an_overridden_one() {
 
 test_triage_brew_shows_the_three_values_of_an_overridden_entry() {
   overridden
-  run_tty e s -- "$tool" apply
+  run_tty s -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Homebrew (1)" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  This Mac: linked" \
     "  Local:    brew \"node\", link: false # local ($(local_brewfile))" "  Shared:   brew \"node\" # shared ($state/Brewfile)" \
-    "Use the value this Mac's override sets  t" "Use the shared state value, removing this Mac's override  h" \
-    "Update state from this Mac, removing this Mac's override  m" \
-    "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
+    "Update this Mac from its override  o" "Update this Mac from state (removes this Mac's override)  r" \
+    "Update state from this Mac (removes this Mac's override)  m" \
+    "Keep this Mac's value on this Mac only (replaces its override)  l" "Skip for now  s"
 }
 
 test_triage_brew_keeps_an_overridden_entrys_link_on_all_macs_and_removes_the_override_after_the_push() {
@@ -74,7 +74,7 @@ test_triage_brew_keeps_an_overridden_entrys_link_on_all_macs_and_removes_the_ove
   export_author
   local before
   before=$(remote_commits)
-  run_tty e m y y -- "$tool" apply
+  run_tty m y y -- "$tool" apply
   assert_status 0
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(last_diff) == $'-brew "node" # shared\n+brew "node", link: true # shared' ]] || fail "the commit's diff: $(last_diff)"
@@ -87,7 +87,7 @@ test_triage_brew_leaves_the_override_when_the_push_fails() {
   export_author
   printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
   chmod +x "$sandbox/state.git/hooks/pre-receive"
-  run_tty e m y y -- "$tool" apply
+  run_tty m y y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "but not pushed"
   [[ $(cat "$(local_brewfile)") == $'# Mine\nbrew "node", link: false # local' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
@@ -95,7 +95,7 @@ test_triage_brew_leaves_the_override_when_the_push_fails() {
 
 test_triage_brew_keeps_an_overridden_entrys_link_on_this_mac_only() {
   overridden
-  run_tty e l y -- "$tool" apply
+  run_tty l y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_brewfile)") == $'# Mine\nbrew "node", link: true # local' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   [[ $(stat -f %Lp "$(local_brewfile)") == 600 ]] || fail "Brewfile.local mode $(stat -f %Lp "$(local_brewfile)")"
@@ -104,7 +104,7 @@ test_triage_brew_keeps_an_overridden_entrys_link_on_this_mac_only() {
 
 test_triage_brew_restores_an_overridden_entrys_local_value() {
   overridden
-  run_tty e t y -- "$tool" apply
+  run_tty o y -- "$tool" apply
   assert_status 0
   [[ $(brew_bundle_stdin 1) == 'brew "jq"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
   [[ $(brew_bundle_stdin 2) == $'# Mine\nbrew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
@@ -112,7 +112,7 @@ test_triage_brew_restores_an_overridden_entrys_local_value() {
 
 test_triage_brew_restores_an_overridden_entrys_shared_value_and_removes_the_override() {
   overridden
-  run_tty e h y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_brewfile)") == '# Mine' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   [[ $(brew_bundle_stdin 1) == $'brew "jq"\nbrew "node" # shared' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
@@ -123,7 +123,7 @@ test_triage_brew_refuses_an_overridden_entry_inside_a_ruby_block_and_offers_the_
   local_file $'brew "node", link: false\n'
   export STUB_BREW_UNMET='Formula node needs to be unlinked.'
   export_author
-  run_tty e m y n -- "$tool" apply
+  run_tty m y n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Not adopted: Formula node needs to be unlinked."
   assert_contains "$out" "Brewfile: its line 2 is inside a Ruby block, so macelium won't edit it line by line."
@@ -155,7 +155,7 @@ test_triage_brew_reports_an_unpinned_pin_entry_and_restore_pins_it() {
   assert_status 2
   assert_order "$out" "── Homebrew (1)" "1.   Formula node needs to be pinned."
   assert_not_contains "$out" "Cask firefox needs to be pinned."
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   assert_order "$STUB_LOG" "brew bundle --file=-" "brew pin --formula node"
   assert_not_contains "$STUB_LOG" "brew pin --cask"
@@ -199,7 +199,7 @@ link_and_pin() {
 
 test_triage_brew_pins_without_restoring_a_skipped_link_of_the_same_entry() {
   link_and_pin
-  run_tty e s t y -- "$tool" apply
+  run_tty s o y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "brew pin --formula node"
   [[ -z $(brew_bundle_stdin 2) ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
@@ -207,7 +207,7 @@ test_triage_brew_pins_without_restoring_a_skipped_link_of_the_same_entry() {
 
 test_triage_brew_warns_that_a_link_sharing_its_entry_with_a_skipped_pin_is_not_restored() {
   link_and_pin
-  run_tty e t s y -- "$tool" apply
+  run_tty o s y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Formula node needs to be unlinked was not restored: brew bundle would also have restored Formula node needs to be pinned, which was not chosen"
   assert_not_contains "$STUB_LOG" "brew pin"

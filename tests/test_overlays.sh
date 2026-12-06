@@ -36,7 +36,7 @@ test_an_unmanaged_setting_is_neither_compared_nor_written() {
   assert_not_contains "$out" "greeting"
   assert_not_contains "$out" "AppleSymbolicHotKeys"
   assert_contains "$out" "com.example.overlay other: (not set) → kept"
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "defaults write com.example.overlay other -string kept"
   assert_not_contains "$STUB_LOG" "defaults write com.example.overlay greeting"
@@ -55,7 +55,7 @@ test_restarts_from_both_lists_combine() {
   make_state macelium.conf $'contract 1\n' \
     macos.sh $'setting com.example.overlay greeting string hello\nrestart_on_change com.example.overlay SharedApp\n'
   local_file macos.local.sh $'restart_on_change com.example.overlay LocalApp\n'
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "killall SharedApp"
   assert_contains "$STUB_LOG" "killall LocalApp"
@@ -67,7 +67,7 @@ test_an_excluded_entry_is_left_out_of_the_checks_and_the_install() {
   local_file Brewfile.local $'brew "tree"\n'
   local_file Brewfile.exclude $'# not on this Mac\ncask "firefox"\nbrew \'wget\'\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty t y -- "$tool" apply
+  run_tty r y -- "$tool" apply
   assert_status 0
   local call read
   for call in "bundle check --no-upgrade --verbose --file=-" "bundle --file=-"; do

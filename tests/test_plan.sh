@@ -75,8 +75,8 @@ test_with_spinner_cuts_its_line_to_the_terminal_width_and_turns_in_place() {
   [[ $raw == *$'\r  '???' a label far w'$'\0337\r  '???$'\0338'* ]] || fail "the line was not cut to 19 columns, or no frame was drawn in place"
 }
 
-# A newer macelium: plan names it first, asking nothing; plan --notify
-# leaves it out.
+# A newer macelium: plan off a terminal names it first, asking nothing;
+# plan --notify leaves it out.
 test_plan_names_a_newer_macelium_first() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_SELF_OUTDATED='0.21.0 0.99.0' STUB_BREW_OUTDATED='Formula hello'
@@ -98,6 +98,58 @@ test_plan_names_a_newer_macelium_first() {
   assert_not_contains "$out" "→ 0.99.0"
   assert_not_contains "$STUB_LOG" "brew update"
   assert_not_contains "$STUB_LOG" "brew outdated"
+}
+
+# On a terminal, plan asks apply's question about a newer macelium, before
+# comparing this Mac with the state repo.
+
+test_plan_upgrades_itself_first_then_execs_the_new_versions_plan() {
+  make_outdated_self_listed
+  run_tty '' -- "$tool" plan
+  assert_status 0
+  assert_order "$out" "macelium 0.21.0 → 0.99.0 available." "Upgrade macelium, then proceed" "Proceed without upgrading" "Exit"
+  assert_upgraded_and_execd plan
+  assert_compared_nothing
+}
+
+test_plan_continuing_without_the_self_upgrade_holds_macelium_back() {
+  make_outdated_self_listed
+  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello'
+  run_tty "$down" -- "$tool" plan
+  assert_status 0
+  assert_order "$out" "✔ Proceed without upgrading" "── Homebrew upgrades (1) " "Formulae:" "    hello" "1 to upgrade"
+  assert_not_contains "$out" "macelium (dbaggott/tap)"
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+  assert_not_contains "$STUB_LOG" "upgraded macelium"
+}
+
+test_plan_exiting_at_the_self_upgrade_compares_nothing_and_exits_1() {
+  make_outdated_self_listed
+  run_tty "$down$down" -- "$tool" plan
+  assert_status 1
+  assert_order "$out" "✔ Exit" "Stopped before comparing this Mac with the state repo."
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+  assert_compared_nothing
+}
+
+test_plan_after_a_self_upgrade_asks_nothing_of_it() {
+  make_outdated_self_listed
+  export MACELIUM_UPGRADED_FROM=0.0.1 STUB_BREW_OUTDATED=$'Formula hello'
+  run_tty -- "$tool" plan
+  assert_status 0
+  assert_order "$out" "Upgraded macelium to $version." "── Homebrew upgrades (1) " "    hello"
+  assert_not_contains "$out" "→ 0.99.0"
+  assert_not_contains "$STUB_LOG" "brew outdated --json=v2 dbaggott/tap/macelium"
+  assert_not_contains "$STUB_LOG" "upgraded macelium"
+}
+
+test_plan_with_macelium_pinned_names_the_upgrade_on_a_terminal_and_goes_on() {
+  make_outdated_self_listed
+  export STUB_BREW_SELF_PINNED=1 STUB_BREW_OUTDATED=$'Formula hello'
+  run_tty -- "$tool" plan
+  assert_status 0
+  assert_contains "$out" "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading"
+  assert_not_contains "$out" "Proceed without upgrading"
 }
 
 # plan prints apply's lists of what differs, without its questions.

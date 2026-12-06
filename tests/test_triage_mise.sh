@@ -234,7 +234,7 @@ test_triage_mise_creates_config_local_toml_with_mode_0600() {
 
 test_triage_mise_restores_a_missing_runtime() {
   missing_go
-  run_tty e t y -- "$tool" apply
+  run_tty e r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "mise -C $HOME install"
   assert_not_contains "$STUB_LOG" "unuse"
@@ -250,18 +250,18 @@ overridden() {
 
 test_triage_mise_shows_the_requests_of_a_runtime_config_local_toml_overrides() {
   overridden
-  run_tty e s -- "$tool" apply
+  run_tty s -- "$tool" apply
   assert_status 0
   assert_order "$out" "── mise (1)" "node  22.1.0 (missing)" "1 of 1 · mise" "  This Mac: not installed" \
     "  Local:    22 (~/.config/mise/config.local.toml)" "  Shared:   20 ($(shared_config))" \
-    "Use the value this Mac's override sets  t" "Use the shared state value, removing this Mac's override  h" \
-    "Update state from this Mac, removing this Mac's override  m" \
-    "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
+    "Update this Mac from its override  o" "Update this Mac from state (removes this Mac's override)  r" \
+    "Update state from this Mac (removes this Mac's override)  m" \
+    "Keep this Mac's value on this Mac only (replaces its override)  l" "Skip for now  s"
 }
 
 test_triage_mise_leaves_an_overridden_runtime_uninstalled_on_this_mac_only_replacing_the_local_request() {
   overridden
-  run_tty e l y -- "$tool" apply
+  run_tty l y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_config)") == $'# mine\n[tools]\n\n[settings]\ndisable_tools = ["node"]' ]] ||
     fail "config.local.toml: $(cat "$(local_config)")"
@@ -274,7 +274,7 @@ test_triage_mise_leaves_an_overridden_runtime_uninstalled_on_all_macs_removing_t
   export_author
   local before
   before=$(remote_commits)
-  run_tty e m y y -- "$tool" apply
+  run_tty m y y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) node@20"
   assert_contains "$STUB_LOG" "chezmoi apply --force $(shared_config)"
@@ -291,7 +291,7 @@ test_triage_mise_leaves_the_local_request_when_the_push_fails() {
   export_author
   printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
   chmod +x "$sandbox/state.git/hooks/pre-receive"
-  run_tty e m y y -- "$tool" apply
+  run_tty m y y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "but not pushed"
   [[ $(cat "$(local_config)") == $'# mine\n[tools]\nnode = "22" # local' ]] || fail "config.local.toml: $(cat "$(local_config)")"
@@ -305,7 +305,7 @@ and_go_skipped() {
 test_triage_mise_installs_an_overridden_runtimes_local_request() {
   overridden
   and_go_skipped
-  run_tty e t s y -- "$tool" apply
+  run_tty e o s y -- "$tool" apply
   assert_status 0
   grep -qx "mise -C $HOME install node@22.1.0" "$STUB_LOG" || fail "no mise install node@22.1.0: $(cat "$STUB_LOG")"
   [[ $(cat "$(local_config)") == $'# mine\n[tools]\nnode = "22" # local' ]] || fail "config.local.toml changed"
@@ -314,7 +314,7 @@ test_triage_mise_installs_an_overridden_runtimes_local_request() {
 test_triage_mise_installs_the_shared_request_after_removing_the_local_one() {
   overridden
   and_go_skipped
-  run_tty e h s y -- "$tool" apply
+  run_tty e r s y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Removing this Mac's overrides: mise" "Wrote $(local_config)" "mise install"
   grep -qx "mise -C $HOME install node" "$STUB_LOG" || fail "no mise install node: $(cat "$STUB_LOG")"
@@ -326,10 +326,10 @@ test_triage_mise_offers_no_shared_request_for_a_runtime_only_config_local_toml_r
   runtimes dot_config/mise/config.toml $'[tools]\ngo = "1.23"\n' \
     $'node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n'
   printf '[tools]\nnode = "22"\n' >"$(local_config)"
-  run_tty e s -- "$tool" apply
+  run_tty s -- "$tool" apply
   assert_status 0
   assert_order "$out" "  Local:    22 (~/.config/mise/config.local.toml)" "  Shared:   not declared" \
-    "Use the value this Mac's override sets  t" "Keep this Mac's value on this Mac only, as its override  l" "Skip for now  s"
-  assert_not_contains "$out" "Use the shared state value"
+    "Update this Mac from its override  o" "Keep this Mac's value on this Mac only (replaces its override)  l" "Skip for now  s"
+  assert_not_contains "$out" "Update this Mac from state (removes"
   assert_not_contains "$out" "for all Macs"
 }

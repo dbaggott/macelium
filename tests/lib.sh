@@ -250,3 +250,48 @@ assert_refused() {
   listing_now
   [[ $listing == "$before" ]] || fail "files changed: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$listing"))"
 }
+
+# The self-upgrade, which apply and plan offer before comparing this Mac
+# with the state repo.
+
+# Takes the state repo's files after the manifest. Has brew outdated report
+# macelium outdated, from 0.21.0 to 0.99.0, and puts at
+# $sandbox/prefix/bin/macelium, where brew --prefix leads, a macelium that
+# records how it was run.
+make_outdated_self() {
+  make_state macelium.conf $'contract 1\n' "$@"
+  export STUB_BREW_SELF_OUTDATED='0.21.0 0.99.0'
+  export STUB_BREW_PREFIX=$sandbox/prefix
+  mkdir -p "$STUB_BREW_PREFIX/bin"
+  # shellcheck disable=SC2016 # expanded when the upgraded macelium runs
+  printf '#!/bin/bash\necho "upgraded macelium $* MACELIUM_UPGRADED_FROM=$MACELIUM_UPGRADED_FROM" >>"$STUB_LOG"\n' \
+    >"$STUB_BREW_PREFIX/bin/macelium"
+  chmod +x "$STUB_BREW_PREFIX/bin/macelium"
+}
+
+# As make_outdated_self, with macelium in the Brewfile, which brew bundle
+# check then reports outdated.
+make_outdated_self_listed() {
+  make_outdated_self Brewfile $'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always\nbrew "hello"\n' "$@"
+  export STUB_BREW_OUTDATED='Formula dbaggott/tap/macelium'
+}
+
+# Checks that the run compared nothing and changed nothing.
+assert_compared_nothing() {
+  assert_not_contains "$STUB_LOG" "brew bundle check"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  assert_not_contains "$STUB_LOG" "mise -C $HOME install"
+  assert_not_contains "$out" "Plan:"
+  assert_not_contains "$out" "No changes. This machine matches"
+}
+
+# Takes the command run. Checks that macelium upgraded itself, then ran the
+# upgraded macelium's command.
+assert_upgraded_and_execd() {
+  assert_order "$STUB_LOG" \
+    "brew update --quiet" \
+    "brew outdated --json=v2 dbaggott/tap/macelium" \
+    "brew upgrade dbaggott/tap/macelium" \
+    "upgraded macelium $1 MACELIUM_UPGRADED_FROM=$version"
+}

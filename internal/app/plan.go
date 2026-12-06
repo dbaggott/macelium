@@ -322,7 +322,9 @@ func (s *Session) Plan(notifyMode bool) int {
 		return status
 	}
 	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
-	s.noteSelfUpgrade()
+	if status, stop := s.planSelfUpgrade(); stop {
+		return status
+	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
 	s.settlePending(true, true)
 	s.printPlan()
