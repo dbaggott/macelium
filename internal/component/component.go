@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
@@ -132,6 +133,13 @@ type Item struct {
 	// such as a hook they edited, which apply asks about on its own rather
 	// than restoring with the rest of its section.
 	Alone bool
+	// Question is what apply shows above the item's choices in place of its
+	// Summary and values, or "".
+	Question string
+	// Replace is the label of the item's Restore when that replaces this
+	// Mac's own copy of the item's app, which its AdoptLocal then keeps, or
+	// "".
+	Replace string
 }
 
 // Decided reports whether restoring a whole section chooses the item: it
@@ -253,12 +261,18 @@ type Executor interface {
 	// says there is.
 	Confirm(question string, def bool) bool
 	HasTerminal() bool
+	// Pick asks a menu's question on the terminal, and returns the index of
+	// the choice made, or false with no answer.
+	Pick(m term.Menu) (int, bool)
 	// Interactive runs a command on the terminal and returns its exit
 	// status.
 	Interactive(name string, args ...string) int
 	// LoggedStep runs a command as a step with its output in the step log,
 	// records the step, and returns its exit status.
 	LoggedStep(name string, argv ...string) int
+	// Attempt is LoggedStep for a step whose failure the operator is asked
+	// about, which is recorded as refused rather than failed.
+	Attempt(name string, argv ...string) int
 	// LoggedStepInput is LoggedStep with input on the command's stdin.
 	LoggedStepInput(name, input string, argv ...string) int
 	// FailedStep records a step that could not start, for why.
@@ -306,6 +320,16 @@ func Indent(s string) string {
 // stopping at the first that fails, with the error saying why.
 type Restorer interface {
 	Restore(x Executor, env *Env, items []Item) error
+}
+
+// TakerOver is a component whose restore of some items installs over what
+// this Mac already has. apply runs TakeOver with the items chosen Restore
+// or RestoreShared before the component's Restore, which leaves those items
+// alone. It returns the items refused, each as the question to ask about it
+// now, which TakeOver takes again when Restore is chosen, and the steps that
+// failed, which stop nothing.
+type TakerOver interface {
+	TakeOver(x Executor, items []Item) (refused []Item, failed []string)
 }
 
 // LocalAdopter is a component whose items can be adopted for this Mac
