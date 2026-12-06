@@ -36,8 +36,8 @@ func init() {
 		_, _ = fmt.Sscan(os.Getenv("STUB_MACELIUM_STATUS"), &status)
 		return status
 	}
-	captureMac = func(s *Session, public bool, path string) (string, string, bool) {
-		stubLog(captureHeading(public, path))
+	captureMac = func(s *Session, visibility, path string) (string, string, bool) {
+		stubLog(captureHeading(visibility == "PUBLIC", path))
 		ok := os.MkdirAll(path, 0o755) == nil &&
 			os.WriteFile(filepath.Join(path, "macelium.conf"), []byte("contract 1\n"), 0o644) == nil &&
 			exec.Command("git", "init", "-q", "-b", "main", path).Run() == nil
@@ -76,14 +76,14 @@ func stubLog(line string) {
 
 // HarnessCapture runs setup's capture step on its own: it captures this
 // Mac into a new state repo at path and commits it, with no review, since
-// nothing is pushed.
-func HarnessCapture(version string, public bool, path string) int {
+// nothing is pushed. visibility is the repo's, as staterepo.Review has it.
+func HarnessCapture(version, visibility, path string) int {
 	s := NewSession("setup", version)
 	if !run.Lookable("gitleaks") {
 		s.printError("needs gitleaks to scan the state repo for secrets: brew install gitleaks")
 		return 1
 	}
-	name, email, ok := captureMac(s, public, path)
+	name, email, ok := captureMac(s, visibility, path)
 	if !ok {
 		return 1
 	}

@@ -44,8 +44,8 @@ test_init_writes_the_layout_and_one_commit() {
   ! grep -qv '^#' "$repo/macos.sh" || fail "macos.sh holds more than comments"
   assert_contains "$repo/macos.sh" "https://github.com/dbaggott/macelium#configuration-reference"
   assert_contains "$repo/home/.chezmoi.toml.tmpl" 'sourceDir = {{ .chezmoi.workingTree | quote }}'
-  assert_contains "$repo/home/.chezmoidata.toml" 'name = "Git Name"'
-  assert_contains "$repo/home/.chezmoidata.toml" 'email = "git@example.com"'
+  assert_contains "$repo/home/.chezmoidata.toml" 'git_name = "Git Name"'
+  assert_contains "$repo/home/.chezmoidata.toml" 'git_email = "git@example.com"'
   [[ ! -e $repo/init-notes.txt ]] || fail "init wrote init-notes.txt"
   [[ $(git -C "$repo" ls-files) == $'.chezmoiroot\nBrewfile\nhome/.chezmoi.toml.tmpl\nhome/.chezmoidata.toml\nmacelium.conf\nmacos.sh' ]] ||
     fail "files: $(git -C "$repo" ls-files)"
@@ -82,10 +82,10 @@ test_init_defaults_to_the_git_config_before_gh() {
   export STUB_GH_USER='{"name":"Gh Name","id":42,"login":"gh-user"}'
   run_tty 'Edited Name' '' n -- "$harness" __capture "$repo"
   assert_status 0
-  assert_contains "$out" "Name [Git Name]:"
-  assert_contains "$out" "Email [git@example.com]:"
-  assert_contains "$repo/home/.chezmoidata.toml" 'name = "Edited Name"'
-  assert_contains "$repo/home/.chezmoidata.toml" 'email = "git@example.com"'
+  assert_contains "$out" "Git name [Git Name]:"
+  assert_contains "$out" "Git email [git@example.com]:"
+  assert_contains "$repo/home/.chezmoidata.toml" 'git_name = "Edited Name"'
+  assert_contains "$repo/home/.chezmoidata.toml" 'git_email = "git@example.com"'
 }
 
 test_init_defaults_to_gh_and_commits_with_no_git_identity() {
@@ -94,8 +94,8 @@ test_init_defaults_to_gh_and_commits_with_no_git_identity() {
   export STUB_GH_USER='{"name":"Gh Name","id":42,"login":"gh-user"}'
   run_tty '' '' -- "$harness" __capture "$repo"
   assert_status 0
-  assert_contains "$out" "Name [Gh Name]:"
-  assert_contains "$out" "Email [42+gh-user@users.noreply.github.com]:"
+  assert_contains "$out" "Git name [Gh Name]:"
+  assert_contains "$out" "Git email [42+gh-user@users.noreply.github.com]:"
   [[ $(git -C "$repo" log -1 --format='%an <%ae> %cn <%ce>') == 'Gh Name <42+gh-user@users.noreply.github.com> Gh Name <42+gh-user@users.noreply.github.com>' ]] ||
     fail "commit: $(git -C "$repo" log -1 --format='%an <%ae> %cn <%ce>')"
 }
@@ -104,9 +104,9 @@ test_init_asks_with_no_default_when_neither_names_one() {
   init_mac
   run_tty 'Typed "Name"' '' typed@example.com -- "$harness" __capture "$repo"
   assert_status 0
-  assert_contains "$out" "Name: "
-  assert_contains "$repo/home/.chezmoidata.toml" 'name = "Typed \"Name\""'
-  assert_contains "$repo/home/.chezmoidata.toml" 'email = "typed@example.com"'
+  assert_contains "$out" "Git name: "
+  assert_contains "$repo/home/.chezmoidata.toml" 'git_name = "Typed \"Name\""'
+  assert_contains "$repo/home/.chezmoidata.toml" 'git_email = "typed@example.com"'
 }
 
 test_init_offers_only_the_files_that_exist() {
@@ -114,23 +114,85 @@ test_init_offers_only_the_files_that_exist() {
   home_file .zshrc $'alias ll="ls -l"\n'
   run_tty Name me@example.com n -- "$harness" __capture "$repo"
   assert_status 0
-  assert_contains "$out" "~/.zshrc goes into the state repo, and will be published if the repo is public."
-  assert_contains "$out" "a password manager or the Keychain"
-  assert_not_contains "$out" "~/.gitconfig goes"
-  assert_not_contains "$out" "config.toml goes"
+  assert_order "$out" "── ~/.zshrc ───" 'alias ll="ls -l"' "── end of ~/.zshrc ───" "✔ No secrets found in ~/.zshrc." \
+    "~/.zshrc goes into your state repo, where anyone who can read that repo can read it." "Capture ~/.zshrc?"
+  assert_not_contains "$out" "a password manager or the Keychain"
+  assert_not_contains "$out" "── ~/.gitconfig"
+  assert_not_contains "$out" "── ~/.config/mise"
   [[ ! -e $repo/home/dot_zshrc ]] || fail "captured on no"
 }
 
-test_init_public_says_the_files_will_be_published() {
+test_init_says_who_can_read_the_files() {
   init_mac
   git_user
   home_file .config/mise/config.toml $'[tools]\nnode = "22"\n'
-  run_tty '' '' y y -- "$harness" __capture --public "$repo"
+  run_tty '' '' y y -- "$harness" __capture --visibility PUBLIC "$repo"
   assert_status 0
-  assert_contains "$out" "~/.gitconfig goes into the state repo, and will be published with it, since the repo is public."
-  assert_contains "$out" "~/.config/mise/config.toml goes into the state repo, and will be published with it, since the repo is public."
-  assert_not_contains "$out" "if the repo is public"
+  assert_contains "$out" "~/.gitconfig will be public: anyone can read your state repo."
+  assert_contains "$out" "~/.config/mise/config.toml will be public: anyone can read your state repo."
   cmp -s "$HOME/.config/mise/config.toml" "$repo/home/dot_config/mise/config.toml" || fail "the mise config changed"
+
+  rm -rf "$repo"
+  run_tty '' '' y y -- "$harness" __capture --visibility PRIVATE "$repo"
+  assert_status 0
+  assert_contains "$out" "~/.gitconfig goes into your private state repo."
+  assert_not_contains "$out" "will be public"
+}
+
+# Before each file's question, gitleaks scans it, besides macelium's own
+# patterns.
+
+test_init_offers_to_move_a_line_only_gitleaks_finds() {
+  init_mac
+  git_user
+  home_file .zshrc $'alias ll="ls -l"\nopaque=abc\n'
+  export STUB_GITLEAKS_STDIN='2 2 opaque'
+  run_tty '' '' n y y -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_order "$out" "✔ No secrets found in ~/.gitconfig." "These lines look like secrets. If you capture this file, you can move them to" \
+    "~/.zshrc.local, which stays on this Mac:" "  opaque=abc" "a password manager or the Keychain" "Capture ~/.zshrc?"
+  assert_not_contains "$out" "No secrets found in ~/.zshrc"
+  [[ $(cat "$HOME/.zshrc.local") == "opaque=abc" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
+  assert_not_contains "$repo/home/dot_zshrc" "opaque"
+}
+
+test_init_defaults_to_no_for_secrets_it_cannot_move() {
+  init_mac
+  git_user
+  # One that spans lines, then one in a file with no .local file.
+  home_file .zshrc $'key="opaque\nabc"\n'
+  home_file .config/mise/config.toml $'opaque = "abc"\n'
+  export STUB_GITLEAKS_STDIN='1 2 opaque'
+  run_tty '' '' n --after "Capture ~/.zshrc?" '' --after "Capture ~/.config/mise/config.toml?" '' -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_contains "$out" "These lines look like secrets, and macelium can't move them safely."
+  assert_not_contains "$out" "Move the lines"
+  [[ ! -e $repo/home/dot_zshrc && ! -e $repo/home/dot_config ]] || fail "captured by default"
+  [[ ! -e $HOME/.zshrc.local ]] || fail "wrote ~/.zshrc.local"
+}
+
+test_init_moves_only_the_secrets_that_stand_alone() {
+  init_mac
+  git_user
+  home_file .zshrc $'export GITHUB_TOKEN=abc\nf() {\n  curl -H "Authorization: opaque" \\\n    https://example.com\n}\n'
+  export STUB_GITLEAKS_STDIN='3 3 opaque'
+  run_tty '' '' n y y -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_order "$out" "~/.zshrc.local, which stays on this Mac:" "  export GITHUB_TOKEN=abc" "macelium can't move them safely" '  curl -H' "❯ No"
+  [[ $(cat "$HOME/.zshrc.local") == "export GITHUB_TOKEN=abc" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
+  assert_contains "$repo/home/dot_zshrc" $'  curl -H "Authorization: opaque" \\'
+  assert_not_contains "$repo/home/dot_zshrc" GITHUB_TOKEN
+}
+
+test_init_claims_no_clean_scan_when_gitleaks_fails() {
+  init_mac
+  git_user
+  export STUB_GITLEAKS_FAILS=1
+  run_tty '' '' y -- "$harness" __capture "$repo"
+  assert_status 1
+  assert_contains "$out" "gitleaks could not scan ~/.gitconfig now; it is scanned again before anything is committed."
+  assert_not_contains "$out" "No secrets found"
+  [[ -z $(git -C "$repo" rev-list --all) ]] || fail "it committed"
 }
 
 test_init_templates_the_gitconfig() {
@@ -139,8 +201,8 @@ test_init_templates_the_gitconfig() {
   run_tty '' '' y -- "$harness" __capture "$repo"
   assert_status 0
   local captured=$repo/home/dot_gitconfig.tmpl
-  assert_contains "$captured" $'\tname = {{ .name }}'
-  assert_contains "$captured" $'\temail = {{ .email }}'
+  assert_contains "$captured" $'\tname = {{ .git_name }}'
+  assert_contains "$captured" $'\temail = {{ .git_email }}'
   assert_contains "$captured" $'--format \'{{ "{{" }}.Names}}\''
   [[ $(tail -n 2 "$captured") == $'[include]\n\tpath = ~/.gitconfig.local' ]] || fail "last: $(tail -n 2 "$captured")"
   assert_contains "$HOME/.gitconfig" $'\tname = Git Name'
@@ -167,7 +229,7 @@ test_init_keeps_a_gitconfig_include_that_is_already_last() {
   home_file .gitconfig.local $'[user]\n\tname = Local Name\n\temail = local@example.com\n'
   run_tty '' '' y -- "$harness" __capture "$repo"
   assert_status 0
-  assert_contains "$out" "Name [Local Name]:"
+  assert_contains "$out" "Git name [Local Name]:"
   [[ $(grep -c '^\[include\]' "$repo/home/dot_gitconfig.tmpl") == 1 ]] || fail "dot_gitconfig.tmpl: $(cat "$repo/home/dot_gitconfig.tmpl")"
 }
 
@@ -298,7 +360,7 @@ test_init_end_of_file_takes_the_defaults_and_declines_every_capture() {
   # The name, the email, three captures, and one more.
   run_tty "$eof" "$eof" "$eof" "$eof" "$eof" "$eof" -- "$harness" __capture "$repo"
   assert_status 0
-  assert_contains "$repo/home/.chezmoidata.toml" 'name = "Git Name"'
+  assert_contains "$repo/home/.chezmoidata.toml" 'git_name = "Git Name"'
   [[ $(git -C "$repo" ls-files home) == $'home/.chezmoi.toml.tmpl\nhome/.chezmoidata.toml' ]] ||
     fail "captured: $(git -C "$repo" ls-files home)"
 }

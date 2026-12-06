@@ -3,9 +3,11 @@ package app
 import (
 	"fmt"
 	"os"
+	"slices"
 	"syscall"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/term"
 )
 
 // selfUpgrader returns the component through which macelium upgrades
@@ -42,38 +44,61 @@ func availableLine(r component.Release) string {
 	return line
 }
 
-// planSelfUpgrade is plan's part of the self-upgrade, before it compares
-// this Mac with the state repo. With macelium outdated and not pinned, and
-// stdin and stdout a terminal, it asks what apply asks (askSelfUpgrade);
-// otherwise it names a newer macelium and goes on. A failed check warns
-// and goes on. After a self-upgrade it asks nothing.
-//
-// It reports whether plan stops, with its exit status.
-func (s *Session) planSelfUpgrade() (int, bool) {
+// offerNewer is the self-upgrade of a command that can go on without it:
+// with macelium outdated and not pinned, and stdin and stdout a terminal, it
+// asks what apply asks (askSelfUpgrade), argv the command to run again;
+// otherwise it names a newer macelium and goes on. A failed check warns and
+// goes on. After a self-upgrade it asks nothing.
+func (s *Session) offerNewer(argv ...string) selfAnswer {
 	if os.Getenv("MACELIUM_UPGRADED_FROM") != "" {
 		s.printf("\nUpgraded macelium to %s.\n\n", s.Version)
-		return 0, false
+		return selfProceed
 	}
 	u := s.selfUpgrader()
 	if u == nil {
-		return 0, false
+		return selfProceed
 	}
 	release, _, err := s.checkSelf(u)
 	switch {
 	case err != nil:
 		s.warn("could not check for a newer macelium: " + err.Error())
-		return 0, false
+		return selfProceed
 	case release.Newer == "":
-		return 0, false
+		return selfProceed
 	case release.Pinned || !interactive():
 		s.println(availableLine(release))
-		return 0, false
+		return selfProceed
 	}
-	switch s.askSelfUpgrade(u, release, "plan", "") {
+	return s.askSelfUpgrade(u, release, argv, "")
+}
+
+// planSelfUpgrade is plan's part of the self-upgrade, before it compares
+// this Mac with the state repo. It reports whether plan stops, with its exit
+// status.
+func (s *Session) planSelfUpgrade() (int, bool) {
+	switch s.offerNewer("plan") {
 	case selfProceed:
 		return 0, false
 	case selfExit:
 		s.println("Stopped before comparing this Mac with the state repo.")
+	}
+	return 1, true
+}
+
+// setupSelfUpgrade is setup's, before its first question, args being
+// setup's. install.sh, which has just upgraded macelium, has it skipped with
+// MACELIUM_SKIP_SELF_UPGRADE, and so does a Mac with no Homebrew. It reports
+// whether setup stops, with its exit status.
+func (s *Session) setupSelfUpgrade(args []string) (int, bool) {
+	if os.Getenv("MACELIUM_SKIP_SELF_UPGRADE") != "" || !findBrew() {
+		return 0, false
+	}
+	switch s.offerNewer(append([]string{"setup"}, args...)...) {
+	case selfProceed:
+		return 0, false
+	case selfExit:
+		s.println("No changes made.")
+		return 0, true
 	}
 	return 1, true
 }
@@ -136,7 +161,7 @@ func (s *Session) offerSelfUpgrade(refusal string) (int, bool) {
 		return 0, false
 	}
 
-	switch s.askSelfUpgrade(u, release, "apply", refusal) {
+	switch s.askSelfUpgrade(u, release, []string{"apply"}, refusal) {
 	case selfProceed:
 		return 0, false
 	case selfExit:
@@ -159,25 +184,26 @@ const (
 )
 
 // askSelfUpgrade asks whether to upgrade macelium to release, which
-// replaces this process with the upgraded macelium's cmd, to go on without
+// replaces this process with the upgraded macelium run with argv, to go on without
 // upgrading it, holding it back from this run's upgrades, or to exit. With
 // refusal, the manifest's refusal, it offers no going on.
-func (s *Session) askSelfUpgrade(u component.SelfUpgrader, release component.Release, cmd, refusal string) selfAnswer {
-	upgrade, keep := "Upgrade macelium, then proceed", "Proceed without upgrading"
-	choices := []string{upgrade, keep, "Exit"}
+func (s *Session) askSelfUpgrade(u component.SelfUpgrader, release component.Release, argv []string, refusal string) selfAnswer {
+	const upgrade, keep = "Upgrade macelium, then proceed", "Proceed without upgrading"
+	choices := []term.Choice{{Label: upgrade, Key: 'u'}, {Label: keep, Key: 'p'}, {Label: "Exit", Key: 'x'}}
 	if refusal != "" {
 		s.printError(refusal)
-		choices = []string{upgrade, "Exit"}
+		choices = slices.Delete(choices, 1, 2)
 	}
 	s.println()
-	n, ok := s.choose(availableLine(release)+".", 0, choices...)
+	n, ok := s.pickOrStop(term.Menu{Question: availableLine(release) + ".", Choices: choices})
 	if !ok {
 		return selfStopped
 	}
-	s.record("Self-upgrade: " + availableLine(release) + ". Answer: " + choices[n])
-	switch choices[n] {
+	answer := choices[n].Label
+	s.record("Self-upgrade: " + availableLine(release) + ". Answer: " + answer)
+	switch answer {
 	case upgrade:
-		s.upgradeSelf(u, cmd)
+		s.upgradeSelf(u, argv)
 		return selfStopped
 	case keep:
 		u.HoldSelfBack()
@@ -187,11 +213,10 @@ func (s *Session) askSelfUpgrade(u component.SelfUpgrader, release component.Rel
 }
 
 // upgradeSelf upgrades macelium through u, then replaces this process with
-// the upgraded macelium's cmd, which compares this Mac with the state repo
-// itself. It returns, having changed nothing else, only when the upgrade
-// fails. MACELIUM_UPGRADED_FROM stops the new command offering the upgrade
+// the upgraded macelium run with argv. It returns, having changed nothing
+// else, only when the upgrade fails. MACELIUM_UPGRADED_FROM stops the new command offering the upgrade
 // again.
-func (s *Session) upgradeSelf(u component.SelfUpgrader, cmd string) {
+func (s *Session) upgradeSelf(u component.SelfUpgrader, argv []string) {
 	upgraded, why := u.UpgradeSelf(s.executor())
 	if upgraded == "" {
 		if why != "" {
@@ -200,6 +225,6 @@ func (s *Session) upgradeSelf(u component.SelfUpgrader, cmd string) {
 		return
 	}
 	os.Setenv("MACELIUM_UPGRADED_FROM", s.Version)
-	err := syscall.Exec(upgraded, []string{upgraded, cmd}, os.Environ())
+	err := syscall.Exec(upgraded, append([]string{upgraded}, argv...), os.Environ())
 	s.printStopped("could not run the upgraded macelium: " + err.Error())
 }

@@ -10,15 +10,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/test_setup.sh"
 # shellcheck disable=SC2046 # one function name a word
 unset -f $(declare -F | awk '$3 ~ /^test_setup/ { print $3 }')
 
-# Takes the state repo's path. Fails the test unless every gitleaks call
-# scans it, reading its allowlist, with no dir or detect scan.
+# Takes the state repo's path. Fails the test unless every gitleaks call,
+# but the scans of a file's text before its capture, scans it, reading its allowlist, with no dir or detect scan.
 assert_gitleaks_scans() {
   local line n=0
   while IFS= read -r line; do
     [[ $line == "gitleaks git "* ]] || fail "not a gitleaks git scan: $line"
     [[ $line == *" --gitleaks-ignore-path $1 "* && $line == *" $1" ]] || fail "not of $1: $line"
     ((++n))
-  done < <(grep '^gitleaks ' "$STUB_LOG")
+  done < <(grep '^gitleaks ' "$STUB_LOG" | grep -v '^gitleaks stdin ')
   ((n > 0)) || fail "no gitleaks call"
 }
 
@@ -29,11 +29,11 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
   for answer in "$down" "$down$down" "$eof"; do
     rm -f "$STUB_LOG.signed-in"
     : >"$STUB_LOG"
-    # The review's yes, then the remedy.
+    # The path, the visibility, then the remedy.
     if [[ $answer == "$eof" ]]; then
-      run_tty '' me "$down" '' '' '' "$eof" "$eof" -- macelium-setup
+      run_tty '' me "$down" '' '' "$eof" "$eof" -- macelium-setup
     else
-      run_tty '' me "$down" '' '' '' "$answer" -- macelium-setup
+      run_tty '' me "$down" '' '' "$answer" -- macelium-setup
     fi
     assert_status 1
     assert_order "$out" "Finding:     export API_TOKEN=REDACTED" "Which remedy?" \
@@ -52,8 +52,8 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
 test_staterepo_setup_takes_the_fingerprint_remedy_into_the_same_commit() {
   guided_mac
   export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
-  # The review's yes, the fingerprint remedy, then the second review's yes.
-  run_tty '' me "$down" '' '' '' "$down$down$down" '' -- macelium-setup
+  # The path, the visibility, the fingerprint remedy, then the review's yes.
+  run_tty '' me "$down" '' '' "$down$down$down" '' -- macelium-setup
   assert_status 0
   local repo=$HOME/.local/share/macelium/macelium-state
   [[ $(cat "$repo/.gitleaksignore") == home/dot_zshrc:generic-api-key:1 ]] || fail ".gitleaksignore: $(cat "$repo/.gitleaksignore")"

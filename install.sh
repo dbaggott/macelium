@@ -187,7 +187,8 @@ install_macelium() {
     echo "install.sh: stopped: the macelium Homebrew installed has no setup command; run brew update && brew upgrade dbaggott/tap/macelium, then install.sh again" >&2
     return 1
   fi
-  exec macelium setup "$@" </dev/tty
+  # install_tools has just checked for a newer macelium.
+  MACELIUM_SKIP_SELF_UPGRADE=1 exec macelium setup "$@" </dev/tty
 }
 
 install_macelium "$@"

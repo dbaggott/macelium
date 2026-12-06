@@ -1,13 +1,14 @@
 // Package staterepo is the one path every write to the state repo takes: a
 // change set. It runs, in order, the preconditions, the edits, their
-// validation, staging, the review of the staged diff, the scan of what is
-// staged, the commit, the scan of what the push sends, and the publish.
-// Nothing is staged after the review, so an edit made while it waits stays
-// out of the commit. No other code runs git add, git commit or git push in
+// validation, staging, the scan of what is staged, the review of the staged
+// diff, the commit, the scan of what the push sends, and the publish.
+// Nothing is staged after the scan, so an edit made while the review waits
+// stays out of the commit, and one staged by hand meanwhile stops it. No other code runs git add, git commit or git push in
 // the state repo.
 package staterepo
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -258,7 +259,7 @@ type Commit struct {
 	Resume string
 }
 
-// Commit validates, stages, reviews, scans and commits the change set. A
+// Commit validates, stages, scans, reviews and commits the change set. A
 // re-parse that fails discards what its writers changed, and leaves paths
 // it only included as they are. Any other stop
 // before the commit unstages the change set, leaving its changes in the
@@ -290,27 +291,22 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	if err := c.nothingElseStaged(); err != nil {
 		return err
 	}
+	// What gate 1 scanned.
+	var scanned string
 	for {
 		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
 			return fmt.Errorf("git add in %s failed", c.Root)
-		}
-		if opts.Review != nil {
-			yes, ok, err := c.review(opts)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return ErrNoAnswer
-			}
-			if !yes {
-				return ErrDeclined
-			}
 		}
 		if err := c.allowlistStaged(); err != nil {
 			return err
 		}
 		c.ui.Heading("Scanning the staged changes in " + c.Root + " for secrets (gitleaks)")
-		f, err := ScanStaged(c.Root)
+		tree, err := c.stagedTree()
+		if err != nil {
+			return err
+		}
+		scanned = tree
+		f, err := c.gate1(tree, opts.Amend)
 		if err != nil {
 			return c.showFailure(err)
 		}
@@ -318,14 +314,25 @@ func (c *ChangeSet) Commit(opts Commit) error {
 			fmt.Fprintln(c.ui.Out(), "No secrets detected in the staged changes.")
 			break
 		}
-		// A false positive's fingerprint joins this change set and goes
-		// through the review again, so only a reviewed commit offers it.
+		// A false positive's fingerprint joins this change set and shows in
+		// the review, so only a reviewed commit offers it.
 		again, err := c.remedy(f, opts.Review != nil)
 		if err != nil {
 			return err
 		}
 		if !again {
 			return ErrFound
+		}
+	}
+	if opts.Review != nil {
+		yes, ok, err := c.review(opts)
+		switch {
+		case err != nil:
+			return err
+		case !ok:
+			return ErrNoAnswer
+		case !yes:
+			return ErrDeclined
 		}
 	}
 	name, email := "", ""
@@ -336,6 +343,11 @@ func (c *ChangeSet) Commit(opts Commit) error {
 		if name, email, ok = c.author(); !ok {
 			return ErrNoAnswer
 		}
+	}
+	if staged, err := c.stagedTree(); err != nil {
+		return err
+	} else if staged != scanned {
+		return fmt.Errorf("what is staged in %s changed after it was scanned", c.Root)
 	}
 	c.ui.Heading("Committing " + c.Root)
 	args := []string{"-C", c.Root, "-c", "user.name=" + name, "-c", "user.email=" + email}
@@ -407,6 +419,24 @@ func (c *ChangeSet) unstage() {
 	_, _ = run.Capture(nil, "git", append([]string{"-C", c.Root, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"}, c.paths...)...)
 }
 
+// gate1 scans what the commit would hold, tree being the index's.
+func (c *ChangeSet) gate1(tree string, amend bool) (*Findings, error) {
+	if !amend {
+		return ScanStaged(c.Root)
+	}
+	parent, _ := run.Output("git", "-C", c.Root, "rev-parse", "-q", "--verify", "HEAD^")
+	return ScanAmended(c.Root, tree, parent)
+}
+
+// stagedTree returns the ID of the tree the index holds.
+func (c *ChangeSet) stagedTree() (string, error) {
+	tree, status := run.Output("git", "-C", c.Root, "write-tree")
+	if status != 0 {
+		return "", fmt.Errorf("git write-tree in %s failed", c.Root)
+	}
+	return tree, nil
+}
+
 // review shows the staged diff, where it goes and how, and asks whether to
 // commit and publish it, defaulting as Review says.
 func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
@@ -440,6 +470,7 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 	case r.KnownOnly:
 		fmt.Fprintf(out, "Visibility: unknown, so this defaults to no: %s is not on github.com, or gh could not say.\n", r.Target)
 	}
+	fmt.Fprintln(out, "Secret scan: passed. gitleaks found no secrets in these changes.")
 	if files := allowlistChanges(diff); len(files) > 0 {
 		fmt.Fprintf(out, "This change edits the secret scan's allowlist: %s.\n", strings.Join(files, ", "))
 	}
@@ -540,7 +571,7 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	options := []string{
 		"Remove the secret from its file, then " + resume + ".",
 		"Move it to this Mac's local overlay, such as ~/.zshrc.local or ~/.gitconfig.local, which stay on this Mac, then " + resume + ".",
-		"Mark it a false positive: add its fingerprint to " + ignore + ", which joins this commit, shows in the review, and is scanned again.",
+		"Mark it a false positive: add its fingerprint to " + ignore + ", which joins this commit, is scanned again, and shows in the review.",
 	}
 	if !offer {
 		fmt.Fprintln(out, "To go on, either:")
@@ -563,11 +594,10 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	if choice != 2 {
 		return false, nil
 	}
-	if err := appendLines(ignore, f.Fingerprints); err != nil {
-		return false, err
-	}
-	c.Include(".gitleaksignore")
-	return true, nil
+	err = c.Edit(func(string) ([]string, error) {
+		return []string{".gitleaksignore"}, appendLines(ignore, f.Fingerprints)
+	})
+	return err == nil, err
 }
 
 // showFailure prints what a failed scan printed, and returns its error.
@@ -605,19 +635,21 @@ func (c *ChangeSet) author() (name, email string, ok bool) {
 		gitDir = filepath.Join(c.Root, ".git")
 	}
 	data, _ := run.Output("chezmoi", "data", "--source", c.Root, "--config", gitDir+"/no-chezmoi-config.toml", "--format", "json")
-	name, email = chezmoiString(data, "name"), chezmoiString(data, "email")
+	// A state repo captured before 0.41.0 has them as name and email.
+	name = cmp.Or(chezmoiString(data, "git_name"), chezmoiString(data, "name"))
+	email = cmp.Or(chezmoiString(data, "git_email"), chezmoiString(data, "email"))
 	if name == "" || email == "" {
 		fmt.Fprintln(c.ui.Out(), "The state repo's chezmoi data names no author for its commit.")
 	}
 	for name == "" {
 		def, _ := run.Output("git", "config", "--global", "--includes", "user.name")
-		if name, ok = c.ui.Value("Name", def); !ok {
+		if name, ok = c.ui.Value("Git name", def); !ok {
 			return
 		}
 	}
 	for email == "" {
 		def, _ := run.Output("git", "config", "--global", "--includes", "user.email")
-		if email, ok = c.ui.Value("Email", def); !ok {
+		if email, ok = c.ui.Value("Git email", def); !ok {
 			return
 		}
 	}

@@ -262,3 +262,33 @@ func TestUpgradeNamesKeepATapOnlyWhenShortNamesClash(t *testing.T) {
 		t.Errorf("upgradeNames = %q, want %q", got, want)
 	}
 }
+
+// Only a line that can leave a zshrc or a gitconfig without breaking it, or
+// the file it goes to, stands alone.
+func TestStandsAlone(t *testing.T) {
+	for _, c := range []struct {
+		gitconfig bool
+		content   string
+		line      int
+		want      bool
+	}{
+		{false, "export GITHUB_TOKEN=abc", 1, true},
+		{false, "export GITHUB_TOKEN=$(security find-generic-password -s gh -w)", 1, true},
+		{false, "export GITHUB_TOKEN=${OTHER:-abc}", 1, true},
+		{false, "export GITHUB_TOKEN=$(\n  security find-generic-password -s gh -w\n)", 1, false},
+		{false, "export API_KEYS=(\n  abc\n)", 1, false},
+		{false, "export GITHUB_TOKEN=${OTHER:-\nabc}", 1, false},
+		{false, "export GITHUB_TOKEN=`\n  cat token\n`", 1, false},
+		{false, "export GITHUB_TOKEN=abc; cat <<EOF\ntext\nEOF", 1, false},
+		{false, "export GITHUB_TOKEN=\"abc\ndef\"", 1, false},
+		{false, "export GITHUB_TOKEN=abc && \n  echo set", 1, false},
+		{false, "[[ -n $work ]] &&\nexport GITHUB_TOKEN=abc\necho set", 2, false},
+		{false, "  export GITHUB_TOKEN=abc", 1, false},
+		{true, "\textraHeader = \"Authorization: (abc\"", 1, true},
+		{true, "\textraHeader = abc\\\n\tdef", 1, false},
+	} {
+		if got := standsAlone(c.gitconfig, strings.Split(c.content, "\n"), c.line); got != c.want {
+			t.Errorf("standsAlone(%v, %q, %d) = %v", c.gitconfig, c.content, c.line, got)
+		}
+	}
+}

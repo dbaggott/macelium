@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -97,8 +99,8 @@ func sandbox(t *testing.T) (root, log string) {
 
 func author() *Author { return &Author{"Ann Lee", "ann@example.com"} }
 
-// An edit made while the review waits is in neither the commit nor what
-// gate 1 scanned, and nothing is staged between the review and gate 1.
+// An edit made while the review waits is not in the commit, which is what
+// gate 1 scanned before the review.
 func TestAnEditDuringTheReviewStaysOutOfTheCommit(t *testing.T) {
 	root, log := sandbox(t)
 	brewfile := filepath.Join(root, "Brewfile")
@@ -128,9 +130,64 @@ func TestAnEditDuringTheReviewStaysOutOfTheCommit(t *testing.T) {
 		t.Errorf("status %q", got)
 	}
 	calls := strings.Split(strings.TrimSpace(read(t, log)), "\n")
-	want := []string{"git -C " + root + " add -- Brewfile", "review"}
-	if len(calls) < 3 || !reflect.DeepEqual(calls[:2], want) || !strings.HasPrefix(calls[2], "gitleaks git --pre-commit --staged ") {
+	scan := slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "gitleaks git --pre-commit --staged ") })
+	review := slices.Index(calls, "review")
+	if calls[0] != "git -C "+root+" add -- Brewfile" || scan < 1 || review < scan {
 		t.Errorf("calls %q", calls)
+	}
+}
+
+// What is staged by hand while the review waits was not scanned, so it
+// stops the commit.
+func TestStagingDuringTheReviewStopsTheCommit(t *testing.T) {
+	root, _ := sandbox(t)
+	head := git(t, root, "rev-parse", "HEAD")
+	c := edited(t, root, &ui{before: func() {
+		write(t, filepath.Join(root, "late"), "x\n")
+		git(t, root, "add", "late")
+	}})
+	err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}})
+	if err == nil || !strings.Contains(err.Error(), "changed after it was scanned") {
+		t.Errorf("err %v", err)
+	}
+	if got := git(t, root, "rev-parse", "HEAD"); got != head {
+		t.Errorf("committed %s", got)
+	}
+}
+
+// An amend's scan covers what HEAD's commit holds already.
+func TestAnAmendIsScannedWhole(t *testing.T) {
+	root, log := sandbox(t)
+	if err := edited(t, root, &ui{}).Commit(Commit{Message: "m", Author: author(), Amend: true}); err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`gitleaks git --log-opts=-1 (\w+) `).FindStringSubmatch(read(t, log))
+	if m == nil {
+		t.Fatalf("calls %s", read(t, log))
+	}
+	if got := git(t, root, "show", "--format=", "--name-only", m[1]); got != "Brewfile\nmacelium.conf" {
+		t.Errorf("scanned %q", got)
+	}
+}
+
+func TestTheAuthorIsTheGitIdentityInTheChezmoiData(t *testing.T) {
+	for data, want := range map[string]string{
+		`{"git_name": "Git", "git_email": "git@example.com", "name": "Old", "email": "old@example.com"}`: "Git <git@example.com>",
+		`{"name": "Old", "email": "old@example.com"}`:                                                    "Old <old@example.com>",
+	} {
+		root, _ := sandbox(t)
+		bin := t.TempDir()
+		write(t, filepath.Join(bin, "chezmoi"), "#!/bin/bash\necho '"+data+"'\n")
+		if err := os.Chmod(filepath.Join(bin, "chezmoi"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+		if err := edited(t, root, &ui{}).Commit(Commit{Message: "m"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := git(t, root, "log", "-1", "--format=%an <%ae>"); got != want {
+			t.Errorf("author %q, want %q", got, want)
+		}
 	}
 }
 
@@ -273,6 +330,40 @@ func TestAFindingStopsTheCommitUntilItsFingerprintJoinsIt(t *testing.T) {
 	}
 	if !strings.Contains(u.Output.String(), "This change edits the secret scan's allowlist: .gitleaksignore.\n") {
 		t.Errorf("no allowlist line:\n%s", u.Output.String())
+	}
+}
+
+// Declined after the fingerprint remedy, a change set discards the
+// .gitleaksignore it wrote, which would stop every later commit.
+func TestADeclinedFingerprintIsDiscarded(t *testing.T) {
+	for _, held := range []string{"", "other:generic-api-key:1\n"} {
+		root, _ := sandbox(t)
+		ignore := filepath.Join(root, ".gitleaksignore")
+		if held != "" {
+			write(t, ignore, held)
+			git(t, root, "add", ".gitleaksignore")
+			git(t, root, "commit", "-q", "-m", "allowlist")
+			git(t, root, "push", "-q")
+		}
+		t.Setenv("STUB_GITLEAKS_FINDS", "1")
+		c := edited(t, root, &ui{choice: 2, no: true})
+		if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); !errors.Is(err, ErrDeclined) {
+			t.Fatalf("err %v", err)
+		}
+		if err := c.Discard(); err != nil {
+			t.Fatal(err)
+		}
+		if got := git(t, root, "status", "--porcelain"); got != "" {
+			t.Errorf("status %q", got)
+		}
+		if held != "" && read(t, ignore) != held {
+			t.Errorf(".gitleaksignore %q", read(t, ignore))
+		}
+
+		t.Setenv("STUB_GITLEAKS_FINDS", "")
+		if err := edited(t, root, &ui{}).Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); err != nil {
+			t.Errorf("a later commit: %v", err)
+		}
 	}
 }
 
