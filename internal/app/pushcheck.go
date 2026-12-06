@@ -68,9 +68,6 @@ func lowerFirst(s string) string {
 // pushes it, returning a *blockedError when the forge would refuse the
 // push.
 func (s *Session) checkoutBlocked() *blockedError {
-	if s.repo == "" {
-		return nil
-	}
 	branch, status := run.Output("git", "-C", s.repo, "symbolic-ref", "-q", "--short", "HEAD")
 	if status != 0 {
 		return nil
