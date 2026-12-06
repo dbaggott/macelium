@@ -390,6 +390,12 @@ func (s *Session) Bootstrap(checkout string) int {
 	defer stopKeeper()
 	s.useStepLog(s.bootstrapLog())
 
+	// Setup asks about no upgrade, so nothing it runs makes one, a chezmoi
+	// script's brew bundle included. The plan below lists them.
+	const noUpgrade = "HOMEBREW_BUNDLE_NO_UPGRADE"
+	before, wasSet := os.LookupEnv(noUpgrade)
+	os.Setenv(noUpgrade, "1")
+
 	s.printInitNotes()
 	if !s.runTerminalStep("chezmoi init", "chezmoi", "init", "--source", s.repo) {
 		s.printStopped("chezmoi init failed")
@@ -436,6 +442,11 @@ func (s *Session) Bootstrap(checkout string) int {
 		s.recordStep("Guard hooks", "ok")
 	}
 
+	if wasSet {
+		os.Setenv(noUpgrade, before)
+	} else {
+		os.Unsetenv(noUpgrade)
+	}
 	s.heading("Differences from the state repo (macelium plan)")
 	// plan compares the machine with the checkout chezmoi's config names, so
 	// after applying another, such as a worktree, it would list their

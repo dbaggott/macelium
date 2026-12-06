@@ -34,6 +34,21 @@ func ScanStaged(root string) (*Findings, error) {
 	return scan(root, "--pre-commit", "--staged")
 }
 
+// ScanAmended is gate 1 for an amend: it scans everything the amended
+// commit would hold over base, HEAD's parent, or "" for a root commit. The
+// index against HEAD would leave out what HEAD's commit already holds.
+func ScanAmended(root, tree, base string) (*Findings, error) {
+	args := []string{"-C", root, "-c", "user.name=macelium", "-c", "user.email=macelium", "commit-tree", tree, "-m", "scan"}
+	if base != "" {
+		args = append(args, "-p", base)
+	}
+	commit, status := run.Output("git", args...)
+	if status != 0 {
+		return nil, fmt.Errorf("git commit-tree in %s failed", root)
+	}
+	return scan(root, "--log-opts=-1 "+commit)
+}
+
 // ScanUnpushed is gate 2: it scans the commits on HEAD that no branch of
 // the remote has, or HEAD's whole history when the remote has no branches,
 // as on the first push.

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/forge"
 	"github.com/dbaggott/macelium/internal/paths"
@@ -188,10 +190,10 @@ func readTrimmed(path string) string {
 
 // offerCapture shows a file under the home directory, says whether it looks
 // to hold secrets and who will be able to read it, and asks whether to
-// capture it into a repo of the visibility given. Lines that look like
-// secrets it offers to move to local, the file's .local file, or "" when it
-// has none. It returns the file as it goes into the state repo, and the
-// lines moved.
+// capture it into a repo of the visibility given. The lines that look like
+// secrets and can be moved it offers to move to local, the file's .local
+// file, or "" when it has none; with any that can't, it defaults to no. It
+// returns the file as it goes into the state repo, and the lines moved.
 func (s *Session) offerCapture(rel, local, visibility string) (kept, moved string, ok bool) {
 	gitconfig := rel == ".gitconfig"
 	kept = readTrimmed(filepath.Join(s.home, rel))
@@ -200,23 +202,25 @@ func (s *Session) offerCapture(rel, local, visibility string) (kept, moved strin
 	s.println(paint(rule("end of ~/"+rel), bold, s.env().Color))
 	s.println()
 
-	numbers, spans, err := findSecrets(gitconfig, kept)
-	// Part of a secret that spans lines, such as a quoted key, can't be told
-	// from the statement around it, so moving it could break both files.
-	movable := local != "" && !spans
+	movable, fixed, err := findSecrets(gitconfig, kept)
+	if local == "" {
+		movable, fixed = nil, slices.Sorted(slices.Values(append(movable, fixed...)))
+	}
 	lines := ""
-	switch {
-	case len(numbers) > 0:
-		lines = splitLines(false, numbers, gitconfig, kept)
-		s.println(paint(warnSign, warnColor, s.env().Color) + " These lines look like secrets:")
-		s.println("  " + strings.ReplaceAll(lines, "\n", "\n  "))
+	if len(movable) > 0 {
+		lines = splitLines(false, movable, gitconfig, kept)
+		s.println(paint(warnSign, warnColor, s.env().Color) + " These lines look like secrets. If you capture this file, you can move them to")
+		s.println("~/" + local + ", which stays on this Mac:")
+		s.println(component.Indent(lines))
+	}
+	if len(fixed) > 0 {
+		s.println(paint(warnSign, warnColor, s.env().Color) + " These lines look like secrets, and macelium can't move them safely. Take them out")
+		s.println("of the file yourself before you capture it:")
+		s.println(component.Indent(splitLines(false, fixed, gitconfig, kept)))
+	}
+	if len(movable)+len(fixed) > 0 {
 		s.println("Secrets are better kept in a password manager or the Keychain, read by the command that needs them.")
-		if movable {
-			s.println("If you capture this file, you can move them to ~/" + local + ", which stays on this Mac.")
-		} else {
-			s.println("Take them out of the file before you capture it: macelium can't move them for you.")
-		}
-	case err == nil:
+	} else if err == nil {
 		s.println("✔ No secrets found in ~/" + rel + ".")
 	}
 	if err != nil {
@@ -231,30 +235,58 @@ func (s *Session) offerCapture(rel, local, visibility string) (kept, moved strin
 	default:
 		s.println("~/" + rel + " goes into your private state repo.")
 	}
-	if s.confirm("Capture ~/"+rel+"?", len(numbers) == 0 || movable) != 0 {
+	if s.confirm("Capture ~/"+rel+"?", len(fixed) == 0) != 0 {
 		return "", "", false
 	}
-	if len(numbers) > 0 && movable &&
+	if len(movable) > 0 &&
 		s.confirm("Move the lines that look like secrets to ~/"+local+", kept on this Mac only and out of the state repo?", true) == 0 {
-		return splitLines(true, numbers, gitconfig, kept), lines, true
+		return splitLines(true, movable, gitconfig, kept), lines, true
 	}
 	return kept, "", true
 }
 
+// A line that stands on its own in a zshrc, when its quotes are closed and
+// no backslash continues it: an unindented assignment, export or alias, or a
+// comment. An indented one may be all a function or an if holds.
+var zshrcStatement = regexp.MustCompile(`^(export[ \t]+|alias[ \t]+)?[[:alnum:]_.-]+=|^[ \t]*#`)
+
+// standsAlone reports whether line n of a zshrc or a gitconfig can be moved
+// to another file without breaking either.
+func standsAlone(gitconfig bool, lines []string, n int) bool {
+	line := lines[n-1]
+	if strings.HasSuffix(line, `\`) || (n > 1 && strings.HasSuffix(lines[n-2], `\`)) {
+		return false
+	}
+	return gitconfig || (zshrcStatement.MatchString(line) && strings.Count(line, `"`)%2 == 0 && strings.Count(line, "'")%2 == 0)
+}
+
 // findSecrets returns the numbers of the lines that look like secrets, to
-// secretLines or to gitleaks, and whether any of gitleaks's findings spans
-// lines. When gitleaks fails, it returns why, with what secretLines found.
-func findSecrets(gitconfig bool, content string) (numbers []int, spans bool, err error) {
-	numbers = secretLines(gitconfig, content)
+// secretLines or to gitleaks, those that can be moved to another file apart
+// from those that can't, such as a key that spans lines. When gitleaks
+// fails, it returns why, with what secretLines found.
+func findSecrets(gitconfig bool, content string) (movable, fixed []int, err error) {
 	found, err := staterepo.ScanText(content)
+	// Each suspect line, and whether a finding that spans lines covers it.
+	suspect := map[int]bool{}
+	for _, n := range secretLines(gitconfig, content) {
+		suspect[n] = false
+	}
 	for _, f := range found {
-		spans = spans || f.Last > f.First
 		for n := f.First; n <= f.Last; n++ {
-			numbers = append(numbers, n)
+			suspect[n] = suspect[n] || f.Last > f.First
 		}
 	}
-	slices.Sort(numbers)
-	return slices.Compact(numbers), spans, err
+	lines := strings.Split(content, "\n")
+	for _, n := range slices.Sorted(maps.Keys(suspect)) {
+		switch {
+		case n < 1 || n > len(lines):
+		case !suspect[n] && standsAlone(gitconfig, lines, n):
+			movable = append(movable, n)
+		default:
+			fixed = append(fixed, n)
+		}
+	}
+	return movable, fixed, err
 }
 
 // appendLocal appends lines to a .local file, leaving it mode 0600, since

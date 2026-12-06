@@ -357,8 +357,11 @@ func (s *Session) Plan(notifyMode bool) int {
 		return s.refuseMissingCheckout()
 	}
 	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
-	if status, stop := s.planSelfUpgrade(); stop {
-		return status
+	// Setup, which runs the plan after a bootstrap, has offered it already.
+	if !s.afterBootstrap {
+		if status, stop := s.planSelfUpgrade(); stop {
+			return status
+		}
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
 	s.printPlan()

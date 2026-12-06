@@ -145,14 +145,14 @@ test_init_says_who_can_read_the_files() {
 test_init_offers_to_move_a_line_only_gitleaks_finds() {
   init_mac
   git_user
-  home_file .zshrc $'alias ll="ls -l"\nopaque abc\n'
+  home_file .zshrc $'alias ll="ls -l"\nopaque=abc\n'
   export STUB_GITLEAKS_STDIN='2 2 opaque'
   run_tty '' '' n y y -- "$harness" __capture "$repo"
   assert_status 0
-  assert_order "$out" "✔ No secrets found in ~/.gitconfig." "These lines look like secrets:" "  opaque abc" "a password manager or the Keychain" \
-    "you can move them to ~/.zshrc.local" "Capture ~/.zshrc?"
+  assert_order "$out" "✔ No secrets found in ~/.gitconfig." "These lines look like secrets. If you capture this file, you can move them to" \
+    "~/.zshrc.local, which stays on this Mac:" "  opaque=abc" "a password manager or the Keychain" "Capture ~/.zshrc?"
   assert_not_contains "$out" "No secrets found in ~/.zshrc"
-  [[ $(cat "$HOME/.zshrc.local") == "opaque abc" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
+  [[ $(cat "$HOME/.zshrc.local") == "opaque=abc" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   assert_not_contains "$repo/home/dot_zshrc" "opaque"
 }
 
@@ -165,10 +165,23 @@ test_init_defaults_to_no_for_secrets_it_cannot_move() {
   export STUB_GITLEAKS_STDIN='1 2 opaque'
   run_tty '' '' n --after "Capture ~/.zshrc?" '' --after "Capture ~/.config/mise/config.toml?" '' -- "$harness" __capture "$repo"
   assert_status 0
-  assert_contains "$out" "Take them out of the file before you capture it: macelium can't move them for you."
+  assert_contains "$out" "These lines look like secrets, and macelium can't move them safely."
   assert_not_contains "$out" "Move the lines"
   [[ ! -e $repo/home/dot_zshrc && ! -e $repo/home/dot_config ]] || fail "captured by default"
   [[ ! -e $HOME/.zshrc.local ]] || fail "wrote ~/.zshrc.local"
+}
+
+test_init_moves_only_the_secrets_that_stand_alone() {
+  init_mac
+  git_user
+  home_file .zshrc $'export GITHUB_TOKEN=abc\nf() {\n  curl -H "Authorization: opaque" \\\n    https://example.com\n}\n'
+  export STUB_GITLEAKS_STDIN='3 3 opaque'
+  run_tty '' '' n y y -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_order "$out" "~/.zshrc.local, which stays on this Mac:" "  export GITHUB_TOKEN=abc" "macelium can't move them safely" '  curl -H' "❯ No"
+  [[ $(cat "$HOME/.zshrc.local") == "export GITHUB_TOKEN=abc" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
+  assert_contains "$repo/home/dot_zshrc" '  curl -H "Authorization: opaque" \'
+  assert_not_contains "$repo/home/dot_zshrc" GITHUB_TOKEN
 }
 
 test_init_claims_no_clean_scan_when_gitleaks_fails() {

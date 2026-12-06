@@ -291,6 +291,8 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	if err := c.nothingElseStaged(); err != nil {
 		return err
 	}
+	// What gate 1 scanned.
+	var scanned string
 	for {
 		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
 			return fmt.Errorf("git add in %s failed", c.Root)
@@ -299,7 +301,12 @@ func (c *ChangeSet) Commit(opts Commit) error {
 			return err
 		}
 		c.ui.Heading("Scanning the staged changes in " + c.Root + " for secrets (gitleaks)")
-		f, err := ScanStaged(c.Root)
+		tree, err := c.stagedTree()
+		if err != nil {
+			return err
+		}
+		scanned = tree
+		f, err := c.gate1(tree, opts.Amend)
 		if err != nil {
 			return c.showFailure(err)
 		}
@@ -318,8 +325,14 @@ func (c *ChangeSet) Commit(opts Commit) error {
 		}
 	}
 	if opts.Review != nil {
-		if err := c.reviewScanned(opts); err != nil {
+		yes, ok, err := c.review(opts)
+		switch {
+		case err != nil:
 			return err
+		case !ok:
+			return ErrNoAnswer
+		case !yes:
+			return ErrDeclined
 		}
 	}
 	name, email := "", ""
@@ -330,6 +343,11 @@ func (c *ChangeSet) Commit(opts Commit) error {
 		if name, email, ok = c.author(); !ok {
 			return ErrNoAnswer
 		}
+	}
+	if staged, err := c.stagedTree(); err != nil {
+		return err
+	} else if staged != scanned {
+		return fmt.Errorf("what is staged in %s changed after it was scanned", c.Root)
 	}
 	c.ui.Heading("Committing " + c.Root)
 	args := []string{"-C", c.Root, "-c", "user.name=" + name, "-c", "user.email=" + email}
@@ -401,30 +419,13 @@ func (c *ChangeSet) unstage() {
 	_, _ = run.Capture(nil, "git", append([]string{"-C", c.Root, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"}, c.paths...)...)
 }
 
-// reviewScanned reviews what gate 1 passed, and fails unless the operator
-// says yes and the index still holds that.
-func (c *ChangeSet) reviewScanned(opts Commit) error {
-	scanned, err := c.stagedTree()
-	if err != nil {
-		return err
+// gate1 scans what the commit would hold, tree being the index's.
+func (c *ChangeSet) gate1(tree string, amend bool) (*Findings, error) {
+	if !amend {
+		return ScanStaged(c.Root)
 	}
-	yes, ok, err := c.review(opts)
-	switch {
-	case err != nil:
-		return err
-	case !ok:
-		return ErrNoAnswer
-	case !yes:
-		return ErrDeclined
-	}
-	staged, err := c.stagedTree()
-	if err != nil {
-		return err
-	}
-	if staged != scanned {
-		return fmt.Errorf("what is staged in %s changed during the review", c.Root)
-	}
-	return nil
+	parent, _ := run.Output("git", "-C", c.Root, "rev-parse", "-q", "--verify", "HEAD^")
+	return ScanAmended(c.Root, tree, parent)
 }
 
 // stagedTree returns the ID of the tree the index holds.

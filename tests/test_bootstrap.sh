@@ -41,6 +41,16 @@ test_bootstrap_skips_init_notes_with_a_chezmoi_config() {
   assert_not_contains "$out" "NOTES:"
 }
 
+test_bootstrap_upgrades_nothing_and_its_plan_asks_no_self_upgrade() {
+  make_outdated_self_listed
+  export STUB_BREW_OUTDATED='Formula hello'
+  run_tty -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
+  assert_order "$out" "==> Differences from the state repo (macelium plan)" "Homebrew upgrades (1)" "hello"
+  assert_not_contains "$out" "0.99.0 available"
+}
+
 # The banner.
 
 test_setup_opens_with_the_banner_then_the_welcome_then_the_first_question() {

@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -146,11 +147,26 @@ func TestStagingDuringTheReviewStopsTheCommit(t *testing.T) {
 		git(t, root, "add", "late")
 	}})
 	err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}})
-	if err == nil || !strings.Contains(err.Error(), "changed during the review") {
+	if err == nil || !strings.Contains(err.Error(), "changed after it was scanned") {
 		t.Errorf("err %v", err)
 	}
 	if got := git(t, root, "rev-parse", "HEAD"); got != head {
 		t.Errorf("committed %s", got)
+	}
+}
+
+// An amend's scan covers what HEAD's commit holds already.
+func TestAnAmendIsScannedWhole(t *testing.T) {
+	root, log := sandbox(t)
+	if err := edited(t, root, &ui{}).Commit(Commit{Message: "m", Author: author(), Amend: true}); err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`gitleaks git --log-opts=-1 (\w+) `).FindStringSubmatch(read(t, log))
+	if m == nil {
+		t.Fatalf("calls %s", read(t, log))
+	}
+	if got := git(t, root, "show", "--format=", "--name-only", m[1]); got != "Brewfile\nmacelium.conf" {
+		t.Errorf("scanned %q", got)
 	}
 }
 

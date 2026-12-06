@@ -20,11 +20,13 @@ macelium refuses a state repo written to a newer contract than its own.
   That menu has letters: `u`, `p` and `x`.
 - `setup` scans each file with gitleaks before asking whether to capture it,
   and says what it found. It gives its advice on where to keep secrets only
-  when it finds one. A file holding secrets macelium can't move, such as a
-  key that spans lines, defaults to not being captured.
+  when it finds one. A file holding secrets macelium can't move safely, such
+  as a key that spans lines, defaults to not being captured.
+- `setup` no longer upgrades the Homebrew packages already installed. The
+  plan it ends with lists the upgrades, which `apply` asks about.
 - `setup` and `apply` scan a commit for secrets before its review, where
   they scanned it after, and the review says that it passed. A change staged
-  by hand during the review stops the commit.
+  by hand after the scan stops the commit.
 - The name and email `setup` asks for are named as your git identity, and a
   new state repo keeps them as `git_name` and `git_email`, where it kept
   `name` and `email`. A state repo that has those goes on working.

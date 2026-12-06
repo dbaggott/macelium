@@ -53,8 +53,12 @@ of a state repo you run it in, or one directly in ~/.local/share/macelium,
 those, it finds the state repo on GitHub, as <you>/macelium-state, or on
 another git host, and clones it, or, when there is none, captures this Mac
 into a new one, scans it for secrets with gitleaks, and pushes it once you say
-to. Then it sets this Mac up from it, which can run again at any point.
+to. Then it sets this Mac up from it, which can run again at any point, and
+upgrades none of the Homebrew packages already installed.
 Running setup again goes on from where it stopped. It needs a terminal.
+
+With a newer macelium available and not pinned, it first offers to upgrade
+macelium, which then runs the upgraded setup. Answered Exit, it exits 0.
 
 <owner>/<repo> or <git URL> names the state repo, and <path> where its clone
 is or goes. Without <path>, it is a clone of that repo in one of the
