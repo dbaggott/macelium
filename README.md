@@ -36,12 +36,12 @@ brew install dbaggott/tap/macelium && macelium setup
 
 | Command | What it does |
 | :--- | :--- |
-| `macelium setup` | Finds your state repo and sets this Mac up from it, or captures this Mac into a new one, resuming where it left off. It looks on this Mac first, for the clone you run it in or one directly in `~/Developer`, `~/git`, `~/src`, `~/code`, `~/Projects` or your home directory, then on GitHub as `<you>/macelium-state`, or at a git URL you give. A new state repo holds your Homebrew packages, dotfiles and settings; before its first push, setup shows the staged diff for review, then scans what it commits and what it pushes for secrets. |
+| `macelium setup` | Finds your state repo and sets this Mac up from it, or captures this Mac into a new one, resuming where it left off. It looks on this Mac first, for the clone you run it in or one directly in `~/.local/share/macelium`, `~/Developer`, `~/git`, `~/src`, `~/code`, `~/Projects` or your home directory, then on GitHub as `<you>/macelium-state`, or at a git URL you give. A new state repo holds your Homebrew packages, dotfiles and settings; before its first push, setup shows the staged diff for review, then scans what it commits and what it pushes for secrets. |
 | `macelium plan [--notify]` | Compares your Mac against your state repo to report drift, with optional macOS notifications. With `--notify`, as the background service runs it, it checks only when one is due on this Mac's schedule. |
 | `macelium apply` | Resolves drift a section at a time: updates this Mac from the state repo, updates the state repo from this Mac for all Macs, keeps this Mac's version on this Mac only, or skips it (see [Triage in `apply`](#triage-in-apply)). |
 | `macelium config [<setting> [<value>]]` | Shows or sets this Mac's own settings, kept in `~/.config/macelium/config`. Its one setting is `schedule` (see [The drift check's schedule](#the-drift-checks-schedule)). |
 
-For power users, `macelium setup [<owner>/<repo>|<git URL>] [<path>]` names the state repo, skipping the questions about where it is, and `<path>` where its clone is or goes. Without `<path>`, setup uses a clone of that repo it finds in the directories above, else clones it to the repo's name in the first of those code directories this Mac has, else in your home directory.
+For power users, `macelium setup [<owner>/<repo>|<git URL>] [<path>]` names the state repo, skipping the questions about where it is, and `<path>` where its clone is or goes. Without `<path>`, setup uses a clone of that repo it finds in the directories above, else clones it to `~/.local/share/macelium/<repo>`, the path the guided setup offers too. `$XDG_DATA_HOME`, when set, replaces `~/.local/share`. `chezmoi cd` opens a shell in the clone, wherever it is.
 
 ### A state repo that refuses macelium's pushes
 

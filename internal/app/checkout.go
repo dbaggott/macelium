@@ -75,6 +75,15 @@ func (s *Session) chezmoiConfigDir() string {
 	return filepath.Join(s.home, ".config", "chezmoi")
 }
 
+// dataHome returns the XDG data directory, where chezmoi's default source
+// directory and macelium's state repos go.
+func (s *Session) dataHome() string {
+	if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
+		return dir
+	}
+	return filepath.Join(s.home, ".local", "share")
+}
+
 // chezmoiConfigFile returns the path of chezmoi's config file, or "" when
 // there is none.
 func (s *Session) chezmoiConfigFile() string {
@@ -93,10 +102,7 @@ func (s *Session) chezmoiConfigFile() string {
 // in a checkout with macelium.conf at its root, or no config file and a
 // source directory that is not empty.
 func (s *Session) refuseForeignChezmoi() bool {
-	sourceDir := filepath.Join(s.home, ".local", "share", "chezmoi")
-	if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
-		sourceDir = filepath.Join(dir, "chezmoi")
-	}
+	sourceDir := filepath.Join(s.dataHome(), "chezmoi")
 	var reason string
 	if found := s.chezmoiConfigFile(); found != "" {
 		out, ok := chezmoiCheckout()
