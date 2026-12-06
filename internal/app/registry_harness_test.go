@@ -43,7 +43,7 @@ func (c *harnessComponent) Check(*component.Env, bool) {
 }
 
 func (c *harnessComponent) Plan(*component.Env) ([]component.Section, []string) {
-	return []component.Section{{Text: component.List("Harness things", component.Summaries(c.check.Items))}}, nil
+	return nil, nil
 }
 
 // harnessSession is a session in a sandbox: the shell tests' stubs first on
@@ -96,7 +96,7 @@ func TestARegisteredComponentShowsInPlan(t *testing.T) {
 	if status := s.Plan(false); status != 2 {
 		t.Errorf("status %d, want 2\n%s", status, out)
 	}
-	for _, want := range []string{"\nHarness things\n  thing: here → there\n", "Plan: 1 to change, 0 to upgrade, 0 undecided."} {
+	for _, want := range []string{"\n── harness (1) ─", "\n  1.   thing: here → there\n", "Plan: 1 to change, 0 to upgrade, 0 undecided."} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("plan lacks %q:\n%s", want, out)
 		}

@@ -194,8 +194,14 @@ func (c *Component) Check(env *component.Env, full bool) {
 }
 
 // FileDiffs returns the diff of each target the last full Check found, by
-// its path on this Mac, or nil when that Check diffed none.
-func (c *Component) FileDiffs() map[string]FileDiff { return c.diffs }
+// its path on this Mac, and whether that Check settled them: it diffed
+// them, or it failed, leaving none to show.
+func (c *Component) FileDiffs() (map[string]FileDiff, bool) {
+	if c.diffs == nil && c.chezmoi.Result == component.Error {
+		return map[string]FileDiff{}, true
+	}
+	return c.diffs, c.diffs != nil
+}
 
 // Plan returns no sections: plan lists the files as apply does.
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {

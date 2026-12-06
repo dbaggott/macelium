@@ -28,8 +28,7 @@ macelium refuses a state repo written to a newer contract than its own.
   unlisted Homebrew entries among them; the pending pull requests' section,
   failed checks, warnings, the tally line, exit statuses and `plan --notify`
   are as they were.
-- The dotfiles' diff is read once per run, without color, where `plan` and
-  `apply` each read it twice.
+- `apply` reads the dotfiles' diff once per run, where it read it twice.
 
 ## 0.34.0
 

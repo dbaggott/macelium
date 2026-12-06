@@ -74,7 +74,7 @@ func (s *Session) Apply() int {
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
 	s.settlePending(true, true)
-	_, _, warnings := s.planSections()
+	_, warnings := s.planSections()
 	if s.failedChecks() != "" {
 		s.printFailedChecks()
 		s.printPlanWarnings(warnings)

@@ -165,3 +165,18 @@ test_plan_lists_the_upgrades_once_after_the_sections_and_names_each_silent_entry
   assert_not_contains "$out" "@@"
   assert_not_contains "$out" "+more"
 }
+
+# A chezmoi diff that fails is the dotfiles check's failure, said once: the
+# files are still listed, with no counts.
+test_plan_reports_a_failed_chezmoi_diff_once() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_CHEZMOI_DIFF_FAILS=1
+  run plan
+  assert_status 1
+  assert_contains "$err" "Check 'chezmoi' failed: \`chezmoi diff\` exited 1"
+  assert_not_contains "$err" "could not show the dotfiles' diffs"
+  assert_order "$out" "── Files (1)" "1.   ~/.zshrc   changed in state" "Partial plan (error)"
+  local n
+  n=$(grep -c "^chezmoi diff" "$STUB_LOG")
+  ((n == 1)) || fail "ran chezmoi diff $n times"
+}

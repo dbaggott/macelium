@@ -241,13 +241,15 @@ func (s *Session) displayName(e entry) string {
 }
 
 // diffs returns each dotfile target's diff, read once per run, by the
-// dotfiles check when it diffed them; when chezmoi diff fails, it warns,
-// and items show no diff.
+// dotfiles check when it diffed them. Items show no diff when that check
+// failed, which says why, or when chezmoi diff fails here, which warns.
 func (s *Session) diffs() map[string]dotfiles.FileDiff {
 	if s.fileDiffs == nil {
 		for _, c := range s.components {
 			if d, ok := c.(*dotfiles.Component); ok {
-				s.fileDiffs = d.FileDiffs()
+				if diffs, settled := d.FileDiffs(); settled {
+					s.fileDiffs = diffs
+				}
 			}
 		}
 	}

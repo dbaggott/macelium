@@ -266,11 +266,9 @@ type Component interface {
 	Plan(env *Env) ([]Section, []string)
 }
 
-// Section is a part of plan's output: its text, from a blank line on, and
-// whether it is advisory, which plan prints after every other section.
+// Section is a part of plan's output: its text, from a blank line on.
 type Section struct {
-	Text     string
-	Advisory bool
+	Text string
 }
 
 // List returns a section listing lines under heading, and "" for no lines.
