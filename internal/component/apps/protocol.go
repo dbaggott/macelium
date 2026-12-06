@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -24,9 +25,10 @@ import (
 // directory is optional, and runs with bash. check reports the app's own
 // drift, read-only; adopt <key> writes the state repo for every Mac,
 // adopt-local <key> this Mac's own files, and drop-local <key> removes this
-// Mac's override of a value the state repo declares. targets lists the
-// dotfile targets the app adopts for: chezmoi's item for one becomes the
-// app's.
+// Mac's override of a value the state repo declares, each of the last two
+// appending the files it wrote or removed to the file MACELIUM_WRITTEN
+// names. targets lists the dotfile targets the app adopts for: chezmoi's
+// item for one becomes the app's.
 
 // CheckTimeout is how long an app's check may run before it is that app's
 // check error.
@@ -326,7 +328,11 @@ func valueOr(v, none string) string {
 func runScript(x component.Executor, path, dir, key string, env ...string) error {
 	cmd := exec.Command("bash", path, key)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	// Only adopt-local and drop-local get a MACELIUM_WRITTEN, the one
+	// runLocal adds: not one from the environment macelium was run in.
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return strings.HasPrefix(v, "MACELIUM_WRITTEN=")
+	}), env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, x.Out(), x.Err()
 	if status := run.Status(cmd.Run()); status != 0 {
 		return fmt.Errorf("`%s %s` exited %d", path, key, status)
@@ -360,31 +366,91 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 	return nil, nil
 }
 
-// AdoptLocal runs each item's app's adopt-local <key> from the checkout.
-// One that fails is refused, naming it. It returns no file written, since
-// the app's script names none.
+// AdoptLocal runs each item's app's adopt-local <key> from the checkout,
+// and returns the files the scripts listed as written. One that fails is
+// refused, naming it.
 func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	return nil, c.runEach(x, env, items, "adopt-local"), nil
+	written, refused := c.runEach(x, env, items, "adopt-local")
+	return written, refused, nil
 }
 
-// DropOverrides runs each item's app's drop-local <key> from the checkout.
-// One that fails is refused, naming it. It returns no file written, since
-// the app's script names none.
+// DropOverrides runs each item's app's drop-local <key> from the checkout,
+// and returns the files the scripts listed as written. One that fails is
+// refused, naming it.
 func (c *Component) DropOverrides(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	return nil, c.runEach(x, env, items, "drop-local"), nil
+	written, refused := c.runEach(x, env, items, "drop-local")
+	return written, refused, nil
 }
 
 // runEach runs each item's app's script name with its key, from the
-// checkout, and refuses those whose script fails.
-func (c *Component) runEach(x component.Executor, env *component.Env, items []component.Item, name string) []component.Refusal {
+// checkout, and returns the files they listed as written, a failing
+// script's included, since what it wrote stays, and refuses those whose
+// script fails.
+func (c *Component) runEach(x component.Executor, env *component.Env, items []component.Item, name string) ([]string, []component.Refusal) {
+	var written []string
 	var refused []component.Refusal
 	for _, item := range items {
 		meta := c.items[item.Key]
 		fmt.Fprintf(x.Out(), "%s: %s %s\n", meta.app, name, meta.key)
 		path, _ := script(env.Apps, meta.app, name)
-		if err := runScript(x, path, env.Repo, meta.key); err != nil {
+		w, err := runLocal(x, path, env.Repo, meta.key, env.Home)
+		for _, p := range w {
+			if !slices.Contains(written, p) {
+				written = append(written, p)
+			}
+		}
+		if err != nil {
 			refused = append(refused, component.Refusal{Item: item, Why: err.Error()})
 		}
 	}
-	return refused
+	return written, refused
+}
+
+// runLocal runs an app's adopt-local or drop-local as runScript does, with
+// MACELIUM_WRITTEN naming a file for it to append the files it wrote to,
+// and returns those files: each line that is an absolute path or starts
+// ~/, from home. It returns them when the script fails too, since what it
+// wrote stays.
+func runLocal(x component.Executor, path, dir, key, home string) ([]string, error) {
+	f, err := os.CreateTemp("", "macelium-written-")
+	if err != nil {
+		return nil, err
+	}
+	listed := f.Name()
+	defer func() { _ = os.Remove(listed) }()
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	err = runScript(x, path, dir, key, "MACELIUM_WRITTEN="+listed)
+	// A script that removed the file listed nothing.
+	data, rerr := os.ReadFile(listed)
+	if rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+		return nil, errors.Join(err, rerr)
+	}
+	var written []string
+	for _, l := range strings.Split(string(data), "\n") {
+		l = strings.TrimRight(l, " \t\r")
+		if l == "" {
+			continue
+		}
+		if p, ok := writtenPath(l, home); ok {
+			written = append(written, p)
+		} else {
+			fmt.Fprintf(x.Err(), "%s listed %q in MACELIUM_WRITTEN, which is neither an absolute path nor one starting ~/\n", path, l)
+		}
+	}
+	return written, err
+}
+
+// writtenPath returns the file a line of MACELIUM_WRITTEN names, from home
+// when it starts ~/, and whether it names one: an absolute path or one
+// starting ~/ with more after it.
+func writtenPath(text, home string) (string, bool) {
+	if rest, ok := strings.CutPrefix(text, "~/"); ok {
+		return filepath.Join(home, rest), rest != ""
+	}
+	if filepath.IsAbs(text) {
+		return filepath.Clean(text), true
+	}
+	return "", false
 }

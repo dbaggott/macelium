@@ -172,6 +172,68 @@ test_triage_apps_adopts_for_this_mac_only_with_adopt_local_and_commits_nothing()
   assert_not_contains "$STUB_LOG" "adopt thing"
   [[ $(remote_commits) == "$before" ]] || fail "the remote has $(remote_commits) commits, expected $before"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
+  # An adopt-local that prints nothing lists nothing.
+  assert_not_contains "$out" "Wrote "
+  assert_not_contains "$out" "Written on this Mac only"
+}
+
+# An app whose check reports one item and whose adopt-local runs body.
+local_app() {
+  apps_state apps/one/check $'printf \'thing\\tthe thing differs\\n\'\nexit 2\n' \
+    apps/one/adopt-local "$1"
+}
+
+test_triage_apps_lists_the_files_adopt_local_lists_as_written_on_this_mac_only() {
+  local_app $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\necho /tmp/one-elsewhere >>"$MACELIUM_WRITTEN"\n'
+  run_tty e l y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "one: adopt-local thing" "Wrote $HOME/.config/one.local" "Wrote /tmp/one-elsewhere" \
+    "Written on this Mac only: $HOME/.config/one.local, /tmp/one-elsewhere"
+}
+
+test_triage_apps_leaves_the_stdout_of_adopt_local_on_the_terminal_and_lists_none_of_it() {
+  local_app $'echo "kept the thing"\necho "~/.config/one-said"\necho /tmp/one-said\necho "~/.config/one.local" >>"$MACELIUM_WRITTEN"\n'
+  run_tty e l y -- "$tool" apply
+  assert_status 0
+  # shellcheck disable=SC2088 # the line as the script printed it
+  assert_order "$out" "one: adopt-local thing" "kept the thing" "~/.config/one-said" "/tmp/one-said" \
+    "Wrote $HOME/.config/one.local" "Written on this Mac only: $HOME/.config/one.local"
+  assert_not_contains "$out" "Wrote $HOME/.config/one-said"
+  assert_not_contains "$out" "Wrote /tmp/one-said"
+}
+
+test_triage_apps_refuses_an_adopt_local_that_fails_and_still_lists_what_it_listed() {
+  local_app $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\nexit 3\n'
+  run_tty e l y -- "$tool" apply
+  assert_contains "$out" "exited 3"
+  assert_order "$out" "Wrote $HOME/.config/one.local" "Written on this Mac only: $HOME/.config/one.local"
+}
+
+test_triage_apps_leaves_the_output_of_adopt_on_the_terminal_and_gives_it_no_list() {
+  apps_state apps/one/check $'printf \'thing\\tthe thing differs\\n\'\nexit 2\n' \
+    apps/one/adopt $'echo "~/.config/one-adopted"\necho "adopted the thing"\necho "MACELIUM_WRITTEN=${MACELIUM_WRITTEN-unset}"\necho mine >config/one\n' \
+    config/one $'shared\n'
+  export_author
+  # Not even one from the environment macelium runs in.
+  export MACELIUM_WRITTEN=$sandbox/elsewhere
+  run_tty e m y y -- "$tool" apply
+  assert_status 0
+  # shellcheck disable=SC2088 # the line as the script printed it
+  assert_order "$out" "one: adopt thing" "~/.config/one-adopted" "adopted the thing" "MACELIUM_WRITTEN=unset"
+  assert_not_contains "$out" "Wrote "
+}
+
+test_triage_apps_says_what_adopting_for_this_mac_only_instead_wrote() {
+  apps_state apps/one/check $'printf \'thing\\tthe thing differs\\n\'\nexit 2\n' \
+    apps/one/adopt $'echo mine >config/one\n' \
+    apps/one/adopt-local $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\n' \
+    config/one $'shared\n'
+  export_author
+  export STUB_GITLEAKS_FINDS=1
+  run_tty e m y y "$down$down" y -- "$tool" apply
+  assert_status 1
+  assert_order "$out" "for this Mac only instead?" "one: adopt-local thing" "Wrote $HOME/.config/one.local" \
+    "Kept on this Mac, as chosen: $HOME/.config/one.local"
 }
 
 test_triage_apps_refuses_to_adopt_for_all_macs_over_an_uncommitted_change() {
@@ -328,6 +390,7 @@ test_example_app_keeps_an_overridden_color_on_this_mac_only_with_adopt_local() {
   assert_status 0
   [[ $(cat "$(local_color)") == red ]] || fail "color.local: $(cat "$(local_color)")"
   [[ $(stat -f %Lp "$(local_color)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_color)")"
+  assert_order "$out" "example: adopt-local color" "Wrote $(local_color)" "Written on this Mac only: $(local_color)"
   [[ $(remote_commits) == "$before" ]] || fail "the remote has $(remote_commits) commits, expected $before"
   run plan
   assert_status 0
@@ -345,7 +408,8 @@ test_example_app_keeps_an_overridden_color_on_all_macs_and_drops_the_override_af
     fail "the commit holds: $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)"
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:apps/example/color) == red ]] || fail "the shared color is not red"
   [[ ! -e $(local_color) ]] || fail "color.local stays"
-  assert_order "$out" "Commit this and push it" "Removing this Mac's overrides: apps" "example: drop-local color"
+  assert_order "$out" "Commit this and push it" "Removing this Mac's overrides: apps" "example: drop-local color" \
+    "Wrote $(local_color)" "Written on this Mac only: $(local_color)"
   [[ $(cat "$(live_color)") == red ]] || fail "the color is $(cat "$(live_color)")"
 }
 
@@ -373,7 +437,8 @@ test_example_app_restores_an_overridden_colors_shared_value_with_drop_local_then
   example_overridden
   run_tty e h y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "example: drop-local color" "==> Apps hooks"
+  assert_order "$out" "example: drop-local color" "Wrote $(local_color)" "==> Apps hooks" \
+    "Written on this Mac only: $(local_color)"
   [[ $(cat "$(live_color)") == blue ]] || fail "the color is $(cat "$(live_color)")"
   [[ ! -e $(local_color) ]] || fail "color.local stays"
   run plan

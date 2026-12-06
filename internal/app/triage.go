@@ -796,7 +796,7 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 			continue
 		}
 		written, refused, err := a.AdoptLocal(s.executor(), env, items)
-		overlays = append(overlays, written...)
+		overlays = s.wrote(overlays, written)
 		for _, r := range refused {
 			if _, eerr := s.offerEditor(notAdopted, r, filepath.Dir(r.Path), nil); eerr != nil {
 				s.warn(eerr.Error())
