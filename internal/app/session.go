@@ -60,6 +60,10 @@ type Session struct {
 	// run, by its path under the home directory, with its content then, less
 	// those syncCaptured has made match it.
 	capturedFiles map[string]string
+	// syncedFiles is each file syncCaptured has made match the state repo.
+	syncedFiles []string
+	// Set once FinishCapture has started macelium's drift check.
+	driftCheckStarted bool
 	// The bad lines of this Mac's settings file, or why it could not be
 	// read, for plan --notify's log line.
 	configError string

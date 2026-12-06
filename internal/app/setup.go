@@ -626,17 +626,11 @@ func (u *setup) createStateRepo(create bool) int {
 
 	if u.pathState == "empty" {
 		u.println()
-		u.println("Macelium will now record your computer's current setup, this includes: your")
-		u.println("Homebrew applications and, if you choose, your git, shell and mise settings.")
-		u.println("You'll be asked a few questions about what to include. No packages are installed")
-		u.println("or upgraded.")
-		u.println()
-		u.println("Once you confirm the push, the git and shell files you capture are updated to load")
-		u.println("~/.gitconfig.local and ~/.zshrc.local, where any secrets you choose to move go, and")
-		u.println("macelium's background drift check starts.")
+		u.println("Macelium will now record your computer's current setup. You'll be asked a few")
+		u.println("questions about what to include. No packages are installed or upgraded.")
 		u.println()
 		u.println("Every file is scanned for passwords and other credentials with gitleaks before")
-		u.println("anything is committed.")
+		u.println("being committed.")
 		u.ui().Step(captureHeading(u.public, u.path))
 		if _, _, ok := captureMac(u.Session, u.visibility(), u.path); !ok {
 			u.printStopped("capturing this Mac failed")
@@ -655,12 +649,18 @@ func (u *setup) createStateRepo(create bool) int {
 }
 
 // endCapture connects this Mac to the state repo just pushed, and ends setup
-// by naming apply as the next step.
+// by saying what that changed on this Mac and naming apply as the next step.
 func (u *setup) endCapture() int {
 	if !finishCapture(u.Session, u.path) {
 		return 1
 	}
 	u.ui().Done("This Mac is captured in " + u.name + ".")
+	if note := localFilesNote(u.syncedFiles); note != "" {
+		u.ui().Note(note)
+	}
+	if u.driftCheckStarted {
+		u.ui().Note("Macelium will check for drift in the background.")
+	}
 	failed := u.failedSteps() > 0
 	next := "It offers to upgrade any out-of-date Homebrew packages."
 	switch {
@@ -674,6 +674,25 @@ func (u *setup) endCapture() int {
 		return 1
 	}
 	return 0
+}
+
+// localFilesNote says which of the files synced now load a .local file, and
+// what to put there, or returns "" when none does.
+func localFilesNote(synced []string) string {
+	var loads []string
+	for _, rel := range []string{".gitconfig", ".zshrc"} {
+		if slices.Contains(synced, rel) {
+			loads = append(loads, "~/"+rel+" now loads ~/"+rel+".local")
+		}
+	}
+	where := "those .local files"
+	switch len(loads) {
+	case 0:
+		return ""
+	case 1:
+		where = "that .local file"
+	}
+	return strings.Join(loads, ", and ") + ".\nPut anything that belongs only on this Mac in " + where + "."
 }
 
 // visibility returns the state repo's, as staterepo.Review has it.

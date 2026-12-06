@@ -953,7 +953,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		failures = append(failures, step+" failed")
 	}
 	if c.selfLineAlone && (c.goOn || len(failures) == 0) {
-		if err := runSelfLine(x, env, "brew bundle, macelium's own line, without its upgrade"); err != nil {
+		if _, err := runSelfLine(x, env, "brew bundle, macelium's own line, without its upgrade"); err != nil {
 			failures = append(failures, err.Error())
 		}
 	}
@@ -1074,17 +1074,19 @@ func (c *Component) KeepSelfLine() { c.keepSelfLine = true }
 func (c *Component) GoOnPastFailures() { c.goOn = true }
 
 // StartSelfService starts macelium's own service, the drift check, through
-// its Brewfile line, upgrading nothing.
-func StartSelfService(x component.Executor, env *component.Env) error {
+// its Brewfile line, upgrading nothing, and reports whether it did: not
+// when the Brewfiles have no such line.
+func StartSelfService(x component.Executor, env *component.Env) (bool, error) {
 	return runSelfLine(x, env, "Starting macelium's drift check")
 }
 
 // runSelfLine runs macelium's own Brewfile lines on their own, upgrading
-// nothing, as the logged step named step.
-func runSelfLine(x component.Executor, env *component.Env, step string) error {
+// nothing, as the logged step named step, and reports whether there were any
+// and they succeeded.
+func runSelfLine(x component.Executor, env *component.Env, step string) (bool, error) {
 	brewfiles, err := Brewfiles(env)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var lines []string
 	for _, line := range strings.Split(brewfiles, "\n") {
@@ -1096,7 +1098,7 @@ func runSelfLine(x component.Executor, env *component.Env, step string) error {
 		if mentions(brewfiles, entryRef{"brew", selfName}) || mentions(brewfiles, entryRef{"brew", SelfFormula}) {
 			x.Warn("macelium's Brewfile entry is no simple single line, so it could not be run on its own: run `brew services start macelium` if the drift check's service is not running")
 		}
-		return nil
+		return false, nil
 	}
 	skips, skipSet := os.LookupEnv("HOMEBREW_BUNDLE_BREW_SKIP")
 	noUpgrade, noUpgradeSet := os.LookupEnv("HOMEBREW_BUNDLE_NO_UPGRADE")
@@ -1111,9 +1113,9 @@ func runSelfLine(x component.Executor, env *component.Env, step string) error {
 	defer restoreEnv("HOMEBREW_BUNDLE_BREW_SKIP", skips, skipSet)
 	defer restoreEnv("HOMEBREW_BUNDLE_NO_UPGRADE", noUpgrade, noUpgradeSet)
 	if x.LoggedStepInput(step, strings.Join(lines, "\n")+"\n", "brew", "bundle", "--file=-") != 0 {
-		return errors.New(step + " failed")
+		return false, errors.New(step + " failed")
 	}
-	return nil
+	return true, nil
 }
 
 // restoreEnv sets the environment variable v back to value, or unsets it
