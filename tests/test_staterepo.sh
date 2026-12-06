@@ -42,10 +42,10 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
       "Mark it a false positive: add its fingerprint to"
     assert_not_contains "$out" "API_TOKEN=abc"
     assert_not_contains "$out" "==> Committing"
-    [[ -z $(git -C "$HOME/macelium-state" rev-list --all) ]] || fail "it committed on $answer"
-    [[ ! -e $HOME/macelium-state/.gitleaksignore ]] || fail "it wrote .gitleaksignore on $answer"
+    [[ -z $(git -C "$HOME/.local/share/macelium/macelium-state" rev-list --all) ]] || fail "it committed on $answer"
+    [[ ! -e $HOME/.local/share/macelium/macelium-state/.gitleaksignore ]] || fail "it wrote .gitleaksignore on $answer"
     assert_not_contains "$STUB_LOG" "gh repo create"
-    assert_gitleaks_scans "$HOME/macelium-state"
+    assert_gitleaks_scans "$HOME/.local/share/macelium/macelium-state"
   done
 }
 
@@ -55,7 +55,7 @@ test_staterepo_setup_takes_the_fingerprint_remedy_into_the_same_commit() {
   # The review's yes, the fingerprint remedy, then the second review's yes.
   run_tty '' me "$down" '' '' '' "$down$down$down" '' -- macelium-setup
   assert_status 0
-  local repo=$HOME/macelium-state
+  local repo=$HOME/.local/share/macelium/macelium-state
   [[ $(cat "$repo/.gitleaksignore") == home/dot_zshrc:generic-api-key:1 ]] || fail ".gitleaksignore: $(cat "$repo/.gitleaksignore")"
   [[ $(git -C "$repo" rev-list --count HEAD) == 1 ]] || fail "more than one commit"
   [[ $(git -C "$repo" show --format= --name-only HEAD) == $'.gitleaksignore\nmacelium.conf' ]] ||
@@ -72,12 +72,12 @@ test_staterepo_setup_scans_the_whole_history_before_the_first_push() {
   guided_mac
   git init -q --bare "$sandbox/empty.git"
   git config --global url."file://$sandbox/empty.git".insteadOf https://git.example.org/me/empty
-  mkdir -p "$HOME/empty"
+  mkdir -p "$HOME/.local/share/macelium/empty"
   run_tty "$down" https://git.example.org/me/empty '' '' -- macelium-setup
   assert_status 0
   assert_contains "$STUB_LOG" "gitleaks git --log-opts=HEAD --no-banner"
   assert_not_contains "$STUB_LOG" "--not --remotes"
-  assert_gitleaks_scans "$HOME/empty"
+  assert_gitleaks_scans "$HOME/.local/share/macelium/empty"
   assert_pushed "$sandbox/empty.git"
 }
 

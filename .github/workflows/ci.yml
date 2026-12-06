@@ -431,8 +431,6 @@ jobs:
           git -C "$src" push -q "$remote" main
           git -C "$remote" symbolic-ref HEAD refs/heads/main
           git config --global url."file://$remote".insteadOf https://github.com/macelium-ci/example
-          # The first of the directories install.sh puts a clone in.
-          mkdir -p ~/Developer
 
           run_install() {
             /usr/bin/expect -c '
@@ -453,7 +451,7 @@ jobs:
           again="$RUNNER_TEMP/install-again.log"
           run_install | tee "$again"
           for skipped in "Homebrew: already installed" "macelium: already installed" \
-            "GitHub sign-in: not needed, git can read" "Clone: $HOME/Developer/example is already a clone" \
+            "GitHub sign-in: not needed, git can read" "Clone: $HOME/.local/share/macelium/example is already a clone" \
             "GitHub sign-in: skipped"; do
             grep -qF "==> $skipped" "$again" || {
               echo "the second run did not skip: $skipped"
@@ -557,11 +555,11 @@ jobs:
           run_guided "$url" 2
           a2="$RUNNER_TEMP/a2-again.log"
           run_guided "$url" 1 | tee "$a2"
-          grep -qF "This Mac is already set up from $HOME/Developer/example-state ($url)." "$a2" || {
+          grep -qF "This Mac is already set up from $HOME/.local/share/macelium/example-state ($url)." "$a2" || {
             echo "A2: the second run did not offer the checkout the first left"
             exit 1
           }
-          assert_lines "$a2" "Setting up this Mac from $HOME/Developer/example-state"
+          assert_lines "$a2" "Setting up this Mac from $HOME/.local/share/macelium/example-state"
           if grep -qF "chezmoi setup that is not macelium's" "$a2"; then
             echo "A2: the second run refused the chezmoi config the first wrote"
             exit 1
@@ -582,10 +580,10 @@ jobs:
 
           a1="$RUNNER_TEMP/a1.log"
           HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 2 | tee "$a1"
-          assert_lines "$a1" "Capturing this Mac into $HOME/Developer/state" "Review: what this commits to $url" \
-            "Scanning the staged changes in $HOME/Developer/state for secrets (gitleaks)" \
-            "Committing $HOME/Developer/state" "Scanning the commits $url lacks for secrets (gitleaks)" "Pushing $HOME/Developer/state to $url" \
-            "Setting up this Mac from $HOME/Developer/state"
+          assert_lines "$a1" "Capturing this Mac into $HOME/.local/share/macelium/state" "Review: what this commits to $url" \
+            "Scanning the staged changes in $HOME/.local/share/macelium/state for secrets (gitleaks)" \
+            "Committing $HOME/.local/share/macelium/state" "Scanning the commits $url lacks for secrets (gitleaks)" "Pushing $HOME/.local/share/macelium/state to $url" \
+            "Setting up this Mac from $HOME/.local/share/macelium/state"
           [[ -n $(git -C "$remote" for-each-ref) ]] || {
             echo "A1: nothing was pushed"
             exit 1
@@ -607,7 +605,7 @@ jobs:
           # again from there with no capture and no push.
           a1="$RUNNER_TEMP/a1-again.log"
           HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 1 | tee "$a1"
-          assert_lines "$a1" "Setting up this Mac from $HOME/Developer/state"
+          assert_lines "$a1" "Setting up this Mac from $HOME/.local/share/macelium/state"
           for line in "Capturing this Mac" "Pushing"; do
             if grep -qF "==> $line" "$a1"; then
               echo "A1: the second run ran: $line"

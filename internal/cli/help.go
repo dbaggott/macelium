@@ -48,18 +48,18 @@ Run ` + "`macelium <command> --help`" + ` for a command's options.
 	"setup": `Set this Mac up from its state repo. With no arguments it guides you. It
 looks on this Mac first: when this Mac is set up from a state repo already,
 it offers to set it up again from there, and otherwise it offers the clone
-of a state repo you run it in, or one directly in ~/Developer, ~/git, ~/src,
-~/code, ~/Projects or your home directory. Failing those, it finds the
-state repo on GitHub, as <you>/macelium-state, or on another git host, and
-clones it, or, when there is none, captures this Mac into a new one, scans it
-for secrets with gitleaks, and pushes it once you say to. Then it sets this
-Mac up from it, which can run again at any point. Running setup again goes on
-from where it stopped. It needs a terminal.
+of a state repo you run it in, or one directly in ~/.local/share/macelium,
+~/Developer, ~/git, ~/src, ~/code, ~/Projects or your home directory. Failing
+those, it finds the state repo on GitHub, as <you>/macelium-state, or on
+another git host, and clones it, or, when there is none, captures this Mac
+into a new one, scans it for secrets with gitleaks, and pushes it once you say
+to. Then it sets this Mac up from it, which can run again at any point.
+Running setup again goes on from where it stopped. It needs a terminal.
 
 <owner>/<repo> or <git URL> names the state repo, and <path> where its clone
 is or goes. Without <path>, it is a clone of that repo in one of the
-directories above, else the repo's name in the first of ~/Developer, ~/git,
-~/src, ~/code and ~/Projects this Mac has, else in your home directory.
+directories above, else ~/.local/share/macelium/<repo>. $XDG_DATA_HOME, when
+set, replaces ~/.local/share.
 
 Options:
   -h, --help  Show this help

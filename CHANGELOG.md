@@ -13,6 +13,21 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.39.0
+
+- `setup` puts the state repo in `~/.local/share/macelium/<repo>` by default
+  (`$XDG_DATA_HOME/macelium/<repo>` when that is set), where it used the
+  first of `~/Developer`, `~/git`, `~/src`, `~/code` and `~/Projects` the Mac
+  had, else the home directory. The guided setup still asks, and creates the
+  default's directories without asking. Clones in the old places are still
+  found, and a Mac set up already keeps its checkout where it is.
+- After `Use a different state repo`, the guided setup offers a clone of the
+  repo named from any directory it looks in, where it offered only one at the
+  default path, and never the one being replaced. With `gh` signed out, it
+  asks `Set up this Mac from it?` first, so a no can name another repo.
+- `setup` ends by saying where the state repo is, and that `chezmoi cd` opens
+  a shell there.
+
 ## 0.38.0
 
 - For a dotfile edited on both sides, `apply` and `plan` find what was last
