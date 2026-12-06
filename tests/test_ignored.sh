@@ -69,11 +69,11 @@ test_config_ignored_changes_nothing_with_every_row_checked_or_no_answer() {
 
 test_config_reports_exclusions_it_cannot_read() {
   mkdir -p "$HOME/.config/macelium"
-  printf 'mas "x"\n' >"$(exclusions)"
+  printf 'npm "x"\n' >"$(exclusions)"
   run config
   assert_status 1
   assert_contains "$out" "schedule  every 4h  (default)"
-  assert_contains "$err" "Brewfile.exclude:1: mas \"x\""
+  assert_contains "$err" "Brewfile.exclude:1: npm \"x\""
   run config ignored
   assert_status 1
 }
@@ -103,14 +103,14 @@ test_a_package_unchecked_in_config_ignored_is_checked_by_the_next_plan() {
 }
 
 # Puts an app bundle, Example App, where the test build looks for casks'
-# apps, of the cask example-app, which brew reports missing.
+# apps, of the cask example-app, which brew reports missing, and whose app
+# updates itself, so that Homebrew can take it over.
 example_app() {
-  export MACELIUM_HARNESS_APPLICATIONS=$sandbox/Applications
   local contents="$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents"
   mkdir -p "$contents"
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.app</string></dict></plist>\n' \
     >"$contents/Info.plist"
-  export STUB_BREW_MISSING='Cask example-app' STUB_BREW_CASK_APPS='example-app Example App.app'
+  export STUB_BREW_MISSING='Cask example-app' STUB_BREW_CASK_APPS='example-app Example App.app' STUB_BREW_CASK_VERSIONS='example-app 5.3.0 auto_updates'
   export STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
 }
 
@@ -246,7 +246,7 @@ test_removing_a_casks_line_records_no_app_another_installed_cask_has() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
   example_app
   STUB_BREW_CASK_APPS+=$'\n--installed Example App.app'
-  run_tty e m y y -- "$harness" apply
+  run_tty m y y -- "$harness" apply
   assert_status 0
   [[ ! -e $(record) ]] || fail "recorded: $(cat "$(record)")"
 }

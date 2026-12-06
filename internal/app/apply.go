@@ -20,7 +20,7 @@ func (s *Session) applyLog() string {
 // interactive runs a command on the terminal, which its prompts need, and
 // returns its exit status.
 func (s *Session) interactive(name string, args ...string) int {
-	cmd := exec.Command(name, args...)
+	cmd := run.Command(name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, s.Out, s.Err
 	err := cmd.Run()
 	if errors.Is(err, exec.ErrNotFound) {
@@ -94,6 +94,11 @@ func (s *Session) Apply() int {
 	}
 	s.printWarnings()
 	s.println()
+	if n := s.notTakenOver; n > 0 {
+		s.printf("Apply finished with %d failed: fix what is shown above, or in %s, and run `macelium apply` again.\n", n, s.stepLog)
+		s.recordEnd(fmt.Sprintf("Outcome: %d failed.", n))
+		return 1
+	}
 	s.printOutcome("Apply complete")
 	return 0
 }

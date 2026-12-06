@@ -60,7 +60,7 @@ func TestItemsCarryEveryField(t *testing.T) {
 		{component.Unlisted, "brew:formula:hello", []component.Resolution{all, local, restore}, true, env.Brewfile, false},
 		{component.Unlisted, "brew:cask:firefox", []component.Resolution{all, local, restore}, true, env.Brewfile, false},
 		{component.Missing, "brew:formula:jq", []component.Resolution{local, restore}, false, LocalBrewfile(home), true},
-		{component.Missing, "brew:vscode-extension:ms-python.python", []component.Resolution{restore}, false, LocalBrewfile(home), true},
+		{component.Missing, "brew:vscode-extension:ms-python.python", []component.Resolution{local, restore}, false, LocalBrewfile(home), true},
 		{component.Outdated, "brew:formula:wget", nil, false, env.Brewfile, false},
 	}
 	items := componenttest.Items(c)
@@ -156,7 +156,7 @@ func TestRunsTakesOnlyAProcessRunningFromTheBundle(t *testing.T) {
 func TestAnItemsNounIsItsEntrys(t *testing.T) {
 	for key, want := range map[string]component.Noun{
 		"brew:formula:jq": component.Package, "brew:cask:firefox": component.Package, "brew:tap:me/tap": component.Tap,
-		"brew:service:jq": "", "brew:vscode-extension:me.x": "",
+		"brew:service:jq": "", "brew:vscode-extension:me.x": component.Extension, "brew:app:X": component.App, "brew:npm-package:x": "",
 	} {
 		if got := entryNoun(component.Item{Key: key}); got != want {
 			t.Errorf("%s: %q, want %q", key, got, want)

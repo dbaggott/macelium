@@ -13,7 +13,7 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
-## 0.47.0
+## 0.49.0
 
 - `plan` and `apply` notice common macOS settings this Mac has changed from
   macOS's default that no settings list declares, such as "Show the path bar in
@@ -21,6 +21,32 @@ macelium refuses a state repo written to a newer contract than its own.
   `macos.local.sh`, with what it does as a comment, or ignores it on this Mac.
 - A value macelium writes to a settings list has the home folder it starts with
   as `~`, so it is right on every Mac.
+
+## 0.48.0
+
+- When a `Brewfile` lists a cask and this Mac has a different version of the
+  app, `apply` and `setup` ask whether to replace it with Homebrew's, keep your
+  copy and ignore the app on this Mac, or remove it from `<repo>`. Before,
+  Homebrew's refusal failed the whole `brew bundle` step every time. Casks
+  whose apps update themselves are taken over as before.
+- When another installed cask already provides a listed cask's app, they ask
+  whether to ignore or remove the listed one, and `setup` no longer asks for
+  permission to change that app.
+- A replacement that fails leaves the rest of `apply` to run, and has it exit
+  1.
+
+## 0.47.0
+
+- `plan`, `plan --notify` and `apply` notice App Store apps in `/Applications`
+  and VS Code extensions that no `Brewfile` lists. `apply` offers to add each
+  to `<repo>` or to `Brewfile.local`, or to ignore it on this Mac, and to
+  uninstall an extension. Adding an App Store app also lists and installs
+  `mas`. GarageBand, iMovie, Keynote, Numbers and Pages are left out.
+- An App Store app or VS Code extension a `Brewfile` lists and this Mac lacks
+  can be ignored on this Mac, or removed from the `Brewfile`.
+  `Brewfile.exclude` takes `mas "x"` and `vscode "x"` lines.
+- macelium runs `brew` with `/usr/local/bin` on its `PATH`, so the drift check
+  finds the same editor as a terminal does.
 
 ## 0.46.0
 

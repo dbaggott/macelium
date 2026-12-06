@@ -87,16 +87,27 @@ func Open(ui UI, root string, touches []string) (*ChangeSet, error) {
 		}
 	}
 	c.target = c.Remote
-	if len(touches) > 0 {
-		dirty, err := changed(root, touches...)
-		if err != nil {
-			return nil, err
-		}
-		if len(dirty) > 0 {
-			return nil, fmt.Errorf("%s has uncommitted changes to what this change touches: %s", root, strings.Join(dirty, ", "))
-		}
+	if err := c.Touch(touches); err != nil {
+		return nil, err
 	}
 	return c, nil
+}
+
+// Touch checks that none of paths, relative to the root, has uncommitted
+// changes the change set did not make, before it touches them.
+func (c *ChangeSet) Touch(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	dirty, err := changed(c.Root, paths...)
+	if err != nil {
+		return err
+	}
+	dirty = slices.DeleteFunc(dirty, func(p string) bool { return slices.Contains(c.paths, p) })
+	if len(dirty) > 0 {
+		return fmt.Errorf("%s has uncommitted changes to what this change touches: %s", c.Root, strings.Join(dirty, ", "))
+	}
+	return nil
 }
 
 // upToDate fetches the checkout and, when it is behind its upstream, offers

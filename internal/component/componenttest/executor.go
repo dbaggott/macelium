@@ -4,10 +4,10 @@ package componenttest
 import (
 	"bytes"
 	"io"
-	"os/exec"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
@@ -35,20 +35,29 @@ func (x *Executor) Confirm(question string, _ bool) bool {
 	x.Asked = append(x.Asked, question)
 	return x.Answer
 }
+func (x *Executor) Pick(m term.Menu) (int, bool) {
+	x.Asked = append(x.Asked, m.Question)
+	return 0, x.Answer
+}
 func (x *Executor) Interactive(name string, args ...string) int {
-	cmd := exec.Command(name, args...)
+	cmd := run.Command(name, args...)
 	cmd.Stdout, cmd.Stderr = &x.Output, &x.Output
 	return run.Status(cmd.Run())
 }
 func (x *Executor) LoggedStep(_ string, argv ...string) int {
 	return x.Interactive(argv[0], argv[1:]...)
 }
+func (x *Executor) Attempt(name, refusal string, argv ...string) (int, bool) {
+	before := x.Output.Len()
+	status := x.LoggedStep(name, argv...)
+	return status, status != 0 && strings.Contains(x.Output.String()[before:], refusal)
+}
 func (x *Executor) FailedStep(name, why string) {
 	x.UI().Step(name)
 	x.Output.WriteString("Failed: " + why + "\n")
 }
 func (x *Executor) LoggedStepInput(_, input string, argv ...string) int {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := run.Command(argv[0], argv[1:]...)
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Stdout, cmd.Stderr = &x.Output, &x.Output
 	return run.Status(cmd.Run())

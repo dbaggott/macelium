@@ -8,9 +8,51 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
+
+// localBin is where VS Code's own installer puts its command, and others
+// theirs, which the background service's PATH lacks on Apple silicon.
+const localBin = "/usr/local/bin"
+
+// brewPath returns the PATH brew runs with: this process's, with localBin
+// last when it lacks it, so brew finds the same editor and package managers
+// in the background service as in a terminal.
+func brewPath() string {
+	path := os.Getenv("PATH")
+	switch {
+	case path == "":
+		return localBin
+	case slices.Contains(filepath.SplitList(path), localBin):
+		return path
+	}
+	return path + string(filepath.ListSeparator) + localBin
+}
+
+// LookBrewPath returns the path of the first of names on the PATH brew runs
+// with, or "" when none is.
+func LookBrewPath(names ...string) string {
+	for _, name := range names {
+		for _, dir := range filepath.SplitList(brewPath()) {
+			if path, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+				return path
+			}
+		}
+	}
+	return ""
+}
+
+// Command is exec.Command, giving brew the PATH brewPath returns.
+func Command(name string, args ...string) *exec.Cmd {
+	cmd := exec.Command(name, args...)
+	if name == "brew" {
+		cmd.Env = append(os.Environ(), "PATH="+brewPath())
+	}
+	return cmd
+}
 
 // Capture runs a command with stdin, or nothing when stdin is nil, and
 // returns its output and errors together, without trailing newlines, and its
@@ -22,7 +64,7 @@ func Capture(stdin io.Reader, name string, args ...string) (string, int) {
 // CaptureIn is Capture with dir as the command's working directory, or
 // this process's when dir is "".
 func CaptureIn(dir string, stdin io.Reader, name string, args ...string) (string, int) {
-	cmd := exec.Command(name, args...)
+	cmd := Command(name, args...)
 	cmd.Dir = dir
 	cmd.Stdin = stdin
 	var out bytes.Buffer
@@ -38,7 +80,7 @@ func CaptureIn(dir string, stdin io.Reader, name string, args ...string) (string
 // Output runs a command with nothing on stdin, and returns its output
 // without trailing newlines, its errors left out, and its exit status.
 func Output(name string, args ...string) (string, int) {
-	cmd := exec.Command(name, args...)
+	cmd := Command(name, args...)
 	out, err := cmd.Output()
 	if errors.Is(err, exec.ErrNotFound) {
 		return "", 127
@@ -49,7 +91,7 @@ func Output(name string, args ...string) (string, int) {
 // Split runs a command with nothing on stdin, and returns its output and
 // its errors apart, each without trailing newlines, and its exit status.
 func Split(name string, args ...string) (stdout, stderr string, status int) {
-	cmd := exec.Command(name, args...)
+	cmd := Command(name, args...)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()

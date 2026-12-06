@@ -16,15 +16,15 @@ import (
 
 // brewfileWords are the Brewfile words for the kinds of entry an item key
 // names that the writer edits.
-var brewfileWords = map[string]string{"formula": "brew", "cask": "cask", "tap": "tap"}
+var brewfileWords = map[string]string{"formula": "brew", "cask": "cask", "tap": "tap", "app": "mas", "vscode-extension": "vscode"}
 
 // leaveWords are the Brewfile words for the kinds of entry brew bundle
 // check names, beyond the writer's, that a restore can leave out: a
 // service's line is its formula's, and a pin's its package's.
 var leaveWords = map[string]string{
-	"service": "brew", "vscode-extension": "vscode", "go-package": "go", "cargo-package": "cargo",
+	"service": "brew", "go-package": "go", "cargo-package": "cargo",
 	"npm-package": "npm", "uv-tool": "uv", "krew-plugin": "krew", "winget-package": "winget",
-	"flatpak": "flatpak", "app": "mas", "formula-pin": "brew", "cask-pin": "cask",
+	"flatpak": "flatpak", "formula-pin": "brew", "cask-pin": "cask",
 }
 
 // leaveEntry returns the Brewfile word and the name of the entry a missing
@@ -59,6 +59,10 @@ func entryNoun(item component.Item) component.Noun {
 		return ""
 	case word == "tap":
 		return component.Tap
+	case word == "mas":
+		return component.App
+	case word == "vscode":
+		return component.Extension
 	}
 	return component.Package
 }
@@ -166,12 +170,19 @@ func (b *brewfile) remove(word, name string) string {
 	return ""
 }
 
-// entryLines returns the lines that list an unlisted entry in a Brewfile
-// whose entries, read with any before it, are have: the tap's line first
-// when have lacks it, and trusted: true for a formula from a third-party
-// tap, which brew must trust before it loads it.
-func entryLines(word, name string, have *brewfile) [][2]string {
+// entryLines returns the lines that list an unlisted item's entry, word and
+// name, in a Brewfile whose entries, read with any before it, are have: the
+// tap's line first when have lacks it, and trusted: true for a formula from
+// a third-party tap, which brew must trust before it loads it. An App Store
+// app's has its ID, after mas's own line when have lacks it.
+func entryLines(item component.Item, word, name string, have *brewfile) [][2]string {
 	var lines [][2]string
+	if word == "mas" {
+		if !have.listsMas() {
+			lines = append(lines, [2]string{"brew", `brew "mas"`})
+		}
+		return append(lines, [2]string{word, `mas "` + name + `", id: ` + strings.TrimPrefix(item.Ignored.Key, masKey)})
+	}
 	tap := ""
 	if word != "tap" && strings.Count(name, "/") >= 2 {
 		tap = name[:strings.LastIndex(name, "/")]
