@@ -533,7 +533,8 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	}
 
 	// 2. The restores, each of only the items chosen Restore or
-	// RestoreShared.
+	// RestoreShared. late are the decisions made while they run.
+	var late []decision
 	for _, c := range s.components {
 		r, ok := c.(component.Restorer)
 		if !ok || s.leavesAlone(c) {
@@ -546,14 +547,14 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 			}
 		}
 		if t, ok := c.(component.TakerOver); ok {
-			var err error
 			asked := s.takeOver(c, t, items)
-			if decisions, cs, overlays, err = s.settle(c, decisions, asked, cs, overlays, edited); err != nil {
-				s.stopKeeping(err.Error(), overlays)
-				return 1
-			}
-			if len(forAllMacs(decisions, c)) > 0 && !slices.Contains(adopting, c) {
-				adopting = append(adopting, c)
+			late = append(late, asked...)
+			if local := chosen(asked, c, component.AdoptLocal); len(local) > 0 {
+				var err error
+				if overlays, err = s.adoptLocal(c, c.(component.LocalAdopter), local, overlays, edited); err != nil {
+					s.stopKeeping(err.Error(), overlays)
+					return 1
+				}
 			}
 			items = slices.DeleteFunc(items, func(item component.Item) bool {
 				return slices.ContainsFunc(asked, func(d decision) bool { return d.item.Key == item.Key })
@@ -579,6 +580,20 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		if err != nil {
 			s.stopKeeping(err.Error(), overlays)
 			return 1
+		}
+	}
+
+	for _, c := range s.components {
+		if len(chosen(late, c, component.AdoptAll)) == 0 {
+			continue
+		}
+		var ok bool
+		if cs, ok = s.openLate(cs, c, late); !ok {
+			continue
+		}
+		decisions = replaceDecisions(decisions, late)
+		if !slices.Contains(adopting, c) {
+			adopting = append(adopting, c)
 		}
 	}
 
@@ -639,44 +654,38 @@ func (s *Session) takeOver(c component.Component, t component.TakerOver, items [
 	return asked
 }
 
-// settle carries out the choices made while the restores run, asked, of c's
-// items, whose earlier decisions they replace: it writes this Mac's
-// overlays, and readies cs, opening it when there is none, for the
-// adoptions for every Mac, which adopt makes with the rest. With a checkout
-// that cannot take those, they are skipped, as a failed step. It returns
-// decisions, cs and overlays as they are then.
-func (s *Session) settle(c component.Component, decisions, asked []decision, cs *staterepo.ChangeSet, overlays []string, edited map[string]bool) ([]decision, *staterepo.ChangeSet, []string, error) {
-	if items := chosen(asked, c, component.AdoptLocal); len(items) > 0 {
-		var err error
-		if overlays, err = s.adoptLocal(c, c.(component.LocalAdopter), items, overlays, edited); err != nil {
-			return decisions, cs, overlays, err
-		}
+// openLate readies cs, opening it when there is none, for the adoptions for
+// every Mac of asked, chosen while the restores ran. It runs after them, so
+// that a pull it offers changes nothing they install. With a checkout that
+// cannot take the adoptions, it lists that as a failed step, and reports
+// false.
+func (s *Session) openLate(cs *staterepo.ChangeSet, c component.Component, asked []decision) (*staterepo.ChangeSet, bool) {
+	touches := c.(component.Adopter).Touches(s.env(), chosen(asked, c, component.AdoptAll))
+	var err error
+	if cs != nil {
+		err = cs.Touch(touches)
+	} else {
+		cs, err = staterepo.Open(s.changeSetUI(), s.repo, touches)
 	}
-	var refused error
-	if items := chosen(asked, c, component.AdoptAll); len(items) > 0 {
-		touches := c.(component.Adopter).Touches(s.env(), items)
-		if cs != nil {
-			refused = cs.Touch(touches)
-		} else {
-			cs, refused = staterepo.Open(s.changeSetUI(), s.repo, touches)
-		}
-		if refused != nil {
-			s.executor().FailedStep("Removing from "+s.stateRepoName(), refused.Error())
-			s.notTakenOver++
-		}
+	if err != nil {
+		s.executor().FailedStep("Removing from "+s.stateRepoName(), err.Error())
+		s.notTakenOver++
 	}
+	return cs, err == nil
+}
+
+// replaceDecisions returns decisions with each of asked in place of the
+// earlier one for its item.
+func replaceDecisions(decisions, asked []decision) []decision {
 	decisions = slices.Clone(decisions)
 	for _, a := range asked {
-		if a.choice == component.AdoptAll && refused != nil {
-			a.choice = component.Skip
-		}
 		for i, d := range decisions {
-			if d.c == c && d.item.Key == a.item.Key {
+			if d.c == a.c && d.item.Key == a.item.Key {
 				decisions[i] = a
 			}
 		}
 	}
-	return decisions, cs, overlays, nil
+	return decisions
 }
 
 // wrote says which of this Mac's files were written, and returns overlays

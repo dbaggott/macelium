@@ -18,7 +18,7 @@
 # named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", --installed being named
 # for the installed casks', one of which can be named as "--installed=<cask>". $STUB_BREW_CASK_VERSIONS gives a
 # cask's version, and that it updates itself, a line each, "<cask> <version> [auto_updates]". `install` fails
-# when $STUB_BREW_INSTALL_FAILS holds one of its arguments. `info` fails, calling the cask unavailable, when $STUB_BREW_INFO_FAILS is set, and
+# when $STUB_BREW_INSTALL_FAILS holds one of its arguments, with $STUB_BREW_INSTALL_ERROR when that is set. `info` fails, calling the cask unavailable, when $STUB_BREW_INFO_FAILS is set, and
 # with $STUB_BREW_INFO_ERROR when that is.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
@@ -108,7 +108,7 @@ case ${1:-} in
   install)
     for arg in "$@"; do
       if [[ " ${STUB_BREW_INSTALL_FAILS:-} " == *" $arg "* ]]; then
-        echo "Error: It seems the existing App is different from the one being installed." >&2
+        echo "Error: ${STUB_BREW_INSTALL_ERROR:-It seems the existing App is different from the one being installed.}" >&2
         exit 1
       fi
     done

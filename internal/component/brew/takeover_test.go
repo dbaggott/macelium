@@ -34,6 +34,8 @@ func TestAppsElsewhere(t *testing.T) {
 	for line, want := range map[string]bool{
 		`cask "x"`:                                            false,
 		`cask_args appdir: "/Applications"`:                   false,
+		`cask_args appdir: File.expand_path("~/Apps")`:        true,
+		`# appdir: "~/Applications"`:                          false,
 		`cask_args appdir: "~/Applications"`:                  true,
 		`cask "x", args: { appdir: '/Users/me/Apps' }`:        true,
 		`cask "x", args: { :appdir => "/Applications/Work" }`: true,
@@ -59,5 +61,17 @@ esac`)
 	apps, why := AppsToAdopt([]string{"one", "two"})
 	if why != "" || !slices.Equal(apps, []string{filepath.Join(Applications, "One.app")}) {
 		t.Errorf("%v, %q", apps, why)
+	}
+}
+
+func TestCaskInfosLeavesOutNamesBrewDoesNotKnow(t *testing.T) {
+	componenttest.Stub(t, "brew", `case "$*" in
+*gone*) echo "Error: Cask 'gone' is unavailable: No Cask with this name exists." >&2; exit 1 ;;
+*me/tap/*) echo "Error: no" >&2; exit 1 ;;
+*) echo '{"casks": [{"token": "one", "version": "1"}]}' ;;
+esac`)
+	infos := caskInfos([]string{"gone", "me/tap/x", "one"})
+	if len(infos) != 1 || infos["one"].Version != "1" {
+		t.Errorf("%+v", infos)
 	}
 }

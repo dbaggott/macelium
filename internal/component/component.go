@@ -270,9 +270,10 @@ type Executor interface {
 	// LoggedStep runs a command as a step with its output in the step log,
 	// records the step, and returns its exit status.
 	LoggedStep(name string, argv ...string) int
-	// Attempt is LoggedStep for a step whose failure the operator is asked
-	// about, which is recorded as refused rather than failed.
-	Attempt(name string, argv ...string) int
+	// Attempt is LoggedStep for a step the operator is asked about when it
+	// fails with refusal in its output. It reports whether it did, and
+	// records the step as refused then rather than failed.
+	Attempt(name, refusal string, argv ...string) (status int, refused bool)
 	// LoggedStepInput is LoggedStep with input on the command's stdin.
 	LoggedStepInput(name, input string, argv ...string) int
 	// FailedStep records a step that could not start, for why.

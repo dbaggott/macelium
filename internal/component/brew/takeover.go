@@ -27,15 +27,15 @@ type takeOver struct {
 var (
 	_ component.TakerOver = (*Component)(nil)
 
-	// Where a Brewfile line has casks put their apps.
-	appdir = regexp.MustCompile(`\bappdir(?::|"?\s*=>)\s*["']([^"']*)["']`)
+	appdir = regexp.MustCompile(`\bappdir\b`)
+	// An app folder set to /Applications, where casks put their apps anyway.
+	appdirDefault = regexp.MustCompile(`\bappdir(?::|"?\s*=>)\s*["']/Applications/?["']`)
 )
 
-// appsElsewhere reports whether a Brewfile line sets an app folder other
-// than /Applications, where an app in /Applications is in no cask's way.
+// appsElsewhere reports whether a Brewfile line sets an app folder that may
+// not be /Applications, where an app in /Applications is in no cask's way.
 func appsElsewhere(line string) bool {
-	m := appdir.FindStringSubmatch(line)
-	return m != nil && filepath.Clean(m[1]) != "/Applications"
+	return appdir.MatchString(codeOf(line)) && !appdirDefault.MatchString(line)
 }
 
 // findTakeOvers finds the missing casks among items whose app this Mac has.
@@ -46,7 +46,8 @@ func appsElsewhere(line string) bool {
 // bundle, which adopts any version of it.
 func (c *Component) findTakeOvers(d declarations, brewfiles string, items []component.Item) {
 	for _, line := range strings.Split(brewfiles, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "cask_args") && appsElsewhere(line) {
+		// On a line that is no entry's own, it is cask_args', for them all.
+		if _, _, entry := simpleAnyEntry(line); !entry && appsElsewhere(line) {
 			return
 		}
 	}
@@ -178,10 +179,13 @@ func compareVersions(a, b string) (order int, ok bool) {
 	return 0, true
 }
 
+// differentApp is in Homebrew's error when it won't adopt an app.
+const differentApp = "is different from the one being installed"
+
 // TakeOver installs the casks among items whose apps this Mac has: it
 // replaces the app of an item that asked to, and has Homebrew adopt any
-// other's. It returns those Homebrew did not adopt, each asking whether to
-// replace its app, and the steps that failed to replace one.
+// other's. It returns those Homebrew found to be different from its own,
+// each asking whether to replace its app, and the steps that failed.
 func (c *Component) TakeOver(x component.Executor, items []component.Item) (refused []component.Item, failed []string) {
 	for _, item := range items {
 		t, ok := c.takeOvers[item.Key]
@@ -190,9 +194,13 @@ func (c *Component) TakeOver(x component.Executor, items []component.Item) (refu
 		}
 		if item.Replace == "" {
 			argv := []string{"brew", "install", "--cask", "--adopt", t.cask}
-			if x.Attempt(strings.Join(argv, " "), argv...) != 0 {
+			step := strings.Join(argv, " ")
+			switch status, differs := x.Attempt(step, differentApp, argv...); {
+			case differs:
 				askToReplace(&item, t.apps[0], "", "", false)
 				refused = append(refused, item)
+			case status != 0:
+				failed = append(failed, step)
 			}
 			continue
 		}

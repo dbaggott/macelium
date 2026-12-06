@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -45,12 +46,11 @@ func appsOf(casks []string) ([]string, string) {
 	return apps, why
 }
 
-// cask is what brew info says of a cask: its name, without and with its tap,
+// cask is what brew info says of a cask: its name without its tap,
 // its newest version, whether its app updates itself, the version
 // installed, or nil, and its artifacts.
 type cask struct {
 	Token       string                       `json:"token"`
-	FullToken   string                       `json:"full_token"`
 	Version     string                       `json:"version"`
 	AutoUpdates bool                         `json:"auto_updates"`
 	Installed   *string                      `json:"installed"`
@@ -75,7 +75,14 @@ func (c cask) appsHere() []string {
 		return nil
 	}
 	var apps []string
-	for _, bundle := range c.bundles() {
+	for _, artifact := range c.Artifacts {
+		bundle := appBundle(artifact)
+		// Where the app would go, which HOMEBREW_CASK_OPTS can change.
+		var target string
+		_ = json.Unmarshal(artifact["target"], &target)
+		if bundle == "" || target != "" && filepath.Dir(target) != "/Applications" {
+			continue
+		}
 		if path := filepath.Join(Applications, bundle); paths.IsDir(path) {
 			apps = append(apps, path)
 		}
@@ -83,27 +90,46 @@ func (c cask) appsHere() []string {
 	return apps
 }
 
+// unavailableCask is brew info's error for a name it does not know, which
+// fails the call for every cask named.
+var unavailableCask = regexp.MustCompile(`Cask '([^']+)' is unavailable`)
+
 // caskInfos returns what brew info says of each of names it knows, by name.
+// A tap's cask is looked up on its own, since a tap not yet tapped or
+// trusted fails the call.
 func caskInfos(names []string) map[string]cask {
-	if len(names) == 0 {
-		return nil
-	}
-	all, _ := caskInfo(names...)
 	infos := map[string]cask{}
-	for _, name := range names {
-		i := slices.IndexFunc(all, func(c cask) bool { return c.Token == name || c.FullToken == name })
-		switch {
-		case i >= 0:
-			infos[name] = all[i]
-		case len(names) == 1 && len(all) == 1:
-			infos[name] = all[0]
-		case len(names) > 1:
-			// A name brew info does not know fails the call for them all, and
-			// a cask's old name is answered under its new one.
-			if one, _ := caskInfo(name); len(one) == 1 {
-				infos[name] = one[0]
-			}
+	alone := func(name string) {
+		if one, _ := caskInfo(name); len(one) == 1 {
+			infos[name] = one[0]
 		}
+	}
+	var together []string
+	for _, name := range names {
+		if strings.Contains(name, "/") {
+			alone(name)
+		} else {
+			together = append(together, name)
+		}
+	}
+	for len(together) > 0 {
+		all, why := caskInfo(together...)
+		if why == "" {
+			for _, name := range together {
+				if i := slices.IndexFunc(all, func(c cask) bool { return c.Token == name }); i >= 0 {
+					infos[name] = all[i]
+				} else if len(all) == len(together) {
+					// A cask's old name is answered under its new one.
+					alone(name)
+				}
+			}
+			break
+		}
+		m := unavailableCask.FindStringSubmatch(why)
+		if m == nil || !slices.Contains(together, m[1]) {
+			break
+		}
+		together = slices.DeleteFunc(together, func(name string) bool { return name == m[1] })
 	}
 	return infos
 }

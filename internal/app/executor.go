@@ -37,12 +37,13 @@ func (x executor) Interactive(name string, args ...string) int {
 func (x executor) LoggedStep(name string, argv ...string) int {
 	return x.s.runLoggedStep(name, command(argv...))
 }
-func (x executor) Attempt(name string, argv ...string) int {
-	status := x.LoggedStep(name, argv...)
-	if status != 0 {
+func (x executor) Attempt(name, refusal string, argv ...string) (int, bool) {
+	status, output := x.s.runStepOutput(name, command(argv...))
+	refused := status != 0 && strings.Contains(output, refusal)
+	if refused {
 		x.s.stepResults[len(x.s.stepResults)-1].result = "refused"
 	}
-	return status
+	return status, refused
 }
 func (x executor) FailedStep(name, why string) {
 	x.s.ui().Step(name)

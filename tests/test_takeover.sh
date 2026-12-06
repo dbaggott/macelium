@@ -269,8 +269,31 @@ test_takeover_refused_then_removed_from_a_checkout_with_changes() {
   export STUB_BREW_INSTALL_FAILS=--adopt
   run_tty e r r y --after "it may be a different version." m -- "$harness" apply
   assert_status 1
-  assert_order "$out" "has uncommitted changes to what this change touches: Brewfile" "==> brew uninstall wget" "Apply finished with 1 failed"
+  assert_order "$out" "==> brew uninstall wget" "has uncommitted changes to what this change touches: Brewfile" "Apply finished with 1 failed"
   assert_contains "$state/Brewfile" "example-app"
+}
+
+test_takeover_adoption_that_fails_otherwise_asks_nothing_and_exits_1() {
+  listed_in shared
+  example_app 5.3.0 5.3.0
+  export STUB_BREW_INSTALL_FAILS=--adopt STUB_BREW_INSTALL_ERROR='Download failed'
+  run_tty e r r y -- "$harness" apply
+  assert_status 1
+  assert_order "$out" "==> brew install --cask --adopt example-app" "Error: Download failed" "Apply finished with 1 failed"
+  assert_not_contains "$out" "can't take over"
+  assert_rest_ran
+}
+
+# brew bundle's skip list names a tap's cask without its tap.
+test_takeover_of_a_taps_cask() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "me/tap/example-app"\n'
+  example_app 5.2.0 5.3.0
+  export STUB_BREW_MISSING='Cask me/tap/example-app' STUB_BREW_CASK_APPS='me/tap/example-app Example App.app'
+  STUB_BREW_CASK_VERSIONS='me/tap/example-app 5.3.0'
+  run_tty r y -- "$harness" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "brew install --cask --force me/tap/example-app"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_CASK_SKIP=example-app"
 }
 
 test_takeover_leaves_a_cask_that_updates_itself_to_brew_bundle() {

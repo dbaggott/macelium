@@ -836,7 +836,7 @@ func install(x component.Executor, env *component.Env, stop bool, leave []entryR
 	}
 	skipped := strings.Fields(os.Getenv(caskSkip))
 	for _, e := range leave {
-		if !left[e] && (e.word != "cask" || !slices.Contains(skipped, e.name)) {
+		if !left[e] && (e.word != "cask" || !slices.Contains(skipped, skipName(e.name))) {
 			x.Warn(e.word + ` "` + e.name + `" was not chosen to restore, but is no simple single-line entry of a Brewfile, so brew bundle was not kept from installing it`)
 		}
 	}
@@ -1070,8 +1070,8 @@ func pin(x component.Executor, env *component.Env, items []component.Item, stop 
 // upgrade or the upgrades were declined, a state repo's chezmoi script that
 // runs brew bundle included. When they run, it leaves the upgrades held
 // back out of every brew bundle, which skipping an installed entry only
-// keeps from upgrading, under the name brew bundle check gave them, the
-// one its skip lists match. It leaves out the casks TakeOver handles the same
+// keeps from upgrading, under the name brew bundle check gave a formula, and
+// a cask's without its tap, the ones its skip lists match. It leaves out the casks TakeOver handles the same
 // way, which reaches a line Restore can't leave out and a brew bundle that a
 // state repo's script runs.
 // With macelium held back, it also leaves macelium out of every brew
@@ -1101,6 +1101,9 @@ func (c *Component) PrepareRestore(upgrade bool) {
 	}
 	for _, t := range c.takeOvers {
 		casks = append(casks, t.cask)
+	}
+	for i, name := range casks {
+		casks[i] = skipName(name)
 	}
 	slices.Sort(casks)
 	addSkips("HOMEBREW_BUNDLE_BREW_SKIP", formulae)
@@ -1173,6 +1176,12 @@ func restoreEnv(v, value string, set bool) {
 
 // caskSkip is the environment variable listing the casks brew bundle skips.
 const caskSkip = "HOMEBREW_BUNDLE_CASK_SKIP"
+
+// skipName is the name brew bundle matches a cask by in caskSkip: without
+// its tap, in lower case.
+func skipName(cask string) string {
+	return strings.ToLower(cask[strings.LastIndex(cask, "/")+1:])
+}
 
 // addSkips adds names to the skip list in the environment variable v.
 func addSkips(v string, names []string) {

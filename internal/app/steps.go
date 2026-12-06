@@ -113,6 +113,12 @@ func itemRef(item component.Item) string {
 // Homebrew's progress lines and the step's status (term.StepView), records
 // the step, and returns its exit status.
 func (s *Session) runLoggedStep(name string, st step) int {
+	status, _ := s.runStepOutput(name, st)
+	return status
+}
+
+// runStepOutput is runLoggedStep, also returning the step's output.
+func (s *Session) runStepOutput(name string, st step) (int, string) {
 	s.ui().Step(fmt.Sprintf("%s (output in %s)", name, s.stepLog))
 	log := s.openStepLog()
 	if log != nil {
@@ -132,7 +138,7 @@ func (s *Session) runLoggedStep(name string, st step) int {
 	if err != nil {
 		s.recordStep(name, "failed")
 		s.printf("Failed: %v\n", err)
-		return 1
+		return 1, ""
 	}
 	status := make(chan int, 1)
 	if st.fn != nil {
@@ -163,7 +169,7 @@ func (s *Session) runLoggedStep(name string, st step) int {
 			r.Close()
 			s.recordStep(name, "failed")
 			s.printf("Failed, exit status %d:\n", code)
-			return code
+			return code, ""
 		}
 		go func() { status <- run.Status(cmd.Wait()) }()
 	}
@@ -199,7 +205,7 @@ func (s *Session) runLoggedStep(name string, st step) int {
 	code := <-status
 	if code == 0 {
 		s.recordStep(name, "ok")
-		return 0
+		return 0, output.String()
 	}
 	s.recordStep(name, "failed")
 	s.printf("Failed, exit status %d:\n", code)
@@ -227,7 +233,7 @@ func (s *Session) runLoggedStep(name string, st step) int {
 			s.println(hint)
 		}
 	}
-	return code
+	return code, output.String()
 }
 
 // The App Management pane of System Settings.
