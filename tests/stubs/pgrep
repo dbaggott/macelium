@@ -1,0 +1,18 @@
+#!/bin/bash
+# Records the call. `pgrep -lf <pattern>` prints each line of $STUB_PGREP_PROCESSES, a process a line as
+# "<pid> <command line>", whose command line matches the pattern, and exits 1 when none does, or 2 when
+# $STUB_PGREP_FAILS is set. Any other call runs the system's pgrep.
+echo "pgrep $*" >>"$STUB_LOG"
+if [[ ${1:-} != -lf ]]; then
+  exec /usr/bin/pgrep "$@"
+fi
+[[ -z ${STUB_PGREP_FAILS:-} ]] || exit 2
+found=''
+while IFS= read -r line; do
+  [[ -n $line ]] || continue
+  if [[ ${line#* } =~ $2 ]]; then
+    echo "$line"
+    found=1
+  fi
+done <<<"${STUB_PGREP_PROCESSES:-}"
+[[ -n $found ]]

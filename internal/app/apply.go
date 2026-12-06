@@ -115,14 +115,15 @@ func (s *Session) Apply() int {
 		return status
 	}
 	s.recordDecisions(decisions)
-	upgrade := false
+	var chosen, heldBack []component.Item
 	if len(upgrades) > 0 {
 		var answer string
-		if upgrade, answer, ok = s.askUpgrades(upgrades); !ok {
+		if chosen, heldBack, answer, ok = s.askUpgrades(upgrades); !ok {
 			return 1
 		}
-		s.recordUpgrades(upgrades, answer)
+		s.recordUpgrades(upgrades, answer, chosen, heldBack)
 	}
+	upgrade := len(chosen) > 0
 	changes := upgrade
 	for _, d := range decisions {
 		changes = changes || d.choice != component.Skip
@@ -152,11 +153,7 @@ func (s *Session) Apply() int {
 		s.printStopped("no changes made")
 		return 1
 	}
-	n := 0
-	if upgrade {
-		n = len(upgrades)
-	}
-	s.printReady(decisions, n)
+	s.printReady(decisions, chosen, heldBack)
 	s.println()
 	// With nothing highlighted, an Enter typed ahead, as after an answering
 	// letter, cannot go ahead before the summary is read.
@@ -167,5 +164,8 @@ func (s *Session) Apply() int {
 		return 0
 	}
 	s.record("Go ahead? yes")
+	if upgrade && len(heldBack) > 0 {
+		s.holdBack(heldBack)
+	}
 	return s.execute(decisions, upgrade)
 }

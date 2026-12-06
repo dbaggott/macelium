@@ -97,6 +97,9 @@ type Item struct {
 	// declaration from the state repo, which adopting a whole section never
 	// chooses.
 	AdoptRemoves bool
+	// Note is a few words apply shows after the item's name, such as that
+	// the app it upgrades is running, or "".
+	Note string
 	// Alone is an item whose restore replaces something the operator made,
 	// such as a hook they edited, which apply asks about on its own rather
 	// than restoring with the rest of its section.
@@ -364,6 +367,15 @@ type SkipChecker interface {
 // upgrade is whether the restores may upgrade what is installed.
 type Preparer interface {
 	PrepareRestore(upgrade bool)
+}
+
+// UpgradeHolder is a component some of whose upgrades apply can hold back
+// while it runs the rest. HoldBack keeps items, upgrades the component
+// found, out of this run's restores, a state repo's chezmoi script that
+// runs brew bundle included; CanHoldBack reports whether it can for item.
+type UpgradeHolder interface {
+	CanHoldBack(item Item) bool
+	HoldBack(items []Item)
 }
 
 // Describer is a component that names its items in apply on a short line

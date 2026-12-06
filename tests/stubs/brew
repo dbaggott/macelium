@@ -13,8 +13,10 @@
 # holds its installed and newest versions, "<installed> <newest>", and then exits 1, as Homebrew does for a
 # named formula; pinned when $STUB_BREW_SELF_PINNED is set. It fails with no JSON when $STUB_BREW_OUTDATED_FAILS
 # is set. `outdated --json=v2` with no formula named prints $STUB_BREW_OUTDATED_VERSIONS as its JSON, a line each,
-# "<formula|cask> <name> <installed> <newest>", and exits 1 when it lists any. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP and $HOMEBREW_BUNDLE_NO_UPGRADE when
-# they are set.
+# "<formula|cask> <name> <installed> <newest>", and exits 1 when it lists any. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP, $HOMEBREW_BUNDLE_CASK_SKIP and
+# $HOMEBREW_BUNDLE_NO_UPGRADE when they are set. `info --cask --json=v2 <cask>...` prints the JSON of each cask
+# named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", and fails when
+# $STUB_BREW_INFO_FAILS is set.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
   [[ -n ${STUB_BREW_DUMP:-} ]] && printf '%s\n' "$STUB_BREW_DUMP"
@@ -43,6 +45,21 @@ case ${1:-} in
         [[ -n ${STUB_BREW_PINNED:-} ]] && printf '%s\n' "$STUB_BREW_PINNED"
       fi
     fi
+    ;;
+  info)
+    if [[ -n ${STUB_BREW_INFO_FAILS:-} ]]; then
+      echo "Error: Cask '${!#}' is unavailable." >&2
+      exit 1
+    fi
+    casks=''
+    for cask in "${@:4}"; do
+      while read -r token app; do
+        [[ $token == "$cask" ]] || continue
+        json=$(printf '{"token": "%s", "artifacts": [{"uninstall": [{"quit": "x"}]}, {"app": ["%s"], "target": "/Applications/%s"}]}' "$token" "$app" "$app")
+        casks+=${casks:+,}$json
+      done <<<"${STUB_BREW_CASK_APPS:-}"
+    done
+    printf '{"formulae": [], "casks": [%s]}\n' "$casks"
     ;;
   update)
     if [[ -n ${STUB_BREW_UPDATE_FAILS:-} ]]; then
@@ -120,6 +137,7 @@ case ${1:-} in
         ;;
       --file=*)
         [[ -n ${HOMEBREW_BUNDLE_BREW_SKIP:-} ]] && echo "HOMEBREW_BUNDLE_BREW_SKIP=$HOMEBREW_BUNDLE_BREW_SKIP" >>"$STUB_LOG"
+        [[ -n ${HOMEBREW_BUNDLE_CASK_SKIP:-} ]] && echo "HOMEBREW_BUNDLE_CASK_SKIP=$HOMEBREW_BUNDLE_CASK_SKIP" >>"$STUB_LOG"
         [[ -n ${HOMEBREW_BUNDLE_NO_UPGRADE:-} ]] && echo "HOMEBREW_BUNDLE_NO_UPGRADE=$HOMEBREW_BUNDLE_NO_UPGRADE" >>"$STUB_LOG"
         [[ -n ${STUB_BREW_BUNDLE_OUTPUT:-} ]] && printf '%s\n' "$STUB_BREW_BUNDLE_OUTPUT"
         if [[ -n ${STUB_BREW_BUNDLE_FAILS:-} ]]; then

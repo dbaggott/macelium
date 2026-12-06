@@ -430,6 +430,124 @@ test_apply_running_the_upgrades_lets_brew_bundle_upgrade() {
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
 
+# Choose which ones opens a checklist of the upgrades, every one checked.
+# The unchecked ones are held back with brew bundle's skip lists, which
+# leave the rest to upgrade, and the go-ahead and the log name both.
+test_apply_choosing_which_upgrades_holds_back_the_unchecked_ones() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "zen"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED=$'Cask zen\nFormula hello' \
+    STUB_BREW_OUTDATED_VERSIONS=$'formula hello 2.12 2.13\ncask zen 1.0 1.1'
+  run_tty t e ' ' y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "── Homebrew upgrades (2)" "Upgrade all 2  u" "Choose which ones  e" "Skip for now  s" \
+    "[x] zen     1.0 → 1.1" "[x] hello   2.12 → 2.13" "space check · a all · n none · enter confirm · esc quit" \
+    "✔ 1 of 2 checked" "Upgrade                      hello" "Hold back                    zen" "Go ahead?" "Apply complete"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_CASK_SKIP=zen"
+  assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP"
+  assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
+  assert_order "$(apply_log_path)" "Homebrew upgrades (2): Choose which ones" "brew brew:cask:zen" "brew brew:formula:hello" \
+    "Upgrade:" "  brew brew:formula:hello" "Hold back:" "  brew brew:cask:zen" "Go ahead? yes"
+}
+
+# With every one left checked, the run is the same as Upgrade all.
+test_apply_choosing_every_upgrade_upgrades_them_all() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "zen"\n'
+  export STUB_BREW_OUTDATED=$'Cask zen\nFormula hello'
+  run_tty e --after "[x] hello" '' y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "✔ 2 of 2 checked" "Upgrade   2 Homebrew packages" "Go ahead?" "Apply complete"
+  assert_not_contains "$out" "Hold back"
+  assert_contains "$STUB_LOG" "brew bundle --file=-"
+  assert_not_contains "$STUB_LOG" "_SKIP="
+  assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
+}
+
+# With none checked, nothing upgrades, as with Skip for now.
+test_apply_choosing_no_upgrade_upgrades_none() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
+  run_tty t e n '' y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "✔ 0 of 1 checked" "Update this Mac from state   ~/.zshrc" "Go ahead?" "Apply complete"
+  assert_not_contains "$out" "Hold back"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
+  assert_order "$(apply_log_path)" "Homebrew upgrades (1): Choose which ones" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello"
+  assert_not_contains "$(apply_log_path)" "Upgrade:"
+}
+
+# With no upgrade it can hold back, apply offers no checklist.
+test_apply_offers_no_upgrade_checklist_when_none_can_be_held_back() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'npm "left-pad"\n'
+  export STUB_BREW_OUTDATED='npm Package left-pad'
+  run_tty s -- "$tool" apply
+  assert_contains "$out" "Upgrade it  u"
+  assert_not_contains "$out" "Choose which ones"
+}
+
+# Esc at the checklist is no answer, which stops the run.
+test_apply_quitting_the_upgrades_checklist_changes_nothing() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_OUTDATED='Formula hello'
+  run_tty e "$eof" -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "no answer"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+}
+
+# A held-back package is skipped by every brew bundle the run starts, a
+# state repo's chezmoi script's included, a tap's formula by the name brew
+# bundle check gives it.
+test_apply_holds_back_unchecked_upgrades_from_a_chezmoi_scripts_brew_bundle() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "someone/tap/hello"\nbrew "jq"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_CHEZMOI_APPLY_BUNDLES=1 \
+    STUB_BREW_OUTDATED=$'Formula jq\nFormula someone/tap/hello'
+  run_tty t e "$down " y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "[x] jq" "[x] hello (someone/tap)" "✔ 1 of 2 checked" "Hold back" "Apply complete"
+  assert_order "$STUB_LOG" "chezmoi apply" "chezmoi script:" "HOMEBREW_BUNDLE_BREW_SKIP=someone/tap/hello"
+  assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_BREW_SKIP=someone/tap/hello"
+}
+
+# An upgrade of a kind brew bundle has no skip list for stays checked, and
+# runs whenever any upgrade does.
+test_apply_keeps_an_upgrade_it_cannot_hold_back_checked() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nnpm "left-pad"\n'
+  export STUB_BREW_OUTDATED=$'Formula hello\nnpm Package left-pad'
+  run_tty e n '' y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "[x] hello" "[x] left-pad   (can't hold back)" "[ ] hello" "[x] left-pad   (can't hold back)" "✔ 1 of 2 checked" \
+    "Upgrade     left-pad" "Hold back   hello" "Apply complete"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=hello"
+  assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
+}
+
+# A cask whose app is running says so, in the list and the checklist, and
+# stays checked.
+test_apply_marks_an_upgrade_whose_app_is_running() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "google-chrome"\ncask "zen"\n'
+  export STUB_BREW_OUTDATED=$'Cask google-chrome\nCask zen' \
+    STUB_BREW_CASK_APPS=$'google-chrome Google Chrome.app\nzen Zen.app' \
+    STUB_PGREP_PROCESSES=$'123 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n456 /usr/bin/zenith'
+  run_tty e --after "[x] zen" '' y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Casks:" "    google-chrome (running)" "    zen" "[x] google-chrome (running)" "[x] zen" "✔ 2 of 2 checked"
+  assert_not_contains "$out" "zen (running)"
+  assert_contains "$STUB_LOG" "brew info --cask --json=v2 google-chrome zen"
+}
+
+# When the check cannot tell, no cask is marked.
+test_apply_marks_no_upgrade_running_when_the_check_fails() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "google-chrome"\n'
+  export STUB_BREW_OUTDATED='Cask google-chrome' STUB_BREW_CASK_APPS='google-chrome Google Chrome.app' \
+    STUB_PGREP_PROCESSES='123 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  STUB_PGREP_FAILS=1 run_tty s -- "$tool" apply
+  assert_contains "$out" "google-chrome"
+  assert_not_contains "$out" "(running)"
+  STUB_BREW_INFO_FAILS=1 run_tty s -- "$tool" apply
+  assert_contains "$out" "google-chrome"
+  assert_not_contains "$out" "(running)"
+}
+
 # A dotfile's line says which side changed and what updating this Mac
 # changes; its screen shows its diff with the sides labeled, in a gutter, cut
 # short when long, and d shows it all, then the choices again.
