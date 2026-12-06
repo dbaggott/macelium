@@ -973,7 +973,7 @@ func (s *Session) printUpgrades(items []component.Item) {
 			name = short + " " + paint("("+tap+")", term.Dim, color)
 		}
 		if item.Note != "" {
-			name += " " + warning("("+item.Note+")", color)
+			name += " (" + warning(item.Note, color) + ")"
 		}
 		row := []string{name}
 		if versions != "" {
@@ -1015,7 +1015,7 @@ func (s *Session) checklistRows(items []component.Item) (rows []string, locked [
 			name = short + " (" + tap + ")"
 		}
 		if item.Note != "" {
-			name += " (" + item.Note + ")"
+			name += " (" + warnSign + " " + item.Note + ")"
 		}
 		cells[i] = []string{name, versions, ""}
 		if !s.canHoldBack(item) {

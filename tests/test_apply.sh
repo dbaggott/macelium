@@ -481,8 +481,8 @@ test_apply_keeps_an_upgrade_it_cannot_hold_back_checked() {
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
 
-# A cask whose app is running says so, in the list and the checklist, and
-# stays checked.
+# A cask whose app is running says so, with a warning, in the list and the
+# checklist, and stays checked.
 test_apply_marks_an_upgrade_whose_app_is_running() {
   make_state macelium.conf $'contract 1\n' Brewfile $'cask "google-chrome"\ncask "zen"\n'
   export STUB_BREW_OUTDATED=$'Cask google-chrome\nCask zen' \
@@ -490,9 +490,9 @@ test_apply_marks_an_upgrade_whose_app_is_running() {
     STUB_PGREP_PROCESSES=$'123 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n456 /usr/bin/zenith'
   run_tty e --after "[x] zen" '' y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Casks:" "    google-chrome ⚠ (running)" "    zen" "[x] google-chrome (running)" "[x] zen" "✔ 2 of 2 checked"
+  assert_order "$out" "Casks:" "    google-chrome (⚠ running)" "    zen" "[x] google-chrome (⚠ running)" "[x] zen" "✔ 2 of 2 checked"
   assert_not_contains "$out" "zen (running)"
-  assert_contains "$sandbox/typescript" $'google-chrome \033[1m\033[33m⚠\033[0m (running)'
+  assert_contains "$sandbox/typescript" $'google-chrome (\033[1m\033[33m⚠\033[0m running)'
   assert_contains "$STUB_LOG" "brew info --cask --json=v2 google-chrome zen"
 }
 

@@ -44,6 +44,9 @@ func TestSpaceTogglesTheItemUnderTheCursor(t *testing.T) {
 		{"\033[B \r", []bool{true, false, true}},
 		{"\033[A \r", []bool{true, true, false}},
 		{"\033[B\033[B\033[B \r", []bool{false, true, true}},
+		{"j \r", []bool{true, false, true}},
+		{"k \r", []bool{true, true, false}},
+		{"jjk \r", []bool{true, false, true}},
 	} {
 		if checked, ok, _ := answer(t, tc.typed); !ok || !slices.Equal(checked, tc.want) {
 			t.Errorf("%q: checked %v, ok %v, want %v", tc.typed, checked, ok, tc.want)
