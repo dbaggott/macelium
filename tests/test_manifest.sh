@@ -86,3 +86,17 @@ test_notify_on_a_refused_manifest_logs_and_notifies_and_checks_nothing() {
     fail "ran a check: $(cat "$STUB_LOG")"
   fi
 }
+
+test_an_unreadable_manifest_is_reported_with_the_read_error() {
+  make_state macelium.conf $'contract 1\n'
+  chmod 000 "$state/macelium.conf"
+  run plan
+  assert_status 1
+  assert_contains "$err" "macelium plan: open $state/macelium.conf: permission denied"
+  assert_not_contains "$err" "no macelium.conf"
+
+  run_due_notify
+  assert_status 1
+  assert_contains "$out" "manifest=error notified=yes manifest_error=open"
+  assert_contains "$STUB_LOG" "Macelium check failed The state repo's macelium.conf has an error."
+}

@@ -41,3 +41,30 @@ test_plan_and_apply_with_the_checkout_gone_say_why() {
   assert_not_contains "$out" "0.99.0"
   assert_only_looked_for_the_checkout
 }
+
+# Takes how the lookup failed, as the error under the first line starts.
+assert_plan_and_apply_could_not_look_it_up() {
+  run plan
+  assert_status 1
+  assert_order "$err" "macelium plan: couldn't look up the state repo:" "  checkout not found: $1"
+  assert_not_contains "$err" "moved or deleted"
+  assert_not_contains "$err" "macelium setup"
+
+  run_tty -- "$tool" apply
+  assert_status 1
+  assert_order "$out" "macelium apply: couldn't look up the state repo:" "  checkout not found: $1"
+  assert_not_contains "$out" "moved or deleted"
+  assert_only_looked_for_the_checkout
+}
+
+test_plan_and_apply_when_chezmoi_cannot_name_the_checkout_say_why() {
+  # chezmoi source-path fails, as on a config chezmoi can't parse.
+  chezmoi_config
+  assert_plan_and_apply_could_not_look_it_up "\`chezmoi source-path\` exited 1:"
+}
+
+test_plan_and_apply_when_git_fails_in_a_source_that_exists_say_why() {
+  mkdir "$sandbox/no-git"
+  chezmoi_config "$sandbox/no-git"
+  assert_plan_and_apply_could_not_look_it_up "\`git -C $sandbox/no-git rev-parse --show-toplevel\` exited 128:"
+}

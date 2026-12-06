@@ -119,7 +119,11 @@ func (s *Session) refuseMissingCheckout() int {
 		s.printError("macelium isn't set up: no state repo on this Mac. Run `macelium setup`.")
 		return 1
 	}
-	s.printError("can't find the state repo. It may have been moved or deleted. Run `macelium setup` to see how to fix it.")
+	if s.missingSource {
+		s.printError("can't find the state repo. It may have been moved or deleted. Run `macelium setup` to see how to fix it.")
+	} else {
+		s.printError("couldn't look up the state repo:")
+	}
 	fmt.Fprintln(s.Err, component.Indent(s.repoDetail))
 	return 1
 }
