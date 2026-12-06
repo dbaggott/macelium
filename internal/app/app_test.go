@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -209,5 +210,38 @@ func TestHunkLocation(t *testing.T) {
 		if got := hunkLocation(header); got != want {
 			t.Errorf("%q: got %q, want %q", header, got, want)
 		}
+	}
+}
+
+// The summary's upgrade names wrap at a comma, and a name too long for a
+// line has one of its own.
+func TestWrapNamesBreaksAtCommas(t *testing.T) {
+	for _, c := range []struct {
+		names []string
+		width int
+		want  []string
+	}{
+		{[]string{"bat", "glab", "uv"}, 80, []string{"bat, glab, uv"}},
+		{[]string{"bat", "glab", "uv"}, 10, []string{"bat, glab,", "uv"}},
+		{[]string{"bat", "intellij-idea", "uv"}, 8, []string{"bat,", "intellij-idea,", "uv"}},
+		{nil, 80, nil},
+	} {
+		if got := wrapNames(c.names, c.width); !slices.Equal(got, c.want) {
+			t.Errorf("wrapNames(%q, %d) = %q, want %q", c.names, c.width, got, c.want)
+		}
+	}
+}
+
+// The summary names a tap's formula by its short name, unless another
+// upgrade shares it.
+func TestUpgradeNamesKeepATapOnlyWhenShortNamesClash(t *testing.T) {
+	item := func(key string) component.Item { return component.Item{Key: key} }
+	got := upgradeNames([]component.Item{
+		item("brew:formula:stripe/stripe-cli/stripe"), item("brew:formula:a/tap/foo"),
+		item("brew:formula:b/tap/foo"), item("brew:cask:zen"),
+	})
+	want := []string{"stripe", "a/tap/foo", "b/tap/foo", "zen"}
+	if !slices.Equal(got, want) {
+		t.Errorf("upgradeNames = %q, want %q", got, want)
 	}
 }

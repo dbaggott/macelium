@@ -140,7 +140,7 @@ test_apply_continuing_without_the_self_upgrade_holds_macelium_back() {
   run_tty "$down" u y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Exit" "1 Homebrew upgrade" "Homebrew upgrades (1)" "Formulae:" "    hello" "✔ Upgrade it" \
-    "Upgrade   1 Homebrew package" "Go ahead?" "Apply complete"
+    "Upgrade 1 Homebrew package" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Formula dbaggott/tap/macelium"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=macelium dbaggott/tap/macelium"
   assert_not_contains "$STUB_LOG" "brew upgrade"
@@ -374,8 +374,8 @@ test_apply_declining_the_upgrades_still_applies_the_rest_without_upgrading() {
   run_tty r s y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 file differs · 2 Homebrew upgrades" "── Files (1)" "── Homebrew upgrades (2)" "Casks:" "    zen" "Formulae:" "    hello" \
-    "❯ Upgrade all 2  u" "✔ Skip for now" "Update this Mac from state   ~/.zshrc" "Go ahead?" "Apply complete"
-  assert_not_contains "$out" "Upgrade   "
+    "❯ Upgrade all 2  u" "✔ Skip for now" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Apply complete"
+  assert_not_contains "$out" "Upgrade 2"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
 }
@@ -385,7 +385,7 @@ test_apply_running_the_upgrades_lets_brew_bundle_upgrade() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
   run_tty r u y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Update this Mac from state   ~/.zshrc" "Upgrade                      1 Homebrew package" "Apply complete"
+  assert_order "$out" "Update this Mac from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Apply complete"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
@@ -401,7 +401,7 @@ test_apply_choosing_which_upgrades_holds_back_the_unchecked_ones() {
   assert_status 0
   assert_order "$out" "── Homebrew upgrades (2)" "Upgrade all 2  u" "Decide each separately  e" "Skip for now  s" \
     "[x] zen     1.0 → 1.1" "[x] hello   2.12 → 2.13" "space check · a all · n none · enter confirm · esc quit" \
-    "✔ 1 of 2 checked" "Upgrade                      hello" "Hold back                    zen" "Go ahead?" "Apply complete"
+    "✔ 1 of 2 checked" "Upgrade 1" "hello" "Hold back 1" "zen" "Go ahead?" "Apply complete"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_CASK_SKIP=zen"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
@@ -415,7 +415,7 @@ test_apply_choosing_every_upgrade_upgrades_them_all() {
   export STUB_BREW_OUTDATED=$'Cask zen\nFormula hello'
   run_tty e --after "[x] hello" '' y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "✔ 2 of 2 checked" "Upgrade   2 Homebrew packages" "Go ahead?" "Apply complete"
+  assert_order "$out" "✔ 2 of 2 checked" "Upgrade 2 Homebrew packages" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Hold back"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
   assert_not_contains "$STUB_LOG" "_SKIP="
@@ -428,7 +428,7 @@ test_apply_choosing_no_upgrade_upgrades_none() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
   run_tty r e n '' y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "✔ 0 of 1 checked" "Update this Mac from state   ~/.zshrc" "Go ahead?" "Apply complete"
+  assert_order "$out" "✔ 0 of 1 checked" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Hold back"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
   assert_order "$(apply_log_path)" "Homebrew upgrades (1): Decide each separately" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello"
@@ -476,13 +476,13 @@ test_apply_keeps_an_upgrade_it_cannot_hold_back_checked() {
   run_tty e n '' y -- "$tool" apply
   assert_status 0
   assert_order "$out" "[x] hello" "[x] left-pad   (can't hold back)" "[ ] hello" "[x] left-pad   (can't hold back)" "✔ 1 of 2 checked" \
-    "Upgrade     left-pad" "Hold back   hello" "Apply complete"
+    "Upgrade 1" "left-pad" "Hold back 1" "hello" "Apply complete"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=hello"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
 
-# A cask whose app is running says so, in the list and the checklist, and
-# stays checked.
+# A cask whose app is running says so, with a warning, in the list and the
+# checklist, and stays checked.
 test_apply_marks_an_upgrade_whose_app_is_running() {
   make_state macelium.conf $'contract 1\n' Brewfile $'cask "google-chrome"\ncask "zen"\n'
   export STUB_BREW_OUTDATED=$'Cask google-chrome\nCask zen' \
@@ -490,9 +490,9 @@ test_apply_marks_an_upgrade_whose_app_is_running() {
     STUB_PGREP_PROCESSES=$'123 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n456 /usr/bin/zenith'
   run_tty e --after "[x] zen" '' y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Casks:" "    google-chrome ⚠ (running)" "    zen" "[x] google-chrome (running)" "[x] zen" "✔ 2 of 2 checked"
+  assert_order "$out" "Casks:" "    google-chrome (⚠ running)" "    zen" "[x] google-chrome (⚠ running)" "[x] zen" "✔ 2 of 2 checked"
   assert_not_contains "$out" "zen (running)"
-  assert_contains "$sandbox/typescript" $'google-chrome \033[1m\033[33m⚠\033[0m (running)'
+  assert_contains "$sandbox/typescript" $'google-chrome (\033[1m\033[33m⚠\033[0m running)'
   assert_contains "$STUB_LOG" "brew info --cask --json=v2 google-chrome zen"
 }
 

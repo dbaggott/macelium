@@ -120,6 +120,13 @@ func (st *checklistState) press(k key) (confirmed, finished bool) {
 	if n == 0 {
 		return false, false
 	}
+	// j and k move as Down and Up do, as in vi.
+	if k.kind == keyLetter && k.letter == 'j' {
+		k.kind = keyDown
+	}
+	if k.kind == keyLetter && k.letter == 'k' {
+		k.kind = keyUp
+	}
 	switch k.kind {
 	case keyDown:
 		st.cur = (st.cur + 1) % n

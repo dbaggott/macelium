@@ -42,7 +42,7 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
     "1 of 1 · Homebrew" "installed → not listed" "Update this Mac from state (removes it)  r" \
     "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" \
     "Skip for now  s" "choose one first: ↑↓ or a letter" "✔ Skip for now" \
-    "── Ready to apply " "Update this Mac from state   ~/.zshrc" "Skip for now                 brew: formula extra" "Go ahead?" "Apply complete"
+    "── Ready to apply " "Update this Mac from state" "    ~/.zshrc" "Skip for now" "brew: formula extra" "Go ahead?" "Apply complete"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_not_contains "$STUB_LOG" "brew uninstall"
 }
@@ -65,7 +65,7 @@ test_triage_adopts_an_unlisted_cask_for_all_macs_in_one_commit() {
   before=$(remote_commits)
   run_tty m y y -- "$tool" apply
   assert_status 0
-  assert_contains "$out" "Update state from this Mac   brew: cask firefox   (commits to state)"
+  assert_order "$out" "── Ready to apply" "Update state from this Mac" "brew: cask firefox"
   assert_contains "$out" "Apply complete"
   [[ $(cat "$state/Brewfile") == $'# Browsers\ncask "chrome" # work\ncask "firefox"\n\n# Tools\nbrew "hello"' ]] ||
     fail "Brewfile: $(cat "$state/Brewfile")"
@@ -124,7 +124,7 @@ test_triage_adopts_a_section_for_all_macs_and_goes_through_the_rest() {
   assert_order "$out" "── Homebrew (2)" "Update 1 Homebrew item on this Mac from state, and go through the other" \
     "Update 1 Homebrew item in state from this Mac, and go through the other" "✔ Update 1 Homebrew item in state from this Mac" \
     "── 1 of 1 · Homebrew" "not installed → listed" "✔ Skip for now" \
-    "Update state from this Mac   brew: formula extra" "Skip for now                 brew: Formula wget" "✔ Stop, change nothing" "No changes made."
+    "Update state from this Mac" "brew: formula extra" "Skip for now" "brew: Formula wget" "✔ Stop, change nothing" "No changes made."
   assert_not_contains "$out" "(asked on its own)"
 }
 
@@ -137,7 +137,7 @@ test_triage_answers_each_kind_of_question_with_arrow_keys() {
   run_tty "$up$up" "$down" "$down$down$down" "$up$up" -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Files (1)" "✔ Decide each separately" "── 1 of 1 · ~/.zshrc" "✔ Update this Mac from state" \
-    "── Homebrew upgrades (1)" "❯ Skip for now" "✔ Upgrade it" "Upgrade                      1 Homebrew package" "❯ Stop, change nothing" "✔ Go ahead" "Apply complete"
+    "── Homebrew upgrades (1)" "❯ Skip for now" "✔ Upgrade it" "Upgrade 1 Homebrew package" "❯ Stop, change nothing" "✔ Go ahead" "Apply complete"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
 }
 
@@ -367,7 +367,7 @@ test_triage_asks_a_sections_question_again_on_an_answer_it_does_not_know_then_as
   assert_status 0
   assert_order "$out" "1 file differs · 1 Homebrew upgrade" "choose one first: ↑↓ or a letter" "✔ Update this file on this Mac from state" \
     "── Homebrew upgrades (1) " "Formulae:" "    hello" "✔ Upgrade it" \
-    "Update this Mac from state   ~/.zshrc" "Upgrade                      1 Homebrew package" "Go ahead?" "Apply complete"
+    "Update this Mac from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Go ahead?" "Apply complete"
   assert_order "$HOME/Library/Logs/macelium-apply.log" "Decisions:" "Homebrew upgrades (1): Upgrade it" "brew brew:formula:hello" "Go ahead? yes"
   assert_not_contains "$out" "upgrades run with"
 }
@@ -379,7 +379,7 @@ test_triage_lists_items_with_nothing_to_choose_without_asking_and_still_asks_the
   run_tty r y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (2) " "(skipped)" "── Ready to apply " \
-    "Update this Mac from state   ~/.zshrc" "Skip for now" "Go ahead?" "Apply complete"
+    "Update this Mac from state" "    ~/.zshrc" "Skip for now" "Go ahead?" "Apply complete"
   [[ $(grep -c "✔" "$out") == 2 ]] || fail "asked about the guard hooks"
 }
 

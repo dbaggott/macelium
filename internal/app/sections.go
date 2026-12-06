@@ -973,7 +973,7 @@ func (s *Session) printUpgrades(items []component.Item) {
 			name = short + " " + paint("("+tap+")", term.Dim, color)
 		}
 		if item.Note != "" {
-			name += " " + warning("("+item.Note+")", color)
+			name += " (" + warning(item.Note, color) + ")"
 		}
 		row := []string{name}
 		if versions != "" {
@@ -1015,7 +1015,7 @@ func (s *Session) checklistRows(items []component.Item) (rows []string, locked [
 			name = short + " (" + tap + ")"
 		}
 		if item.Note != "" {
-			name += " (" + item.Note + ")"
+			name += " (" + warnSign + " " + item.Note + ")"
 		}
 		cells[i] = []string{name, versions, ""}
 		if !s.canHoldBack(item) {
@@ -1135,14 +1135,16 @@ func groupOf(d decision) string {
 	return groupSkip
 }
 
-// printReady prints the go-ahead summary: each decision under its group,
-// with the adoptions for every Mac marked as committing to the state repo
-// and each file edited on both sides saying whose edits it loses, then the
-// upgrades, when they run: when some are held back, each by name under
-// Upgrade or Hold back, and otherwise their count.
+// printReady prints the go-ahead summary: each group as a heading, with
+// its decisions under it a line each, each file edited on both sides
+// saying whose edits on this Mac it loses, then the upgrades, when they
+// run: when some are held back, their names wrapped under Upgrade and Hold
+// back, and otherwise their count, on Upgrade's line. A heading says where
+// its group's commits go when its label does not.
 func (s *Session) printReady(decisions []decision, upgrades, held []component.Item) {
 	color := s.env().Color
 	order, byGroup := grouped(decisions)
+	headings := map[string]string{}
 	groups := map[string][]string{}
 	for g, ds := range byGroup {
 		for _, d := range ds {
@@ -1153,41 +1155,83 @@ func (s *Session) printReady(decisions []decision, upgrades, held []component.It
 			groups[g] = append(groups[g], name)
 		}
 	}
+	_, cols := term.Size()
 	switch {
 	case len(upgrades) > 0 && len(held) > 0:
-		groups[groupUpgrade] = upgradeNames(upgrades)
-		groups[groupHoldBack] = upgradeNames(held)
+		headings[groupUpgrade] = groupUpgrade + " " + strconv.Itoa(len(upgrades))
+		headings[groupHoldBack] = groupHoldBack + " " + strconv.Itoa(len(held))
+		// A spare column, since some terminals wrap a line that fills them.
+		names := upgradeNames(append(slices.Clone(upgrades), held...))
+		groups[groupUpgrade] = wrapNames(names[:len(upgrades)], cols-5)
+		groups[groupHoldBack] = wrapNames(names[len(upgrades):], cols-5)
 	case len(upgrades) == 1:
-		groups[groupUpgrade] = []string{"1 Homebrew package"}
+		headings[groupUpgrade] = groupUpgrade + " 1 Homebrew package"
 	case len(upgrades) > 1:
-		groups[groupUpgrade] = []string{strconv.Itoa(len(upgrades)) + " Homebrew packages"}
-	}
-	var rows [][]string
-	for _, g := range order {
-		for i, name := range groups[g] {
-			label := ""
-			if i == 0 {
-				label = s.paintRepo(s.groupLabel(g), "", color)
-			}
-			if i == 0 && (g == groupAdoptAll || g == groupAdoptAllOver || g == groupMergeBoth) {
-				name += "   " + s.commitsTo()
-			}
-			rows = append(rows, []string{label, name})
-		}
+		headings[groupUpgrade] = groupUpgrade + " " + strconv.Itoa(len(upgrades)) + " Homebrew packages"
 	}
 	s.printRule("Ready to apply")
-	for _, line := range columns(rows) {
-		s.println("  " + line)
+	for _, g := range order {
+		heading := headings[g]
+		if heading == "" && len(groups[g]) == 0 {
+			continue
+		}
+		if heading == "" {
+			heading = s.paintRepo(s.groupLabel(g), "", color)
+		}
+		switch {
+		case g == groupMergeBoth:
+			heading += " " + s.commitsTo()
+		case (g == groupAdoptAll || g == groupAdoptAllOver) && s.publish == staterepo.PR:
+			heading += " (as a pull request)"
+		}
+		s.println("  " + heading)
+		for _, line := range groups[g] {
+			s.println("    " + line)
+		}
 	}
 }
 
-// upgradeNames are the upgrades' names, as their keys give them.
+// upgradeNames are the upgrades' names, as their keys give them, a tap's
+// formula by its short name unless another of them shares it.
 func upgradeNames(items []component.Item) []string {
 	names := make([]string, len(items))
+	shorts := map[string]int{}
 	for i, item := range items {
 		_, names[i], _ = upgradeRow(item)
+		_, short, _ := cutLast(names[i], "/")
+		shorts[short]++
+	}
+	for i, name := range names {
+		if _, short, tapped := cutLast(name, "/"); tapped && shorts[short] == 1 {
+			names[i] = short
+		}
 	}
 	return names
+}
+
+// wrapNames joins names with commas into lines of at most width runes,
+// putting a name longer than width on a line of its own.
+func wrapNames(names []string, width int) []string {
+	var lines []string
+	line := ""
+	for i, name := range names {
+		if i < len(names)-1 {
+			name += ","
+		}
+		switch {
+		case line == "":
+			line = name
+		case utf8.RuneCountInString(line)+1+utf8.RuneCountInString(name) <= width:
+			line += " " + name
+		default:
+			lines = append(lines, line)
+			line = name
+		}
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // holdBack has the components that can hold back some of their upgrades
@@ -1207,9 +1251,10 @@ func (s *Session) holdBack(held []component.Item) {
 }
 
 // loses says whose edits a decision overwrites, for a file edited on both
-// sides, or "" for none.
+// sides, or "" for none. Edits in the state repo go unmentioned: its history
+// keeps them, and the choice that overwrites them already warned.
 func (s *Session) loses(d decision) string {
-	if !s.bothSides(d.entry) {
+	if !s.bothSides(d.entry) || d.choice == component.AdoptAll {
 		return ""
 	}
 	return losesEdits(d.choice, s.shownRepoName())

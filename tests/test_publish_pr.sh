@@ -46,8 +46,7 @@ pr_repo() {
 adopt_all() {
   run_tty e m y y -- "$tool" apply
   assert_status 0
-  grep -qE "^ *Update state from this Mac( \(removes the override\))?   " "$out" || fail "no adoption for all Macs in the summary"
-  assert_contains "$out" "(a pull request to state)"
+  grep -qE "^ *Update state from this Mac( \(removes the override\))? \(as a pull request\)$" "$out" || fail "no adoption for all Macs in the summary"
 }
 
 # Prints the branches macelium pushed to the bare remote.

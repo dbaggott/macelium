@@ -57,7 +57,7 @@ test_triage_mise_adopts_a_missing_runtime_for_all_macs_in_its_source_then_conver
   assert_status 0
   assert_order "$out" "── mise (1)" "go  1.23.0 (missing)" "1 of 1 · mise" \
     "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" \
-    "Skip for now  s" "Update state from this Mac   mise: go" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Apply complete"
+    "Skip for now  s" "Update state from this Mac" "mise: go" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Apply complete"
   assert_order "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23" \
     "chezmoi apply --force $(shared_config)"
   assert_not_contains "$STUB_LOG" "re-add"
