@@ -547,7 +547,7 @@ func (u *setup) createOnForge(branch string) error {
 	visibility := map[bool]string{false: "private", true: "public"}
 	u.heading("Creating " + u.repoPath + " on GitHub, " + visibility[u.public])
 	if err := u.forge.Create(u.terminal(), u.repoPath, u.public); err != nil {
-		if u.public || u.confirm("GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it shows the world details of your Mac's configuration.", false) != 0 {
+		if u.public || u.confirm("GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it reveals your Mac's configuration.", false) != 0 {
 			return err
 		}
 		u.heading("Creating " + u.repoPath + " on GitHub, public")
@@ -605,7 +605,7 @@ func (u *setup) createStateRepo(create bool) int {
 		return 1
 	}
 	if create {
-		choice, ok := u.choose("Who can read the new repo?", 0, "only you (private)", "anyone (public), not recommended: it shows the world details of your Mac's configuration")
+		choice, ok := u.choose("Who can read the new repo?", 0, "only you (private)", "anyone (public), not recommended: it reveals your Mac's configuration")
 		if !ok {
 			return 1
 		}
@@ -993,14 +993,14 @@ func (s *Session) Setup(args []string) int {
 		return 1
 	}
 	term.Banner(s.Out, s.Version)
-	if status, stop := s.setupSelfUpgrade(args); stop {
-		return status
-	}
 	// The formula depends on gitleaks. Only a new state repo is scanned, but
 	// setup checks first, so it never stops partway for want of it.
 	if !run.Lookable("gitleaks") {
 		s.printError("needs gitleaks to scan a new state repo for secrets: brew install gitleaks")
 		return 1
+	}
+	if status, stop := s.setupSelfUpgrade(args); stop {
+		return status
 	}
 	if !s.refuseForeignChezmoi() {
 		return 1

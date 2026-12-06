@@ -480,7 +480,7 @@ test_setup_guided_creates_a_private_github_repo_the_first_time_then_resumes_at_t
   export STUB_GH_LOGIN=me
   run_tty '' me "$down" '' '' '' -- macelium-setup
   assert_status 0
-  assert_order "$out" "Who can read the new repo?" "only you (private)" "anyone (public), not recommended: it shows the world details of your Mac's configuration"
+  assert_order "$out" "Who can read the new repo?" "only you (private)" "anyone (public), not recommended: it reveals your Mac's configuration"
   assert_order "$STUB_LOG" "Capturing this Mac into $HOME/.local/share/macelium/macelium-state tty=yes" \
     "gh repo create me/macelium-state --private" \
     "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
@@ -520,7 +520,7 @@ test_setup_guided_offers_public_when_github_refuses_a_private_repo() {
   run_tty '' me "$down" '' '' '' y -- macelium-setup
   assert_status 0
   assert_order "$out" "GraphQL: private repositories are not available on this plan" \
-    "GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it shows the world details of your Mac's configuration."
+    "GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it reveals your Mac's configuration."
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" "gh repo create me/macelium-state --public" \
     "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_pushed "$sandbox/github/me/macelium-state.git"

@@ -160,7 +160,12 @@ func TestTheAuthorIsTheGitIdentityInTheChezmoiData(t *testing.T) {
 		`{"name": "Old", "email": "old@example.com"}`:                                                    "Old <old@example.com>",
 	} {
 		root, _ := sandbox(t)
-		t.Setenv("STUB_CHEZMOI_DATA", data)
+		bin := t.TempDir()
+		write(t, filepath.Join(bin, "chezmoi"), "#!/bin/bash\necho '"+data+"'\n")
+		if err := os.Chmod(filepath.Join(bin, "chezmoi"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 		if err := edited(t, root, &ui{}).Commit(Commit{Message: "m"}); err != nil {
 			t.Fatal(err)
 		}
