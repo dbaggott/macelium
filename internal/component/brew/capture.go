@@ -144,7 +144,7 @@ func listedEntries(text string) []entryRef {
 // without the tap of each that no package still listed there, or in
 // keptLocal, comes from.
 func (d *Dump) moveOut(moved, keptLocal []entryRef) string {
-	local := d.without(d.local, moved)
+	local := d.without(d.local, moved, keptLocal)
 	needed := map[string]bool{}
 	for _, e := range append(listedEntries(local), keptLocal...) {
 		needed[tapOf(entryRef{e.word, e.canonical()})] = true
@@ -161,15 +161,15 @@ func (d *Dump) moveOut(moved, keptLocal []entryRef) string {
 			taps = append(taps, entryRef{"tap", tap})
 		}
 	}
-	return d.without(local, taps)
+	return d.without(local, taps, keptLocal)
 }
 
 // without returns a Brewfile's text without the lines listing entries, each
 // with the dumped description directly above it. It leaves a line that is
 // not a simple, top-level one, or that has an option, or an option's value,
-// the dumped line lacks, such as greedy: true, which brew bundle dump never
-// writes.
-func (d *Dump) without(text string, entries []entryRef) string {
+// the shared line lacks, such as greedy: true, which brew bundle dump never
+// writes, or a tap's trust in a package in keptLocal.
+func (d *Dump) without(text string, entries, keptLocal []entryRef) string {
 	b := parseBrewfile(text)
 	drop := make([]bool, len(b.lines))
 	for i, line := range b.lines {
@@ -182,7 +182,7 @@ func (d *Dump) without(text string, entries []entryRef) string {
 				continue
 			}
 			last := len(dumped.lines) - 1
-			if !hasOptionsOf(dumped.lines[last], line) {
+			if !hasOptionsOf(trustOnlyShared(dumped, keptLocal)[last], line) {
 				continue
 			}
 			drop[i] = true

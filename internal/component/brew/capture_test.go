@@ -1,6 +1,9 @@
 package brew
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSameMatchesADumpedEntryToAListedOne(t *testing.T) {
 	for _, tc := range []struct {
@@ -35,8 +38,30 @@ func TestWithoutDeletesWhatTheDumpStillSays(t *testing.T) {
 		{"brew \"jq\", link: false if ENV[\"X\"]\n", "brew \"jq\", link: false if ENV[\"X\"]\n"},
 		{"if true\n  brew \"jq\"\nend\n", "if true\n  brew \"jq\"\nend\n"},
 	} {
-		if got := d.without(tc.text, []entryRef{{"brew", "jq"}}); got != tc.want {
+		if got := d.without(tc.text, []entryRef{{"brew", "jq"}}, nil); got != tc.want {
 			t.Errorf("%q: left %q, want %q", tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestSplitKeepsALocalTapsTrustInAPackageKeptLocal(t *testing.T) {
+	const tap = "tap \"me/tap\", trusted: { formulae: [\"gone\"] }\n"
+	for _, tc := range []struct{ dump, local, want string }{
+		// The tap has a row of its own, and then goes with tool.
+		{tap, tap + "brew \"me/tap/gone\"\n", tap + "brew \"me/tap/gone\"\n"},
+		{tap + "brew \"me/tap/tool\"", tap + "brew \"gone\"\nbrew \"me/tap/tool\"\n", tap + "brew \"gone\"\n"},
+	} {
+		d := ParseDump(strings.TrimSuffix(tc.dump, "\n"), tc.local)
+		shared := make([]bool, len(d.Packages))
+		for i := range shared {
+			shared[i] = true
+		}
+		brewfile, local, _ := d.Split(shared)
+		if local != tc.want {
+			t.Errorf("Brewfile.local %q, want %q", local, tc.want)
+		}
+		if strings.Contains(brewfile, "gone") {
+			t.Errorf("Brewfile %q names gone", brewfile)
 		}
 	}
 }
