@@ -471,6 +471,17 @@ test_apply_choosing_no_upgrade_upgrades_none() {
   assert_order "$out" "✔ 0 of 1 checked" "Update this Mac from state   ~/.zshrc" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Hold back"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
+  assert_order "$(apply_log_path)" "Homebrew upgrades (1): Choose which ones" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello"
+  assert_not_contains "$(apply_log_path)" "Upgrade:"
+}
+
+# With no upgrade it can hold back, apply offers no checklist.
+test_apply_offers_no_upgrade_checklist_when_none_can_be_held_back() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'npm "left-pad"\n'
+  export STUB_BREW_OUTDATED='npm Package left-pad'
+  run_tty s -- "$tool" apply
+  assert_contains "$out" "Upgrade it  u"
+  assert_not_contains "$out" "Choose which ones"
 }
 
 # Esc at the checklist is no answer, which stops the run.
@@ -484,8 +495,8 @@ test_apply_quitting_the_upgrades_checklist_changes_nothing() {
 }
 
 # A held-back package is skipped by every brew bundle the run starts, a
-# state repo's chezmoi script's included; a tap's formula by its full name
-# and its short one, either of which a Brewfile may write.
+# state repo's chezmoi script's included, a tap's formula by the name brew
+# bundle check gives it.
 test_apply_holds_back_unchecked_upgrades_from_a_chezmoi_scripts_brew_bundle() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "someone/tap/hello"\nbrew "jq"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_CHEZMOI_APPLY_BUNDLES=1 \
@@ -493,8 +504,8 @@ test_apply_holds_back_unchecked_upgrades_from_a_chezmoi_scripts_brew_bundle() {
   run_tty t e "$down " y -- "$tool" apply
   assert_status 0
   assert_order "$out" "[x] jq" "[x] hello (someone/tap)" "✔ 1 of 2 checked" "Hold back" "Apply complete"
-  assert_order "$STUB_LOG" "chezmoi apply" "chezmoi script:" "HOMEBREW_BUNDLE_BREW_SKIP=hello someone/tap/hello"
-  assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_BREW_SKIP=hello someone/tap/hello"
+  assert_order "$STUB_LOG" "chezmoi apply" "chezmoi script:" "HOMEBREW_BUNDLE_BREW_SKIP=someone/tap/hello"
+  assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_BREW_SKIP=someone/tap/hello"
 }
 
 # An upgrade of a kind brew bundle has no skip list for stays checked, and

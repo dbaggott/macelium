@@ -669,12 +669,23 @@ func runningCasks(casks []string) map[string]bool {
 		return nil
 	}
 	running := map[string]bool{}
-	for token, paths := range bundles {
-		for _, p := range paths {
-			running[token] = running[token] || strings.Contains(procs, p)
+	for _, line := range strings.Split(procs, "\n") {
+		_, command, _ := strings.Cut(line, " ")
+		for token, paths := range bundles {
+			for _, p := range paths {
+				running[token] = running[token] || runs(command, p)
+			}
 		}
 	}
 	return running
+}
+
+// runs reports whether a process's command line is the executable at a
+// path inside a bundle, p, rather than one naming such a path among its
+// arguments: its executable's path ends before the first " /" or " -".
+func runs(command, p string) bool {
+	i := strings.Index(command, p)
+	return i >= 0 && strings.HasPrefix(command, "/") && !strings.Contains(command[:i], " /") && !strings.Contains(command[:i], " -")
 }
 
 // appBundle returns the name of the app bundle a cask's artifact installs,
@@ -1112,12 +1123,11 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 // upgrade or the upgrades were declined, a state repo's chezmoi script that
 // runs brew bundle included. When they run, it leaves the upgrades held
 // back out of every brew bundle, which skipping an installed entry only
-// keeps from upgrading.
+// keeps from upgrading, under the name brew bundle check gave them, the
+// one its skip lists match.
 // With macelium held back, it also leaves macelium out of every brew
-// bundle.
-// brew bundle matches its skip lists against an entry's name as the
-// Brewfile writes it, which for a tap's formula may be its full name or its
-// short one, so both are skipped.
+// bundle, under both names a Brewfile may write for it, its full name and
+// its short one.
 func (c *Component) PrepareRestore(upgrade bool) {
 	if !upgrade || len(c.outdated.Items) == 0 {
 		os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
@@ -1130,9 +1140,6 @@ func (c *Component) PrepareRestore(upgrade bool) {
 		for _, e := range c.held {
 			switch e.kind {
 			case "Formula":
-				if i := strings.LastIndex(e.name, "/"); i >= 0 {
-					formulae = append(formulae, e.name[i+1:])
-				}
 				formulae = append(formulae, e.name)
 			case "Cask":
 				casks = append(casks, e.name)

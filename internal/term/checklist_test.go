@@ -20,7 +20,7 @@ func answer(t *testing.T, typed string) ([]bool, bool, string) {
 	var w bytes.Buffer
 	k := newKeys(typed)
 	raise := func(unix.Signal) { t.Fatal("raised a signal") }
-	checked, ok := runChecklist(&w, k.r, k.soon, raise, checklist(), 80, false)
+	checked, ok := runChecklist(&w, k.r, k.soon, raise, checklist(), 24, 80, false)
 	return checked, ok, w.String()
 }
 
@@ -100,7 +100,7 @@ func TestALockedItemStaysChecked(t *testing.T) {
 	for _, typed := range []string{"\033[B \r", "n\r", "\033[B  \r"} {
 		var w bytes.Buffer
 		k := newKeys(typed)
-		checked, ok := runChecklist(&w, k.r, k.soon, func(unix.Signal) { t.Fatal("raised a signal") }, c, 80, false)
+		checked, ok := runChecklist(&w, k.r, k.soon, func(unix.Signal) { t.Fatal("raised a signal") }, c, 24, 80, false)
 		if !ok || !checked[1] {
 			t.Errorf("%q: checked %v, ok %v", typed, checked, ok)
 		}
@@ -109,5 +109,31 @@ func TestALockedItemStaysChecked(t *testing.T) {
 	st.press(key{kind: keyLetter, letter: 'n'})
 	if !slices.Equal(st.checked, []bool{false, true, false}) {
 		t.Errorf("n: checked %v", st.checked)
+	}
+}
+
+// More items than the screen holds are drawn as a window of them that
+// follows the cursor, so a redraw never moves up past the top.
+func TestAChecklistTallerThanTheScreenShowsAWindowAroundTheCursor(t *testing.T) {
+	st := newChecklistState(Checklist{Items: []string{"a", "b", "c", "d", "e"}})
+	st.height = 3
+	if got := st.lines(80, false); len(got) != 3 || got[1] != "    [x] b" || !strings.HasPrefix(got[2], "  "+Dim+"1–2 of 5 · ") {
+		t.Fatalf("at the top: %q", got)
+	}
+	for range 3 {
+		st.press(key{kind: keyDown})
+	}
+	if got := st.lines(80, false); len(got) != 3 || !strings.Contains(got[0], "[x] c") || !strings.Contains(got[1], "❯") || !strings.Contains(got[1], "[x] d") {
+		t.Fatalf("at d: %q", got)
+	}
+	st.press(key{kind: keyUp})
+	st.press(key{kind: keyUp})
+	if got := st.lines(80, false); !strings.Contains(got[0], "❯") || !strings.Contains(got[0], "[x] b") {
+		t.Fatalf("back up at b: %q", got)
+	}
+	st.press(key{kind: keyUp})
+	st.press(key{kind: keyUp})
+	if got := st.lines(80, false); !strings.Contains(got[1], "[x] e") || !strings.HasPrefix(got[2], "  "+Dim+"4–5 of 5 · ") {
+		t.Fatalf("wrapped to e: %q", got)
 	}
 }

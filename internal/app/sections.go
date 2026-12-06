@@ -810,8 +810,8 @@ func (s *Session) printValues(item component.Item) {
 // askUpgrades lists the upgrades, a line each with its versions when brew
 // reports them, under their kind, and asks whether to run them, defaulting
 // to upgrading them all, or which of them to run, in a checklist. It
-// returns the upgrades to run and those held back, and the label of the
-// choice made. ok is false at end-of-file, having said the run stopped.
+// returns the upgrades to run and those unchecked in the checklist, and the
+// label of the choice made. ok is false at end-of-file, having said the run stopped.
 func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.Item, answer string, ok bool) {
 	s.printRule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
 	color := s.env().Color
@@ -845,18 +845,24 @@ func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.
 	if len(items) == 1 {
 		upgrade = "Upgrade it"
 	}
-	menu := term.Menu{Default: 0, Choices: []term.Choice{{Label: upgrade, Key: 'u'}, {Label: "Choose which ones", Key: 'e'}, {Label: "Skip for now", Key: 's'}}}
+	choose := term.Choice{Label: "Choose which ones", Key: 'e'}
+	choices := []term.Choice{{Label: upgrade, Key: 'u'}, {Label: "Skip for now", Key: 's'}}
+	// A checklist whose every row stays checked would choose nothing.
+	if slices.ContainsFunc(items, s.canHoldBack) {
+		choices = slices.Insert(choices, 1, choose)
+	}
+	menu := term.Menu{Default: 0, Choices: choices}
 	s.println()
 	i, ok := s.pickOrStop(menu)
 	if !ok {
 		return nil, nil, "", false
 	}
 	answer = menu.Choices[i].Label
-	switch i {
-	case 0:
+	switch answer {
+	case upgrade:
 		return items, nil, answer, true
-	case 2:
-		return nil, items, answer, true
+	case "Skip for now":
+		return nil, nil, answer, true
 	}
 	labels, locked := s.checklistRows(items)
 	checked, ok := s.checkOrStop(term.Checklist{Items: labels, Locked: locked})
@@ -1142,15 +1148,17 @@ func (s *Session) recordDecisions(decisions []decision) {
 }
 
 // recordUpgrades records the choice made at the upgrades' question, with
-// each upgrade's component and key, and, when it was chosen which to run,
-// the upgrades run and those held back.
+// each upgrade's component and key, and, when some were unchecked in the
+// checklist, the upgrades run and those held back.
 func (s *Session) recordUpgrades(items []component.Item, answer string, run, held []component.Item) {
 	lines := []string{fmt.Sprintf("Homebrew upgrades (%d): %s", len(items), answer)}
 	for _, item := range items {
 		lines = append(lines, itemRef(item))
 	}
-	if len(run) > 0 && len(held) > 0 {
-		lines = append(lines, s.groupLabel(groupUpgrade)+":")
+	if len(held) > 0 {
+		if len(run) > 0 {
+			lines = append(lines, s.groupLabel(groupUpgrade)+":")
+		}
 		for _, item := range run {
 			lines = append(lines, "  "+itemRef(item))
 		}

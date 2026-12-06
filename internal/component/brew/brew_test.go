@@ -113,8 +113,8 @@ func TestAppBundleTakesTheTargetOrTheAppsName(t *testing.T) {
 	}
 }
 
-// The upgrades held back go in brew bundle's skip lists, a tap's formula
-// under its full name and its short one, only when the upgrades run.
+// The upgrades held back go in brew bundle's skip lists, under the names
+// brew bundle check gave them, only when the upgrades run.
 func TestPrepareRestoreSkipsTheUpgradesHeldBack(t *testing.T) {
 	for _, upgrade := range []bool{true, false} {
 		for _, v := range []string{"HOMEBREW_BUNDLE_BREW_SKIP", "HOMEBREW_BUNDLE_CASK_SKIP", "HOMEBREW_BUNDLE_NO_UPGRADE"} {
@@ -128,11 +128,27 @@ func TestPrepareRestoreSkipsTheUpgradesHeldBack(t *testing.T) {
 		})
 		c.PrepareRestore(upgrade)
 		brews, casks, noUpgrade := os.Getenv("HOMEBREW_BUNDLE_BREW_SKIP"), os.Getenv("HOMEBREW_BUNDLE_CASK_SKIP"), os.Getenv("HOMEBREW_BUNDLE_NO_UPGRADE")
-		if upgrade && (brews != "hello someone/tap/hello" || casks != "zen" || noUpgrade != "") {
+		if upgrade && (brews != "someone/tap/hello" || casks != "zen" || noUpgrade != "") {
 			t.Errorf("upgrading: brew skip %q, cask skip %q, no upgrade %q", brews, casks, noUpgrade)
 		}
 		if !upgrade && (brews != "" || casks != "" || noUpgrade != "1") {
 			t.Errorf("not upgrading: brew skip %q, cask skip %q, no upgrade %q", brews, casks, noUpgrade)
+		}
+	}
+}
+
+func TestRunsTakesOnlyAProcessRunningFromTheBundle(t *testing.T) {
+	p := "/Zen Browser.app/Contents/MacOS/"
+	for command, want := range map[string]bool{
+		"/Applications/Zen Browser.app/Contents/MacOS/zen":                true,
+		"/Applications/Zen Browser.app/Contents/MacOS/zen --type=gpu":     true,
+		"tail -f /Applications/Zen Browser.app/Contents/MacOS/log":        false,
+		"/usr/bin/lldb /Applications/Zen Browser.app/Contents/MacOS/zen":  false,
+		"/usr/bin/lldb -- /Applications/Zen Browser.app/Contents/MacOS/z": false,
+		"/Applications/Other.app/Contents/MacOS/other":                    false,
+	} {
+		if got := runs(command, p); got != want {
+			t.Errorf("%q: got %v, want %v", command, got, want)
 		}
 	}
 }

@@ -32,7 +32,7 @@ func SelectMany(c Checklist) ([]bool, bool) {
 	var checked []bool
 	var answered bool
 	if !inRaw(func(t rawTerm) []byte {
-		checked, answered = runChecklist(t.w, t.in, t.soon, t.raise, c, t.cols, t.color)
+		checked, answered = runChecklist(t.w, t.in, t.soon, t.raise, c, t.rows, t.cols, t.color)
 		return nil
 	}) {
 		return nil, false
@@ -40,12 +40,15 @@ func SelectMany(c Checklist) ([]bool, bool) {
 	return checked, answered
 }
 
-// runChecklist draws a checklist on w, cols wide, and answers it from the
-// keys read from in, as run does a menu's.
-func runChecklist(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Signal), c Checklist, cols int, color bool) ([]bool, bool) {
+// runChecklist draws a checklist on w, rows high and cols wide, and answers
+// it from the keys read from in, as run does a menu's.
+func runChecklist(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Signal), c Checklist, rows, cols int, color bool) ([]bool, bool) {
 	st := newChecklistState(c)
+	// The line the cursor is on is not one a redraw can move up to.
+	st.height = rows - 1
 	fmt.Fprint(w, "\033[?25l")
 	if c.Question != "" {
+		st.height--
 		fmt.Fprintln(w, c.Question)
 	}
 	lines := st.lines(cols, color)
@@ -84,11 +87,16 @@ func runChecklist(w io.Writer, in io.Reader, soon func() (byte, bool), raise fun
 	}
 }
 
-// checklistState is the checklist's cursor and which items are checked.
+// checklistState is the checklist's cursor, which items are checked, and,
+// when they are more than the height, less its hint's line, the first one
+// drawn. Only height lines are drawn, since a redraw cannot move up past
+// the top of the screen.
 type checklistState struct {
 	c       Checklist
 	cur     int
 	checked []bool
+	height  int
+	first   int
 }
 
 func newChecklistState(c Checklist) *checklistState {
@@ -147,9 +155,20 @@ func (st *checklistState) count() string {
 }
 
 // lines are the checklist's items, each cut to fit in cols, then its hint.
+// When the items take more lines than its height, less the hint's, they are
+// a window of them that keeps the cursor in it, and the hint says which.
 func (st *checklistState) lines(cols int, color bool) []string {
-	out := make([]string, 0, len(st.c.Items)+1)
-	for i, item := range st.c.Items {
+	n, shown := len(st.c.Items), max(st.height-1, 1)
+	hint := checklistHint
+	if st.height <= 0 || n <= shown {
+		st.first, shown = 0, n
+	} else {
+		st.first = min(max(st.first, st.cur-shown+1), st.cur)
+		hint = fmt.Sprintf("%d–%d of %d · %s", st.first+1, st.first+shown, n, hint)
+	}
+	out := make([]string, 0, shown+1)
+	for i := st.first; i < st.first+shown; i++ {
+		item := st.c.Items[i]
 		box := "[ ] "
 		if st.checked[i] {
 			box = "[x] "
@@ -161,5 +180,5 @@ func (st *checklistState) lines(cols int, color bool) []string {
 		}
 		out = append(out, "    "+box+label)
 	}
-	return append(out, "  "+paint(Cut(checklistHint, cols-3), Dim, true))
+	return append(out, "  "+paint(Cut(hint, cols-3), Dim, true))
 }

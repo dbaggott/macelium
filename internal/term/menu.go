@@ -92,13 +92,14 @@ func Select(m Menu) (int, bool) {
 
 // rawTerm is /dev/tty in raw mode, as a widget reads and draws on it: w to
 // draw on, in to read keys from, soon giving the next byte only when one
-// follows at once, raise doing what Ctrl-C and Ctrl-Z do, and the width
-// and whether to draw in color.
+// follows at once, raise doing what Ctrl-C and Ctrl-Z do, and the height,
+// the width and whether to draw in color.
 type rawTerm struct {
 	w     io.Writer
 	in    io.Reader
 	soon  func() (byte, bool)
 	raise func(unix.Signal)
+	rows  int
 	cols  int
 	color bool
 }
@@ -149,7 +150,7 @@ func inRaw(widget func(t rawTerm) (next []byte)) bool {
 		restore()
 	}()
 
-	_, cols := Size()
+	rows, cols := Size()
 	in := ttyReader(fd)
 	// The rest of an arrow key's sequence follows its Esc at once, so a
 	// third of a second without it, enough for a slow link, is a lone Esc.
@@ -176,7 +177,7 @@ func inRaw(widget func(t rawTerm) (next []byte)) bool {
 		_ = unix.Kill(0, sig)
 		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
 	}
-	t := rawTerm{w: tty, in: in, soon: soon, raise: raise, cols: cols, color: os.Getenv("NO_COLOR") == ""}
+	t := rawTerm{w: tty, in: in, soon: soon, raise: raise, rows: rows, cols: cols, color: os.Getenv("NO_COLOR") == ""}
 	if next := widget(t); next != nil {
 		putBack(fd, raw, next)
 	}
