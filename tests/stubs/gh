@@ -4,7 +4,8 @@
 # and fails when it is unset, as gh does signed out. `api` answers a REST
 # path with the file in $STUB_GH_API_DIR named for it, without its query,
 # its slashes underscores and .json after, and with a 404 when there is none; with no
-# such directory it fails as gh does signed out. Every other call fails.
+# such directory it fails as gh does signed out. `repo delete` fails when
+# $STUB_GH_DELETE_FAILS is set. Every other call fails.
 echo "gh $*" >>"$STUB_LOG"
 case "${1:-} ${2:-}" in
   'repo view')
@@ -12,6 +13,9 @@ case "${1:-} ${2:-}" in
       echo "{\"isEmpty\":false,\"visibility\":\"$STUB_GH_VISIBILITY\"}"
       exit 0
     fi
+    ;;
+  'repo delete')
+    [[ -n ${STUB_GH_DELETE_FAILS:-} ]] || exit 0
     ;;
   'api --hostname')
     [[ -n ${STUB_GH_API_DIR:-} ]] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
