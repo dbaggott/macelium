@@ -143,8 +143,8 @@ func valueWord(v string) string {
 // anywhere but at its start, where a declaration has a ~: in a file URL,
 // say, whose escapes it may have.
 func (s Setting) NamesHome() bool {
-	h := home()
-	if h == "" {
+	h := filepath.Clean(os.Getenv("HOME"))
+	if !filepath.IsAbs(h) || h == "/" {
 		return false
 	}
 	named := regexp.MustCompile("(?:" + regexp.QuoteMeta(h) + "|" + regexp.QuoteMeta((&url.URL{Path: h}).EscapedPath()) + `)(?:[^A-Za-z0-9._-]|$)`)

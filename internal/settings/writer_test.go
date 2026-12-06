@@ -307,6 +307,7 @@ func TestNamesHomeAnywhereButTheStart(t *testing.T) {
 		{"/Users/sam", "file:///Users/sam", true},
 		{"/Users/sam", "/Users/sam/a:/Users/sam/b", true},
 		{"/Users/sam b", "file:///Users/sam%20b/x", true},
+		{"/Users/sam/", "file:///Users/sam/x", true},
 		{"", "x/", false},
 	} {
 		t.Setenv("HOME", tc.home)

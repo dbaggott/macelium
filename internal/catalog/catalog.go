@@ -4,6 +4,7 @@ package catalog
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -80,7 +81,7 @@ func (e Entry) normal(s settings.Setting) string {
 			return strconv.FormatFloat(f, 'f', -1, 64)
 		}
 	case v == "~" || strings.HasPrefix(v, "~/"):
-		v = os.Getenv("HOME") + v[1:]
+		v = filepath.Join(os.Getenv("HOME"), v[1:])
 		fallthrough
 	case strings.HasPrefix(v, "/"):
 		return strings.TrimRight(v, "/")

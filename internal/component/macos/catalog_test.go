@@ -45,6 +45,7 @@ func TestACatalogSettingIsAnItemOnlyWhenChangedAndNamedByNoList(t *testing.T) {
 		{"unset", "", "", "", false},
 		{"at the default", "<key>bar</key><false/>", "", "", false},
 		{"declared by the state repo", barOn, "setting com.example.d bar bool true\n", "", false},
+		{"declared by its file", barOn, "setting ~/Library/Preferences/com.example.d.plist bar bool true\n", "", false},
 		{"declared by this Mac", barOn, "", "setting com.example.d bar bool true\n", false},
 		{"unmanaged", barOn, "setting com.example.d bar bool false\n", "unmanaged com.example.d bar\n", false},
 		{"declared for the current host", barOn, "setting --current-host com.example.d bar bool true\nsetting com.example.d x int 1\n", "unmanaged --current-host com.example.d bar\nunmanaged com.example.d x\n", true},

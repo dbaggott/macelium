@@ -364,3 +364,27 @@ func TestASettingsSourceIsItsListAsGiven(t *testing.T) {
 		t.Errorf("source %q", l.Settings[0].Source)
 	}
 }
+
+func TestNamesTakesADomainsOtherNames(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, "macos.sh")
+	for _, tc := range []struct{ declared, domain string }{
+		{"-g", "NSGlobalDomain"},
+		{"-globalDomain", "NSGlobalDomain"},
+		{"'Apple Global Domain'", "NSGlobalDomain"},
+		{"~/Library/Preferences/.GlobalPreferences.plist", "NSGlobalDomain"},
+		{"~/Library/Preferences/com.example.d", "com.example.d"},
+	} {
+		if err := os.WriteFile(path, []byte("setting "+tc.declared+" k int 1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		l, why := Load(path, path+".none")
+		if l == nil {
+			t.Fatal(why)
+		}
+		if !l.Names(Setting{Domain: tc.domain, Key: "k"}) || l.Names(Setting{Domain: "com.example.other", Key: "k"}) {
+			t.Errorf("%s: names %v", tc.declared, l.named)
+		}
+	}
+}
