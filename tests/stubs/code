@@ -1,4 +1,11 @@
 #!/bin/bash
-# Records the call, and fails when $STUB_CODE_FAILS is set.
+# `--list-extensions` lists $STUB_BREW_EXTENSIONS, and none once a call has uninstalled $STUB_CODE_PACK.
+# `--uninstall-extension` records the call, and fails when $STUB_CODE_FAILS is set.
+if [[ $1 == --list-extensions ]]; then
+  if [[ -z ${STUB_CODE_PACK:-} ]] || ! grep -qxF "code --uninstall-extension $STUB_CODE_PACK" "$STUB_LOG"; then
+    echo "${STUB_BREW_EXTENSIONS:-}"
+  fi
+  exit 0
+fi
 echo "code $*" >>"$STUB_LOG"
 [[ -z ${STUB_CODE_FAILS:-} ]]

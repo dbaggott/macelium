@@ -34,8 +34,8 @@ var (
 )
 
 // CheckEntries re-parses the simple entries of the Brewfile at path, the
-// lines that start brew, cask, tap, mas or vscode and a quote, failing on the first
-// whose name is not a whole quoted string, naming its line.
+// lines that start brew, cask, tap, mas or vscode and a quote, failing on
+// the first whose name is not a whole quoted string, naming its line.
 func CheckEntries(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -70,6 +70,9 @@ type Component struct {
 	// Why the last Check could not list the VS Code extensions, when it
 	// could not.
 	extensionsFailed string
+	// The editor the last Check listed the extensions of, which a restore
+	// may put another ahead of.
+	editor string
 	// Whether a held-back macelium's own Brewfile line still runs, without
 	// its upgrade (KeepSelfLine), and whether this run's restore runs it on
 	// its own for that, as the other upgrades run.
@@ -282,6 +285,7 @@ func (c *Component) checkUnlisted(env *component.Env, brewfiles string) {
 		return
 	}
 	items = append(items, storeApps(env, brewfiles)...)
+	c.editor = run.LookBrewPath(editors...)
 	found, why := extensions(env, brewfiles)
 	c.extensionsFailed = why
 	c.unlisted.Found(append(items, found...))
@@ -572,7 +576,7 @@ func (c *Component) unpinned(env *component.Env, d declarations, brewfiles strin
 }
 
 // missingResolutions returns the ways a missing entry can be resolved,
-// given what brew bundle check says it needs to be: restored, and, for a
+// given what brew bundle check says it needs to be: restored, and, for an
 // entry the writer edits that is not installed or not tapped, adopted.
 // One that comes from Brewfile.local is adopted only there.
 func missingResolutions(item component.Item, needs string) []component.Resolution {
@@ -946,9 +950,10 @@ func mentions(text string, e entryRef) bool {
 // every missing item not chosen, then pins each entry
 // chosen whose package is not pinned and that the Brewfiles still list
 // with pin: true, then makes each destructive restore chosen: uninstalls
-// the unlisted extensions, then the packages, then untaps the unlisted taps. An item chosen to restore the shared value has
-// had this Mac's override removed already, so the Brewfiles say whether
-// its entry is still pinned. A step that fails stops those after it, or,
+// the unlisted extensions, then the packages, then untaps the unlisted
+// taps. An item chosen to restore the shared value has had this Mac's
+// override removed already, so the Brewfiles say whether its entry is still
+// pinned. A step that fails stops those after it, or,
 // with GoOnPastFailures, only the destructive restores, since what failed
 // to install may be what replaces a package to uninstall.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
@@ -996,27 +1001,22 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		}
 		return errors.New(strings.Join(failures, "; "))
 	}
-	// The extensions go first, while the editor that uninstalls them is
-	// there, and the taps last.
-	order := func(word string) int {
-		switch word {
-		case "vscode":
-			return 0
-		case "tap":
-			return 2
-		}
-		return 1
-	}
-	for pass := range 3 {
+	// First, while the editor that uninstalls them is there.
+	c.uninstallExtensions(x, items)
+	for _, taps := range []bool{false, true} {
 		for _, item := range items {
 			word, name, ok := itemEntry(item)
-			if item.Kind != component.Unlisted || !ok || order(word) != pass {
+			if item.Kind != component.Unlisted || !ok || word == "vscode" || (word == "tap") != taps {
 				continue
 			}
-			argv, step, err := uninstallArgv(word, name)
-			if err != nil {
-				return err
+			argv := []string{"brew", "uninstall", name}
+			switch word {
+			case "cask":
+				argv = []string{"brew", "uninstall", "--cask", name}
+			case "tap":
+				argv = []string{"brew", "untap", name}
 			}
+			step := strings.Join(argv, " ")
 			if x.LoggedStep(step, argv...) != 0 {
 				return errors.New(step + " failed")
 			}

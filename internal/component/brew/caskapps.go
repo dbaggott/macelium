@@ -63,6 +63,19 @@ func caskInfo(args ...string) ([]cask, string) {
 	return parsed.Casks, ""
 }
 
+// managedApps returns the names of the app bundles that the installed casks
+// install, or why brew info could not say.
+func managedApps() (map[string]bool, string) {
+	installed, why := caskInfo("--installed")
+	managed := map[string]bool{}
+	for _, cask := range installed {
+		for _, artifact := range cask.Artifacts {
+			managed[appBundle(artifact)] = true
+		}
+	}
+	return managed, why
+}
+
 // ignoredApp returns how an app is ignored: by its bundle ID, under its
 // name. ok is false for an app with no bundle ID.
 func ignoredApp(path string) (component.Ignored, bool) {
@@ -70,7 +83,7 @@ func ignoredApp(path string) (component.Ignored, bool) {
 	if status != 0 || id == "" {
 		return component.Ignored{}, false
 	}
-	return component.Ignored{Key: "app:" + id, Name: strings.TrimSuffix(filepath.Base(path), ".app")}, true
+	return component.Ignored{Key: appKey + id, Name: strings.TrimSuffix(filepath.Base(path), ".app")}, true
 }
 
 var _ component.LeftoverFinder = (*Component)(nil)
@@ -107,15 +120,9 @@ func (c *Component) Leftovers(env *component.Env, items []component.Item) ([]com
 	if len(apps) == 0 {
 		return nil, errors.Join(failed...)
 	}
-	installed, why := caskInfo("--installed")
+	managed, why := managedApps()
 	if why != "" {
 		return nil, errors.Join(append(failed, errors.New(why))...)
-	}
-	managed := map[string]bool{}
-	for _, cask := range installed {
-		for _, artifact := range cask.Artifacts {
-			managed[appBundle(artifact)] = true
-		}
 	}
 	var out []component.Ignored
 	for _, path := range apps {

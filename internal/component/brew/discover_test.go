@@ -35,7 +35,7 @@ func TestStoreNameIsOnlyTextInARubyString(t *testing.T) {
 func TestDiscoveryCountsWhatABrewfilesRubyNamesAsListed(t *testing.T) {
 	Applications = t.TempDir()
 	t.Cleanup(func() { Applications = "/nonexistent" })
-	for name, id := range map[string]string{"One": "1111", "Two": "2222", "Three": "33", "NoID": ""} {
+	for name, id := range map[string]string{"One": "1111", "Two": "2222", "Three": "33", "Four": "3333", "NoID": ""} {
 		componenttest.Write(t, filepath.Join(Applications, name+".app/Contents/_MASReceipt/receipt"), "")
 		if id != "" {
 			componenttest.Write(t, filepath.Join(Applications, name+".app/Contents/adam-id"), id)
@@ -44,8 +44,8 @@ func TestDiscoveryCountsWhatABrewfilesRubyNamesAsListed(t *testing.T) {
 	componenttest.Write(t, filepath.Join(Applications, "ByHand.app/Contents/adam-id"), "4444")
 	componenttest.Stub(t, "mdls", `for app; do :; done; cat "$app/Contents/adam-id" 2>/dev/null || printf '(null)'`)
 	componenttest.Stub(t, "brew", `printf '\nvscode "a.one"\nvscode "a.two"\nvscode "a.two-more"\nvscode "a.three"\n'`)
-	env := &component.Env{Brewfile: "Brewfile"}
-	brewfiles := "{ \"Uno\" => 1111 }.each { |n, id| mas n, id: id }\nmas \"Long\", id: 3333 # not 2222\n" +
+	env := &component.Env{Home: t.TempDir(), Brewfile: "Brewfile"}
+	brewfiles := "{ \"Uno\" => 1111 }.each { |n, id| mas n, id: id }\nmas \"Long\", id: 3_333 # not 2222\n" +
 		"%w[A.One a.two].each { |e| vscode e } # not a.three\n"
 	items := storeApps(env, brewfiles)
 	found, why := extensions(env, brewfiles)

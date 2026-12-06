@@ -108,6 +108,61 @@ test_apply_uninstalls_an_extension_before_the_cask_of_its_editor() {
   assert_order "$STUB_LOG" "code --uninstall-extension me.extension" "brew uninstall --cask visual-studio-code"
 }
 
+test_apply_passes_over_an_extension_its_pack_took_with_it() {
+  one_of_each
+  rm -r "$MACELIUM_HARNESS_APPLICATIONS"
+  export STUB_BREW_EXTENSIONS=$'me.a-pack\nme.member' STUB_CODE_PACK=me.a-pack
+  run_tty e r r y -- "$tool" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "code --uninstall-extension me.a-pack"
+  assert_not_contains "$STUB_LOG" "code --uninstall-extension me.member"
+  assert_not_contains "$out" "Warning:"
+}
+
+test_apply_goes_on_past_an_extension_that_will_not_uninstall() {
+  one_of_each
+  rm -r "$MACELIUM_HARNESS_APPLICATIONS"
+  export STUB_CODE_FAILS=1 STUB_BREW_UNLISTED=jq
+  run_tty e r r y -- "$tool" apply
+  assert_status 0
+  assert_order "$STUB_LOG" "code --uninstall-extension me.extension" "brew uninstall jq"
+  assert_contains "$out" "VS Code extension me.extension was not uninstalled, so the next plan shows it again"
+}
+
+# An editor brew bundle installs in the same run may come first on the list
+# of editors, and would not have the extension.
+test_apply_uninstalls_an_extension_with_the_editor_it_was_listed_from() {
+  one_of_each
+  no_mas
+  rm -r "$MACELIUM_HARNESS_APPLICATIONS"
+  sed 's/echo "code /echo "cursor /' "$sandbox/bin/code" >"$sandbox/bin/cursor"
+  chmod +x "$sandbox/bin/cursor"
+  mv "$sandbox/bin/code" "$sandbox/new-code"
+  # The stub's brew bundle runs it from here on.
+  sed -i '' "s|^echo \"brew |[[ \"\$*\" != \"bundle --file=-\" ]] \|\| cp \"$sandbox/new-code\" \"$sandbox/bin/code\"; &|" "$sandbox/bin/brew"
+  run_tty e r y -- "$tool" apply
+  assert_status 0
+  [[ -x $sandbox/bin/code ]] || fail "brew bundle put no code on PATH"
+  assert_contains "$STUB_LOG" "cursor --uninstall-extension me.extension"
+  assert_not_contains "$STUB_LOG" "code --uninstall-extension"
+}
+
+test_plan_reports_no_store_app_an_installed_cask_or_the_record_of_ignored_apps_has() {
+  one_of_each
+  unset STUB_BREW_EXTENSIONS
+  export STUB_BREW_CASK_APPS='--installed Example App.app'
+  run plan
+  assert_status 0
+  unset STUB_BREW_CASK_APPS
+  run plan
+  assert_status 2
+  # As removing a cask's line records it.
+  mkdir -p "$HOME/.config/macelium"
+  printf 'app:com.example.app\tExample App\n' >"$HOME/.config/macelium/ignored"
+  run plan
+  assert_status 0
+}
+
 test_adding_to_all_macs_lists_mas_and_installs_it_once_published() {
   one_of_each
   no_mas

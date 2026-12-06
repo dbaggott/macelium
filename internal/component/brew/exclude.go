@@ -14,7 +14,8 @@ import (
 
 // ExcludeFile returns this Mac's list of the state repo's Brewfile entries
 // to leave out: brew, cask, tap, mas and vscode lines, each only its word
-// and its name, spelled as the Brewfile spells it. Brewfile.local is Ruby that brew runs, so it cannot carry them.
+// and its name, spelled as the Brewfile spells it. Brewfile.local is Ruby
+// that brew runs, so it cannot carry them.
 func ExcludeFile(home string) string {
 	return filepath.Join(home, ".config/macelium/Brewfile.exclude")
 }
@@ -186,8 +187,8 @@ func simpleEntry(line string) (kind, name string, ok bool) {
 // word, its quoted name, and the rest of the line.
 var anyEntryLine = regexp.MustCompile(`^\s*([a-z_]+)\s+(?:"([^"]*)"|'([^']*)')(.*)$`)
 
-// simpleAnyEntry is simpleEntry for an entry of any kind, such as vscode or
-// mas.
+// simpleAnyEntry is simpleEntry for an entry of any kind, such as npm or
+// go.
 func simpleAnyEntry(line string) (kind, name string, ok bool) {
 	return simpleLine(anyEntryLine, line)
 }
