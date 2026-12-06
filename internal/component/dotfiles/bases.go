@@ -62,7 +62,8 @@ func findBase(env *component.Env, source, recorded string) ([]byte, bool) {
 	for _, follow := range []string{"--no-follow", "--follow"} {
 		// --diff-merges=separate, not -m, whose format the user's
 		// log.diffMerges sets.
-		out, status := run.Output("git", "-C", env.Repo, "--literal-pathspecs", "log", "--all", "--full-history",
+		out, status := run.Output("git", "-C", env.Repo, "--literal-pathspecs", "-c", "log.showRoot=true",
+			"log", "--all", "--full-history",
 			"--diff-merges=separate", "--format=", "--raw", "--no-abbrev", follow, "--", rel)
 		if status != 0 {
 			return nil, false

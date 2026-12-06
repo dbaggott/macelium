@@ -18,9 +18,9 @@ macelium refuses a state repo written to a newer contract than its own.
 - For a dotfile edited on both sides, `apply` and `plan` find what was last
   synced in the state repo's git history, where they needed a copy saved by
   an earlier check. A file edited before any check ran now shows each side's
-  changes and can offer Merge both. Contents that were never committed, or
-  whose commit no branch or tag reaches any more, show as
-  `no last-synced copy`.
+  changes and can offer Merge both. Contents that were never committed,
+  whose commit no branch or tag reaches any more, or that a git filter or
+  line-ending conversion changes on checkout, show as `no last-synced copy`.
 - Checks no longer save copies of dotfiles, and remove
   `~/.local/state/macelium/dotfile-bases/`, which held them.
 

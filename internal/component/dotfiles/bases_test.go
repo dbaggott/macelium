@@ -126,6 +126,9 @@ func TestMergeTellsAnErrorFromAnOverlap(t *testing.T) {
 func TestBaseFileFindsWhatWasLastSyncedInHistory(t *testing.T) {
 	v2, v3 := synced+"nine\n", synced+"nine\nten\n"
 	for name, history := range map[string]func(t *testing.T, repo string){
+		"only in the first commit": func(t *testing.T, repo string) {
+			commit(t, repo, "dot_plain", synced)
+		},
 		"older than the version before the last edit": func(t *testing.T, repo string) {
 			commit(t, repo, "dot_plain", synced)
 			commit(t, repo, "dot_plain", v2)
@@ -182,6 +185,7 @@ func TestBaseFileFindsWhatWasLastSyncedInHistory(t *testing.T) {
 			t.Setenv("TMPDIR", tmp)
 			git(t, repo, "init", "-q", "-b", "main")
 			git(t, repo, "config", "log.follow", "true")
+			git(t, repo, "config", "log.showRoot", "false")
 			git(t, repo, "config", "log.diffMerges", "combined")
 			history(t, repo)
 			path, remove, ok := baseFile(&component.Env{Repo: repo}, "/home/.plain", filepath.Join(repo, "dot_plain"), hashOf([]byte(synced)))
