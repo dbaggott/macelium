@@ -183,8 +183,9 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	c.mise.Found(items)
 }
 
+// Plan returns nothing: plan lists the runtimes as apply does.
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
-	return []component.Section{{Text: component.List("Runtimes", component.Summaries(c.mise.Items))}}, nil
+	return nil, nil
 }
 
 const installStep = "mise install"

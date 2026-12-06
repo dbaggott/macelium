@@ -240,9 +240,17 @@ func (s *Session) displayName(e entry) string {
 	return e.c.Name() + ": " + e.item.Summary
 }
 
-// diffs returns each dotfile target's diff, read once per apply; when
-// chezmoi diff fails, it warns, and items show no diff.
+// diffs returns each dotfile target's diff, read once per run, by the
+// dotfiles check when it diffed them; when chezmoi diff fails, it warns,
+// and items show no diff.
 func (s *Session) diffs() map[string]dotfiles.FileDiff {
+	if s.fileDiffs == nil {
+		for _, c := range s.components {
+			if d, ok := c.(*dotfiles.Component); ok {
+				s.fileDiffs = d.FileDiffs()
+			}
+		}
+	}
 	if s.fileDiffs == nil {
 		d, err := dotfiles.Diffs(s.env())
 		if err != nil {
@@ -252,6 +260,19 @@ func (s *Session) diffs() map[string]dotfiles.FileDiff {
 		s.fileDiffs = d
 	}
 	return s.fileDiffs
+}
+
+// readDiffs reads the diffs when any section lists a dotfile target, before
+// the warnings print, so that a chezmoi diff that fails is one of them.
+func (s *Session) readDiffs(secs []section) {
+	for _, sec := range secs {
+		for _, e := range sec.entries {
+			if e.item.Target != "" {
+				s.diffs()
+				return
+			}
+		}
+	}
 }
 
 // diffOf returns an item's diff, when it is for a dotfile target with one.
@@ -375,37 +396,9 @@ func (s *Session) decide(secs []section, silent []entry) (decisions []decision, 
 // nothing to choose is skipped without asking. With neither set, it goes
 // straight through the items.
 func (s *Session) decideSection(sec section) ([]decision, bool) {
-	var restorable, adoptable, askable []entry
-	for _, e := range sec.entries {
-		if len(e.choices()) == 1 {
-			continue
-		}
-		askable = append(askable, e)
-		if e.restorable() {
-			restorable = append(restorable, e)
-		}
-		if e.adoptable() {
-			adoptable = append(adoptable, e)
-		}
-	}
+	restorable, adoptable, askable := sec.sets()
 	bulk := len(restorable) > 0 || len(adoptable) > 0
-	s.printRule(fmt.Sprintf("%s (%d)", sec.title, len(sec.entries)))
-	rows := make([][]string, len(sec.entries))
-	for i, e := range sec.entries {
-		cols := s.listLine(e)
-		switch {
-		case len(e.choices()) == 1:
-			// Its summary says why there is nothing to choose, and what to
-			// do instead.
-			cols = []string{e.item.Summary + " (skipped)"}
-		case bulk && !e.restorable() && !e.adoptable():
-			cols[len(cols)-1] += " (asked on its own)"
-		}
-		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, cols...)
-	}
-	for _, line := range columns(rows) {
-		s.println("  " + line)
-	}
+	s.printSection(sec)
 	var decisions []decision
 	for _, e := range sec.entries {
 		if len(e.choices()) == 1 {
@@ -459,6 +452,67 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 		decisions = append(decisions, decision{e, choice})
 	}
 	return decisions, true
+}
+
+// sets returns a section's entries that its bulk choices can decide: those
+// "update this Mac from the state repo" chooses, those "update the state
+// repo from this Mac" chooses, and every one with a choice to make.
+func (sec section) sets() (restorable, adoptable, askable []entry) {
+	for _, e := range sec.entries {
+		if len(e.choices()) == 1 {
+			continue
+		}
+		askable = append(askable, e)
+		if e.restorable() {
+			restorable = append(restorable, e)
+		}
+		if e.adoptable() {
+			adoptable = append(adoptable, e)
+		}
+	}
+	return restorable, adoptable, askable
+}
+
+// printSection prints a section's rule and its list, a numbered row per
+// item: one with nothing to choose marked skipped, and, when the section
+// has a bulk choice, one it does not decide marked as asked on its own.
+// apply asks about the section after it; plan prints only it.
+func (s *Session) printSection(sec section) {
+	restorable, adoptable, _ := sec.sets()
+	bulk := len(restorable) > 0 || len(adoptable) > 0
+	s.printRule(fmt.Sprintf("%s (%d)", sec.title, len(sec.entries)))
+	rows := make([][]string, len(sec.entries))
+	for i, e := range sec.entries {
+		cols := s.listLine(e)
+		switch {
+		case len(e.choices()) == 1:
+			// Its summary says why there is nothing to choose, and what to
+			// do instead.
+			cols = []string{e.item.Summary + " (skipped)"}
+		case bulk && !e.restorable() && !e.adoptable():
+			cols[len(cols)-1] += " (asked on its own)"
+		}
+		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, cols...)
+	}
+	s.printRows(rows)
+}
+
+// printSilent prints the silent entries, which apply installs without
+// asking, under a rule of their own, in a section's row style.
+func (s *Session) printSilent(silent []entry) {
+	s.printRule(fmt.Sprintf("Installed without asking (%d)", len(silent)))
+	rows := make([][]string, len(silent))
+	for i, e := range silent {
+		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, s.listLine(e)...)
+	}
+	s.printRows(rows)
+}
+
+// printRows prints a list's rows in aligned columns, indented.
+func (s *Session) printRows(rows [][]string) {
+	for _, line := range columns(rows) {
+		s.println("  " + line)
+	}
 }
 
 // bulkLabel is a section's bulk choice, lead, for n of the askable items:
@@ -807,40 +861,12 @@ func (s *Session) printValues(item component.Item) {
 	}
 }
 
-// askUpgrades lists the upgrades, a line each with its versions when brew
-// reports them, under their kind, and asks whether to run them, defaulting
+// askUpgrades lists the upgrades (printUpgrades) and asks whether to run them, defaulting
 // to upgrading them all, or which of them to run, in a checklist. It
 // returns the upgrades to run and those unchecked in the checklist, and the
 // label of the choice made. ok is false at end-of-file, having said the run stopped.
 func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.Item, answer string, ok bool) {
-	s.printRule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
-	color := s.env().Color
-	var kinds []string
-	rows := map[string][][]string{}
-	for _, item := range items {
-		kind, name, versions := upgradeRow(item)
-		if _, seen := rows[kind]; !seen {
-			kinds = append(kinds, kind)
-		}
-		// A tap's formula is named in full, its tap after its short name.
-		if tap, short, tapped := cutLast(name, "/"); tapped {
-			name = short + " " + paint("("+tap+")", term.Dim, color)
-		}
-		if item.Note != "" {
-			name += " " + paint("("+item.Note+")", warnColor, color)
-		}
-		row := []string{name}
-		if versions != "" {
-			row = append(row, versions)
-		}
-		rows[kind] = append(rows[kind], row)
-	}
-	for _, kind := range kinds {
-		s.println("  " + upgradeKindLabel(kind) + ":")
-		for _, line := range columns(rows[kind]) {
-			s.println("    " + line)
-		}
-	}
+	s.printUpgrades(items)
 	upgrade := "Upgrade all " + strconv.Itoa(len(items))
 	if len(items) == 1 {
 		upgrade = "Upgrade it"
@@ -877,6 +903,40 @@ func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.
 		}
 	}
 	return chosen, held, answer, true
+}
+
+// printUpgrades prints the upgrades' rule and their list, a line each with
+// its versions when brew reports them, under their kind. apply asks about
+// them after it; plan prints only it.
+func (s *Session) printUpgrades(items []component.Item) {
+	s.printRule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
+	color := s.env().Color
+	var kinds []string
+	rows := map[string][][]string{}
+	for _, item := range items {
+		kind, name, versions := upgradeRow(item)
+		if _, seen := rows[kind]; !seen {
+			kinds = append(kinds, kind)
+		}
+		// A tap's formula is named in full, its tap after its short name.
+		if tap, short, tapped := cutLast(name, "/"); tapped {
+			name = short + " " + paint("("+tap+")", term.Dim, color)
+		}
+		if item.Note != "" {
+			name += " " + paint("("+item.Note+")", warnColor, color)
+		}
+		row := []string{name}
+		if versions != "" {
+			row = append(row, versions)
+		}
+		rows[kind] = append(rows[kind], row)
+	}
+	for _, kind := range kinds {
+		s.println("  " + upgradeKindLabel(kind) + ":")
+		for _, line := range columns(rows[kind]) {
+			s.println("    " + line)
+		}
+	}
 }
 
 // upgradeRow returns an upgrade's kind and name, as its key gives them, and

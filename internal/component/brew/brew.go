@@ -755,20 +755,12 @@ func outdatedVersions() map[string]upgrade {
 	return versions
 }
 
+// Plan returns, after a bootstrap, a note on the entries installed but not
+// listed, and the warnings: plan lists the items as apply does.
 func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
-	var unmet, unpinned []component.Item
-	for _, item := range c.missing.Items {
-		if item.Kind == component.Modified {
-			unpinned = append(unpinned, item)
-		} else {
-			unmet = append(unmet, item)
-		}
-	}
-	sections := []component.Section{
-		{Text: component.List("Homebrew: listed but not installed", component.Summaries(unmet))},
-		{Text: component.List("Homebrew: listed with pin: true but not pinned", component.Summaries(unpinned))},
-		{Text: c.unlistedText(env.AfterBootstrap)},
-		{Text: component.List("Homebrew: upgrades available", component.Summaries(c.outdated.Items)), Advisory: true},
+	var sections []component.Section
+	if env.AfterBootstrap && len(c.unlisted.Items) > 0 {
+		sections = append(sections, component.Section{Text: "\nThe Homebrew items installed but not listed were on this Mac before the bootstrap: the state repo doesn't list them.\n"})
 	}
 	var warnings []string
 	if paths.IsFile(LocalBrewfile(env.Home)) && !paths.Exists(env.Brewfile) {
@@ -778,102 +770,6 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 		warnings = append(warnings, "macelium reads ~/.config/macelium/Brewfile.exclude only with the state repo's Brewfile, and "+env.Brewfile+" does not exist: its exclusions apply to nothing")
 	}
 	return sections, warnings
-}
-
-// keepRemove returns an unlisted entry with the commands that keep or
-// remove it: its heading, the command that removes it, and the Brewfile
-// lines that keep it.
-func keepRemove(heading, remove string, lines []string) string {
-	quoted := ""
-	for _, l := range lines {
-		quoted += " '" + l + "'"
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "\n  %s\n", heading)
-	fmt.Fprintf(&b, "    keep, this machine:   %s\n", "mkdir -p ~/.config/macelium && printf '%s\\n'"+quoted+" >> ~/.config/macelium/Brewfile.local")
-	fmt.Fprintf(&b, "    keep, every machine:  add to the repo's Brewfile, through a PR:\n")
-	for _, l := range lines {
-		fmt.Fprintf(&b, "                            %s\n", l)
-	}
-	fmt.Fprintf(&b, "    remove:               %s\n", remove)
-	return b.String()
-}
-
-// unlistedText returns each unlisted entry with the commands that keep or
-// remove it. A tap comes after the packages from it: brew untap refuses
-// while one is installed, and listing one keeps the tap, so the tap's own
-// fate follows theirs.
-func (c *Component) unlistedText(afterBootstrap bool) string {
-	if len(c.unlisted.Items) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString("\nHomebrew: installed but not listed — keep or remove each\n")
-	if afterBootstrap {
-		b.WriteString("  They were on this Mac before the bootstrap: the state repo doesn't list them.\n")
-	}
-	type entry struct{ kind, name string }
-	var list []entry
-	taps := map[string]bool{}
-	for _, item := range c.unlisted.Items {
-		fields := strings.Fields(item.Summary)
-		if len(fields) == 0 {
-			continue
-		}
-		e := entry{fields[0], strings.Join(fields[1:], " ")}
-		list = append(list, e)
-		if e.kind == "tap" {
-			taps[e.name] = true
-		}
-	}
-	for _, e := range list {
-		if e.kind == "tap" {
-			continue
-		}
-		var lines []string
-		tap := ""
-		if strings.Count(e.name, "/") >= 2 {
-			tap = e.name[:strings.LastIndex(e.name, "/")]
-		}
-		if tap != "" && taps[tap] {
-			lines = append(lines, `tap "`+tap+`"`)
-		}
-		var line, remove string
-		switch e.kind {
-		case "formula":
-			// A formula from a third-party tap needs trusting before brew
-			// loads it.
-			line, remove = `brew "`+e.name+`"`, "brew uninstall "+e.name
-			if tap != "" {
-				line += ", trusted: true"
-			}
-		case "cask":
-			line, remove = `cask "`+e.name+`"`, "brew uninstall --cask "+e.name
-		default:
-			fmt.Fprintf(&b, "\n  %s %s\n", e.kind, e.name)
-			continue
-		}
-		b.WriteString(keepRemove(e.kind+" "+e.name, remove, append(lines, line)))
-	}
-	for _, e := range list {
-		if e.kind != "tap" {
-			continue
-		}
-		var from []string
-		for _, other := range list {
-			if strings.HasPrefix(other.name, e.name+"/") {
-				from = append(from, other.name)
-			}
-		}
-		if len(from) > 0 {
-			fmt.Fprintf(&b, "\n  tap %s\n", e.name)
-			fmt.Fprintf(&b, "    kept along with any formula or cask from it that you keep\n")
-			fmt.Fprintf(&b, "    remove:               brew untap %s, after removing %s\n", e.name, strings.Join(from, ", "))
-		} else {
-			b.WriteString(keepRemove("tap "+e.name, "brew untap "+e.name, []string{`tap "` + e.name + `"`}))
-		}
-	}
-	return b.String()
 }
 
 // Install runs brew bundle over each Brewfile, on stdin, each a logged

@@ -383,7 +383,7 @@ test_bootstrap_says_where_unlisted_packages_came_from_only_when_there_are_some()
   assert_not_contains "$out" "before the bootstrap"
   export STUB_BREW_UNLISTED=extra
   run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "Homebrew: installed but not listed" "They were on this Mac before the bootstrap" "formula extra"
+  assert_order "$out" "The Homebrew items installed but not listed were on this Mac before the bootstrap" "── Homebrew (1) " "1.   formula extra"
 }
 
 # The bioutil stub reports a finger enrolled.

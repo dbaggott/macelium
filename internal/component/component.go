@@ -260,8 +260,9 @@ type Component interface {
 	// Warnings returns what the last Check needs the operator to know, a
 	// line each, such as what it could not compare.
 	Warnings() []string
-	// Plan returns plan's sections for what the last Check found, and the
-	// warnings about them.
+	// Plan returns plan's sections for what the last Check found that the
+	// item lists plan shares with apply do not show, such as the commits
+	// the checkout lacks, and the warnings about them.
 	Plan(env *Env) ([]Section, []string)
 }
 

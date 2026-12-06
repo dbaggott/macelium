@@ -229,12 +229,13 @@ func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 	c.macos.Found(items)
 }
 
+// Plan returns only the warnings: plan lists the settings as apply does.
 func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 	var warnings []string
 	if c.macos.Result == component.Skipped && paths.IsFile(settings.LocalList(env.Home)) {
 		warnings = append(warnings, "macelium reads ~/.config/macelium/macos.local.sh only with the state repo's settings list, and "+env.Settings+" does not exist: its settings are not checked or written")
 	}
-	return []component.Section{{Text: component.List("macOS settings", component.Summaries(c.macos.Items))}}, warnings
+	return nil, warnings
 }
 
 // Restore writes the settings items name, when the plan found any: every

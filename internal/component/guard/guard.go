@@ -247,8 +247,9 @@ func (c *Component) SkipName(item component.Item) string {
 	return "Skip for now, leaving " + checks[hookName(item)] + " unchecked"
 }
 
+// Plan returns nothing: plan lists the hooks as apply does.
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
-	return []component.Section{{Text: component.List("Guard hooks (the secret scan of commits and pushes made by hand)", component.Summaries(c.guard.Items))}}, nil
+	return nil, nil
 }
 
 // Restore installs the hooks items name.

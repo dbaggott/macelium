@@ -83,15 +83,7 @@ func (s *Session) Apply() int {
 	}
 	secs, silent := sections(s.triageEntries())
 	upgrades := s.upgradeItems()
-	// Read before the warnings print, so a chezmoi diff that fails is one
-	// of them.
-	for _, sec := range secs {
-		for _, e := range sec.entries {
-			if e.item.Target != "" {
-				s.diffs()
-			}
-		}
-	}
+	s.readDiffs(secs)
 	awaiting, held := s.awaitingSections()
 	work := len(secs)+len(silent)+len(upgrades) > 0
 	line := s.overview(secs, silent, len(upgrades))

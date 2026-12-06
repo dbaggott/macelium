@@ -133,10 +133,30 @@ func matchesLine(held int) string {
 	return "No changes. This machine matches the state repo."
 }
 
+// printPlan prints the components' own sections, then apply's lists of
+// what differs, without its questions: each section's, the silent entries',
+// which apply installs without asking, and the upgrades'. The items
+// awaiting their pull requests, the advisory sections, the failed checks,
+// the warnings and the tally follow.
 func (s *Session) printPlan() {
 	main, advisory, warnings := s.planSections()
+	secs, silent := sections(s.triageEntries())
+	upgrades := s.upgradeItems()
+	s.readDiffs(secs)
 	awaiting, held := s.awaitingSections()
-	for _, text := range append(append(main, awaiting), advisory...) {
+	for _, text := range main {
+		s.printf("%s", text)
+	}
+	for _, sec := range secs {
+		s.printSection(sec)
+	}
+	if len(silent) > 0 {
+		s.printSilent(silent)
+	}
+	if len(upgrades) > 0 {
+		s.printUpgrades(upgrades)
+	}
+	for _, text := range append([]string{awaiting}, advisory...) {
 		s.printf("%s", text)
 	}
 	s.printFailedChecks()

@@ -17,8 +17,7 @@ test_hooks_run_on_first_apply() {
   hooks_state
   run plan
   assert_status 2
-  assert_contains "$out" "Apps hooks"
-  assert_contains "$out" "run one (not run on this machine yet)"
+  assert_order "$out" "── Apps (1)" "1.   run one (not run on this machine yet)"
   assert_contains "$out" "1 to change"
 
   run_tty t y -- "$tool" apply
