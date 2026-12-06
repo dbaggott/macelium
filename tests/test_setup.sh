@@ -1133,6 +1133,23 @@ test_setup_guided_pushes_nothing_when_the_review_is_declined() {
   assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
+test_setup_guided_shows_the_whole_diff_then_asks_the_review_again() {
+  guided_mac
+  export STUB_GH_LOGIN=me
+  local checkout=$HOME/.local/share/macelium/macelium-state
+  macelium-setup --init "$checkout"
+  seq -f 'line %g' 40 >"$checkout/long"
+  run_tty '' me '' '' d --after "line 40" n -- macelium-setup
+  assert_status 0
+  assert_order "$out" "  │ line 30" "Commit this and push it to me/macelium-state?" "Show the whole diff" \
+    "  │ line 40" "Commit this and push it to me/macelium-state?" "Nothing was committed or pushed."
+  sed -n '/line 40/,$p' "$out" >"$sandbox/asked-again"
+  assert_not_contains "$sandbox/asked-again" "Show the whole diff"
+  [[ -z $(git -C "$checkout" rev-list --all) ]] || fail "it committed"
+  assert_not_contains "$STUB_LOG" "gh repo create"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
+}
+
 test_setup_guided_stops_at_end_of_file_on_the_review() {
   guided_mac
   export STUB_GH_LOGIN=me

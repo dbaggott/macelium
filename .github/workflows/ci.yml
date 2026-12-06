@@ -540,12 +540,10 @@ jobs:
           script -q /dev/null macelium plan </dev/null | tr -d '\r' | tee "$plan" || status=$?
           echo "plan exited $status"
           [[ $status != 1 ]]
-          for heading in "Files" "Homebrew: listed but not installed" "Homebrew: installed but not listed — keep or remove each"; do
-            if grep -qxF "$heading" "$plan"; then
-              echo "A1: plan lists differences under $heading"
-              exit 1
-            fi
-          done
+          if grep -E '── (Files|Homebrew|Installed without asking) \(' "$plan"; then
+            echo "A1: plan lists differences under the headings above"
+            exit 1
+          fi
 
           # A second run finds this Mac set up from the clone, and sets it up
           # again from there with no capture and no push.

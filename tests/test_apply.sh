@@ -509,9 +509,6 @@ test_apply_marks_no_upgrade_running_when_the_check_fails() {
   assert_not_contains "$out" "(running)"
 }
 
-# A dotfile's line says which side changed and how, in that side's
-# counts; its screen shows its diff with the sides labeled, in a gutter, cut
-# short when long, and d shows it all, then the choices again.
 test_apply_shows_a_change_of_mode_alone() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$' M .run\n'
@@ -521,6 +518,9 @@ test_apply_shows_a_change_of_mode_alone() {
   assert_not_contains "$out" "only on this Mac"
 }
 
+# A dotfile's line says which side changed and how, in that side's
+# counts; its screen shows its diff with the sides labeled, in a gutter, cut
+# short when long, and d shows it all, then the choices again.
 test_apply_shows_a_files_diff_with_its_sides_labeled() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$'MM .zshrc\n M .vimrc\n'
