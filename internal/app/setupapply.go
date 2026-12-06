@@ -99,6 +99,7 @@ func (s *Session) setupApply(captured bool) int {
 		switch c := c.(type) {
 		case *brew.Component:
 			c.KeepSelfLine()
+			c.GoOnPastFailures()
 		case *dotfiles.Component:
 			c.ScriptsApart()
 		}
@@ -106,7 +107,13 @@ func (s *Session) setupApply(captured bool) int {
 	if t.upgrade() && len(t.heldBack) > 0 {
 		s.holdBack(t.heldBack)
 	}
-	stopped := s.execute(t.decisions, t.upgrade()) != 0
+	stopped := false
+	if t.changes {
+		stopped = s.execute(t.decisions, t.upgrade()) != 0
+	} else {
+		// The apps hooks may run brew bundle, which is to upgrade nothing.
+		s.prepareRestores(false)
+	}
 	if s.setup.recheckApps {
 		s.recheckApps()
 	}
@@ -126,11 +133,18 @@ func (s *Session) setupFailedChecks() {
 				s.println("\nCould not fetch " + s.stateRepoName() + ", so this Mac is set up from the checkout as it is: " + strings.SplitN(check.Detail, "\n", 2)[0])
 			case c.Name() == "apps":
 				s.setup.recheckApps = true
+				s.printFailedCheck(check)
 			default:
 				s.leaveAlone(c, check)
 			}
 		}
 	}
+}
+
+// leavesAlone reports whether this run is setup's and leaves c alone, its
+// check having failed.
+func (s *Session) leavesAlone(c component.Component) bool {
+	return s.setup != nil && s.setup.skipped[c]
 }
 
 // leaveAlone leaves c alone for the rest of setup, for its check that
@@ -153,7 +167,7 @@ func (s *Session) leaveAlone(c component.Component, check *component.Check) {
 // entry offers to update it.
 func (s *Session) setupEntries() (entries []entry, auto []decision) {
 	for _, e := range s.triageEntries() {
-		if s.setup.skipped[e.c] || s.setup.recheckApps && e.c.Name() == "apps" || e.c.Name() == "guard" {
+		if s.leavesAlone(e.c) || s.setup.recheckApps && e.c.Name() == "apps" || e.c.Name() == "guard" {
 			continue
 		}
 		if s.setup.blocked != "" {

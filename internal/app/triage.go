@@ -345,6 +345,16 @@ func forAllMacs(decisions []decision, c component.Component) []component.Item {
 	return append(chosen(decisions, c, component.AdoptAll), chosen(decisions, c, component.MergeBoth)...)
 }
 
+// prepareRestores readies every component for what runs next, upgrade
+// being whether brew bundle may upgrade.
+func (s *Session) prepareRestores(upgrade bool) {
+	for _, c := range s.components {
+		if p, ok := c.(component.Preparer); ok {
+			p.PrepareRestore(upgrade)
+		}
+	}
+}
+
 // execute carries out the decisions: this Mac's overlay writes, the
 // restores in registry order, then one change set for every adoption for
 // every Mac, after whose push the dotfiles it changed are brought in line.
@@ -386,11 +396,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		s.stopKeeping(why, overlays)
 		return 1
 	}
-	for _, c := range s.components {
-		if p, ok := c.(component.Preparer); ok {
-			p.PrepareRestore(upgrade)
-		}
-	}
+	s.prepareRestores(upgrade)
 
 	// 1. This Mac's overlays.
 	for _, c := range s.components {
@@ -460,7 +466,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	// RestoreShared.
 	for _, c := range s.components {
 		r, ok := c.(component.Restorer)
-		if !ok || s.setup != nil && s.setup.skipped[c] {
+		if !ok || s.leavesAlone(c) {
 			continue
 		}
 		items := chosen(decisions, c, component.Restore)

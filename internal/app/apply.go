@@ -124,8 +124,11 @@ func (s *Session) updateCheckout() bool {
 type triaged struct {
 	decisions          []decision
 	upgrades, heldBack []component.Item
-	// nothing is a Mac with nothing to decide.
+	// nothing is a Mac with nothing to decide or run.
 	nothing bool
+	// changes is whether some decision or upgrade is to be carried out.
+	// Without one, setup's go-ahead is for its second apps check alone.
+	changes bool
 }
 
 // upgrade reports whether brew bundle may upgrade: some upgrade was chosen.
@@ -140,12 +143,15 @@ func (s *Session) triage(entries []entry, auto []decision, warnings []string) (t
 	secs, silent := sections(entries)
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
-	work := len(secs)+len(silent)+len(upgrades)+len(auto) > 0
+	differs := len(secs)+len(silent)+len(upgrades)+len(auto) > 0
+	recheck := s.setup != nil && s.setup.recheckApps
 	line := s.overview(secs, silent, auto, len(upgrades))
 	s.println()
 	switch {
-	case work:
+	case differs:
 		s.println(line)
+	case recheck:
+		s.println(strings.TrimSpace("Nothing else to apply. " + line))
 	case line != "":
 		// Only a Summarizer's sentence, such as the commits the checkout lacks.
 		s.println("Nothing to apply. " + line)
@@ -153,14 +159,17 @@ func (s *Session) triage(entries []entry, auto []decision, warnings []string) (t
 		s.println(noChangesLine)
 	}
 	s.printPlanWarnings(warnings)
-	if !work {
+	if !differs && !recheck {
 		t.nothing = true
 		return t, 0, false
 	}
 	var decisions []decision
-	if s.setup != nil {
+	switch {
+	case !differs:
+		ok = true
+	case s.setup != nil:
 		decisions, status, ok = s.setupDecide(secs, silent, auto)
-	} else {
+	default:
 		decisions, status, ok = s.decide(secs, silent)
 	}
 	if !ok {
@@ -175,18 +184,21 @@ func (s *Session) triage(entries []entry, auto []decision, warnings []string) (t
 		}
 		s.recordUpgrades(upgrades, answer, t.upgrades, t.heldBack)
 	}
-	changes := t.upgrade()
+	t.changes = t.upgrade()
 	for _, d := range decisions {
-		changes = changes || d.choice != component.Skip
+		t.changes = t.changes || d.choice != component.Skip
 	}
-	if !changes {
+	if !t.changes && !recheck {
 		s.println("\nNo changes made.")
 		s.recordEnd("Outcome: no changes made.")
 		return t, 0, false
 	}
 	// A skipped item a restore would still change, or an adopted one no edit
 	// can stop it changing, stops before anything runs.
-	refused := s.cannotSkip(decisions, component.Skip)
+	var refused []decided
+	if t.changes {
+		refused = s.cannotSkip(decisions, component.Skip)
+	}
 	for _, r := range s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal) {
 		if noEdit(r) {
 			refused = append(refused, r)
@@ -205,7 +217,7 @@ func (s *Session) triage(entries []entry, auto []decision, warnings []string) (t
 		return t, 1, false
 	}
 	s.printReady(decisions, t.upgrades, t.heldBack)
-	if s.setup != nil && s.setup.recheckApps {
+	if recheck {
 		s.println("  " + recheckAppsLine)
 	}
 	s.println()

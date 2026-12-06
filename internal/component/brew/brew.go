@@ -71,6 +71,8 @@ type Component struct {
 	// its upgrade (KeepSelfLine), and whether this run's restore runs it on
 	// its own for that, as the other upgrades run.
 	keepSelfLine, selfLineAlone bool
+	// Whether Restore goes on past a step that fails (GoOnPastFailures).
+	goOn bool
 	// held are the upgrades apply holds back while it runs the rest.
 	held []entry
 	// edits are the option edits that keep what this Mac has, by the key
@@ -771,43 +773,37 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 	return nil, warnings
 }
 
-// Install runs brew bundle over each Brewfile, on stdin, each a logged
-// step of its own: the state repo's, less the entries this Mac excludes,
-// then the local one. A step that fails stops those after it when stop is
-// set. It returns the name of the step that stopped them, or of the last
-// that failed.
-func Install(x component.Executor, env *component.Env, stop bool) string {
-	return install(x, env, stop, nil)
-}
-
 // entryRef names a Brewfile entry by its word and name.
 type entryRef struct{ word, name string }
 
-// install is Install with the entries leave names left out of both
-// Brewfiles, warning of any it could not leave out.
-func install(x component.Executor, env *component.Env, stop bool, leave []entryRef) string {
+// install runs brew bundle over each Brewfile, on stdin, each a logged
+// step of its own: the state repo's, less the entries this Mac excludes,
+// then the local one. It leaves the entries leave names out of both,
+// warning of any it could not leave out. A step that fails stops those
+// after it when stop is set. It returns the names of the steps that failed.
+func install(x component.Executor, env *component.Env, stop bool, leave []entryRef) []string {
 	if !paths.Exists(env.Brewfile) {
-		return ""
+		return nil
 	}
 	left := map[entryRef]bool{}
-	failed := ""
+	var failed []string
 	const sharedStep = "brew bundle, the state repo's Brewfile"
 	if shared, err := SharedBrewfile(env); err != nil {
 		x.FailedStep(sharedStep, err.Error())
-		failed = sharedStep
+		failed = append(failed, sharedStep)
 	} else if x.LoggedStepInput(sharedStep, leaveOut(shared, leave, left), "brew", "bundle", "--file=-") != 0 {
-		failed = sharedStep
+		failed = append(failed, sharedStep)
 	}
-	if failed != "" && stop {
+	if len(failed) > 0 && stop {
 		return failed
 	}
 	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
 		const localStep = "brew bundle, this machine's Brewfile.local"
 		if data, err := os.ReadFile(local); err != nil {
 			x.FailedStep(localStep, err.Error())
-			failed = localStep
+			failed = append(failed, localStep)
 		} else if x.LoggedStepInput(localStep, leaveOut(string(data), leave, left), "brew", "bundle", "--file=-") != 0 {
-			failed = localStep
+			failed = append(failed, localStep)
 		}
 	}
 	for _, e := range leave {
@@ -922,7 +918,9 @@ func mentions(text string, e entryRef) bool {
 // with pin: true, then makes each destructive restore chosen: uninstalls
 // the unlisted packages, then untaps the unlisted taps. An item chosen to restore the shared value has
 // had this Mac's override removed already, so the Brewfiles say whether
-// its entry is still pinned.
+// its entry is still pinned. A step that fails stops those after it, or,
+// with GoOnPastFailures, only the destructive restores, since what failed
+// to install may be what replaces a package to uninstall.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	chosen := map[string]bool{}
 	for _, item := range items {
@@ -950,16 +948,23 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 			x.Warn(strings.TrimSuffix(item.Summary, ".") + " was not restored: brew bundle would also have restored " + strings.TrimSuffix(why, ".") + ", which was not chosen")
 		}
 	}
-	if failed := install(x, env, true, leave); failed != "" {
-		return errors.New(failed + " failed")
+	var failures []string
+	for _, step := range install(x, env, !c.goOn, leave) {
+		failures = append(failures, step+" failed")
 	}
-	if c.selfLineAlone {
+	if c.selfLineAlone && (c.goOn || len(failures) == 0) {
 		if err := runSelfLine(x, env); err != nil {
-			return err
+			failures = append(failures, err.Error())
 		}
 	}
-	if err := pin(x, env, items); err != nil {
-		return err
+	if c.goOn || len(failures) == 0 {
+		failures = append(failures, pin(x, env, items, !c.goOn)...)
+	}
+	if len(failures) > 0 {
+		if slices.ContainsFunc(items, func(item component.Item) bool { return item.Kind == component.Unlisted }) {
+			failures = append(failures, "nothing was uninstalled or untapped")
+		}
+		return errors.New(strings.Join(failures, "; "))
 	}
 	for _, taps := range []bool{false, true} {
 		for _, item := range items {
@@ -984,8 +989,9 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 }
 
 // pin runs brew pin for each pin item of items whose entry the Brewfiles
-// still list with pin: true.
-func pin(x component.Executor, env *component.Env, items []component.Item) error {
+// still list with pin: true, stopping at one that fails when stop is set.
+// It returns what failed.
+func pin(x component.Executor, env *component.Env, items []component.Item, stop bool) []string {
 	type pinning struct {
 		entry entryRef
 		flag  string
@@ -1003,9 +1009,10 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 	}
 	brewfiles, err := Brewfiles(env)
 	if err != nil {
-		return err
+		return []string{err.Error()}
 	}
 	listed := pinEntries(brewfiles)
+	var failed []string
 	for _, p := range pins {
 		if !slices.Contains(listed, p.entry) {
 			continue
@@ -1013,10 +1020,13 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 		argv := []string{"brew", "pin", p.flag, p.entry.name}
 		step := strings.Join(argv, " ")
 		if x.LoggedStep(step, argv...) != 0 {
-			return errors.New(step + " failed")
+			failed = append(failed, step+" failed")
+			if stop {
+				break
+			}
 		}
 	}
-	return nil
+	return failed
 }
 
 // PrepareRestore keeps every step from upgrading when the plan has no
@@ -1058,6 +1068,10 @@ func (c *Component) PrepareRestore(upgrade bool) {
 // back from its upgrade alone: setup's, whose line starts the drift check's
 // service on a new Mac.
 func (c *Component) KeepSelfLine() { c.keepSelfLine = true }
+
+// GoOnPastFailures has Restore go on past a step that fails: setup's, so
+// that one bad cask leaves the rest of a new Mac set up.
+func (c *Component) GoOnPastFailures() { c.goOn = true }
 
 // IsSelfService reports whether an item is macelium's own service, which
 // its Brewfile line starts.

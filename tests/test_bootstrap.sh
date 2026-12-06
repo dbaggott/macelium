@@ -619,6 +619,49 @@ test_bootstrap_leaves_a_component_whose_check_failed_alone_and_exits_1() {
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
 }
 
+test_bootstrap_offers_no_upgrades_of_homebrew_when_it_leaves_it_alone() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=$' A .zshrc\n' STUB_BREW_OUTDATED='Formula hello' STUB_BREW_CLEANUP_FAILS=1
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$out" "Setup leaves Homebrew as it is." "── Ready to apply" "    ~/.zshrc" "Go ahead?" "failed  Homebrew check"
+  assert_not_contains "$out" "Homebrew upgrade"
+  assert_not_contains "$out" "Upgrade 1 Homebrew package"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
+}
+
+# Makes a state repo with an app whose check always fails, and whose hook is
+# pending, and any files named.
+failing_app() {
+  make_state macelium.conf $'contract 1\n' apps/one/check $'echo "one is broken" >&2; exit 1\n' \
+    apps/one/after-apply $'echo "one: after-apply ran NO_UPGRADE=${HOMEBREW_BUNDLE_NO_UPGRADE:-}" >>"$STUB_LOG"\n' "$@"
+  chmod +x "$state/apps/one/check" "$state/apps/one/after-apply"
+}
+
+test_bootstrap_checks_the_apps_again_when_nothing_else_differs_once_it_has_the_go_ahead() {
+  failing_app
+  run_tty n -- "$harness" __bootstrap "$state"
+  assert_order "$out" "one is broken" "Go ahead?" "No changes made."
+  assert_not_contains "$STUB_LOG" "after-apply ran"
+  run_tty y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_not_contains "$out" "No changes. This machine matches"
+  assert_not_contains "$out" "How do you want to set up this Mac?"
+  assert_order "$out" "one is broken" "Nothing else to apply." "── Ready to apply" "The apps check failed, so it runs again" "Go ahead?" \
+    "Steps:" "failed  Apps check" "ok      Apps hooks" "Bootstrap finished with 1 failed"
+  assert_contains "$STUB_LOG" "one: after-apply ran NO_UPGRADE=1"
+}
+
+test_bootstrap_checks_the_apps_again_when_everything_else_is_skipped() {
+  failing_app Brewfile $'brew "hello"\n'
+  export STUB_BREW_UNLISTED=extra
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$out" "── Ready to apply" "Go ahead?" "failed  Apps check"
+  assert_contains "$STUB_LOG" "one: after-apply ran"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
+}
+
 # A state repo this Mac can't push to does not stop setup.
 
 test_bootstrap_finishes_with_a_state_repo_that_blocks_pushes_offering_nothing_that_updates_it() {
@@ -674,4 +717,16 @@ test_setup_offers_the_self_upgrade_once_and_kept_back_still_runs_its_own_line() 
   assert_order "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=macelium dbaggott/tap/macelium" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
   [[ $(tail -n 1 "$STUB_BREW_STDIN") == 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always' ]] ||
     fail "the last brew bundle read: $(tail -n 2 "$STUB_BREW_STDIN")"
+}
+
+test_setup_goes_on_past_a_failed_bundle_to_brewfile_local_and_its_own_line() {
+  make_outdated_self_listed
+  mkdir -p "$HOME/.config/macelium"
+  printf 'brew "mine"\n' >"$HOME/.config/macelium/Brewfile.local"
+  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello' STUB_BREW_BUNDLE_FAILS=1
+  chezmoi_config "$state"
+  run_tty p --after "Set it up again from there" '' --after "How do you want to set up this Mac?" i u y -- "$tool" setup
+  assert_status 1
+  assert_order "$out" "Steps:" "failed  brew bundle, the state repo's Brewfile" "failed  brew bundle, this machine's Brewfile.local" \
+    "failed  brew bundle, macelium's own line, without its upgrade" "Bootstrap finished with 3 failed"
 }
