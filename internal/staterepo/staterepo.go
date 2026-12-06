@@ -594,11 +594,10 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	if choice != 2 {
 		return false, nil
 	}
-	if err := appendLines(ignore, f.Fingerprints); err != nil {
-		return false, err
-	}
-	c.Include(".gitleaksignore")
-	return true, nil
+	err = c.Edit(func(string) ([]string, error) {
+		return []string{".gitleaksignore"}, appendLines(ignore, f.Fingerprints)
+	})
+	return err == nil, err
 }
 
 // showFailure prints what a failed scan printed, and returns its error.

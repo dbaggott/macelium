@@ -333,6 +333,40 @@ func TestAFindingStopsTheCommitUntilItsFingerprintJoinsIt(t *testing.T) {
 	}
 }
 
+// Declined after the fingerprint remedy, a change set discards the
+// .gitleaksignore it wrote, which would stop every later commit.
+func TestADeclinedFingerprintIsDiscarded(t *testing.T) {
+	for _, held := range []string{"", "other:generic-api-key:1\n"} {
+		root, _ := sandbox(t)
+		ignore := filepath.Join(root, ".gitleaksignore")
+		if held != "" {
+			write(t, ignore, held)
+			git(t, root, "add", ".gitleaksignore")
+			git(t, root, "commit", "-q", "-m", "allowlist")
+			git(t, root, "push", "-q")
+		}
+		t.Setenv("STUB_GITLEAKS_FINDS", "1")
+		c := edited(t, root, &ui{choice: 2, no: true})
+		if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); !errors.Is(err, ErrDeclined) {
+			t.Fatalf("err %v", err)
+		}
+		if err := c.Discard(); err != nil {
+			t.Fatal(err)
+		}
+		if got := git(t, root, "status", "--porcelain"); got != "" {
+			t.Errorf("status %q", got)
+		}
+		if held != "" && read(t, ignore) != held {
+			t.Errorf(".gitleaksignore %q", read(t, ignore))
+		}
+
+		t.Setenv("STUB_GITLEAKS_FINDS", "")
+		if err := edited(t, root, &ui{}).Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); err != nil {
+			t.Errorf("a later commit: %v", err)
+		}
+	}
+}
+
 func TestTheReviewDefaultsToNoForAPublicRepo(t *testing.T) {
 	root, _ := sandbox(t)
 	u := &ui{no: true}

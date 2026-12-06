@@ -245,8 +245,8 @@ func (s *Session) offerCapture(rel, local, visibility string) (kept, moved strin
 	return kept, "", true
 }
 
-// A line that stands on its own in a zshrc, when its quotes are closed and
-// no backslash continues it: an unindented assignment, export or alias, or a
+// A line that stands on its own in a zshrc, when it closes what it opens and
+// nothing continues it: an unindented assignment, export or alias, or a
 // comment. An indented one may be all a function or an if holds.
 var zshrcStatement = regexp.MustCompile(`^(export[ \t]+|alias[ \t]+)?[[:alnum:]_.-]+=|^[ \t]*#`)
 
@@ -254,10 +254,33 @@ var zshrcStatement = regexp.MustCompile(`^(export[ \t]+|alias[ \t]+)?[[:alnum:]_
 // to another file without breaking either.
 func standsAlone(gitconfig bool, lines []string, n int) bool {
 	line := lines[n-1]
-	if strings.HasSuffix(line, `\`) || (n > 1 && strings.HasSuffix(lines[n-2], `\`)) {
+	if continues(gitconfig, line) || (n > 1 && continues(gitconfig, lines[n-2])) {
 		return false
 	}
-	return gitconfig || (zshrcStatement.MatchString(line) && strings.Count(line, `"`)%2 == 0 && strings.Count(line, "'")%2 == 0)
+	return gitconfig || (zshrcStatement.MatchString(line) && closed(line))
+}
+
+// continues reports whether the line after this one in a zshrc or a
+// gitconfig goes on with it.
+func continues(gitconfig bool, line string) bool {
+	if strings.HasSuffix(line, `\`) {
+		return true
+	}
+	line = strings.TrimRight(line, " \t")
+	return !gitconfig && (strings.HasSuffix(line, "|") || strings.HasSuffix(line, "&&"))
+}
+
+// closed reports whether a zshrc line closes every quote, substitution,
+// array and block it opens, and starts no heredoc. It counts characters
+// without parsing them, so it also refuses a line with a quoted "(".
+func closed(line string) bool {
+	for _, quote := range []string{`"`, "'", "`"} {
+		if strings.Count(line, quote)%2 != 0 {
+			return false
+		}
+	}
+	return strings.Count(line, "(") == strings.Count(line, ")") &&
+		strings.Count(line, "{") == strings.Count(line, "}") && !strings.Contains(line, "<<")
 }
 
 // findSecrets returns the numbers of the lines that look like secrets, to
