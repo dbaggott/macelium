@@ -24,6 +24,14 @@ macelium refuses a state repo written to a newer contract than its own.
   state repo's `git fetch`, as when the Mac is offline, even if it found
   drift. The log line then has `notified=no`.
 
+## 0.39.1
+
+- `apply` and `plan` on a Mac with no state repo say to run `macelium setup`
+  and stop, where they offered a macelium upgrade and then printed the same
+  error for every check. When chezmoi's config names a checkout that can't be
+  found, they say that it may have been moved or deleted, and why it wasn't
+  found.
+
 ## 0.39.0
 
 - `setup` puts the state repo in `~/.local/share/macelium/<repo>` by default
