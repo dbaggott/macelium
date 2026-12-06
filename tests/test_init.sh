@@ -450,3 +450,18 @@ test_init_takes_no_config_and_an_empty_source_directory() {
   mkdir -p "$HOME/.local/share/chezmoi"
   assert_init_passes "$sandbox/new"
 }
+
+test_init_captures_owner_only_files_and_directories_as_private() {
+  init_mac
+  git_user
+  home_file .zshrc $'alias ll="ls -l"\n'
+  home_file .config/mise/config.toml $'[tools]\n'
+  chmod 700 "$HOME/.config"
+  chmod 755 "$HOME/.config/mise"
+  chmod 644 "$HOME/.config/mise/config.toml" "$HOME/.gitconfig"
+  chmod 600 "$HOME/.zshrc"
+  run_tty '' '' y y y -- "$harness" __capture "$repo"
+  assert_status 0
+  [[ -f $repo/home/private_dot_zshrc && -f $repo/home/private_dot_config/mise/config.toml && -f $repo/home/dot_gitconfig.tmpl ]] ||
+    fail "captured: $(git -C "$repo" ls-files)"
+}

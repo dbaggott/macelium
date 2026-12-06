@@ -21,7 +21,7 @@ func TestSyncCapturedLeavesAFileChangedSinceTheCapture(t *testing.T) {
 	write(filepath.Join(home, ".zshrc"), "edited since\n", 0o644)
 	write(filepath.Join(home, ".gitconfig"), "as captured\n", 0o644)
 
-	s := &Session{home: home, Out: io.Discard, Err: io.Discard, captured: map[string]string{".zshrc": "as captured", ".gitconfig": "as captured"}}
+	s := &Session{home: home, Out: io.Discard, Err: io.Discard, capturedFiles: map[string]string{".zshrc": "as captured", ".gitconfig": "as captured"}}
 	s.syncCaptured()
 	got, _ := os.ReadFile(calls)
 	if want := "apply --force --recursive=false " + filepath.Join(home, ".gitconfig") + "\n"; string(got) != want {

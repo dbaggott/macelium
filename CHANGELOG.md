@@ -19,8 +19,10 @@ macelium refuses a state repo written to a newer contract than its own.
   connects this Mac to the repo, updates the captured files to match it,
   starts macelium's drift check, and names `macelium apply` as the next step,
   which offers the Homebrew upgrades. It leaves to `apply` a captured file that
-  is a symlink or changed since. Setting up from an existing state repo
-  goes on as before.
+  is a symlink, changed since, or would become readable by more users. Setting
+  up from an existing state repo goes on as before.
+- A captured file only you can read stays private in the state repo
+  (`private_`), as does a directory it is in.
 - `setup` says "setup" where it said "bootstrap", and its log is now
   `~/Library/Logs/macelium-setup.log`.
 - `setup` shows `chezmoi init` and the guard hooks as one step, "Connecting

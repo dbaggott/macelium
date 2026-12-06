@@ -37,10 +37,11 @@ func (s *Session) FinishCapture(checkout string) bool {
 // them: loading their .local file, and without the secrets moved there. It
 // leaves to apply, which asks, a file changed since it was captured.
 func (s *Session) syncCaptured() {
-	var targets []string
-	for rel, content := range s.captured {
+	var targets, synced []string
+	for rel, content := range s.capturedFiles {
 		if on, ok := s.targetsOf(rel); ok && readTrimmed(filepath.Join(s.home, rel)) == content {
 			targets = append(targets, on...)
+			synced = append(synced, rel)
 		}
 	}
 	if len(targets) == 0 {
@@ -51,17 +52,31 @@ func (s *Session) syncCaptured() {
 	if out, status := run.Capture(nil, "chezmoi", args...); status != 0 {
 		s.recordStep("Captured files", "failed")
 		s.println(run.Failure("chezmoi apply", out, status))
+		return
+	}
+	for _, rel := range synced {
+		delete(s.capturedFiles, rel)
 	}
 }
 
 // targetsOf returns the path of a file under the home directory and those of
 // the directories it is in there, each a target of chezmoi's. It fails when
-// one is a symlink, which chezmoi would replace.
+// one is a symlink, which chezmoi would replace, or has a mode chezmoi would
+// open to more users.
 func (s *Session) targetsOf(rel string) ([]string, bool) {
 	var targets []string
 	for ; rel != "."; rel = filepath.Dir(rel) {
 		path := filepath.Join(s.home, rel)
-		if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink != 0 {
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			return nil, false
+		}
+		// What chezmoi gives a target not marked private (sourceName).
+		mode := os.FileMode(0o644)
+		if info.IsDir() {
+			mode = 0o755
+		}
+		if !ownerOnly(info) && mode&0o077&^info.Mode().Perm() != 0 {
 			return nil, false
 		}
 		targets = append(targets, path)

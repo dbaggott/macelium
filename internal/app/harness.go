@@ -118,9 +118,9 @@ func HarnessBootstrap(version, checkout string) int {
 // as they are now.
 func HarnessFinishCapture(version, checkout string, files []string) int {
 	s := NewSession("setup", version)
-	s.captured = map[string]string{}
+	s.capturedFiles = map[string]string{}
 	for _, rel := range files {
-		s.captured[rel] = readTrimmed(filepath.Join(s.home, rel))
+		s.capturedFiles[rel] = readTrimmed(filepath.Join(s.home, rel))
 	}
 	u := &setup{Session: s, path: checkout, captured: len(files) > 0}
 	u.name = "me/state"

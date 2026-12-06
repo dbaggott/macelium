@@ -666,8 +666,8 @@ func (u *setup) endCapture() int {
 	switch {
 	case failed:
 		next = "It offers to fix what failed above,\nand to upgrade any out-of-date Homebrew packages."
-	case !u.captured:
-		next = "It goes through what has changed since the\ncapture, and offers to upgrade any out-of-date Homebrew packages."
+	case !u.captured || len(u.capturedFiles) > 0:
+		next = "It goes through what still differs on this Mac,\nand offers to upgrade any out-of-date Homebrew packages."
 	}
 	u.ui().Note("Next, run `macelium apply`. " + next)
 	if failed {
@@ -1024,10 +1024,15 @@ func (s *Session) Setup(args []string) int {
 		return 1
 	}
 	term.Banner(s.Out, s.Version)
-	// The formula depends on gitleaks. Only a new state repo is scanned, but
-	// setup checks first, so it never stops partway for want of it.
+	// The formula depends on gitleaks and chezmoi. Only a new state repo is
+	// scanned, but setup checks first, so it never stops partway for want of
+	// either.
 	if !run.Lookable("gitleaks") {
 		s.printError("needs gitleaks to scan a new state repo for secrets: brew install gitleaks")
+		return 1
+	}
+	if !run.Lookable("chezmoi") {
+		s.printError("needs chezmoi to manage your dotfiles: brew install chezmoi")
 		return 1
 	}
 	if status, stop := s.setupSelfUpgrade(args); stop {

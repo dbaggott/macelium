@@ -726,6 +726,15 @@ test_finish_capture_leaves_symlinks_to_apply() {
   run_tty -- "$harness" __finish-capture "$state" .zshrc .config/mise/config.toml
   assert_status 0
   assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_contains "$out" "It goes through what still differs on this Mac"
+}
+
+test_finish_capture_leaves_to_apply_a_mode_it_would_open_up() {
+  captured_state
+  chmod 640 "$HOME/.zshrc"
+  run_tty -- "$harness" __finish-capture "$state" .zshrc
+  assert_status 0
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
 test_finish_capture_of_an_earlier_run_changes_no_file() {
@@ -733,7 +742,7 @@ test_finish_capture_of_an_earlier_run_changes_no_file() {
   run_tty -- "$harness" __finish-capture "$state"
   assert_status 0
   assert_not_contains "$STUB_LOG" "chezmoi apply"
-  assert_order "$out" "==> Starting macelium's drift check" "It goes through what has changed since the"
+  assert_order "$out" "==> Starting macelium's drift check" "It goes through what still differs on this Mac"
 }
 
 test_finish_capture_goes_on_past_a_failure_and_exits_1() {
