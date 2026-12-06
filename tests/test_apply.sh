@@ -497,6 +497,19 @@ test_apply_holds_back_unchecked_upgrades_from_a_chezmoi_scripts_brew_bundle() {
   assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_BREW_SKIP=hello someone/tap/hello"
 }
 
+# An upgrade of a kind brew bundle has no skip list for stays checked, and
+# runs whenever any upgrade does.
+test_apply_keeps_an_upgrade_it_cannot_hold_back_checked() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nnpm "left-pad"\n'
+  export STUB_BREW_OUTDATED=$'Formula hello\nnpm Package left-pad'
+  run_tty e n '' y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "[x] hello" "[x] left-pad   (can't hold back)" "[ ] hello" "[x] left-pad   (can't hold back)" "✔ 1 of 2 checked" \
+    "Upgrade     left-pad" "Hold back   hello" "Apply complete"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=hello"
+  assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
+}
+
 # A cask whose app is running says so, in the list and the checklist, and
 # stays checked.
 test_apply_marks_an_upgrade_whose_app_is_running() {

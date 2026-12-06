@@ -93,3 +93,21 @@ func TestChecklistLinesAreCutToTheTerminalsWidth(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestALockedItemStaysChecked(t *testing.T) {
+	c := checklist()
+	c.Locked = []bool{false, true, false}
+	for _, typed := range []string{"\033[B \r", "n\r", "\033[B  \r"} {
+		var w bytes.Buffer
+		k := newKeys(typed)
+		checked, ok := runChecklist(&w, k.r, k.soon, func(unix.Signal) { t.Fatal("raised a signal") }, c, 80, false)
+		if !ok || !checked[1] {
+			t.Errorf("%q: checked %v, ok %v", typed, checked, ok)
+		}
+	}
+	st := newChecklistState(c)
+	st.press(key{kind: keyLetter, letter: 'n'})
+	if !slices.Equal(st.checked, []bool{false, true, false}) {
+		t.Errorf("n: checked %v", st.checked)
+	}
+}

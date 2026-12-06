@@ -858,7 +858,8 @@ func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.
 	case 2:
 		return nil, items, answer, true
 	}
-	checked, ok := s.checkOrStop(term.Checklist{Items: s.checklistRows(items)})
+	labels, locked := s.checklistRows(items)
+	checked, ok := s.checkOrStop(term.Checklist{Items: labels, Locked: locked})
 	if !ok {
 		return nil, nil, "", false
 	}
@@ -887,9 +888,11 @@ func upgradeRow(item component.Item) (kind, name, versions string) {
 
 // checklistRows are the upgrades as the checklist shows them, a row each
 // with its name, a tap's formula's tap after its short name, its note, and
-// its versions.
-func (s *Session) checklistRows(items []component.Item) []string {
-	rows := make([][]string, len(items))
+// its versions, and which of them no component can hold back, which stay
+// checked, marked so.
+func (s *Session) checklistRows(items []component.Item) (rows []string, locked []bool) {
+	cells := make([][]string, len(items))
+	locked = make([]bool, len(items))
 	for i, item := range items {
 		_, name, versions := upgradeRow(item)
 		if tap, short, tapped := cutLast(name, "/"); tapped {
@@ -898,13 +901,34 @@ func (s *Session) checklistRows(items []component.Item) []string {
 		if item.Note != "" {
 			name += " (" + item.Note + ")"
 		}
-		rows[i] = []string{name, versions}
+		cells[i] = []string{name, versions, ""}
+		if !s.canHoldBack(item) {
+			locked[i] = true
+			cells[i][2] = "(can't hold back)"
+		}
 	}
-	lines := columns(rows)
-	for i, line := range lines {
-		lines[i] = strings.TrimRight(line, " ")
+	// A versions column no upgrade fills would only add space.
+	if !slices.ContainsFunc(cells, func(c []string) bool { return c[1] != "" }) {
+		for i, c := range cells {
+			cells[i] = []string{c[0], c[2]}
+		}
 	}
-	return lines
+	rows = columns(cells)
+	for i, row := range rows {
+		rows[i] = strings.TrimRight(row, " ")
+	}
+	return rows, locked
+}
+
+// canHoldBack reports whether the component that found an upgrade can hold
+// it back while the rest run.
+func (s *Session) canHoldBack(item component.Item) bool {
+	for _, c := range s.components {
+		if h, ok := c.(component.UpgradeHolder); ok && c.Name() == item.Component {
+			return h.CanHoldBack(item)
+		}
+	}
+	return false
 }
 
 // checkOrStop asks a checklist's question, saying the run stopped when it
