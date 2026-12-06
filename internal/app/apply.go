@@ -48,7 +48,19 @@ func (s *Session) Apply() int {
 	if s.manifestFailed {
 		return s.refuseManifest(upgradedFrom)
 	}
-	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
+	// A state repo that would refuse the push stops apply before anything
+	// changes, whether or not this run adopts anything. The check says
+	// nothing of itself, so it runs under the fetch's spinner.
+	var blocked *blockedError
+	s.withSpinner("Fetching the state repo", func() {
+		if blocked = s.checkoutBlocked(); blocked == nil {
+			s.runChecks(true, component.Checkout)
+		}
+	})
+	if blocked != nil {
+		s.stopBlocked(blocked.where, blocked.branch, blocked.blockers, "Nothing was changed. Fix the repo, then run macelium apply again.")
+		return 1
+	}
 	x := s.executor()
 	for _, c := range s.components {
 		u, ok := c.(component.Updater)

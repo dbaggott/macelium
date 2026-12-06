@@ -710,32 +710,32 @@ func (s *Session) dropAdoptedOverrides(adopting []component.Component, adopted [
 
 // adoptReview returns the review of an adoption: its target is the URL the
 // remote pushes to as configured, its pushurl else its url, before any
-// insteadOf rewrites it, and, on github.com, its visibility as gh reports
-// it. Off GitHub, or when gh fails, it shows none and defaults to no.
+// insteadOf rewrites it, and, on a forge, its visibility as the forge
+// reports it. Off a forge, or when the forge can't say, it shows none and
+// defaults to no.
 func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review {
-	remote := pushURL(cs)
+	remote := pushURL(cs.Root, cs.Remote)
 	r := &staterepo.Review{Target: remote, KnownOnly: true}
-	if host, path, ok := parseGitURL(remote); ok && strings.EqualFold(host, "github.com") {
-		// The host, as gh otherwise takes GH_HOST's.
-		if v, status := run.Output("gh", "repo", "view", "github.com/"+path, "--json", "visibility", "--jq", ".visibility"); status == 0 {
-			r.Visibility = strings.ToUpper(strings.TrimSpace(v))
+	if f, path := forgeOf(remote); f != nil {
+		if repo, err := f.Lookup(path); err == nil {
+			r.Visibility = repo.Visibility
 		}
 	}
 	return r
 }
 
-// pushURL returns the URL cs's remote pushes to as configured, its pushurl
-// else its url, before any insteadOf rewrites it, or the remote's name when
-// it has neither.
-func pushURL(cs *staterepo.ChangeSet) string {
-	remote, _ := run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".pushurl")
-	if remote == "" {
-		remote, _ = run.Output("git", "-C", cs.Root, "config", "--get", "remote."+cs.Remote+".url")
+// pushURL returns the URL a checkout's remote pushes to as configured, its
+// pushurl else its url, before any insteadOf rewrites it, or the remote's
+// name when it has neither.
+func pushURL(root, remote string) string {
+	url, _ := run.Output("git", "-C", root, "config", "--get", "remote."+remote+".pushurl")
+	if url == "" {
+		url, _ = run.Output("git", "-C", root, "config", "--get", "remote."+remote+".url")
 	}
-	if remote == "" {
-		remote = cs.Remote
+	if url == "" {
+		url = remote
 	}
-	return remote
+	return url
 }
 
 // adoptLocallyInstead offers, for each adopted item that offers it, to

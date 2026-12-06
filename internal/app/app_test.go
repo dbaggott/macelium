@@ -113,13 +113,30 @@ func TestParseStateRepoTakesOwnerRepoOrAGitURL(t *testing.T) {
 			t.Errorf("%s: ok %v", c.arg, ok)
 			continue
 		}
-		if ok && (r.github != c.github || r.host != c.host || r.repoPath != c.repoPath || r.url != c.url || r.name != c.nm) {
+		if ok && ((r.forge != nil) != c.github || r.host != c.host || r.repoPath != c.repoPath || r.url != c.url || r.name != c.nm) {
 			t.Errorf("%s: got %+v", c.arg, r)
 		}
 	}
 	r, _ := parseStateRepo("me/state")
 	if !r.names("git@github.com:ME/STATE.git") || r.names("https://github.com/me/other") {
 		t.Error("names compares GitHub's paths in any case, and only them")
+	}
+}
+
+func TestForgeOfFindsGitHubInEachURLForm(t *testing.T) {
+	for url, want := range map[string]string{
+		"https://github.com/me/state":          "me/state",
+		"https://GitHub.com/me/state.git":      "me/state",
+		"ssh://git@github.com/me/state.git":    "me/state",
+		"git@github.com:me/state.git":          "me/state",
+		"github-work:me/state":                 "",
+		"https://git.example.org/me/state.git": "",
+		"/Users/me/state.git":                  "",
+	} {
+		f, path := forgeOf(url)
+		if (f != nil) != (want != "") || f != nil && path != want {
+			t.Errorf("%s: forge %v, path %q", url, f, path)
+		}
 	}
 }
 

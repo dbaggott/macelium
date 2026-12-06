@@ -625,9 +625,10 @@ func (c *ChangeSet) author() (name, email string, ok bool) {
 }
 
 // Publish scans the commits the remote lacks and, when they hold no
-// secret, publishes them: with publish, by running it, and otherwise by
-// pushing the branch to the remote, setting its upstream.
-func (c *ChangeSet) Publish(publish func() error) error {
+// secret, runs before, unless it is nil, such as to create the remote, then
+// pushes the branch to the remote, setting its upstream. An error from
+// before stops it with nothing pushed.
+func (c *ChangeSet) Publish(before func() error) error {
 	if err := c.allowlistCommitted(); err != nil {
 		return err
 	}
@@ -641,8 +642,10 @@ func (c *ChangeSet) Publish(publish func() error) error {
 		return ErrFound
 	}
 	fmt.Fprintln(c.ui.Out(), "No secrets detected in the commits to push.")
-	if publish != nil {
-		return publish()
+	if before != nil {
+		if err := before(); err != nil {
+			return err
+		}
 	}
 	c.ui.Heading("Pushing " + c.Root + " to " + c.target)
 	if c.ui.Interactive("git", "-C", c.Root, "push", "-u", c.Remote, "HEAD") != 0 {

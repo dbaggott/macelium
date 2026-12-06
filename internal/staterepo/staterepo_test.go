@@ -140,7 +140,9 @@ func TestGate2ScansWhatNoRemoteBranchHas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Publish(func() error { return nil }); err != nil {
+	// before stops the push, so the scan is all the log holds.
+	stop := errors.New("stop")
+	if err := c.Publish(func() error { return stop }); !errors.Is(err, stop) {
 		t.Fatal(err)
 	}
 	want := "gitleaks git --log-opts=HEAD --not --remotes=origin --no-banner --redact --verbose --log-level warn --exit-code 3 --gitleaks-ignore-path " + root + " "

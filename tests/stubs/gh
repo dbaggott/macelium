@@ -1,14 +1,27 @@
 #!/bin/bash
-# Records the call. `repo view` prints $STUB_GH_VISIBILITY, as `--json
-# visibility --jq .visibility` gives it, and fails when it is unset, as gh
-# does signed out. Every other call fails.
+# Records the call. `repo view` prints a repo that is not empty with the
+# visibility $STUB_GH_VISIBILITY, as `--json isEmpty,visibility` gives it,
+# and fails when it is unset, as gh does signed out. `api` answers a REST
+# path with the file in $STUB_GH_API_DIR named for it, its slashes
+# underscores and .json after, and with a 404 when there is none; with no
+# such directory it fails as gh does signed out. Every other call fails.
 echo "gh $*" >>"$STUB_LOG"
 case "${1:-} ${2:-}" in
   'repo view')
     if [[ -n ${STUB_GH_VISIBILITY:-} ]]; then
-      echo "$STUB_GH_VISIBILITY"
+      echo "{\"isEmpty\":false,\"visibility\":\"$STUB_GH_VISIBILITY\"}"
       exit 0
     fi
+    ;;
+  'api --hostname')
+    [[ -n ${STUB_GH_API_DIR:-} ]] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
+    file=$STUB_GH_API_DIR/${4//\//_}.json
+    if [[ -f $file ]]; then
+      cat "$file"
+      exit 0
+    fi
+    echo '{"message":"Not Found","status":"404"}'
+    echo "gh: Not Found (HTTP 404)" >&2
     ;;
 esac
 exit 1

@@ -165,13 +165,16 @@ func (s *Session) printError(msg string) {
 	fmt.Fprintf(s.Err, "%s: %s\n", name, msg)
 }
 
-// printStopped prints why the command stopped, after the warnings, as its
-// last line.
-func (s *Session) printStopped(why string) {
-	s.recordEnd("Stopped: " + why)
+// printStopped prints why the command stopped, after the warnings, then
+// any detail lines, which end the run's output.
+func (s *Session) printStopped(why string, details ...string) {
+	s.recordEnd("Stopped: "+why, details...)
 	s.printWarnings()
 	fmt.Fprint(s.Err, "\n")
 	s.printError("stopped: " + why)
+	for _, line := range details {
+		fmt.Fprintln(s.Err, line)
+	}
 }
 
 // interactive reports whether stdin and stdout are a terminal, where

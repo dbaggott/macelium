@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/forge"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -29,10 +30,8 @@ import (
 const signInNeeds = "needs a personal access token or a registered SSH key, since account passwords are refused over HTTPS; git asks for what it needs"
 
 var (
-	gitURLRe   = regexp.MustCompile(`^(https|ssh)://([^/@]+@)?([^/@:]+)(:[0-9]+)?/(.*)$`)
-	scpURLRe   = regexp.MustCompile(`^([^/@:]+@)?([^/@:]+):(.*)$`)
-	ownerRepo  = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$`)
-	usernameRe = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+	gitURLRe = regexp.MustCompile(`^(https|ssh)://([^/@]+@)?([^/@:]+)(:[0-9]+)?/(.*)$`)
+	scpURLRe = regexp.MustCompile(`^([^/@:]+@)?([^/@:]+):(.*)$`)
 )
 
 // parseGitURL takes a git URL: https://, ssh:// or scp form,
@@ -52,32 +51,31 @@ func parseGitURL(u string) (host, path string, ok bool) {
 	return host, path, path != "" && !strings.ContainsAny(path, " \t\n\r\v\f")
 }
 
-// stateRepo is the state repo setup works with: its host, whether that is
-// GitHub, its path there, which GitHub's names compare in any case, the URL
-// to clone, and how to name it.
+// stateRepo is the state repo setup works with: its host, the forge there,
+// nil for plain git, its path there, the URL to clone, and how to name it.
 type stateRepo struct {
 	host     string
-	github   bool
+	forge    forge.Forge
 	repoPath string
 	url      string
 	name     string
 }
 
-// parseStateRepo takes <owner>/<repo>, meaning GitHub, or a git URL.
+// parseStateRepo takes <owner>/<repo>, on the default forge, or a git URL.
 func parseStateRepo(arg string) (stateRepo, bool) {
 	var r stateRepo
-	if ownerRepo.MatchString(arg) {
-		r.host, r.repoPath = "github.com", strings.TrimSuffix(arg, ".git")
-		r.url = "https://github.com/" + r.repoPath
+	if f := forge.Default(); f.ValidPath(arg) {
+		r.forge, r.host, r.repoPath = f, f.Host(), strings.TrimSuffix(arg, ".git")
+		r.url = f.CloneURL(r.repoPath)
 	} else if host, path, ok := parseGitURL(arg); ok {
-		r.host, r.repoPath, r.url = host, path, arg
+		r.forge, r.host, r.repoPath, r.url = forge.ForHost(host), host, path, arg
 	} else {
 		return r, false
 	}
 	r.name = r.url
-	if strings.EqualFold(r.host, "github.com") {
-		r.github, r.name = true, r.repoPath
-		return r, ownerRepo.MatchString(r.repoPath)
+	if r.forge != nil {
+		r.name = r.repoPath
+		return r, r.forge.ValidPath(r.repoPath)
 	}
 	return r, true
 }
@@ -88,15 +86,15 @@ func NamesStateRepo(arg string) bool {
 	return ok
 }
 
-// names reports whether a git remote URL names the state repo: on GitHub,
-// in any case; elsewhere, the same host and path exactly.
+// names reports whether a git remote URL names the state repo: on a forge,
+// as the forge compares paths; elsewhere, the same host and path exactly.
 func (r stateRepo) names(remote string) bool {
 	host, path, ok := parseGitURL(remote)
 	if !ok {
 		return false
 	}
-	if r.github {
-		return strings.EqualFold(host, "github.com") && strings.EqualFold(path, r.repoPath)
+	if r.forge != nil {
+		return forge.ForHost(host) == r.forge && r.forge.SameRepo(path, r.repoPath)
 	}
 	return host == r.host && path == r.repoPath
 }
@@ -369,84 +367,45 @@ func (u *setup) tellSignIn(host string) {
 	u.toldSign = true
 }
 
-func ghSignedIn() bool {
-	_, status := run.Capture(nil, "gh", "auth", "status", "--hostname", "github.com")
-	return status == 0
-}
+// terminal is where a forge's commands that talk to the operator write.
+func (u *setup) terminal() forge.Terminal { return forge.Terminal{Out: u.Out, Err: u.Err} }
 
-// readLogin sets login to the account gh is signed in to GitHub as, failing
-// when it is signed in to none.
-func (u *setup) readLogin() bool {
-	login, status := run.Output("gh", "api", "user", "--jq", ".login")
-	u.login = login
-	return status == 0 && login != ""
-}
-
-// ghAuthLogin runs gh's browser sign-in to GitHub, which adds the account
-// to any gh is already signed in to and makes it the active one.
-func (u *setup) ghAuthLogin() bool {
-	cmd := exec.Command("gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web")
-	if tty, err := os.Open("/dev/tty"); err == nil {
-		defer tty.Close()
-		cmd.Stdin = tty
-	}
-	cmd.Stdout, cmd.Stderr = u.Out, u.Err
-	if cmd.Run() != nil {
-		u.printError("gh auth login failed")
-		return false
-	}
-	return true
-}
-
-// signInToGitHub signs in to GitHub with gh, unless it is, has git use it,
-// and says who it is signed in as, once a run.
-func (u *setup) signInToGitHub() bool {
-	if u.signedIn {
+// signIn signs in to the forge, unless this run has, has git use it, and
+// says who it is signed in as. another signs in to an account whatever the
+// forge's CLI is signed in to, its caller having said so.
+func (u *setup) signIn(another bool) bool {
+	if u.signedIn && !another {
 		return true
 	}
-	if !ghSignedIn() {
+	if !another && !u.forge.SignedIn() {
 		u.heading("Signing in to GitHub")
-		if !u.ghAuthLogin() {
-			return false
-		}
 	}
-	if u.interactive("gh", "auth", "setup-git", "--hostname", "github.com") != 0 {
-		u.printError("gh auth setup-git failed")
+	if err := u.forge.SignIn(u.terminal(), another); err != nil {
+		u.printError(err.Error())
 		return false
 	}
-	if !u.readLogin() {
-		u.printError("gh api user did not say who is signed in")
+	login, err := u.forge.Login()
+	if err != nil {
+		u.printError(err.Error())
 		return false
 	}
+	u.login = login
 	u.heading("Signed in to GitHub as " + u.login)
 	u.signedIn = true
 	return true
 }
 
-// lsRemoteGitHub reads a GitHub repo's refs over HTTPS, with no prompt for
-// a credential. Anonymously, it uses no credential helper either, so a gh
-// signed in before this run can't make a private repo read as public.
-func lsRemoteGitHub(repoPath string, anonymous bool) (string, bool) {
-	args := []string{"ls-remote", "https://github.com/" + repoPath}
-	if anonymous {
-		args = append([]string{"-c", "credential.helper="}, args...)
-	}
-	cmd := exec.Command("git", args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	out, err := cmd.Output()
-	return string(out), err == nil
-}
-
 // findRepo finds the state repo, setting found to refs, empty (a repo with
-// no refs) or missing, and public when git reads it without a sign-in. On
-// GitHub it reads anonymously, then, unless anonymous, signs in and asks
-// gh; elsewhere it reads with git, and a repo git can't read stops the run.
+// no refs) or missing, and public when git reads it without a sign-in. On a
+// forge it reads anonymously, then, unless anonymous, signs in and asks the
+// forge; elsewhere it reads with git, and a repo git can't read stops the
+// run.
 func (u *setup) findRepo(anonymous bool) bool {
 	u.found, u.public = "missing", false
-	if u.github {
-		// Once this run has signed in, gh decides.
+	if u.forge != nil {
+		// Once this run has signed in, the forge decides.
 		if !u.signedIn {
-			if refs, ok := lsRemoteGitHub(u.repoPath, true); ok {
+			if refs, ok := u.forge.ReadRefs(u.repoPath, true); ok {
 				u.public, u.found = true, "refs"
 				if refs == "" {
 					u.found = "empty"
@@ -457,26 +416,31 @@ func (u *setup) findRepo(anonymous bool) bool {
 		if anonymous {
 			return true
 		}
-		if !u.signInToGitHub() {
+		if !u.signIn(false) {
 			u.printStopped("looking for " + u.name + " needs a GitHub sign-in")
 			return false
 		}
-		// Only gh's not-found error means there is no repo; any other, such
-		// as a network failure, stops rather than offer to create one.
-		view, status := run.Capture(nil, "gh", "repo", "view", u.repoPath, "--json", "isEmpty,visibility", "--jq", `"\(.isEmpty) \(.visibility)"`)
-		if status != 0 {
-			if strings.Contains(view, "Could not resolve to a Repository") {
-				return true
-			}
-			fmt.Fprintln(u.Err, view)
-			u.printStopped("gh repo view " + u.repoPath + " failed")
+		// Only the forge's not-found means there is no repo; any other
+		// failure, such as the network's, stops rather than offer to create
+		// one.
+		repo, err := u.forge.Lookup(u.repoPath)
+		var failure *forge.Failure
+		switch {
+		case errors.Is(err, forge.ErrNotFound):
+			return true
+		case errors.As(err, &failure):
+			fmt.Fprintln(u.Err, failure.Output)
+			u.printStopped(err.Error())
+			return false
+		case err != nil:
+			u.printStopped(err.Error())
 			return false
 		}
 		u.found = "refs"
-		if strings.HasPrefix(view, "true") {
+		if repo.Empty {
 			u.found = "empty"
 		}
-		u.public = strings.HasSuffix(view, "PUBLIC")
+		u.public = repo.Visibility == "PUBLIC"
 		return true
 	}
 	u.tellSignIn(u.host)
@@ -519,9 +483,9 @@ func (u *setup) setUpFrom(offerSignIn bool) int {
 	// The repo read without a sign-in, so pushing to it still needs one. The
 	// Mac is set up by now, so end-of-file is a no, and a failed sign-in is
 	// reported, not a failure.
-	if offerSignIn && !ghSignedIn() {
+	if offerSignIn && !u.forge.SignedIn() {
 		if u.confirm("Sign in to GitHub with gh, so you can push changes from this machine?", true) == 0 {
-			if !u.signInToGitHub() {
+			if !u.signIn(false) {
 				u.heading("GitHub sign-in: failed; run gh auth login and gh auth setup-git to push from this machine")
 			}
 		} else {
@@ -563,41 +527,38 @@ func (u *setup) cloneAskedPath(askFirst bool) int {
 	return 1
 }
 
-// ghRepoCreate creates the state repo on GitHub from the path, pushing it,
-// with visibility --private or --public.
-func (u *setup) ghRepoCreate(visibility string) bool {
-	u.heading("gh repo create " + u.repoPath + " " + visibility + " --source " + u.path + " --push")
-	return u.interactive("gh", "repo", "create", u.repoPath, visibility, "--source", u.path, "--push") == 0
-}
-
-// createOnGitHub creates the state repo on GitHub from the path and pushes
-// it. A private repo GitHub refuses is offered as a public one, no by
-// default.
-func (u *setup) createOnGitHub() error {
-	visibility := "--private"
-	if u.public {
-		visibility = "--public"
+// createOnForge creates the state repo on its forge, then checks that the
+// forge takes a push of the branch, and adds it as the path's origin. A
+// private repo the forge refuses is offered as a public one, no by default.
+// A repo born blocked fails with a *blockedError, having pushed nothing.
+func (u *setup) createOnForge(branch string) error {
+	visibility := map[bool]string{false: "private", true: "public"}
+	u.heading("Creating " + u.repoPath + " on GitHub, " + visibility[u.public])
+	if err := u.forge.Create(u.terminal(), u.repoPath, u.public); err != nil {
+		if u.public || u.confirm("GitHub did not create a private repo, for the reason above. Create a public one, which anyone can read, everything captured in it included?", false) != 0 {
+			return err
+		}
+		u.heading("Creating " + u.repoPath + " on GitHub, public")
+		if err := u.forge.Create(u.terminal(), u.repoPath, true); err != nil {
+			return err
+		}
 	}
-	if u.ghRepoCreate(visibility) {
-		return nil
+	if blockers, err := u.forge.PushBlockers(u.repoPath, branch); err == nil && len(blockers) > 0 {
+		return &blockedError{u.forge.Host() + "/" + u.repoPath, branch, blockers}
 	}
-	if _, status := run.Capture(nil, "gh", "repo", "view", u.repoPath); status == 0 {
-		return errors.New("gh created " + u.repoPath + " but did not push to it; run macelium setup again to push")
+	if u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
+		return errors.New("git remote add origin " + u.url + " failed")
 	}
-	if visibility == "--private" &&
-		u.confirm("GitHub did not create a private repo, for the reason above. Create a public one, which anyone can read, everything captured in it included?", false) == 0 &&
-		u.ghRepoCreate("--public") {
-		return nil
-	}
-	return errors.New("gh repo create " + u.repoPath + " failed")
+	return nil
 }
 
 // createStateRepo, for a GitHub repo to create (create) or a repo with no
-// refs, asks the path, unless a capture never pushed was found, captures
-// this Mac there, commits and publishes it once the operator says to, and
-// sets this Mac up from it, each step skipped when the path shows it done.
+// refs, asks the path, unless a capture never pushed was found, checks that
+// a repo with no refs takes macelium's pushes, captures this Mac there,
+// commits and publishes it once the operator says to, and sets this Mac up
+// from it, each step skipped when the path shows it done.
 func (u *setup) createStateRepo(create bool) int {
-	if u.github && !u.signInToGitHub() {
+	if u.forge != nil && !u.signIn(false) {
 		u.printStopped("pushing to " + u.name + " needs a GitHub sign-in")
 		return 1
 	}
@@ -637,6 +598,9 @@ func (u *setup) createStateRepo(create bool) int {
 			return 1
 		}
 		u.public = choice != 0
+	} else if where, blockers := pushBlockers(u.url, captureBranch(u.path)); len(blockers) > 0 {
+		u.stopBlocked(where, captureBranch(u.path), blockers, "Nothing was changed. Fix the repo, then run macelium setup again.")
+		return 1
 	}
 
 	if u.pathState == "empty" {
@@ -671,12 +635,12 @@ func captureHeading(public bool, path string) string {
 }
 
 // commitAndPublish commits the capture at the path through a change set,
-// reviewed, then publishes it: by creating the repo on GitHub from it
-// (create), or by pushing it to the state repo, its remote. On a no at the
-// review it ends the run with status 0, and on any other stop with 1.
+// reviewed, then pushes it to the state repo, creating it on its forge
+// first (create). On a no at the review it ends the run with status 0, and
+// on any other stop with 1.
 func (u *setup) commitAndPublish(create bool) (int, bool) {
 	review := &staterepo.Review{Target: u.name}
-	if u.github {
+	if u.forge != nil {
 		review.Visibility = "PRIVATE"
 		if u.public {
 			review.Visibility = "PUBLIC"
@@ -698,14 +662,18 @@ func (u *setup) commitAndPublish(create bool) (int, bool) {
 		return 1, false
 	}
 
-	var publish func() error
+	var before func() error
 	if create {
-		publish = u.createOnGitHub
+		before = func() error { return u.createOnForge(c.Branch) }
 	} else if u.pathState != "named" && u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
 		u.printStopped("git remote add origin " + u.url + " failed")
 		return 1, false
 	}
-	switch err := c.Publish(publish); {
+	var blocked *blockedError
+	switch err := c.Publish(before); {
+	case errors.As(err, &blocked):
+		u.stopBlocked(blocked.where, blocked.branch, blocked.blockers, "The repo was created but nothing was pushed. Fix the repo, then run macelium setup again.")
+		return 1, false
 	case errors.Is(err, staterepo.ErrFound):
 		u.printStopped("gitleaks found what look like secrets in the commits to push, so nothing was pushed")
 		return 1, false
@@ -776,7 +744,14 @@ func (u *setup) guided() int {
 		return u.askRepo("The state repo's git URL", "that is not a git URL")
 	}
 
-	if ghSignedIn() && u.readLogin() {
+	u.forge = forge.Default()
+	signedIn := u.forge.SignedIn()
+	if signedIn {
+		var err error
+		u.login, err = u.forge.Login()
+		signedIn = err == nil
+	}
+	if signedIn {
 		if !u.confirmSignedIn() {
 			return 1
 		}
@@ -876,8 +851,8 @@ func (u *setup) fromThisMac() (int, bool) {
 		return 0, false
 	}
 	u.path = clone.path
-	host, _, ok := parseGitURL(clone.origin)
-	return u.setUpFrom(ok && strings.EqualFold(host, "github.com")), true
+	u.forge, _ = forgeOf(clone.origin)
+	return u.setUpFrom(u.forge != nil), true
 }
 
 // confirmSignedIn, with gh signed in already, says as whom, and asks
@@ -890,11 +865,8 @@ func (u *setup) confirmSignedIn() bool {
 	}
 	if choice == 1 {
 		u.heading("Signing in to GitHub")
-		if !u.ghAuthLogin() {
-			return false
-		}
 	}
-	return u.signInToGitHub()
+	return u.signIn(choice == 1)
 }
 
 // askUsername, with gh signed out, asks the GitHub username. With none, it
@@ -910,14 +882,14 @@ func (u *setup) askUsername() int {
 			return 1
 		}
 		user = answer
-		if user == "" || usernameRe.MatchString(user) {
+		if user == "" || u.forge.ValidUsername(user) {
 			break
 		}
 		u.printError("that is not a GitHub username")
 	}
 	if user == "" {
-		u.println("You'll need a GitHub account. Opening https://github.com/signup in your browser.")
-		_ = exec.Command("open", "https://github.com/signup").Run()
+		u.println("You'll need a GitHub account. Opening " + u.forge.SignUpURL() + " in your browser.")
+		_ = exec.Command("open", u.forge.SignUpURL()).Run()
 		if _, ok := u.ask("Create the account there, then come back and press Enter to sign in", ""); !ok {
 			return 1
 		}
@@ -930,11 +902,11 @@ func (u *setup) askUsername() int {
 		}
 		u.println("No public " + user + "/macelium-state found; signing in to look for a private one.")
 	}
-	if !u.signInToGitHub() {
+	if !u.signIn(false) {
 		u.printStopped("finding your state repo needs a GitHub sign-in")
 		return 1
 	}
-	if user == "" || strings.EqualFold(u.login, user) {
+	if user == "" || u.forge.SameLogin(u.login, user) {
 		return 0
 	}
 	choice, ok := u.choose("gh is signed in as "+u.login+", not "+user+".", 0, "sign in as "+user, "continue as "+u.login)
@@ -946,14 +918,10 @@ func (u *setup) askUsername() int {
 	}
 	u.heading("Signing in to GitHub as " + user)
 	u.println("    (" + u.login + " stays signed in too; gh auth switch moves between them)")
-	if !u.ghAuthLogin() {
+	if !u.signIn(true) {
 		return 1
 	}
-	u.signedIn = false
-	if !u.signInToGitHub() {
-		return 1
-	}
-	if !strings.EqualFold(u.login, user) {
+	if !u.forge.SameLogin(u.login, user) {
 		u.printStopped("signed in as " + u.login + ", not " + user)
 		return 1
 	}
@@ -1046,14 +1014,14 @@ func (s *Session) Setup(args []string) int {
 	// A GitHub repo is probed over HTTPS, whatever form names it, since that
 	// is what an anonymous read and gh's sign-in both use.
 	offerSignIn := false
-	if !u.github {
+	if u.forge == nil {
 		if !cloned {
 			u.tellSignIn(u.host)
 		}
-	} else if _, ok := lsRemoteGitHub(u.repoPath, false); ok {
+	} else if _, ok := u.forge.ReadRefs(u.repoPath, false); ok {
 		s.heading("GitHub sign-in: not needed, git can read " + u.name)
 		offerSignIn = true
-	} else if !u.signInToGitHub() {
+	} else if !u.signIn(false) {
 		s.printStopped("git can't read " + u.name + " without a GitHub sign-in")
 		return 1
 	}
