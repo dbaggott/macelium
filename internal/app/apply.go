@@ -48,6 +48,9 @@ func (s *Session) Apply() int {
 	if s.manifestFailed {
 		return s.refuseManifest(upgradedFrom)
 	}
+	if s.repo == "" {
+		return s.refuseMissingCheckout()
+	}
 	// A state repo that would refuse the push stops apply before anything
 	// changes, whether or not this run adopts anything. The check says
 	// nothing of itself, so it runs under the fetch's spinner.

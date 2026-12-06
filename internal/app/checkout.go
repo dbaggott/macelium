@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
@@ -95,6 +96,19 @@ func (s *Session) chezmoiConfigFile() string {
 		}
 	}
 	return ""
+}
+
+// refuseMissingCheckout stops plan or apply when findCheckout found no
+// checkout. With no chezmoi config this Mac was never set up, so why
+// chezmoi's default source is not a checkout is left out.
+func (s *Session) refuseMissingCheckout() int {
+	if s.chezmoiConfigFile() == "" {
+		s.printError("macelium isn't set up: no state repo on this Mac. Run `macelium setup`.")
+		return 1
+	}
+	s.printError("can't find the state repo. It may have been moved or deleted. Run `macelium setup` to see how to fix it.")
+	fmt.Fprintln(s.Err, component.Indent(s.repoDetail))
+	return 1
 }
 
 // refuseForeignChezmoi changes nothing. It fails, having said how to remove

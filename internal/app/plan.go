@@ -311,6 +311,9 @@ func (s *Session) Plan(notifyMode bool) int {
 		s.printLogLine(status)
 		return status
 	}
+	if s.repo == "" {
+		return s.refuseMissingCheckout()
+	}
 	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
 	if status, stop := s.planSelfUpgrade(); stop {
 		return status
