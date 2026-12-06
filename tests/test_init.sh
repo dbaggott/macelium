@@ -161,13 +161,32 @@ test_init_capturing_again_leaves_the_local_brewfile_as_it_was() {
   assert_contains "$repo/Brewfile" 'trusted: { formulae: ["keeps"], casks: ["gone"] }'
   ! grep -qE 'jq|solo|empty' "$repo/Brewfile" || fail "Brewfile: $(cat "$repo/Brewfile")"
 
-  # Checking jq shares it, and unchecking tool adds it, the rest unchanged.
+  # Checking jq moves it, and unchecking tool adds it, the rest unchanged.
   rm -rf "$repo"
   run_tty '' '' e --after "Unchecked: this Mac only." ' j ' n -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$repo/Brewfile" 'brew "jq", args: ["HEAD"], link: false'
-  [[ $(cat "$local_brewfile") == "$(cat "$sandbox/before")"$'\n# A tool\nbrew "mixed/tap/tool", trusted: true' ]] ||
+  [[ $(cat "$local_brewfile") == "$(grep -v jq "$sandbox/before")"$'\n# A tool\nbrew "mixed/tap/tool", trusted: true' ]] ||
     fail "Brewfile.local: $(cat "$local_brewfile")"
+}
+
+test_init_moves_a_checked_package_out_of_the_local_brewfile() {
+  packages_mac
+  home_file .config/macelium/Brewfile.local $'brew "jq", link: false # mine\nif true\n  cask "firefox"\nend\ntap "empty/tap"\nbrew "wget"\n'
+  # a checks every row.
+  run_tty '' '' e --after "Unchecked: this Mac only." a '' --after "7 of 7 checked" n -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_contains "$repo/Brewfile" 'brew "jq", args: ["HEAD"], link: false'
+  assert_contains "$repo/Brewfile" 'cask "firefox"'
+  assert_contains "$repo/Brewfile" 'tap "empty/tap"'
+  [[ $(cat "$local_brewfile") == $'if true\n  cask "firefox"\nend\nbrew "wget"' ]] || fail "Brewfile.local: $(cat "$local_brewfile")"
+
+  # A moved package starts checked at the next capture.
+  rm -rf "$repo"
+  run_tty '' '' m n -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_contains "$out" "Capture all 6 into state"
+  assert_contains "$repo/Brewfile" 'brew "jq"'
 }
 
 test_init_asks_nothing_when_macelium_is_the_only_package() {

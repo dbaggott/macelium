@@ -19,7 +19,7 @@ macelium refuses a state repo written to a newer contract than its own.
   into the state repo: all of them, or those you leave checked in a checklist.
   The rest go into `~/.config/macelium/Brewfile.local`, on this Mac only. A tap
   goes with its packages. Packages `Brewfile.local` already lists stay there
-  unless you check them.
+  unless you check them, which moves them to the state repo.
 
 ## 0.44.1
 

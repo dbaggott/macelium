@@ -87,17 +87,21 @@ func ParseDump(dump, local string) *Dump {
 
 // Split returns the state repo's Brewfile, with the packages shared, one
 // for each of d.Packages, says to share, and Brewfile.local's text with the
-// rest added at its end, less those it lists. A tap that packages come from
-// is shared when one of them is.
+// rest added at its end, less those it lists, and without the lines of
+// those now shared that the writer can delete. A tap that packages come
+// from is shared when one of them is.
 func (d *Dump) Split(shared []bool) (brewfile, local string) {
 	toShare := map[entryRef]bool{}
-	var keptLocal []entryRef
+	var keptLocal, moved []entryRef
 	for i, p := range d.Packages {
 		if !shared[i] {
 			keptLocal = append(keptLocal, p.entry.inTap())
 			continue
 		}
 		toShare[p.entry] = true
+		if p.Local {
+			moved = append(moved, p.entry)
+		}
 		if tap := tapOf(p.entry); tap != "" {
 			toShare[entryRef{"tap", tap}] = true
 		}
@@ -119,7 +123,7 @@ func (d *Dump) Split(shared []bool) (brewfile, local string) {
 			localLines = append(localLines, b.lines...)
 		}
 	}
-	local = d.local
+	local = withoutEntries(d.local, moved)
 	if len(localLines) > 0 {
 		if local != "" && !strings.HasSuffix(local, "\n") {
 			local += "\n"
@@ -127,6 +131,26 @@ func (d *Dump) Split(shared []bool) (brewfile, local string) {
 		local += strings.Join(localLines, "\n") + "\n"
 	}
 	return strings.Join(sharedLines, "\n") + "\n", local
+}
+
+// withoutEntries returns a Brewfile's text without the simple, top-level
+// lines listing entries, which brew bundle dump names.
+func withoutEntries(text string, entries []entryRef) string {
+	b := parseBrewfile(text)
+	var kept []string
+	for i, line := range b.lines {
+		word, name, ok := simpleEntry(line)
+		listed := entryRef{word, name}
+		if ok && b.depth[i] == 0 && slices.ContainsFunc(entries, func(e entryRef) bool { return e.same(listed) }) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if len(kept) == len(b.lines) {
+		return text
+	}
+	b.lines = kept
+	return b.String()
 }
 
 // tapOf returns the tap a formula or a cask that brew bundle dump names

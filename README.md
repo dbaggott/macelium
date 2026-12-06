@@ -59,7 +59,7 @@ When run without arguments, `macelium setup` looks for an existing state repo in
 While capturing a Mac, `macelium setup` lists its Homebrew formulae and casks, and asks whether to capture them all into the state repo or decide each separately. In the checklist, checked packages go into the state repo's `Brewfile`, and unchecked ones into `~/.config/macelium/Brewfile.local`, on this Mac only. macelium itself is always shared.
 
 * A tap goes with its packages: it is shared when at least one shared package comes from it. A tap none of the listed packages come from is listed on its own.
-* When you capture again, packages `Brewfile.local` already lists start unchecked, and capturing all leaves them out of the state repo. If you check one, it is added to the state repo, and its line in `Brewfile.local` stays and still applies on this Mac. Packages are matched by name, so one listed there under a Homebrew alias is not recognized.
+* When you capture again, packages `Brewfile.local` already lists start unchecked, and capturing all leaves them out of the state repo. Checking one moves it: it goes into the state repo, and its line is deleted from `Brewfile.local`. A line macelium can't safely delete, such as one inside a Ruby `if`, stays, and still applies on this Mac. Packages are matched by name, so one listed there under a Homebrew alias is not recognized.
 
 ### State repo push requirements
 
