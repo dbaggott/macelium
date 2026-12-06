@@ -59,7 +59,7 @@ func (g *GitHub) Login() (string, error) {
 	if g.login != nil {
 		return g.login()
 	}
-	login, status := run.Output("gh", "api", "user", "--jq", ".login")
+	login, status := run.Output("gh", "api", "--hostname", gitHubHost, "user", "--jq", ".login")
 	if status != 0 || login == "" {
 		return "", errors.New("gh api user did not say who is signed in")
 	}
@@ -101,12 +101,12 @@ func (g *GitHub) ReadRefs(path string, anonymous bool) (string, bool) {
 // GH_HOST's. Only gh's not-found error means there is no repo.
 func (g *GitHub) Lookup(path string) (Repo, error) {
 	name := gitHubHost + "/" + path
-	out, status := run.Capture(nil, "gh", "repo", "view", name, "--json", "isEmpty,visibility")
+	out, errs, status := run.Split("gh", "repo", "view", name, "--json", "isEmpty,visibility")
 	if status != 0 {
-		if strings.Contains(out, "Could not resolve to a Repository") {
+		if strings.Contains(errs, "Could not resolve to a Repository") {
 			return Repo{}, ErrNotFound
 		}
-		return Repo{}, &Failure{Command: "gh repo view " + name, Output: out}
+		return Repo{}, &Failure{Command: "gh repo view " + name, Output: strings.TrimSpace(out + "\n" + errs)}
 	}
 	var view struct {
 		IsEmpty    bool   `json:"isEmpty"`
@@ -134,7 +134,7 @@ func (g *GitHub) Account() (name, email string, err error) {
 	if !run.Lookable("gh") || !g.SignedIn() {
 		return "", "", errors.New("gh is not signed in")
 	}
-	out, status := run.Output("gh", "api", "user")
+	out, status := run.Output("gh", "api", "--hostname", gitHubHost, "user")
 	if status != 0 {
 		return "", "", errors.New("gh api user failed")
 	}
@@ -305,7 +305,7 @@ var rulesetRules = map[string]string{
 // other, counts as blocking. A rule about creating the branch applies only
 // when it doesn't exist, and one restricting updates only when it does.
 func (g *GitHub) rulesetBlockers(repoPath, branch string, exists bool) []Blocker {
-	body, err := g.api(repoPath + "/rules/branches/" + url.PathEscape(branch))
+	body, err := g.api(repoPath + "/rules/branches/" + url.PathEscape(branch) + "?per_page=100")
 	if err != nil {
 		return nil
 	}

@@ -60,7 +60,7 @@ func check(t *testing.T, g *GitHub, branch string) []Blocker {
 
 const (
 	protection = repo + "/branches/main/protection"
-	rules      = repo + "/rules/branches/main"
+	rules      = repo + "/rules/branches/main?per_page=100"
 )
 
 func TestClassicPullRequestBlocksAnAdminOnlyWithEnforceAdmins(t *testing.T) {
@@ -145,7 +145,7 @@ func TestRulesetMergeQueueBlocks(t *testing.T) {
 // only for one that does.
 func TestRulesetCreationBlocksOnlyABranchNotThereYet(t *testing.T) {
 	g := recorded(t, map[string]string{
-		repo: "repo", repo + "/rules/branches/new": "rules-new-branch", repo + "/rulesets/28850055": "ruleset-restrict",
+		repo: "repo", repo + "/rules/branches/new?per_page=100": "rules-new-branch", repo + "/rulesets/28850055": "ruleset-restrict",
 	})
 	want := []string{
 		`new doesn't exist yet, and creating it is restricted (ruleset "restrict").`,

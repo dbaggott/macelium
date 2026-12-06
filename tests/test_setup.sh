@@ -278,7 +278,6 @@ case "$1 ${2:-}" in
       expose "${repo%.git}"
     done
     ;;
-  "api user") [[ -e $signed ]] && cat "$signed" ;;
   "repo view")
     # gh repo view github.com/<owner>/<repo> --json isEmpty,visibility
     [[ -e $signed ]] || exit 1
@@ -304,8 +303,11 @@ case "$1 ${2:-}" in
     expose "$3"
     ;;
   "api --hostname")
-    [[ -e $signed && -n ${STUB_GH_API_DIR:-} ]] || exit 4
-    file=$STUB_GH_API_DIR/${4//\//_}.json
+    [[ -e $signed ]] || exit 4
+    [[ $4 != user ]] || { cat "$signed"; exit; }
+    [[ -n ${STUB_GH_API_DIR:-} ]] || exit 4
+    path=${4%%\?*}
+    file=$STUB_GH_API_DIR/${path//\//_}.json
     [[ -f $file ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     cat "$file"
     ;;
@@ -402,7 +404,7 @@ test_setup_guided_finds_a_private_github_repo_after_the_sign_in() {
   github_repo me/macelium-state private
   run_tty '' me '' -- macelium-setup
   assert_status 0
-  assert_order "$STUB_LOG" "gh auth login" "gh auth setup-git" "gh api user" "gh repo view github.com/me/macelium-state" \
+  assert_order "$STUB_LOG" "gh auth login" "gh auth setup-git" "gh api --hostname github.com user" "gh repo view github.com/me/macelium-state" \
     "Setting up this Mac from $HOME/macelium-state tty=yes"
   assert_order "$out" "No public me/macelium-state found; signing in to look for a private one." \
     "==> Signed in to GitHub as me" "Found https://github.com/me/macelium-state."
@@ -418,7 +420,7 @@ test_setup_guided_has_an_account_created_with_no_username() {
   assert_status 0
   assert_order "$out" "You'll need a GitHub account. Opening https://github.com/signup in your browser." \
     "Create the account there, then come back and press Enter to sign in" "==> Signed in to GitHub as me"
-  assert_order "$STUB_LOG" "open https://github.com/signup" "gh auth login" "gh api user"
+  assert_order "$STUB_LOG" "open https://github.com/signup" "gh auth login" "gh api --hostname github.com user"
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/macelium-state tty=yes"
 }
 

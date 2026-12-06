@@ -68,8 +68,11 @@ func lowerFirst(s string) string {
 // pushes it, returning a *blockedError when the forge would refuse the
 // push.
 func (s *Session) checkoutBlocked() *blockedError {
+	if s.repo == "" {
+		return nil
+	}
 	branch, status := run.Output("git", "-C", s.repo, "symbolic-ref", "-q", "--short", "HEAD")
-	if s.repo == "" || status != 0 {
+	if status != 0 {
 		return nil
 	}
 	remote, _ := run.Output("git", "-C", s.repo, "config", "--get", "branch."+branch+".remote")
@@ -80,8 +83,12 @@ func (s *Session) checkoutBlocked() *blockedError {
 }
 
 // captureBranch returns the branch of the capture at path, or main, which
-// the capture creates, when it has none yet.
+// the capture creates, when path is not a repo's top level yet, as an empty
+// directory inside another repo is not.
 func captureBranch(path string) string {
+	if _, ok := gitTopLevel(path); !ok {
+		return "main"
+	}
 	if branch, status := run.Output("git", "-C", path, "symbolic-ref", "-q", "--short", "HEAD"); status == 0 && branch != "" {
 		return branch
 	}

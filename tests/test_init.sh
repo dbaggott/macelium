@@ -15,7 +15,7 @@ echo "gh $*" >>"$STUB_LOG"
 [[ -n ${STUB_GH_USER:-} ]] || exit 1
 case "$1 ${2:-}" in
   "auth status") exit 0 ;;
-  "api user") printf '%s\n' "$STUB_GH_USER" ;;
+  "api --hostname") [[ ${4:-} != user ]] || printf '%s\n' "$STUB_GH_USER" ;;
 esac
 STUB
   chmod +x "$sandbox/bin/gh"
