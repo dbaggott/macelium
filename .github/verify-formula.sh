@@ -15,6 +15,16 @@ set -euo pipefail
   exit 2
 }
 
+# release.yml runs this seconds after pushing the formula, when GitHub can
+# still refuse anonymous clones of the tap, so the tap is cloned first, with
+# retries.
+tap=${1%/*}
+for attempt in 1 2 3 4; do
+  brew tap "$tap" && break
+  ((attempt < 4)) || exit 1
+  echo "Tapping $tap failed; trying again in 10 seconds"
+  sleep 10
+done
 brew install "$1"
 brew test macelium
 brew services start macelium

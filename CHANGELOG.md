@@ -16,6 +16,13 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
+## 0.36.1
+
+- `install.sh` taps `dbaggott/tap` before installing macelium, and when the
+  clone fails it tries again every 10 seconds, four tries in all, before it
+  stops. GitHub can refuse an anonymous clone of the tap for some seconds
+  after a release writes the formula.
+
 ## 0.36.0
 
 - Only a warning's `⚠` is yellow, so yellow text always means this Mac's
