@@ -445,7 +445,7 @@ func (s *Session) Bootstrap(checkout string) int {
 	if wasSet {
 		os.Setenv(noUpgrade, before)
 	} else {
-		os.Unsetenv(noUpgrade)
+		_ = os.Unsetenv(noUpgrade)
 	}
 	s.heading("Differences from the state repo (macelium plan)")
 	// plan compares the machine with the checkout chezmoi's config names, so
