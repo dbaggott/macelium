@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/run"
@@ -30,13 +31,20 @@ type Component struct {
 	// Whether chezmoi status listed a target an app lists, whose item is
 	// the app's.
 	appTargets bool
-	// The contents hash chezmoi recorded of each target it last wrote, by
-	// path, once read, whether each target asked about is edited on both
-	// sides, and the sides of those that can be compared (Sides).
+	// What chezmoi recorded of each target it wrote, and the contents hash
+	// of each, by path, once read, whether each target asked about is edited
+	// on both sides, and the sides of those that can be compared (Sides).
 	stateRead bool
+	stateErr  error
+	recorded  map[string]chezmoistate.Entry
 	written   map[string]string
 	both      map[string]bool
 	sides     map[string]Sides
+	// The targets on this Mac that chezmoi never wrote, which differ from
+	// the state repo's.
+	unwritten map[string]bool
+	// Whether Restore runs each script as a step of its own (ScriptsApart).
+	scriptsApart bool
 }
 
 var (
@@ -84,7 +92,12 @@ var kinds = map[byte]component.Kind{'A': component.Missing, 'R': component.Pendi
 // Other codes are scripts and deletions, whose adoption has no clear
 // meaning, or, for " M", a source changed in the repo that adopting would
 // revert.
-func item(env *component.Env, line, source string) component.Item {
+//
+// A file chezmoi never wrote (unwritten) is this Mac's own, which chezmoi
+// status cannot tell from one it wrote: " M" for one the state repo has
+// another version of, adopted as MM is, and " D" for one it removes. Each
+// is asked about alone, since restoring it loses this Mac's version.
+func item(env *component.Env, line, source string, unwritten bool) component.Item {
 	target := line[3:]
 	kind, ok := kinds[line[1]]
 	if !ok {
@@ -95,7 +108,11 @@ func item(env *component.Env, line, source string) component.Item {
 		Current: lastWritten[line[0]], Declared: toApply[line[1]], Source: source,
 		Summary: line, Target: filepath.Join(env.Home, target), Resolutions: []component.Resolution{component.Restore},
 	}
-	if line[:2] != "MM" {
+	if unwritten {
+		it.Alone = true
+		it.Destructive = line[1] == 'D'
+	}
+	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it
 	}
 	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
@@ -104,6 +121,10 @@ func item(env *component.Env, line, source string) component.Item {
 		return it
 	}
 	it.Source = out
+	// chezmoi re-add takes a file into a file's source only.
+	if unwritten && (!regular(it.Target) || !regular(it.Source)) {
+		return it
+	}
 	switch sourceKind(it.Source) {
 	case plainFile:
 		it.Resolutions = append(it.Resolutions, component.AdoptAll)
@@ -114,6 +135,11 @@ func item(env *component.Env, line, source string) component.Item {
 		it.Resolutions = append(it.Resolutions, component.AdoptAll)
 	}
 	return it
+}
+
+func regular(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // staleConfigKey is the key of the item for a config rendered from an
@@ -149,7 +175,8 @@ func sourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diffs, c.appTargets = false, nil, false
-	c.stateRead, c.written, c.both, c.sides = false, nil, nil, nil
+	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
+	c.unwritten = map[string]bool{}
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
@@ -160,14 +187,26 @@ func (c *Component) Check(env *component.Env, full bool) {
 	// from the repo: its config file was rendered from an older template.
 	source := sourceDir(env.Repo)
 	listed := apps.Targets(env)
+	c.readState()
 	var items []component.Item
 	for _, line := range strings.Split(out, "\n") {
 		if statusLine.MatchString(line) {
-			if _, ok := listed[filepath.Join(env.Home, line[3:])]; ok {
+			target := filepath.Join(env.Home, line[3:])
+			if _, ok := listed[target]; ok {
 				c.appTargets = true
 				continue
 			}
-			items = append(items, item(env, line, source))
+			unwritten := chezmoistate.NeverWritten(c.recorded, line[:2], target)
+			// Without chezmoi's record, this Mac's own file would pass for
+			// one to overwrite with the rest.
+			if unwritten && c.stateErr != nil {
+				c.chezmoi.Fail(c.stateErr.Error())
+				return
+			}
+			if unwritten {
+				c.unwritten[target] = true
+			}
+			items = append(items, item(env, line, source, unwritten))
 		}
 		if strings.HasPrefix(line, "warning: config file template has changed") {
 			c.configStale = true
@@ -210,34 +249,61 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 // Restore regenerates a stale config with chezmoi init, then runs chezmoi
 // apply over the targets items name: over every target when every target
 // item found is chosen and no target is an app's, as
-// before triage, else naming only theirs.
+// before triage, else naming only theirs. With ScriptsApart, the scripts
+// are left out of that, then each runs as a step of its own, and a failure
+// of either stops nothing after it.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
-	var targets []component.Item
+	var targets, scripts []component.Item
 	for _, item := range items {
-		if item.Key == staleConfigKey {
+		switch {
+		case item.Key == staleConfigKey:
 			x.Heading("chezmoi init")
 			if x.Interactive("chezmoi", "init") != 0 {
 				return errors.New("chezmoi init failed")
 			}
-			continue
-		}
-		targets = append(targets, item)
-	}
-	if len(targets) == 0 {
-		return nil
-	}
-	args := []string{"apply", "--force"}
-	if c.appTargets || len(targets) < len(targetItems(c.chezmoi.Items)) {
-		for _, item := range targets {
-			args = append(args, targetPath(env, item))
+		case c.scriptsApart && item.Kind == component.Pending:
+			scripts = append(scripts, item)
+		default:
+			targets = append(targets, item)
 		}
 	}
-	x.Heading("chezmoi apply")
-	if x.Interactive("chezmoi", args...) != 0 {
-		return errors.New("chezmoi apply failed")
+	var failed []string
+	if len(targets) > 0 {
+		args := []string{"apply", "--force"}
+		switch {
+		case c.appTargets || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)):
+			// A directory's item is the directory alone: what it holds that
+			// differs has items of its own, which may be skipped.
+			args = append(args, "--recursive=false")
+			for _, item := range targets {
+				args = append(args, targetPath(env, item))
+			}
+		case len(scripts) > 0:
+			args = append(args, "--exclude", "scripts")
+		}
+		x.Heading("chezmoi apply")
+		if x.Interactive("chezmoi", args...) != 0 {
+			if !c.scriptsApart {
+				return errors.New("chezmoi apply failed")
+			}
+			failed = append(failed, "chezmoi apply")
+		}
+	}
+	for _, item := range scripts {
+		name := strings.TrimPrefix(item.Key, "dotfile:")
+		if x.LoggedStep(name, "chezmoi", "apply", "--force", targetPath(env, item)) != 0 {
+			failed = append(failed, name)
+		}
+	}
+	if len(failed) > 0 {
+		return errors.New(strings.Join(failed, ", ") + " failed")
 	}
 	return nil
 }
+
+// ScriptsApart has Restore run each script as a step of its own: setup's,
+// so that one that fails leaves the rest of a new Mac set up.
+func (c *Component) ScriptsApart() { c.scriptsApart = true }
 
 // targetItems returns the items that are targets, all but a stale config.
 func targetItems(items []component.Item) []component.Item {

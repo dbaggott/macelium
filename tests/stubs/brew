@@ -1,7 +1,7 @@
 #!/bin/bash
 # Records the call, and appends any Brewfile it reads on stdin to $STUB_BREW_STDIN after a line naming the
 # call. `bundle cleanup` lists $STUB_BREW_UNLISTED, a formula a line, and $STUB_BREW_UNLISTED_CASKS, a cask a
-# line, as installed but not listed; `bundle check` lists $STUB_BREW_MISSING, an entry a line as brew bundle
+# line, as installed but not listed, and fails when $STUB_BREW_CLEANUP_FAILS is set; `bundle check` lists $STUB_BREW_MISSING, an entry a line as brew bundle
 # check names it ("Formula <name>"), as not installed, $STUB_BREW_UNMET, a line each as brew bundle check words
 # it ("Formula <name> needs to be unlinked."), and without --no-upgrade $STUB_BREW_OUTDATED, an entry a line
 # named as in $STUB_BREW_MISSING, as having an upgrade; every other check finds nothing. `list --pinned
@@ -125,6 +125,10 @@ case ${1:-} in
         [[ -z $found ]] || exit 1
         ;;
       cleanup)
+        if [[ -n ${STUB_BREW_CLEANUP_FAILS:-} ]]; then
+          echo "Error: the cleanup failed" >&2
+          exit 1
+        fi
         if [[ -n ${STUB_BREW_UNLISTED_CASKS:-} ]]; then
           echo "Would uninstall casks:"
           printf '%s\n' "$STUB_BREW_UNLISTED_CASKS"

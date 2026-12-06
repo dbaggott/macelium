@@ -225,7 +225,7 @@ test_triage_restores_only_the_dotfiles_and_settings_chosen() {
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n'
   run_tty e s r e s r y -- "$tool" apply
   assert_status 0
-  assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.b"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.b"
   assert_not_contains "$STUB_LOG" "$HOME/.a"
   assert_not_contains "$STUB_LOG" "defaults write com.example.triage one"
   assert_contains "$STUB_LOG" "defaults write com.example.triage two -string b"
@@ -626,18 +626,6 @@ test_triage_interrupts_on_a_ctrl_c_typed_right_after_a_letter() {
   assert_contains "$out" "✔ Update this file on this Mac from state"
   assert_not_contains "$out" "Ready to apply"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
-}
-
-# Takes GitHub's REST responses, each a path and its JSON, for the push
-# check of https://github.com/example/state, which adopt_on_github makes the
-# checkout's remote.
-github_api() {
-  export STUB_GH_API_DIR=$sandbox/gh-api
-  mkdir -p "$STUB_GH_API_DIR"
-  while (($#)); do
-    printf '%s' "$2" >"$STUB_GH_API_DIR/${1//\//_}.json"
-    shift 2
-  done
 }
 
 test_apply_stops_before_anything_when_github_would_refuse_the_push() {

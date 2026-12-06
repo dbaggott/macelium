@@ -30,9 +30,8 @@ func (s *Session) interactive(name string, args ...string) int {
 }
 
 // Apply offers a newer macelium first (selfupgrade.go), then compares this
-// Mac with the state repo, says in a line what differs, goes through it a
-// section at a time (sections.go), asks about the upgrades, and once it has
-// the go-ahead carries out the decisions (triage.go).
+// Mac with the state repo, and goes through what differs (triage). Once it
+// has the go-ahead it carries out the decisions (triage.go).
 func (s *Session) Apply() int {
 	if !s.requireTerminal() {
 		return 1
@@ -64,23 +63,11 @@ func (s *Session) Apply() int {
 		s.stopBlocked(blocked, "Nothing was changed. Fix the repo, then run macelium apply again.")
 		return 1
 	}
-	x := s.executor()
-	for _, c := range s.components {
-		u, ok := c.(component.Updater)
-		if !ok {
-			continue
-		}
-		changed, ok := u.Update(x, s.env())
-		if !ok {
-			return 1
-		}
-		if changed {
-			// The update may change the manifest.
-			s.useCheckout(s.repo)
-			if s.manifestFailed {
-				return s.refuseManifest(upgradedFrom)
-			}
-		}
+	if !s.updateCheckout() {
+		return 1
+	}
+	if s.manifestFailed {
+		return s.refuseManifest(upgradedFrom)
 	}
 	if upgradedFrom == "" {
 		if status, stop := s.offerSelfUpgrade(""); stop {
@@ -95,15 +82,76 @@ func (s *Session) Apply() int {
 		s.println("\nNo changes made.")
 		return 1
 	}
-	secs, silent := sections(s.triageEntries())
+	t, status, ok := s.triage(s.triageEntries(), nil, warnings)
+	if !ok {
+		return status
+	}
+	if t.upgrade() && len(t.heldBack) > 0 {
+		s.holdBack(t.heldBack)
+	}
+	if status := s.execute(t.decisions, t.upgrade()); status != 0 {
+		return status
+	}
+	s.printWarnings()
+	s.println()
+	s.printOutcome("Apply complete")
+	return 0
+}
+
+// updateCheckout offers each Updater's update of the checkout, loading the
+// manifest again after one that changed it. It fails when an update did.
+func (s *Session) updateCheckout() bool {
+	x := s.executor()
+	for _, c := range s.components {
+		u, ok := c.(component.Updater)
+		if !ok {
+			continue
+		}
+		changed, ok := u.Update(x, s.env())
+		if !ok {
+			return false
+		}
+		if changed {
+			// The update may change the manifest.
+			s.useCheckout(s.repo)
+		}
+	}
+	return true
+}
+
+// triaged is what triage's questions decided: an entry's decisions, and
+// the upgrades chosen and held back.
+type triaged struct {
+	decisions          []decision
+	upgrades, heldBack []component.Item
+	// nothing is a Mac with nothing to decide or run.
+	nothing bool
+	// changes is whether some decision or upgrade is to be carried out.
+	// Without one, setup's go-ahead is for its second apps check alone.
+	changes bool
+}
+
+// upgrade reports whether brew bundle may upgrade: some upgrade was chosen.
+func (t triaged) upgrade() bool { return len(t.upgrades) > 0 }
+
+// triage says in a line what differs, goes through it, a section at a time
+// (sections.go) or as setup has it (setupDecide), asks about the upgrades,
+// and asks to go ahead. auto are setup's decisions, made without asking.
+// ok is false when nothing is to run, with status the exit status, having
+// said why.
+func (s *Session) triage(entries []entry, auto []decision, warnings []string) (t triaged, status int, ok bool) {
+	secs, silent := sections(entries)
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
-	work := len(secs)+len(silent)+len(upgrades) > 0
-	line := s.overview(secs, silent, len(upgrades))
+	differs := len(secs)+len(silent)+len(upgrades)+len(auto) > 0
+	recheck := s.setup != nil && s.setup.recheckApps
+	line := s.overview(secs, silent, auto, len(upgrades))
 	s.println()
 	switch {
-	case work:
+	case differs:
 		s.println(line)
+	case recheck:
+		s.println(strings.TrimSpace("Nothing else to apply. " + line))
 	case line != "":
 		// Only a Summarizer's sentence, such as the commits the checkout lacks.
 		s.println("Nothing to apply. " + line)
@@ -111,35 +159,46 @@ func (s *Session) Apply() int {
 		s.println(noChangesLine)
 	}
 	s.printPlanWarnings(warnings)
-	if !work {
-		return 0
+	if !differs && !recheck {
+		t.nothing = true
+		return t, 0, false
 	}
-	decisions, status, ok := s.decide(secs, silent)
+	var decisions []decision
+	switch {
+	case !differs:
+		ok = true
+	case s.setup != nil:
+		decisions, status, ok = s.setupDecide(secs, silent, auto)
+	default:
+		decisions, status, ok = s.decide(secs, silent)
+	}
 	if !ok {
-		return status
+		return t, status, false
 	}
 	s.recordDecisions(decisions)
-	var chosen, heldBack []component.Item
+	t.decisions = decisions
 	if len(upgrades) > 0 {
 		var answer string
-		if chosen, heldBack, answer, ok = s.askUpgrades(upgrades); !ok {
-			return 1
+		if t.upgrades, t.heldBack, answer, ok = s.askUpgrades(upgrades); !ok {
+			return t, 1, false
 		}
-		s.recordUpgrades(upgrades, answer, chosen, heldBack)
+		s.recordUpgrades(upgrades, answer, t.upgrades, t.heldBack)
 	}
-	upgrade := len(chosen) > 0
-	changes := upgrade
+	t.changes = t.upgrade()
 	for _, d := range decisions {
-		changes = changes || d.choice != component.Skip
+		t.changes = t.changes || d.choice != component.Skip
 	}
-	if !changes {
+	if !t.changes && !recheck {
 		s.println("\nNo changes made.")
 		s.recordEnd("Outcome: no changes made.")
-		return 0
+		return t, 0, false
 	}
 	// A skipped item a restore would still change, or an adopted one no edit
-	// can stop it changing, stops apply before anything runs.
-	refused := s.cannotSkip(decisions, component.Skip)
+	// can stop it changing, stops before anything runs.
+	var refused []decided
+	if t.changes {
+		refused = s.cannotSkip(decisions, component.Skip)
+	}
 	for _, r := range s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal) {
 		if noEdit(r) {
 			refused = append(refused, r)
@@ -153,11 +212,14 @@ func (s *Session) Apply() int {
 		s.recordRefusals("A restore would still change these, which were skipped, or adopted with no edit that can stop it:", refused)
 		s.println("\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:")
 		s.println(component.Indent(strings.Join(lines, "\n")))
-		s.println("brew bundle cannot be kept from them. Choose \"" + choiceLabel(component.Restore, s.stateRepoName()) + "\" for them, or edit the Brewfile yourself, then run macelium apply again.")
+		s.println("brew bundle cannot be kept from them. Choose \"" + choiceLabel(component.Restore, s.stateRepoName()) + "\" for them, or edit the Brewfile yourself, then run macelium " + s.Sub + " again.")
 		s.printStopped("no changes made")
-		return 1
+		return t, 1, false
 	}
-	s.printReady(decisions, chosen, heldBack)
+	s.printReady(decisions, t.upgrades, t.heldBack)
+	if recheck {
+		s.println("  " + recheckAppsLine)
+	}
 	s.println()
 	// With nothing highlighted, an Enter typed ahead, as after an answering
 	// letter, cannot go ahead before the summary is read.
@@ -165,11 +227,8 @@ func (s *Session) Apply() int {
 		s.record("Go ahead? " + answerWord(answer))
 		s.println("No changes made.")
 		s.recordEnd("Outcome: no changes made.")
-		return 0
+		return t, 0, false
 	}
 	s.record("Go ahead? yes")
-	if upgrade && len(heldBack) > 0 {
-		s.holdBack(heldBack)
-	}
-	return s.execute(decisions, upgrade)
+	return t, 0, true
 }

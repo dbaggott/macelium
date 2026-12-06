@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os/exec"
 	"path"
@@ -12,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -135,6 +135,14 @@ var statusLabels = map[string]string{
 // the other's edits.
 const BothSides = "edited on both sides"
 
+// The statuses of a file on this Mac that chezmoi never wrote: one the
+// state repo has another version of, and one it removes. {repo} stands for
+// the state repo's name.
+const (
+	neverWrittenLabel = "already on this Mac, differs from {repo}"
+	neverWrittenGone  = "already on this Mac, {repo} removes it"
+)
+
 // Describe names a target's item by its path from the home directory, and
 // what its status says changed, naming the state repo as env does. A
 // target edited on this Mac whose source has changed since chezmoi last
@@ -151,7 +159,12 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 	if !ok {
 		label = lastWritten[code[0]] + ", " + toApply[code[1]]
 	}
-	if code == "MM" && c.bothSides(item.Target) {
+	switch {
+	case c.unwritten[item.Target] && code == " D":
+		label = neverWrittenGone
+	case c.unwritten[item.Target]:
+		label = neverWrittenLabel
+	case code == "MM" && c.bothSides(item.Target):
 		label = BothSides
 	}
 	repo := env.RepoName
@@ -167,9 +180,10 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 // still what chezmoi last wrote, so the diff between them is that change:
 // as it is for the repo's, and inverted for this Mac's, since chezmoi diff
 // shows what chezmoi apply would do to this Mac. ok is false for a status
-// naming both sides, a file edited on both sides among them, or a script.
+// naming both sides, a file edited on both sides among them, or a script,
+// and for a file chezmoi never wrote, which no side changed since.
 func (c *Component) SideChange(item component.Item, d FileDiff) (mac bool, change FileDiff, ok bool) {
-	if len(item.Summary) < 2 {
+	if len(item.Summary) < 2 || c.unwritten[item.Target] {
 		return false, FileDiff{}, false
 	}
 	switch item.Summary[:2] {
@@ -211,34 +225,23 @@ func (c *Component) bothSides(target string) bool {
 	return both
 }
 
-// readState reads the hashes chezmoi recorded, once a check.
+// readState reads what chezmoi recorded of the targets it wrote, once a
+// check.
 func (c *Component) readState() {
 	if !c.stateRead {
 		c.stateRead = true
-		c.written = lastWrittenHashes()
+		c.recorded, c.stateErr = chezmoistate.Read()
+		c.written = contentHashes(c.recorded)
 		c.both = map[string]bool{}
 		c.sides = map[string]Sides{}
 	}
 }
 
-// lastWrittenHashes returns the contents hash chezmoi recorded of each
-// target when it last wrote it, by path, from chezmoi state dump, or none
-// when it cannot be read.
-func lastWrittenHashes() map[string]string {
-	out, status := run.Output("chezmoi", "state", "dump", "--format=json")
-	if status != 0 {
-		return nil
-	}
-	var state struct {
-		EntryState map[string]struct {
-			ContentsSHA256 string `json:"contentsSHA256"`
-		} `json:"entryState"`
-	}
-	if json.Unmarshal([]byte(out), &state) != nil {
-		return nil
-	}
+// contentHashes returns the contents hash of each entry recorded has one
+// for, by path.
+func contentHashes(recorded map[string]chezmoistate.Entry) map[string]string {
 	hashes := map[string]string{}
-	for p, e := range state.EntryState {
+	for p, e := range recorded {
 		if e.ContentsSHA256 != "" {
 			hashes[p] = e.ContentsSHA256
 		}

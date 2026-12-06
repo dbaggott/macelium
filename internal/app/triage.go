@@ -26,10 +26,12 @@ type entry struct {
 	item component.Item
 }
 
-// decision is what was chosen for an entry.
+// decision is what was chosen for an entry, and the go-ahead summary's
+// group for it, when setup made it without asking, else "".
 type decision struct {
 	entry
 	choice component.Resolution
+	group  string
 }
 
 // triageEntries returns the items apply triages, in registry order: all
@@ -343,11 +345,21 @@ func forAllMacs(decisions []decision, c component.Component) []component.Item {
 	return append(chosen(decisions, c, component.AdoptAll), chosen(decisions, c, component.MergeBoth)...)
 }
 
+// prepareRestores readies every component for what runs next, upgrade
+// being whether brew bundle may upgrade.
+func (s *Session) prepareRestores(upgrade bool) {
+	for _, c := range s.components {
+		if p, ok := c.(component.Preparer); ok {
+			p.PrepareRestore(upgrade)
+		}
+	}
+}
+
 // execute carries out the decisions: this Mac's overlay writes, the
 // restores in registry order, then one change set for every adoption for
 // every Mac, after whose push the dotfiles it changed are brought in line.
-// upgrade is whether brew bundle may upgrade. It returns apply's exit
-// status.
+// upgrade is whether brew bundle may upgrade. It returns its exit status,
+// having said why it stopped, but not how the run ended.
 func (s *Session) execute(decisions []decision, upgrade bool) int {
 	x := s.executor()
 	env := s.env()
@@ -384,11 +396,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		s.stopKeeping(why, overlays)
 		return 1
 	}
-	for _, c := range s.components {
-		if p, ok := c.(component.Preparer); ok {
-			p.PrepareRestore(upgrade)
-		}
-	}
+	s.prepareRestores(upgrade)
 
 	// 1. This Mac's overlays.
 	for _, c := range s.components {
@@ -458,7 +466,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 	// RestoreShared.
 	for _, c := range s.components {
 		r, ok := c.(component.Restorer)
-		if !ok {
+		if !ok || s.leavesAlone(c) {
 			continue
 		}
 		items := chosen(decisions, c, component.Restore)
@@ -467,7 +475,24 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 				items = append(items, item)
 			}
 		}
-		if err := r.Restore(x, env, items); err != nil {
+		failedBefore := s.failedSteps()
+		err := r.Restore(x, env, items)
+		if s.setup != nil {
+			// Setup goes on past a restore that fails, so one bad cask leaves
+			// the rest of a new Mac set up. A restore whose own steps list the
+			// failure is not listed again.
+			switch {
+			case err != nil:
+				s.println("Failed: " + err.Error())
+				if s.failedSteps() == failedBefore {
+					s.recordStep(sectionTitle(c), "failed")
+				}
+			case len(items) > 0:
+				s.recordStep(sectionTitle(c), "ok")
+			}
+			continue
+		}
+		if err != nil {
 			s.stopKeeping(err.Error(), overlays)
 			return 1
 		}
@@ -483,9 +508,6 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		s.println("\nWritten on this Mac only: " + strings.Join(overlays, ", "))
 		s.record("Written on this Mac only: " + strings.Join(overlays, ", "))
 	}
-	s.printWarnings()
-	s.println()
-	s.printOutcome("Apply complete")
 	return 0
 }
 

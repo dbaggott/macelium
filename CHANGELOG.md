@@ -13,6 +13,31 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.42.0
+
+- `setup` no longer changes this Mac before asking. It connects this Mac to
+  the state repo (`chezmoi init`, the guard hooks), then goes into `apply`'s
+  flow: on an existing state repo one question, `i` Install everything from
+  the state repo, `g` Go through it section by section, or `x` Stop here,
+  then the upgrades and the go-ahead. Right after a capture, finishing the
+  dotfiles it captured and starting macelium's service are made without
+  asking and listed in the go-ahead summary. Nothing is overwritten before
+  the go-ahead.
+- `setup` asks no Touch ID question of its own: Touch ID for sudo is the
+  macOS settings item `apply` lists.
+- After the go-ahead, `setup` keeps going past a failed step or check, runs
+  each chezmoi script as a step of its own, and lists them all. A failed
+  fetch, a failed apps check and a state repo this Mac can't push to no
+  longer stop it.
+- `setup` no longer prints the plan at its end.
+- `apply` and `setup` tell a file chezmoi never wrote from one the state repo
+  changed: it reads "already on this Mac, differs from <repo>", is asked
+  about on its own, and can be kept as this Mac's version.
+- Updating a directory from the state repo no longer also overwrites the
+  files in it that were skipped.
+- `setup` stops after `chezmoi init` when chezmoi's config names another
+  source, as with a state repo whose config template sets no `sourceDir`.
+
 ## 0.41.1
 
 - The help for `macelium`, `setup` and `apply` describes capturing this Mac

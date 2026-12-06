@@ -41,14 +41,25 @@ test_bootstrap_skips_init_notes_with_a_chezmoi_config() {
   assert_not_contains "$out" "NOTES:"
 }
 
-test_bootstrap_upgrades_nothing_and_its_plan_asks_no_self_upgrade() {
+test_bootstrap_installing_everything_asks_about_the_upgrades_and_offers_no_self_upgrade() {
   make_outdated_self_listed
-  export STUB_BREW_OUTDATED='Formula hello'
-  run_tty -- "$harness" __bootstrap "$state"
+  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello' STUB_BREW_MISSING='Formula extra'
+  run_tty --after "How do you want to set up this Mac?" i s y -- "$harness" __bootstrap "$state"
   assert_status 0
+  assert_order "$out" "Install everything from state  i" "── Homebrew upgrades (2)" "hello" "── Ready to apply" "Formula extra needs to be installed." "Go ahead?" "Bootstrap complete"
   assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
-  assert_order "$out" "==> Differences from the state repo (macelium plan)" "Homebrew upgrades (1)" "hello"
   assert_not_contains "$out" "0.99.0 available"
+}
+
+test_bootstrap_installing_everything_leaves_what_only_this_mac_has_without_asking() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_MISSING='Formula hello' STUB_BREW_UNLISTED=extra STUB_BREW_UNLISTED_CASKS=firefox
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "── Ready to apply" "Formula hello needs to be installed." "Skip for now" "Go ahead?" "Bootstrap complete"
+  assert_not_contains "$out" " of 1 · "
+  assert_not_contains "$STUB_LOG" "brew uninstall"
+  assert_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 # The banner.
@@ -106,11 +117,11 @@ test_banner_ends_on_a_blank_line() {
 
 # What the bootstrap says before sudo asks.
 
-test_bootstrap_says_what_it_does_before_sudo_asks() {
+test_bootstrap_says_what_it_does_before_sudo_asks_once_it_has_the_go_ahead() {
   make_state macelium.conf $'contract 1\n' Brewfile $'cask "example"\n'
-  export STUB_SUDO_ASKS=1
-  run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "Macelium will now configure your computer according to your specifications." \
+  export STUB_SUDO_ASKS=1 STUB_BREW_MISSING='Cask example'
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_order "$out" "Go ahead?" "Macelium will now configure your computer according to your specifications." \
     "password one or more times as part of installation." "STUB sudo Password:"
 }
 
@@ -256,24 +267,52 @@ test_logged_step_returns_at_once_when_its_command_does() {
   ((SECONDS - started < 2)) || fail "took $((SECONDS - started)) s with a tick of 5 s"
 }
 
-test_bootstrap_applies_a_script_whose_path_has_a_space() {
+test_bootstrap_runs_each_script_as_a_step_of_its_own_after_the_files() {
   make_state macelium.conf $'contract 1\n'
-  export STUB_CHEZMOI_MANAGED=$'.local/run once/setup.sh\n.local/other.sh\n'
-  run_tty -- "$harness" __bootstrap "$state"
+  export STUB_CHEZMOI_STATUS=$' A .zshrc\n R .local/run once/setup.sh\n R .local/other.sh\n'
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 0
   # The log joins arguments with spaces, so it shows a split path as one
   # apply line for each fragment.
   local applies
-  applies=$(grep "^chezmoi apply --source $state $HOME/" "$STUB_LOG")
-  [[ $applies == "chezmoi apply --source $state $HOME/.local/run once/setup.sh"$'\n'"chezmoi apply --source $state $HOME/.local/other.sh" ]] ||
-    fail "the scripts' apply lines are:"$'\n'"$applies"
+  applies=$(grep "^chezmoi apply" "$STUB_LOG")
+  [[ $applies == "chezmoi apply --force --exclude scripts"$'\n'"chezmoi apply --force $HOME/.local/run once/setup.sh"$'\n'"chezmoi apply --force $HOME/.local/other.sh" ]] ||
+    fail "the apply lines are:"$'\n'"$applies"
+  assert_order "$out" "Steps:" "ok      ~/.local/run once/setup.sh" "ok      ~/.local/other.sh" "ok      Files"
+}
+
+test_bootstrap_goes_on_past_a_failed_script_and_lists_it() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=$' R .local/first.sh\n' STUB_CHEZMOI_APPLY_FAILS=1 STUB_BREW_MISSING='Formula hello'
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_contains "$STUB_LOG" "brew bundle --file=-"
+  assert_order "$out" "Steps:" "failed  ~/.local/first.sh" "ok      Homebrew" "Bootstrap finished with 1 failed"
+}
+
+test_bootstrap_runs_the_scripts_after_the_files_fail() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=$' A .zshrc\n R .local/first.sh\n' STUB_CHEZMOI_APPLY_FAILS=1
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$STUB_LOG" "chezmoi apply --force --exclude scripts" "chezmoi apply --force $HOME/.local/first.sh"
+}
+
+test_bootstrap_goes_on_past_upgrades_that_fail_with_no_homebrew_item_chosen() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' macos.sh $'setting com.example.d k int 2\n'
+  export STUB_BREW_OUTDATED='Formula hello' STUB_BREW_BUNDLE_FAILS=1
+  run_tty --after "How do you want to set up this Mac?" i u y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_contains "$STUB_LOG" "defaults write com.example.d k"
+  assert_contains "$out" "Bootstrap finished with 1 failed"
 }
 
 test_bootstrap_script_reading_input_leaves_the_list_alone() {
   make_state macelium.conf $'contract 1\n'
-  export STUB_CHEZMOI_MANAGED=$'.local/first.sh\n.local/second.sh\n' STUB_CHEZMOI_APPLY_READS=1
-  run_tty -- "$harness" __bootstrap "$state"
-  assert_contains "$STUB_LOG" "chezmoi apply --source $state $HOME/.local/first.sh"
-  assert_contains "$STUB_LOG" "chezmoi apply --source $state $HOME/.local/second.sh"
+  export STUB_CHEZMOI_STATUS=$' R .local/first.sh\n R .local/second.sh\n' STUB_CHEZMOI_APPLY_READS=1
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.local/first.sh"
+  assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.local/second.sh"
   assert_not_contains "$STUB_LOG" "read stdin: .local/"
   assert_not_contains "$STUB_LOG" "read fd 3: .local/"
 }
@@ -336,6 +375,12 @@ test_bootstrap_takes_a_config_naming_another_checkout() {
   run_tty -- "$harness" __bootstrap "$sandbox/second"
   assert_contains "$out" "STUB chezmoi init"
   assert_not_contains "$out" "not macelium's"
+  # The stub's init leaves the config naming the first, as a state repo whose
+  # config template sets no sourceDir does, so nothing of the first's is
+  # applied.
+  assert_status 1
+  assert_contains "$out" "stopped: chezmoi's config does not name $sandbox/second as its source"
+  assert_not_contains "$STUB_LOG" "chezmoi status"
 }
 
 test_setup_takes_a_config_naming_the_chezmoiroot_directory() {
@@ -361,7 +406,7 @@ test_bootstrap_warns_when_filevault_is_off_and_goes_on() {
   make_state macelium.conf $'contract 1\n'
   export STUB_FDESETUP_STATUS='FileVault is Off.'
   run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "FYI: Your macOS FileVault is off." "Macelium will now configure your computer" "==> chezmoi init" "Steps:"
+  assert_order "$out" "FYI: Your macOS FileVault is off." "==> chezmoi init" "Steps:"
   grep -A2 -F "FYI: Your macOS FileVault is off." "$out" | tail -n 2 | head -n 1 | grep -q '^best practice' ||
     fail "the FileVault note's lines are not consecutive"
   sed -n '/^Steps:/,$p' "$out" | grep -qF "FileVault is off: enable it through System Settings → Privacy & Security → FileVault" ||
@@ -384,26 +429,304 @@ test_bootstrap_says_nothing_of_filevault_when_on_or_unknown() {
   assert_not_contains "$out" "FileVault"
 }
 
-# The plan at the end.
+# Touch ID for sudo is the macOS settings item apply lists, asked about at
+# most once. The bioutil stub reports a finger enrolled.
 
-test_bootstrap_says_where_unlisted_packages_came_from_only_when_there_are_some() {
-  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
-  run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "==> Differences from the state repo (macelium plan)" "No changes. This machine matches the state repo." "Steps:"
-  assert_not_contains "$out" "before the bootstrap"
-  export STUB_BREW_UNLISTED=extra
-  run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "The Homebrew items installed but not listed were on this Mac before the bootstrap" "── Homebrew (1) " "1.   formula extra"
-}
-
-# The bioutil stub reports a finger enrolled.
-test_bootstrap_asks_nothing_about_touch_id_for_sudo_this_mac_leaves_unmanaged() {
+test_bootstrap_asks_about_touch_id_for_sudo_as_a_setting_and_skipping_leaves_it_off() {
   make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
   export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
-  run_tty n -- "$harness" __bootstrap "$state"
-  assert_contains "$out" "Enable Touch ID for sudo"
+  run_tty --after "How do you want to set up this Mac?" g s -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "── macOS settings (1)" "Touch ID for sudo" "No changes made." "This Mac is connected to state"
+  assert_not_contains "$out" "Enable Touch ID for sudo"
+  [[ ! -e $sandbox/sudo_local ]] || fail "Touch ID was turned on after it was skipped"
+}
+
+test_bootstrap_installing_everything_turns_touch_id_on_naming_it_in_the_summary() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "── Ready to apply" "Touch ID for sudo" "Go ahead?" "Bootstrap complete"
+  [[ $(grep -c "Touch ID for sudo" "$out") == 1 ]] || fail "Touch ID was named more than once before the go-ahead"
+  assert_contains "$sandbox/sudo_local" "pam_tid.so"
+}
+
+test_bootstrap_with_unmanaged_touch_id_for_sudo_says_nothing_of_it() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
   mkdir -p "$HOME/.config/macelium"
   printf 'unmanaged touch_id_sudo\n' >"$HOME/.config/macelium/macos.local.sh"
-  run_tty n -- "$harness" __bootstrap "$state"
+  run_tty -- "$harness" __bootstrap "$state"
+  assert_status 0
   assert_not_contains "$out" "Touch ID"
+  assert_not_contains "$out" "How do you want to set up this Mac?"
+}
+
+# Nothing changes before the go-ahead, and "Stop here" changes nothing.
+
+# Makes a state repo whose Brewfile lists a package this Mac lacks, with a
+# dotfile new to it and a macOS setting it differs on.
+unset_mac() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' macos.sh $'setting com.example.d k int 2\n'
+  export STUB_BREW_MISSING='Formula hello' STUB_CHEZMOI_STATUS=$' A .zshrc\n'
+}
+
+# Checks that the run changed no dotfile, package or macOS setting.
+assert_changed_nothing() {
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  assert_not_contains "$STUB_LOG" "defaults write"
+  assert_not_contains "$STUB_LOG" "sudo"
+}
+
+test_bootstrap_stop_here_leaves_this_mac_connected_and_otherwise_as_it_was() {
+  unset_mac
+  run_tty --after "How do you want to set up this Mac?" x -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "STUB chezmoi init" "1 file differs · 1 Homebrew item differs · 1 macOS setting differs." \
+    "No changes made." "This Mac is connected to state: run \`macelium apply\` to go on."
+  assert_changed_nothing
+  assert_not_contains "$out" "Steps:"
+}
+
+test_bootstrap_changes_nothing_before_the_go_ahead() {
+  local how
+  for how in i g; do
+    unset_mac
+    if [[ $how == i ]]; then
+      run_tty --after "How do you want to set up this Mac?" i n -- "$harness" __bootstrap "$state"
+    else
+      run_tty --after "How do you want to set up this Mac?" g r r r n -- "$harness" __bootstrap "$state"
+    fi
+    assert_status 0
+    assert_order "$out" "── Ready to apply" "Go ahead?" "No changes made." "This Mac is connected to state"
+    assert_not_contains "$out" "Bootstrap complete"
+    assert_changed_nothing
+    rm -rf "$state" "$sandbox/state.git"
+    : >"$STUB_LOG"
+  done
+}
+
+# A file already on this Mac that chezmoi never wrote: its state has no entry
+# of it.
+
+# Takes chezmoi status's code for ~/.zshrc. Makes a state repo whose
+# .zshrc is not this Mac's, which chezmoi never wrote.
+unwritten_zshrc() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_zshrc $'repo\n'
+  printf 'mine\n' >"$HOME/.zshrc"
+  export STUB_CHEZMOI_STATUS="$1 .zshrc"$'\n' STUB_CHEZMOI_STATE='{"entryState": {}}' \
+    STUB_CHEZMOI_SOURCES=$'.zshrc\tdot_zshrc' STUB_CHEZMOI_APPLY_COPIES=1
+}
+
+test_bootstrap_leaves_the_files_alone_when_chezmoi_state_cannot_be_read() {
+  unwritten_zshrc ' M'
+  export STUB_CHEZMOI_STATE='not JSON'
+  run_tty -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$out" "Check 'chezmoi' failed: chezmoi state dump --format=json printed no JSON" "failed  Files check"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+}
+
+test_bootstrap_applies_a_directory_without_the_skipped_file_in_it() {
+  make_state macelium.conf $'contract 1\n' private_dot_priv/foo $'repo\n'
+  mkdir "$HOME/.priv"
+  printf 'mine\n' >"$HOME/.priv/foo"
+  export STUB_CHEZMOI_STATUS=$' M .priv\n M .priv/foo\n' STUB_CHEZMOI_SOURCES=$'.priv\tprivate_dot_priv\n.priv/foo\tprivate_dot_priv/foo'
+  run_tty --after "How do you want to set up this Mac?" i s y -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "── 1 of 1 · ~/.priv/foo · already on this Mac, differs from state" "── Ready to apply"
+  grep -qxF "chezmoi apply --force --recursive=false $HOME/.priv" "$STUB_LOG" || fail "applied: $(grep '^chezmoi apply' "$STUB_LOG")"
+}
+
+# Takes the answer to the first question, i or g. Checks that a file chezmoi
+# never wrote is asked about on its own and left as it is when skipped, then
+# written when the state repo's version is chosen.
+assert_asks_before_overwriting() {
+  unwritten_zshrc ' M'
+  run_tty --after "How do you want to set up this Mac?" "$1" s -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "-mine" "+repo" \
+    "Update this Mac from state  r" "Update state from this Mac  m" "Skip for now  s" "No changes made."
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  [[ $(cat "$HOME/.zshrc") == mine ]] || fail "$1: ~/.zshrc was overwritten when skipped"
+  run_tty --after "How do you want to set up this Mac?" "$1" r y -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_contains "$STUB_LOG" "chezmoi apply --force"
+}
+
+test_bootstrap_installing_everything_asks_before_overwriting_a_file_chezmoi_never_wrote() {
+  export STUB_CHEZMOI_DIFF=$'diff --git a/.zshrc b/.zshrc\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1 +1 @@\n-mine\n+repo\n'
+  assert_asks_before_overwriting i
+}
+
+test_bootstrap_section_by_section_asks_before_overwriting_a_file_chezmoi_never_wrote() {
+  export STUB_CHEZMOI_DIFF=$'diff --git a/.zshrc b/.zshrc\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1 +1 @@\n-mine\n+repo\n'
+  assert_asks_before_overwriting g
+}
+
+test_bootstrap_asks_before_removing_a_file_chezmoi_never_wrote() {
+  make_state macelium.conf $'contract 1\n' .chezmoiremove $'.old\n'
+  printf 'mine\n' >"$HOME/.old"
+  export STUB_CHEZMOI_STATUS=$' D .old\n' STUB_CHEZMOI_STATE='{"entryState": {}}'
+  run_tty --after "How do you want to set up this Mac?" i s -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "── 1 of 1 · ~/.old · already on this Mac, state removes it" \
+    "Update this Mac from state (removes it)  r" "Skip for now  s" "No changes made."
+  assert_not_contains "$out" "Update state from this Mac"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+}
+
+test_bootstrap_asks_before_overwriting_a_target_an_app_lists_that_chezmoi_never_wrote() {
+  make_state macelium.conf $'contract 1\n' apps/one/targets $'~/.config/app/greeting\n' apps/one/adopt $'exit 0\n'
+  mkdir -p "$HOME/.config/app"
+  printf 'mine\n' >"$HOME/.config/app/greeting"
+  export STUB_CHEZMOI_STATUS=$' M .config/app/greeting\n' STUB_CHEZMOI_STATE='{"entryState": {}}'
+  run_tty --after "How do you want to set up this Mac?" i s -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "── 1 of 1 · Apps" "one: ~/.config/app/greeting is already on this Mac, and differs from the state repo's" \
+    "Update this Mac from state  r" "Update state from this Mac  m" "Skip for now  s" "No changes made."
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+}
+
+# A failed check: the fetch, and an apps check that needs a package the
+# Brewfile installs.
+
+test_bootstrap_installs_the_packages_an_app_check_needs_then_runs_the_hooks_even_offline() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "needed"\n' \
+    apps/one/check $'grep -q "brew bundle --file" "$STUB_LOG" || { echo "needed is missing" >&2; exit 1; }\n' \
+    apps/one/after-apply $'echo "one: after-apply ran" >>"$STUB_LOG"\n'
+  chmod +x "$state/apps/one/check" "$state/apps/one/after-apply"
+  mv "$sandbox/state.git" "$sandbox/gone.git"
+  export STUB_BREW_MISSING='Formula needed'
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "Could not fetch state, so this Mac is set up from the checkout as it is" \
+    "── Ready to apply" "Formula needed needs to be installed." "The apps check failed, so it runs again once the rest is installed" "Go ahead?" \
+    "Steps:" "ok      Apps hooks" "Bootstrap complete"
+  assert_order "$STUB_LOG" "brew bundle --file=-" "one: after-apply ran"
+}
+
+test_bootstrap_leaves_a_component_whose_check_failed_alone_and_exits_1() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_STATUS=$' A .zshrc\n' STUB_MISE_FAILS=1
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$out" "Check 'mise' failed" "Setup leaves mise as it is." "── Ready to apply" "    ~/.zshrc" \
+    "Steps:" "failed  mise check" "Bootstrap finished with 1 failed"
+  assert_contains "$STUB_LOG" "chezmoi apply --force"
+  assert_not_contains "$STUB_LOG" "mise -C $HOME install"
+}
+
+test_bootstrap_offers_no_upgrades_of_homebrew_when_it_leaves_it_alone() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=$' A .zshrc\n' STUB_BREW_OUTDATED='Formula hello' STUB_BREW_CLEANUP_FAILS=1
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$out" "Setup leaves Homebrew as it is." "── Ready to apply" "    ~/.zshrc" "Go ahead?" "failed  Homebrew check"
+  assert_not_contains "$out" "Homebrew upgrade"
+  assert_not_contains "$out" "Upgrade 1 Homebrew package"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
+}
+
+# Makes a state repo with an app whose check always fails, and whose hook is
+# pending, and any files named.
+failing_app() {
+  make_state macelium.conf $'contract 1\n' apps/one/check $'echo "one is broken" >&2; exit 1\n' \
+    apps/one/after-apply $'echo "one: after-apply ran NO_UPGRADE=${HOMEBREW_BUNDLE_NO_UPGRADE:-}" >>"$STUB_LOG"\n' "$@"
+  chmod +x "$state/apps/one/check" "$state/apps/one/after-apply"
+}
+
+test_bootstrap_checks_the_apps_again_when_nothing_else_differs_once_it_has_the_go_ahead() {
+  failing_app
+  run_tty n -- "$harness" __bootstrap "$state"
+  assert_order "$out" "one is broken" "Go ahead?" "No changes made."
+  assert_not_contains "$STUB_LOG" "after-apply ran"
+  run_tty y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_not_contains "$out" "No changes. This machine matches"
+  assert_not_contains "$out" "How do you want to set up this Mac?"
+  assert_order "$out" "one is broken" "Nothing else to apply." "── Ready to apply" "The apps check failed, so it runs again" "Go ahead?" \
+    "Steps:" "failed  Apps check" "ok      Apps hooks" "Bootstrap finished with 1 failed"
+  assert_contains "$STUB_LOG" "one: after-apply ran NO_UPGRADE=1"
+}
+
+test_bootstrap_checks_the_apps_again_when_everything_else_is_skipped() {
+  failing_app Brewfile $'brew "hello"\n'
+  export STUB_BREW_UNLISTED=extra
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$out" "── Ready to apply" "Go ahead?" "failed  Apps check"
+  assert_contains "$STUB_LOG" "one: after-apply ran"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
+}
+
+# A state repo this Mac can't push to does not stop setup.
+
+test_bootstrap_finishes_with_a_state_repo_that_blocks_pushes_offering_nothing_that_updates_it() {
+  local branch api=repos/example/state
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
+  git -C "$state" remote set-url origin https://github.com/example/state
+  export STUB_BREW_UNLISTED_CASKS=firefox
+  branch=$(git -C "$state" symbolic-ref --short HEAD)
+  github_api "$api" '{"archived": false, "permissions": {"admin": false, "push": true}}' \
+    "$api/branches/$branch" "{\"name\": \"$branch\"}" \
+    "$api/branches/$branch/protection" '{"required_pull_request_reviews": {}, "enforce_admins": {"enabled": false}}' \
+    "$api/rules/branches/$branch" '[]'
+  run_tty --after "How do you want to set up this Mac?" g s -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "This Mac can't push to state (github.com/example/state won't accept macelium's pushes to $branch), so nothing offered here updates it." \
+    "── 1 of 1 · Homebrew" "Skip for now  s" "No changes made." "This Mac is connected to state"
+  assert_not_contains "$out" "Update state from this Mac"
+  run_tty --after "How do you want to set up this Mac?" x -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_contains "$out" "run \`macelium setup\` to go on, since \`macelium apply\` refuses a state repo it can't push to."
+}
+
+# Right after a capture.
+
+test_bootstrap_after_a_capture_finishes_connecting_the_dotfiles_and_starts_the_service_without_asking() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always\n' \
+    .chezmoiroot $'home\n' home/dot_zshrc $'source ~/.zshrc.local\n'
+  printf 'mine\n' >"$HOME/.zshrc"
+  export STUB_CHEZMOI_STATUS=$' M .zshrc\n' STUB_CHEZMOI_STATE='{"entryState": {}}' \
+    STUB_BREW_UNMET='Service macelium needs to be started.'
+  run_tty y -- "$harness" __bootstrap --captured "$state"
+  assert_status 0
+  assert_not_contains "$out" "How do you want to set up this Mac?"
+  assert_not_contains "$out" " of 1 · "
+  assert_order "$out" "finish connecting your dotfiles · start macelium's drift check (its Homebrew service)." \
+    "── Ready to apply" "Finish connecting your dotfiles" "    ~/.zshrc" "Start macelium's drift check (its Homebrew service)" \
+    "Go ahead?" "Bootstrap complete"
+  assert_order "$STUB_LOG" "chezmoi apply --force" "brew bundle --file=-"
+  assert_contains "$STUB_BREW_STDIN" 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always'
+}
+
+# setup's offer of a newer macelium, made once.
+
+test_setup_offers_the_self_upgrade_once_and_kept_back_still_runs_its_own_line() {
+  make_outdated_self_listed
+  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello' STUB_BREW_UNMET='Service macelium needs to be started.'
+  chezmoi_config "$state"
+  run_tty p --after "Set it up again from there" '' --after "How do you want to set up this Mac?" i u y -- "$tool" setup
+  assert_status 0
+  [[ $(grep -c "0.99.0 available" "$out") == 1 ]] || fail "the upgrade was offered $(grep -c "0.99.0 available" "$out") times"
+  assert_order "$out" "── Homebrew upgrades (1)" "hello" "Bootstrap complete"
+  assert_order "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=macelium dbaggott/tap/macelium" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
+  [[ $(tail -n 1 "$STUB_BREW_STDIN") == 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always' ]] ||
+    fail "the last brew bundle read: $(tail -n 2 "$STUB_BREW_STDIN")"
+}
+
+test_setup_goes_on_past_a_failed_bundle_to_brewfile_local_and_its_own_line() {
+  make_outdated_self_listed
+  mkdir -p "$HOME/.config/macelium"
+  printf 'brew "mine"\n' >"$HOME/.config/macelium/Brewfile.local"
+  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello' STUB_BREW_BUNDLE_FAILS=1
+  chezmoi_config "$state"
+  run_tty p --after "Set it up again from there" '' --after "How do you want to set up this Mac?" i u y -- "$tool" setup
+  assert_status 1
+  assert_order "$out" "Steps:" "failed  brew bundle, the state repo's Brewfile" "failed  brew bundle, this machine's Brewfile.local" \
+    "failed  brew bundle, macelium's own line, without its upgrade" "Bootstrap finished with 3 failed"
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
@@ -211,6 +213,11 @@ func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
 	}
 	targets := Targets(env)
 	statuses, terr := targetStatus(env, targets)
+	var recorded map[string]chezmoistate.Entry
+	if len(statuses) > 0 && terr == nil {
+		recorded, terr = chezmoistate.Read()
+	}
+	unwritten := func(path string) bool { return chezmoistate.NeverWritten(recorded, statuses[path][:2], path) }
 	wg.Wait()
 
 	var failed []string
@@ -234,7 +241,7 @@ func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
 			if target != nil {
 				reported[target.Path] = true
 			}
-			items = append(items, c.item(env, app, &l, target, status))
+			items = append(items, c.item(env, app, &l, target, status, target != nil && unwritten(target.Path)))
 		}
 	}
 	if terr != nil {
@@ -249,7 +256,7 @@ func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
 	sort.Strings(unreported)
 	for _, path := range unreported {
 		t := targets[path]
-		items = append(items, c.item(env, t.App, nil, &t, statuses[path]))
+		items = append(items, c.item(env, t.App, nil, &t, statuses[path], unwritten(path)))
 	}
 	return items, failed
 }
@@ -263,7 +270,11 @@ func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
 // for a target chezmoi apply; and Restore the shared value is drop-local
 // then the restore, offered when the check reports a local value and a
 // shared one.
-func (c *Component) item(env *component.Env, app string, l *line, target *Target, status string) component.Item {
+//
+// A target chezmoi never wrote (unwritten) is this Mac's own: it is asked
+// about alone, adopted as one edited on this Mac is, and, when the state
+// repo removes it, offers only its removal.
+func (c *Component) item(env *component.Env, app string, l *line, target *Target, status string, unwritten bool) component.Item {
 	dir := filepath.Join(env.Apps, app)
 	has := func(name string) bool { _, ok := script(env.Apps, app, name); return ok }
 	meta := appItem{app: app}
@@ -278,13 +289,23 @@ func (c *Component) item(env *component.Env, app string, l *line, target *Target
 		if l == nil {
 			it.Summary = app + ": " + status
 		}
+		if unwritten {
+			it.Alone, it.Destructive = true, status[1] == 'D'
+			if l == nil {
+				it.Summary = app + ": " + path.Join("~", status[3:]) + " is already on this Mac, and differs from the state repo's"
+				if it.Destructive {
+					it.Summary = app + ": " + path.Join("~", status[3:]) + " is already on this Mac, and the state repo removes it"
+				}
+			}
+		}
 	}
 	it.Key = "app:" + app + ":" + meta.key
 	restores := target != nil || has("after-apply")
 	overridden := l != nil && l.values && l.local != ""
 	// An adoption for all Macs of an overridden value then drops the
 	// override, which takes drop-local.
-	if has("adopt") && (target == nil || strings.HasPrefix(status, "MM")) && (!overridden || has("drop-local")) {
+	edited := strings.HasPrefix(status, "MM") || unwritten && strings.HasPrefix(status, " M")
+	if has("adopt") && (target == nil || edited) && (!overridden || has("drop-local")) {
 		it.Resolutions = append(it.Resolutions, component.AdoptAll)
 	}
 	if has("adopt-local") && l != nil {

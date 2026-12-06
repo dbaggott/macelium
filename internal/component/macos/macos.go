@@ -327,24 +327,6 @@ func (c *Component) enableTouchID(x component.Executor) {
 	}
 }
 
-// OfferTouchID asks whether to turn on Touch ID for sudo, when l declares
-// it and it is off, before any setting is written:
-// bootstrap's one question about it.
-func (c *Component) OfferTouchID(x component.Executor, l *settings.List) {
-	if !c.touchIDDiffers(l) {
-		return
-	}
-	if !x.HasTerminal() {
-		x.Warn("no terminal, so Touch ID for sudo was skipped: run `macelium apply` in a terminal to turn it on")
-		return
-	}
-	if !x.Confirm("Enable Touch ID for sudo in "+c.SudoLocal+"? This uses sudo.", false) {
-		x.Warn("Touch ID for sudo was skipped: run `macelium apply` to turn it on")
-		return
-	}
-	c.enableTouchID(x)
-}
-
 func (c *Component) writeSetting(x component.Executor, i int) bool {
 	return x.Interactive("defaults", c.list.Settings[i].WriteArgs()...) == 0
 }

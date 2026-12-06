@@ -13,12 +13,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
-	"github.com/dbaggott/macelium/internal/component/mise"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
@@ -137,10 +134,8 @@ func (s *Session) mayChangeApp(app string, problem func(string)) bool {
 }
 
 // checkPreflight changes nothing. It returns what needs fixing before the
-// bootstrap can run, each problem and its fix a paragraph, and the settings
-// list when it loads.
-func (s *Session) checkPreflight() (string, *settings.List) {
-	var list *settings.List
+// bootstrap can run, each problem and its fix a paragraph.
+func (s *Session) checkPreflight() string {
 	var problems []string
 	problem := func(p string) { problems = append(problems, p+"\n") }
 	terminal := terminalApp()
@@ -172,7 +167,6 @@ func (s *Session) checkPreflight() (string, *settings.List) {
 		if l == nil {
 			problem(why)
 		} else {
-			list = l
 			var sandboxed []string
 			for _, sb := range l.Sandboxes {
 				sandboxed = append(sandboxed, sb.App)
@@ -183,7 +177,7 @@ func (s *Session) checkPreflight() (string, *settings.List) {
 			}
 		}
 	}
-	return strings.Join(problems, "\n"), list
+	return strings.Join(problems, "\n")
 }
 
 // checkFileVault says so, at once and among the warnings at the end, when
@@ -205,10 +199,8 @@ func (s *Session) checkFileVault() {
 // startSudo asks for the password once for macelium's own steps, and keeps
 // sudo's credentials fresh until the bootstrap ends, returning what stops
 // the keeping. Homebrew discards them the first time a brew process needs
-// sudo, so a cask that runs sudo asks again. First, m offers Touch ID for
-// sudo as the settings list declares it.
-func (s *Session) startSudo(m *macos.Component, list *settings.List) (func(), bool) {
-	m.OfferTouchID(s.executor(), list)
+// sudo, so a cask that runs sudo asks again.
+func (s *Session) startSudo() (func(), bool) {
 	s.println()
 	s.println("Macelium will now configure your computer according to your specifications. This")
 	s.println("includes installing your Homebrew-managed applications and, depending on what you")
@@ -262,26 +254,6 @@ func (s *Session) printInitNotes() {
 	s.printf("%s", data)
 }
 
-// explainChangedFiles explains the question chezmoi asks about each file
-// edited since chezmoi last wrote it, before it asks: the first status
-// column says so.
-func (s *Session) explainChangedFiles() {
-	out, _ := run.Output("chezmoi", "status", "--source", s.repo, "--exclude", "scripts")
-	var changed []string
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "M") && len(line) > 3 {
-			changed = append(changed, "  "+line[3:])
-		}
-	}
-	if len(changed) == 0 {
-		return
-	}
-	s.println("These files were edited here since chezmoi last wrote them, so it asks about each:")
-	s.println(strings.Join(changed, "\n"))
-	s.println("Answer diff to see what the repo would change, overwrite to take the repo's version,")
-	s.println("or skip to keep the edit, which macelium plan then reports until it is resolved.")
-}
-
 // remaining returns the manual steps, those the machine shows undone first.
 func (s *Session) remaining() []string {
 	// The shell that ran the bootstrap started before chezmoi wrote its
@@ -310,20 +282,6 @@ func (s *Session) remaining() []string {
 	return append(steps, "Enter license keys, and set login items.")
 }
 
-// settingsStep writes the settings as a step of its own, with its warnings
-// and why it stopped in the step's output.
-func settingsStep(m *macos.Component, env *component.Env) step {
-	return step{label: "settings_step", fn: func(s *Session) bool {
-		err := m.Write(s.executor(), env)
-		s.printWarnings()
-		if err != nil {
-			fmt.Fprintf(s.Err, "stopped: %s\n", err)
-			return false
-		}
-		return true
-	}}
-}
-
 // findBrew puts Homebrew on PATH when it is installed but not there, as a
 // new Mac's shell has it before its config does. It fails when there is no
 // Homebrew.
@@ -347,8 +305,20 @@ func findBrew() bool {
 	return false
 }
 
-// Bootstrap sets up this Mac from the checkout, the step setup ends on.
-func (s *Session) Bootstrap(checkout string) int {
+// sameDir reports whether a and b are one directory, however each is
+// written.
+func sameDir(a, b string) bool {
+	ai, aerr := os.Stat(a)
+	bi, berr := os.Stat(b)
+	return aerr == nil && berr == nil && os.SameFile(ai, bi)
+}
+
+// Bootstrap sets up this Mac from the checkout, the step setup ends on:
+// it connects this Mac to the state repo, through chezmoi's config and the
+// checkout's guard hooks, then goes through what differs as apply does
+// (setupApply), and changes this Mac only once it has the go-ahead.
+// captured is a Mac this run captured into the checkout.
+func (s *Session) Bootstrap(checkout string, captured bool) int {
 	if !s.requireTerminal() {
 		return 1
 	}
@@ -374,65 +344,29 @@ func (s *Session) Bootstrap(checkout string) int {
 	}
 
 	s.println("Checking what the bootstrap needs from macOS...")
-	problems, list := s.checkPreflight()
-	if problems != "" {
+	if problems := s.checkPreflight(); problems != "" {
 		fmt.Fprintf(s.Err, "\n%s", problems)
 		return 1
 	}
 	s.checkFileVault()
-
-	settingsWriter := macos.NewComponent()
-	stopKeeper, ok := s.startSudo(settingsWriter, list)
-	if !ok {
-		s.printStopped("sudo failed")
-		return 1
-	}
-	defer stopKeeper()
 	s.useStepLog(s.bootstrapLog())
-
-	// Setup asks about no upgrade, so nothing it runs makes one, a chezmoi
-	// script's brew bundle included. The plan below lists them.
-	const noUpgrade = "HOMEBREW_BUNDLE_NO_UPGRADE"
-	before, wasSet := os.LookupEnv(noUpgrade)
-	os.Setenv(noUpgrade, "1")
+	s.runHeader = "macelium " + s.Version + " setup"
 
 	s.printInitNotes()
 	if !s.runTerminalStep("chezmoi init", "chezmoi", "init", "--source", s.repo) {
 		s.printStopped("chezmoi init failed")
 		return 1
 	}
-	// Each script and step is its own, so one that fails stops none after
-	// it, and chezmoi records each script that succeeds as run.
-	s.explainChangedFiles()
-	s.runTerminalStep("Files", "chezmoi", "apply", "--source", s.repo, "--exclude", "scripts")
-	scripts, _ := run.Output("chezmoi", "managed", "--source", s.repo, "--include", "scripts")
-	for _, script := range strings.Split(scripts, "\n") {
-		if script == "" {
-			continue
-		}
-		s.runLoggedStep(script, command("chezmoi", "apply", "--source", s.repo, filepath.Join(s.home, script)))
+	// Every chezmoi command from here on reads the source chezmoi's config
+	// names, so another would overwrite this Mac's files with its own.
+	if named, err := chezmoiCheckout(); err != nil || !sameDir(named, s.repo) {
+		s.printStopped("chezmoi's config does not name "+s.repo+" as its source",
+			"Set `sourceDir = {{ .chezmoi.workingTree | quote }}` in the state repo's .chezmoi.toml.tmpl, then run macelium setup again.")
+		return 1
 	}
-	env := s.env()
-	brew.Install(s.executor(), env, false)
-	mise.Install(s.executor(), env)
-	if paths.Exists(s.stateSettings) {
-		s.runLoggedStep("macOS settings", settingsStep(settingsWriter, env))
-	}
-	// Hooks that ran on an earlier bootstrap are skipped, as a finished step.
-	hooks := apps.NewComponent()
-	hooks.Check(env, false)
-	switch hooks.Hooks().Result {
-	case component.Drift:
-		s.runLoggedStep("Apps hooks", step{label: "run_apps_hooks", fn: func(c *Session) bool { return apps.Run(c.executor(), env) }})
-	case component.Error:
-		s.recordStep("Apps hooks", "failed")
-		s.heading("Apps hooks")
-		s.println(hooks.Hooks().Detail)
-	}
-
 	// The hooks scan commits and pushes made by hand in the checkout.
 	s.heading("Guard hooks")
-	switch skipped, err := guard.NewComponent().Install(s.executor(), env); {
+	switch skipped, err := guard.NewComponent().Install(s.executor(), s.env()); {
 	case err != nil:
 		s.recordStep("Guard hooks", "failed")
 		s.println("Failed: " + err.Error())
@@ -441,44 +375,38 @@ func (s *Session) Bootstrap(checkout string) int {
 	default:
 		s.recordStep("Guard hooks", "ok")
 	}
+	return s.setupApply(captured)
+}
 
-	if wasSet {
-		os.Setenv(noUpgrade, before)
-	} else {
-		_ = os.Unsetenv(noUpgrade)
-	}
-	s.heading("Differences from the state repo (macelium plan)")
-	// plan compares the machine with the checkout chezmoi's config names, so
-	// after applying another, such as a worktree, it would list their
-	// difference.
-	// The plan is a run of its own: its warnings print within it, and the
-	// bootstrap's own at the end.
-	plan := NewSession(s.Sub, s.Version)
-	plan.Out, plan.Err = s.Out, s.Err
-	plan.findCheckout()
-	if plan.repo != s.repo {
-		s.printf("Skipped: this bootstrap ran from %s, and macelium plan only checks %s.\n", s.repo, plan.repo)
-	} else {
-		plan.afterBootstrap = true
-		plan.Plan(false)
-	}
-
-	s.println("\nSteps:")
-	failed := 0
+// failedSteps counts the steps that failed.
+func (s *Session) failedSteps() int {
+	n := 0
 	for _, r := range s.stepResults {
-		s.printf("  %-7s %s\n", r.result, r.name)
 		if r.result == "failed" {
-			failed++
+			n++
 		}
 	}
+	return n
+}
+
+// finishSetup lists the steps and how each ended, and the manual steps,
+// then says how setup ended: failed when a step did, or stopped, as
+// execute does, having said why.
+func (s *Session) finishSetup(stopped bool) int {
+	s.println("\nSteps:")
+	for _, r := range s.stepResults {
+		s.printf("  %-7s %s\n", r.result, r.name)
+	}
+	failed := s.failedSteps()
 	s.println("\nManual steps:")
 	for _, line := range s.remaining() {
 		s.println("  - " + line)
 	}
 	s.printWarnings()
 	s.println()
-	if failed > 0 {
-		s.printf("Bootstrap finished with %d failed: fix what is shown above, or in %s, and run `macelium setup` again; finished steps are skipped.\n", failed, s.bootstrapLog())
+	if failed > 0 || stopped {
+		s.printf("Bootstrap finished with %d failed: fix what is shown above, or in %s, and run `macelium setup` again; what is done is not done again.\n", max(failed, 1), s.bootstrapLog())
+		s.recordEnd(fmt.Sprintf("Outcome: %d failed.", max(failed, 1)))
 		return 1
 	}
 	s.printOutcome("Bootstrap complete")

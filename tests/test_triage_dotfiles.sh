@@ -357,3 +357,19 @@ test_triage_dotfiles_keeps_a_merge_that_is_the_state_repos_version() {
   [[ $(cat "$HOME/.config/app/plain") == $'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight' ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
 }
+
+test_triage_dotfiles_asks_about_a_file_chezmoi_never_wrote_on_its_own_and_keeps_this_macs_for_all_macs() {
+  dotfile .zshrc dot_zshrc $'repo\n' $'mine\n'
+  export STUB_CHEZMOI_STATUS=$' M .zshrc\n' STUB_CHEZMOI_STATE='{"entryState": {}}'
+  export_author
+  run_tty m y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "── Files (1)" "1.   ~/.zshrc   already on this Mac, differs from state" \
+    "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "Update this Mac from state  r" "Update state from this Mac  m" \
+    "── Ready to apply" "Update state from this Mac" "    ~/.zshrc" "Apply complete"
+  assert_not_contains "$out" "changed in state"
+  assert_contains "$STUB_LOG" "re-add $HOME/.zshrc"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_zshrc) == mine ]] ||
+    fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_zshrc)"
+}

@@ -14,7 +14,7 @@ func (s *Session) env() *component.Env {
 		Home: s.home, Repo: s.repo, RepoDetail: s.repoDetail,
 		Brewfile: s.stateBrewfile, Settings: s.stateSettings, Apps: s.stateApps,
 		StateDir: s.stateDir(), Color: f != nil && term.IsTerminal(f),
-		Unattended: s.unattended, AfterBootstrap: s.afterBootstrap,
+		Unattended: s.unattended,
 	}
 }
 

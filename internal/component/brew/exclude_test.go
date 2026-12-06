@@ -3,6 +3,7 @@ package brew
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -120,7 +121,7 @@ func TestInstallSendsTheSharedBrewfileLessItsExclusions(t *testing.T) {
 	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+read+`"; cat >>"`+read+`"`)
 	env := excludeEnv(t, "brew \"hello\"\nbrew \"wget\"\n", "brew \"wget\"\n")
 	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"wget\"\n")
-	if failed := Install(&componenttest.Executor{}, env, true); failed != "" {
+	if failed := install(&componenttest.Executor{}, env, true, nil); len(failed) > 0 {
 		t.Fatalf("failed %q", failed)
 	}
 	data, err := os.ReadFile(read)
@@ -151,10 +152,34 @@ func TestInstallFailsTheSharedStepWhenAnExclusionCannotApply(t *testing.T) {
 	componenttest.Stub(t, "brew", "exit 0")
 	env := excludeEnv(t, "brew \"hello\"\n", "brew \"wget\"\n")
 	x := &componenttest.Executor{}
-	if failed := Install(x, env, true); failed != "brew bundle, the state repo's Brewfile" {
+	if failed := install(x, env, true, nil); !slices.Equal(failed, []string{"brew bundle, the state repo's Brewfile"}) {
 		t.Errorf("failed %q", failed)
 	}
 	if !strings.Contains(x.Output.String(), "Failed: these exclusions match no simple single-line entry") {
 		t.Errorf("output %q", x.Output.String())
+	}
+}
+
+func TestGoingOnPastAFailedBundleStillPinsAndUninstallsNothing(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+ran+`"; [ "$1" != bundle ]`)
+	for _, goOn := range []bool{false, true} {
+		componenttest.Write(t, ran, "")
+		env := excludeEnv(t, "brew \"hello\", pin: true\n", "")
+		c := &Component{}
+		if goOn {
+			c.GoOnPastFailures()
+		}
+		err := c.Restore(&componenttest.Executor{}, env, []component.Item{
+			{Key: "brew:formula-pin:hello", Kind: component.Modified},
+			{Key: "brew:formula:extra", Kind: component.Unlisted},
+		})
+		if err == nil || !strings.Contains(err.Error(), "nothing was uninstalled") {
+			t.Errorf("goOn %v: err %v", goOn, err)
+		}
+		data, _ := os.ReadFile(ran)
+		if got := strings.Contains(string(data), "brew pin"); got != goOn || strings.Contains(string(data), "uninstall") {
+			t.Errorf("goOn %v: ran %q", goOn, data)
+		}
 	}
 }
