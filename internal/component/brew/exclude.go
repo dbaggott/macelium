@@ -13,15 +13,15 @@ import (
 )
 
 // ExcludeFile returns this Mac's list of the state repo's Brewfile entries
-// to leave out: brew, cask and tap lines spelled as the Brewfile spells
-// them. Brewfile.local is Ruby that brew runs, so it cannot carry them.
+// to leave out: brew, cask, tap, mas and vscode lines, each only its word
+// and its name, spelled as the Brewfile spells it. Brewfile.local is Ruby that brew runs, so it cannot carry them.
 func ExcludeFile(home string) string {
 	return filepath.Join(home, ".config/macelium/Brewfile.exclude")
 }
 
-// entryLine is a Brewfile line starting with a brew, cask or tap entry: its
-// kind, its quoted name, and the rest of the line.
-var entryLine = regexp.MustCompile(`^\s*(brew|cask|tap)\s+(?:"([^"]*)"|'([^']*)')(.*)$`)
+// entryLine is a Brewfile line starting with an entry of a kind the writer
+// edits: its kind, its quoted name, and the rest of the line.
+var entryLine = regexp.MustCompile(`^\s*(brew|cask|tap|mas|vscode)\s+(?:"([^"]*)"|'([^']*)')(.*)$`)
 
 // exclusion is a line of the exclusion file: the entry it names, and where.
 type exclusion struct {
@@ -128,7 +128,7 @@ func readExclusions(path string) ([]exclusion, error) {
 		exclusions = append(exclusions, exclusion{kind: m[1], name: m[2] + m[3], line: i + 1, text: text})
 	}
 	if len(wrong) > 0 {
-		return nil, fmt.Errorf("these lines of the exclusion file are not a brew, cask or tap line naming one entry:\n%s", strings.Join(wrong, "\n"))
+		return nil, fmt.Errorf("these lines of the exclusion file are not a brew, cask, tap, mas or vscode line naming one entry:\n%s", strings.Join(wrong, "\n"))
 	}
 	return exclusions, nil
 }
@@ -143,8 +143,13 @@ func Excluded(home string) ([]component.Ignored, error) {
 	var out []component.Ignored
 	for _, e := range exclusions {
 		kind := e.kind
-		if kind == "brew" {
+		switch kind {
+		case "brew":
 			kind = "formula"
+		case "mas":
+			kind = storeAppLabel
+		case "vscode":
+			kind = extensionLabel
 		}
 		entry := component.Ignored{Key: e.kind + ":" + e.name, Name: kind + " " + e.name}
 		if !slices.Contains(out, entry) {

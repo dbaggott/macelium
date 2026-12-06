@@ -1,6 +1,8 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, out, err and status
 # The help, usage errors and shell completions.
 
+tool=$release
+
 # Prints the commands macelium --help lists, a line each.
 listed_commands() {
   "$tool" --help | awk '/^Commands:$/ { on = 1; next } on && NF == 0 { exit } on { print $1 }'

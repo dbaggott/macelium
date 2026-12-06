@@ -1,0 +1,4 @@
+#!/bin/bash
+# Prints the App Store ID of the app named last, which its Contents/adam-id holds, with no newline, or (null)
+# without one, as mdls -raw does.
+cat "${!#}/Contents/adam-id" 2>/dev/null || printf '(null)'

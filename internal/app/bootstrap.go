@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
@@ -45,7 +44,7 @@ func terminalApp() string {
 // casks brewfiles lists (brew.AppsToAdopt). It returns why when the casks
 // cannot be read.
 func (s *Session) appsToAdopt(brewfiles string) ([]string, string) {
-	cmd := exec.Command("brew", "bundle", "list", "--cask", "--file=-")
+	cmd := run.Command("brew", "bundle", "list", "--cask", "--file=-")
 	cmd.Stdin = strings.NewReader(brewfiles)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

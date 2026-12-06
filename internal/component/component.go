@@ -367,6 +367,14 @@ type LeftoverFinder interface {
 	Leftovers(env *Env, items []Item) ([]Ignored, error)
 }
 
+// AdoptFinisher is a component whose adopted items may need something more
+// on this Mac for the next check to find them as declared, such as the tool
+// that check reads them with. FinishAdopting does it, for items written into
+// this Mac's overlay, or into the state repo and published.
+type AdoptFinisher interface {
+	FinishAdopting(x Executor, items []Item) error
+}
+
 // Refusal is an item a writer would not edit line by line, since its
 // declaration is not one simple line: Path is the file to edit by hand,
 // relative to the writer's root for an adoption for every Mac, and Why

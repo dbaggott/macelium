@@ -1,0 +1,4 @@
+#!/bin/bash
+# Records the call, and fails when $STUB_CODE_FAILS is set.
+echo "code $*" >>"$STUB_LOG"
+[[ -z ${STUB_CODE_FAILS:-} ]]

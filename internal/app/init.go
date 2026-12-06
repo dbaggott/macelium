@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -113,7 +112,7 @@ func (s *Session) choosePackages(dump *brew.Dump) (shared []bool, ok bool) {
 // runStdout runs a command whose errors go to the terminal, and returns its
 // output without trailing newlines and its exit status.
 func runStdout(name string, args ...string) (string, int) {
-	cmd := exec.Command(name, args...)
+	cmd := run.Command(name, args...)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	return strings.TrimRight(string(out), "\n"), run.Status(err)

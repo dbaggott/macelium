@@ -20,7 +20,7 @@ func (s *Session) applyLog() string {
 // interactive runs a command on the terminal, which its prompts need, and
 // returns its exit status.
 func (s *Session) interactive(name string, args ...string) int {
-	cmd := exec.Command(name, args...)
+	cmd := run.Command(name, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, s.Out, s.Err
 	err := cmd.Run()
 	if errors.Is(err, exec.ErrNotFound) {
