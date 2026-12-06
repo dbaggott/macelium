@@ -76,6 +76,7 @@ test_reset_mac_needs_the_repo_name_typed() {
   set_up_mac
   assert_deletes_nothing y
   assert_contains "$out" "GitHub repo  me/macelium-state private"
+  assert_contains "$out" "$HOME/.config/macelium/config"
   assert_not_contains "$STUB_LOG" "gh repo delete"
 }
 
@@ -105,4 +106,20 @@ test_reset_mac_keeps_this_mac_when_the_repo_is_not_deleted() {
   set_up_mac
   export STUB_GH_DELETE_FAILS=1
   assert_deletes_nothing me/macelium-state
+}
+
+test_reset_mac_refuses_files_that_are_not_a_state_repo() {
+  set_up_mac
+  mv "$clone/.git" "$clone/git"
+  echo mine >"$clone/notes"
+  assert_deletes_nothing me/macelium-state
+  assert_not_contains "$STUB_LOG" "gh repo delete"
+}
+
+test_reset_mac_leaves_chezmoi_state_that_has_no_config() {
+  set_up_mac
+  rm "$HOME/.config/chezmoi/chezmoi.toml"
+  reset_mac me/macelium-state
+  assert_status 0
+  [[ -e $HOME/.config/chezmoi/chezmoistate.boltdb ]] || fail "chezmoi's state was deleted"
 }
