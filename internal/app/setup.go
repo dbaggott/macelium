@@ -692,7 +692,7 @@ func localFilesNote(synced []string) string {
 	case 1:
 		where = "that .local file"
 	}
-	return strings.Join(loads, ", and ") + ".\nPut anything that belongs only on this Mac in " + where + "."
+	return strings.Join(loads, ",\nand ") + ".\nPut anything that belongs only on this Mac in " + where + "."
 }
 
 // visibility returns the state repo's, as staterepo.Review has it.

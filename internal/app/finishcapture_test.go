@@ -37,7 +37,7 @@ func TestLocalFilesNoteNamesTheFilesSynced(t *testing.T) {
 		{nil, ""},
 		{[]string{".config/mise/config.toml"}, ""},
 		{[]string{".gitconfig"}, "~/.gitconfig now loads ~/.gitconfig.local.\nPut anything that belongs only on this Mac in that .local file."},
-		{[]string{".zshrc", ".gitconfig"}, "~/.gitconfig now loads ~/.gitconfig.local, and ~/.zshrc now loads ~/.zshrc.local.\nPut anything that belongs only on this Mac in those .local files."},
+		{[]string{".zshrc", ".gitconfig"}, "~/.gitconfig now loads ~/.gitconfig.local,\nand ~/.zshrc now loads ~/.zshrc.local.\nPut anything that belongs only on this Mac in those .local files."},
 	} {
 		if got := localFilesNote(tt.synced); got != tt.want {
 			t.Errorf("localFilesNote(%q) = %q, want %q", tt.synced, got, tt.want)
