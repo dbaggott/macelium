@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,31 +33,43 @@ var manifestDeclarations = map[int][]string{
 
 var contractRe = regexp.MustCompile(`^[1-9][0-9]*$`)
 
+// missingSourceError is chezmoiCheckout's failure when the source directory
+// chezmoi names does not exist.
+type missingSourceError struct{ msg string }
+
+func (e missingSourceError) Error() string { return e.msg }
+
 // chezmoiCheckout returns the checkout chezmoi's config names, or why it
 // was not found.
-func chezmoiCheckout() (string, bool) {
+func chezmoiCheckout() (string, error) {
 	command := "chezmoi source-path"
 	out, status := run.Capture(os.Stdin, "chezmoi", "source-path")
 	if status == 0 {
 		// chezmoi source-path may name the .chezmoiroot directory inside the
 		// checkout, so the checkout is the git top level of what it prints.
-		command = "git -C " + out + " rev-parse --show-toplevel"
-		out, status = run.Capture(nil, "git", "-C", out, "rev-parse", "--show-toplevel")
+		source := out
+		command = "git -C " + source + " rev-parse --show-toplevel"
+		out, status = run.Capture(nil, "git", "-C", source, "rev-parse", "--show-toplevel")
 		if status == 0 {
-			return out, true
+			return out, nil
+		}
+		if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
+			return "", missingSourceError{run.Failure(command, out, status)}
 		}
 	}
-	return run.Failure(command, out, status), false
+	return "", errors.New(run.Failure(command, out, status))
 }
 
 // findCheckout sets the session's checkout to the one chezmoi's config
 // names, or repoDetail to why it was not found.
 func (s *Session) findCheckout() {
-	if out, ok := chezmoiCheckout(); ok {
-		s.useCheckout(out)
-	} else {
-		s.repo, s.repoDetail = "", "checkout not found: "+out
+	checkout, err := chezmoiCheckout()
+	if err != nil {
+		s.repo, s.repoDetail = "", "checkout not found: "+err.Error()
+		s.missingSource = errors.As(err, new(missingSourceError))
+		return
 	}
+	s.useCheckout(checkout)
 }
 
 // useCheckout sets the session's checkout once its manifest loads, or
@@ -120,10 +133,10 @@ func (s *Session) refuseForeignChezmoi() bool {
 	sourceDir := filepath.Join(s.dataHome(), "chezmoi")
 	var reason string
 	if found := s.chezmoiConfigFile(); found != "" {
-		out, ok := chezmoiCheckout()
+		out, err := chezmoiCheckout()
 		switch {
-		case !ok:
-			reason = found + " names no source in a git checkout: " + out + "\nIf it named a macelium checkout that has moved or been removed, run `chezmoi init --source <checkout>` to name the checkout instead."
+		case err != nil:
+			reason = found + " names no source in a git checkout: " + err.Error() + "\nIf it named a macelium checkout that has moved or been removed, run `chezmoi init --source <checkout>` to name the checkout instead."
 		case !paths.IsFile(filepath.Join(out, "macelium.conf")):
 			reason = found + " names a source in " + out + ", which has no macelium.conf"
 		default:
@@ -153,6 +166,7 @@ func (s *Session) loadManifest(checkout string) bool {
 	if err != nil {
 		s.repoDetail = err.Error()
 		s.newerContract = errors.As(err, new(newerContractError))
+		s.missingManifest = errors.As(err, new(missingManifestError))
 		return false
 	}
 	s.stateBrewfile, s.stateSettings = paths["brewfile"], paths["settings"]
@@ -166,13 +180,22 @@ type newerContractError struct{ msg string }
 
 func (e newerContractError) Error() string { return e.msg }
 
+// missingManifestError is the manifest's refusal for not existing, as in a
+// chezmoi source that is not macelium's.
+type missingManifestError struct{ msg string }
+
+func (e missingManifestError) Error() string { return e.msg }
+
 // readManifest returns the state repo's paths that the checkout's
 // macelium.conf names, by declaration, or why the manifest refused.
 func readManifest(checkout string) (map[string]string, error) {
 	manifest := checkout + "/macelium.conf"
 	data, err := os.ReadFile(manifest)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, missingManifestError{"no macelium.conf in " + checkout}
+	}
 	if err != nil {
-		return nil, errors.New("no macelium.conf in " + checkout)
+		return nil, err
 	}
 	// The contract is read first, so a manifest for a newer macelium, which
 	// may make declarations this one does not know, asks for an upgrade

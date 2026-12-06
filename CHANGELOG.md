@@ -16,10 +16,10 @@ macelium refuses a state repo written to a newer contract than its own.
 ## 0.40.0
 
 - The drift check's notifications say what is wrong and what to run. Drift
-  names what differs and points at `macelium apply`. A Mac with no state
-  repo, a state repo that can't be found, one that needs a newer macelium,
-  and a check that failed each have their own, where all were titled
-  `Macelium drift`.
+  names what differs and points at `macelium apply`. A Mac that
+  isn't set up, a state repo that has been moved or deleted, one that needs
+  a newer macelium, and a check that failed each have their own, where all
+  were titled `Macelium drift`.
 - The drift check no longer notifies when the only check that failed is the
   state repo's `git fetch`, as when the Mac is offline, even if it found
   drift. The log line then has `notified=no`.

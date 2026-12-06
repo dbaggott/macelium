@@ -185,16 +185,20 @@ func notify(title, message string) (string, bool) {
 // notification returns the notification plan --notify posts for what it
 // found, with the title "" for none.
 func (s *Session) notification() (title, message string) {
-	const checkFailed = "Macelium check failed"
+	const notSetUp, checkFailed = "Macelium isn't set up", "Macelium check failed"
 	switch {
 	case s.newerContract:
 		return "Macelium needs an upgrade", "The state repo needs a newer macelium. Run `macelium apply` to upgrade."
+	case s.missingManifest:
+		return notSetUp, "This Mac's chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
 	case s.manifestFailed:
 		return checkFailed, "The state repo's macelium.conf has an error. Run `macelium plan` to see it."
 	case s.repo == "" && s.chezmoiConfigFile() == "":
-		return "Macelium isn't set up", "No state repo on this Mac. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
-	case s.repo == "":
+		return notSetUp, "No state repo on this Mac. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
+	case s.repo == "" && s.missingSource:
 		return "Macelium can't find its state repo", "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
+	case s.repo == "":
+		return checkFailed, "Couldn't look up the state repo. Run `macelium plan` to see why."
 	case s.onlyFetchFailed():
 		return "", ""
 	}

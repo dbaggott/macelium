@@ -40,6 +40,32 @@ test_notify_with_the_checkout_gone_says_to_run_setup() {
   assert_notified "Macelium can't find its state repo" 'It may have been moved or deleted. Run `macelium setup` to see how to fix it.'
 }
 
+test_notify_when_chezmoi_cannot_name_the_checkout_points_at_plan() {
+  make_state macelium.conf $'contract 1\n'
+  # chezmoi source-path fails, as on a config chezmoi can't parse.
+  chezmoi_config
+  run_due_notify
+  assert_status 1
+  assert_notified "Macelium check failed" 'Couldn'\''t look up the state repo. Run `macelium plan` to see why.'
+}
+
+test_notify_when_git_fails_in_a_source_that_exists_points_at_plan() {
+  mkdir "$sandbox/no-git"
+  chezmoi_config "$sandbox/no-git"
+  run_due_notify
+  assert_status 1
+  assert_notified "Macelium check failed" 'Couldn'\''t look up the state repo. Run `macelium plan` to see why.'
+}
+
+test_notify_on_a_source_with_no_manifest_says_to_run_setup_or_stop_the_checks() {
+  other_source
+  chezmoi_config "$other"
+  run_due_notify
+  assert_status 1
+  assert_contains "$out" "manifest=error notified=yes manifest_error=no\\ macelium.conf\\ in\\ $other"
+  assert_notified "Macelium isn't set up" 'This Mac'\''s chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks.'
+}
+
 test_notify_on_a_newer_contract_says_to_upgrade() {
   make_state macelium.conf $'contract 3\n'
   run_due_notify
