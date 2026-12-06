@@ -180,7 +180,7 @@ test_init_moves_only_the_secrets_that_stand_alone() {
   assert_status 0
   assert_order "$out" "~/.zshrc.local, which stays on this Mac:" "  export GITHUB_TOKEN=abc" "macelium can't move them safely" '  curl -H' "❯ No"
   [[ $(cat "$HOME/.zshrc.local") == "export GITHUB_TOKEN=abc" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
-  assert_contains "$repo/home/dot_zshrc" '  curl -H "Authorization: opaque" \'
+  assert_contains "$repo/home/dot_zshrc" $'  curl -H "Authorization: opaque" \\'
   assert_not_contains "$repo/home/dot_zshrc" GITHUB_TOKEN
 }
 
