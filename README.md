@@ -140,7 +140,7 @@ Declarative macOS settings, one per line (`\` supported for line continuation). 
 * `disabled_hotkey <id> <character> <key code> <modifiers>` — Disables a `com.apple.symbolichotkeys` entry while preserving its key combination.
 * `restart_on_change <domain> <app>` — App to restart after modifying `<domain>` (defaults to restarting Dock, Finder, SystemUIServer, and ControlCenter).
 * `sandboxed_app <domain> <app>` — Manages preferences in `~/Library/Containers/<domain>` (requires Full Disk Access; quits and reopens the app if running).
-* `touch_id_sudo` — Enables Touch ID for `sudo` in `/etc/pam.d/sudo_local` when Touch ID is enrolled: `setup` asks first, and `plan` and `apply` list it under macOS settings while it is off.
+* `touch_id_sudo` — Enables Touch ID for `sudo` in `/etc/pam.d/sudo_local` when Touch ID is enrolled: `plan`, `apply` and `setup` list it under macOS settings while it is off.
 </details>
 
 <details>
@@ -151,7 +151,7 @@ Files on one Mac that change what the state repo declares for it alone. They are
 * `Brewfile.local` — A Brewfile of this Mac's own packages, checked and installed after the state repo's `Brewfile` (and only when the state repo has one).
 * `Brewfile.exclude` — Entries of the state repo's `Brewfile` to leave out on this Mac, one `brew "x"`, `cask "x"` or `tap "x"` line each, spelled as the `Brewfile` spells them (`#` comments allowed). An excluded entry is neither reported missing nor installed, nor reported unlisted when it is installed. Only an entry whose whole statement is on its own line can be excluded; an exclusion matching none makes `plan` exit 1, naming it.
 * `macos.local.sh` — This Mac's settings list, read after `macos.sh` by `plan` and `apply`. It takes every `macos.sh` declaration, and the last declaration of a setting wins; `restart_on_change` and `sandboxed_app` from both lists combine, and `touch_id_sudo` in either turns it on. Two declarations are valid only here:
-  * `unmanaged [--current-host] <domain> <key>` — Neither compares nor writes the setting on this Mac. `unmanaged touch_id_sudo` does the same for Touch ID for sudo, which bootstrap then does not offer either.
+  * `unmanaged [--current-host] <domain> <key>` — Neither compares nor writes the setting on this Mac. `unmanaged touch_id_sudo` does the same for Touch ID for sudo.
   * `unmanaged_hotkey <id>` — Neither compares nor writes the disabled hotkey on this Mac.
 
   An `unmanaged` or `unmanaged_hotkey` naming nothing either list declares makes `plan` exit 1, naming it.
@@ -180,6 +180,6 @@ Each app folder can include the files below, each optional. The scripts run with
 <details>
 <summary><strong>Under the hood (Chezmoi & Brewfile internals)</strong></summary>
 
-* **Chezmoi `sourceDir`:** macelium locates your state repo via `chezmoi source-path`. Your repo's config template sets `sourceDir = {{ .chezmoi.workingTree | quote }}`, making it easy to test changes against a git worktree via `chezmoi init --source <worktree>`.
+* **Chezmoi `sourceDir`:** macelium locates your state repo via `chezmoi source-path`. Your repo's config template sets `sourceDir = {{ .chezmoi.workingTree | quote }}`, making it easy to test changes against a git worktree via `chezmoi init --source <worktree>`. `setup` stops if the template doesn't set it and chezmoi's config names another source.
 * **Brewfile service line:** When `macelium setup` captures your Mac, it adds `brew "dbaggott/tap/macelium", trusted: true, restart_service: :always` to your `Brewfile`. `trusted: true` allows third-party tap execution, and `:always` avoids `brew bundle` errors when reloading an already-running background drift-check service.
 </details>
