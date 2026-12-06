@@ -155,8 +155,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
 		return
 	}
-	c.readState()
-	captureBases(env, c.written)
+	removeSavedBases(env)
 	// Of the warnings, only the config template's means the machine differs
 	// from the repo: its config file was rendered from an older template.
 	source := sourceDir(env.Repo)
