@@ -278,11 +278,11 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Si
 	}
 }
 
-// open starts a menu or a checklist on w: it hides the cursor, then writes a
-// blank line, which sets it apart from what is above, and its question,
-// when it has one.
+// open starts a menu or a checklist on w: it writes a blank line, which
+// sets it apart from what is above, hides the cursor, then writes its
+// question, when it has one.
 func open(w io.Writer, question string) {
-	fmt.Fprint(w, "\033[?25l\n")
+	fmt.Fprint(w, "\n\033[?25l")
 	if question != "" {
 		fmt.Fprintln(w, ui.Question(question))
 	}

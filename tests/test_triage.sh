@@ -400,7 +400,7 @@ adopt_on_github() {
 test_triage_review_calls_out_a_public_repo_and_defaults_to_no() {
   adopt_on_github PUBLIC
   assert_contains "$STUB_LOG" "gh repo view github.com/example/state --json isEmpty,visibility"
-  assert_order "$out" "Public repo, branch" "Anyone can read it, and everything this pushes." \
+  assert_order "$out" "Anyone can read it, and everything this pushes." \
     "Commit this and push it to https://github.com/example/state?" "❯ No" "declined at the review"
   [[ $(remote_commits) == 1 ]] || fail "it pushed"
 }

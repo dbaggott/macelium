@@ -506,7 +506,7 @@ test_setup_guided_creates_a_public_github_repo() {
   export STUB_GH_LOGIN=me
   run_tty '' me '' '' "$down" y -- macelium-setup
   assert_status 0
-  assert_order "$out" "Visibility: PUBLIC. Anyone can read me/macelium-state, and everything this pushes." \
+  assert_order "$out" "Public repo, branch main. Anyone can read it, and everything this pushes." \
     "Commit this and push it to me/macelium-state?"
   assert_order "$STUB_LOG" "Capturing this Mac into $HOME/.local/share/macelium/macelium-state, for a public repo tty=yes" \
     "gh repo create me/macelium-state --public" \
@@ -1073,7 +1073,7 @@ test_setup_guided_scans_the_staged_diff_then_reviews_it_and_scans_the_push() {
   assert_status 0
   assert_order "$out" "==> Scanning the staged changes in $HOME/.local/share/macelium/macelium-state for secrets (gitleaks)" \
     "No secrets detected in the staged changes." "── Ready to push to me/macelium-state (" "  │ contract 1" \
-    "Pushes to me/macelium-state, branch main." "Visibility: PRIVATE." \
+    "Private repo, branch main." \
     "✔ gitleaks found no secrets in these changes." \
     "Commit this and push it to me/macelium-state?" "==> Committing $HOME/.local/share/macelium/macelium-state" \
     "==> Scanning the commits me/macelium-state lacks for secrets (gitleaks)" "No secrets detected in the commits to push."

@@ -498,10 +498,10 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 	default:
 		p.Note("Branch " + c.Branch + ".")
 	}
+	p.Done("gitleaks found no secrets in these changes.")
 	if found := allowlistChanges(files); len(found) > 0 {
 		p.Warn("This change edits the secret scan's allowlist: " + strings.Join(found, ", ") + ".")
 	}
-	p.Done("gitleaks found no secrets in these changes.")
 	def := !public && (r.Visibility != "" || !r.KnownOnly)
 	yes, ok = c.ui.Ask("Commit this and push it to "+r.Target+"?", def, whole)
 	return yes, ok, nil

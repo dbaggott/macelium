@@ -60,9 +60,9 @@ test_staterepo_setup_takes_the_fingerprint_remedy_into_the_same_commit() {
   [[ $(git -C "$repo" rev-list --count HEAD) == 1 ]] || fail "more than one commit"
   [[ $(git -C "$repo" show --format= --name-only HEAD) == $'.gitleaksignore\nmacelium.conf' ]] ||
     fail "committed: $(git -C "$repo" show --format= --name-only HEAD)"
-  [[ $(grep -A 1 -F "This change edits the secret scan's allowlist: .gitleaksignore." "$out" | tail -n 1) == \
+  [[ $(grep -A 2 -F "This change edits the secret scan's allowlist: .gitleaksignore." "$out" | tail -n 1) == \
     "Commit this and push it to me/macelium-state?"* ]] || fail "the allowlist line is not above the prompt"
-  assert_order "$out" "+home/dot_zshrc:generic-api-key:1" "This change edits the secret scan's allowlist"
+  assert_order "$out" "  │ home/dot_zshrc:generic-api-key:1" "This change edits the secret scan's allowlist"
   [[ $(grep -c '^gitleaks git --pre-commit --staged' "$STUB_LOG") == 2 ]] || fail "the staged changes were not scanned again"
   assert_gitleaks_scans "$repo"
   assert_pushed "$sandbox/github/me/macelium-state.git"
