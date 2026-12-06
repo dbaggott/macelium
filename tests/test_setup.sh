@@ -963,7 +963,7 @@ test_setup_guided_reviews_the_staged_diff_then_scans_it_and_the_push() {
   run_tty '' me "$down" '' '' '' -- macelium-setup
   assert_status 0
   assert_order "$out" "==> Review: what this commits to me/macelium-state" "+contract 1" \
-    "Publishes to me/macelium-state, branch main, by push." "Visibility: PRIVATE." \
+    "Pushes to me/macelium-state, branch main." "Visibility: PRIVATE." \
     "Commit this and push it to me/macelium-state?" \
     "==> Scanning the staged changes in $HOME/macelium-state for secrets (gitleaks)" \
     "No secrets detected in the staged changes." "==> Committing $HOME/macelium-state" \

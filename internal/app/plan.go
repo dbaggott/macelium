@@ -120,26 +120,18 @@ func (s *Session) printPlanWarnings(warnings []string) {
 	s.printWarnings()
 }
 
-// matchesLine is the line for a plan with nothing to change: held is how
-// many items await their adoptions' pull requests.
-func matchesLine(held int) string {
-	if held > 0 {
-		return "No changes. This machine matches the state repo, but for the adoptions awaiting their pull requests."
-	}
-	return "No changes. This machine matches the state repo."
-}
+// noChangesLine is the line for a plan with nothing to change.
+const noChangesLine = "No changes. This machine matches the state repo."
 
 // printPlan prints the components' own sections, then apply's lists of
 // what differs, without its questions: each section's, the silent entries',
-// which apply installs without asking, and the upgrades'. The items
-// awaiting their pull requests, the failed checks, the warnings and the
-// tally follow.
+// which apply installs without asking, and the upgrades'. The failed
+// checks, the warnings and the tally follow.
 func (s *Session) printPlan() {
 	texts, warnings := s.planSections()
 	secs, silent := sections(s.triageEntries())
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
-	awaiting, held := s.awaitingSections()
 	for _, text := range texts {
 		s.printf("%s", text)
 	}
@@ -152,7 +144,6 @@ func (s *Session) printPlan() {
 	if len(upgrades) > 0 {
 		s.printUpgrades(upgrades)
 	}
-	s.printf("%s", awaiting)
 	s.printFailedChecks()
 	s.printPlanWarnings(warnings)
 
@@ -160,7 +151,7 @@ func (s *Session) printPlan() {
 	failed := s.failedChecks()
 	s.println()
 	if t.change+t.upgrade+t.undecided+t.commits == 0 && failed == "" {
-		s.println(matchesLine(held))
+		s.println(noChangesLine)
 		return
 	}
 	line := "Plan"
@@ -316,7 +307,6 @@ func (s *Session) Plan(notifyMode bool) int {
 		// runs beside the checks.
 		s.unattended = true
 		s.runChecks(false, component.Checkout, component.Machine)
-		s.settlePending(false, false)
 		status := s.planStatus()
 		s.printLogLine(status)
 		return status
@@ -326,7 +316,6 @@ func (s *Session) Plan(notifyMode bool) int {
 		return status
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
-	s.settlePending(true, true)
 	s.printPlan()
 	return s.planStatus()
 }

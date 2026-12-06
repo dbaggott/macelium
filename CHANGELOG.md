@@ -12,9 +12,17 @@ macelium refuses a state repo written to a newer contract than its own.
   `setup [<owner>/<repo>|<git URL>] [<path>]`, `plan [--notify]`, `apply`
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
-- **2**: contract 1, and the manifest's `publish push|pr` declaration. A
-  manifest that declares nothing newer is written to contract 1, as
-  `macelium setup` writes it.
+
+## 0.37.0
+
+- `publish pr` is gone, and with it contract 2: macelium publishes only by
+  pushing the checkout's branch. `plan` no longer lists adoptions awaiting
+  their pull requests, and `~/.local/state/macelium/pending.json` is no
+  longer read. A state repo on contract 2 is read as one for a newer
+  macelium, which no upgrade fixes: remove its `publish` line and set
+  `contract 1` in its `macelium.conf`.
+- The review before a commit says `Pushes to <repo>, branch <branch>.`, where
+  it said `Publishes to <repo>, branch <branch>, by push.`
 
 ## 0.36.1
 

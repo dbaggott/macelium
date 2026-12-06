@@ -259,7 +259,7 @@ test_apply_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_nothin
   before=$(git -C "$state" rev-parse '@{u}')
   run_tty "$down" -- "$tool" apply
   assert_status 0
-  assert_order "$out" "is written to contract 3, and this macelium reads contract 2" "Upgrade macelium" "Exit" "No changes made."
+  assert_order "$out" "is written to contract 3, and this macelium reads contract 1" "Upgrade macelium" "Exit" "No changes made."
   assert_not_contains "$out" "Proceed without upgrading"
   [[ $(git -C "$state" rev-parse '@{u}') == "$before" ]] || fail "fetched"
   assert_not_contains "$STUB_LOG" "brew upgrade"

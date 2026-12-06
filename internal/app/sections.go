@@ -13,7 +13,6 @@ import (
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/run"
-	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -1178,11 +1177,8 @@ func (s *Session) printReady(decisions []decision, upgrades, held []component.It
 		if heading == "" {
 			heading = s.paintRepo(s.groupLabel(g), "", color)
 		}
-		switch {
-		case g == groupMergeBoth:
+		if g == groupMergeBoth {
 			heading += " " + s.commitsTo()
-		case (g == groupAdoptAll || g == groupAdoptAllOver) && s.publish == staterepo.PR:
-			heading += " (as a pull request)"
 		}
 		s.println("  " + heading)
 		for _, line := range groups[g] {
@@ -1344,9 +1340,5 @@ func answerWord(status int) string {
 
 // commitsTo says where an adoption for every Mac goes.
 func (s *Session) commitsTo() string {
-	name := s.shownRepoName()
-	if s.publish == staterepo.PR {
-		return "(a pull request to " + name + ")"
-	}
-	return "(commits to " + name + ")"
+	return "(commits to " + s.shownRepoName() + ")"
 }

@@ -51,9 +51,6 @@ type Component struct {
 	// The keys of the items a restore writes, or nil for every setting
 	// that differs.
 	only map[string]bool
-	// Leave holds the keys of the settings Write never writes, such as
-	// those whose adoption for every Mac awaits a pull request.
-	Leave map[string]bool
 	// What each item the last Check found would adopt, by key: the values
 	// apply showed. Write's own check leaves it alone, so a restore that
 	// runs before the adoptions cannot change what they write.
@@ -239,9 +236,8 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 }
 
 // Restore writes the settings items name, when the plan found any: every
-// setting that differs when every setting item found, held ones included,
-// is chosen, else only those. It then turns on Touch ID for sudo, when its
-// item is chosen.
+// setting that differs when every setting item found is chosen, else only
+// those. It then turns on Touch ID for sudo, when its item is chosen.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	if len(items) == 0 {
 		return nil
@@ -271,7 +267,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 // they number as many as the setting items found.
 func (c *Component) writeChosen(x component.Executor, env *component.Env, chosen []component.Item) error {
 	found := 0
-	for _, item := range c.macos.All() {
+	for _, item := range c.macos.Items {
 		if item.Key != touchIDKey {
 			found++
 		}
@@ -332,10 +328,10 @@ func (c *Component) enableTouchID(x component.Executor) {
 }
 
 // OfferTouchID asks whether to turn on Touch ID for sudo, when l declares
-// it, it is off and Leave does not hold it, before any setting is written:
+// it and it is off, before any setting is written:
 // bootstrap's one question about it.
 func (c *Component) OfferTouchID(x component.Executor, l *settings.List) {
-	if c.Leave[touchIDKey] || !c.touchIDDiffers(l) {
+	if !c.touchIDDiffers(l) {
 		return
 	}
 	if !x.HasTerminal() {
@@ -396,8 +392,8 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 	}
 }
 
-// Write compares the settings again, writes those that differ, but for
-// those Leave holds, then restarts the apps that read them. A failed write
+// Write compares the settings again, writes those that differ, then
+// restarts the apps that read them. A failed write
 // stops it, but for a sandboxed app's, which warns.
 func (c *Component) Write(x component.Executor, env *component.Env) error {
 	c.check(env, nil)
@@ -406,12 +402,11 @@ func (c *Component) Write(x component.Executor, env *component.Env) error {
 	}
 	x.Warn(strings.Join(c.notes, "\n"))
 	summaries := component.Summaries(c.macos.Items)
-	if c.only != nil || len(c.Leave) > 0 {
+	if c.only != nil {
 		var differing []int
 		summaries = nil
 		for n, i := range c.differing {
-			k := key(c.list.Settings[i])
-			if (c.only == nil || c.only[k]) && !c.Leave[k] {
+			if c.only[key(c.list.Settings[i])] {
 				differing = append(differing, i)
 				summaries = append(summaries, c.macos.Items[n].Summary)
 			}

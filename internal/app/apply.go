@@ -73,7 +73,6 @@ func (s *Session) Apply() int {
 		}
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
-	s.settlePending(true, true)
 	_, warnings := s.planSections()
 	if s.failedChecks() != "" {
 		s.printFailedChecks()
@@ -84,7 +83,6 @@ func (s *Session) Apply() int {
 	secs, silent := sections(s.triageEntries())
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
-	awaiting, held := s.awaitingSections()
 	work := len(secs)+len(silent)+len(upgrades) > 0
 	line := s.overview(secs, silent, len(upgrades))
 	s.println()
@@ -95,10 +93,9 @@ func (s *Session) Apply() int {
 		// Only a Summarizer's sentence, such as the commits the checkout lacks.
 		s.println("Nothing to apply. " + line)
 	default:
-		s.println(matchesLine(held))
+		s.println(noChangesLine)
 	}
 	s.printPlanWarnings(warnings)
-	s.printf("%s", awaiting)
 	if !work {
 		return 0
 	}
@@ -129,7 +126,7 @@ func (s *Session) Apply() int {
 	// can stop it changing, stops apply before anything runs.
 	refused := s.cannotSkip(decisions, component.Skip)
 	for _, r := range s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal) {
-		if s.noEdit(r) {
+		if noEdit(r) {
 			refused = append(refused, r)
 		}
 	}
