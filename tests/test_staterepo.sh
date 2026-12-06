@@ -31,9 +31,9 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
     : >"$STUB_LOG"
     # The path, the visibility, then the remedy.
     if [[ $answer == "$eof" ]]; then
-      run_tty '' me "$down" '' '' "$eof" "$eof" -- macelium-setup
+      run_tty '' me '' '' '' "$eof" "$eof" -- macelium-setup
     else
-      run_tty '' me "$down" '' '' "$answer" -- macelium-setup
+      run_tty '' me '' '' '' "$answer" -- macelium-setup
     fi
     assert_status 1
     assert_order "$out" "Finding:     export API_TOKEN=REDACTED" "Which remedy?" \
@@ -53,7 +53,7 @@ test_staterepo_setup_takes_the_fingerprint_remedy_into_the_same_commit() {
   guided_mac
   export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
   # The path, the visibility, the fingerprint remedy, then the review's yes.
-  run_tty '' me "$down" '' '' "$down$down$down" '' -- macelium-setup
+  run_tty '' me '' '' '' "$down$down$down" '' -- macelium-setup
   assert_status 0
   local repo=$HOME/.local/share/macelium/macelium-state
   [[ $(cat "$repo/.gitleaksignore") == home/dot_zshrc:generic-api-key:1 ]] || fail ".gitleaksignore: $(cat "$repo/.gitleaksignore")"

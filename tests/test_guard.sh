@@ -181,7 +181,7 @@ test_guard_writes_nothing_where_core_hooks_path_is_set_globally() {
   git config --global core.hooksPath "$HOME/hooks"
   assert_guard_writes_nothing_in "$HOME/hooks" "core.hooksPath is set in git's global config"
   run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "==> Guard hooks" "Not installed: pre-commit: missing from $HOME/hooks" "Steps:" "skipped Guard hooks"
+  assert_order "$out" "==> Guard hooks" "Not installed: pre-commit: missing from $HOME/hooks" "── Steps ─" "skipped Guard hooks"
 }
 
 test_guard_writes_nothing_where_core_hooks_path_is_inside_the_work_tree() {

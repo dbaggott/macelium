@@ -8,6 +8,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/gitdiff"
 )
 
 // Each file's part is keyed by its path on this Mac, with its git header
@@ -30,15 +31,19 @@ func TestSplitDiffLabelsTheSidesAndCountsTheLines(t *testing.T) {
 		"@@ -0,0 +1 @@\n" +
 		"+hello\n"
 	got := splitDiff("/home", diff)
-	want := map[string]FileDiff{
+	want := map[string]gitdiff.File{
 		"/home/.zshrc": {
-			Lines:   []string{"--- this Mac", "+++ repo", "@@ -1,3 +1,2 @@", " keep", "-idea() {", "--- not a header", "+new"},
+			Path:    ".zshrc",
+			Lines:   []string{"@@ -1,3 +1,2 @@", " keep", "-idea() {", "--- not a header", "+new"},
 			Added:   1,
 			Removed: 2,
 		},
 		"/home/.config/new": {
-			Lines: []string{"new file mode 100644", "--- this Mac", "+++ repo", "@@ -0,0 +1 @@", "+hello"},
-			Added: 1,
+			Path:   ".config/new",
+			Header: []string{"new file mode 100644"},
+			Lines:  []string{"@@ -0,0 +1 @@", "+hello"},
+			Added:  1,
+			New:    true,
 		},
 	}
 	if !reflect.DeepEqual(got, want) {

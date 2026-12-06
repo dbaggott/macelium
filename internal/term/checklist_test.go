@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 func checklist() Checklist {
@@ -81,9 +83,9 @@ func TestChecklistLinesShowTheCursorTheBoxesAndTheHint(t *testing.T) {
 	lines := st.lines(80, false)
 	want := []string{
 		"    [x] hello 1.0 → 1.1",
-		"  " + bold + "❯ " + reset + bold + "[ ] zen 2 → 3" + reset,
+		"  " + ui.Bold + "❯ " + ui.Reset + ui.Bold + "[ ] zen 2 → 3" + ui.Reset,
 		"    [x] google-chrome 130 → 131 (running)",
-		"  " + Dim + checklistHint + reset,
+		"  " + ui.Dim + checklistHint + ui.Reset,
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("lines\n%q\nwant\n%q", lines, want)
@@ -120,7 +122,7 @@ func TestALockedItemStaysChecked(t *testing.T) {
 func TestAChecklistTallerThanTheScreenShowsAWindowAroundTheCursor(t *testing.T) {
 	st := newChecklistState(Checklist{Items: []string{"a", "b", "c", "d", "e"}})
 	st.height = 3
-	if got := st.lines(80, false); len(got) != 3 || got[1] != "    [x] b" || !strings.HasPrefix(got[2], "  "+Dim+"1–2 of 5 · ") {
+	if got := st.lines(80, false); len(got) != 3 || got[1] != "    [x] b" || !strings.HasPrefix(got[2], "  "+ui.Dim+"1–2 of 5 · ") {
 		t.Fatalf("at the top: %q", got)
 	}
 	for range 3 {
@@ -136,7 +138,7 @@ func TestAChecklistTallerThanTheScreenShowsAWindowAroundTheCursor(t *testing.T) 
 	}
 	st.press(key{kind: keyUp})
 	st.press(key{kind: keyUp})
-	if got := st.lines(80, false); !strings.Contains(got[1], "[x] e") || !strings.HasPrefix(got[2], "  "+Dim+"4–5 of 5 · ") {
+	if got := st.lines(80, false); !strings.Contains(got[1], "[x] e") || !strings.HasPrefix(got[2], "  "+ui.Dim+"4–5 of 5 · ") {
 		t.Fatalf("wrapped to e: %q", got)
 	}
 }

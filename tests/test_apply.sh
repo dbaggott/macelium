@@ -525,7 +525,7 @@ test_apply_shows_a_files_diff_with_its_sides_labeled() {
   assert_order "$out" "2 files differ" "── Files (2)" "1.   ~/.zshrc   edited on this Mac   this Mac +40 −1" \
     "2.   ~/.vimrc   changed in state     state +1 −1" \
     "── 1 of 2 · ~/.zshrc · edited on this Mac" "- only on this Mac   + only in state" "line 1" "export EDITOR=vim" "-line 26" \
-    "… 14 more lines" "Show the whole diff  d" "-line 40" \
+    "… 13 more lines" "Show the whole diff  d" "-line 40" \
     "── 2 of 2 · ~/.vimrc · changed in state" "+set nonumber" "No changes made."
   assert_contains "$out" "  │ - only on this Mac   + only in state"
   assert_not_contains "$out" "+++ repo"

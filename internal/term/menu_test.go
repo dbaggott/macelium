@@ -149,7 +149,7 @@ func TestRunReadsNoFurtherThanItsAnswer(t *testing.T) {
 	if !strings.HasSuffix(w.String(), "  ✔ One\n") {
 		t.Errorf("the answer's line is missing:\n%q", w.String())
 	}
-	if !strings.HasPrefix(w.String(), "\033[?25lWhich?\n") {
+	if !strings.HasPrefix(w.String(), "\033[?25l\n\033[1mWhich?\033[0m\n") {
 		t.Errorf("the question is missing:\n%q", w.String())
 	}
 }

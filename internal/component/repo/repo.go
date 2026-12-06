@@ -107,7 +107,7 @@ func (c *Component) checkBehind(env *component.Env) {
 }
 
 func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
-	return []component.Section{{Text: component.List("Repo: commits the checkout lacks", component.Summaries(c.behind.Items))}}, nil
+	return []component.Section{{Title: "Repo: commits the checkout lacks", Lines: component.Summaries(c.behind.Items)}}, nil
 }
 
 func commitsPhrase(n int) string {

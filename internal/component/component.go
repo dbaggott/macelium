@@ -256,17 +256,11 @@ type Component interface {
 	Plan(env *Env) ([]Section, []string)
 }
 
-// Section is a part of plan's output: its text, from a blank line on.
+// Section is a part of plan's output: lines listed under a title, or
+// nothing with no lines.
 type Section struct {
-	Text string
-}
-
-// List returns a section listing lines under heading, and "" for no lines.
-func List(heading string, lines []string) string {
-	if len(lines) == 0 {
-		return ""
-	}
-	return "\n" + heading + "\n" + Indent(strings.Join(lines, "\n")) + "\n"
+	Title string
+	Lines []string
 }
 
 // Indent indents each line of s two spaces.
