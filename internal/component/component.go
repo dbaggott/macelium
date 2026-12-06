@@ -155,6 +155,9 @@ type Check struct {
 	// Advisory is a check whose drift only informs: it counts toward no
 	// exit status, and plan lists it after every other check.
 	Advisory bool
+	// FetchFailed is a check that failed because the checkout's git fetch
+	// did, as it does offline.
+	FetchFailed bool
 }
 
 // Fail ends the check in error, for why.

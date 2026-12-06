@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -181,49 +182,87 @@ func notify(title, message string) (string, bool) {
 	return detailLine(run.Failure("osascript", out, status)), false
 }
 
-// printLogLine prints plan --notify's one line for a run whose exit status
-// is status, after posting the notification when it is not 0.
-func (s *Session) printLogLine(status int) {
-	notified, notifyDetail := "no", ""
-	if status != 0 {
-		message := "Run `macelium plan`."
-		if failed := s.failedChecks(); failed != "" {
-			message += " Failed checks: " + failed + "."
+// notification returns the notification plan --notify posts for what it
+// found, with the title "" for none.
+func (s *Session) notification() (title, message string) {
+	const checkFailed = "Macelium check failed"
+	switch {
+	case s.newerContract:
+		return "Macelium needs an upgrade", "The state repo needs a newer macelium. Run `macelium apply` to upgrade."
+	case s.manifestFailed:
+		return checkFailed, "The state repo's macelium.conf has an error. Run `macelium plan` to see it."
+	case s.repo == "" && s.chezmoiConfigFile() == "":
+		return "Macelium isn't set up", "No state repo on this Mac. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
+	case s.repo == "":
+		return "Macelium can't find its state repo", "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
+	case s.onlyFetchFailed():
+		return "", ""
+	}
+	switch s.planStatus() {
+	case 0:
+		return "", ""
+	case 1:
+		return checkFailed, "Couldn't check " + strings.Join(s.failedSections(), ", ") + ". Run `macelium plan`, or see ~/Library/Logs/macelium-drift.log."
+	default:
+		secs, silent := sections(s.triageEntries())
+		return "Macelium drift", s.overview(secs, silent, 0) + " Run `macelium apply`."
+	}
+}
+
+// onlyFetchFailed reports whether the checkout's fetch failed and no other
+// check did.
+func (s *Session) onlyFetchFailed() bool {
+	fetchFailed := false
+	for _, c := range s.checkTable() {
+		if c.Result != component.Error {
+			continue
 		}
+		if !c.FetchFailed {
+			return false
+		}
+		fetchFailed = true
+	}
+	return fetchFailed
+}
+
+// failedSections returns the section title of each component with a failed
+// check, in registry order.
+func (s *Session) failedSections() []string {
+	var titles []string
+	for _, c := range s.components {
+		if slices.ContainsFunc(c.Checks(), func(check *component.Check) bool { return check.Result == component.Error }) {
+			titles = append(titles, sectionTitle(c))
+		}
+	}
+	return titles
+}
+
+// printLogLine posts the run's notification, if it has one, and prints
+// plan --notify's one line: the result of each check, or of the manifest
+// alone when it was refused, which stops the run before any check.
+func (s *Session) printLogLine() {
+	notified, notifyDetail := "no", ""
+	if title, message := s.notification(); title != "" {
 		var ok bool
-		if notifyDetail, ok = notify("Macelium drift", message); ok {
+		if notifyDetail, ok = notify(title, message); ok {
 			notified = "yes"
 		} else {
 			notified = "failed"
 		}
 	}
-	line := timestamp()
-	errors := ""
-	for _, c := range s.checkTable() {
-		line += " " + c.Name + "=" + string(c.Result)
-		if c.Detail != "" {
-			errors += " " + c.Name + "_error=" + shellQuote(detailLine(c.Detail))
+	line, errors := timestamp(), ""
+	if s.manifestFailed {
+		line += " manifest=error"
+		errors = " manifest_error=" + shellQuote(detailLine(s.repoDetail))
+	} else {
+		for _, c := range s.checkTable() {
+			line += " " + c.Name + "=" + string(c.Result)
+			if c.Detail != "" {
+				errors += " " + c.Name + "_error=" + shellQuote(detailLine(c.Detail))
+			}
 		}
 	}
 	line += " notified=" + notified + errors
-	if notifyDetail != "" {
-		line += " notify_error=" + shellQuote(notifyDetail)
-	}
-	if s.configError != "" {
-		line += " config_error=" + shellQuote(s.configError)
-	}
-	s.println(line)
-}
-
-// printRefusalLogLine posts the notification that the manifest was refused,
-// and prints plan --notify's line for a run that checked nothing.
-func (s *Session) printRefusalLogLine(why string) {
-	notified := "yes"
-	notifyDetail, ok := notify("Macelium drift", "The state repo's macelium.conf was refused. Run `macelium plan`.")
-	if !ok {
-		notified = "failed"
-	}
-	line := timestamp() + " manifest=error notified=" + notified + " manifest_error=" + shellQuote(detailLine(why))
 	if notifyDetail != "" {
 		line += " notify_error=" + shellQuote(notifyDetail)
 	}
@@ -296,7 +335,7 @@ func (s *Session) Plan(notifyMode bool) int {
 	s.findCheckout()
 	if s.manifestFailed {
 		if notifyMode {
-			s.printRefusalLogLine(s.repoDetail)
+			s.printLogLine()
 		} else {
 			s.printError(s.repoDetail)
 		}
@@ -307,9 +346,8 @@ func (s *Session) Plan(notifyMode bool) int {
 		// runs beside the checks.
 		s.unattended = true
 		s.runChecks(false, component.Checkout, component.Machine)
-		status := s.planStatus()
-		s.printLogLine(status)
-		return status
+		s.printLogLine()
+		return s.planStatus()
 	}
 	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
 	if status, stop := s.planSelfUpgrade(); stop {

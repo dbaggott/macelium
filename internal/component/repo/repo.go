@@ -65,6 +65,7 @@ func (c *Component) fetch(env *component.Env, attempts int) bool {
 		}
 		if attempt >= attempts {
 			c.behind.Fail(run.Failure("git fetch", out, status))
+			c.behind.FetchFailed = true
 			return false
 		}
 		time.Sleep(fetchRetry)

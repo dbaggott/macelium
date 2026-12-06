@@ -13,6 +13,17 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.40.0
+
+- The drift check's notifications say what is wrong and what to run. Drift
+  names what differs and points at `macelium apply`. A Mac with no state
+  repo, a state repo that can't be found, one that needs a newer macelium,
+  and a check that failed each have their own, where all were titled
+  `Macelium drift`.
+- The drift check no longer notifies when the only check that failed is the
+  state repo's `git fetch`, as when the Mac is offline, even if it found
+  drift. The log line then has `notified=no`.
+
 ## 0.39.0
 
 - `setup` puts the state repo in `~/.local/share/macelium/<repo>` by default

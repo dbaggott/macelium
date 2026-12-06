@@ -82,7 +82,6 @@ test_notify_on_a_refused_manifest_logs_and_notifies_and_checks_nothing() {
   assert_status 1
   assert_contains "$out" "manifest=error notified=yes manifest_error="
   assert_contains "$out" "upgrade\\ macelium"
-  assert_contains "$STUB_LOG" "The state repo's macelium.conf was refused."
   if grep -v -e '^chezmoi source-path$' -e '^osascript ' "$STUB_LOG" | grep -q .; then
     fail "ran a check: $(cat "$STUB_LOG")"
   fi
