@@ -76,9 +76,10 @@ func (s *Session) chezmoiConfigDir() string {
 }
 
 // dataHome returns the XDG data directory, where chezmoi's default source
-// directory and macelium's state repos go.
+// directory and macelium's state repos go. The XDG spec has a relative
+// $XDG_DATA_HOME ignored.
 func (s *Session) dataHome() string {
-	if dir := os.Getenv("XDG_DATA_HOME"); dir != "" {
+	if dir := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(dir) {
 		return dir
 	}
 	return filepath.Join(s.home, ".local", "share")

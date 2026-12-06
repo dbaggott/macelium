@@ -133,8 +133,9 @@ func dirname(p string) string {
 // code in, in the order setup looks in them.
 var codeDirs = []string{"Developer", "git", "src", "code", "Projects"}
 
-// reposDir returns the directory state repos go in by default, one each, so
-// that moving to another finds its path free.
+// reposDir returns the directory state repos go in by default, each in a
+// directory of its name, so that moving to one of another name finds its
+// path free.
 func (s *Session) reposDir() string {
 	return filepath.Join(s.dataHome(), "macelium")
 }
@@ -327,8 +328,8 @@ func (s *Session) askYes(question string, def bool) (yes, ok bool) {
 
 // askPath sets path to the answer to where the state repo goes,
 // defaultPath offered, with a leading ~ expanded and a relative path made
-// absolute. A directory to hold it that is missing is created, for a path
-// other than the default only on a yes, and a no asks again.
+// absolute. A missing directory to hold it is created on a yes, and a no
+// asks again; the default's is left for the clone or the capture to create.
 func (u *setup) askPath(question string) bool {
 	for {
 		answer, ok := u.ask(question, u.defaultPath())
@@ -345,17 +346,15 @@ func (u *setup) askPath(question string) bool {
 		}
 		u.path = path
 		parent := dirname(path)
-		if paths.IsDir(parent) {
+		if paths.IsDir(parent) || path == u.defaultPath() {
 			return true
 		}
-		if path != u.defaultPath() {
-			yes, ok := u.askYes("The path "+parent+" does not exist, should I create it?", true)
-			if !ok {
-				return false
-			}
-			if !yes {
-				continue
-			}
+		yes, ok := u.askYes("The path "+parent+" does not exist, should I create it?", true)
+		if !ok {
+			return false
+		}
+		if !yes {
+			continue
 		}
 		if os.MkdirAll(parent, 0o755) == nil {
 			return true
@@ -499,19 +498,23 @@ func (u *setup) setUpFrom(offerSignIn bool) int {
 			u.heading("GitHub sign-in: skipped; run gh auth login and gh auth setup-git to push from this machine")
 		}
 	}
-	u.heading("Your state repo is at " + u.path + "; chezmoi cd opens a shell there")
+	at := u.path
+	if abs, err := filepath.Abs(at); err == nil {
+		at = abs
+	}
+	u.heading("Your state repo is at " + at + "; chezmoi cd opens a shell there")
 	return 0
 }
 
 // cloneAskedPath is the guided form's clone: it offers the clone at
-// clonePath when there is one, unless askFirst or a clone found on this
-// Mac was turned down, else asks the path, then clones and bootstraps,
+// clonePath when there is one, unless it is the one being replaced or a
+// clone found on this Mac was turned down, else asks the path, then clones and bootstraps,
 // offering the sign-in after when GitHub read the repo without one.
-func (u *setup) cloneAskedPath(askFirst bool) int {
-	if !askFirst && !u.declined {
+func (u *setup) cloneAskedPath() int {
+	if !u.declined {
 		u.path = u.clonePath()
 		u.readPathState()
-		if u.pathState == "named" {
+		if top, _ := gitTopLevel(u.path); u.pathState == "named" && top != u.replacing {
 			yes, ok := u.askYes("It is already cloned at "+u.path+". Set up this Mac from that clone?", true)
 			if !ok {
 				return 1
@@ -693,12 +696,11 @@ func (u *setup) commitAndPublish(create bool) (int, bool) {
 }
 
 // goOnFromFound goes on from what findRepo found. then is what to do with a
-// repo found missing: "new" creates it, and anything else stops; "ask"
-// asks the path of a repo to clone first.
+// repo found missing: "new" creates it, and anything else stops.
 func (u *setup) goOnFromFound(then string) int {
 	switch u.found {
 	case "refs":
-		return u.cloneAskedPath(then == "ask")
+		return u.cloneAskedPath()
 	case "empty":
 		return u.createStateRepo(false)
 	}
@@ -938,18 +940,11 @@ func (u *setup) askUsername() int {
 }
 
 // foundWithoutSignIn takes the state repo findRepo found without a
-// sign-in: it confirms it, or offers the clone of it at clonePath,
-// unless a clone found on this Mac was turned down, then goes on from it,
-// or asks for another repo.
+// sign-in: it confirms it, then goes on from it, or asks for another repo.
 func (u *setup) foundWithoutSignIn() int {
 	question := "Set up this Mac from it?"
 	if u.found == "refs" {
 		u.println("Found " + u.url + ".")
-		u.path = u.clonePath()
-		u.readPathState()
-		if u.pathState == "named" && !u.declined {
-			return u.cloneAskedPath(false)
-		}
 	} else {
 		u.println("Found " + u.url + ", with nothing in it yet.")
 		question = "Capture this Mac into it?"
@@ -959,7 +954,7 @@ func (u *setup) foundWithoutSignIn() int {
 		return 1
 	}
 	if yes {
-		return u.goOnFromFound("ask")
+		return u.goOnFromFound("")
 	}
 	return u.askRepo("", "")
 }

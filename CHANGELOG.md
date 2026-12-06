@@ -23,7 +23,8 @@ macelium refuses a state repo written to a newer contract than its own.
   found, and a Mac set up already keeps its checkout where it is.
 - After `Use a different state repo`, the guided setup offers a clone of the
   repo named from any directory it looks in, where it offered only one at the
-  default path.
+  default path, and never the one being replaced. With `gh` signed out, it
+  asks `Set up this Mac from it?` first, so a no can name another repo.
 - `setup` ends by saying where the state repo is, and that `chezmoi cd` opens
   a shell there.
 

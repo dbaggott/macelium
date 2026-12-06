@@ -165,6 +165,9 @@ test_setup_defaults_the_path_to_the_data_directory() {
   run_tty -- macelium-setup https://git.example.org/me/state.git ""
   assert_contains "$out" "==> Path: $HOME/.local/share/macelium/state"
   rm -rf "$HOME/.local/share/macelium/state"
+  XDG_DATA_HOME=data run_tty -- macelium-setup example/state
+  assert_contains "$out" "==> Path: $HOME/.local/share/macelium/state"
+  rm -rf "$HOME/.local/share/macelium/state"
   export XDG_DATA_HOME=$sandbox/data
   run_tty -- macelium-setup example/state
   assert_contains "$out" "==> Path: $sandbox/data/macelium/state"
@@ -919,12 +922,13 @@ test_setup_guided_moves_a_mac_set_up_already_to_another_state_repo() {
   guided_mac
   github_repo me/macelium-state public
   github_repo me/dotfiles public
-  clone_state "$HOME/code/old-state"
-  chezmoi_config "$HOME/code/old-state"
+  clone_state "$HOME/.local/share/macelium/macelium-state"
+  chezmoi_config "$HOME/.local/share/macelium/macelium-state"
   run_tty "$down" '' me n me/dotfiles '' n -- macelium-setup
   assert_status 0
-  assert_order "$out" "This Mac is already set up from $HOME/code/old-state" "What source control provider do you use?"
+  assert_order "$out" "This Mac is already set up from $HOME/.local/share/macelium/macelium-state" "What source control provider do you use?"
   assert_not_contains "$out" "Found your state repo"
+  assert_not_contains "$out" "It is already cloned at"
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/dotfiles tty=yes"
 }
 
@@ -933,7 +937,7 @@ test_setup_guided_offers_a_clone_at_the_default_path_once_past_a_mac_set_up_alre
   github_repo me/macelium-state public
   chezmoi_config "$state"
   git clone -q https://github.com/me/macelium-state "$HOME/.local/share/macelium/macelium-state"
-  run_tty "$down" '' me '' n -- macelium-setup
+  run_tty "$down" '' me '' '' n -- macelium-setup
   assert_status 0
   assert_contains "$out" "Found https://github.com/me/macelium-state."
   assert_contains "$out" "It is already cloned at $HOME/.local/share/macelium/macelium-state. Set up this Mac from that clone?"
@@ -947,7 +951,7 @@ test_setup_guided_offers_a_clone_under_a_code_directory_once_past_a_mac_set_up_a
   github_repo me/macelium-state public
   chezmoi_config "$state"
   clone_state "$HOME/git/my-state"
-  run_tty "$down" '' me '' n -- macelium-setup
+  run_tty "$down" '' me '' '' n -- macelium-setup
   assert_status 0
   assert_contains "$out" "It is already cloned at $HOME/git/my-state. Set up this Mac from that clone?"
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/my-state tty=yes"
@@ -958,7 +962,7 @@ test_setup_guided_asks_the_path_when_the_clone_at_the_default_path_is_declined()
   github_repo me/macelium-state public
   chezmoi_config "$state"
   git clone -q https://github.com/me/macelium-state "$HOME/.local/share/macelium/macelium-state"
-  run_tty "$down" '' me n "$HOME/other" n -- macelium-setup
+  run_tty "$down" '' me '' n "$HOME/other" n -- macelium-setup
   assert_status 0
   assert_contains "$out" "Where do you want to clone the state repo? [$HOME/.local/share/macelium/macelium-state]:"
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/other tty=yes"
