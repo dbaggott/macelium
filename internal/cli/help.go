@@ -29,13 +29,14 @@ func synopsis(command string) string {
 }
 
 var helpText = map[string]string{
-	"": `Keep this Mac in line with a state repo: a chezmoi source with macelium.conf
-at its root, listing its packages, runtimes, files and macOS settings.
+	"": `Continuity across your Macs: track your packages, runtimes, dotfiles, and
+macOS settings in a state repo, and resolve drift between this Mac and your
+standard setup.
 
 Commands:
-  setup      Find or create the state repo, and set this Mac up from it
+  setup      Capture this Mac into a state repo, or set it up from one
   plan       Show how this Mac differs from the state repo
-  apply      Bring this Mac in line with the state repo
+  apply      Resolve differences between this Mac and the state repo
   config     Show or set this Mac's own settings
   help       Show the help for macelium or one of its commands
 
@@ -45,17 +46,18 @@ Options:
 
 Run ` + "`macelium <command> --help`" + ` for a command's options.
 `,
-	"setup": `Set this Mac up from its state repo. With no arguments it guides you. It
-looks on this Mac first: when this Mac is set up from a state repo already,
-it offers to set it up again from there, and otherwise it offers the clone
-of a state repo you run it in, or one directly in ~/.local/share/macelium,
-~/Developer, ~/git, ~/src, ~/code, ~/Projects or your home directory. Failing
-those, it finds the state repo on GitHub, as <you>/macelium-state, or on
-another git host, and clones it, or, when there is none, captures this Mac
-into a new one, scans it for secrets with gitleaks, and pushes it once you say
-to. Then it sets this Mac up from it, which can run again at any point, and
-upgrades none of the Homebrew packages already installed.
-Running setup again goes on from where it stopped. It needs a terminal.
+	"setup": `Capture this Mac into a new state repo, or set this Mac up from an existing
+one. With no arguments it guides you. It looks on this Mac first: when this
+Mac is set up from a state repo already, it offers to set it up again from
+there, and otherwise it offers the clone of a state repo you run it in, or
+one directly in ~/.local/share/macelium, ~/Developer, ~/git, ~/src, ~/code,
+~/Projects or your home directory. Failing those, it finds the state repo on
+GitHub, as <you>/macelium-state, or on another git host, and clones it, or,
+when there is none, captures this Mac into a new one, scans it for secrets
+with gitleaks, and pushes it once you say to. Then it sets this Mac up from
+it, which can run again at any point, and upgrades none of the Homebrew
+packages already installed. Running setup again goes on from where it
+stopped. It needs a terminal.
 
 With a newer macelium available and not pinned, it first offers to upgrade
 macelium, which then runs the upgraded setup. Answered Exit, it exits 0.
@@ -84,8 +86,10 @@ Options:
               recording when it ran: otherwise it prints nothing and exits 0
   -h, --help  Show this help
 `,
-	"apply": `Show the plan, ask, then bring this Mac in line with the state repo: chezmoi
-apply, brew bundle, mise install, the macOS settings and the apps hooks. It
+	"apply": `Show the plan, ask how to resolve each difference, then apply your
+choices: adopt changes into the state repo for all Macs, keep them as local
+overlays on this Mac alone, or update this Mac from the state repo via
+chezmoi apply, brew bundle, mise install, macOS settings and app hooks. It
 never removes anything. It needs a terminal.
 
 Options:
