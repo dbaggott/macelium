@@ -26,7 +26,11 @@ if [[ "$*" == "bundle dump --vscode "* ]]; then
     echo "Error: the editor failed" >&2
     exit 1
   fi
-  [[ -z ${STUB_BREW_EXTENSIONS:-} || ":$PATH:" != *:/usr/local/bin:* ]] || sed 's/.*/vscode "&"/' <<<"$STUB_BREW_EXTENSIONS"
+  if [[ -n ${STUB_BREW_EXTENSIONS:-} && ":$PATH:" == *:/usr/local/bin:* ]]; then
+    while IFS= read -r extension; do
+      echo "vscode \"$extension\""
+    done <<<"$STUB_BREW_EXTENSIONS"
+  fi
   exit 0
 fi
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then

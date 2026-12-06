@@ -1,6 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, out and status
 # --version: what the formula's test asserts.
 
+# shellcheck disable=SC2034 # run reads it
 tool=$release
 
 test_version_prints_the_version_line() {

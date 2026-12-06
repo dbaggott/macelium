@@ -17,14 +17,14 @@ func TestMain(m *testing.M) {
 
 func TestStoreNameIsOnlyTextInARubyString(t *testing.T) {
 	for name, want := range map[string]string{
-		"Trello":         "Trello",
-		"C# Notes":       "C# Notes",
-		"Übersicht: Pro": "Übersicht: Pro",
-		`a"b\c`:          "abc",
-		"x#{`id`}":       "x{`id`}",
-		"x##{y} #$z #@w": "x{y} $z @w",
-		"x#\"{y}":        "x{y}",
-		"‎WhatsApp\x07":  "WhatsApp",
+		"Trello":             "Trello",
+		"C# Notes":           "C# Notes",
+		"Übersicht: Pro":     "Übersicht: Pro",
+		`a"b\c`:              "abc",
+		"x#{`id`}":           "x{`id`}",
+		"x##{y} #$z #@w":     "x{y} $z @w",
+		"x#\"{y}":            "x{y}",
+		"\u200eWhatsApp\x07": "WhatsApp",
 	} {
 		if got := storeName(name); got != want {
 			t.Errorf("%q: %q, want %q", name, got, want)
