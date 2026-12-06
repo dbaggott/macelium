@@ -343,20 +343,30 @@ func (b *brewfile) edit(word, name string, edit optionEdit) (bool, string) {
 // sameOptions reports whether two simple single-line entries have the same
 // options, in any order, whatever their comments.
 func sameOptions(a, b string) bool {
-	options := func(line string) []string {
-		m := anyEntryLine.FindStringSubmatch(line)
-		if m == nil {
-			return nil
-		}
-		code, _ := splitComment(m[4])
-		var out []string
-		for _, o := range splitOptions(strings.TrimPrefix(strings.TrimSpace(code), ",")) {
-			if o = strings.TrimSpace(o); o != "" {
-				out = append(out, o)
-			}
-		}
-		slices.Sort(out)
-		return out
+	return slices.Equal(sortedOptions(a), sortedOptions(b))
+}
+
+// hasOptionsOf reports whether line has every option other has, with the
+// same value. Both are simple single-line entries.
+func hasOptionsOf(line, other string) bool {
+	options := sortedOptions(line)
+	return !slices.ContainsFunc(sortedOptions(other), func(o string) bool { return !slices.Contains(options, o) })
+}
+
+// sortedOptions returns the options of a simple single-line entry, sorted,
+// without its comment.
+func sortedOptions(line string) []string {
+	m := anyEntryLine.FindStringSubmatch(line)
+	if m == nil {
+		return nil
 	}
-	return slices.Equal(options(a), options(b))
+	code, _ := splitComment(m[4])
+	var out []string
+	for _, o := range splitOptions(strings.TrimPrefix(strings.TrimSpace(code), ",")) {
+		if o = strings.TrimSpace(o); o != "" {
+			out = append(out, o)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

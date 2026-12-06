@@ -13,6 +13,14 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.46.0
+
+- While it captures a Mac, `setup` lists its Homebrew packages and asks which go
+  into the state repo: all of them, or those you leave checked in a checklist.
+  The rest go into `~/.config/macelium/Brewfile.local`, on this Mac only. A tap
+  goes with its packages. Packages `Brewfile.local` already lists stay there
+  unless you check them, which moves them to the state repo.
+
 ## 0.45.0
 
 - `apply`'s choices for a package or tap say what they do. One no `Brewfile`

@@ -54,6 +54,13 @@ When run without arguments, `macelium setup` looks for an existing state repo in
 3. A remote repository named `<you>/macelium-state` on GitHub (or another git host you specify).
 4. If none exists, it guides you through capturing this Mac into a new state repo, reviewing the staged diff, and pushing it.
 
+### Choosing which packages `setup` shares
+
+While capturing a Mac, `macelium setup` lists its Homebrew formulae and casks, and asks whether to capture them all into the state repo or decide each separately. In the checklist, checked packages go into the state repo's `Brewfile`, and unchecked ones into `~/.config/macelium/Brewfile.local`, on this Mac only. macelium itself is always shared.
+
+* A tap goes with its packages: it is shared when at least one shared package comes from it. A tap none of the listed packages come from is listed on its own.
+* When you capture again, packages `Brewfile.local` already lists start unchecked, and capturing all leaves them out of the state repo. Checking one moves it: it goes into the state repo, and its line is deleted from `Brewfile.local`, along with the description above it if Homebrew still gives the same one, and its tap's line when no other package there needs it. A line stays, and still applies on this Mac, when it is inside a Ruby `if`, or has an option or value that `brew bundle dump` does not write for that package, such as `greedy: true`. Packages are matched by name, so one listed there under a Homebrew alias is not recognized.
+
 ### State repo push requirements
 
 macelium pushes commits directly to your state repo's branch rather than opening pull requests. On GitHub, it checks first that the repo will accept the push: `apply` before it changes anything, and `setup` before it captures this Mac into an existing empty repo, or right after creating a new one. If the repo is archived, read-only to your account, or protected by rules requiring pull requests, status checks, or signed commits, macelium stops and says how to fix it. On other git hosts, the push itself is the check.

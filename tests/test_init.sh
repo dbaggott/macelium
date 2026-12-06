@@ -37,7 +37,7 @@ git_user() {
 test_init_writes_the_layout_and_one_commit() {
   init_mac
   git_user
-  run_tty '' '' n -- "$harness" __capture "$repo"
+  run_tty '' '' m n -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(cat "$repo/macelium.conf") == *$'\ncontract 1' ]] || fail "macelium.conf: $(cat "$repo/macelium.conf")"
   [[ $(cat "$repo/.chezmoiroot") == home ]] || fail ".chezmoiroot: $(cat "$repo/.chezmoiroot")"
@@ -59,7 +59,7 @@ test_init_writes_the_layout_and_one_commit() {
 test_init_writes_the_brewfile_from_the_dump() {
   init_mac
   git_user
-  run_tty '' '' n -- "$harness" __capture "$repo"
+  run_tty '' '' m n -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$STUB_LOG" "brew bundle dump --formula --cask --tap --file=-"
   [[ $(cat "$repo/Brewfile") == $'tap "dbaggott/tap"\nbrew "jq"\nbrew "dbaggott/tap/macelium", trusted: true, restart_service: :always\ncask "firefox"' ]] ||
@@ -70,17 +70,165 @@ test_init_adds_the_macelium_line_when_the_dump_has_none() {
   init_mac
   git_user
   export STUB_BREW_DUMP=$'brew "jq"'
-  run_tty '' '' n -- "$harness" __capture "$repo"
+  run_tty '' '' m n -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(cat "$repo/Brewfile") == $'brew "jq"\nbrew "dbaggott/tap/macelium", trusted: true, restart_service: :always' ]] ||
     fail "Brewfile: $(cat "$repo/Brewfile")"
+}
+
+# The packages setup's capture shares, and those it keeps on this Mac only.
+
+# init_mac with packages that have options and descriptions, and taps of each
+# kind: one with a shared and a local package, one with a local one alone, and
+# one with none. In the checklist the rows are jq, tool, other, macelium,
+# solo, firefox and empty/tap.
+packages_mac() {
+  init_mac
+  git_user
+  local_brewfile=$HOME/.config/macelium/Brewfile.local
+  export STUB_BREW_DUMP='tap "dbaggott/tap", trusted: true
+tap "empty/tap"
+tap "mixed/tap", "https://git.example.com/mixed.git", trusted: { formulae: ["gone", "keeps"], casks: ["gone"] }
+tap "solo/tap", trusted: { formulae: ["dep"] }
+# JSON processor
+brew "jq", args: ["HEAD"], link: false
+# A tool
+brew "mixed/tap/tool", trusted: true
+brew "mixed/tap/other"
+# Keeps Macs alike
+brew "dbaggott/tap/macelium", trusted: true
+# Solo app
+cask "solo/tap/solo", args: { appdir: "~/Apps" }, trusted: true
+cask "firefox"'
+}
+
+test_init_capture_all_shares_every_package() {
+  packages_mac
+  run_tty '' '' m n -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_order "$out" "── Homebrew packages (7) ───" "  Formulae:" "    jq" "    tool (mixed/tap)" "  Casks:" "    firefox" \
+    "  Taps:" "    empty/tap" "❯ Capture all 7 into state  m" "Decide each separately  e" "Capture ~/.gitconfig?"
+  [[ $(cat "$repo/Brewfile") == "${STUB_BREW_DUMP/macelium\", trusted: true/macelium\", trusted: true, restart_service: :always}" ]] ||
+    fail "Brewfile: $(cat "$repo/Brewfile")"
+  [[ ! -e $local_brewfile ]] || fail "wrote Brewfile.local"
+}
+
+test_init_keeps_unchecked_packages_on_this_mac() {
+  packages_mac
+  # Unchecks jq, other, and solo, and fails to uncheck macelium.
+  run_tty '' '' e --after "Unchecked: this Mac only." ' jj j j ' n -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_order "$out" "Checked: state. Unchecked: this Mac only." "[x] macelium (dbaggott/tap)   (always shared)" "✔ 4 of 7 checked" \
+    "Listed the packages for this Mac only in ~/.config/macelium/Brewfile.local."
+  [[ $(cat "$repo/Brewfile") == 'tap "dbaggott/tap", trusted: true
+tap "empty/tap"
+tap "mixed/tap", "https://git.example.com/mixed.git", trusted: { formulae: ["gone", "keeps"], casks: ["gone"] }
+# A tool
+brew "mixed/tap/tool", trusted: true
+# Keeps Macs alike
+brew "dbaggott/tap/macelium", trusted: true, restart_service: :always
+cask "firefox"' ]] || fail "Brewfile: $(cat "$repo/Brewfile")"
+  [[ $(cat "$local_brewfile") == 'tap "solo/tap", trusted: { formulae: ["dep"] }
+# JSON processor
+brew "jq", args: ["HEAD"], link: false
+brew "mixed/tap/other"
+# Solo app
+cask "solo/tap/solo", args: { appdir: "~/Apps" }, trusted: true' ]] || fail "Brewfile.local: $(cat "$local_brewfile")"
+  [[ $(stat -f %Lp "$local_brewfile") == 600 ]] || fail "mode $(stat -f %Lp "$local_brewfile")"
+  ! git -C "$repo" grep -qE 'jq|mixed/tap/other|solo' || fail "the state repo names a local package"
+}
+
+test_init_keeps_only_macelium_when_nothing_else_is_checked() {
+  packages_mac
+  # n unchecks every row but the locked one.
+  run_tty '' '' e --after "Unchecked: this Mac only." n '' --after "1 of 7 checked" n -- "$harness" __capture "$repo"
+  assert_status 0
+  [[ $(cat "$repo/Brewfile") == 'tap "dbaggott/tap", trusted: true
+# Keeps Macs alike
+brew "dbaggott/tap/macelium", trusted: true, restart_service: :always' ]] || fail "Brewfile: $(cat "$repo/Brewfile")"
+  assert_contains "$local_brewfile" 'tap "empty/tap"'
+}
+
+test_init_capturing_again_leaves_the_local_brewfile_as_it_was() {
+  packages_mac
+  # The tap's trusted: option names gone, a formula this Mac no longer has.
+  home_file .config/macelium/Brewfile.local $'# Mine\nmas "Xcode", id: 497799835\ntap "solo/tap"\ntap "empty/tap"\nbrew "jq"\nbrew "mixed/tap/gone"\ncask "solo" if true'
+  cp "$local_brewfile" "$sandbox/before"
+  run_tty '' '' m n -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_order "$out" "── Homebrew packages (7) ───" "(this Mac only)" "❯ Capture all 4 into state  m"
+  cmp -s "$local_brewfile" "$sandbox/before" || fail "Brewfile.local: $(cat "$local_brewfile")"
+  assert_contains "$repo/Brewfile" 'trusted: { formulae: ["keeps"], casks: ["gone"] }'
+  ! grep -qE 'jq|solo|empty' "$repo/Brewfile" || fail "Brewfile: $(cat "$repo/Brewfile")"
+
+  # Checking jq moves it, and unchecking tool adds it, the rest unchanged.
+  rm -rf "$repo"
+  run_tty '' '' e --after "Unchecked: this Mac only." ' j ' n -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_contains "$repo/Brewfile" 'brew "jq", args: ["HEAD"], link: false'
+  [[ $(cat "$local_brewfile") == "$(grep -v jq "$sandbox/before")"$'\n# A tool\nbrew "mixed/tap/tool", trusted: true' ]] ||
+    fail "Brewfile.local: $(cat "$local_brewfile")"
+}
+
+test_init_moves_a_checked_package_out_of_the_local_brewfile() {
+  packages_mac
+  home_file .config/macelium/Brewfile.local $'brew "jq", link: false # mine\nif true\n  cask "firefox"\nend\ntap "empty/tap"\nbrew "wget"\n'
+  # a checks every row.
+  run_tty '' '' e --after "Unchecked: this Mac only." a '' --after "7 of 7 checked" n -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_contains "$repo/Brewfile" 'brew "jq", args: ["HEAD"], link: false'
+  assert_contains "$repo/Brewfile" 'cask "firefox"'
+  assert_contains "$repo/Brewfile" 'tap "empty/tap"'
+  [[ $(cat "$local_brewfile") == $'if true\n  cask "firefox"\nend\nbrew "wget"' ]] || fail "Brewfile.local: $(cat "$local_brewfile")"
+
+  # A moved package starts checked at the next capture.
+  rm -rf "$repo"
+  run_tty '' '' m n -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_contains "$out" "Capture all 6 into state"
+  assert_contains "$repo/Brewfile" 'brew "jq"'
+}
+
+test_init_moves_a_package_with_its_description_and_tap() {
+  packages_mac
+  # mixed/tap keeps a package here, gone, which this Mac lacks; solo/tap none.
+  home_file .config/macelium/Brewfile.local $'tap "mixed/tap"\ntap "solo/tap", trusted: { formulae: ["dep"] }\n# JSON processor\nbrew "jq", args: ["HEAD"], link: false\n# Mine\n# A tool\nbrew "mixed/tap/tool", trusted: true\nbrew "mixed/tap/gone"\n# Solo app\ncask "solo/tap/solo"\ncask "firefox", greedy: true\n'
+  run_tty '' '' e --after "Unchecked: this Mac only." a '' --after "7 of 7 checked" n -- "$harness" __capture "$repo"
+  assert_status 0
+  [[ $(cat "$local_brewfile") == $'tap "mixed/tap"\n# Mine\nbrew "mixed/tap/gone"\ncask "firefox", greedy: true' ]] ||
+    fail "Brewfile.local: $(cat "$local_brewfile")"
+  assert_contains "$repo/Brewfile" 'tap "solo/tap", trusted: { formulae: ["dep"] }'
+  assert_contains "$repo/Brewfile" 'cask "firefox"'
+  assert_not_contains "$repo/Brewfile" greedy
+  # Nothing was added to it.
+  assert_not_contains "$out" "Listed the packages for this Mac only"
+}
+
+test_init_asks_nothing_when_macelium_is_the_only_package() {
+  init_mac
+  git_user
+  export STUB_BREW_DUMP=$'tap "dbaggott/tap"\nbrew "dbaggott/tap/macelium", trusted: true'
+  run_tty '' '' n -- "$harness" __capture "$repo"
+  assert_status 0
+  assert_not_contains "$out" "Homebrew packages ("
+}
+
+test_init_no_answer_about_the_packages_writes_nothing() {
+  packages_mac
+  local keys
+  for keys in "$eof" "e$eof"; do
+    run_tty '' '' "$keys" -- "$harness" __capture "$repo"
+    assert_status 1
+    assert_contains "$out" "macelium setup: no answer, so nothing was written"
+    [[ ! -e $repo && ! -e $local_brewfile ]] || fail "it wrote something"
+  done
 }
 
 test_init_defaults_to_the_git_config_before_gh() {
   init_mac
   git_user
   export STUB_GH_USER='{"name":"Gh Name","id":42,"login":"gh-user"}'
-  run_tty 'Edited Name' '' n -- "$harness" __capture "$repo"
+  run_tty 'Edited Name' '' m n -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "Git name [Git Name]:"
   assert_contains "$out" "Git email [git@example.com]:"
@@ -92,7 +240,7 @@ test_init_defaults_to_gh_and_commits_with_no_git_identity() {
   init_mac
   export GIT_CONFIG_NOSYSTEM=1
   export STUB_GH_USER='{"name":"Gh Name","id":42,"login":"gh-user"}'
-  run_tty '' '' -- "$harness" __capture "$repo"
+  run_tty '' '' m -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "Git name [Gh Name]:"
   assert_contains "$out" "Git email [42+gh-user@users.noreply.github.com]:"
@@ -102,7 +250,7 @@ test_init_defaults_to_gh_and_commits_with_no_git_identity() {
 
 test_init_asks_with_no_default_when_neither_names_one() {
   init_mac
-  run_tty 'Typed "Name"' '' typed@example.com -- "$harness" __capture "$repo"
+  run_tty 'Typed "Name"' '' typed@example.com m -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "Git name: "
   assert_contains "$repo/home/.chezmoidata.toml" 'git_name = "Typed \"Name\""'
@@ -112,7 +260,7 @@ test_init_asks_with_no_default_when_neither_names_one() {
 test_init_offers_only_the_files_that_exist() {
   init_mac
   home_file .zshrc $'alias ll="ls -l"\n'
-  run_tty Name me@example.com n -- "$harness" __capture "$repo"
+  run_tty Name me@example.com m n -- "$harness" __capture "$repo"
   assert_status 0
   assert_order "$out" "── ~/.zshrc ───" '  │ alias ll="ls -l"' "✔ No secrets found in ~/.zshrc." "Capture ~/.zshrc?"
   assert_not_contains "$out" "a password manager or the Keychain"
@@ -125,14 +273,14 @@ test_init_says_when_the_files_will_be_public() {
   init_mac
   git_user
   home_file .config/mise/config.toml $'[tools]\nnode = "22"\n'
-  run_tty '' '' y y -- "$harness" __capture --visibility PUBLIC "$repo"
+  run_tty '' '' m y y -- "$harness" __capture --visibility PUBLIC "$repo"
   assert_status 0
   assert_contains "$out" "Capture ~/.gitconfig into your public state repo? Anyone can read it."
   assert_contains "$out" "Capture ~/.config/mise/config.toml into your public state repo? Anyone can read it."
   cmp -s "$HOME/.config/mise/config.toml" "$repo/home/dot_config/mise/config.toml" || fail "the mise config changed"
 
   rm -rf "$repo"
-  run_tty '' '' y y -- "$harness" __capture --visibility PRIVATE "$repo"
+  run_tty '' '' m y y -- "$harness" __capture --visibility PRIVATE "$repo"
   assert_status 0
   assert_contains "$out" "Capture ~/.gitconfig?"
   assert_not_contains "$out" "public"
@@ -146,7 +294,7 @@ test_init_offers_to_move_a_line_only_gitleaks_finds() {
   git_user
   home_file .zshrc $'alias ll="ls -l"\nopaque=abc\n'
   export STUB_GITLEAKS_STDIN='2 2 opaque'
-  run_tty '' '' n y y -- "$harness" __capture "$repo"
+  run_tty '' '' m n y y -- "$harness" __capture "$repo"
   assert_status 0
   assert_order "$out" "✔ No secrets found in ~/.gitconfig." "These lines look like secrets. If you capture this file, you can move them to" \
     "~/.zshrc.local, which stays on this Mac:" "  opaque=abc" "a password manager or the Keychain" "Capture ~/.zshrc?"
@@ -162,7 +310,7 @@ test_init_defaults_to_no_for_secrets_it_cannot_move() {
   home_file .zshrc $'key="opaque\nabc"\n'
   home_file .config/mise/config.toml $'opaque = "abc"\n'
   export STUB_GITLEAKS_STDIN='1 2 opaque'
-  run_tty '' '' n --after "Capture ~/.zshrc?" '' --after "Capture ~/.config/mise/config.toml?" '' -- "$harness" __capture "$repo"
+  run_tty '' '' m n --after "Capture ~/.zshrc?" '' --after "Capture ~/.config/mise/config.toml?" '' -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "These lines look like secrets, and macelium can't move them safely."
   assert_not_contains "$out" "Move the lines"
@@ -175,7 +323,7 @@ test_init_moves_only_the_secrets_that_stand_alone() {
   git_user
   home_file .zshrc $'export GITHUB_TOKEN=abc\nf() {\n  curl -H "Authorization: opaque" \\\n    https://example.com\n}\n'
   export STUB_GITLEAKS_STDIN='3 3 opaque'
-  run_tty '' '' n y y -- "$harness" __capture "$repo"
+  run_tty '' '' m n y y -- "$harness" __capture "$repo"
   assert_status 0
   assert_order "$out" "~/.zshrc.local, which stays on this Mac:" "  export GITHUB_TOKEN=abc" "macelium can't move them safely" '  curl -H' "❯ No"
   [[ $(cat "$HOME/.zshrc.local") == "export GITHUB_TOKEN=abc" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
@@ -187,7 +335,7 @@ test_init_claims_no_clean_scan_when_gitleaks_fails() {
   init_mac
   git_user
   export STUB_GITLEAKS_FAILS=1
-  run_tty '' '' y -- "$harness" __capture "$repo"
+  run_tty '' '' m y -- "$harness" __capture "$repo"
   assert_status 1
   assert_contains "$out" "gitleaks could not scan ~/.gitconfig now; it is scanned again before anything is committed."
   assert_not_contains "$out" "No secrets found"
@@ -197,7 +345,7 @@ test_init_claims_no_clean_scan_when_gitleaks_fails() {
 test_init_templates_the_gitconfig() {
   init_mac
   home_file .gitconfig $'[user]\n\tname = Git Name\n\temail = git@example.com\n[alias]\n\tps = !docker ps --format \'{{.Names}}\'\n'
-  run_tty '' '' y -- "$harness" __capture "$repo"
+  run_tty '' '' m y -- "$harness" __capture "$repo"
   assert_status 0
   local captured=$repo/home/dot_gitconfig.tmpl
   assert_contains "$captured" $'\tname = {{ .git_name }}'
@@ -211,7 +359,7 @@ test_init_templates_the_gitconfig() {
 test_init_gitconfig_template_renders_as_the_original() {
   init_mac
   home_file .gitconfig $'[user]\n\tname = Git Name\n\temail = git@example.com\n[alias]\n\tps = !docker ps --format \'{{.Names}} {{ .Image }}\'\n'
-  run_tty '' '' y -- "$harness" __capture "$repo"
+  run_tty '' '' m y -- "$harness" __capture "$repo"
   assert_status 0
   # The real chezmoi, past the stub.
   local chezmoi rendered
@@ -226,7 +374,7 @@ test_init_keeps_a_gitconfig_include_that_is_already_last() {
   init_mac
   home_file .gitconfig $'[core]\n\teditor = vim\n[include]\n\tpath = ~/.gitconfig.local\n'
   home_file .gitconfig.local $'[user]\n\tname = Local Name\n\temail = local@example.com\n'
-  run_tty '' '' y -- "$harness" __capture "$repo"
+  run_tty '' '' m y -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$out" "Git name [Local Name]:"
   [[ $(grep -c '^\[include\]' "$repo/home/dot_gitconfig.tmpl") == 1 ]] || fail "dot_gitconfig.tmpl: $(cat "$repo/home/dot_gitconfig.tmpl")"
@@ -241,7 +389,7 @@ test_init_commits_past_a_global_hook_and_signing() {
   git config --global core.hooksPath "$sandbox/hooks"
   git config --global commit.gpgsign true
   git config --global gpg.program false
-  run_tty '' '' n -- "$harness" __capture "$repo"
+  run_tty '' '' m n -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(git -C "$repo" rev-list --count HEAD) == 1 ]] || fail "no commit"
 }
@@ -250,7 +398,7 @@ test_init_ends_the_zshrc_with_the_local_line() {
   init_mac
   git_user
   home_file .zshrc $'alias ll="ls -l"\n'
-  run_tty '' '' n y -- "$harness" __capture "$repo"
+  run_tty '' '' m n y -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(cat "$repo/home/dot_zshrc") == $'alias ll="ls -l"\n[[ -r ~/.zshrc.local ]] && source ~/.zshrc.local' ]] ||
     fail "dot_zshrc: $(cat "$repo/home/dot_zshrc")"
@@ -286,7 +434,7 @@ test_init_moves_the_lines_that_look_like_secrets() {
   init_mac
   home_file .zshrc "$secret_zshrc"
   home_file .gitconfig "$secret_gitconfig"
-  run_tty '' '' y y y y -- "$harness" __capture "$repo"
+  run_tty '' '' m y y y y -- "$harness" __capture "$repo"
   assert_status 0
   local line
   while IFS= read -r line; do
@@ -317,13 +465,13 @@ test_init_appends_to_a_local_file_and_keeps_declined_lines() {
   home_file .zshrc $'export GITHUB_TOKEN=abc\n'
   home_file .zshrc.local $'export EARLIER=1\n'
   chmod 644 "$HOME/.zshrc.local"
-  run_tty '' '' n y y -- "$harness" __capture "$repo"
+  run_tty '' '' m n y y -- "$harness" __capture "$repo"
   assert_status 0
   [[ $(cat "$HOME/.zshrc.local") == $'export EARLIER=1\nexport GITHUB_TOKEN=abc' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail ".zshrc.local mode $(stat -f %Lp "$HOME/.zshrc.local")"
 
   rm -rf "$repo"
-  run_tty '' '' n y n -- "$harness" __capture "$repo"
+  run_tty '' '' m n y n -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$repo/home/dot_zshrc" 'export GITHUB_TOKEN=abc'
 }
@@ -346,7 +494,7 @@ test_init_takes_an_empty_directory() {
   init_mac
   git_user
   mkdir -p "$repo"
-  run_tty '' '' n -- "$harness" __capture "$repo"
+  run_tty '' '' m n -- "$harness" __capture "$repo"
   assert_status 0
   [[ -f $repo/macelium.conf ]] || fail "no macelium.conf"
 }
@@ -356,8 +504,9 @@ test_init_end_of_file_takes_the_defaults_and_declines_every_capture() {
   git_user
   home_file .zshrc $'alias ll="ls -l"\n'
   home_file .config/mise/config.toml $'[tools]\n'
-  # The name, the email, three captures, and one more.
-  run_tty "$eof" "$eof" "$eof" "$eof" "$eof" "$eof" -- "$harness" __capture "$repo"
+  # The name and the email, then, once the packages are answered, three
+  # captures, and one more.
+  run_tty "$eof" "$eof" m "$eof" "$eof" "$eof" "$eof" -- "$harness" __capture "$repo"
   assert_status 0
   assert_contains "$repo/home/.chezmoidata.toml" 'git_name = "Git Name"'
   [[ $(git -C "$repo" ls-files home) == $'home/.chezmoi.toml.tmpl\nhome/.chezmoidata.toml' ]] ||
@@ -432,7 +581,7 @@ assert_init_passes() {
   init_mac
   repo=$1
   git_user
-  run_tty '' '' n -- "$harness" __capture "$repo"
+  run_tty '' '' m n -- "$harness" __capture "$repo"
   assert_status 0
   assert_not_contains "$out" "not macelium's"
   assert_contains "$out" "State repo: $repo, with one commit and no remote."
@@ -460,7 +609,7 @@ test_init_captures_owner_only_files_and_directories_as_private() {
   chmod 755 "$HOME/.config/mise"
   chmod 644 "$HOME/.config/mise/config.toml" "$HOME/.gitconfig"
   chmod 600 "$HOME/.zshrc"
-  run_tty '' '' y y y -- "$harness" __capture "$repo"
+  run_tty '' '' m y y y -- "$harness" __capture "$repo"
   assert_status 0
   [[ -f $repo/home/private_dot_zshrc && -f $repo/home/private_dot_config/mise/config.toml && -f $repo/home/dot_gitconfig.tmpl ]] ||
     fail "captured: $(git -C "$repo" ls-files)"
