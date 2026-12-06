@@ -16,6 +16,44 @@ macelium refuses a state repo written to a newer contract than its own.
   manifest that declares nothing newer is written to contract 1, as
   `macelium setup` writes it.
 
+## 0.36.0
+
+- Only a warning's `⚠` is yellow, so yellow text always means this Mac's
+  side. A file edited on both sides reads `~/.zshrc   ⚠ edited on both
+  sides` in its list and on its screen, an upgrade whose app is running
+  `google-chrome ⚠ (running)`, and the go-ahead summary names such a file
+  `~/.zshrc ⚠ loses edits on this Mac` (or `in <repo>`).
+- A choice's label is drawn in one color, the state repo's name included,
+  its destination bold.
+- A dotfile's counts are the changes of the side its status names, in that
+  side's color: `this Mac +43 −78` for a file edited or deleted on this Mac,
+  `<repo> +2 −1` for one changed, new or removed in the state repo, in place
+  of `updating this Mac: +78 −43`. A file edited on both sides without a
+  last-synced copy reads `no last-synced copy`, and a status naming both
+  columns shows no counts.
+- A section's choices name the items and where they land: `Update all 3
+  files on this Mac from <repo>`, `Update this file in <repo> from this
+  Mac`, `Update 2 files on this Mac from <repo>, and go through the other
+  1`. One that covers a file edited on both sides ends `(⚠ loses edits on
+  this Mac)` or `(⚠ loses edits in <repo>)`, in place of `(overwrites this
+  Mac's edits to 1)`.
+- Keys name the version kept: Update this Mac from `<repo>` is `r`, where
+  it was `t`, which now answers nothing.
+- An item this Mac's overlay overrides offers `o` Update this Mac from its
+  override (was `t`, Use the value this Mac's override sets, now drawn
+  yellow), `r` Update this Mac from `<repo>` (removes this Mac's override)
+  (was `h`), `m` Update `<repo>` from this Mac (removes this Mac's
+  override), and `l` Keep this Mac's value on this Mac only (replaces its
+  override). The go-ahead summary's groups match. A section's `r` leaves
+  such items out, so each is asked about on its own.
+- The Homebrew upgrades' `e` reads Decide each separately, where it read
+  Choose which ones.
+- `plan` on a terminal asks `apply`'s question about a newer, unpinned
+  macelium: upgrading hands over to the upgraded `plan`, proceeding leaves
+  macelium out of the upgrades it lists, and exiting prints `Stopped before
+  comparing this Mac with the state repo.` and exits 1. Off a terminal, it
+  names the newer macelium as before.
+
 ## 0.35.0
 
 - `plan` prints what differs as `apply` lists it before its questions: the
