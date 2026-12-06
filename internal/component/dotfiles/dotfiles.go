@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/run"
@@ -30,13 +31,17 @@ type Component struct {
 	// Whether chezmoi status listed a target an app lists, whose item is
 	// the app's.
 	appTargets bool
-	// The contents hash chezmoi recorded of each target it last wrote, by
-	// path, once read, whether each target asked about is edited on both
-	// sides, and the sides of those that can be compared (Sides).
+	// What chezmoi recorded of each target it wrote, and the contents hash
+	// of each, by path, once read, whether each target asked about is edited
+	// on both sides, and the sides of those that can be compared (Sides).
 	stateRead bool
+	recorded  map[string]chezmoistate.Entry
 	written   map[string]string
 	both      map[string]bool
 	sides     map[string]Sides
+	// The targets on this Mac that chezmoi never wrote, which differ from
+	// the state repo's.
+	unwritten map[string]bool
 }
 
 var (
@@ -84,7 +89,12 @@ var kinds = map[byte]component.Kind{'A': component.Missing, 'R': component.Pendi
 // Other codes are scripts and deletions, whose adoption has no clear
 // meaning, or, for " M", a source changed in the repo that adopting would
 // revert.
-func item(env *component.Env, line, source string) component.Item {
+//
+// A file chezmoi never wrote (unwritten) is this Mac's own, which chezmoi
+// status cannot tell from one it wrote: " M" for one the state repo has
+// another version of, adopted as MM is, and " D" for one it removes. Each
+// is asked about alone, since restoring it loses this Mac's version.
+func item(env *component.Env, line, source string, unwritten bool) component.Item {
 	target := line[3:]
 	kind, ok := kinds[line[1]]
 	if !ok {
@@ -95,7 +105,11 @@ func item(env *component.Env, line, source string) component.Item {
 		Current: lastWritten[line[0]], Declared: toApply[line[1]], Source: source,
 		Summary: line, Target: filepath.Join(env.Home, target), Resolutions: []component.Resolution{component.Restore},
 	}
-	if line[:2] != "MM" {
+	if unwritten {
+		it.Alone = true
+		it.Destructive = line[1] == 'D'
+	}
+	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it
 	}
 	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
@@ -149,7 +163,8 @@ func sourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diffs, c.appTargets = false, nil, false
-	c.stateRead, c.written, c.both, c.sides = false, nil, nil, nil
+	c.stateRead, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil
+	c.unwritten = map[string]bool{}
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
@@ -160,14 +175,20 @@ func (c *Component) Check(env *component.Env, full bool) {
 	// from the repo: its config file was rendered from an older template.
 	source := sourceDir(env.Repo)
 	listed := apps.Targets(env)
+	c.readState()
 	var items []component.Item
 	for _, line := range strings.Split(out, "\n") {
 		if statusLine.MatchString(line) {
-			if _, ok := listed[filepath.Join(env.Home, line[3:])]; ok {
+			target := filepath.Join(env.Home, line[3:])
+			if _, ok := listed[target]; ok {
 				c.appTargets = true
 				continue
 			}
-			items = append(items, item(env, line, source))
+			unwritten := chezmoistate.NeverWritten(c.recorded, target) && (line[:2] == " M" || line[:2] == " D")
+			if unwritten {
+				c.unwritten[target] = true
+			}
+			items = append(items, item(env, line, source, unwritten))
 		}
 		if strings.HasPrefix(line, "warning: config file template has changed") {
 			c.configStale = true
