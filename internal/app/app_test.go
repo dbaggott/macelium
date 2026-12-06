@@ -231,3 +231,17 @@ func TestWrapNamesBreaksAtCommas(t *testing.T) {
 		}
 	}
 }
+
+// The summary names a tap's formula by its short name, unless another
+// upgrade shares it.
+func TestUpgradeNamesKeepATapOnlyWhenShortNamesClash(t *testing.T) {
+	item := func(key string) component.Item { return component.Item{Key: key} }
+	got := upgradeNames([]component.Item{
+		item("brew:formula:stripe/stripe-cli/stripe"), item("brew:formula:a/tap/foo"),
+		item("brew:formula:b/tap/foo"), item("brew:cask:zen"),
+	})
+	want := []string{"stripe", "a/tap/foo", "b/tap/foo", "zen"}
+	if !slices.Equal(got, want) {
+		t.Errorf("upgradeNames = %q, want %q", got, want)
+	}
+}

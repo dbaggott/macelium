@@ -65,7 +65,7 @@ test_triage_adopts_an_unlisted_cask_for_all_macs_in_one_commit() {
   before=$(remote_commits)
   run_tty m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Update state from this Mac" "brew: cask firefox"
+  assert_order "$out" "── Ready to apply" "Update state from this Mac" "brew: cask firefox"
   assert_contains "$out" "Apply complete"
   [[ $(cat "$state/Brewfile") == $'# Browsers\ncask "chrome" # work\ncask "firefox"\n\n# Tools\nbrew "hello"' ]] ||
     fail "Brewfile: $(cat "$state/Brewfile")"

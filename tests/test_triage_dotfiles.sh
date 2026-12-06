@@ -42,7 +42,7 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Update state from this Mac  m" \
-    "Update state from this Mac" "~/.config/app/plain" "Apply complete"
+    "── Ready to apply" "Update state from this Mac" "~/.config/app/plain" "Apply complete"
   assert_not_contains "$out" "on this Mac only"
   assert_contains "$STUB_LOG" "chezmoi --source $state/home re-add $HOME/.config/app/plain"
   assert_not_contains "$STUB_LOG" "chezmoi apply"

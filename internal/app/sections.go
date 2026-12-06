@@ -1136,10 +1136,11 @@ func groupOf(d decision) string {
 }
 
 // printReady prints the go-ahead summary: each group as a heading, with
-// its decisions under it a line each, each file edited on both sides saying
-// whose edits on this Mac it loses, then the upgrades, when they run: when some are held
-// back, their names wrapped under Upgrade and Hold back, and otherwise their
-// count, on Upgrade's line. A heading says where its group's commits go when its label does not.
+// its decisions under it a line each, each file edited on both sides
+// saying whose edits on this Mac it loses, then the upgrades, when they
+// run: when some are held back, their names wrapped under Upgrade and Hold
+// back, and otherwise their count, on Upgrade's line. A heading says where
+// its group's commits go when its label does not.
 func (s *Session) printReady(decisions []decision, upgrades, held []component.Item) {
 	color := s.env().Color
 	order, byGroup := grouped(decisions)
@@ -1159,8 +1160,10 @@ func (s *Session) printReady(decisions []decision, upgrades, held []component.It
 	case len(upgrades) > 0 && len(held) > 0:
 		headings[groupUpgrade] = groupUpgrade + " " + strconv.Itoa(len(upgrades))
 		headings[groupHoldBack] = groupHoldBack + " " + strconv.Itoa(len(held))
-		groups[groupUpgrade] = wrapNames(upgradeNames(upgrades), cols-4)
-		groups[groupHoldBack] = wrapNames(upgradeNames(held), cols-4)
+		// A spare column, since some terminals wrap a line that fills them.
+		names := upgradeNames(append(slices.Clone(upgrades), held...))
+		groups[groupUpgrade] = wrapNames(names[:len(upgrades)], cols-5)
+		groups[groupHoldBack] = wrapNames(names[len(upgrades):], cols-5)
 	case len(upgrades) == 1:
 		headings[groupUpgrade] = groupUpgrade + " 1 Homebrew package"
 	case len(upgrades) > 1:
@@ -1189,12 +1192,17 @@ func (s *Session) printReady(decisions []decision, upgrades, held []component.It
 }
 
 // upgradeNames are the upgrades' names, as their keys give them, a tap's
-// formula by its short name.
+// formula by its short name unless another of them shares it.
 func upgradeNames(items []component.Item) []string {
 	names := make([]string, len(items))
+	shorts := map[string]int{}
 	for i, item := range items {
 		_, names[i], _ = upgradeRow(item)
-		if _, short, tapped := cutLast(names[i], "/"); tapped {
+		_, short, _ := cutLast(names[i], "/")
+		shorts[short]++
+	}
+	for i, name := range names {
+		if _, short, tapped := cutLast(name, "/"); tapped && shorts[short] == 1 {
 			names[i] = short
 		}
 	}
