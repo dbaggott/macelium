@@ -3,7 +3,11 @@ package settings
 import (
 	"fmt"
 	"math"
+	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -105,6 +109,53 @@ func word(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
+// home returns the home folder, as the list expands a leading ~, or "" when
+// it is no folder a ~ can stand for.
+func home() string {
+	h := os.Getenv("HOME")
+	if !filepath.IsAbs(h) || filepath.Clean(h) != h || h == "/" {
+		return ""
+	}
+	return h
+}
+
+// underHome returns what follows the home folder in v, "" or a path from
+// its slash on, and whether v is the home folder or a path under it.
+func underHome(v string) (string, bool) {
+	rest, ok := strings.CutPrefix(v, home())
+	return rest, ok && home() != "" && (rest == "" || rest[0] == '/')
+}
+
+// valueWord returns v as a shell word the list reads back as v, with the
+// home folder it starts with as a ~, which is each Mac's own.
+func valueWord(v string) string {
+	rest, ok := underHome(v)
+	switch {
+	case !ok:
+		return word(v)
+	case len(rest) < 2:
+		return "~" + rest
+	}
+	return "~/" + word(rest[1:])
+}
+
+// NamesHome reports whether a value of s holds the home folder's path
+// anywhere but at its start, where a declaration has a ~: in a file URL,
+// say, whose escapes it may have.
+func (s Setting) NamesHome() bool {
+	h := home()
+	if h == "" {
+		return false
+	}
+	named := regexp.MustCompile("(?:" + regexp.QuoteMeta(h) + "|" + regexp.QuoteMeta((&url.URL{Path: h}).EscapedPath()) + `)(?:[^A-Za-z0-9._-]|$)`)
+	return slices.ContainsFunc(s.Values, func(v string) bool {
+		if rest, ok := underHome(v); ok {
+			v = rest
+		}
+		return named.MatchString(v)
+	})
+}
+
 // domainWord returns the domain as a shell word: as the declaration
 // spells it, so a ~ stays this Mac's home on every Mac, else quoted.
 func (s Setting) domainWord() string {
@@ -128,7 +179,7 @@ func (s Setting) Declaration() string {
 		parts = append(parts, "''")
 	}
 	for _, v := range s.Values {
-		parts = append(parts, word(v))
+		parts = append(parts, valueWord(v))
 	}
 	return strings.Join(parts, " ")
 }

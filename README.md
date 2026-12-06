@@ -88,6 +88,8 @@ Use `↑` / `↓` and `Enter` (or press a choice's shortcut letter) to navigate 
 
 `macelium plan` previews everything `apply` will ask about — grouped by section (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`), followed by available Homebrew upgrades and a summary tally (`Plan: 2 to change, 1 to upgrade, 0 undecided.`). Run `macelium apply` to inspect diffs and resolve each item.
 
+* **macOS settings you changed:** Besides the settings your lists declare, `plan` shows common ones, such as the Dock's and Finder's, that this Mac has at a value other than macOS's default: `Show the path bar in Finder: on (macOS default: off)`. In `apply`, add each to `<repo>`, keep it in `macos.local.sh` for this Mac only, or ignore it, which lasts even if its value changes. A value with your home folder's path inside it, such as a `file://` URL, can't be added to `<repo>`. This needs a settings list (`macos.sh`) in the state repo, which `setup` creates. The [catalog](internal/catalog/entries.go) started from [OpenBoot](https://github.com/openbootdotdev/openboot)'s (MIT).
+
 ### The drift check's schedule
 
 The background Homebrew service runs on the hour and triggers `macelium plan --notify` whenever a check is due (every 4 hours by default). If your Mac was asleep during a scheduled check, it runs a single catch-up check on wake.
@@ -148,7 +150,7 @@ init_notes init-notes.txt
 
 Declarative macOS settings, one per line (`\` supported for line continuation). Unknown directives abort execution before anything runs.
 
-* `setting [--current-host] <domain> <key> <type> <value>...` — Sets a `defaults` key (`-g` for global). Types: `bool`, `int`, `float`, `string`, `array`, or `unordered-array` (compared as a set).
+* `setting [--current-host] <domain> <key> <type> <value>...` — Sets a `defaults` key (`-g` for global). Types: `bool`, `int`, `float`, `string`, `array`, or `unordered-array` (compared as a set). A leading, unquoted `~` in a value is each Mac's own home folder, and is how macelium writes one.
 * `disabled_hotkey <id> <character> <key code> <modifiers>` — Disables a `com.apple.symbolichotkeys` entry while preserving its key combination.
 * `restart_on_change <domain> <app>` — App to restart after modifying `<domain>` (defaults to restarting Dock, Finder, SystemUIServer, and ControlCenter).
 * `sandboxed_app <domain> <app>` — Manages preferences in `~/Library/Containers/<domain>` (requires Full Disk Access; quits and reopens the app if running).

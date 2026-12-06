@@ -120,7 +120,14 @@ type List struct {
 	// when both declare it, or nil when neither does or this Mac's list
 	// leaves it unmanaged.
 	TouchID *Origin
+	// named holds the id of every setting either list declares, those
+	// unmanaged included.
+	named map[string]bool
 }
+
+// Names reports whether either list declares s, or this Mac's leaves it
+// unmanaged.
+func (l *List) Names(s Setting) bool { return l.named[s.id()] }
 
 // Origin is the list a declaration is in, whether that is this Mac's own,
 // and whether the other list declares it too.
@@ -205,11 +212,12 @@ func (r *reading) read(path string, local bool) string {
 // leave a misspelt one managed.
 func (r *reading) merged() (*List, string) {
 	l := *r.List
-	l.Settings, l.Sandboxes = nil, nil
+	l.Settings, l.Sandboxes, l.named = nil, nil, map[string]bool{}
 	at := map[string]int{}
 	matched := map[string]bool{}
 	for _, s := range r.Settings {
 		id := s.id()
+		l.named[id] = true
 		if _, ok := r.unmanaged[id]; ok {
 			matched[id] = true
 			continue

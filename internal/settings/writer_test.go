@@ -260,3 +260,58 @@ func TestEditTouchIDFindsItsLinesAndNoSettings(t *testing.T) {
 		t.Errorf("a line declaring more: got %q, %t, %q", got, changed, why)
 	}
 }
+
+// Each value reads back as it was, its home folder's part written as a ~.
+func TestDeclarationWritesTheHomeFolderAsATilde(t *testing.T) {
+	t.Setenv("HOME", "/Users/sam")
+	for _, tc := range []struct{ value, word string }{
+		{"/Users/sam", "~"},
+		{"/Users/sam/", "~/"},
+		{"/Users/sam/Shots", "~/Shots"},
+		{"/Users/sam/My Shots/it's {a,b}", `~/'My Shots/it'\''s {a,b}'`},
+		{"/Users/sam/~", "~/'~'"},
+		{"/Users/sam2/x", "/Users/sam2/x"},
+		{"file:///Users/sam/x", "file:///Users/sam/x"},
+		{"~/Shots", "'~/Shots'"},
+	} {
+		for _, s := range []Setting{
+			{Domain: "d", Key: "k", Type: "string", Values: []string{tc.value}},
+			{Domain: "d", Key: "k", Type: "array", Values: []string{"a", tc.value}},
+		} {
+			line := s.Declaration()
+			if !strings.HasSuffix(line, " "+tc.word) {
+				t.Errorf("%s: wrote %s, want %s", tc.value, line, tc.word)
+			}
+			path := filepath.Join(t.TempDir(), "macos.sh")
+			if err := os.WriteFile(path, []byte(line+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			l, why := Load(path, path+".none")
+			if l == nil || len(l.Settings) != 1 || !reflect.DeepEqual(l.Settings[0].Values, s.Values) {
+				t.Errorf("%s: read back %+v, %s", line, l, why)
+			}
+		}
+	}
+}
+
+func TestNamesHomeAnywhereButTheStart(t *testing.T) {
+	for _, tc := range []struct {
+		home, value string
+		want        bool
+	}{
+		{"/Users/sam", "/Users/sam/x", false},
+		{"/Users/sam", "/Users/sam", false},
+		{"/Users/sam", "file:///Users/sam2/x", false},
+		{"/Users/sam", "x", false},
+		{"/Users/sam", "file:///Users/sam/x", true},
+		{"/Users/sam", "file:///Users/sam", true},
+		{"/Users/sam", "/Users/sam/a:/Users/sam/b", true},
+		{"/Users/sam b", "file:///Users/sam%20b/x", true},
+		{"", "x/", false},
+	} {
+		t.Setenv("HOME", tc.home)
+		if got := (Setting{Type: "array", Values: []string{"a", tc.value}}).NamesHome(); got != tc.want {
+			t.Errorf("%q in home %q: %t", tc.value, tc.home, got)
+		}
+	}
+}

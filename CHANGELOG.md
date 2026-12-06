@@ -13,6 +13,15 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.47.0
+
+- `plan` and `apply` notice common macOS settings this Mac has changed from
+  macOS's default that no settings list declares, such as "Show the path bar in
+  Finder: on (macOS default: off)". `apply` adds each to the state repo or to
+  `macos.local.sh`, with what it does as a comment, or ignores it on this Mac.
+- A value macelium writes to a settings list has the home folder it starts with
+  as `~`, so it is right on every Mac.
+
 ## 0.46.0
 
 - While it captures a Mac, `setup` lists its Homebrew packages and asks which go
