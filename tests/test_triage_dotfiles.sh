@@ -238,34 +238,28 @@ repo_edit() {
 synced=$'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n'
 
 # Takes the target relative to $HOME and its source relative to home/. Makes
-# the state repo and the target both what was last synced, has a check keep
-# that as the target's base, then has chezmoi status list the target as
-# edited on this Mac.
+# the state repo and the target both what was last synced, and has chezmoi
+# status list the target as edited on this Mac. No check runs.
 synced_dotfile() {
   dotfile "$1" "$2" "$synced" "$synced"
   record_written "$1"
-  STUB_CHEZMOI_STATUS='' run plan
-  export STUB_CHEZMOI_STATUS="MM $1"
-  [[ -f $HOME/$bases/$1 ]] || fail "no base for $1"
 }
 
-test_triage_dotfiles_keeps_the_base_of_a_plain_file_chezmoi_last_wrote_and_of_nothing_else() {
-  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_plain $'shared\n' home/dot_drifted $'shared\n' \
-    home/dot_greeting.tmpl $'{{ .greeting }}\n' home/encrypted_dot_secret.age x
-  export STUB_CHEZMOI_SOURCES=$'.plain\tdot_plain\n.drifted\tdot_drifted\n.greeting\tdot_greeting.tmpl\n.secret\tencrypted_dot_secret.age'
-  printf 'shared\n' >"$HOME/.plain"
-  printf 'hi\n' >"$HOME/.greeting"
-  printf 'secret\n' >"$HOME/.secret"
-  printf 'shared\n' >"$HOME/.drifted"
-  record_written .plain .drifted .greeting .secret
-  printf 'shared\nmine\n' >"$HOME/.drifted"
-  run plan
-  [[ $(cat "$HOME/$bases/.plain") == shared ]] || fail "the base: $(cat "$HOME/$bases/.plain")"
-  [[ $(stat -f %Lp "$HOME/$bases/.plain") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/$bases/.plain")"
-  local other
-  for other in .drifted .greeting .secret; do
-    [[ ! -e $HOME/$bases/$other ]] || fail "a base for $other"
-  done
+# A check finds the base with nothing saved beforehand, saves nothing
+# itself, and removes the copies an older macelium saved.
+test_triage_dotfiles_a_check_saves_no_base_and_removes_those_saved_before() {
+  synced_dotfile .config/app/plain dot_config/app/plain
+  printf 'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
+  repo_edit dot_config/app/plain $'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n'
+  mkdir -p "$HOME/$bases/.config/app" "$sandbox/tmp"
+  printf 'old\n' >"$HOME/$bases/.config/app/plain"
+  TMPDIR=$sandbox/tmp run plan
+  assert_status 2
+  assert_contains "$out" "this Mac +1 −1 · state +1 −1"
+  [[ ! -e $HOME/$bases ]] || fail "dotfile-bases/ is still there"
+  [[ -z $(find "$sandbox/tmp" -name 'macelium-base-*') ]] || fail "a temporary base is left: $(find "$sandbox/tmp")"
+  TMPDIR=$sandbox/tmp run_due_notify
+  [[ ! -e $HOME/$bases ]] || fail "plan --notify saved a base"
 }
 
 test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {
@@ -304,11 +298,11 @@ test_triage_dotfiles_offers_no_merge_when_both_sides_edits_overlap() {
   [[ $(cat "$HOME/.config/app/plain") == $'one\nmine\nthree\nfour\nfive\nsix\nseven\neight' ]] || fail "this Mac's file changed"
 }
 
-test_triage_dotfiles_falls_back_to_whole_file_choices_with_a_stale_base() {
+test_triage_dotfiles_falls_back_to_whole_file_choices_when_no_version_is_what_chezmoi_wrote() {
   synced_dotfile .config/app/plain dot_config/app/plain
   printf 'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
   repo_edit dot_config/app/plain $'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n'
-  # chezmoi wrote the file since, outside macelium's sight.
+  # chezmoi last wrote contents that were never committed.
   export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
   run_tty e s -- "$tool" apply
   assert_status 0
@@ -327,19 +321,25 @@ test_triage_dotfiles_falls_back_to_whole_file_choices_with_no_base() {
   assert_not_contains "$out" "Changed on this Mac"
 }
 
-test_triage_dotfiles_falls_back_to_whole_file_choices_for_a_template() {
-  dotfile .config/app/greeting dot_config/app/greeting.tmpl $'{{ .greeting }}\n' $'rendered from the source\n'
+# Takes a source that is not a plain file, relative to home/. Its history
+# holds what chezmoi's state records, which would be a plain file's base.
+assert_whole_file_choices() {
+  dotfile .config/app/greeting "$1" "$synced" "$synced"
   record_written .config/app/greeting
-  STUB_CHEZMOI_STATUS='' run plan
-  [[ ! -e $HOME/$bases/.config/app/greeting ]] || fail "a base for a template's target"
   printf 'mine\n' >"$HOME/.config/app/greeting"
-  # The template renders differently from what chezmoi last wrote.
-  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/greeting": {"contentsSHA256": "0000"}}}'
   run_tty e s -- "$tool" apply
   assert_status 0
   assert_contains "$out" "1 of 1 · ~/.config/app/greeting · ⚠ edited on both sides"
   assert_not_contains "$out" "Merge both"
   assert_not_contains "$out" "Changed on this Mac"
+}
+
+test_triage_dotfiles_falls_back_to_whole_file_choices_for_a_template() {
+  assert_whole_file_choices dot_config/app/greeting.tmpl
+}
+
+test_triage_dotfiles_falls_back_to_whole_file_choices_for_a_modify_script() {
+  assert_whole_file_choices dot_config/app/modify_greeting
 }
 
 # A merge that is the state repo's version as it is commits nothing, and

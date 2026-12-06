@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -17,31 +16,17 @@ import (
 
 // A dotfile's base is its contents as last synced: what chezmoi last wrote
 // to it, so what both this Mac and the state repo started from. chezmoi
-// records only the hash of what it wrote, so whenever a check finds a
-// target whose contents hash to that, it keeps the contents as the base.
-// That covers every write, macelium's or the user's own chezmoi apply. A
-// base counts only while its hash is still the one chezmoi recorded: a
-// write since that macelium has not seen makes it stale. Bases are kept
-// only for plain-file sources, the only ones whose two sides are compared
-// or merged, so an encrypted target gets no extra plaintext copy.
+// records only the hash of what it wrote, so the base is the version in the
+// source's git history whose contents hash to that. The hash proves the
+// contents, so any ref may supply them. Only a plain-file source has one:
+// its contents are what chezmoi writes.
 
-// basesDir holds the bases, by target path relative to the home
-// directory.
-func basesDir(env *component.Env) string {
-	return filepath.Join(env.StateDir, "dotfile-bases")
-}
-
-// basePath returns where target's base is kept, or false for a target
-// outside the home directory or with no state directory to keep it in.
-func basePath(env *component.Env, target string) (string, bool) {
-	if env.StateDir == "" {
-		return "", false
+// removeSavedBases removes the copies of dotfiles that macelium 0.37.0 and
+// older saved as their bases, which nothing reads.
+func removeSavedBases(env *component.Env) {
+	if env.StateDir != "" {
+		_ = os.RemoveAll(filepath.Join(env.StateDir, "dotfile-bases"))
 	}
-	rel, err := filepath.Rel(env.Home, target)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
-		return "", false
-	}
-	return filepath.Join(basesDir(env), rel), true
 }
 
 func hashOf(data []byte) string {
@@ -63,129 +48,69 @@ func fileHash(path string) (string, bool) {
 	return hashOf(data), true
 }
 
-// validBase returns the path of target's base when it holds what chezmoi
-// last wrote to target, recorded.
-func validBase(env *component.Env, target, recorded string) (string, bool) {
-	path, ok := basePath(env, target)
+// findBase returns the version of source in the checkout's history whose
+// contents hash to recorded, or false when none does or git fails. It looks
+// under source's own path first, then follows renames: once git takes a
+// commit for a rename it looks only for the old name, on every branch, so
+// following can skip versions under the current one.
+func findBase(env *component.Env, source, recorded string) ([]byte, bool) {
+	rel, err := filepath.Rel(env.Repo, source)
+	if err != nil {
+		return nil, false
+	}
+	read := map[string]bool{}
+	for _, follow := range []string{"--no-follow", "--follow"} {
+		// --diff-merges=separate, not -m, whose format the user's
+		// log.diffMerges sets.
+		out, status := run.Output("git", "-C", env.Repo, "--literal-pathspecs", "-c", "log.showRoot=true",
+			"log", "--all", "--full-history",
+			"--diff-merges=separate", "--format=", "--raw", "--no-abbrev", follow, "--", rel)
+		if status != 0 {
+			return nil, false
+		}
+		for _, line := range strings.Split(out, "\n") {
+			// :<old mode> <new mode> <old blob> <new blob> <status>	<path>
+			fields := strings.Fields(line)
+			if !strings.HasPrefix(line, ":") || len(fields) < 4 {
+				continue
+			}
+			// The new blob first, as it is the newer.
+			for _, id := range []string{fields[3], fields[2]} {
+				if read[id] || strings.Trim(id, "0") == "" {
+					continue
+				}
+				read[id] = true
+				data, err := exec.Command("git", "-C", env.Repo, "cat-file", "blob", id).Output()
+				if err == nil && hashOf(data) == recorded {
+					return data, true
+				}
+			}
+		}
+	}
+	return nil, false
+}
+
+// baseFile writes the base of target, whose source is source and whose
+// recorded hash is recorded, to a temporary file for git to read, and
+// returns its path and what removes it, or false when there is no base. The
+// file has target's name, which git attributes can go by, and only the user
+// can read it, as a dotfile can hold secrets.
+func baseFile(env *component.Env, target, source, recorded string) (path string, remove func(), ok bool) {
+	data, ok := findBase(env, source, recorded)
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
-	hash, ok := fileHash(path)
-	return path, ok && hash == recorded
-}
-
-// captureBases keeps as its base each target with a plain-file source whose
-// contents are what chezmoi last wrote to it, written being those hashes by
-// target, and removes the base of any target that no longer has a
-// plain-file source, so a file since encrypted keeps no plaintext copy. A
-// base that is already current is left as it is. One chezmoi managed names
-// every source, and with no base kept or wanted it is not run. A failure
-// costs only the base, so it is not reported: the file shows as it would
-// with no base.
-func captureBases(env *component.Env, written map[string]string) {
-	kept := keptBases(env)
-	want := map[string][]byte{}
-	for target, recorded := range written {
-		path, ok := basePath(env, target)
-		if !ok {
-			continue
-		}
-		if hash, ok := fileHash(path); ok && hash == recorded {
-			continue
-		}
-		info, err := os.Lstat(target)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		data, err := os.ReadFile(target)
-		if err != nil || hashOf(data) != recorded {
-			continue
-		}
-		want[target] = data
-	}
-	if len(want) == 0 && len(kept) == 0 {
-		return
-	}
-	sources, err := managedSources()
+	dir, err := os.MkdirTemp("", "macelium-base-")
 	if err != nil {
-		return
+		return "", nil, false
 	}
-	for target, path := range kept {
-		if source, ok := sources[target]; !ok || sourceKind(source) != plainFile {
-			_ = os.Remove(path)
-		}
+	remove = func() { _ = os.RemoveAll(dir) }
+	path = filepath.Join(dir, filepath.Base(target))
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		remove()
+		return "", nil, false
 	}
-	for target, data := range want {
-		if source, ok := sources[target]; ok && sourceKind(source) == plainFile {
-			path, _ := basePath(env, target)
-			_ = writePrivate(path, data)
-		}
-	}
-}
-
-// keptBases returns the path of each base kept, by its target.
-func keptBases(env *component.Env) map[string]string {
-	kept := map[string]string{}
-	if env.StateDir == "" {
-		return kept
-	}
-	dir := basesDir(env)
-	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() || strings.HasPrefix(d.Name(), ".base-") {
-			return nil
-		}
-		if rel, err := filepath.Rel(dir, path); err == nil {
-			kept[filepath.Join(env.Home, rel)] = path
-		}
-		return nil
-	})
-	return kept
-}
-
-// managedSources returns the source of each file chezmoi manages, by
-// target, from one chezmoi managed.
-func managedSources() (map[string]string, error) {
-	out, status := run.Output("chezmoi", "managed", "--include=files", "--path-style=all", "--format=json")
-	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi managed", out, status))
-	}
-	var entries map[string]struct {
-		Absolute       string `json:"absolute"`
-		SourceAbsolute string `json:"sourceAbsolute"`
-	}
-	if err := json.Unmarshal([]byte(out), &entries); err != nil {
-		return nil, err
-	}
-	sources := map[string]string{}
-	for _, e := range entries {
-		sources[e.Absolute] = e.SourceAbsolute
-	}
-	return sources, nil
-}
-
-// writePrivate writes data to path with mode 0600, in a directory only the
-// user can read, as a dotfile can hold secrets. It replaces any file there
-// whole, so a reader never sees half of one.
-func writePrivate(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".base-*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	// CreateTemp makes the file 0600 already.
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return path, remove, true
 }
 
 // Sides is what each side of a file edited on both sides changed since the
@@ -199,7 +124,7 @@ type Sides struct {
 
 // Sides returns the sides of the target of an item edited on both sides
 // that the last check could compare: one with a plain-file source in the
-// checkout and a current base.
+// checkout and a base.
 func (c *Component) Sides(target string) (Sides, bool) {
 	s, ok := c.sides[target]
 	return s, ok
@@ -207,11 +132,12 @@ func (c *Component) Sides(target string) (Sides, bool) {
 
 // compareSides tells, for an item edited on this Mac whose source is a
 // plain file in the checkout, whether the source has changed since chezmoi
-// last wrote the target, and, when it has and the base is current, what
-// each side changed and whether the two merge, offering MergeBoth when they
+// last wrote the target, and, when it has and there is a base, what each
+// side changed and whether the two merge, offering MergeBoth when they
 // do. A plain file's source is what chezmoi would write, so it is read as
 // it is.
 func (c *Component) compareSides(env *component.Env, it *component.Item) {
+	c.readState()
 	recorded, ok := c.written[it.Target]
 	if !ok {
 		return
@@ -225,10 +151,11 @@ func (c *Component) compareSides(env *component.Env, it *component.Item) {
 	if !both {
 		return
 	}
-	base, ok := validBase(env, it.Target, recorded)
+	base, remove, ok := baseFile(env, it.Target, it.Source, recorded)
 	if !ok {
 		return
 	}
+	defer remove()
 	mac, err := diffFiles(base, it.Target)
 	if err != nil {
 		return
@@ -291,7 +218,7 @@ func merge(base, target, source string) (merged []byte, conflicts int, err error
 // Merge writes to this Mac each item's merge of the edits it and its
 // source made since the last sync, for Adopt to adopt, refusing an item
 // Adopt would refuse, or whose sides no longer merge or whose base is no
-// longer current. undo puts the targets written back as they were, but for
+// longer found. undo puts the targets written back as they were, but for
 // a merge that is the source as it is: that file now holds both sides'
 // edits, and adopting it changes nothing.
 func (c *Component) Merge(env *component.Env, items []component.Item) (merged []component.Item, refused []component.Refusal, undo func() error, err error) {
@@ -309,12 +236,13 @@ func (c *Component) Merge(env *component.Env, items []component.Item) (merged []
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is no longer a plain file in the checkout"})
 			continue
 		}
-		base, ok := validBase(env, target, c.written[target])
+		base, remove, ok := baseFile(env, target, item.Source, c.written[target])
 		if !ok {
-			refused = append(refused, component.Refusal{Item: item, Why: target + " no longer has a current copy of what was last synced"})
+			refused = append(refused, component.Refusal{Item: item, Why: "what was last synced to " + target + " is no longer in the state repo's history"})
 			continue
 		}
 		result, conflicts, merr := merge(base, target, item.Source)
+		remove()
 		if merr != nil || conflicts > 0 {
 			refused = append(refused, component.Refusal{Item: item, Why: "the edits to " + target + " on this Mac and in the state repo no longer merge"})
 			continue

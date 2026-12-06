@@ -1,8 +1,6 @@
 #!/bin/bash
 # Records the call. source-path names $STUB_SOURCE_PATH, status prints
-# $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED, or with
-# --path-style=all the JSON chezmoi does of each target $STUB_CHEZMOI_SOURCES
-# maps, and data
+# $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED, data
 # prints $STUB_CHEZMOI_DATA, else {}, diff prints $STUB_CHEZMOI_DIFF, or
 # with $STUB_CHEZMOI_DIFF_FAILS set fails, state
 # dump prints $STUB_CHEZMOI_STATE, and cat prints one line, the same for
@@ -91,18 +89,7 @@ case ${1:-} in
     if [[ -n $recheck ]]; then printf '%s' "${STUB_CHEZMOI_RECHECK:-}"; else printf '%s' "${STUB_CHEZMOI_STATUS:-}"; fi
     ;;
   managed)
-    if [[ " $* " == *" --path-style=all "* ]]; then
-      sep='{'
-      while IFS= read -r line; do
-        [[ -n $line ]] || continue
-        printf '%s"%s": {"absolute": "%s", "sourceAbsolute": "%s"}' "$sep" "${line%%$'\t'*}" "$HOME/${line%%$'\t'*}" "$source_dir/${line#*$'\t'}"
-        sep=', '
-      done <<<"${STUB_CHEZMOI_SOURCES:-}"
-      [[ $sep == '{' ]] && printf '{'
-      echo '}'
-    else
-      printf '%s' "${STUB_CHEZMOI_MANAGED:-}"
-    fi
+    printf '%s' "${STUB_CHEZMOI_MANAGED:-}"
     ;;
   diff)
     if [[ -n ${STUB_CHEZMOI_DIFF_FAILS:-} ]]; then
