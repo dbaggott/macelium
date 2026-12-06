@@ -1,0 +1,9 @@
+{
+  "id": 28850038,
+  "name": "pr-pull_request",
+  "target": "branch",
+  "source_type": "Repository",
+  "source": "dbaggott/macelium-push-check-scratch",
+  "enforcement": "active",
+  "current_user_can_bypass": "pull_requests_only"
+}

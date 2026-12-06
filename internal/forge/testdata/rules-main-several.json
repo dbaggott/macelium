@@ -1,0 +1,35 @@
+[
+  {
+    "type": "creation",
+    "ruleset_source_type": "Repository",
+    "ruleset_source": "dbaggott/macelium-push-check-scratch",
+    "ruleset_id": 28850055
+  },
+  {
+    "type": "update",
+    "ruleset_source_type": "Repository",
+    "ruleset_source": "dbaggott/macelium-push-check-scratch",
+    "ruleset_id": 28850055
+  },
+  {
+    "type": "required_signatures",
+    "ruleset_source_type": "Repository",
+    "ruleset_source": "dbaggott/macelium-push-check-scratch",
+    "ruleset_id": 28850055
+  },
+  {
+    "type": "required_status_checks",
+    "parameters": {
+      "strict_required_status_checks_policy": false,
+      "do_not_enforce_on_create": false,
+      "required_status_checks": [
+        {
+          "context": "ci"
+        }
+      ]
+    },
+    "ruleset_source_type": "Repository",
+    "ruleset_source": "dbaggott/macelium-push-check-scratch",
+    "ruleset_id": 28850055
+  }
+]
