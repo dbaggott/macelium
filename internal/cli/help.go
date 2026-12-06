@@ -93,7 +93,9 @@ Options:
 	"apply": `Say what differs, ask how to resolve each difference, then carry out your
 choices: update the state repo from this Mac, for all Macs, keep this Mac's
 version on this Mac only, ignore it on this Mac (macelium config ignored
-undoes that), or update this Mac from the state repo with chezmoi apply, brew bundle, mise install, the macOS settings and the apps' hooks. It removes nothing you didn't choose to remove. It needs a terminal.
+undoes that), or update this Mac from the state repo with chezmoi apply,
+brew bundle, mise install, the macOS settings and the apps' hooks. It
+removes nothing you didn't choose to remove. It needs a terminal.
 
 Options:
   -h, --help  Show this help

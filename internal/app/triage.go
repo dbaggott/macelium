@@ -79,8 +79,8 @@ var choiceOrder = []component.Resolution{component.MergeBoth, component.Restore,
 // choiceKey is the key a choice is listed under, naming the version it
 // keeps: r for the state repo's, whatever it is called, m for this Mac's,
 // for every Mac, l for this Mac's, on this Mac only, o for the override's,
-// b for both sides' edits, i to ignore, and s to skip. overridden says whether the
-// item is one this Mac's overlay overrides, whose Restore keeps the
+// b for both sides' edits, i to ignore, and s to skip. overridden says
+// whether the item is one this Mac's overlay overrides, whose Restore keeps the
 // override's value and whose RestoreShared the repo's.
 func choiceKey(r component.Resolution, overridden bool) string {
 	switch r {
@@ -150,8 +150,9 @@ func removes(item component.Item) bool {
 }
 
 // itemChoiceLabel is choiceLabel for an entry: in its component's words for
-// a restore it names, saying what it does for an item with a noun, and, for an item this Mac's overlay overrides, saying
-// which value it updates this Mac from and what it does to the override.
+// a restore it names; saying whether it adds, ignores or removes an item
+// with a noun; and, for an item this Mac's overlay overrides, saying which
+// value it updates this Mac from and what it does to the override.
 func itemChoiceLabel(e entry, r component.Resolution, repo string) string {
 	item := e.item
 	if !e.labels(r) && r == component.Restore {

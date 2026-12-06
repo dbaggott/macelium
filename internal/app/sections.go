@@ -682,8 +682,8 @@ func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, o
 
 // sideColor is the color of the side whose version a choice keeps: the
 // repo's for a restore, this Mac's for an adoption, an ignore or for
-// restoring an overridden item to its override's value, and none for a skip or a
-// merge, which keeps both. overridden is as for choiceKey.
+// restoring an overridden item to its override's value, and none for a skip
+// or a merge, which keeps both. overridden is as for choiceKey.
 func sideColor(r component.Resolution, overridden bool) string {
 	switch {
 	case r == component.Restore && overridden:
