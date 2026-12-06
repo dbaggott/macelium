@@ -33,7 +33,7 @@ type setupRun struct {
 }
 
 // The go-ahead summary's groups of the decisions setup makes without
-// asking right after a capture, {repo} standing for the state repo's name.
+// asking right after a capture.
 const (
 	groupFinishDotfiles = "Finish connecting your dotfiles"
 	groupStartService   = "Start macelium's drift check (its Homebrew service)"
@@ -122,15 +122,15 @@ func (s *Session) setupFailedChecks() {
 			case c.Name() == "apps":
 				s.setup.recheckApps = true
 			default:
-				s.skipped(c, check)
+				s.leaveAlone(c, check)
 			}
 		}
 	}
 }
 
-// skipped leaves c alone for the rest of setup, for its check that failed,
-// saying why and listing it as failed among the steps.
-func (s *Session) skipped(c component.Component, check *component.Check) {
+// leaveAlone leaves c alone for the rest of setup, for its check that
+// failed, saying why and listing it as failed among the steps.
+func (s *Session) leaveAlone(c component.Component, check *component.Check) {
 	if !s.setup.skipped[c] {
 		s.setup.skipped[c] = true
 		s.recordStep(sectionTitle(c)+" check", "failed")

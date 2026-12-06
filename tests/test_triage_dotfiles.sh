@@ -364,7 +364,7 @@ test_triage_dotfiles_asks_about_a_file_chezmoi_never_wrote_on_its_own_and_keeps_
   export_author
   run_tty m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Files (1)" "~/.zshrc   already on this Mac, differs from state" \
+  assert_order "$out" "── Files (1)" "1.   ~/.zshrc   already on this Mac, differs from state" \
     "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "Update this Mac from state  r" "Update state from this Mac  m" \
     "── Ready to apply" "Update state from this Mac" "    ~/.zshrc" "Apply complete"
   assert_not_contains "$out" "changed in state"

@@ -569,7 +569,7 @@ test_bootstrap_leaves_a_component_whose_check_failed_alone_and_exits_1() {
   export STUB_CHEZMOI_STATUS=$' A .zshrc\n' STUB_MISE_FAILS=1
   run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
   assert_status 1
-  assert_order "$out" "Check 'mise' failed" "Setup leaves mise as it is." "── Ready to apply" "~/.zshrc" \
+  assert_order "$out" "Check 'mise' failed" "Setup leaves mise as it is." "── Ready to apply" "    ~/.zshrc" \
     "Steps:" "failed  mise check" "Bootstrap finished with 1 failed"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
@@ -611,7 +611,7 @@ test_bootstrap_after_a_capture_finishes_connecting_the_dotfiles_and_starts_the_s
   assert_not_contains "$out" "How do you want to set up this Mac?"
   assert_not_contains "$out" " of 1 · "
   assert_order "$out" "finish connecting your dotfiles · start macelium's drift check (its Homebrew service)." \
-    "── Ready to apply" "Finish connecting your dotfiles" "~/.zshrc" "Start macelium's drift check (its Homebrew service)" \
+    "── Ready to apply" "Finish connecting your dotfiles" "    ~/.zshrc" "Start macelium's drift check (its Homebrew service)" \
     "Go ahead?" "Bootstrap complete"
   assert_order "$STUB_LOG" "chezmoi apply --force" "brew bundle --file=-"
   assert_contains "$STUB_BREW_STDIN" 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always'
