@@ -515,7 +515,8 @@ jobs:
           # releases, not what setup captured. Its runs skip brew bundle's
           # upgrades: the Brewfile is the runner's own, so they would upgrade
           # each of the runner's outdated packages, browsers included, which
-          # tests nothing of macelium's.
+          # tests nothing of macelium's. Connecting names the repo a1, from the
+          # URL git fetches from once insteadOf has rewritten it.
           remote="$RUNNER_TEMP/a1.git" url=https://git.example.com/ci/state.git
           git init -q --bare -b main "$remote"
           git config --global url."file://$remote".insteadOf "$url"
@@ -525,7 +526,7 @@ jobs:
           assert_lines "$a1" "Capturing this Mac into $HOME/.local/share/macelium/state" \
             "Scanning the staged changes in $HOME/.local/share/macelium/state for secrets (gitleaks)" \
             "Committing $HOME/.local/share/macelium/state" "Scanning the commits $url lacks for secrets (gitleaks)" "Pushing $HOME/.local/share/macelium/state to $url" \
-            "Connecting this Mac to state" "Starting macelium's drift check"
+            "Connecting this Mac to a1" "Starting macelium's drift check"
           grep -qF "Next, run \`macelium apply\`." "$a1" || {
             echo "A1: setup did not end by naming macelium apply"
             exit 1
