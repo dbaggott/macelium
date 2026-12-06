@@ -1,0 +1,63 @@
+package brew
+
+import (
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/dbaggott/macelium/internal/component/componenttest"
+)
+
+func TestCompareVersions(t *testing.T) {
+	for _, c := range []struct {
+		a, b  string
+		order int
+		ok    bool
+	}{
+		{"5.2.0", "5.3.0", -1, true},
+		{"5.10", "5.9", 1, true},
+		{"5.3", "5.3.0", 0, true},
+		{"5.03", "5.3", 0, true},
+		{"3.22.3", "3.22.3+105", -1, true},
+		{"1.2b3", "1.2b3", 0, true},
+		{"1.2b3", "1.2b4", 0, false},
+		{"2.0", "1.2b4", 1, true},
+	} {
+		order, ok := compareVersions(c.a, c.b)
+		if ok != c.ok || order < 0 != (c.order < 0) || order > 0 != (c.order > 0) {
+			t.Errorf("%s and %s: %d, %v", c.a, c.b, order, ok)
+		}
+	}
+}
+
+func TestAppsElsewhere(t *testing.T) {
+	for line, want := range map[string]bool{
+		`cask "x"`:                                            false,
+		`cask_args appdir: "/Applications"`:                   false,
+		`cask_args appdir: "~/Applications"`:                  true,
+		`cask "x", args: { appdir: '/Users/me/Apps' }`:        true,
+		`cask "x", args: { :appdir => "/Applications/Work" }`: true,
+	} {
+		if got := appsElsewhere(line); got != want {
+			t.Errorf("%s: %v", line, got)
+		}
+	}
+}
+
+// Setup asks for leave to change only the apps Homebrew would take over.
+func TestAppsToAdoptLeavesOutAnotherInstalledCasksApp(t *testing.T) {
+	was := Applications
+	t.Cleanup(func() { Applications = was })
+	Applications = t.TempDir()
+	for _, app := range []string{"One.app", "Two.app"} {
+		componenttest.Write(t, filepath.Join(Applications, app, "Contents/Info.plist"), "")
+	}
+	componenttest.Stub(t, "brew", `case "$*" in
+*--installed) echo '{"casks": [{"token": "two@beta", "installed": "1", "artifacts": [{"app": ["Two.app"]}]}]}' ;;
+*) echo '{"casks": [{"token": "one", "artifacts": [{"app": ["One.app"]}]}, {"token": "two", "artifacts": [{"app": ["Two.app"]}]}]}' ;;
+esac`)
+	apps, why := AppsToAdopt([]string{"one", "two"})
+	if why != "" || !slices.Equal(apps, []string{filepath.Join(Applications, "One.app")}) {
+		t.Errorf("%v, %q", apps, why)
+	}
+}

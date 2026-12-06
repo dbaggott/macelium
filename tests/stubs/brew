@@ -16,7 +16,9 @@
 # "<formula|cask> <name> <installed> <newest>", and exits 1 when it lists any. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP, $HOMEBREW_BUNDLE_CASK_SKIP and
 # $HOMEBREW_BUNDLE_NO_UPGRADE when they are set. `info --cask --json=v2 <cask>...` prints the JSON of each cask
 # named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", --installed being named
-# for the installed casks'. It fails, calling the cask unavailable, when $STUB_BREW_INFO_FAILS is set, and
+# for the installed casks', one of which can be named as "--installed=<cask>". $STUB_BREW_CASK_VERSIONS gives a
+# cask's version, and that it updates itself, a line each, "<cask> <version> [auto_updates]". `install` fails
+# when $STUB_BREW_INSTALL_FAILS holds one of its arguments. `info` fails, calling the cask unavailable, when $STUB_BREW_INFO_FAILS is set, and
 # with $STUB_BREW_INFO_ERROR when that is.
 echo "brew $*" >>"$STUB_LOG"
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
@@ -59,8 +61,12 @@ case ${1:-} in
     casks=''
     for cask in "${@:4}"; do
       while read -r token app; do
-        [[ $token == "$cask" ]] || continue
-        json=$(printf '{"token": "%s", "artifacts": [{"uninstall": [{"quit": "x"}]}, {"app": ["%s"], "target": "/Applications/%s"}]}' "$token" "$app" "$app")
+        [[ ${token%%=*} == "$cask" ]] || continue
+        token=${token#*=} version=latest auto_updates=null
+        while read -r name v updates; do
+          [[ $name == "$token" ]] && version=$v auto_updates=${updates:+true}
+        done <<<"${STUB_BREW_CASK_VERSIONS:-}"
+        json=$(printf '{"token": "%s", "version": "'"$version"'", "auto_updates": '"${auto_updates:-null}"', "artifacts": [{"uninstall": [{"quit": "x"}]}, {"app": ["%s"], "target": "/Applications/%s"}]}' "$token" "$app" "$app")
         casks+=${casks:+,}$json
       done <<<"${STUB_BREW_CASK_APPS:-}"
     done
@@ -98,6 +104,14 @@ case ${1:-} in
     printf '{\n  "formulae": [\n    {\n      "name": "%s",\n      "installed_versions": [\n        "%s"\n      ],\n      "current_version": "%s",\n      "pinned": %s,\n      "pinned_version": %s\n    }\n  ],\n  "casks": []\n}\n' \
       "${!#}" "$installed" "$newest" "$pinned" "$pinned_version"
     exit 1
+    ;;
+  install)
+    for arg in "$@"; do
+      if [[ " ${STUB_BREW_INSTALL_FAILS:-} " == *" $arg "* ]]; then
+        echo "Error: It seems the existing App is different from the one being installed." >&2
+        exit 1
+      fi
+    done
     ;;
   upgrade)
     if [[ -n ${STUB_BREW_UPGRADE_FAILS:-} ]]; then
