@@ -30,12 +30,12 @@ var (
 	bundleEntry   = regexp.MustCompile(`^(?:→ )?(.*) needs to be (.*?)\.?$`)
 	// A line starting an entry whose name is a Ruby string. One whose
 	// argument starts with no quote, such as a block's variable, is not.
-	quotedEntryStart = regexp.MustCompile(`^\s*(brew|cask|tap)\s+["']`)
+	quotedEntryStart = regexp.MustCompile(`^\s*(brew|cask|tap|mas|vscode)\s+["']`)
 )
 
 // CheckEntries re-parses the simple entries of the Brewfile at path, the
-// lines that start brew, cask or tap and a quote, failing on the first
-// whose name is not a whole quoted string, naming its line.
+// lines that start brew, cask, tap, mas or vscode and a quote, failing on
+// the first whose name is not a whole quoted string, naming its line.
 func CheckEntries(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -67,6 +67,12 @@ type Component struct {
 	// back from this run's upgrades.
 	updateFailed string
 	heldBack     bool
+	// Why the last Check could not list the VS Code extensions, when it
+	// could not.
+	extensionsFailed string
+	// The editor the last Check listed the extensions of, which a restore
+	// may put another ahead of.
+	editor string
 	// Whether a held-back macelium's own Brewfile line still runs, without
 	// its upgrade (KeepSelfLine), and whether this run's restore runs it on
 	// its own for that, as the other upgrades run.
@@ -107,8 +113,9 @@ func (c *Component) Checks() []*component.Check {
 }
 
 // Warnings warns that the outdated check read the metadata the last
-// update left, when brew update failed, and that the missing casks were not
-// checked for apps this Mac has, when brew info failed.
+// update left, when brew update failed, that the missing casks were not
+// checked for apps this Mac has, when brew info failed, and that the VS Code
+// extensions were not checked, when brew could not list them.
 func (c *Component) Warnings() []string {
 	var warnings []string
 	if c.updateFailed != "" && c.full {
@@ -116,6 +123,9 @@ func (c *Component) Warnings() []string {
 	}
 	if c.ownersUnknown != "" {
 		warnings = append(warnings, "could not tell which apps the installed casks provide, so Homebrew may refuse a missing cask whose app this Mac has: "+strings.SplitN(c.ownersUnknown, "\n", 2)[0])
+	}
+	if c.extensionsFailed != "" {
+		warnings = append(warnings, "could not check for VS Code extensions no Brewfile lists: "+c.extensionsFailed)
 	}
 	return warnings
 }
@@ -156,6 +166,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.full = full
 	c.edits = map[string]optionEdit{}
 	c.takeOvers, c.ownersUnknown = map[string]takeOver{}, ""
+	c.extensionsFailed = ""
 	if env.Repo == "" {
 		for _, check := range c.Checks() {
 			check.Fail(env.RepoDetail)
@@ -254,7 +265,8 @@ func unlistedEntries(out string) []entry {
 	return entries
 }
 
-// checkUnlisted lists what Homebrew has that neither Brewfile lists.
+// checkUnlisted lists what Homebrew has that neither Brewfile lists, then
+// the App Store apps and the VS Code extensions (storeApps, extensions).
 // Without --force, brew bundle cleanup lists what it would remove and exits
 // 1 only when that includes something to uninstall or untap. Its list of
 // cache files `brew cleanup` would remove leaves the exit status 0, so the
@@ -264,11 +276,10 @@ func unlistedEntries(out string) []entry {
 // covers by default (npm, uv, cargo, go, VS Code extensions).
 func (c *Component) checkUnlisted(env *component.Env, brewfiles string) {
 	out, status := bundle(brewfiles, "cleanup", "--formula", "--cask", "--tap", "--file=-")
+	var items []component.Item
 	switch {
 	case status == 0:
-		c.unlisted.Result = component.Clean
 	case status == 1 && unlistedEntry.MatchString(out):
-		var items []component.Item
 		for _, e := range unlistedEntries(out) {
 			item := component.Item{
 				Component: name, Kind: component.Unlisted, Key: e.key(),
@@ -279,10 +290,15 @@ func (c *Component) checkUnlisted(env *component.Env, brewfiles string) {
 			item.Noun = entryNoun(item)
 			items = append(items, item)
 		}
-		c.unlisted.Found(items)
 	default:
 		c.unlisted.Fail(run.Failure("brew bundle cleanup", out, status))
+		return
 	}
+	items = append(items, storeApps(env, brewfiles)...)
+	c.editor = run.LookBrewPath(editors...)
+	found, why := extensions(env, brewfiles)
+	c.extensionsFailed = why
+	c.unlisted.Found(append(items, found...))
 }
 
 // sources tells which Brewfile lists a package: the local one when it
@@ -571,8 +587,8 @@ func (c *Component) unpinned(env *component.Env, d declarations, brewfiles strin
 }
 
 // missingResolutions returns the ways a missing entry can be resolved,
-// given what brew bundle check says it needs to be: restored, and, for a
-// brew, cask or tap entry that is not installed or not tapped, adopted.
+// given what brew bundle check says it needs to be: restored, and, for an
+// entry the writer edits that is not installed or not tapped, adopted.
 // One that comes from Brewfile.local is adopted only there.
 func missingResolutions(item component.Item, needs string) []component.Resolution {
 	restore := []component.Resolution{component.Restore}
@@ -921,8 +937,7 @@ var includes = regexp.MustCompile(`\b(instance_eval|eval|load|require|require_re
 // name, as when it was deleted by hand: no word of it is the name, and it
 // reads in no other Ruby.
 func gone(text, name string) bool {
-	named := regexp.MustCompile(`(^|[^\w./@-])` + regexp.QuoteMeta(name) + `($|[^\w./@-])`)
-	return !named.MatchString(text) && !includes.MatchString(codeLines(text))
+	return !wholeName(name).MatchString(text) && !includes.MatchString(codeLines(text))
 }
 
 // codeLines returns a Brewfile's text with each line's comment cut.
@@ -949,9 +964,10 @@ func mentions(text string, e entryRef) bool {
 // every missing item not chosen, and of every one TakeOver handles, then pins each entry
 // chosen whose package is not pinned and that the Brewfiles still list
 // with pin: true, then makes each destructive restore chosen: uninstalls
-// the unlisted packages, then untaps the unlisted taps. An item chosen to restore the shared value has
-// had this Mac's override removed already, so the Brewfiles say whether
-// its entry is still pinned. A step that fails stops those after it, or,
+// the unlisted extensions, then the packages, then untaps the unlisted
+// taps. An item chosen to restore the shared value has had this Mac's
+// override removed already, so the Brewfiles say whether its entry is still
+// pinned. A step that fails stops those after it, or,
 // with GoOnPastFailures, only the destructive restores, since what failed
 // to install may be what replaces a package to uninstall.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
@@ -1003,10 +1019,12 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		}
 		return errors.New(strings.Join(failures, "; "))
 	}
+	// First, while the editor that uninstalls them is there.
+	c.uninstallExtensions(x, items)
 	for _, taps := range []bool{false, true} {
 		for _, item := range items {
 			word, name, ok := itemEntry(item)
-			if item.Kind != component.Unlisted || !ok || (word == "tap") != taps {
+			if item.Kind != component.Unlisted || !ok || word == "vscode" || (word == "tap") != taps {
 				continue
 			}
 			argv := []string{"brew", "uninstall", name}

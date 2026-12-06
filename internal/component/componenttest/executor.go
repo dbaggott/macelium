@@ -4,7 +4,6 @@ package componenttest
 import (
 	"bytes"
 	"io"
-	"os/exec"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/run"
@@ -41,7 +40,7 @@ func (x *Executor) Pick(m term.Menu) (int, bool) {
 	return 0, x.Answer
 }
 func (x *Executor) Interactive(name string, args ...string) int {
-	cmd := exec.Command(name, args...)
+	cmd := run.Command(name, args...)
 	cmd.Stdout, cmd.Stderr = &x.Output, &x.Output
 	return run.Status(cmd.Run())
 }
@@ -58,7 +57,7 @@ func (x *Executor) FailedStep(name, why string) {
 	x.Output.WriteString("Failed: " + why + "\n")
 }
 func (x *Executor) LoggedStepInput(_, input string, argv ...string) int {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := run.Command(argv[0], argv[1:]...)
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Stdout, cmd.Stderr = &x.Output, &x.Output
 	return run.Status(cmd.Run())

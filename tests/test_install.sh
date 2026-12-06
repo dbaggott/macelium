@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154,SC2034 # tests/lib.sh sets tool and sandbox, and reads out, err and status
 # install.sh, with Homebrew and macelium stubbed.
 
-installer=$(dirname "$tool")/install.sh
+installer=$root/install.sh
 
 # Takes install.sh's arguments. Runs it with no terminal, as run does.
 run_installer() {

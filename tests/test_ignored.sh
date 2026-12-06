@@ -69,11 +69,11 @@ test_config_ignored_changes_nothing_with_every_row_checked_or_no_answer() {
 
 test_config_reports_exclusions_it_cannot_read() {
   mkdir -p "$HOME/.config/macelium"
-  printf 'mas "x"\n' >"$(exclusions)"
+  printf 'npm "x"\n' >"$(exclusions)"
   run config
   assert_status 1
   assert_contains "$out" "schedule  every 4h  (default)"
-  assert_contains "$err" "Brewfile.exclude:1: mas \"x\""
+  assert_contains "$err" "Brewfile.exclude:1: npm \"x\""
   run config ignored
   assert_status 1
 }
@@ -106,7 +106,6 @@ test_a_package_unchecked_in_config_ignored_is_checked_by_the_next_plan() {
 # apps, of the cask example-app, which brew reports missing, and whose app
 # updates itself, so that Homebrew can take it over.
 example_app() {
-  export MACELIUM_HARNESS_APPLICATIONS=$sandbox/Applications
   local contents="$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents"
   mkdir -p "$contents"
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.app</string></dict></plist>\n' \

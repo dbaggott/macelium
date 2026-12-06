@@ -170,7 +170,7 @@ func caskInfo(args ...string) ([]cask, string) {
 // name. ok is false for an app with no bundle ID.
 func ignoredApp(path string) (component.Ignored, bool) {
 	id := plistValue(path, "CFBundleIdentifier")
-	return component.Ignored{Key: "app:" + id, Name: appName(path)}, id != ""
+	return component.Ignored{Key: appKey + id, Name: appName(path)}, id != ""
 }
 
 var _ component.LeftoverFinder = (*Component)(nil)

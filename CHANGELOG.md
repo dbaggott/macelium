@@ -26,6 +26,19 @@ macelium refuses a state repo written to a newer contract than its own.
 - A replacement that fails leaves the rest of `apply` to run, and has it exit
   1.
 
+## 0.47.0
+
+- `plan`, `plan --notify` and `apply` notice App Store apps in `/Applications`
+  and VS Code extensions that no `Brewfile` lists. `apply` offers to add each
+  to `<repo>` or to `Brewfile.local`, or to ignore it on this Mac, and to
+  uninstall an extension. Adding an App Store app also lists and installs
+  `mas`. GarageBand, iMovie, Keynote, Numbers and Pages are left out.
+- An App Store app or VS Code extension a `Brewfile` lists and this Mac lacks
+  can be ignored on this Mac, or removed from the `Brewfile`.
+  `Brewfile.exclude` takes `mas "x"` and `vscode "x"` lines.
+- macelium runs `brew` with `/usr/local/bin` on its `PATH`, so the drift check
+  finds the same editor as a terminal does.
+
 ## 0.46.0
 
 - While it captures a Mac, `setup` lists its Homebrew packages and asks which go

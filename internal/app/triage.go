@@ -628,6 +628,7 @@ func (s *Session) adoptLocal(c component.Component, a component.LocalAdopter, it
 	if err != nil {
 		return overlays, err
 	}
+	s.finishAdopting(c, items)
 	return s.ignoreLeftovers(c, items, overlays), nil
 }
 
@@ -811,6 +812,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	overlays = s.dropAdoptedOverrides(adopting, adopted, overlays)
 	for _, c := range adopting {
 		mine := slices.DeleteFunc(slices.Clone(adopted), func(item component.Item) bool { return item.Component != c.Name() })
+		s.finishAdopting(c, mine)
 		overlays = s.ignoreLeftovers(c, mine, overlays)
 	}
 	s.converge(cs, differing, recordErr)
@@ -980,9 +982,22 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 		}
 		if err != nil {
 			s.warn(err.Error())
+			continue
 		}
+		s.finishAdopting(c, items)
 	}
 	return overlays
+}
+
+// finishAdopting has c do what its adopted items need on this Mac
+// (component.AdoptFinisher). A failure is a warning, since the adoption is
+// written.
+func (s *Session) finishAdopting(c component.Component, items []component.Item) {
+	if f, ok := c.(component.AdoptFinisher); ok {
+		if err := f.FinishAdopting(s.executor(), items); err != nil {
+			s.warn(err.Error())
+		}
+	}
 }
 
 // The lead-ins of offerEditor: an adoption not written, and an override

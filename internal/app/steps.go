@@ -153,7 +153,7 @@ func (s *Session) runStepOutput(name string, st step) (int, string) {
 			}
 		}()
 	} else {
-		cmd := exec.Command(st.argv[0], st.argv[1:]...)
+		cmd := run.Command(st.argv[0], st.argv[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, w, w
 		if st.stdin != nil {
 			cmd.Stdin = st.stdin
