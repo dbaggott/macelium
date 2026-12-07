@@ -13,7 +13,8 @@ make -C "$tests_dir/.." --no-print-directory build harness >/dev/null || exit
 pattern=${1:-}
 # More than the cores: the tests spend most of their time asleep, waiting on
 # a terminal's answers or a step's ticks.
-jobs=8
+jobs=$(($(sysctl -n hw.ncpu) * 3 / 2))
+((jobs >= 8)) || jobs=8
 passed=0 failed=()
 
 results=$(mktemp -d)
