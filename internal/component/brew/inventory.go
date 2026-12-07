@@ -191,6 +191,8 @@ type inventory struct {
 	shared, local, ignored []entryRef
 	mac, repo              map[string]*component.Entry
 	order                  []string
+	// storeID returns the ID the Brewfiles give an App Store app, or "".
+	storeID func(name string) string
 	// leavable is whether an entry can be left out of both Brewfiles.
 	leavable func(entryRef) bool
 	// unlisted are the IDs of what no Brewfile lists.
@@ -199,14 +201,18 @@ type inventory struct {
 }
 
 // id returns an entry's ID, the same for each way to name it: a formula's
-// installed name, or the one given when it is not installed, and a cask's
-// token.
+// installed name, or the one given when it is not installed, a cask's token,
+// and an App Store app's ID, or its name when no Brewfile gives its ID.
 func (inv *inventory) id(e entryRef) string {
 	name := strings.TrimPrefix(e.bundleName(), "homebrew/core/")
 	switch e.word {
 	case "brew":
 		if f, ok := inv.onMac.find(e.name); ok {
 			name = f.FullName
+		}
+	case "mas":
+		if id := inv.storeID(e.name); id != "" {
+			return storeAppID(id)
 		}
 	case "cask":
 		for _, c := range inv.installed {
@@ -217,6 +223,10 @@ func (inv *inventory) id(e entryRef) string {
 	}
 	return e.word + ":" + name
 }
+
+// storeAppID is the ID of the App Store app with an App Store ID, which is no
+// app's name.
+func storeAppID(id string) string { return "mas-id:" + id }
 
 func (inv *inventory) macEntry(id string) *component.Entry {
 	if inv.mac[id] == nil {

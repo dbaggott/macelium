@@ -59,7 +59,7 @@ func TestSharedBrewfileLeavesOutWhatBrewfileLocalOverrides(t *testing.T) {
 }
 
 func TestCheckFindsPinsAndOverrides(t *testing.T) {
-	componenttest.Stub(t, "brew", `
+	componenttest.Stub(t, "brew", readsBrewfile+`
 case "$1 $2" in
 "bundle check") echo '→ Formula node needs to be unlinked.'; echo '→ Service pg needs to be started.'; echo '→ Formula gone needs to be installed.'; exit 1 ;;
 "list --pinned") case "$3" in --formula) echo pinned ;; esac ;;
@@ -78,12 +78,12 @@ esac`)
 	}{
 		// Keeping the link for every Mac would drop the local pin with
 		// the override.
-		"brew:formula:node":       {"linked", []component.Resolution{restore, shared, local}, `brew "node"`},
-		"brew:service:pg":         {"not started", []component.Resolution{restore, shared, local, all}, `brew "pg", restart_service: true`},
+		"brew:formula:node":       {"linked", []component.Resolution{local, restore, shared}, `brew "node"`},
+		"brew:service:pg":         {"not started", []component.Resolution{all, local, restore, shared}, `brew "pg", restart_service: true`},
 		"brew:formula:gone":       {"not installed", []component.Resolution{all, local, restore}, ""},
-		"brew:formula-pin:node":   {"not pinned", []component.Resolution{restore, shared, local}, `brew "node"`},
-		"brew:formula-pin:shared": {"not pinned", []component.Resolution{restore, local, all}, ""},
-		"brew:cask-pin:mine":      {"not pinned", []component.Resolution{restore, local}, ""},
+		"brew:formula-pin:node":   {"not pinned", []component.Resolution{local, restore, shared}, `brew "node"`},
+		"brew:formula-pin:shared": {"not pinned", []component.Resolution{all, local, restore}, ""},
+		"brew:cask-pin:mine":      {"not pinned", []component.Resolution{local, restore}, ""},
 	}
 	items := componenttest.Items(c)
 	if len(items) != len(want) {

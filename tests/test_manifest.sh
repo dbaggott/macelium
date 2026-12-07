@@ -53,7 +53,7 @@ test_no_contract_is_refused() {
 
 test_missing_parts_drop_their_sections() {
   make_state macelium.conf $'contract 1\nbrewfile nowhere/Brewfile\nsettings nowhere.sh\napps nowhere\n'
-  # The cleanup stub would list it, were the Homebrew checks run.
+  # The brew stub would have it installed, were the Homebrew checks run.
   export STUB_BREW_UNLISTED=hello
   run plan
   assert_status 0
@@ -73,7 +73,7 @@ test_default_parts_are_read() {
   run plan
   assert_status 2
   assert_contains "$out" "formula extra"
-  assert_contains "$STUB_LOG" "brew bundle cleanup"
+  assert_contains "$STUB_LOG" "brew bundle list --formula --file=-"
 }
 
 test_notify_on_a_refused_manifest_logs_and_notifies_and_checks_nothing() {

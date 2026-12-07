@@ -50,7 +50,7 @@ func (c *Component) storeApps(env *component.Env, inv *inventory, cs *census) {
 		}
 		item := newItem(env, entry{"App", name}, storeAppLabel+" "+name)
 		c.storeIDs[item.Key] = a.storeID
-		inv.addUnlisted(component.Entry{ID: inv.id(entryRef{"mas", name}), Ignore: ignored.Entry("mas", name), Options: "id: " + a.storeID, Stays: true}, item)
+		inv.addUnlisted(component.Entry{ID: storeAppID(a.storeID), Ignore: ignored.Entry("mas", name), Options: "id: " + a.storeID, Stays: true}, item)
 	}
 }
 

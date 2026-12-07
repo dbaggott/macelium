@@ -13,7 +13,7 @@ import (
 )
 
 func TestItemsCarryEveryField(t *testing.T) {
-	componenttest.Stub(t, "chezmoi", `[ "$1" = status ] && printf 'MM .zshrc\n A .config/new\n R .chezmoiscripts/run.sh\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'`)
+	componenttest.Stub(t, "chezmoi", `[ "$1" != status ] || printf 'MM .zshrc\n A .config/new\n R .chezmoiscripts/run.sh\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'`)
 	repo := t.TempDir()
 	componenttest.Write(t, repo+"/.chezmoiroot", "home\n")
 	source := repo + "/home"

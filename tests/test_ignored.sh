@@ -74,14 +74,14 @@ test_a_setting_ignored_under_one_spelling_stays_ignored_under_another() {
 
 # Adding a package of an ignored tap. The brew stub reports a formula
 # unlisted though it is ignored.
-test_adding_an_entry_back_deletes_its_record_and_its_taps_once_published() {
+test_adding_an_entry_deletes_its_taps_record_once_published() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED=some/tap/tool STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
   mkdir -p "$HOME/.config/macelium"
-  printf '%s\tx\n' brew:wget tap:some/tap brew:some/tap/tool >"$(record)"
+  printf '%s\tx\n' brew:wget tap:some/tap >"$(record)"
   run_tty e m y n -- "$tool" apply
   assert_status 1
-  [[ $(wc -l <"$(record)") -eq 3 ]] || fail "ignored, with nothing published: $(cat "$(record)")"
+  [[ $(wc -l <"$(record)") -eq 2 ]] || fail "ignored, with nothing published: $(cat "$(record)")"
   run_tty e m y y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(record)") == $'brew:wget\tx' ]] || fail "ignored: $(cat "$(record)")"

@@ -63,7 +63,7 @@ func resolutions(t *testing.T, missing, shared string, sharedConfigExists bool) 
 
 func TestASharedRequestOffersEveryResolutionButRestoringTheSharedOne(t *testing.T) {
 	item := resolutions(t, `go  1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n`, "", true)
-	want := []component.Resolution{component.Restore, component.AdoptLocal, component.AdoptAll}
+	want := []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore}
 	if !slices.Equal(item.Resolutions, want) || item.Override != nil {
 		t.Errorf("item %+v, want resolutions %v and no override", item, want)
 	}
@@ -71,7 +71,7 @@ func TestASharedRequestOffersEveryResolutionButRestoringTheSharedOne(t *testing.
 
 func TestALocalRequestOverridingASharedOneOffersD12sChoices(t *testing.T) {
 	item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "20", true)
-	want := []component.Resolution{component.Restore, component.AdoptLocal, component.AdoptAll, component.RestoreShared}
+	want := []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore, component.RestoreShared}
 	if !slices.Equal(item.Resolutions, want) {
 		t.Errorf("resolutions %v, want %v", item.Resolutions, want)
 	}
@@ -83,7 +83,7 @@ func TestALocalRequestOverridingASharedOneOffersD12sChoices(t *testing.T) {
 func TestALocalRequestAloneOffersNeitherTheSharedRequestNorAllMacs(t *testing.T) {
 	for _, exists := range []bool{true, false} {
 		item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "", exists)
-		want := []component.Resolution{component.Restore, component.AdoptLocal}
+		want := []component.Resolution{component.AdoptLocal, component.Restore}
 		if !slices.Equal(item.Resolutions, want) || item.Override == nil || item.Override.Source != "" {
 			t.Errorf("config.toml exists %v: item %+v, override %+v", exists, item, item.Override)
 		}
@@ -118,7 +118,7 @@ func TestALocalRequestUnderAnotherKeyIsNoOverride(t *testing.T) {
 	localConfigText = "[tools]\nnodejs = \"22\"\n"
 	t.Cleanup(func() { localConfigText = "[tools]\nnode = \"22\"\n" })
 	item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "20", true)
-	want := []component.Resolution{component.Restore, component.AdoptLocal}
+	want := []component.Resolution{component.AdoptLocal, component.Restore}
 	if !slices.Equal(item.Resolutions, want) || item.Override != nil {
 		t.Errorf("item %+v, override %+v", item, item.Override)
 	}

@@ -223,6 +223,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 	c.onMac = inv.onMac
 	c.cs = takeCensus(env, listed)
+	inv.storeID = c.cs.masID
 	// For a listed cask's old name.
 	if c.cs.installed == nil && c.cs.ownersUnknown == "" && slices.ContainsFunc(inv.dumped(), func(b dumpBlock) bool { return b.entry.word == "cask" && !inv.lists(b.entry) }) {
 		c.cs.installed, _ = caskInfo("--installed")

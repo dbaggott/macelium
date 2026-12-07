@@ -1,0 +1,196 @@
+package brew
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/componenttest"
+)
+
+// readsBrewfile starts a brew stub that has nothing installed, and whose brew
+// bundle list prints the names of the entries that start a line.
+const readsBrewfile = `
+case "$1 $2" in
+"bundle list")
+  word=${3#--}
+  [ "$word" = formula ] && word=brew
+  sed -n "s/^ *$word \"\([^\"]*\)\".*/\1/p" | if [ "$word" = cask ]; then sed 's|.*/||'; else cat; fi
+  exit ;;
+"info --formula") echo '{"formulae": []}'; exit ;;
+"bundle dump") exit 0 ;;
+esac
+`
+
+// installedStub is a brew with formulae installed: ripgrep, with the alias rg,
+// mise, once rtx, a tap's tool with options, which needs lib, a dependency,
+// and dep, installed on request too, and orphan, a dependency of nothing. Its
+// brew bundle check finds $MISSING missing.
+const installedStub = `
+case "$1 $2" in
+"info --formula") cat <<'EOF'
+{"formulae": [
+{"name": "ripgrep", "full_name": "ripgrep", "tap": "homebrew/core", "aliases": ["rg"], "installed": [{"installed_on_request": true}]},
+{"name": "mise", "full_name": "mise", "tap": "homebrew/core", "oldnames": ["rtx"], "installed": [{"installed_on_request": true}]},
+{"name": "tool", "full_name": "me/tap/tool", "tap": "me/tap", "installed": [{"installed_on_request": true, "runtime_dependencies": [{"full_name": "lib"}, {"full_name": "dep"}]}]},
+{"name": "dep", "full_name": "dep", "tap": "homebrew/core", "installed": [{"installed_on_request": true}]},
+{"name": "lib", "full_name": "lib", "tap": "homebrew/core", "installed": [{"installed_on_request": false}]},
+{"name": "orphan", "full_name": "orphan", "tap": "homebrew/core", "installed": [{"installed_on_request": false}]}
+]}
+EOF
+  exit ;;
+"bundle dump") [ "$3" = --vscode ] || cat <<'EOF'
+tap "me/tap", trusted: { formulae: ["tool", "other"] }
+# A tool
+brew "me/tap/tool", args: ["with-x"], restart_service: :changed, link: false
+brew "me/tap/other", trusted: true
+brew "ripgrep"
+brew "mise"
+brew "dep"
+EOF
+  exit 0 ;;
+"bundle check")
+  [ -n "$MISSING" ] || exit 0
+  echo "→ $MISSING needs to be installed."
+  exit 1 ;;
+esac
+` + readsBrewfile
+
+const allInstalled = "brew \"ripgrep\"\nbrew \"mise\"\nbrew \"me/tap/tool\"\nbrew \"dep\"\n"
+
+func keysOf(items []component.Item) []string {
+	var keys []string
+	for _, item := range items {
+		keys = append(keys, item.Key)
+	}
+	return keys
+}
+
+func TestAFormulaMatchesHoweverTheBrewfileNamesIt(t *testing.T) {
+	componenttest.Stub(t, "brew", installedStub)
+	for _, tt := range []struct {
+		listed, as string
+		want       []string
+	}{
+		{"ripgrep", "ripgrep", nil},
+		{"ripgrep", "rg", nil},
+		{"ripgrep", "RipGrep", nil},
+		{"ripgrep", "homebrew/core/ripgrep", nil},
+		{"mise", "rtx", nil},
+		{"me/tap/tool", "tool", nil},
+		{"me/tap/tool", "Me/homebrew-tap/tool", nil},
+		{"ripgrep", "other/tap/ripgrep", []string{"brew:formula:ripgrep"}},
+	} {
+		env := ignoringEnv(t, strings.Replace(allInstalled, `"`+tt.listed+`"`, `"`+tt.as+`"`, 1), "")
+		if _, items := checkAll(t, env); !slices.Equal(keysOf(items), tt.want) {
+			t.Errorf("%s: %q", tt.as, keysOf(items))
+		}
+	}
+}
+
+func TestADependencyIsNeverReportedAndWhatIsNeededIsNotUninstalled(t *testing.T) {
+	componenttest.Stub(t, "brew", installedStub)
+	for _, orphan := range []string{"", "brew \"orphan\"\n"} {
+		env := ignoringEnv(t, "brew \"ripgrep\"\nbrew \"mise\"\nbrew \"me/tap/tool\"\n"+orphan, "")
+		_, items := checkAll(t, env)
+		if !slices.Equal(keysOf(items), []string{"brew:formula:dep"}) {
+			t.Fatalf("%q", keysOf(items))
+		}
+		if want := []component.Resolution{component.AdoptAll, component.AdoptLocal}; !slices.Equal(items[0].Resolutions, want) || items[0].Destructive {
+			t.Errorf("offers %v", items[0].Resolutions)
+		}
+	}
+}
+
+func TestAFormulaFromATapThisMacLacksIsMissingAndTheRestIsCompared(t *testing.T) {
+	componenttest.Stub(t, "brew", installedStub)
+	t.Setenv("MISSING", "Formula gone/tap/x")
+	env := ignoringEnv(t, strings.Replace(allInstalled, "brew \"mise\"\n", "brew \"gone/tap/x\"\n", 1), "")
+	if _, items := checkAll(t, env); !slices.Equal(keysOf(items), []string{"brew:formula:mise", "brew:formula:gone/tap/x"}) {
+		t.Errorf("%q", keysOf(items))
+	}
+}
+
+func TestComparedHasSharedLocalAndIgnoredItems(t *testing.T) {
+	componenttest.Stub(t, "brew", installedStub)
+	env := ignoringEnv(t, "brew \"rg\", link: true\nbrew \"mise\"\nbrew \"away\"\n", "brew:rtx\nbrew:away\n")
+	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"me/tap/tool\", link: false\nbrew \"dep\"\n")
+	c, items := checkAll(t, env)
+	if len(items) > 0 {
+		t.Fatalf("%q", keysOf(items))
+	}
+	got := map[string]component.Compared{}
+	for _, item := range c.missing.Compared {
+		got[item.ID] = item
+	}
+	for id, want := range map[string]struct {
+		as         component.Treatment
+		difference component.Difference
+	}{
+		"brew:ripgrep":     {component.AsShared, component.Same},
+		"brew:me/tap/tool": {component.AsLocal, component.OnlyMac},
+		"brew:mise":        {component.AsIgnored, component.Same},
+		"brew:away":        {component.AsIgnored, component.OnlyRepo},
+	} {
+		if item := got[id]; !item.Reconciled || item.Treatment() != want.as || item.Difference != want.difference || len(item.Allowed) == 0 {
+			t.Errorf("%s: %+v", id, item)
+		}
+	}
+	tool := got["brew:me/tap/tool"]
+	if got["brew:ripgrep"].Repo.Options != "link: true" || tool.Exception().Options != "link: false" || !strings.HasPrefix(tool.Mac.Options, `args: ["with-x"]`) {
+		t.Errorf("options: %+v, %+v", got["brew:ripgrep"].Repo, tool.Mac)
+	}
+	if got["brew:dep"].Allows(component.RepoAsIs, component.MacFollow) {
+		t.Error("allows uninstalling what another formula needs")
+	}
+	// Listed under another name than the record's, it is left out all the same.
+	if !slices.Contains(c.covered, entryRef{"brew", "mise"}) {
+		t.Errorf("leaves out %v", c.covered)
+	}
+}
+
+func TestANewLineKeepsItsOptionsAndASharedTapTrustsNothingLocal(t *testing.T) {
+	componenttest.Stub(t, "brew", installedStub)
+	const tool = "brew \"me/tap/tool\", args: [\"with-x\"], restart_service: :changed, link: false, trusted: true\n"
+	listed := "brew \"ripgrep\"\nbrew \"mise\"\nbrew \"dep\"\n"
+	env := ignoringEnv(t, listed, "")
+	c, items := checkAll(t, env)
+	if !slices.Equal(keysOf(items), []string{"brew:formula:me/tap/tool", "brew:tap:me/tap"}) {
+		t.Fatalf("%q", keysOf(items))
+	}
+	if _, _, err := c.AdoptLocal(nil, env, items[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(LocalBrewfile(env.Home)); string(data) != "tap \"me/tap\", trusted: { formulae: [\"tool\", \"other\"] }\n"+tool {
+		t.Errorf("Brewfile.local %q", data)
+	}
+	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"me/tap/other\"\n")
+	if _, err := c.Adopt(nil, &writer{root: env.Repo}, env, items); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(env.Brewfile); string(data) != listed+tool+"tap \"me/tap\", trusted: { formulae: [\"tool\"] }\n" {
+		t.Errorf("Brewfile %q", data)
+	}
+}
+
+func TestACaskHeldBackForAnIgnoredAppCannotBeInstalled(t *testing.T) {
+	fakeMac(t)
+	env, _ := oneApp(t, "", "app:com.example.app", "by hand")
+	componenttest.Write(t, env.Brewfile, "cask \"me/tap/unknown\"\n")
+	c, _ := checkAll(t, env)
+	find := func(id string) component.Compared {
+		i := slices.IndexFunc(c.missing.Compared, func(item component.Compared) bool { return item.ID == id })
+		if i < 0 {
+			t.Fatalf("no %s: %+v", id, c.missing.Compared)
+		}
+		return c.missing.Compared[i]
+	}
+	if held := find("cask:unknown"); held.Reconciled || held.Allows(component.RepoAsIs, component.MacFollow) || !held.Allows(component.RepoAsIs, component.MacIgnore) {
+		t.Errorf("%+v", held)
+	}
+	if app := find("app:com.example.app"); app.Treatment() != component.AsIgnored || !app.OnMac() {
+		t.Errorf("%+v", app)
+	}
+}

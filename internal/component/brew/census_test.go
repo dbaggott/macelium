@@ -21,13 +21,7 @@ const fakeBrew = `
 S=$FAKE_STATE A=$FAKE_APPLICATIONS
 has() { grep -qx "$1" "$S/installed"; }
 case "$1 $2" in
-"bundle cleanup")
-  listed=$(cat)
-  found=
-  for c in $(cat "$S/installed"); do
-    case "$listed" in *"cask \"$c\""*) ;; *) [ -n "$found" ] || echo "Would uninstall casks:"; echo "$c"; found=1 ;; esac
-  done
-  [ -z "$found" ] ;;
+"bundle dump") [ "$3" = --vscode ] || sed 's/.*/cask "&"/' "$S/installed" ;;
 "bundle check")
   unmet=
   while read -r word name; do
@@ -51,6 +45,7 @@ case "$1 $2" in
     sep=,
   done
   printf ']}' ;;
+*)` + readsBrewfile + ` ;;
 esac`
 
 // oneApp sets up a Mac that lists Example App as listed says, ignores it

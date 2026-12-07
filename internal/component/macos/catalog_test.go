@@ -72,7 +72,7 @@ func TestACatalogSettingIsAnItemOnlyWhenChangedAndNamedByNoList(t *testing.T) {
 		item := c.macos.Items[0]
 		if item.Kind != component.Unlisted || item.Noun != component.Setting || item.Summary != "Show the bar: on (macOS default: off)" ||
 			item.Offers(component.Ignore) ||
-			!slices.Equal(item.Resolutions, []component.Resolution{component.AdoptLocal, component.AdoptAll}) {
+			!slices.Equal(item.Resolutions, []component.Resolution{component.AdoptAll, component.AdoptLocal}) {
 			t.Errorf("%s: item %+v", tc.name, item)
 		}
 	}
