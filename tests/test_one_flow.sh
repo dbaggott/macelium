@@ -16,6 +16,7 @@ run_as() {
 # Takes a function, and runs it with as apply, then setup, each with no state
 # repo yet and this Mac's own files gone.
 each_command() {
+  state=$sandbox/state
   for as in apply setup; do
     chmod -R u+w "$HOME"
     rm -rf "$state" "$sandbox/state.git" "$sandbox/other" "$HOME"
@@ -305,35 +306,10 @@ goes_on_past_one_cask_script_and_setting() {
   assert_status 1
   assert_order "$STUB_LOG" "chezmoi apply --force $HOME/good.sh" "brew bundle --file=-" "defaults write com.example.d good" "one hook ran"
   assert_not_contains "$STUB_LOG" "figma hook ran"
-  assert_order "$out" "~/bad.sh: chezmoi: apply failed" "cask figma: Download failed on Cask 'figma'" "setting com.example.d bad: could not write it" \
+  assert_order "$out" "/bad.sh: chezmoi: apply failed" "cask figma: Download failed on Cask 'figma'" "setting com.example.d bad: could not write it" \
     "── Not run, because something they need failed (1)" "  figma's after-apply hook" "Everything else is done. Run \`macelium apply\` to try again."
 }
 test_one_flow_goes_on_past_a_cask_a_script_and_a_setting_that_fail() { each_command goes_on_past_one_cask_script_and_setting; }
-
-# An app added to the repo with its copy here kept, beside a script and a
-# hook that could run brew bundle.
-stops_when_the_ignore_cannot_be_recorded() {
-  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' apps/one/after-apply $'echo "hook ran" >>"$STUB_LOG"\n'
-  local app="$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents"
-  mkdir -p "$app" "$(own)"
-  printf '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.app</string><key>CFBundleShortVersionString</key><string>1.0</string></dict></plist>\n' >"$app/Info.plist"
-  export STUB_CHEZMOI_STATUS=$' R script.sh\n' STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}' \
-    STUB_BREW_CASK_APPS='example-app Example App.app' STUB_BREW_CASK_VERSIONS='example-app 2.0' \
-    STUB_CASK_LIST='[{"token": "example-app", "artifacts": [{"app": ["Example App.app"]}]}]'
-  touch "$(own)/ignored"
-  chmod 400 "$(own)/ignored"
-  run_as r e m i r y y
-  assert_status 1
-  assert_order "$out" "Commit this and push it to" "stopped: couldn't write ~/.config/macelium/ignored" "permission denied" \
-    "state is pushed, but nothing was installed or changed on this Mac after that." "── Not run (3)" "Example App" \
-    "Run \`macelium apply\` again once that's fixed."
-  [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == *example-app* ]] || fail "not pushed"
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
-  assert_not_contains "$STUB_LOG" "brew bundle --file"
-  assert_not_contains "$STUB_LOG" "brew install"
-  assert_not_contains "$STUB_LOG" "hook ran"
-}
-test_one_flow_stops_when_an_added_apps_ignore_cannot_be_recorded() { each_command stops_when_the_ignore_cannot_be_recorded; }
 
 # Takes the file, then run_as's answers, which keep something in it.
 assert_stops_at_unwritable() {

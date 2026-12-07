@@ -431,23 +431,6 @@ test_hand_apps_a_failed_take_over_leaves_the_rest_to_run() {
   assert_contains "$out" "── Failed (1)"
 }
 
-test_new_items_are_not_asked_about_by_setups_install_everything() {
-  use_homebrew
-  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "jq"\n' macos.sh ''
-  echo hello >"$HOMEBREW_MAC/formulae"
-  echo me.extension >"$HOMEBREW_MAC/extensions"
-  hand_app "Example App" com.example.app 1.0
-  store_app "From Store" com.example.store 1234
-  export STUB_DEFAULTS_DIR=$sandbox/defaults
-  mkdir -p "$STUB_DEFAULTS_DIR"
-  printf '<plist version="1.0"><dict><key>ShowPathbar</key><true/></dict></plist>\n' >"$STUB_DEFAULTS_DIR/com.apple.finder.plist"
-  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
-  assert_status 0
-  assert_order "$out" "Skip for now" "brew: app Example App (cask example-app)" "App Store app From Store" "VS Code extension me.extension" \
-    "Show the path bar in Finder" "Setup complete"
-  assert_not_contains "$out" "can't take over"
-}
-
 # A1 and A2 of https://github.com/dbaggott/macelium/issues/141.
 
 # Captures a first Mac with setup into a new state repo at $state, keeping jq
@@ -510,7 +493,7 @@ second_mac() {
   : >"$STUB_LOG"
   hand_app "Example App" com.example.app 1.0
   [[ -z ${own_copy:-} ]] || hand_app "$own_copy" com.example.store 1.0
-  run_tty --after "How do you want to set up this Mac?" i "$@" -- "$harness" setup https://git.example.org/me/new
+  run_tty --after "── Homebrew (5)" r "$@" -- "$harness" setup https://git.example.org/me/new
   assert_status 0
   assert_order "$out" "Homebrew can't take over your copy of Example App: you have 1.0, Homebrew has 2.0." "── Ready to apply" "Setup complete"
   [[ $(sort "$HOMEBREW_MAC/formulae") == $'dbaggott/tap/macelium\nhello\nmas' ]] || fail "formulae: $(cat "$HOMEBREW_MAC/formulae")"
@@ -524,28 +507,63 @@ assert_got_the_store_app() {
 }
 
 test_a2_a_second_mac_replaces_its_own_copy() {
-  second_mac r y
+  second_mac r r y
   assert_got_the_store_app
   [[ $(cat "$HOMEBREW_MAC/casks") == example-app ]] || fail "casks: $(cat "$HOMEBREW_MAC/casks")"
 }
 
 # With its own copy of the App Store app too.
 test_a2_a_second_mac_keeps_its_own_copies() {
-  own_copy="From Store" second_mac i i y
+  own_copy="From Store" second_mac i i r y
   assert_contains "$out" "From Store can't be installed from the App Store: this Mac already has a copy."
   [[ ! -s $HOMEBREW_MAC/casks && ! -e "$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents/_MASReceipt" ]] || fail "a copy was replaced"
   [[ $(sort "$(record)") == $'cask:example-app\tcask example-app\nmas:From Store\tApp Store app From Store' ]] || fail "ignored: $(cat "$(record)")"
 }
 
 test_a2_a_second_mac_removes_the_app_from_the_state_repo() {
-  second_mac m y y
+  second_mac m r y y
   assert_got_the_store_app
   assert_not_contains <(git -C "$sandbox/new.git" show HEAD:Brewfile) example-app
   assert_contains "$(record)" "app:com.example.app"
 }
 
 test_a2_a_second_mac_skips_its_own_copy() {
-  second_mac s y
+  second_mac s r y
   assert_got_the_store_app
   [[ ! -s $HOMEBREW_MAC/casks ]] || fail "casks: $(cat "$HOMEBREW_MAC/casks")"
+}
+
+# An app added to the state repo with its copy here kept, beside a script and
+# a hook, which could run brew bundle.
+test_hand_apps_an_added_apps_ignore_that_cannot_be_recorded_stops_before_any_install() {
+  local run
+  for run in apply setup; do
+    rm -rf "$sandbox/state" "$sandbox/state.git" "$sandbox/homebrew" "$HOME/.config"
+    hand_state $'brew "hello"\n'
+    hand_app "Example App" com.example.app 1.0
+    mkdir -p "$state/apps/one" "$(dirname "$(record)")"
+    # shellcheck disable=SC2016 # expanded when the hook runs
+    echo 'echo "hook ran" >>"$STUB_LOG"' >"$state/apps/one/after-apply"
+    git -C "$state" add -A
+    git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m hook
+    git -C "$state" push -q
+    export STUB_CHEZMOI_STATUS=$' R script.sh\n'
+    touch "$(record)"
+    chmod 400 "$(record)"
+    : >"$STUB_LOG"
+    if [[ $run == apply ]]; then
+      run_tty r e m i r y y -- "$harness" apply
+    else
+      run_tty r e m i r y y -- "$harness" __bootstrap "$state"
+    fi
+    assert_status 1
+    assert_order "$out" "Commit this and push it to" "stopped: couldn't write ~/.config/macelium/ignored" "permission denied" \
+      "state is pushed, but nothing was installed or changed on this Mac after that." "── Not run (3)" "script.sh" "Example App" "run one" \
+      "Run \`macelium apply\` again once that's fixed."
+    [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == *example-app* ]] || fail "not pushed"
+    local call
+    for call in "chezmoi apply" "brew bundle --file" "brew install" "hook ran"; do
+      assert_not_contains "$STUB_LOG" "$call"
+    done
+  done
 }

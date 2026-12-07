@@ -63,7 +63,11 @@ While capturing a Mac, `macelium setup` lists its Homebrew formulae and casks, a
 
 ### State repo push requirements
 
-macelium pushes commits directly to your state repo's branch rather than opening pull requests. On GitHub, it checks first that the repo will accept the push: `apply` before it changes anything, and `setup` before it captures this Mac into an existing empty repo, or right after creating a new one. If the repo is archived, read-only to your account, or protected by rules requiring pull requests, status checks, or signed commits, macelium stops and says how to fix it. On other git hosts, the push itself is the check.
+`setup` and `apply` need a network connection, and a state repo this Mac can push to. To set up from a repo you can only read, fork or copy it first.
+
+macelium pushes commits directly to your state repo's branch rather than opening pull requests. Both commands check first that git can push, with a dry run that creates nothing: `apply` as it fetches, and `setup` before it connects this Mac, offering to sign in to GitHub if that is what's missing. On GitHub, they also check that the repo isn't archived, or protected by rules requiring pull requests, status checks, or signed commits, as `setup` does before it captures this Mac into an existing empty repo, or right after creating a new one. If a check fails, macelium stops and says how to fix it.
+
+If a push still fails, your commit is kept. The next `apply` or `setup` offers to push it, on top of any newer commits, or to undo it. Only commits macelium made can be undone, and each ends with a `Macelium-Mac:` line naming the Mac it came from.
 
 ### Triage in `apply`
 
@@ -79,7 +83,13 @@ macelium pushes commits directly to your state repo's branch rather than opening
 * **Merge both:** Offered for a dotfile edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
 * **Skip for now:** Leaves the item as it is, to show again next time.
 
-None of these choices take effect until you confirm the summary at the end. One question can come after it: when this Mac's copy of an app looks like the same version as Homebrew's, `apply` has Homebrew take it over without asking, and if Homebrew refuses, asks then whether to replace it. Each run's decisions and output are logged to `~/Library/Logs/macelium-apply.log`.
+None of these choices take effect until you confirm the summary at the end, and any problem found before that stops the run. `setup` from an existing state repo asks the same questions as `apply`, and both then work in this order:
+
+1. **The state repo:** You review one commit, and it is pushed. If you decline it, decline an edit it needs, or the push fails, the run stops with nothing on this Mac changed.
+2. **This Mac's records:** What you ignore, and what you keep on this Mac only. If one can't be written, the run stops before it installs or changes anything else, and lists what it didn't run.
+3. **This Mac:** Installs, files, settings and hooks. One failure doesn't stop the rest. What failed is listed at the end, with anything not run because it needed that, such as an app's `after-apply` hook when the package of the same name didn't install. The exit status is 1, and the next `apply` asks about it again.
+
+Before the summary, macelium checks that macOS lets your terminal change the apps you chose to have Homebrew take over. If not, grant it App Management, or skip those apps. One question can come after the summary: when this Mac's copy of an app looks like the same version as Homebrew's, `apply` has Homebrew take it over without asking, and if Homebrew refuses, asks then whether to replace it, ignore it or skip it. Each run's decisions and output are logged to `~/Library/Logs/macelium-apply.log`.
 
 To undo an Ignore, run `macelium config ignored`, which lists everything this Mac ignores, uncheck what you want shown again, and run `macelium apply`. Adding a package from this Mac also stops ignoring its tap.
 
@@ -192,7 +202,7 @@ Each app folder can include the files below, each optional. The scripts run with
 * `after-apply` — Idempotent bash script run after `apply`, and re-run whenever the hook or any watched file changes. Failures are logged without blocking other hooks. It is also the restore of the app's own items.
 * `watches` — git pathspecs (one per line, relative to repo root) whose matching files trigger `after-apply` when modified.
 * `manual-steps` — Checklist items printed at the end of `macelium setup`.
-* `check` — Reports the app's own drift, read-only, with nothing on stdin and 30 seconds to finish, `plan --notify`'s runs included. It exits 0 when nothing differs, or 2 having printed one item per line, `<key>\t<summary>`, or `<key>\t<summary>\t<current>\t<shared>\t<local>` to show the item's value on this Mac, in the state repo and in this Mac's own overlay, an empty field being a value the app does not have. Any other exit, a timeout, a line of neither shape, or a key printed twice is a failed `hooks` check naming the app. Its items are listed under "Apps" and counted under `hooks=`.
+* `check` — Reports the app's own drift, read-only, with nothing on stdin and 30 seconds to finish, `plan --notify`'s runs included. It exits 0 when nothing differs, or 2 having printed one item per line, `<key>\t<summary>`, or `<key>\t<summary>\t<current>\t<shared>\t<local>` to show the item's value on this Mac, in the state repo and in this Mac's own overlay, an empty field being a value the app does not have. Any other exit, a timeout, a line of neither shape, or a key printed twice is a failed `hooks` check naming the app, which stops `apply` and `setup`. So when its app, or a tool it needs, is missing, as on a new Mac, `check` should report nothing and exit 0. Its items are listed under "Apps" and counted under `hooks=`.
 * `adopt <key>` — Writes this Mac's value of the item into the state repo. It runs from the root of the change set, with `MACELIUM_REPO` naming it; every file it changed is committed, so an adoption for all Macs that includes an app's item needs a checkout with no uncommitted changes. If it fails, nothing is committed.
 * `adopt-local <key>` — Writes this Mac's value into files on this Mac only. It appends the path of each file it wrote, a line each, absolute or starting `~/`, to the file `MACELIUM_WRITTEN` names, and `apply` lists them with the other files it wrote on this Mac only, even when the script then fails. A macelium older than 0.33.0 sets no `MACELIUM_WRITTEN`.
 * `drop-local <key>` — Removes this Mac's own value of an item whose `check` line reports one, writing files on this Mac only, and appends the paths of the files it wrote or removed to `MACELIUM_WRITTEN` as `adopt-local` does. Without it, such an item can neither update the state repo from this Mac nor update this Mac from the state repo.

@@ -266,7 +266,7 @@ test_bootstrap_goes_on_past_a_failed_script_and_lists_it() {
   run_tty r r y -- "$harness" __bootstrap "$state"
   assert_status 1
   assert_contains "$STUB_LOG" "brew bundle --file=-"
-  assert_order "$out" "── Manual steps" "── Failed (1)" "~/.local/first.sh: chezmoi: apply failed" "Everything else is done."
+  assert_order "$out" "── Manual steps" "── Failed (1)" "/.local/first.sh: chezmoi: apply failed" "Everything else is done."
 }
 
 test_bootstrap_runs_the_scripts_after_the_files_fail() {
@@ -510,7 +510,7 @@ assert_asks_before_overwriting() {
   assert_order "$out" "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "-mine" "+repo" \
     "Update this Mac from state  r" "Update state from this Mac  m" "Skip for now  s" "No changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
-  [[ $(cat "$HOME/.zshrc") == mine ]] || fail "~/.zshrc was overwritten when skipped"
+  [[ $(cat "$HOME/.zshrc") == mine ]] || fail ".zshrc was overwritten when skipped"
   run_tty r y -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_contains "$STUB_LOG" "chezmoi apply --force"

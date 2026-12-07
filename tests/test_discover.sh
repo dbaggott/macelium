@@ -251,13 +251,3 @@ test_a_missing_app_is_restored_and_a_skipped_extension_left_out() {
   [[ $(brew_bundle_stdin 1) == $'brew "hello"\nmas "Example App", id: 1234567' ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
 }
 
-test_installing_everything_does_not_ask_about_an_unlisted_app_or_extension() {
-  one_of_each
-  export STUB_BREW_MISSING='Formula hello'
-  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
-  assert_status 0
-  assert_order "$out" "── Ready to apply" "Formula hello needs to be installed." "Skip for now" "App Store app Example App" \
-    "VS Code extension me.extension" "Go ahead?" "Setup complete"
-  assert_not_contains "$out" " of 2 · "
-  assert_not_contains "$STUB_LOG" "uninstall"
-}

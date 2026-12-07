@@ -396,7 +396,7 @@ test_takeover_leaves_an_app_without_a_receipt_to_brew_bundle_when_owners_are_unk
 test_takeover_is_asked_by_setup() {
   listed_in shared
   example_app 5.2.0 5.3.0
-  run_tty e r y -- "$harness" __bootstrap "$state"
+  run_tty e s r y -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "Homebrew can't take over your copy of Example App" "── Ready to apply"
   assert_contains "$STUB_LOG" "brew install --cask --force example-app"
@@ -475,6 +475,7 @@ test_takeover_refused_offers_no_removal_and_stops_when_the_ignore_cannot_be_reco
 # An immutable bundle refuses a change as App Management does.
 test_takeover_without_app_management_skips_the_app_and_does_the_rest() {
   local run
+  unset __CFBundleIdentifier
   listed_in shared
   example_app 5.2.0 5.3.0
   local contents="$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents"
@@ -487,7 +488,7 @@ test_takeover_without_app_management_skips_the_app_and_does_the_rest() {
     assert_status 0
     assert_order "$out" "macOS won't let your terminal app change these apps, so Homebrew can't take them over:" "  Example App" \
       "Allow your terminal app in System Settings → Privacy & Security → App Management." "Check again  c" "Skip these apps for now  s" \
-      "── Ready to apply" "Skip for now" "Example App" "Go ahead?"
+      "── Ready to apply" "Skip for now" "Cask example-app" "Go ahead?"
     assert_not_installed
     assert_contains "$STUB_LOG" "brew uninstall wget"
   done
