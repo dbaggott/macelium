@@ -87,8 +87,9 @@ run_due_notify() {
 # the command writes is visible while it runs. With --after, they wait for the
 # prompt's text instead, so their echo follows that prompt. A command that has
 # not written it within $tty_answer_deadline seconds is ended, failing the
-# test, and one that exits without writing it fails the test at once. An answer ending in $eof is sent with no newline, so the $eof ends one
-# read: once the answers run out, only the first read gets end-of-file and any
+# test, and one that exits without writing it fails the test at once. An
+# answer ending in $eof is sent with no newline, so the $eof ends one read:
+# once the answers run out, only the first read gets end-of-file and any
 # later one blocks, so a test of end-of-file sends one per read it expects,
 # and one more. A one-letter answer is sent with no newline too, as a menu's
 # letter takes its choice at once, and a newline after it would be an Enter
@@ -123,7 +124,7 @@ run_tty() {
       waited=$?
       if ((waited == 2)); then
         echo "the command exited before the terminal showed what the answers wait for" >"$unsent"
-        break
+        exit
       elif ((waited != 0)); then
         # Without its answers the command may block on a later read for
         # good, so it is ended, which ends script.

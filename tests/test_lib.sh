@@ -15,3 +15,15 @@ test_lib_run_tty_counts_text_written_just_before_the_exit() {
   assert_status 0
   assert_contains "$out" "started"
 }
+
+test_lib_wait_for_text_looks_once_more_after_the_exit() {
+  echo 1 >"$sandbox/pid"
+  # The process writes the text, then exits, between the look at the file and
+  # the check that it is running.
+  # shellcheck disable=SC2329 # wait_for_text calls it
+  kill() {
+    echo started >"$sandbox/shown"
+    return 1
+  }
+  wait_for_text "$sandbox/shown" started "$sandbox/pid" || fail "wait_for_text returned $?"
+}
