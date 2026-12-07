@@ -464,11 +464,11 @@ test_bootstrap_installing_everything_turns_touch_id_on_naming_it_in_the_summary(
   assert_contains "$sandbox/sudo_local" "pam_tid.so"
 }
 
-test_bootstrap_with_unmanaged_touch_id_for_sudo_says_nothing_of_it() {
+test_bootstrap_with_ignored_touch_id_for_sudo_says_nothing_of_it() {
   make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
   export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
   mkdir -p "$HOME/.config/macelium"
-  printf 'unmanaged touch_id_sudo\n' >"$HOME/.config/macelium/macos.local.sh"
+  echo macos:touch_id_sudo >"$HOME/.config/macelium/ignored"
   run_tty -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_not_contains "$out" "Touch ID"

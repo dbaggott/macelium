@@ -114,8 +114,9 @@ Settings:
             A Mac that slept through checks runs one when it wakes.
 
 macelium config ignored lists what this Mac ignores, kept in
-~/.config/macelium/ignored and Brewfile.exclude. On a terminal it is a
-checklist: what you uncheck is shown again by plan and apply.
+~/.config/macelium/ignored, and the tools mise's config.local.toml disables.
+On a terminal it is a checklist: what you uncheck is shown again by plan and
+apply.
 
 Options:
   -h, --help  Show this help

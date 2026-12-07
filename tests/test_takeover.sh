@@ -3,8 +3,8 @@
 # keep it, or remove the cask's line, and the rest of apply running whichever
 # is chosen.
 
-exclusions() { echo "$HOME/.config/macelium/Brewfile.exclude"; }
 record() { echo "$HOME/.config/macelium/ignored"; }
+assert_cask_ignored() { [[ $(cat "$(record)") == $'cask:example-app\tcask example-app' ]] || fail "ignored: $(cat "$(record)" 2>&1)"; }
 local_brewfile() { echo "$HOME/.config/macelium/Brewfile.local"; }
 
 # Takes this Mac's version of Example App, or '' for none, and Homebrew's, as
@@ -94,7 +94,7 @@ takeover_replace() {
   assert_contains "$STUB_LOG" "brew install --cask --force example-app"
   assert_not_contains "$STUB_LOG" "--adopt"
   assert_rest_ran
-  [[ ! -e $(record) && ! -e $(exclusions) ]] || fail "ignored after a replacement"
+  [[ ! -e $(record) ]] || fail "ignored after a replacement"
 }
 test_takeover_replace_shared() { takeover_replace shared; }
 test_takeover_replace_local() {
@@ -115,16 +115,15 @@ takeover_keep() {
 }
 test_takeover_keep_shared() {
   takeover_keep shared
-  [[ $(cat "$(exclusions)") == 'cask "example-app"' && ! -e $(record) ]] || fail "not only excluded"
+  assert_cask_ignored
 }
 test_takeover_keep_local() {
   takeover_keep local
-  [[ ! -e $(exclusions) ]] || fail "excluded: $(cat "$(exclusions)")"
   assert_app_recorded
 }
 test_takeover_keep_both() {
   takeover_keep both
-  [[ $(cat "$(exclusions)") == 'cask "example-app"' && ! -e $(record) ]] || fail "not only excluded"
+  assert_cask_ignored
 }
 
 takeover_remove() {
@@ -236,8 +235,8 @@ test_takeover_refused_then_replaced() {
 test_takeover_refused_then_kept() {
   takeover_refused i
   assert_status 0
-  [[ $(cat "$(exclusions)") == 'cask "example-app"' ]] || fail "not excluded"
-  assert_contains "$out" "Written on this Mac only: $(exclusions)"
+  assert_cask_ignored
+  assert_contains "$out" "Written on this Mac only: $(record)"
   assert_not_contains "$STUB_LOG" "--force"
 }
 
@@ -328,13 +327,13 @@ takeover_provided() {
   assert_not_contains "$out" "Replace it"
   assert_not_installed
   assert_rest_ran
-  [[ ! -e $(record) ]] || fail "recorded: $(cat "$(record)")"
+  ! grep -qs '^app:' "$(record)" || fail "recorded: $(cat "$(record)")"
 }
 
 test_takeover_provided_ignore() {
   takeover_provided shared 5.3.0 i y
   assert_order "$out" "already provides" "Ignore this package on this Mac  i" "Remove this package from state  m" "Skip for now  s"
-  [[ $(cat "$(exclusions)") == 'cask "example-app"' ]] || fail "not excluded"
+  assert_cask_ignored
 }
 
 test_takeover_provided_remove() {
@@ -353,7 +352,7 @@ test_takeover_provided_local() {
 test_takeover_provided_both() {
   takeover_provided both 5.4.0 l y
   assert_contains "$out" "Keep this Mac's value on this Mac only (replaces its override)  l"
-  [[ $(cat "$(exclusions)") == 'cask "example-app"' ]] || fail "not excluded"
+  assert_cask_ignored
   assert_not_contains "$(local_brewfile)" example-app
 }
 

@@ -13,6 +13,24 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.52.0
+
+- What you ignore on a Mac stays ignored, whether another Mac adds it to the
+  state repo or removes it, until you undo it. Before, an ignored app came back
+  as a question once the state repo listed it, and `plan` failed once the state
+  repo dropped a package or setting this Mac ignored.
+- It is all recorded in `~/.config/macelium/ignored`. `Brewfile.exclude` is no
+  longer read, and `unmanaged` and `unmanaged_hotkey` in `macos.local.sh` are
+  errors. Move each line to `ignored` by hand: `cask "iterm2"` becomes
+  `cask:iterm2`, `unmanaged com.apple.dock autohide` becomes
+  `macos:com.apple.dock:autohide`, and `unmanaged_hotkey 64` becomes
+  `macos:com.apple.symbolichotkeys:AppleSymbolicHotKeys:64`. An ignored package
+  is left out of `Brewfile.local` too.
+- `macelium config ignored` also lists, and undoes, ignored settings and the
+  tools in mise's `disable_tools`.
+- When `ignored` can't be read, `apply` and `setup` stop before changing
+  anything, and `plan` exits 1.
+
 ## 0.51.7
 
 - When a cask can't be installed because another cask already provides its app,

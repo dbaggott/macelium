@@ -21,6 +21,8 @@ local_list() {
   echo "$HOME/.config/macelium/macos.local.sh"
 }
 
+record() { echo "$HOME/.config/macelium/ignored"; }
+
 local_file() {
   mkdir -p "$HOME/.config/macelium"
   printf '%s' "$1" >"$(local_list)"
@@ -71,7 +73,7 @@ test_triage_macos_adopts_a_section_without_deleting_a_declaration() {
     "── 2 of 2 · macOS settings" "off → on ($state/macos.sh)" "── Ready to apply"
 }
 
-test_triage_macos_deletes_an_unset_keys_declaration_for_all_macs_and_leaves_one_unmanaged_for_this_mac() {
+test_triage_macos_deletes_an_unset_keys_declaration_for_all_macs_and_ignores_one_on_this_mac() {
   make_state macelium.conf $'contract 1\n' \
     macos.sh $'setting com.example.mac gone string x # was here\nsetting com.example.mac mine string y\nsetting com.example.mac kept int 1\n'
   prefs com.example.mac '<key>kept</key><integer>1</integer>'
@@ -80,7 +82,7 @@ test_triage_macos_deletes_an_unset_keys_declaration_for_all_macs_and_leaves_one_
   assert_status 0
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac mine string y\nsetting com.example.mac kept int 1' ]] ||
     fail "macos.sh: $(cat "$state/macos.sh")"
-  [[ $(cat "$(local_list)") == 'unmanaged com.example.mac mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  [[ $(cat "$(record)") == $'macos:com.example.mac:mine\tsetting com.example.mac mine' && ! -e $(local_list) ]] || fail "ignored: $(cat "$(record)")"
   run plan
   assert_status 0
 }
@@ -331,28 +333,14 @@ test_triage_macos_skipping_touch_id_for_sudo_leaves_it_to_the_next_plan() {
   assert_contains "$out" "Touch ID for sudo: off → on"
 }
 
-test_triage_macos_lists_no_touch_id_for_sudo_this_mac_leaves_unmanaged() {
+test_triage_macos_lists_no_touch_id_for_sudo_this_mac_ignores() {
   make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\n'
-  local_file $'unmanaged touch_id_sudo\n'
+  mkdir -p "$HOME/.config/macelium"
+  echo macos:touch_id_sudo >"$(record)"
   export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
   harness_plan
   assert_status 0
   assert_not_contains "$out" "Touch ID"
-}
-
-test_triage_macos_refuses_unmanaged_touch_id_for_sudo_outside_this_macs_list() {
-  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo\nunmanaged touch_id_sudo\n'
-  run plan
-  assert_status 1
-  assert_contains "$err" "macos.sh:2: unmanaged is valid only in this Mac's own list"
-}
-
-test_triage_macos_refuses_unmanaged_touch_id_for_sudo_no_list_declares() {
-  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac speed int 2\n'
-  local_file $'unmanaged touch_id_sudo\n'
-  run plan
-  assert_status 1
-  assert_contains "$err" "leaves unmanaged what no list declares"
 }
 
 test_triage_macos_keeps_touch_id_for_sudo_off_on_this_mac_only() {
@@ -364,8 +352,8 @@ test_triage_macos_keeps_touch_id_for_sudo_off_on_this_mac_only() {
   assert_status 0
   assert_order "$out" "off → on ($state/macos.sh)" "Update this Mac from state  r" \
     "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
-  [[ $(cat "$(local_list)") == 'unmanaged touch_id_sudo' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
-  [[ $(stat -f %Lp "$(local_list)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_list)")"
+  [[ $(cat "$(record)") == $'macos:touch_id_sudo\tTouch ID for sudo' && ! -e $(local_list) ]] || fail "ignored: $(cat "$(record)")"
+  [[ $(stat -f %Lp "$(record)") == 600 ]] || fail "mode $(stat -f %Lp "$(record)")"
   [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
   assert_not_contains "$STUB_LOG" "sudo tee"
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && -z $(git -C "$state" status --porcelain) ]] || fail "the state repo changed"
@@ -414,7 +402,7 @@ test_triage_macos_keeps_touch_id_for_sudo_both_lists_declare_off_on_this_mac_onl
   assert_status 0
   assert_order "$out" "Update this Mac from state  r" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
   assert_not_contains "$out" "Update state from this Mac"
-  [[ $(cat "$(local_list)") == 'unmanaged touch_id_sudo' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  [[ $(cat "$(record)") == $'macos:touch_id_sudo\tTouch ID for sudo' && ! -s $(local_list) ]] || fail "ignored: $(cat "$(record)")"
   [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
   harness_plan
   assert_status 0
