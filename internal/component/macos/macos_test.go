@@ -290,7 +290,7 @@ func (w editWriter) Edit(edit func(root string) ([]string, error)) error {
 
 func (w editWriter) Run(write func(root string) error) error { return write(w.root) }
 
-func (editWriter) Revert(...string) error { return nil }
+func (editWriter) Revert(...string) ([]string, error) { return nil, nil }
 
 func (editWriter) OnDiscard(func() error) {}
 

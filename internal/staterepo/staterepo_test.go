@@ -136,7 +136,7 @@ func TestAnEditDuringTheReviewStaysOutOfTheCommit(t *testing.T) {
 	calls := strings.Split(strings.TrimSpace(read(t, log)), "\n")
 	scan := slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "gitleaks git --pre-commit --staged ") })
 	review := slices.Index(calls, "review")
-	if calls[0] != "git -C "+root+" add -- Brewfile" || scan < 1 || review < scan {
+	if calls[0] != "git --literal-pathspecs -C "+root+" add -- Brewfile" || scan < 1 || review < scan {
 		t.Errorf("calls %q", calls)
 	}
 }
@@ -346,8 +346,8 @@ func TestRevertTakesItsPathsOutOfTheChangeSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Revert("Brewfile", "new", "staged"); err != nil {
-		t.Fatal(err)
+	if got, err := c.Revert("Brewfile", "new", "staged"); err != nil || !slices.Equal(got, []string{"Brewfile", "new", "staged"}) {
+		t.Fatalf("reverted %q, %v", got, err)
 	}
 	if got := read(t, filepath.Join(root, "Brewfile")); got != "brew \"jq\"\n" {
 		t.Errorf("Brewfile %q", got)
@@ -366,15 +366,54 @@ func TestRevertTakesItsPathsOutOfTheChangeSet(t *testing.T) {
 	}
 }
 
-// Revert leaves a path changed before the writers ran, and one that the
-// path it reverts matches as a glob.
-func TestRevertLeavesWhatItWasNotAskedToOrDidNotWrite(t *testing.T) {
-	root, _ := sandbox(t)
-	glob := filepath.Join(root, "[B]rewfile")
+// globbed is sandbox with a pushed [B]rewfile, which as a glob matches
+// Brewfile, and returns the checkout and that file's path.
+func globbed(t *testing.T) (root, glob string) {
+	t.Helper()
+	root, _ = sandbox(t)
+	glob = filepath.Join(root, "[B]rewfile")
 	write(t, glob, "shared\n")
 	git(t, root, "add", "--all")
 	git(t, root, "commit", "-q", "-m", "glob")
 	git(t, root, "push", "-q")
+	return root, glob
+}
+
+// A path is no glob to the precondition, the commit or the unstaging: the
+// operator's change to a file it would match stops nothing, stays out of
+// the commit, and stays staged when the commit stops.
+func TestAPathIsNotAGlob(t *testing.T) {
+	root, glob := globbed(t)
+	brewfile := filepath.Join(root, "Brewfile")
+	write(t, brewfile, "the operator's\n")
+	c, err := Open(&fakeUI{}, root, []string{"[B]rewfile"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Edit(func(string) ([]string, error) {
+		write(t, glob, "changed\n")
+		return []string{"[B]rewfile"}, nil
+	})
+	git(t, root, "add", "Brewfile")
+	if err := c.Commit(Commit{Message: "m", Author: author()}); err == nil {
+		t.Fatal("committed with Brewfile staged")
+	}
+	if got := git(t, root, "diff", "--cached", "--name-only"); got != "Brewfile" {
+		t.Errorf("staged %q", got)
+	}
+	git(t, root, "reset", "-q")
+	if err := c.Commit(Commit{Message: "m", Author: author()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "show", "--format=", "--name-only", "HEAD"); got != "[B]rewfile" {
+		t.Errorf("committed %q", got)
+	}
+}
+
+// Revert leaves a path changed before the writers ran, and one that the
+// path it reverts matches as a glob.
+func TestRevertLeavesWhatItWasNotAskedToOrDidNotWrite(t *testing.T) {
+	root, glob := globbed(t)
 	c := edited(t, root, &fakeUI{})
 	conf := filepath.Join(root, "macelium.conf")
 	write(t, conf, "the operator's\n")
@@ -386,8 +425,8 @@ func TestRevertLeavesWhatItWasNotAskedToOrDidNotWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Revert("[B]rewfile", "macelium.conf"); err != nil {
-		t.Fatal(err)
+	if got, err := c.Revert("[B]rewfile", "macelium.conf"); err != nil || !slices.Equal(got, []string{"[B]rewfile"}) {
+		t.Fatalf("reverted %q, %v", got, err)
 	}
 	if got := git(t, root, "diff", "--name-only"); got != "Brewfile\nmacelium.conf" {
 		t.Errorf("changed %q", got)

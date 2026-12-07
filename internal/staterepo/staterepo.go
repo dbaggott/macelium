@@ -136,7 +136,7 @@ func upToDate(ui UI, root string) error {
 // changed returns which of the paths under root, all of them with none
 // named, differ from HEAD or are untracked, sorted.
 func changed(root string, paths ...string) ([]string, error) {
-	args := []string{"-C", root, "status", "--porcelain", "-z", "--untracked-files=all", "--"}
+	args := []string{"--literal-pathspecs", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all", "--"}
 	out, status := run.Output("git", append(args, paths...)...)
 	if status != 0 {
 		return nil, fmt.Errorf("git status in %s failed", root)
@@ -237,9 +237,9 @@ func (c *ChangeSet) Discard() error {
 
 // Revert reverts those of paths, relative to the root, that the change
 // set's writers changed to HEAD, in the index and the working tree, and
-// takes them out of the change set. It leaves any other path as it is, and
-// one it fails to revert in the change set.
-func (c *ChangeSet) Revert(paths ...string) error {
+// takes them out of the change set, returning them. It leaves any other
+// path as it is, and one it fails to revert in the change set.
+func (c *ChangeSet) Revert(paths ...string) (reverted []string, err error) {
 	var failed []string
 	for _, p := range paths {
 		if !slices.Contains(c.edited, p) {
@@ -252,8 +252,9 @@ func (c *ChangeSet) Revert(paths ...string) error {
 		is := func(q string) bool { return q == p }
 		c.edited = slices.DeleteFunc(c.edited, is)
 		c.paths = slices.DeleteFunc(c.paths, is)
+		reverted = append(reverted, p)
 	}
-	return revertFailure(failed)
+	return reverted, revertFailure(failed)
 }
 
 // revert restores path from HEAD, or removes it when HEAD does not have it.
@@ -359,7 +360,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	// What gate 1 scanned.
 	var scanned string
 	for {
-		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
+		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"--literal-pathspecs", "-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
 			return fmt.Errorf("git add in %s failed", c.Root)
 		}
 		if err := c.allowlistStaged(); err != nil {
@@ -479,10 +480,10 @@ func (c *ChangeSet) unstage() {
 		return
 	}
 	if _, status := run.Capture(nil, "git", "-C", c.Root, "rev-parse", "-q", "--verify", "HEAD"); status == 0 {
-		_, _ = run.Capture(nil, "git", append([]string{"-C", c.Root, "reset", "-q", "--"}, c.paths...)...)
+		_, _ = run.Capture(nil, "git", append([]string{"--literal-pathspecs", "-C", c.Root, "reset", "-q", "--"}, c.paths...)...)
 		return
 	}
-	_, _ = run.Capture(nil, "git", append([]string{"-C", c.Root, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"}, c.paths...)...)
+	_, _ = run.Capture(nil, "git", append([]string{"--literal-pathspecs", "-C", c.Root, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"}, c.paths...)...)
 }
 
 // gate1 scans what the commit would hold, tree being the index's.

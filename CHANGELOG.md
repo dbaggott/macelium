@@ -18,6 +18,8 @@ macelium refuses a state repo written to a newer contract than its own.
 - When you decline to go on editing a template or `modify_` script that `apply`
   opened to send a dotfile to all your Macs, the edit is undone. Before, the
   unfinished edit was committed along with anything else you sent.
+- Sending a file whose name holds `[`, `*` or `?` to all your Macs no longer
+  commits or reverts changes to other files that the name matches as a pattern.
 
 ## 0.51.2
 
