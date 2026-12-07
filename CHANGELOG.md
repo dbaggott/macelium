@@ -13,6 +13,12 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.51.7
+
+- When a cask can't be installed because another cask already provides its app,
+  and no `Brewfile` lists that other cask, `apply` says how to switch: uninstall
+  the other cask and skip the question, then run `macelium apply` again.
+
 ## 0.51.6
 
 - When Homebrew can't list its installed casks, `apply` no longer lets a cask in

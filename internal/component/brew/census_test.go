@@ -121,6 +121,34 @@ func checkAll(t *testing.T, env *component.Env) (*Component, []component.Item) {
 	return c, componenttest.Items(c)
 }
 
+const toSwitch = " To switch, uninstall example-app@beta and skip this, then run `macelium apply` again."
+
+func TestSaysHowToSwitchFromACaskNoBrewfileLists(t *testing.T) {
+	fakeMac(t)
+	for _, tt := range []struct{ name, shared, local, want string }{
+		{"unlisted", "", "", toSwitch},
+		{"shared", "cask \"example-app@beta\"\n", "", ""},
+		{"shared, by its tapped name", "cask \"me/tap/example-app@beta\"\n", "", ""},
+		{"local", "", "cask \"example-app@beta\"\n", ""},
+		{"local, by its tapped name", "", "cask \"me/tap/example-app@beta\"\n", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env, _ := oneApp(t, "cask", "", "another cask's")
+			componenttest.Write(t, env.Brewfile, "cask \"example-app\"\n"+tt.shared)
+			componenttest.Write(t, LocalBrewfile(env.Home), tt.local)
+			_, items := checkAll(t, env)
+			i := slices.IndexFunc(items, func(item component.Item) bool { return item.Key == "brew:cask:example-app" })
+			if i < 0 {
+				t.Fatalf("example-app is not asked about: %v", items)
+			}
+			want := "example-app can't be installed: example-app@beta already provides Example App." + tt.want
+			if items[i].Question != want {
+				t.Errorf("got %q\nwant %q", items[i].Question, want)
+			}
+		})
+	}
+}
+
 // R30 to R32 of https://github.com/dbaggott/macelium/issues/141.
 func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 	const (
@@ -162,7 +190,7 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 						case "by hand":
 							want = append(want, missingCask+replace)
 						case "another cask's":
-							want = append(want, missingCask+": example-app can't be installed: example-app@beta already provides Example App.")
+							want = append(want, missingCask+": example-app can't be installed: example-app@beta already provides Example App."+toSwitch)
 							never = append(never, "example-app")
 						default:
 							want = append(want, missingCask+": example-app can't be installed: the App Store already provides Example App.")
