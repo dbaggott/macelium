@@ -3,6 +3,8 @@ package macos
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -310,5 +312,72 @@ func TestAdoptingTouchIDOffForEveryMacDeletesEveryLine(t *testing.T) {
 	}
 	if got := c.Touches(env, []component.Item{*item}); len(got) != 1 || got[0] != "macos.sh" {
 		t.Errorf("touches %q", got)
+	}
+}
+
+// domainsComponent is the component with a settings list, no catalog, and a
+// defaults that exports every domain empty. calls returns the defaults
+// commands run since it was last called, the home folder written ~.
+func domainsComponent(t *testing.T, list string) (c *Component, env *component.Env, calls func() []string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	log := filepath.Join(home, "defaults.log")
+	componenttest.Stub(t, "defaults", `echo "$*" >>'`+log+`'
+echo '<plist version="1.0"><dict/></plist>'`)
+	componenttest.Stub(t, "killall", "exit 1")
+	componenttest.Stub(t, "pgrep", "exit 1")
+	path := filepath.Join(home, "macos.sh")
+	componenttest.Write(t, path, list)
+	c = NewComponent()
+	c.Catalog = nil
+	return c, &component.Env{Home: home, Repo: home, Settings: path}, func() []string {
+		data, _ := os.ReadFile(log)
+		_ = os.Remove(log)
+		return strings.Split(strings.TrimSpace(strings.ReplaceAll(string(data), home, "~")), "\n")
+	}
+}
+
+func TestCheckExportsAPreferencesFileOnce(t *testing.T) {
+	const both = "setting com.example.d k int 1\nsetting ~/Library/Preferences/com.example.d.plist j int 1\n"
+	for _, tc := range []struct {
+		list string
+		want []string
+	}{
+		{both, []string{"export com.example.d -"}},
+		{both + "sandboxed_app com.example.d Example\n", []string{"export com.example.d -", "export ~/Library/Preferences/com.example.d.plist -"}},
+		{strings.ReplaceAll(both, "setting", "setting --current-host"), []string{"-currentHost export com.example.d -", "-currentHost export ~/Library/Preferences/com.example.d.plist -"}},
+	} {
+		c, env, calls := domainsComponent(t, tc.list)
+		if err := os.MkdirAll(filepath.Join(env.Home, "Library/Containers/com.example.d/Data/Library/Preferences"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		c.Check(env, false)
+		if got := calls(); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%q: ran %q, want %q", tc.list, got, tc.want)
+		}
+		if len(c.macos.Items) != 2 {
+			t.Errorf("%q: items %+v", tc.list, c.macos.Items)
+		}
+	}
+}
+
+func TestAContainerPathSettingIsItsSandboxedApps(t *testing.T) {
+	const container = "~/Library/Containers/com.example.d/Data/Library/Preferences"
+	c, env, calls := domainsComponent(t, "setting "+container+"/com.example.d.plist k int 1\nsandboxed_app com.example.d Example\n")
+	c.Check(env, false)
+	if len(c.macos.Items) != 0 || len(c.notes) != 1 {
+		t.Errorf("with no container: items %+v, notes %q", c.macos.Items, c.notes)
+	}
+	if err := os.MkdirAll(strings.Replace(container, "~", env.Home, 1), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls()
+	if err := c.Write(&componenttest.Executor{}, env); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"export " + container + "/com.example.d.plist -", "write " + container + "/com.example.d.plist k -int 1"}
+	if got := calls(); !reflect.DeepEqual(got, want) {
+		t.Errorf("ran %q, want %q", got, want)
 	}
 }
