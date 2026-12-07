@@ -331,6 +331,41 @@ func TestDiscardRunsTheUndosOnceUnlessCommitted(t *testing.T) {
 	}
 }
 
+// Revert restores a path HEAD has, removes one it does not, staged or not,
+// and takes them out of the change set, leaving its other paths.
+func TestRevertTakesItsPathsOutOfTheChangeSet(t *testing.T) {
+	root, _ := sandbox(t)
+	c := edited(t, root, &fakeUI{})
+	err := c.Run(func(root string) error {
+		for _, p := range []string{"kept", "new", "staged"} {
+			write(t, filepath.Join(root, p), "new\n")
+		}
+		git(t, root, "add", "staged")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Revert("Brewfile", "new", "staged"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, filepath.Join(root, "Brewfile")); got != "brew \"jq\"\n" {
+		t.Errorf("Brewfile %q", got)
+	}
+	if got := git(t, root, "status", "--porcelain"); got != "?? kept" {
+		t.Errorf("status %q", got)
+	}
+	if got := c.Paths(); !slices.Equal(got, []string{"kept"}) {
+		t.Errorf("paths %q", got)
+	}
+	if err := c.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "status", "--porcelain"); got != "" {
+		t.Errorf("status after the discard %q", got)
+	}
+}
+
 // An external writer's change set is what was clean before it ran and is
 // changed after.
 func TestRunTakesWhatTheWriterChanged(t *testing.T) {

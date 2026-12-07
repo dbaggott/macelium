@@ -366,6 +366,10 @@ type StateWriter interface {
 	// Run runs an external writer: what it changed is every path that was
 	// clean before it ran and is changed after.
 	Run(write func(root string) error) error
+	// Revert puts paths, relative to the root, back as HEAD has them and
+	// takes them out of the change set. It is for a refused item's own
+	// files, since it drops every other item's edits to them too.
+	Revert(paths ...string) error
 	// OnDiscard registers what undoes a writer's effect outside the root
 	// when the change set is discarded.
 	OnDiscard(undo func() error)

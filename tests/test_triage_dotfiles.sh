@@ -114,6 +114,30 @@ test_triage_dotfiles_offers_to_edit_a_modify_script_again_while_its_target_still
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
 }
 
+test_triage_dotfiles_leaves_a_declined_template_edit_out_of_the_commit_of_another_adoption() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_config/app/greeting.tmpl $'{{ .greeting }}\n' \
+    home/dot_config/app/plain $'shared\n'
+  mkdir -p "$HOME/.config/app"
+  printf 'hi there\n' >"$HOME/.config/app/greeting"
+  printf 'shared\nmine\n' >"$HOME/.config/app/plain"
+  export STUB_CHEZMOI_STATUS=$'MM .config/app/greeting\nMM .config/app/plain\n' STUB_CHEZMOI_RECHECK='MM .config/app/greeting' \
+    STUB_CHEZMOI_SOURCES=$'.config/app/greeting\tdot_config/app/greeting.tmpl\n.config/app/plain\tdot_config/app/plain'
+  export_author
+  editor_stub
+  local before files
+  before=$(remote_commits)
+  # Both adopted for all Macs (e, m, m), then, after the go-ahead, the
+  # template's edit not made again (n).
+  run_tty e m m y n y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$sandbox/edited") == "$state/home/dot_config/app/greeting.tmpl" ]] || fail "the editor got: $(cat "$sandbox/edited")"
+  assert_order "$out" "Not adopted: MM .config/app/greeting" "Apply complete"
+  [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
+  files=$(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)
+  [[ $files == home/dot_config/app/plain ]] || fail "the commit holds: $files"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "uncommitted: $(git -C "$state" status --porcelain)"
+}
+
 test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_mac_only() {
   dotfile .zshrc dot_zshrc $'shared\nsource ~/.zshrc.local\n' $'shared\nexport A=1\nsource ~/.zshrc.local\nexport B=2\n'
   local before

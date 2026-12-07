@@ -175,7 +175,7 @@ test_triage_mise_converges_no_dotfile_for_an_adoption_of_files_chezmoi_does_not_
   assert_not_contains "$out" "Bringing this Mac's dotfiles in line"
 }
 
-test_triage_mise_converges_no_template_whose_declined_edit_was_committed_beside_another_adoption() {
+test_triage_mise_converges_no_template_whose_edit_was_declined_beside_another_adoption() {
   missing_go
   mkdir -p "$state/home/dot_config/app"
   printf '{{ .greeting }}\n' >"$state/home/dot_config/app/greeting.tmpl"
@@ -200,7 +200,7 @@ test_triage_mise_converges_no_template_whose_declined_edit_was_committed_beside_
   assert_contains "$out" "still differs from its edited source"
   local files
   files=$(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD | sort | tr '\n' ' ')
-  [[ $files == "home/dot_config/app/greeting.tmpl home/dot_config/mise/config.toml " ]] || fail "the commit holds: $files"
+  [[ $files == "home/dot_config/mise/config.toml " ]] || fail "the commit holds: $files"
   assert_contains "$STUB_LOG" "chezmoi apply --force $(shared_config)"
   if grep "chezmoi apply" "$STUB_LOG" | grep -qF "$HOME/.config/app/greeting"; then
     fail "the template's target was forced: $(grep "chezmoi apply" "$STUB_LOG")"

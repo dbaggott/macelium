@@ -221,15 +221,8 @@ func (c *ChangeSet) OnDiscard(undo func() error) {
 func (c *ChangeSet) Discard() error {
 	var failed []string
 	for _, p := range c.edited {
-		if _, status := run.Capture(nil, "git", "-C", c.Root, "cat-file", "-e", "HEAD:"+p); status == 0 {
-			if out, status := run.Capture(nil, "git", "-C", c.Root, "restore", "--source=HEAD", "--staged", "--worktree", "--", p); status != 0 {
-				failed = append(failed, p+": "+out)
-			}
-			continue
-		}
-		_, _ = run.Capture(nil, "git", "-C", c.Root, "rm", "-q", "--cached", "--ignore-unmatch", "--", p)
-		if err := os.Remove(filepath.Join(c.Root, p)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			failed = append(failed, p+": "+err.Error())
+		if err := c.revert(p); err != nil {
+			failed = append(failed, err.Error())
 		}
 	}
 	undos := c.undos
@@ -239,10 +232,47 @@ func (c *ChangeSet) Discard() error {
 			failed = append(failed, err.Error())
 		}
 	}
-	if len(failed) > 0 {
-		return errors.New("reverting failed: " + strings.Join(failed, "; "))
+	return revertFailure(failed)
+}
+
+// Revert reverts paths, relative to the root, to HEAD, in the index and the
+// working tree, and takes them out of the change set. Whatever is
+// uncommitted in them is lost, so it is for paths that were clean when the
+// change set opened. One it fails to revert stays in the change set.
+func (c *ChangeSet) Revert(paths ...string) error {
+	var failed []string
+	for _, p := range paths {
+		if err := c.revert(p); err != nil {
+			failed = append(failed, err.Error())
+			continue
+		}
+		is := func(q string) bool { return q == p }
+		c.edited = slices.DeleteFunc(c.edited, is)
+		c.paths = slices.DeleteFunc(c.paths, is)
+	}
+	return revertFailure(failed)
+}
+
+// revert restores path from HEAD, or removes it when HEAD does not have it.
+func (c *ChangeSet) revert(path string) error {
+	if _, status := run.Capture(nil, "git", "-C", c.Root, "cat-file", "-e", "HEAD:"+path); status == 0 {
+		if out, status := run.Capture(nil, "git", "-C", c.Root, "restore", "--source=HEAD", "--staged", "--worktree", "--", path); status != 0 {
+			return errors.New(path + ": " + out)
+		}
+		return nil
+	}
+	_, _ = run.Capture(nil, "git", "-C", c.Root, "rm", "-q", "--cached", "--ignore-unmatch", "--", path)
+	if err := os.Remove(filepath.Join(c.Root, path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New(path + ": " + err.Error())
 	}
 	return nil
+}
+
+func revertFailure(failed []string) error {
+	if len(failed) == 0 {
+		return nil
+	}
+	return errors.New("reverting failed: " + strings.Join(failed, "; "))
 }
 
 func union(a, b []string) []string {
