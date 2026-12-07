@@ -23,10 +23,10 @@ test_apply_log_records_each_choice_the_go_ahead_and_the_outcome() {
   mkdir -p "$STUB_DEFAULTS_DIR"
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>speed</key><integer>5</integer></dict></plist>\n' \
     >"$STUB_DEFAULTS_DIR/com.example.log.plist"
-  # The file's section uses the repo's version; the Homebrew items are gone
-  # through one at a time, firefox kept for all Macs and extra for this Mac
+  # The file's section uses the repo's version; the Homebrew items are decided
+  # in the list, firefox kept for all Macs and extra for this Mac
   # only; the macOS section is skipped; then the go-ahead and the review.
-  run_tty r e m l s y y -- "$tool" apply
+  run_tty r e mjl s y y -- "$tool" apply
   assert_status 0
   local log
   log=$(apply_log)
@@ -45,7 +45,7 @@ test_apply_log_records_an_editor_offer_and_the_stop_with_no_restore_after_them()
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r e m y n -- "$tool" apply
+  run_tty r e m '' y n -- "$tool" apply
   assert_status 1
   local log
   log=$(apply_log)
@@ -93,7 +93,7 @@ test_apply_log_never_holds_a_settings_values() {
   export_author
   # Kept for all Macs, which the declaration spanning lines refuses; the
   # editor is declined.
-  run_tty e m y n -- "$tool" apply
+  run_tty e m '' y n -- "$tool" apply
   assert_status 1
   assert_contains "$out" "currentQZX"
   local log

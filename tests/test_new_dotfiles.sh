@@ -255,7 +255,7 @@ test_new_dotfiles_adds_files_while_taking_the_repos_version_of_the_only_other() 
 test_new_dotfiles_keep_the_moved_lines_when_a_script_rewrites_the_file() {
   new_mac home/run_once_rewrite.sh $'#!/bin/sh\necho a=1 >~/.zshrc\n'
   home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
-  run_tty r m y y -- "$tool" apply
+  run_tty m r y y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "it was edited while apply ran"
   [[ $(cat "$HOME/.zshrc") == a=1 ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"

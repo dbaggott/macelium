@@ -258,10 +258,18 @@ func (s *Session) anyDiffers(warnings []string) bool {
 // job. ok is false when nothing is to run, with status the exit status, having
 // said why.
 func (s *Session) triage() (decisions []component.Decision, status int, ok bool) {
-	decisions, status, ok = s.decide(sections(s.triageItems()))
+	items := s.triageItems()
+	decisions, status, ok = s.decide(sections(items))
 	if !ok {
 		return nil, status, false
 	}
+	// Apply works in the order the checks found the items, whatever order the
+	// screens asked in.
+	at := map[string]int{}
+	for i, item := range items {
+		at[itemRef(item)] = i
+	}
+	slices.SortStableFunc(decisions, func(a, b component.Decision) int { return at[itemRef(a.Item)] - at[itemRef(b.Item)] })
 	var upgrades []component.Decision
 	if items := s.upgradeItems(); len(items) > 0 {
 		var answer string

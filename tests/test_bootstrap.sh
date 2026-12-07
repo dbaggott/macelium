@@ -249,7 +249,7 @@ test_logged_step_returns_at_once_when_its_command_does() {
 test_bootstrap_runs_each_script_as_a_step_of_its_own_after_the_files() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$' A .zshrc\n R .local/run once/setup.sh\n R .local/other.sh\n'
-  run_tty r y -- "$harness" __bootstrap "$state"
+  run_tty r r y -- "$harness" __bootstrap "$state"
   assert_status 0
   # The log joins arguments with spaces, so it shows a split path as one
   # apply line for each fragment.
@@ -272,7 +272,7 @@ test_bootstrap_goes_on_past_a_failed_script_and_lists_it() {
 test_bootstrap_runs_the_scripts_after_the_files_fail() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$' A .zshrc\n R .local/first.sh\n' STUB_CHEZMOI_APPLY_FAILS=1
-  run_tty r y -- "$harness" __bootstrap "$state"
+  run_tty r r y -- "$harness" __bootstrap "$state"
   assert_status 1
   assert_order "$STUB_LOG" "chezmoi apply --force --exclude scripts" "chezmoi apply --force $HOME/.local/first.sh"
 }
@@ -416,7 +416,7 @@ test_bootstrap_asks_about_touch_id_for_sudo_as_a_setting_and_skipping_leaves_it_
   export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "── macOS settings (1)" "Touch ID for sudo" "No changes made." "This Mac is connected to state"
+  assert_order "$out" "── macOS settings ─" "Touch ID for sudo" "No changes made." "This Mac is connected to state"
   assert_not_contains "$out" "Enable Touch ID for sudo"
   [[ ! -e $sandbox/sudo_local ]] || fail "Touch ID was turned on after it was skipped"
 }
@@ -461,8 +461,8 @@ test_bootstrap_changes_nothing_before_the_go_ahead() {
   unset_mac
   run_tty r r r n -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "STUB chezmoi init" "1 file differs · 1 Homebrew item differs · 1 macOS setting differs." "── Files (1)" "── Homebrew (1)" \
-    "── macOS settings (1)" "── Ready to apply" "Go ahead?" "No changes made." "This Mac is connected to state: run \`macelium apply\` to go on."
+  assert_order "$out" "STUB chezmoi init" "1 file differs · 1 Homebrew item differs · 1 macOS setting differs." "── Files ─" "── Homebrew ─" \
+    "── macOS settings ─" "── Ready to apply" "Go ahead?" "No changes made." "This Mac is connected to state: run \`macelium apply\` to go on."
   assert_not_contains "$out" "How do you want to set up this Mac?"
   assert_not_contains "$out" "Setup complete"
   assert_changed_nothing
@@ -634,7 +634,7 @@ test_setup_offers_the_self_upgrade_once_and_kept_back_still_runs_its_own_line() 
   make_outdated_self_listed
   export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello' STUB_BREW_UNMET='Service macelium needs to be started.'
   chezmoi_config "$state"
-  run_tty p --after "Set it up again from there" '' --after "── Homebrew (1)" r u y -- "$tool" setup
+  run_tty p --after "Set it up again from there" '' --after "── Homebrew ─" r u y -- "$tool" setup
   assert_status 0
   [[ $(grep -c "0.99.0 available" "$out") == 1 ]] || fail "the upgrade was offered $(grep -c "0.99.0 available" "$out") times"
   assert_order "$out" "── Homebrew upgrades (1)" "hello" "==> Starting macelium's drift check" "── Manual steps" "macelium will check for drift in the background." "Setup complete"

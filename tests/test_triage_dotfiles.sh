@@ -185,10 +185,10 @@ test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write
   export STUB_CHEZMOI_STATUS=$'MM .secret\nMM .external\n R setup.sh\nMD .old\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
   # The external's source path names no file, as chezmoi's does.
   export STUB_CHEZMOI_SOURCES=$'.secret\tencrypted_dot_secret.age\n.external\tdot_external\nsetup.sh\trun_setup.sh\n.old\tdot_old'
-  run_tty e s s s s s -- "$tool" apply
+  run_tty e s s s s e s -- "$tool" apply
   assert_status 0
   local offers
-  offers=$(grep -A1 -xE "    (Use state's version|Update this Mac from state)  r" "$out" | grep -cx "    Skip for now  s")
+  offers=$(grep -A1 -xE "    (Use state's version|Update this Mac from state|Run it)  r" "$out" | grep -cx "    Skip for now  s")
   [[ $offers == 5 ]] || fail "$offers items offer the repo's version, then Skip"
   assert_not_contains "$out" "Keep this Mac's version"
 }
@@ -198,7 +198,7 @@ test_triage_dotfiles_asks_about_a_stale_config_on_its_own_and_restores_it_with_c
   export STUB_CHEZMOI_STATUS=$' M .zshrc\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
   run_tty r r y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1.   ~/.zshrc           changed in state" "2.   chezmoi's config   from an older config template (asked on its own)" "Update 1 file on this Mac from state, and go through the other 1  r" \
+  assert_order "$out" "1.   ~/.zshrc   changed in state" "Update it on this Mac from state  r" "1.   chezmoi's config   from an older config template (asked on its own)" \
     "1 of 1 · chezmoi's config · from an older config template" "rendered from an older config template → the config template as it is" \
     "Skip for now  s" "Ready to apply" "Use what's saved in state" "    ~/.zshrc" "    chezmoi's config" \
     "Go ahead?" "Apply complete"
@@ -244,9 +244,9 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
   run_tty m n -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Files (1)" "1.   ~/.config/app/plain   ⚠ edited on both sides" \
-    "Update this file on this Mac from state (⚠ loses edits on this Mac)  r" \
-    "Update this file in state from this Mac (⚠ loses edits in state)  m" \
+  assert_order "$out" "── Files ─" "1.   ~/.config/app/plain   ⚠ edited on both sides" \
+    "Update it on this Mac from state (⚠ loses edits on this Mac)  r" \
+    "Update it in state from this Mac (⚠ loses edits in state)  m" \
     "── Ready to apply" "Save in state" "    ~/.config/app/plain" \
     "✔ Stop, change nothing"
   assert_contains "$sandbox/typescript" $'~/.config/app/plain   \033[1m\033[33m⚠\033[0m edited on both sides'
@@ -418,7 +418,7 @@ test_triage_dotfiles_asks_about_a_file_chezmoi_never_wrote_on_its_own_and_keeps_
   export_author
   run_tty m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Files (1)" "1.   ~/.zshrc   already on this Mac, differs from state" \
+  assert_order "$out" "── Files ─" "1.   ~/.zshrc   already on this Mac, differs from state" \
     "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "Use state's version  r" "Use this Mac's version, and save it in state  m" \
     "── Ready to apply" "Save in state" "    ~/.zshrc" "Apply complete"
   assert_not_contains "$out" "changed in state"

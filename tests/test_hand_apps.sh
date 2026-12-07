@@ -63,17 +63,17 @@ assert_plan_clean() {
 
 requests() { grep -c '^curl ' "$STUB_LOG"; }
 
-test_hand_apps_are_reported_and_asked_about_with_their_casks_description() {
+test_hand_apps_are_reported_and_asked_about_as_a_group_of_their_own() {
   hand_state $'brew "hello"\n'
   hand_app "Example App" com.example.app 2.0
   run plan
   assert_status 2
-  assert_order "$out" "── Homebrew (1)" "1.   app Example App (cask example-app)" "0 to change, 0 to upgrade, 1 undecided."
-  run_tty e s -- "$tool" apply
+  assert_order "$out" "── Homebrew ─" "1.   app Example App (cask example-app)" "0 to change, 0 to upgrade, 1 undecided."
+  run_tty e us -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── 1 of 1 · Homebrew" "app Example App (cask example-app)" "An example" "Add this app to state, and let Homebrew manage it  m" \
-    "Let Homebrew manage this app, on this Mac only  l" "Ignore this app on this Mac  i" "Skip for now  s"
-  assert_not_contains "$out" "Uninstall"
+  assert_order "$out" "Apps you installed yourself (1)" "app Example App (cask example-app)" "Add it to state, and let Homebrew manage it  m" \
+    "Let Homebrew manage it, on this Mac only  l" "Ignore it on this Mac  i" "Decide each  e" "Skip for now  s" "m add · l this Mac only · i ignore · s skip"
+  assert_not_contains "$out" "ninstall"
   run_due_notify
   assert_status 2
   assert_contains "$STUB_LOG" "1 Homebrew item differs."
@@ -110,7 +110,7 @@ test_hand_apps_leaves_out_what_it_cannot_take_over_or_ignore() {
   hand_app Second com.example.second 1.0
   run plan
   assert_status 2
-  assert_contains "$out" "── Homebrew (1)"
+  assert_contains "$out" "── Homebrew ─"
   # Not when casks install apps elsewhere, or with the installed casks unknown.
   mkdir -p "$HOME/.config/macelium"
   echo 'cask_args appdir: "~/Applications"' >"$(local_brewfile)"
@@ -127,7 +127,7 @@ test_hand_apps_a_store_app_of_the_same_name_is_not_the_one_listed() {
   store_app "Example App" com.example.app 1234
   run plan
   assert_status 2
-  assert_contains "$out" "App Example App needs to be installed."
+  assert_contains "$out" "1.   App Example App"
   assert_not_contains "$out" "(asked on its own)"
   assert_contains "$out" "1 to change"
 }
@@ -141,7 +141,7 @@ test_hand_apps_added_to_all_macs_are_taken_over_once_published() {
   assert_not_contains "$STUB_LOG" "brew install"
   run_tty m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Add all 2 Homebrew items to state  m" "Ignore all 2 Homebrew items on this Mac  i" "Add to state" \
+  assert_order "$out" "Add both to state, and let Homebrew manage them  m" "Let Homebrew manage both, on this Mac only  l" "Ignore both on this Mac  i" "Add to state" \
     "==> brew install --cask --adopt example-app" "==> brew install --cask --adopt updates" "Apply complete"
   [[ $(git -C "$sandbox/state.git" show HEAD:Brewfile) == $'brew "hello"\ncask "example-app"\ncask "updates"' ]] || fail "not published"
   assert_plan_clean
@@ -150,7 +150,7 @@ test_hand_apps_added_to_all_macs_are_taken_over_once_published() {
 test_hand_apps_added_to_this_mac_are_taken_over_and_stay_out_of_the_state_repo() {
   hand_state $'brew "hello"\n'
   hand_app "Example App" com.example.app 2.0
-  run_tty e l y -- "$tool" apply
+  run_tty e l '' y -- "$tool" apply
   assert_status 0
   assert_order "$STUB_LOG" "skips casks: example-app" "brew install --cask --adopt example-app"
   [[ $(cat "$(local_brewfile)") == 'cask "example-app"' && $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "listed elsewhere"
@@ -181,7 +181,7 @@ test_hand_apps_of_another_version_are_in_no_bulk_choice_and_ask_whether_to_repla
   different_version
   run_tty m m r y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "app Example App (cask example-app) (asked on its own)" "Add 1 Homebrew item to state, and go through the other 1  m" \
+  assert_order "$out" "Apps you installed yourself (1)" "Add it to state, and let Homebrew manage it  m" "app Example App (cask example-app) (asked on its own)" \
     "Add this app to state, and let Homebrew manage it  m" "you have 1.0, Homebrew has 2.0." "Replace it with Homebrew's 2.0  r" \
     "Keep your copy, and ignore this app on this Mac  i" "Skip for now  s" "── Ready to apply" "Add to state" "app Example App" "Replace with Homebrew's version" "app Example App"
   assert_not_contains "$out" "Ignore all"
@@ -207,7 +207,7 @@ test_hand_apps_kept_after_adding_to_all_macs_are_ignored_once_published() {
 
 test_hand_apps_kept_after_adding_to_this_mac_are_ignored() {
   different_version
-  run_tty e l i s y -- "$tool" apply
+  run_tty s l i y -- "$tool" apply
   assert_status 0
   assert_not_contains "$(local_brewfile)" example-app
   [[ $(cat "$(record)") == $'app:com.example.app\tExample App' ]] || fail "not ignored"
@@ -215,7 +215,7 @@ test_hand_apps_kept_after_adding_to_this_mac_are_ignored() {
 
 test_hand_apps_skipped_at_the_question_about_their_version_are_left_undecided() {
   different_version
-  run_tty e l s s -- "$tool" apply
+  run_tty s l s -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes made."
   assert_not_contains "$STUB_LOG" "brew install"
@@ -228,7 +228,7 @@ test_hand_apps_skipped_at_the_question_about_their_version_are_left_undecided() 
 test_hand_apps_stay_ignored_when_the_cask_is_renamed_or_the_app_comes_from_the_store() {
   hand_state $'brew "hello"\n'
   hand_app "Example App" com.example.app 2.0
-  run_tty e i y -- "$tool" apply
+  run_tty e i '' y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(record)") == $'app:com.example.app\tExample App' ]] || fail "ignored: $(cat "$(record)")"
   casks 'renamed|Example App|2.0||An example|com.example.app|'
@@ -245,10 +245,9 @@ test_hand_apps_ignored_then_unchecked_in_config_ignored_are_reported_again() {
   hand_app Second com.example.second 1.0
   store_app "From Store" com.example.store 1234
   echo me.extension >"$HOMEBREW_MAC/extensions"
-  # The bulk Ignore leaves the App Store app and the extension to be added.
-  run_tty i l l y -- "$tool" apply
+  run_tty l i y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Ignore 2 Homebrew items on this Mac, and go through the other 2  i" "── 1 of 2 · Homebrew" "── 2 of 2 · Homebrew"
+  assert_order "$out" "On this Mac, not in state (2)" "✔ Keep both on this Mac only" "Apps you installed yourself (2)" "✔ Ignore both on this Mac"
   [[ $(sort "$(record)") == $'app:com.example.app\tExample App\napp:com.example.second\tSecond' ]] || fail "ignored: $(cat "$(record)")"
   assert_plan_clean
   run_tty " " -- "$tool" config ignored
@@ -323,7 +322,7 @@ test_hand_apps_fetch_the_list_at_most_daily_and_only_for_an_app_with_no_cask() {
 test_hand_apps_never_install_a_store_entry_over_another_copy() {
   hand_state $'brew "hello"\nmas "Example App", id: 1234\nmas "Other", id: 99\n'
   hand_app "Example App" com.example.app 2.0
-  run_tty e s r y -- "$tool" apply
+  run_tty r s y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Example App can't be installed from the App Store: this Mac already has a copy." "Ignore this app on this Mac  i" \
     "Remove this app from state  m" "Skip for now  s"
@@ -381,7 +380,7 @@ test_hand_apps_matched_by_file_name_alone_are_in_no_bulk_choice() {
   hand_app Second com.example.second 1.0
   run_tty m m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "app Unsure (cask unsure) (asked on its own)" "Add 1 Homebrew item to state, and go through the other 1  m" \
+  assert_order "$out" "Apps you installed yourself (1)" "Add it to state, and let Homebrew manage it  m" "app Unsure (cask unsure) (asked on its own)" \
     "Perhaps another app" "Add this app to state, and let Homebrew manage it  m" "── Ready to apply"
   assert_not_contains "$out" "Ignore all"
   assert_contains "$STUB_LOG" "brew install --cask --adopt unsure"
@@ -416,7 +415,7 @@ test_hand_apps_a_failed_uninstall_untap_or_pin_leaves_the_rest_to_run() {
   sed -i '' '2i\
 case "$*" in "uninstall jq" | "untap a/tap" | "pin --formula hello") echo "brew $*" >>"$STUB_LOG"; echo "Error: no" >\&2; exit 1 ;; esac
 ' "$sandbox/bin/brew"
-  run_tty e u u u u r r y -- "$tool" apply
+  run_tty e ujujuju r y -- "$tool" apply
   assert_status 1
   assert_order "$STUB_LOG" "brew pin --formula hello" "brew pin --formula node" "brew uninstall jq" "brew uninstall wget" \
     "brew untap a/tap" "brew untap b/tap" "mise -C"
@@ -427,7 +426,7 @@ case "$*" in "uninstall jq" | "untap a/tap" | "pin --formula hello") echo "brew 
 test_hand_apps_a_failed_take_over_leaves_the_rest_to_run() {
   different_version
   export HOMEBREW_REFUSES="--force"
-  run_tty e l r l y -- "$tool" apply
+  run_tty l l r y -- "$tool" apply
   assert_status 1
   assert_order "$STUB_LOG" "brew bundle --file=-" "brew install --cask --force example-app" "brew install --cask --adopt second" "mise -C"
   assert_contains "$out" "── Failed (1)"
@@ -461,7 +460,7 @@ first_mac() {
   run_tty "$down" https://git.example.org/me/new '' '' '' e "$down " y -- "$harness" setup
   assert_status 0
   assert_order "$out" "✔ This Mac is captured in" "Next, run \`macelium apply\`. It goes through what still differs on this Mac,"
-  run_tty e m l i m l e m y y -- "$tool" apply
+  run_tty e mjl e mjlji m y y -- "$tool" apply
   assert_status 0
 }
 
@@ -495,7 +494,7 @@ second_mac() {
   : >"$STUB_LOG"
   hand_app "Example App" com.example.app 1.0
   [[ -z ${own_copy:-} ]] || hand_app "$own_copy" com.example.store 1.0
-  run_tty --after "── Homebrew (5)" r "$@" -- "$harness" setup https://git.example.org/me/new
+  run_tty --after "── Homebrew ─" r "$@" -- "$harness" setup https://git.example.org/me/new
   assert_status 0
   assert_order "$out" "Homebrew can't take over your copy of Example App: you have 1.0, Homebrew has 2.0." "── Ready to apply" "Setup complete"
   [[ $(sort "$HOMEBREW_MAC/formulae") == $'dbaggott/tap/macelium\nhello\nmas' ]] || fail "formulae: $(cat "$HOMEBREW_MAC/formulae")"
@@ -554,9 +553,9 @@ test_hand_apps_an_added_apps_ignore_that_cannot_be_recorded_stops_before_any_ins
     chmod 400 "$(record)"
     : >"$STUB_LOG"
     if [[ $run == apply ]]; then
-      run_tty r e m i r y y -- "$harness" apply
+      run_tty m i r y y -- "$harness" apply
     else
-      run_tty r e m i r y y -- "$harness" __bootstrap "$state"
+      run_tty m i r y y -- "$harness" __bootstrap "$state"
     fi
     assert_status 1
     assert_order "$out" "Commit this and push it to" "stopped: couldn't write ~/.config/macelium/ignored" "permission denied" \

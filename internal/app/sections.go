@@ -448,12 +448,16 @@ func (s *Session) decideRows(g reconcile.Group, items []component.Item) ([]compo
 	var decisions []component.Decision
 	if len(rows) > 0 {
 		var list term.AnswerList
-		for _, a := range g.RowAnswers(s.shownRepoName(), areSettings(rows)) {
-			list.Answers = append(list.Answers, term.Answer{Key: a.Key, Hint: a.Hint, Label: a.Label, Color: sideColor(a.Key)})
-		}
+		offered := ""
 		for _, item := range rows {
 			allowed, start := g.Row(item)
+			offered += allowed
 			list.Rows = append(list.Rows, term.AnswerRow{Item: g.Name(item), Allowed: allowed, Start: start})
+		}
+		for _, a := range g.RowAnswers(s.shownRepoName(), areSettings(rows)) {
+			if strings.IndexByte(offered, a.Key) >= 0 {
+				list.Answers = append(list.Answers, term.Answer{Key: a.Key, Hint: a.Hint, Label: a.Label, Color: sideColor(a.Key)})
+			}
 		}
 		answers, ok := s.each(list)
 		if !ok {

@@ -85,19 +85,19 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   chmod +x "$dir/pre-commit" "$dir/pre-push"
   run plan
   assert_status 2
-  assert_order "$out" "── Guard hooks (2)" "1.   pre-commit hook   replaced by another hook" "2.   pre-push hook     replaced by another hook"
+  assert_order "$out" "── Guard hooks ─" "1.   pre-commit hook   replaced by another hook" "2.   pre-push hook     replaced by another hook"
   # A hook not macelium's is asked about on its own, and reinstalling it is
   # the default.
   run_tty '' r y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Guard hooks (2)" "pre-commit hook   replaced by another hook" \
+  assert_order "$out" "── Guard hooks ─" "pre-commit hook   replaced by another hook" \
     "── 1 of 2 · pre-commit hook · replaced by another hook" \
     "macelium's pre-commit hook protects against accidentally committing secrets into source control. Another hook has replaced it:" \
     "❯ Reinstall macelium's hook, and keep the other one running as" "Skip for now, leaving commits unchecked  s" \
     "── 2 of 2 · pre-push hook · replaced by another hook" "Skip for now, leaving pushes unchecked  s" \
     "Install" "pre-commit hook" "Go ahead?"
   assert_not_contains "$out" "replaced by another hook → "
-  assert_not_contains "$out" "Decide each separately"
+  assert_not_contains "$out" "Decide each"
   grep -qx '# macelium-guard v[0-9]*' "$dir/pre-commit" || fail "pre-commit is not macelium's"
   grep -qF 'own pre-commit' "$dir/pre-commit.local" || fail "pre-commit.local is not the own hook"
   : >"$STUB_LOG"
@@ -138,7 +138,7 @@ test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
     if ((${#answers[@]} == 1)); then
       assert_order "$out" "── Installed without asking (1)" "1.   pre-push hook   $want" "Plan: 1 to change"
     else
-      assert_order "$out" "── Guard hooks (1)" "1.   pre-push hook   $want" "Plan: 1 to change"
+      assert_order "$out" "── Guard hooks ─" "1.   pre-push hook   $want" "Plan: 1 to change"
     fi
     run_due_notify
     assert_contains "$out" " guard=drift notified="
@@ -170,7 +170,7 @@ assert_guard_writes_nothing_in() {
   assert_contains "$out" "Plan: 0 to change, 0 to upgrade, 2 undecided."
   run_tty -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Guard hooks (2)" "put the hook in $dir yourself) (skipped)" "No changes made."
+  assert_order "$out" "── Guard hooks ─" "put the hook in $dir yourself) (skipped)" "No changes made."
   [[ ! -e $dir/pre-commit && ! -e $dir/pre-push ]] || fail "it wrote in $dir"
 }
 
@@ -183,7 +183,7 @@ test_guard_writes_nothing_where_core_hooks_path_is_set_globally() {
   git config --global core.hooksPath "$HOME/hooks"
   assert_guard_writes_nothing_in "$HOME/hooks" "core.hooksPath is set in git's global config"
   run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "==> Connecting this Mac to state" "Not installed: pre-commit: missing from $HOME/hooks" "── Guard hooks (2)" "(skipped)"
+  assert_order "$out" "==> Connecting this Mac to state" "Not installed: pre-commit: missing from $HOME/hooks" "── Guard hooks ─" "(skipped)"
 }
 
 test_guard_writes_nothing_where_core_hooks_path_is_inside_the_work_tree() {
@@ -239,7 +239,7 @@ test_guard_skips_a_hook_it_cannot_install_and_still_commits_an_adoption() {
   before=$(git --git-dir="$sandbox/state.git" rev-list --count HEAD)
   run_tty m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Guard hooks (1)" "merge them into $dir/pre-push.local and remove $dir/pre-push before reinstalling (skipped)" \
+  assert_order "$out" "── Guard hooks ─" "merge them into $dir/pre-push.local and remove $dir/pre-push before reinstalling (skipped)" \
     "Add to state" "brew: cask firefox" "Skip for now" "pre-push hook" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "==> Guard hooks"
   [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == $((before + 1)) ]] || fail "the adoption was not pushed"

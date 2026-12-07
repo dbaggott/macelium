@@ -182,19 +182,19 @@ drift_state() {
 test_plan_prints_the_section_lists_apply_prints_before_its_questions() {
   drift_state
   # Each section skipped, the upgrade chosen, and the go-ahead declined.
-  run_tty --after "Decide each separately" s s s u n -- "$tool" apply
+  run_tty --after "Decide each" s s s u n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes made."
   local applied planned
   applied=$(section_lists "$sandbox/typescript")
-  [[ $applied == *$'\033[1m── Files (2) '* && $applied == *'── Homebrew upgrades (1) '* ]] || fail "apply's lists: $applied"
+  [[ $applied == *$'\033[1m── Files ─'* && $applied == *'── Homebrew upgrades (1) '* ]] || fail "apply's lists: $applied"
   # On a terminal, in color, as apply draws them.
   run_tty -- "$tool" plan
   assert_status 2
   planned=$(section_lists "$sandbox/typescript")
   [[ $planned == "$applied" ]] || fail "plan's lists differ from apply's: $(diff <(echo "$applied") <(echo "$planned") | cat -v)"
   # Off a terminal, without color.
-  run_tty --after "Decide each separately" s s s u n -- "$tool" apply
+  run_tty --after "Decide each" s s s u n -- "$tool" apply
   applied=$(section_lists "$out")
   run plan
   assert_status 2
@@ -207,7 +207,7 @@ test_plan_lists_the_upgrades_once_after_the_sections_and_names_each_silent_entry
   drift_state
   run plan
   assert_status 2
-  assert_order "$out" "── macOS settings (1)" "── Installed without asking (1) " "1.   pre-push hook   missing" \
+  assert_order "$out" "── macOS settings ─" "── Installed without asking (1) " "1.   pre-push hook   missing" \
     "── Homebrew upgrades (1) " "Formulae:" "hello" "Plan: 4 to change, 1 to upgrade, 1 undecided."
   local n
   n=$(grep -c "Homebrew upgrades" "$out")
@@ -227,7 +227,7 @@ test_plan_reports_a_failed_chezmoi_diff_once() {
   assert_status 1
   assert_contains "$err" "Check 'chezmoi' failed: \`chezmoi diff\` exited 1"
   assert_not_contains "$err" "could not show the dotfiles' diffs"
-  assert_order "$out" "── Files (1)" "1.   ~/.zshrc   changed in state" "Partial plan (error)"
+  assert_order "$out" "── Files ─" "1.   ~/.zshrc   changed in state" "Partial plan (error)"
   local n
   n=$(grep -c "^chezmoi diff" "$STUB_LOG")
   ((n == 1)) || fail "ran chezmoi diff $n times"

@@ -107,7 +107,7 @@ test_init_capture_all_shares_every_package() {
   run_tty '' '' m n -- "$harness" __capture "$repo"
   assert_status 0
   assert_order "$out" "── Homebrew packages (7) ───" "  Formulae:" "    jq" "    tool (mixed/tap)" "  Casks:" "    firefox" \
-    "  Taps:" "    empty/tap" "❯ Capture all 7 into state  m" "Decide each separately  e" "Capture ~/.gitconfig?"
+    "  Taps:" "    empty/tap" "❯ Capture all 7 into state  m" "Decide each  e" "Capture ~/.gitconfig?"
   [[ $(cat "$repo/Brewfile") == "${STUB_BREW_DUMP/macelium\", trusted: true/macelium\", trusted: true, restart_service: :always}" ]] ||
     fail "Brewfile: $(cat "$repo/Brewfile")"
   [[ ! -e $local_brewfile ]] || fail "wrote Brewfile.local"
