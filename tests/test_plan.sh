@@ -182,7 +182,7 @@ drift_state() {
 test_plan_prints_the_section_lists_apply_prints_before_its_questions() {
   drift_state
   # Each section skipped, the upgrade chosen, and the go-ahead declined.
-  run_tty s s s u n -- "$tool" apply
+  run_tty --after "Decide each separately" s s s u n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "No changes made."
   local applied planned
@@ -194,7 +194,7 @@ test_plan_prints_the_section_lists_apply_prints_before_its_questions() {
   planned=$(section_lists "$sandbox/typescript")
   [[ $planned == "$applied" ]] || fail "plan's lists differ from apply's: $(diff <(echo "$applied") <(echo "$planned") | cat -v)"
   # Off a terminal, without color.
-  run_tty s s s u n -- "$tool" apply
+  run_tty --after "Decide each separately" s s s u n -- "$tool" apply
   applied=$(section_lists "$out")
   run plan
   assert_status 2

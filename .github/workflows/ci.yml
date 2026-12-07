@@ -80,6 +80,11 @@ jobs:
       # names, and the checkout has an upstream.
       - name: Set this Mac up from the example, then plan it
         timeout-minutes: 15
+        env:
+          # No upgrade happened. Set, it keeps setup, apply and plan from
+          # asking about a macelium released during the run, which nothing
+          # here answers.
+          MACELIUM_UPGRADED_FROM: ci
         run: |
           set -euo pipefail
           state="$RUNNER_TEMP/state" url=https://git.example.com/ci/state.git
@@ -134,6 +139,8 @@ jobs:
           # The runner's packages are listed, so brew bundle would otherwise
           # upgrade each one that is outdated.
           HOMEBREW_BUNDLE_NO_UPGRADE: 1
+          # As in the step above.
+          MACELIUM_UPGRADED_FROM: ci
         run: |
           set -euo pipefail
           state="$RUNNER_TEMP/state" remote="$RUNNER_TEMP/state.git"
@@ -544,7 +551,9 @@ jobs:
           .github/settle-installed.sh
           plan="$RUNNER_TEMP/a1-plan.log"
           status=0
-          script -q /dev/null macelium plan </dev/null | tr -d '\r' | tee "$plan" || status=$?
+          # No upgrade happened. Set, it keeps plan from asking about a
+          # macelium released since install.sh ran.
+          MACELIUM_UPGRADED_FROM=ci script -q /dev/null macelium plan </dev/null | tr -d '\r' | tee "$plan" || status=$?
           echo "plan exited $status"
           [[ $status != 1 ]]
           if grep -E '── (Files|Homebrew|Installed without asking) \(' "$plan"; then
