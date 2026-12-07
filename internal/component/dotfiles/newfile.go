@@ -92,11 +92,10 @@ func loadingLocal(rel, content string) string {
 	return content
 }
 
-// SourceName returns the path in chezmoi's source of a file under the home
-// directory, marking private the file, and each directory it is in, that
-// only its owner can read here, as chezmoi add does.
-func SourceName(home, rel string) string {
-	dir := home
+// SourceName returns the path in chezmoi's source, under that of dir, of the
+// file rel under dir, marking private the file, and each directory it is in
+// there, that only its owner can read here, as chezmoi add does.
+func SourceName(dir, rel string) string {
 	var names []string
 	for _, name := range strings.Split(rel, "/") {
 		dir = filepath.Join(dir, name)

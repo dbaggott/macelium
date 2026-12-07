@@ -433,6 +433,7 @@ var HeadingOrder = []string{
 func Headings(d component.Decision) []string {
 	var out []string
 	valued := !isPackage(d.Item) || hasValue(d.Item)
+	newFile := isFile(d.Item) && IsNew(d.Item)
 	switch {
 	case d.Undecided():
 		return []string{LeavesForLater}
@@ -446,7 +447,7 @@ func Headings(d component.Decision) []string {
 	}
 	switch d.Outcome.Repo {
 	case component.RepoMacVersion:
-		if valued && !(isFile(d.Item) && IsNew(d.Item)) {
+		if valued && !newFile {
 			out = append(out, SavesShared)
 		} else {
 			out = append(out, Adds)
