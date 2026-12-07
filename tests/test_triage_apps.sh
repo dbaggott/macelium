@@ -462,3 +462,19 @@ test_triage_apps_offers_no_adoption_for_all_macs_of_an_overridden_value_without_
     "Update this Mac from its override  o" "Keep this Mac's value on this Mac only (replaces its override)  l"
   assert_not_contains "$out" "for all Macs"
 }
+
+test_triage_apps_an_item_a_check_reports_can_be_ignored() {
+  apps_state apps/one/check $'printf \'first\\tthe first differs\\nsecond:b\\tthe second differs\\n\'\nexit 2\n'
+  mkdir -p "$HOME/.config/macelium"
+  printf 'app-item:one:second:b\n' >"$HOME/.config/macelium/ignored"
+  run plan
+  assert_status 2
+  assert_contains "$out" "one: the first differs"
+  assert_not_contains "$out" "the second differs"
+  run config ignored
+  assert_contains "$out" "app item one second:b"
+  run_tty ' ' '' -- "$tool" config ignored
+  assert_contains "$out" "No longer ignored: app item one second:b."
+  run plan
+  assert_contains "$out" "one: the second differs"
+}

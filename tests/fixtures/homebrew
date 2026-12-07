@@ -54,31 +54,22 @@ case "${1:-} ${2:-}" in
     if [[ $3 == --vscode ]]; then
       sed 's/.*/vscode "&"/' "$HOMEBREW_MAC/extensions"
     else
+      [[ ! -e $HOMEBREW_MAC/taps ]] || sed 's/.*/tap "&"/' "$HOMEBREW_MAC/taps"
       sed 's/.*/brew "&"/' "$HOMEBREW_MAC/formulae"
       sed 's/.*/cask "&"/' "$HOMEBREW_MAC/casks"
     fi
     ;;
-  "bundle list") entries | sed -n 's/^cask|\(.*\)|$/\1/p' ;;
-  "bundle cleanup")
-    listed=$(entries)
-    status=0
-    for kind in casks formulae; do
-      word=cask heading="Would uninstall $kind:"
-      [[ $kind == casks ]] || word=brew
-      while IFS= read -r name; do
-        grep -qxF "$word|$name|" <<<"$listed" && continue
-        [[ -z $heading ]] || echo "$heading"
-        heading='' status=1
-        echo "$name"
-      done <"$HOMEBREW_MAC/$kind"
-    done
-    heading='Would untap:'
+  "bundle list")
+    word=${3#--}
+    [[ $word != formula ]] || word=brew
+    entries | sed -n "s/^$word|\([^|]*\)|.*/\1/p"
+    ;;
+  "info --formula")
+    json=''
     while IFS= read -r name; do
-      grep -qxF "tap|$name|" <<<"$listed" && continue
-      printf '%s\n' ${heading:+"$heading"} "$name"
-      heading='' status=1
-    done < <(cat "$HOMEBREW_MAC/taps" 2>/dev/null)
-    exit "$status"
+      json+="${json:+,}{\"name\": \"${name##*/}\", \"full_name\": \"$name\", \"installed\": [{\"installed_on_request\": true}]}"
+    done <"$HOMEBREW_MAC/formulae"
+    printf '{"formulae": [%s], "casks": []}\n' "$json"
     ;;
   "bundle check")
     status=0

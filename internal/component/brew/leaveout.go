@@ -164,6 +164,16 @@ func leaveIgnored(text, file string, entries []entryRef, included bool) (string,
 	return strings.Join(kept, "\n"), nil
 }
 
+// leavable returns whether an entry the Brewfiles list could be left out of
+// both, which ignoring it needs.
+func leavable(d declarations) func(entryRef) bool {
+	return func(e entryRef) bool {
+		_, shared := leaveIgnored(d.shared.String(), "", []entryRef{e}, true)
+		_, local := leaveIgnored(d.local.String(), "", []entryRef{e}, false)
+		return shared == nil && local == nil
+	}
+}
+
 // How a condition ends that does not go on to the next line, and the words
 // that end one that does.
 var (

@@ -19,6 +19,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -202,8 +203,26 @@ func targetStatus(env *component.Env, targets map[string]Target) (map[string]str
 
 // checkApps runs every app's check at once, and returns their items and the
 // chezmoi items for the targets they list, merged into the app's where its
-// check names the target as targets does, and why any check failed.
-func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
+// check names the target as targets does, with both sides' entries, and why
+// any check failed. What this Mac ignores is among them.
+func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory, shown []component.Shown, failed []string) {
+	ignoring, err := ignored.Read(env.Home)
+	if err != nil {
+		return nil, nil, nil, []string{err.Error()}
+	}
+	add := func(app string, l *line, target *Target, status string, unwritten bool) {
+		item, here, there := c.inspect(env, app, l, target, status, unwritten)
+		record := ignored.AppItem(app, c.items[item.Key].key)
+		if record.Key != "" && slices.ContainsFunc(ignoring, func(r component.Ignored) bool { return r.Key == record.Key }) {
+			here.Ignore, here.Exception = record, &component.Exception{As: component.AsIgnored}
+			ignoring = slices.DeleteFunc(ignoring, func(r component.Ignored) bool { return r.Key == record.Key })
+		}
+		mac = append(mac, here)
+		if there != nil {
+			repo = append(repo, *there)
+		}
+		shown = append(shown, component.Shown{ID: item.Key, Item: item})
+	}
 	apps := appNames(env)
 	lines := make([][]line, len(apps))
 	errs := make([]error, len(apps))
@@ -220,8 +239,6 @@ func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
 	unwritten := func(path string) bool { return chezmoistate.NeverWritten(recorded, statuses[path][:2], path) }
 	wg.Wait()
 
-	var failed []string
-	var items []component.Item
 	reported := map[string]bool{}
 	for i, app := range apps {
 		if errs[i] != nil {
@@ -241,7 +258,7 @@ func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
 			if target != nil {
 				reported[target.Path] = true
 			}
-			items = append(items, c.item(env, app, &l, target, status, target != nil && unwritten(target.Path)))
+			add(app, &l, target, status, target != nil && unwritten(target.Path))
 		}
 	}
 	if terr != nil {
@@ -256,29 +273,34 @@ func (c *Component) checkApps(env *component.Env) ([]component.Item, []string) {
 	sort.Strings(unreported)
 	for _, path := range unreported {
 		t := targets[path]
-		items = append(items, c.item(env, t.App, nil, &t, statuses[path], unwritten(path)))
+		add(t.App, nil, &t, statuses[path], unwritten(path))
 	}
-	return items, failed
+	// Those ignored that no check reports now.
+	for _, r := range ignoring {
+		if ignored.IsAppItem(r) {
+			mac = append(mac, component.Entry{ID: r.Key, Absent: true, Ignore: r, Exception: &component.Exception{As: component.AsIgnored}})
+		}
+	}
+	return mac, repo, shown, failed
 }
 
-// item returns an app's item: the line its check printed, or chezmoi's
-// status line for a target it lists, or both. Each resolution is the
-// app's script for it: Adopt for all Macs is adopt, for a target only when
-// it is a file edited on this Mac, and for an overridden value only with a
-// drop-local; Adopt for this Mac only is adopt-local,
-// for a target only when the check reports it; Restore is after-apply, or
-// for a target chezmoi apply; and Restore the shared value is drop-local
-// then the restore, offered when the check reports a local value and a
-// shared one.
+// inspect returns an app's item, the line its check printed, or chezmoi's
+// status line for a target it lists, or both, and both sides' entries for it,
+// the state repo's nil when only this Mac's override declares it. What can be
+// done is what the app has a script for. Its adopt writes the state repo, for
+// a target only when it is a file edited on this Mac; adopt-local records
+// this Mac's value, for a target only when the check reports it; after-apply,
+// or for a target chezmoi apply, gives this Mac the declared one; and
+// drop-local deletes its override. Only what a check reports can be ignored.
 //
 // A target chezmoi never wrote (unwritten) is this Mac's own: it is asked
 // about alone, adopted as one edited on this Mac is, and, when the state
 // repo removes it, offers only its removal.
-func (c *Component) item(env *component.Env, app string, l *line, target *Target, status string, unwritten bool) component.Item {
+func (c *Component) inspect(env *component.Env, app string, l *line, target *Target, status string, unwritten bool) (it component.Item, mac component.Entry, repo *component.Entry) {
 	dir := filepath.Join(env.Apps, app)
 	has := func(name string) bool { _, ok := script(env.Apps, app, name); return ok }
 	meta := appItem{app: app}
-	it := component.Item{Component: name, Kind: component.Modified, Source: dir}
+	it = component.Item{Component: name, Kind: component.Modified, Source: dir}
 	if l != nil {
 		meta.key = l.key
 		it.Summary = app + ": " + l.summary
@@ -300,32 +322,32 @@ func (c *Component) item(env *component.Env, app string, l *line, target *Target
 		}
 	}
 	it.Key = "app:" + app + ":" + meta.key
-	restores := target != nil || has("after-apply")
-	overridden := l != nil && l.values && l.local != ""
-	// An adoption for all Macs of an overridden value then drops the
-	// override, which takes drop-local.
 	edited := strings.HasPrefix(status, "MM") || unwritten && strings.HasPrefix(status, " M")
-	if has("adopt") && (target == nil || edited) && (!overridden || has("drop-local")) {
-		it.Resolutions = append(it.Resolutions, component.AdoptAll)
+	mac = component.Entry{
+		ID: it.Key, Value: "this Mac's", Drifted: true, Stays: true, Edited: edited || unwritten,
+		CanShare: has("adopt") && (target == nil || edited), CanKeep: has("adopt-local") && l != nil,
 	}
-	if has("adopt-local") && l != nil {
-		it.Resolutions = append(it.Resolutions, component.AdoptLocal)
+	repo = &component.Entry{ID: it.Key, Value: "the state repo's", Deletes: status != "" && status[1] == 'D'}
+	if target == nil && !has("after-apply") {
+		mac.CannotFollow = app + " has no after-apply hook"
 	}
-	if restores {
-		it.Resolutions = append(it.Resolutions, component.Restore)
+	if l != nil {
+		mac.Ignore = ignored.AppItem(app, meta.key)
+		repo.Ignore = mac.Ignore
 	}
 	if l != nil && l.values {
 		it.Current = valueOr(l.current, "not set")
 		it.Declared = valueOr(l.shared, "not declared")
-		if overridden {
+		mac.Value, repo.Value = it.Current, it.Declared
+		if l.local != "" {
 			// The declared value is this Mac's own, which Restore restores.
 			it.Declared, it.Source, it.Local = l.local, "", true
 			it.Override = &component.Override{Shared: l.shared}
-			if l.shared != "" {
+			mac.Exception = &component.Exception{As: component.AsLocal, Value: l.local, Stuck: !has("drop-local")}
+			if l.shared == "" {
+				repo = nil
+			} else {
 				it.Override.Source = dir
-				if restores && has("drop-local") {
-					it.Resolutions = append(it.Resolutions, component.RestoreShared)
-				}
 			}
 		}
 	}
@@ -333,7 +355,7 @@ func (c *Component) item(env *component.Env, app string, l *line, target *Target
 		c.items = map[string]appItem{}
 	}
 	c.items[it.Key] = meta
-	return it
+	return it, mac, repo
 }
 
 func valueOr(v, none string) string {

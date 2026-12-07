@@ -87,56 +87,63 @@ var toApply = map[byte]string{
 
 var kinds = map[byte]component.Kind{'A': component.Missing, 'R': component.Pending}
 
-// item returns the drift item of a status line, whose target's source is
-// under the directory source. Only a file edited on this Mac that chezmoi
-// apply would change, MM, can be adopted, and how depends on its source.
-// Other codes are scripts and deletions, whose adoption has no clear
-// meaning, or, for " M", a source changed in the repo that adopting would
-// revert.
+// inspect returns the item of a status line, whose target's source is under
+// the directory source, and this Mac's and the state repo's entries for it.
+// Only a file edited on this Mac that chezmoi apply would change, MM, can be
+// adopted, and how depends on its source. Other codes are deletions, whose
+// adoption has no clear meaning, or, for " M", a source changed in the repo
+// that adopting would revert.
 //
 // A file chezmoi never wrote (unwritten) is this Mac's own, which chezmoi
 // status cannot tell from one it wrote: " M" for one the state repo has
 // another version of, adopted as MM is, and " D" for one it removes. Each
 // is asked about alone, since restoring it loses this Mac's version.
-func item(env *component.Env, line, source string, unwritten bool) component.Item {
+func inspect(env *component.Env, line, source string, unwritten bool) (it component.Item, mac, repo component.Entry) {
 	target := line[3:]
 	kind, ok := kinds[line[1]]
 	if !ok {
 		kind = component.Modified
 	}
-	it := component.Item{
-		Component: name, Kind: kind, Key: "dotfile:" + path.Join("~", target),
+	it = component.Item{
+		Component: name, Kind: kind, Key: targetID(target),
 		Current: lastWritten[line[0]], Declared: toApply[line[1]], Source: source,
-		Summary: line, Target: filepath.Join(env.Home, target), Resolutions: []component.Resolution{component.Restore},
+		Summary: line, Target: filepath.Join(env.Home, target),
 	}
+	mac = component.Entry{
+		ID: it.Key, Value: it.Current, Absent: line[1] == 'A', Drifted: true,
+		Edited: unwritten || line[0] == 'M' || line[0] == 'A',
+	}
+	repo = component.Entry{ID: it.Key, Value: it.Declared, Deletes: line[1] == 'D'}
 	if unwritten {
 		it.Alone = true
 		it.Destructive = line[1] == 'D'
 	}
 	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
-		return it
+		return it, mac, repo
 	}
 	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
 	out, status := run.Output("chezmoi", "source-path", filepath.Join(env.Home, target))
 	if status != 0 || !inCheckout(env, out) {
-		return it
+		return it, mac, repo
 	}
 	it.Source = out
 	// chezmoi re-add takes a file into a file's source only.
 	if unwritten && (!regular(it.Target) || !regular(it.Source)) {
-		return it
+		return it, mac, repo
 	}
 	switch sourceKind(it.Source) {
 	case plainFile:
-		it.Resolutions = append(it.Resolutions, component.AdoptAll)
-		if _, ok := localLines(env, it); ok {
-			it.Resolutions = append(it.Resolutions, component.AdoptLocal)
-		}
+		mac.CanShare = true
+		_, mac.CanKeep = localLines(env, it)
 	case editedFile:
-		it.Resolutions = append(it.Resolutions, component.AdoptAll)
+		mac.CanShare = true
 	}
-	return it
+	return it, mac, repo
 }
+
+// targetID is the ID and the item key of a target, given from the home
+// directory.
+func targetID(target string) string { return "dotfile:" + path.Join("~", target) }
 
 func regular(path string) bool {
 	info, err := os.Lstat(path)
@@ -184,15 +191,26 @@ func (c *Component) Check(env *component.Env, full bool) {
 		return
 	}
 	removeSavedBases(env)
+	// chezmoi status gives only what differs, and chezmoi dump, which renders
+	// every file's contents, neither what chezmoi last wrote nor what it removes.
+	managed, errs, status := run.Split("chezmoi", "managed", "--include=files,symlinks")
+	if status != 0 {
+		c.chezmoi.Fail(run.Failure("chezmoi managed", errs, status))
+		return
+	}
 	// Of the warnings, only the config template's means the machine differs
 	// from the repo: its config file was rendered from an older template.
 	source := sourceDir(env.Repo)
 	listed := apps.Targets(env)
 	c.readState()
-	var items []component.Item
+	var mac, repo component.Inventory
+	var jobs []component.Job
+	var shown []component.Shown
+	differs := map[string]bool{}
 	for _, line := range strings.Split(out, "\n") {
 		if statusLine.MatchString(line) {
 			target := filepath.Join(env.Home, line[3:])
+			differs[targetID(line[3:])] = true
 			if _, ok := listed[target]; ok {
 				c.appTargets = true
 				continue
@@ -207,22 +225,37 @@ func (c *Component) Check(env *component.Env, full bool) {
 			if unwritten {
 				c.unwritten[target] = true
 			}
-			items = append(items, item(env, line, source, unwritten))
+			it, here, there := inspect(env, line, source, unwritten)
+			if it.Kind == component.Pending {
+				it.Resolutions = []component.Resolution{component.Restore}
+				jobs = append(jobs, component.Job{ID: it.Key, Name: line[3:]})
+			} else {
+				if here.CanShare && sourceKind(it.Source) == plainFile {
+					here.CanMerge = c.compareSides(env, it)
+				}
+				here.RepoEdited = line[:2] == " M" || line[:2] == "MM" && c.bothSides(target)
+				mac, repo = append(mac, here), append(repo, there)
+			}
+			shown = append(shown, component.Shown{ID: it.Key, Item: it})
 		}
 		if strings.HasPrefix(line, "warning: config file template has changed") {
 			c.configStale = true
 		}
 	}
-	for i := range items {
-		if items[i].Offers(component.AdoptAll) && sourceKind(items[i].Source) == plainFile {
-			c.compareSides(env, &items[i])
+	for _, target := range strings.Split(managed, "\n") {
+		if id := targetID(target); target != "" && !differs[id] {
+			const value = "as the source has it"
+			mac = append(mac, component.Entry{ID: id, Value: value})
+			repo = append(repo, component.Entry{ID: id, Value: value})
 		}
 	}
-	targets := len(items)
+	targets := len(shown)
 	if c.configStale {
-		items = append(items, staleConfig(source))
+		it := staleConfig(source)
+		jobs = append(jobs, component.Job{ID: it.Key, Name: "chezmoi init"})
+		shown = append(shown, component.Shown{ID: it.Key, Item: it})
 	}
-	c.chezmoi.Found(items)
+	c.chezmoi.Compare(mac, repo, jobs, shown)
 	if full && (targets > 0 || c.appTargets) {
 		if d, err := Diffs(env); err != nil {
 			c.chezmoi.Fail(err.Error())

@@ -199,6 +199,10 @@ type Check struct {
 	Result Result
 	Detail string
 	Items  []Item
+	// Compared is every item the check compared, reconciled ones included, and
+	// Jobs what it found to run.
+	Compared []Compared
+	Jobs     []Job
 	// Advisory is a check whose drift only informs: it counts toward no
 	// exit status, and plan lists it after every other check.
 	Advisory bool

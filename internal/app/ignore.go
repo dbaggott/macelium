@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -14,28 +13,6 @@ import (
 // ignoredWord is config's argument that shows and changes what this Mac
 // ignores.
 const ignoredWord = "ignored"
-
-// leaveOutIgnored takes the items this Mac ignores out of what the checks
-// of components found. A check left with none is clean. With a record it
-// can't read, it leaves none out: the Homebrew and macOS checks then fail.
-func (s *Session) leaveOutIgnored(components []component.Component) {
-	recorded, err := ignored.Read(s.home)
-	if err != nil {
-		return
-	}
-	keys := map[string]bool{}
-	for _, r := range recorded {
-		keys[r.Key] = true
-	}
-	for _, c := range components {
-		for _, check := range c.Checks() {
-			isIgnored := func(item component.Item) bool { return item.Offers(component.Ignore) && keys[item.Ignored.Key] }
-			if check.Result == component.Drift && slices.ContainsFunc(check.Items, isIgnored) {
-				check.Found(slices.DeleteFunc(check.Items, isIgnored))
-			}
-		}
-	}
-}
 
 // requireIgnored reports whether what this Mac ignores can be read, saying
 // why when not: apply and setup stop, since Homebrew could otherwise take

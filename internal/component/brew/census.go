@@ -264,42 +264,62 @@ func (cs *census) ignoredCopy() string {
 }
 
 // coveredEntries returns the listed casks and App Store apps that a recorded
-// app covers: those that are the app's, unless an installed cask provides it.
+// app covers.
 func (cs *census) coveredEntries() []entryRef {
 	var covered []entryRef
 	for _, r := range cs.ignored {
-		id, ok := ignored.BundleID(r)
-		if !ok {
-			continue
+		if _, ok := ignored.BundleID(r); ok {
+			covered = append(covered, cs.coveredBy(r)...)
 		}
-		var here []macApp
-		for _, a := range cs.apps {
-			if a.id == id {
-				here = append(here, a)
+	}
+	return covered
+}
+
+// copiesOf returns the copies this Mac has of the app recorded as r.
+func (cs *census) copiesOf(r component.Ignored) []macApp {
+	id, _ := ignored.BundleID(r)
+	var here []macApp
+	for _, a := range cs.apps {
+		if a.id == id {
+			here = append(here, a)
+		}
+	}
+	return here
+}
+
+// isManaged reports whether an installed cask provides the app recorded as r,
+// which leaves the record with no effect.
+func (cs *census) isManaged(r component.Ignored) bool {
+	here := cs.copiesOf(r)
+	return slices.ContainsFunc(here, func(a macApp) bool { return a.cask != "" }) ||
+		len(here) == 0 && slices.ContainsFunc(cs.installed, func(c cask) bool { return c.isOf(r) })
+}
+
+// coveredBy returns the listed casks and App Store apps that the app recorded
+// as r covers: those that are the app's, unless an installed cask provides it.
+func (cs *census) coveredBy(r component.Ignored) []entryRef {
+	if cs.isManaged(r) {
+		return nil
+	}
+	here := cs.copiesOf(r)
+	var covered []entryRef
+	for _, name := range cs.casks {
+		info, known := cs.infos[name]
+		if known && info.Installed == nil && (info.isOf(r) || slices.ContainsFunc(here, func(a macApp) bool { return cs.installsOver(info, a) })) {
+			covered = append(covered, entryRef{"cask", name})
+		}
+	}
+	if len(here) == 0 {
+		here = []macApp{{path: r.Name}}
+	}
+	for _, e := range cs.mas {
+		if slices.ContainsFunc(here, func(a macApp) bool {
+			if a.storeID != "" && e.id != "" {
+				return a.storeID == e.id
 			}
-		}
-		if slices.ContainsFunc(here, func(a macApp) bool { return a.cask != "" }) ||
-			len(here) == 0 && slices.ContainsFunc(cs.installed, func(c cask) bool { return c.isOf(r) }) {
-			continue
-		}
-		for _, name := range cs.casks {
-			info, known := cs.infos[name]
-			if known && info.Installed == nil && (info.isOf(r) || slices.ContainsFunc(here, func(a macApp) bool { return cs.installsOver(info, a) })) {
-				covered = append(covered, entryRef{"cask", name})
-			}
-		}
-		if len(here) == 0 {
-			here = []macApp{{path: r.Name}}
-		}
-		for _, e := range cs.mas {
-			if slices.ContainsFunc(here, func(a macApp) bool {
-				if a.storeID != "" && e.id != "" {
-					return a.storeID == e.id
-				}
-				return a.named(e.name)
-			}) {
-				covered = append(covered, entryRef{"mas", e.name})
-			}
+			return a.named(e.name)
+		}) {
+			covered = append(covered, entryRef{"mas", e.name})
 		}
 	}
 	return covered

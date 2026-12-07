@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/ignored"
 )
 
 func git(t *testing.T, dir string, args ...string) {
@@ -115,6 +116,59 @@ func TestAHookThatNeedsAFailedStepIsNotRun(t *testing.T) {
 	}
 	if c.Check(env, false); c.Checks()[0].Result != component.Drift {
 		t.Error("the hooks are no longer pending")
+	}
+}
+
+// Hooks run when they are pending, to restore an app's item, and after a
+// commit that changes one.
+func TestEachRunOfAHookNamesTheAppsIgnoredItems(t *testing.T) {
+	// Not one from the environment macelium was run in.
+	t.Setenv("MACELIUM_IGNORED", "stale")
+	ran := filepath.Join(t.TempDir(), "ran")
+	hook := `echo "$(basename "$(dirname "$0")")=$MACELIUM_IGNORED" >>"` + ran + "\"\n"
+	repo := stateRepo(t, map[string]string{
+		"apps/one/after-apply": hook, "apps/two/after-apply": hook,
+		"apps/one/check": "printf 'a\\tx\\nb:c\\tx\\nshown\\tx\\n'\nexit 2\n",
+	}, "apps")
+	env := &component.Env{Home: t.TempDir(), Repo: repo, Apps: repo + "/apps", StateDir: t.TempDir()}
+	componenttest.Write(t, ignored.File(env.Home), "app-item:one:a\napp-item:one:b:c\napp-item:other:d\nbrew:wget\n")
+	c, x := New(), &componenttest.Executor{}
+	restore := func(key string) func() error {
+		return func() error {
+			c.Check(env, false)
+			items := slices.DeleteFunc(componenttest.Items(c), func(item component.Item) bool { return item.Key != key })
+			if len(items) != 1 {
+				t.Fatalf("no %s", key)
+			}
+			return c.(component.Restorer).Restore(x, env, items)
+		}
+	}
+	const one, two = "one=a\nb:c\n", "two=\n"
+	for _, run := range []struct {
+		name string
+		run  func() error
+		want string
+	}{
+		{"pending", restore(pendingKey), one + two},
+		{"an item's restore", restore("app:one:shown"), one},
+		{"after a commit", func() error { return Converge(x, env, []string{"apps/one/after-apply"}) }, one},
+	} {
+		componenttest.Write(t, ran, "")
+		if err := run.run(); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(ran); string(got) != run.want {
+			t.Errorf("%s: ran %q, want %q", run.name, got, run.want)
+		}
+	}
+
+	componenttest.Write(t, ran, "")
+	componenttest.Write(t, ignored.File(env.Home), "unreadable\n")
+	if err := Converge(x, env, []string{"apps/one/after-apply"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(ran); len(got) > 0 || !slices.Contains(x.Unrun, "one's after-apply hook") {
+		t.Errorf("with an unreadable record: ran %q, not run %q", got, x.Unrun)
 	}
 }
 

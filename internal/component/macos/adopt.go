@@ -1,6 +1,7 @@
 package macos
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -15,62 +16,43 @@ var (
 	_ component.Overrider    = (*Component)(nil)
 )
 
-// resolutions returns the ways a setting that differs from d can be
-// resolved, besides Skip, and, when this Mac's own list declares it, what
-// the state repo declares. It records what adopting it would write in
-// adoptions, when there is one.
-//
-// A setting this Mac's own list declares offers to restore the state
-// repo's value too, when there is one, removing the local declaration. When
-// the Mac has that value already, that is the only change it offers but
-// restoring the local one. Keeping the Mac's value is offered when a
-// declaration can say it; for every Mac only when that differs from
-// keeping it for this Mac, which, for a value no declaration says that
-// only this Mac's list declares, is deleting the local declaration either
-// way. removes reports whether keeping it for every Mac deletes the
-// setting's declaration, as for a setting unset on this Mac or a hotkey
-// back on.
-func resolutions(setting settings.Setting, d settings.Domain, adoptions map[string]adoption) (_ []component.Resolution, _ *component.Override, removes bool) {
-	resolutions := []component.Resolution{component.Restore}
+// inspectSetting returns both sides' entries of a setting whose domain is d on
+// this Mac, the state repo's nil when only this Mac's list declares it, and
+// its item. For one that differs, it records what adopting it would write in
+// adoptions, when there is one. This Mac lacks a setting that is unset, or a
+// hotkey that is back on, and a value no declaration can say can only be
+// replaced.
+func inspectSetting(setting settings.Setting, d settings.Domain, adoptions map[string]adoption) (mac component.Entry, repo *component.Entry, item component.Item) {
+	key, shared := setting.ItemKey(), sharedOf(&setting)
+	value, same := currentValue(setting, shared, d)
+	shown, _ := setting.Compare(d)
 	current, expressible := setting.Current(d)
-	if adoptions != nil {
-		adoptions[setting.ItemKey()] = adoption{setting: &setting, current: current}
+	if adoptions != nil && !same {
+		adoptions[key] = adoption{setting: &setting, current: current}
 	}
-	var override *component.Override
-	atShared := false
+	says := expressible && current != nil
+	mac = component.Entry{
+		ID: key, Value: value, Ignore: ignored.Setting(setting), Drifted: !same, Absent: !same && expressible && current == nil,
+		Stays: true, CanShare: says, CanKeep: says,
+	}
+	item = component.Item{
+		Component: name, Kind: component.Modified, Key: key,
+		Current: shown, Declared: setting.Declared(), Source: setting.Source, Local: setting.Local,
+		Summary: fmt.Sprintf("%s: %s → %s", setting.Name(), shown, setting.Declared()),
+		// Keeping it for every Mac then deletes its declaration.
+		AdoptAlone: current == nil,
+	}
+	if shared != nil {
+		repo = &component.Entry{ID: key, Value: shared.Declared(), Ignore: ignored.Setting(setting), CanRemove: true}
+	}
 	if setting.Local {
-		override = &component.Override{}
-		if shared := setting.Shared; shared != nil {
-			override.Shared, override.Source = shared.Declared(), shared.Source
-			_, atShared = shared.Compare(d)
-			resolutions = append(resolutions, component.RestoreShared)
+		mac.Exception = &component.Exception{As: component.AsLocal, Value: setting.Declared()}
+		item.Override = &component.Override{}
+		if shared != nil {
+			item.Override.Shared, item.Override.Source = shared.Declared(), shared.Source
 		}
 	}
-	if expressible && !atShared {
-		resolutions = append(resolutions, component.AdoptLocal)
-		if current != nil || !setting.Local || setting.Shared != nil {
-			resolutions = append(resolutions, component.AdoptAll)
-		}
-	}
-	return resolutions, override, current == nil
-}
-
-// touchIDResolutions returns the ways Touch ID for sudo, declared at
-// origin, can be resolved, besides Skip, and, when only this Mac's own list
-// declares it, an Override that says the state repo declares nothing.
-// Keeping it off on this Mac ignores it there, or deletes the local
-// declaration when that is the only one. Keeping it off for every Mac
-// deletes the state repo's declaration, offered only when this Mac's list
-// does not declare it too, which would keep it on here.
-func touchIDResolutions(origin settings.Origin) ([]component.Resolution, *component.Override) {
-	resolutions := []component.Resolution{component.Restore, component.AdoptLocal}
-	switch {
-	case origin.Local:
-		return resolutions, &component.Override{}
-	case !origin.Both:
-		resolutions = append(resolutions, component.AdoptAll)
-	}
-	return resolutions, nil
+	return mac, repo, item
 }
 
 // editLocal edits this Mac's own list with edit, which edits its text for

@@ -23,12 +23,13 @@ var _ component.AppChanger = (*Component)(nil)
 // replaces for item, a missing cask, or one an app found was matched to.
 func (c *Component) ChangesApps(item component.Item) []string { return c.changesApps[item.Key] }
 
-// cask is what brew info says of a cask: its name without its tap, its
-// description, its newest version, whether its app updates itself, whether
+// cask is what brew info says of a cask: its name without its tap, its old
+// names, its description, its newest version, whether its app updates itself, whether
 // Homebrew is dropping it, what it needs of this Mac, the casks it can't be
 // installed beside, the version installed, or nil, and its artifacts.
 type cask struct {
 	Token       string          `json:"token"`
+	OldTokens   []string        `json:"old_tokens"`
 	Desc        string          `json:"desc"`
 	Version     string          `json:"version"`
 	AutoUpdates bool            `json:"auto_updates"`
@@ -112,8 +113,9 @@ func caskInfos(names []string) map[string]cask {
 			for _, name := range together {
 				if i := slices.IndexFunc(all, func(c cask) bool { return c.Token == name }); i >= 0 {
 					infos[name] = all[i]
-				} else if len(all) == len(together) {
-					// A cask's old name is answered under its new one.
+				} else {
+					// A cask's old name is answered under its new one, once
+					// when both are named.
 					alone(name)
 				}
 			}

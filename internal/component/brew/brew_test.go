@@ -12,29 +12,18 @@ import (
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 )
 
-func TestUnlistedEntriesTakesOnlyWhatCleanupWouldRemove(t *testing.T) {
-	out := "Would uninstall formulae:\nhello\nme/tap/tool\nWould uninstall casks:\nfirefox\nWould untap:\nme/tap\nWould uninstall vscode extensions:\nx.y\nWould `brew cleanup`:\n/cache/file\nRun `brew bundle cleanup --force` to make these changes."
-	want := "formula hello\nformula me/tap/tool\ncask firefox\ntap me/tap\nvscode extensions x.y"
-	var got []string
-	for _, e := range unlistedEntries(out) {
-		got = append(got, e.String())
-	}
-	if got := strings.Join(got, "\n"); got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-// A brew whose bundle cleanup lists a formula and a cask, whose bundle
+// A brew with a formula and a cask installed, whose bundle
 // check finds jq missing, and, without --no-upgrade, wget outdated too.
 const brewStub = `
 case "$2" in
-cleanup) printf 'Would uninstall formulae:\nhello\nWould uninstall casks:\nfirefox\n'; exit 1 ;;
+--formula) echo '{"formulae": [{"name": "hello", "full_name": "hello", "tap": "homebrew/core", "installed": [{"installed_on_request": true}]}]}'; exit ;;
+dump) [ "$3" = --vscode ] || printf 'brew "hello"\ncask "firefox"\n'; exit ;;
 check)
   echo '→ Formula jq needs to be installed.'
   echo '→ VSCode Extension ms-python.python needs to be installed.'
   case " $* " in *" --no-upgrade "*) ;; *) echo '→ Formula wget needs to be installed or updated.' ;; esac
   exit 1 ;;
-esac`
+esac` + readsBrewfile
 
 func TestItemsCarryEveryField(t *testing.T) {
 	componenttest.Stub(t, "brew", brewStub)
@@ -57,8 +46,8 @@ func TestItemsCarryEveryField(t *testing.T) {
 		source      string
 		local       bool
 	}{
-		{component.Unlisted, "brew:formula:hello", []component.Resolution{all, local, restore}, true, env.Brewfile, false},
 		{component.Unlisted, "brew:cask:firefox", []component.Resolution{all, local, restore}, true, env.Brewfile, false},
+		{component.Unlisted, "brew:formula:hello", []component.Resolution{all, local, restore}, true, env.Brewfile, false},
 		{component.Missing, "brew:formula:jq", []component.Resolution{local, restore}, false, LocalBrewfile(home), true},
 		{component.Missing, "brew:vscode-extension:ms-python.python", []component.Resolution{local, restore}, false, LocalBrewfile(home), true},
 		{component.Outdated, "brew:formula:wget", nil, false, env.Brewfile, false},

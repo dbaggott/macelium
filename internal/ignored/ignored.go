@@ -16,6 +16,7 @@ import (
 // The kinds of key besides a Brewfile entry's, which is its word.
 const (
 	appKind     = "app"
+	appItemKind = "app-item"
 	settingKind = "macos"
 )
 
@@ -34,6 +35,30 @@ func App(bundleID, name string) component.Ignored {
 func BundleID(item component.Ignored) (string, bool) {
 	return strings.CutPrefix(item.Key, appKind+":")
 }
+
+// AppItem is how an item that a state repo app's check reports, under key, is
+// recorded, or zero for a key that a line of the record can't hold.
+func AppItem(app, key string) component.Ignored {
+	if key == "" || strings.TrimSpace(key) != key {
+		return component.Ignored{}
+	}
+	return component.Ignored{Key: appItemKind + ":" + app + ":" + key, Name: "app item " + app + " " + key}
+}
+
+// AppItemKeys returns the key of each of recorded that is an item of app's, as
+// its check reports it.
+func AppItemKeys(recorded []component.Ignored, app string) []string {
+	var keys []string
+	for _, r := range recorded {
+		if key, ok := strings.CutPrefix(r.Key, appItemKind+":"+app+":"); ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// IsAppItem reports whether item is a recorded AppItem.
+func IsAppItem(item component.Ignored) bool { return strings.HasPrefix(item.Key, appItemKind+":") }
 
 // Entry is how the Brewfile entry of a word, such as cask, and a name is
 // recorded.
@@ -113,6 +138,10 @@ func parse(key string) (component.Ignored, bool) {
 		return Entry(kind, rest), true
 	case kind == appKind:
 		return App(rest, rest), true
+	case kind == appItemKind:
+		app, itemKey, _ := strings.Cut(rest, ":")
+		item := AppItem(app, itemKey)
+		return item, app != "" && item.Key != ""
 	case key == settings.TouchIDItemKey:
 		return TouchID(), true
 	case kind == settingKind && strings.Contains(rest, ":"):

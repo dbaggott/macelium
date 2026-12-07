@@ -21,18 +21,12 @@ const fakeBrew = `
 S=$FAKE_STATE A=$FAKE_APPLICATIONS
 has() { grep -qx "$1" "$S/installed"; }
 case "$1 $2" in
-"bundle cleanup")
-  listed=$(cat)
-  found=
-  for c in $(cat "$S/installed"); do
-    case "$listed" in *"cask \"$c\""*) ;; *) [ -n "$found" ] || echo "Would uninstall casks:"; echo "$c"; found=1 ;; esac
-  done
-  [ -z "$found" ] ;;
+"bundle dump") [ "$3" = --vscode ] || sed 's/.*/cask "&"/' "$S/installed" ;;
 "bundle check")
   unmet=
   while read -r word name; do
     case "$word $name" in
-    cask*) c=$(echo "$name" | tr -d '"'); has "$c" || { echo "→ Cask $c needs to be installed."; unmet=1; } ;;
+    cask*) c=$(echo "$name" | tr -d '",'); has "$c" || { echo "→ Cask $c needs to be installed."; unmet=1; } ;;
     mas*) [ -e "$S/mas" ] && [ -e "$A/Example App.app/Contents/_MASReceipt" ] || { echo "→ App Example App needs to be installed."; unmet=1; } ;;
     esac
   done
@@ -51,6 +45,7 @@ case "$1 $2" in
     sep=,
   done
   printf ']}' ;;
+*)` + readsBrewfile + ` ;;
 esac`
 
 // oneApp sets up a Mac that lists Example App as listed says, ignores it
@@ -182,14 +177,12 @@ func TestSaysHowToSwitchOnlyWhenEachOfACasksAppsCanGo(t *testing.T) {
 				{"app": json.RawMessage(`["One.app"]`)}, {"app": json.RawMessage(`["Two.app"]`)},
 			}}
 			cs := &census{macApps: macApps{apps: []macApp{first, tt.second}}, casks: []string{"suite", "two"}, infos: map[string]cask{"suite": suite}}
-			var item component.Item
-			c := &Component{keptOut: map[string]keptOut{}}
-			c.settleCask(cs, "suite", &item)
-			if !strings.HasPrefix(item.Question, "suite can't be installed: one@beta already provides One.") {
-				t.Fatalf("asks %q", item.Question)
+			asks := cs.caskCopies("suite").cannot
+			if !strings.HasPrefix(asks, "suite can't be installed: one@beta already provides One.") {
+				t.Fatalf("asks %q", asks)
 			}
-			if got := strings.Contains(item.Question, "To switch, uninstall one@beta"); got != tt.want {
-				t.Errorf("asks %q", item.Question)
+			if got := strings.Contains(asks, "To switch, uninstall one@beta"); got != tt.want {
+				t.Errorf("asks %q", asks)
 			}
 		})
 	}

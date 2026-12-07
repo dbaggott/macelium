@@ -232,3 +232,20 @@ test_plan_reports_a_failed_chezmoi_diff_once() {
   n=$(grep -c "^chezmoi diff" "$STUB_LOG")
   ((n == 1)) || fail "ran chezmoi diff $n times"
 }
+
+test_plan_writes_nothing_outside_its_caches_and_state_directory() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "firefox"\n' \
+    macos.sh $'setting com.example greeting string hello\n' apps/one/check $'printf \'k\\tdiffers\\n\'\nexit 2\n'
+  export STUB_BREW_UNLISTED=extra STUB_BREW_MISSING='Formula hello' STUB_CHEZMOI_STATUS=$' M .zshrc\n' STUB_CHEZMOI_MANAGED=$'.zshrc\n.vimrc\n'
+  mkdir -p "$HOME/.config/macelium"
+  echo 'brew "jq"' >"$HOME/.config/macelium/Brewfile.local"
+  contents() { find "$HOME" "$state" -path "$HOME/.local/state/macelium" -prune -o -path "$state/.git" -prune -o -type f -exec shasum {} + | sort; }
+  local before
+  before=$(contents)
+  run plan
+  assert_status 2
+  [[ $(contents) == "$before" ]] || fail "files changed: $(diff <(echo "$before") <(contents))"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  assert_not_contains "$STUB_LOG" "defaults write"
+}

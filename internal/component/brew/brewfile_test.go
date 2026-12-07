@@ -108,7 +108,7 @@ func TestEntryLinesAddATapItLacksAndTrustAThirdPartyFormula(t *testing.T) {
 		{"cask", "c/d/y", [][2]string{{"tap", `tap "c/d"`}, {"cask", `cask "c/d/y"`}}},
 		{"tap", "e/f", [][2]string{{"tap", `tap "e/f"`}}},
 	} {
-		got := entryLines("", c.word, c.name, have)
+		got := entryLines(nil, nil, "", c.word, c.name, have)
 		if len(got) != len(c.want) {
 			t.Errorf("%s %s: %v", c.word, c.name, got)
 			continue

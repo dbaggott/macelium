@@ -1,7 +1,6 @@
 package brew
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -23,13 +22,6 @@ type Package struct {
 	Kind, Name string
 	Own, Local bool
 	entry      entryRef
-}
-
-// dumpBlock is an entry's line of the dump, after its description's. A line
-// that is no entry has none.
-type dumpBlock struct {
-	entry entryRef
-	lines []string
 }
 
 // ParseDump reads brew bundle dump's output, with macelium's own line in
@@ -254,37 +246,4 @@ func (e entryRef) same(listed entryRef) bool {
 		return name[strings.LastIndex(name, "/")+1:] == other
 	}
 	return name == other
-}
-
-// The packages a dumped tap's trusted: option names, and each list of them.
-var (
-	tapTrust     = regexp.MustCompile(`, trusted: \{ (.*) \}$`)
-	tapTrustList = regexp.MustCompile(`(\w+): \[([^\]]*)\]`)
-)
-
-// trustOnlyShared returns a tap's lines, its trusted: option naming none of
-// the packages kept local.
-func trustOnlyShared(tap dumpBlock, keptLocal []entryRef) []string {
-	last := len(tap.lines) - 1
-	line := tap.lines[last]
-	m := tapTrust.FindStringSubmatchIndex(line)
-	if m == nil {
-		return tap.lines
-	}
-	words := map[string]string{"formulae": "brew", "casks": "cask"}
-	var lists []string
-	for _, list := range tapTrustList.FindAllStringSubmatch(line[m[2]:m[3]], -1) {
-		names := slices.DeleteFunc(strings.Split(list[2], ", "), func(quoted string) bool {
-			e := entryRef{words[list[1]], tap.entry.name + "/" + strings.Trim(quoted, `"`)}
-			return slices.ContainsFunc(keptLocal, e.same)
-		})
-		if len(names) > 0 {
-			lists = append(lists, list[1]+": ["+strings.Join(names, ", ")+"]")
-		}
-	}
-	line = line[:m[0]]
-	if len(lists) > 0 {
-		line += ", trusted: { " + strings.Join(lists, ", ") + " }"
-	}
-	return append(slices.Clone(tap.lines[:last]), line)
 }

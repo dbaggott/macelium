@@ -1,6 +1,6 @@
 #!/bin/bash
-# Records the call. ls --missing prints $STUB_MISE_MISSING, else finds no
-# runtime missing, and fails with $STUB_MISE_FAILS set. config get --file <file> tools."<tool>" prints the
+# Records the call. ls --current prints $STUB_MISE_MISSING, else finds no
+# runtime requested, and fails with $STUB_MISE_FAILS set. config get --file <file> tools."<tool>" prints the
 # request a `<tool> = "<request>"` line in the file makes, or any other
 # value of a `<tool> = ` line as written, failing as mise does when there
 # is none. unuse --no-prune --path <file> <tool>@<request> deletes
@@ -15,7 +15,7 @@ request_of() {
 }
 
 case "${1:-} ${2:-}" in
-  "ls --missing")
+  "ls --current")
     if [[ -n ${STUB_MISE_FAILS:-} ]]; then
       echo "mise ERROR stub failure" >&2
       exit 1

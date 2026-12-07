@@ -17,7 +17,8 @@ import (
 )
 
 // ignorableComponent is a test component, in the Homebrew section, which
-// finds items each time it checks, adopting none of them.
+// finds items each time it checks, less what this Mac ignores, adopting none
+// of them.
 type ignorableComponent struct {
 	overrideComponent
 	items []component.Item
@@ -25,9 +26,10 @@ type ignorableComponent struct {
 
 func (*ignorableComponent) Name() string { return "brew" }
 
-func (c *ignorableComponent) Check(*component.Env, bool) {
+func (c *ignorableComponent) Check(env *component.Env, _ bool) {
 	c.check = component.Check{Name: "brew"}
-	c.check.Found(slices.Clone(c.items))
+	recorded, _ := ignored.Keys(env.Home)
+	c.check.Found(slices.DeleteFunc(slices.Clone(c.items), func(item component.Item) bool { return slices.Contains(recorded, item.Ignored.Key) }))
 }
 
 // newApp is an app this Mac has and nothing lists.

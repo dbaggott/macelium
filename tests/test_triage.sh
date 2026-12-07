@@ -546,19 +546,12 @@ test_triage_leaves_brewfile_local_alone_when_the_state_repos_edit_is_declined() 
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
-# An entry of the state repo's Brewfile is ignored by leaving out its line,
-# which only an edit for every Mac could make possible here: apply stops
-# before the go-ahead, never offering the editor.
-test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_only_that_cannot_be_left_out() {
+test_triage_does_not_offer_to_ignore_a_shared_entry_that_cannot_be_left_out() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
-  run_tty e i -- "$tool" apply
-  assert_status 1
-  assert_order "$out" "which were skipped, or adopted with no edit that can stop it:" \
-    'installed — brew "wget" is not on a single line of its own' "stopped: no changes made"
-  assert_not_contains "$out" "Go ahead?"
-  assert_not_contains "$out" "in your editor"
-  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  run_tty e --after "not installed" s -- "$tool" apply
+  assert_contains "$out" "Remove this package from state"
+  assert_not_contains "$out" "Ignore this package"
   [[ ! -e $(overlay ignored) ]] || fail "it ignored it"
 }
 
@@ -574,7 +567,7 @@ test_triage_asks_before_upgrading_when_every_item_offers_only_skip() {
   assert_order "$HOME/Library/Logs/macelium-apply.log" "Homebrew upgrades (1): Skip for now" "Outcome: no changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
-  assert_not_contains "$STUB_LOG" "install"
+  assert_not_contains "$STUB_LOG" " install"
   run_tty u y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Apply complete"

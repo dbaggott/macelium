@@ -161,7 +161,7 @@ test_one_flow_stops_when_the_pull_is_declined_or_fails() { each_command stops_wh
 
 stops_when_a_section_cannot_be_checked() {
   differing
-  STUB_BREW_CLEANUP_FAILS=1 run_as
+  STUB_BREW_INSTALLED_FAILS=1 run_as
   assert_stopped_before "stopped: couldn't check Homebrew"
   assert_not_contains "$out" "── Files"
 }

@@ -54,47 +54,62 @@ func keepOutCask(name string) keptOut {
 	return keptOut{entryRef{"cask", name}, caskSkip, skipName(name)}
 }
 
-// settleMissing decides what becomes of those of items, the entries brew
-// bundle check found missing, whose app this Mac has. What this Mac ignores
-// is not among them.
-func (c *Component) settleMissing(d declarations, cs *census, items []component.Item) {
-	for i := range items {
-		item := &items[i]
-		word, name, ok := itemEntry(*item)
-		if !ok || !strings.HasPrefix(item.Current, "not installed") {
-			continue
-		}
-		switch word {
-		case "cask":
-			if c.holdBackUnknown(cs, name, item) {
-				continue
-			}
-			line := d.local.line(word, name)
-			if line == "" {
-				line = d.shared.line(word, name)
-			}
-			if !cs.appdirElsewhere && !appsElsewhere(line) {
-				c.settleCask(cs, name, item)
-			}
-		case "mas":
-			c.settleStoreEntry(cs, name, item)
-		}
-	}
+// copies is what this Mac's own copies of the app of an entry that Homebrew
+// has not installed come to: the apps, whether they are the App Store's own of
+// an App Store entry, whether Homebrew would take them over, and how ignoring
+// them is then recorded, or why the entry can't be installed.
+type copies struct {
+	apps        []macApp
+	own, byHand bool
+	record      component.Ignored
+	cannot      string
 }
 
-// holdBackUnknown gives item, the missing cask named, a question with no
-// restore, and keeps it out of every brew bundle, when brew info can't
-// describe it, as with one of a tap this Mac does not have, and this Mac has
-// its own copy of an ignored app, which may be the cask's. It reports whether
-// it did.
-func (c *Component) holdBackUnknown(cs *census, name string, item *component.Item) bool {
-	why := cs.unknownBeside(name)
-	if why == "" {
-		return false
+// copiesFor returns the copies of the app of an entry not installed.
+func (cs *census) copiesFor(d declarations, e entryRef) copies {
+	switch e.word {
+	case "cask":
+		// brew info can't describe one of a tap this Mac does not have, and it
+		// may be of an ignored app this Mac has its own copy of.
+		if why := cs.unknownBeside(e.name); why != "" {
+			return copies{cannot: e.name + " can't be installed yet: " + why}
+		}
+		line := d.local.line(e.word, e.name)
+		if line == "" {
+			line = d.shared.line(e.word, e.name)
+		}
+		if !cs.appdirElsewhere && !appsElsewhere(line) {
+			return cs.caskCopies(e.name)
+		}
+	case "mas":
+		return cs.storeCopies(e.name)
 	}
-	cannotInstall(item, name+" can't be installed yet: "+why)
-	c.keptOut[item.Key] = keepOutCask(name)
-	return true
+	return copies{}
+}
+
+// settleMissing decides what becomes of item, an entry brew bundle check found
+// missing, when this Mac has its app. What this Mac ignores is not one. One
+// that can't be installed gets a question with no restore.
+func (c *Component) settleMissing(d declarations, cs *census, item *component.Item) copies {
+	word, name, ok := itemEntry(*item)
+	if !ok || !strings.HasPrefix(item.Current, "not installed") {
+		return copies{}
+	}
+	found := cs.copiesFor(d, entryRef{word, name})
+	if word == "mas" && len(found.apps) > 0 {
+		c.entryApps[item.Key] = found.apps[0]
+	}
+	switch {
+	case found.cannot != "":
+		item.Alone, item.Question = true, found.cannot
+		c.keptOut[item.Key] = keepOutCask(name)
+		if word == "mas" {
+			c.keptOut[item.Key] = keptOut{entryRef{"mas", name}, masSkip, cs.masID(name)}
+		}
+	case found.byHand:
+		c.settleByHand(cs, name, found.apps, item)
+	}
+	return found
 }
 
 // unknownBeside returns why the missing cask named must not be installed,
@@ -137,19 +152,13 @@ func (c *Component) ProtectIgnored(env *component.Env) error {
 	return nil
 }
 
-// settleCask settles item, the missing cask named. One whose app is another
-// cask's or the App Store's gets a question with no restore, which says how
-// to switch when no Brewfile names that other cask. One whose app is of another
-// version, or of one it can't compare, gets the question whether to replace
-// it. One of the same version stays as it is, for TakeOver to adopt, and one
-// that updates itself is left to brew bundle, which adopts any version of
-// it. So is one whose app has no App Store receipt when brew info can't say
-// whose it is.
-func (c *Component) settleCask(cs *census, name string, item *component.Item) {
-	info := cs.infos[name]
-	apps := cs.of(info)
+// caskCopies returns the copies of the app of the cask named. One whose app is
+// another cask's or the App Store's can't be installed, and says how to switch
+// when no Brewfile names that other cask.
+func (cs *census) caskCopies(name string) copies {
+	apps := cs.of(cs.infos[name])
 	if len(apps) == 0 {
-		return
+		return copies{}
 	}
 	if i := slices.IndexFunc(apps, func(a macApp) bool { return !a.byHand() }); i >= 0 {
 		by, toSwitch := apps[i].cask, ""
@@ -160,49 +169,51 @@ func (c *Component) settleCask(cs *census, name string, item *component.Item) {
 		if !slices.ContainsFunc(apps, func(a macApp) bool { return !a.byHand() && (a.cask == "" || cs.namesCask(a.cask)) }) {
 			toSwitch = " To switch, uninstall " + by + " and skip this, then run `macelium apply` again."
 		}
-		cannotInstall(item, name+" can't be installed: "+by+" already provides "+appName(apps[i].path)+"."+toSwitch)
-		c.keptOut[item.Key] = keepOutCask(name)
-		return
+		return copies{apps: apps, cannot: name + " can't be installed: " + by + " already provides " + appName(apps[i].path) + "." + toSwitch}
 	}
+	found := copies{apps: apps, byHand: true}
+	if apps[0].id != "" {
+		found.record = apps[0].asIgnored()
+	}
+	return found
+}
+
+// settleByHand settles item, the missing cask named, whose apps were installed
+// by hand. One whose app is of another version, or of one it can't compare,
+// gets the question whether to replace it. One of the same version stays as it
+// is, for TakeOver to adopt, and one that updates itself is left to brew
+// bundle, which adopts any version of it. So is any when brew info can't say
+// whose the apps are.
+func (c *Component) settleByHand(cs *census, name string, apps []macApp, item *component.Item) {
 	c.changesApps[item.Key] = pathsOf(apps)
 	if cs.ownersUnknown != "" {
 		c.ownersUnknown = cs.ownersUnknown
 		return
 	}
-	if !info.AutoUpdates {
+	if info := cs.infos[name]; !info.AutoUpdates {
 		askIfDifferent(item, apps, info.Version)
 		c.takeOvers[item.Key] = takeOver{name, pathsOf(apps)}
 		c.keptOut[item.Key] = keepOutCask(name)
 	}
 }
 
-// settleStoreEntry settles item, the missing App Store entry named. The App
-// Store's own copy, which brew bundle check misses without mas, is left to
-// brew bundle. With any other copy, item gets a question with no restore.
-func (c *Component) settleStoreEntry(cs *census, name string, item *component.Item) {
+// storeCopies returns the copy of the App Store entry named. The App Store's
+// own, which brew bundle check misses without mas, is left to brew bundle.
+// With any other, the entry can't be installed.
+func (cs *census) storeCopies(name string) copies {
 	a, own, ok := cs.storeEntryApp(name)
 	if !ok {
-		return
+		return copies{}
 	}
-	c.entryApps[item.Key] = a
-	if own {
-		return
+	found := copies{apps: []macApp{a}, own: own}
+	if !own {
+		why := "this Mac already has a copy."
+		if a.cask != "" {
+			why = a.cask + " already provides it."
+		}
+		found.cannot = name + " can't be installed from the App Store: " + why
 	}
-	c.keptOut[item.Key] = keptOut{entryRef{"mas", name}, masSkip, cs.masID(name)}
-	why := "this Mac already has a copy."
-	if a.cask != "" {
-		why = a.cask + " already provides it."
-	}
-	cannotInstall(item, name+" can't be installed from the App Store: "+why)
-}
-
-// cannotInstall has item ask what to do about an entry that can't be
-// installed, as question says, with no choice that installs it.
-func cannotInstall(item *component.Item, question string) {
-	item.Alone, item.Question = true, question
-	item.Resolutions = slices.DeleteFunc(slices.Clone(item.Resolutions), func(r component.Resolution) bool {
-		return r == component.Restore || r == component.RestoreShared
-	})
+	return found
 }
 
 func pathsOf(apps []macApp) []string {

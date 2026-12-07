@@ -101,7 +101,7 @@ func TestAnIgnoredEntryTheBrewfileStillBringsInIsAnError(t *testing.T) {
 }
 
 // A brew whose bundle check finds each formula it reads missing.
-const readsStub = `
+const readsStub = readsBrewfile + `
 case "$2" in
 check) sed -n 's/^brew "\(.*\)"$/→ Formula \1 needs to be installed./p'; exit 1 ;;
 esac`
@@ -146,17 +146,13 @@ func TestInstallSendsEachBrewfileLessWhatIsIgnored(t *testing.T) {
 	}
 }
 
-func TestTheUnlistedCheckCountsAnIgnoredEntryListed(t *testing.T) {
-	read := filepath.Join(t.TempDir(), "read")
-	componenttest.Stub(t, "brew", `case "$2" in cleanup) cat >"`+read+`" ;; *) cat >/dev/null ;; esac`)
+func TestAnIgnoredEntryInABlockCountsAsListed(t *testing.T) {
+	componenttest.Stub(t, "brew", `[ "$2" = --formula ] && { echo '{"formulae": [{"name": "wget", "full_name": "wget", "installed": [{"installed_on_request": true}]}]}'; exit; }
+[ "$2" = list ] && { echo hello; exit; }
+`+readsBrewfile+`cat >/dev/null`)
 	env := ignoringEnv(t, "brew \"hello\"\nif ENV[\"WORK\"]\n  brew \"wget\"\nend\n", "brew:wget\n")
-	New().Check(env, false)
-	data, err := os.ReadFile(read)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "\nbrew \"wget\"") {
-		t.Errorf("cleanup read %q, without the ignored entry", data)
+	if _, items := checkAll(t, env); len(items) > 0 {
+		t.Errorf("%+v", items)
 	}
 }
 

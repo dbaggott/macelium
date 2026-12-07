@@ -141,6 +141,10 @@ type List struct {
 	// when both declare it, or nil when neither does or this Mac ignores
 	// it.
 	TouchID *Origin
+	// Ignored and IgnoredTouchID are what the lists declare that this Mac
+	// ignores.
+	Ignored        []Setting
+	IgnoredTouchID *Origin
 	// named holds the id of every setting either list declares, each with
 	// its domain's FileKey.
 	named map[string]bool
@@ -167,6 +171,10 @@ func (l *List) fileID(s Setting) string {
 	s.Domain = l.FileKey(s.CurrentHost, s.Domain)
 	return s.id()
 }
+
+// SameSetting reports whether two settings are one, under any spelling of
+// their domain.
+func (l *List) SameSetting(a, b Setting) bool { return l.fileID(a) == l.fileID(b) }
 
 // FileKey returns a key two domains share when they name one preferences
 // file: NSGlobalDomain for the global domain's, and the bundle ID for the
@@ -291,26 +299,40 @@ func (r *reading) merged() *List {
 	at := map[string]int{}
 	for _, s := range r.Settings {
 		l.named[l.fileID(s)] = true
+		list := &l.Settings
 		if l.ignores(s) {
-			continue
+			list = &l.Ignored
 		}
 		id := s.id()
 		if i, ok := at[id]; ok {
-			if prev := l.Settings[i]; s.Local && !prev.Local {
+			if prev := (*list)[i]; s.Local && !prev.Local {
 				s.Shared = &prev
 			} else if s.Local {
 				s.Shared = prev.Shared
 			}
-			l.Settings[i] = s
+			(*list)[i] = s
 			continue
 		}
-		at[id] = len(l.Settings)
-		l.Settings = append(l.Settings, s)
+		at[id] = len(*list)
+		*list = append(*list, s)
 	}
 	if slices.Contains(l.ignored, TouchIDItemKey) {
-		l.TouchID = nil
+		l.TouchID, l.IgnoredTouchID = nil, l.TouchID
 	}
 	return &l
+}
+
+// OfItemKey returns the setting an item key names, with no value, and whether
+// it names one. Only a hotkey's has a type.
+func OfItemKey(key string) (Setting, bool) {
+	rest, ok := strings.CutPrefix(key, itemPrefix)
+	rest, host := strings.CutPrefix(rest, hostPrefix)
+	domain, name, named := strings.Cut(rest, ":")
+	s := Setting{CurrentHost: host, Domain: domain, Key: name}
+	if hotkeys, id, ok := strings.Cut(name, ":"); ok && domain == "com.apple.symbolichotkeys" {
+		s.Key, s.Type, s.Values = hotkeys, "hotkey", []string{id}
+	}
+	return s, ok && named
 }
 
 // declare records a declaration, or returns what it gets wrong.
@@ -490,6 +512,9 @@ func (d Domain) lookup(path []string) (any, bool) {
 	return v, true
 }
 
+// NotSet is the value Compare gives an absent key.
+const NotSet = "(not set)"
+
 // Compare returns the value the domain has for the setting, and whether it
 // is the declared one. An absent key, or one of another type than declared,
 // differs.
@@ -501,7 +526,7 @@ func (s Setting) Compare(d Domain) (string, bool) {
 	}
 	v, ok := d.lookup(path)
 	if !ok {
-		return "(not set)", false
+		return NotSet, false
 	}
 	actual := typeOf(v)
 	if actual != expected {

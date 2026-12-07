@@ -65,8 +65,8 @@ esac`)
 	c := &Component{takeOvers: map[string]takeOver{}, keptOut: map[string]keptOut{}, changesApps: map[string][]string{}}
 	var apps []string
 	for _, name := range []string{"one", "two", "store"} {
-		item := component.Item{Key: "brew:cask:" + name}
-		c.settleCask(cs, name, &item)
+		item := component.Item{Key: "brew:cask:" + name, Current: "not installed"}
+		c.settleMissing(declarations{shared: parseBrewfile(""), local: parseBrewfile("")}, cs, &item)
 		apps = append(apps, c.ChangesApps(item)...)
 	}
 	if !slices.Equal(apps, []string{filepath.Join(Applications, "One.app")}) {
