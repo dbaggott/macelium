@@ -11,22 +11,24 @@ import (
 )
 
 // What looks like a secret in a dotfile is what gitleaks finds, and what
-// secretLines does, which gitleaks misses: a password, and a URL with a login.
+// secretLines does, which gitleaks can miss: a password, a URL with a login,
+// and the Authorization header git sends.
 
 var (
 	passwordName  = regexp.MustCompile(`(?:^|[^[:alnum:]_$])[[:alnum:]_]*PASSWORD[[:alnum:]_]*[ \t]*=[ \t]*`)
 	urlLogin      = regexp.MustCompile(`://[^/@:[:space:]]*:([^/@[:space:]]+)@`)
+	authorization = regexp.MustCompile(`(?i)(?:^|[^[:alnum:]_])extraheader[ \t]*=[ \t]*["']?authorization:[ \t]*(?:[[:alnum:]_-]+[ \t]+)?`)
 	variable      = regexp.MustCompile("^(\\$[[:alnum:]_]+|\\$\\{[[:alnum:]_]+(:?-)?\\}|`[^`]*`)")
 	sectionHeader = regexp.MustCompile(`^[[:space:]]*\[`)
 )
 
 // secretLines returns the numbers of the lines that assign a name with
-// PASSWORD in it, or hold a URL with a login. A password read from a variable
-// or a command is no secret.
+// PASSWORD in it, hold a URL with a login, or set git's extraHeader to an
+// Authorization. A value read from a variable or a command is no secret.
 func secretLines(content string) []int {
 	var numbers []int
 	for i, line := range strings.Split(content, "\n") {
-		if assignsPassword(line) || hasLogin(line) {
+		if assignsPassword(line) || hasLogin(line) || authorizes(line) {
 			numbers = append(numbers, i+1)
 		}
 	}
@@ -51,6 +53,11 @@ func hasLogin(line string) bool {
 		}
 	}
 	return false
+}
+
+func authorizes(line string) bool {
+	at := authorization.FindStringIndex(line)
+	return at != nil && !empty(line[at[1]:]) && !isReference(line[at[1]:])
 }
 
 // empty reports whether the value text starts with is the empty string.

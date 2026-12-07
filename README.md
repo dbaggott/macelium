@@ -117,7 +117,7 @@ Using the value in `macelium-state`, or saving one there, deletes the one saved 
 * **Add the whole file, including those lines:** The commit's review lists them, and defaults to no. Their gitleaks fingerprints go into `.gitleaksignore`.
 * **Ignore this file on this Mac:** Stops suggesting it.
 
-What looks like a secret is whatever [gitleaks](https://github.com/gitleaks/gitleaks) finds, a value given to a name with `PASSWORD` in it, and a URL with a password, such as `https://me:secret@example.com`. A password that is only a variable or a command, such as `$(security find-generic-password …)`, isn't one.
+What looks like a secret is whatever [gitleaks](https://github.com/gitleaks/gitleaks) finds, a value given to a name with `PASSWORD` in it, a URL with a password, such as `https://me:secret@example.com`, and a git `extraHeader` with an `Authorization:` value. One that is only a variable or a command, such as `$(security find-generic-password …)`, isn't one.
 
 **Skip for now** leaves any item as it is, to show again next time. Whatever goes to `macelium-state` is scanned for secrets with gitleaks, committed and pushed.
 

@@ -23,8 +23,9 @@ macelium refuses a state repo written to a newer contract than its own.
   own. It is recorded as a `file:` line in `~/.config/macelium/ignored`.
 - Adding a whole file, with lines that look like secrets, is asked about again at
   the commit, which then defaults to no.
-- Besides what gitleaks finds, only a password and a URL with a login now look
-  like a secret, and a password read from a command or a variable doesn't.
+- Besides what gitleaks finds, only a password, a URL with a login, and a git
+  `extraHeader` with an `Authorization:` value now look like a secret. One read
+  from a command or a variable doesn't.
 - Before the state repo's `.zshrc` or `.gitconfig` replaces one that macelium
   hasn't written on this Mac, lines that look like secrets, and your git name
   and email, go to its `.local` file.

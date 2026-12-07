@@ -381,3 +381,16 @@ test_new_dotfiles_adds_nothing_chezmoi_is_told_to_ignore() {
   assert_contains "$out" "the state repo's .chezmoiignore leaves it out"
   [[ $(remote_commits) == "$before" && ! -e $HOME/.zshrc.local && -z $(git -C "$state" status --porcelain) ]] || fail "it changed something"
 }
+
+# gitleaks finds neither.
+test_new_dotfiles_moves_authorization_headers_out_of_the_repo() {
+  new_mac
+  home_file .gitconfig $'[http "https://one.example.com/"]\n\textraHeader = Authorization: Basic bWU6aHVudGVyMg==\n[http "https://two.example.com/"]\n\textraHeader = Authorization: Bearer 8f3kQ9zLm2\n'
+  run_tty m y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "⚠ These 2 lines look like secrets:" "      extraHeader =…" "      extraHeader =…"
+  assert_never_pushed bWU6aHVudGVyMg
+  assert_never_pushed 8f3kQ9zLm2
+  [[ $(git config --get-all http.https://one.example.com/.extraHeader) == "Authorization: Basic bWU6aHVudGVyMg==" ]] || fail "the header is lost"
+  assert_clean
+}

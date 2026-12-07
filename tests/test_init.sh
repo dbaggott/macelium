@@ -427,7 +427,6 @@ test_init_moves_the_lines_that_look_like_secrets() {
   init_mac
   home_file .zshrc "$secret_zshrc"
   home_file .gitconfig "$secret_gitconfig"
-  export STUB_GITLEAKS_STDIN='6 6 extraHeader'
   run_tty '' '' m y y y y -- "$harness" __capture "$repo"
   assert_status 0
   local line
