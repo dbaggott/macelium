@@ -87,8 +87,9 @@ run_due_notify() {
 # the command writes is visible while it runs. With --after, they wait for the
 # prompt's text instead, so their echo follows that prompt. A command that has
 # not written it within $tty_answer_deadline seconds is ended, failing the
-# test. An answer ending in $eof is sent with no newline, so the $eof ends one
-# read: once the answers run out, only the first read gets end-of-file and any
+# test, and one that exits without writing it fails the test at once. An
+# answer ending in $eof is sent with no newline, so the $eof ends one read:
+# once the answers run out, only the first read gets end-of-file and any
 # later one blocks, so a test of end-of-file sends one per read it expects,
 # and one more. A one-letter answer is sent with no newline too, as a menu's
 # letter takes its choice at once, and a newline after it would be an Enter
@@ -97,7 +98,7 @@ run_due_notify() {
 # hold the answers after it until the terminal shows that text, as an Enter
 # meant for the question after a letter's needs.
 run_tty() {
-  local typescript=$sandbox/typescript unsent=$sandbox/tty-unsent pid=$sandbox/tty-pid i
+  local typescript=$sandbox/typescript unsent=$sandbox/tty-unsent pid=$sandbox/tty-pid i waited
   local -a answers=('') afters=('')
   while [[ $1 != -- ]]; do
     if [[ $1 == --after ]]; then
@@ -119,10 +120,15 @@ run_tty() {
   {
     for i in "${!answers[@]}"; do
       [[ -n ${answers[i]} ]] || continue
-      if ! wait_for_text "$typescript" "${afters[i]}"; then
+      wait_for_text "$typescript" "${afters[i]}" "$pid"
+      waited=$?
+      if ((waited == 2)); then
+        echo "the command exited before the terminal showed what the answers wait for" >"$unsent"
+        exit
+      elif ((waited != 0)); then
         # Without its answers the command may block on a later read for
         # good, so it is ended, which ends script.
-        : >"$unsent"
+        echo "the terminal did not show what the answers wait for in ${tty_answer_deadline}s" >"$unsent"
         pkill -P "$(<"$pid")"
         break
       fi
@@ -139,20 +145,34 @@ run_tty() {
   # split still matches, and a menu's redraw, which moves up over the last,
   # starts a line of its own; $typescript keeps them.
   tr -d '\r' <"$typescript" | perl -pe 's/\e\[\d*A/\n/g; s/\e\[[0-9;?]*[A-Za-z]//g' >"$out"
-  [[ ! -e $unsent ]] || fail "the terminal did not show what the answers wait for in ${tty_answer_deadline}s, so they were not all sent"
+  [[ ! -e $unsent ]] || fail "$(<"$unsent"), so they were not all sent"
 }
 
 tty_answer_deadline=30
 
-# Takes a file and a fixed string, which may be empty. Succeeds once the file
-# holds the string and at least a byte, or fails once $tty_answer_deadline
-# seconds have passed without it.
+# Takes a file, a fixed string, which may be empty, and the file that holds
+# the pid of the process writing the first, once it has started. Succeeds once
+# the first file holds the string and at least a byte. Returns 1 once
+# $tty_answer_deadline seconds have passed without it, or 2 once the process
+# has exited without writing it.
 wait_for_text() {
   local tries=$((tty_answer_deadline * 10))
-  until [[ -s $1 ]] && grep -qF -- "$2" "$1"; do
+  until shows_text "$1" "$2"; do
+    # -s, since the pid file is empty for a moment before it holds the pid.
+    if [[ -s $3 ]] && ! kill -0 "$(<"$3")" 2>/dev/null; then
+      # What it wrote between the check above and its exit still counts.
+      shows_text "$1" "$2" || return 2
+      return 0
+    fi
     ((--tries > 0)) || return 1
     sleep 0.1
   done
+}
+
+# Takes a file and a fixed string, which may be empty. Succeeds if the file
+# holds the string and at least a byte.
+shows_text() {
+  [[ -s $1 ]] && grep -qF -- "$2" "$1"
 }
 
 # Takes how many seconds to hold the terminal's input open, then the command
