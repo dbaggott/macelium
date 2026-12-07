@@ -122,7 +122,8 @@ case "${1:-} ${2:-}" in
       installed=null updates=null
       ! has casks "$name" || installed="\"$version\""
       [[ $auto != auto ]] || updates=true
-      json+="${json:+,}{\"token\": \"$token\", \"desc\": \"$desc\", \"version\": \"$version\", \"auto_updates\": $updates, \"installed\": $installed, \"artifacts\": [{\"app\": [\"$app.app\"]}]${more:+, $more}}"
+      [[ $more == *'"artifacts"'* ]] || more="\"artifacts\": [{\"app\": [\"$app.app\"]}, {\"uninstall\": [{\"quit\": \"$id\"}]}]${more:+, $more}"
+      json+="${json:+,}{\"token\": \"$token\", \"desc\": \"$desc\", \"version\": \"$version\", \"auto_updates\": $updates, \"installed\": $installed, $more}"
     done
     printf '{"formulae": [], "casks": [%s]}\n' "$json"
     ;;

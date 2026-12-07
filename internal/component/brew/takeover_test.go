@@ -51,18 +51,16 @@ func TestAppsToAdoptLeavesOutAppsHomebrewDoesNotTakeOver(t *testing.T) {
 	was := Applications
 	t.Cleanup(func() { Applications = was })
 	Applications = t.TempDir()
-	for _, app := range []string{"One.app", "Two.app", "Store.app", "Ignored.app"} {
+	for _, app := range []string{"One.app", "Two.app", "Store.app"} {
 		componenttest.Write(t, filepath.Join(Applications, app, "Contents/Info.plist"), `<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>id.`+app+`</string></dict></plist>`)
 	}
 	componenttest.Write(t, filepath.Join(Applications, "Store.app/Contents/_MASReceipt/receipt"), "")
 	componenttest.Stub(t, "mdls", "printf '(null)'")
-	home := t.TempDir()
-	componenttest.Write(t, filepath.Join(home, ".config/macelium/ignored"), "app:id.Ignored.app\tIgnored\n")
 	componenttest.Stub(t, "brew", `case "$*" in
 *--installed) echo '{"casks": [{"token": "two@beta", "installed": "1", "artifacts": [{"app": ["Two.app"]}]}]}' ;;
-*) echo '{"casks": [{"token": "one", "artifacts": [{"app": ["One.app"]}]}, {"token": "two", "artifacts": [{"app": ["Two.app"]}]}, {"token": "store", "artifacts": [{"app": ["Store.app"]}]}, {"token": "ignored", "artifacts": [{"app": ["Ignored.app"]}]}]}' ;;
+*) echo '{"casks": [{"token": "one", "artifacts": [{"app": ["One.app"]}]}, {"token": "two", "artifacts": [{"app": ["Two.app"]}]}, {"token": "store", "artifacts": [{"app": ["Store.app"]}]}]}' ;;
 esac`)
-	apps, why := AppsToAdopt(home, []string{"one", "two", "store", "ignored"})
+	apps, why := AppsToAdopt([]string{"one", "two", "store"})
 	if why != "" || !slices.Equal(apps, []string{filepath.Join(Applications, "One.app")}) {
 		t.Errorf("%v, %q", apps, why)
 	}

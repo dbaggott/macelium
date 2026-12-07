@@ -87,13 +87,11 @@ type Component struct {
 	// takeOvers are the casks whose apps this Mac has that TakeOver handles,
 	// missing ones and those of the apps found installed by hand, by the key
 	// of their item. keptOut are the entries every brew bundle leaves out,
-	// those casks among them, and ignoredEntries the missing items whose app
-	// this Mac ignores. ownersUnknown is why it could not tell which apps the
-	// installed casks provide, when it could not.
-	takeOvers      map[string]takeOver
-	keptOut        map[string]keptOut
-	ignoredEntries []component.Item
-	ownersUnknown  string
+	// those casks among them. ownersUnknown is why it could not tell which
+	// apps the installed casks provide, when it could not.
+	takeOvers     map[string]takeOver
+	keptOut       map[string]keptOut
+	ownersUnknown string
 	// storeIDs are the App Store IDs of the App Store apps found, and
 	// entryApps the app this Mac has of each missing App Store entry, by the
 	// key of their item.
@@ -176,7 +174,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.full = full
 	c.edits = map[string]optionEdit{}
 	c.takeOvers, c.keptOut = map[string]takeOver{}, map[string]keptOut{}
-	c.ignoredEntries, c.ownersUnknown = nil, ""
+	c.ownersUnknown = ""
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
 	if env.Repo == "" {
@@ -457,13 +455,13 @@ func (c *Component) checkMissing(env *component.Env, d declarations, brewfiles s
 		c.missing.Fail(why)
 		return
 	}
-	items := c.settleMissing(d, cs, missing)
+	c.settleMissing(d, cs, missing)
 	pins, why := c.unpinned(env, d, brewfiles, missing)
 	if why != "" {
 		c.missing.Fail(why)
 		return
 	}
-	c.missing.Found(append(items, pins...))
+	c.missing.Found(append(missing, pins...))
 }
 
 // overriddenItem gives item, an entry brew bundle check says needs to be
@@ -656,7 +654,7 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 	out, status := bundle(brewfiles, "check", "--verbose", "--file=-")
 	var entries []string
 	if status == 1 && unmetEntry.MatchString(out) {
-		unmet := slices.Clone(c.ignoredEntries)
+		var unmet []component.Item
 		for _, item := range c.missing.Items {
 			if item.Kind == component.Missing {
 				unmet = append(unmet, item)

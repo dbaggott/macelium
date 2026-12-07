@@ -158,8 +158,6 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 						case here == "absent":
 							want = append(want, missingCask)
 						case here == "the cask's":
-						case ignores:
-							never = append(never, "example-app")
 						case here == "by hand":
 							want = append(want, missingCask+replace)
 						case here == "another cask's":
@@ -175,8 +173,6 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 						case here == "the App Store's":
 						case here == "absent", here == "the App Store's, without mas":
 							want = append(want, missingMas)
-						case ignores:
-							never = append(never, "mas ")
 						case here == "by hand":
 							want = append(want, missingMas+": Example App can't be installed from the App Store: this Mac already has a copy.")
 							never = append(never, "mas ")

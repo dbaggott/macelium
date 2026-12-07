@@ -50,19 +50,16 @@ func (a macApp) asIgnored() component.Ignored {
 	return component.Ignored{}
 }
 
-// macApps are the apps in Applications, the casks installed, or why brew
-// info could not say, and what this Mac ignores.
+// macApps are the apps in Applications, and the casks installed, or why brew
+// info could not say.
 type macApps struct {
 	apps          []macApp
 	installed     []cask
 	ownersUnknown string
-	ignored       []component.Ignored
 }
 
-func findApps(home string) macApps {
+func findApps() macApps {
 	var m macApps
-	// apply and plan warn of a record they can't read.
-	m.ignored, _ = ignored.Read(home)
 	files, _ := os.ReadDir(Applications)
 	for _, f := range files {
 		path := filepath.Join(Applications, f.Name())
@@ -116,8 +113,8 @@ func (m macApps) installsOver(c cask, a macApp) bool {
 // ignores reports whether this Mac ignores the app: by its bundle ID, by its
 // App Store ID, or, for a copy without one, by the name an App Store app was
 // ignored under.
-func (m macApps) ignores(a macApp) bool {
-	return slices.ContainsFunc(m.ignored, func(r component.Ignored) bool {
+func (cs *census) ignores(a macApp) bool {
+	return slices.ContainsFunc(cs.ignored, func(r component.Ignored) bool {
 		storeID, store := strings.CutPrefix(r.Key, masKey)
 		switch {
 		case !store:
@@ -133,10 +130,11 @@ func (m macApps) ignores(a macApp) bool {
 // the Brewfile's text does not give it.
 type masEntry struct{ name, id string }
 
-// census is macApps with what the two Brewfiles, excluded entries included,
-// name.
+// census is macApps with what this Mac ignores, and what the two Brewfiles,
+// excluded entries included, name.
 type census struct {
 	macApps
+	ignored []component.Ignored
 	// code is the Brewfiles' text without its comments, and ruby its lines
 	// that start no entry, which may list one in a way only Ruby reads.
 	code, ruby string
@@ -162,7 +160,9 @@ var infoName = regexp.MustCompile(`^[A-Za-z0-9][\w@.+/-]*$`)
 // Brewfiles with what this Mac excludes, names of them. missing are the
 // entries brew bundle check found missing, which name those only Ruby reads.
 func takeCensus(env *component.Env, brewfiles string, missing []component.Item) *census {
-	cs := &census{macApps: findApps(env.Home), code: withoutComments(brewfiles)}
+	cs := &census{macApps: findApps(), code: withoutComments(brewfiles)}
+	// apply and plan warn of a record they can't read.
+	cs.ignored, _ = ignored.Read(env.Home)
 	var ruby []string
 	addCask := func(name string) {
 		if infoName.MatchString(name) && !slices.Contains(cs.casks, name) {

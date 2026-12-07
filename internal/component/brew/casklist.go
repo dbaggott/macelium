@@ -21,9 +21,11 @@ const caskListTimeout = "20"
 // caskList is macelium's copy of the list, with only what finds the casks of
 // an app: the casks that install each app in /Applications, by its file name
 // in lower case. Checked is when Homebrew last gave the list, or said it had
-// not changed since ETag.
+// not changed since ETag, and Failed when it last could not be asked, or zero
+// when it has been since.
 type caskList struct {
 	Checked time.Time           `json:"checked"`
+	Failed  time.Time           `json:"failed"`
 	ETag    string              `json:"etag"`
 	Apps    map[string][]string `json:"apps"`
 }
@@ -40,14 +42,16 @@ func readCaskList(stateDir string) caskList {
 	return l
 }
 
-// due reports whether the copy is a day old at now, or dated after it.
+// due reports whether the copy is a day old at now, and no request failed in
+// the hour before, which keeps a network that blocks the list from holding up
+// every plan. A time after now counts as long past.
 func (l caskList) due(now time.Time) bool {
-	age := now.Sub(l.Checked)
-	return age >= 24*time.Hour || age < 0
+	past := func(t time.Time, d time.Duration) bool { return now.Sub(t) >= d || t.After(now) }
+	return past(l.Checked, 24*time.Hour) && past(l.Failed, time.Hour)
 }
 
 // fetchCaskList fetches the list when it has changed since old, and keeps
-// its copy. changed is false when it has not changed, or could not be
+// its copy, with when a request failed. changed is false when it has not changed, or could not be
 // fetched, which is no failure of the check that wants it.
 func fetchCaskList(stateDir string, old caskList, now time.Time) (l caskList, changed bool) {
 	args := []string{"-fsS", "--compressed", "--max-time", caskListTimeout, "--write-out", "\n%{http_code} %header{etag}"}
@@ -55,23 +59,23 @@ func fetchCaskList(stateDir string, old caskList, now time.Time) (l caskList, ch
 		args = append(args, "--header", "If-None-Match: "+old.ETag)
 	}
 	out, _, status := run.Split("curl", append(args, caskListURL)...)
-	end := strings.LastIndex(out, "\n")
-	if status != 0 || end < 0 {
-		return old, false
+	body, end := out, ""
+	if i := strings.LastIndex(out, "\n"); i >= 0 {
+		body, end = out[:i], out[i+1:]
 	}
-	code, etag, _ := strings.Cut(out[end+1:], " ")
-	switch code {
-	case "200":
-		apps := appCasks([]byte(out[:end]))
-		if len(apps) == 0 {
-			return old, false
+	code, etag, _ := strings.Cut(end, " ")
+	l = old
+	switch {
+	case status == 0 && code == "304":
+		l.Checked, l.Failed = now, time.Time{}
+	case status == 0 && code == "200":
+		if apps := appCasks([]byte(body)); len(apps) > 0 {
+			l, changed = caskList{Checked: now, ETag: strings.TrimSpace(etag), Apps: apps}, true
+			break
 		}
-		l, changed = caskList{now, strings.TrimSpace(etag), apps}, true
-	case "304":
-		l = old
-		l.Checked = now
+		l.Failed = now
 	default:
-		return old, false
+		l.Failed = now
 	}
 	if data, err := json.Marshal(l); err == nil {
 		// Without its copy, the next plan fetches the list again.

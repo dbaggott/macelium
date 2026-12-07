@@ -19,8 +19,8 @@ var Applications = "/Applications"
 
 // AppsToAdopt returns the path of each app in Applications that Homebrew
 // would take over for one of casks, or why brew info could not say: an app
-// the cask installs, installed by hand and not ignored on this Mac.
-func AppsToAdopt(home string, casks []string) ([]string, string) {
+// the cask installs, installed by hand.
+func AppsToAdopt(casks []string) ([]string, string) {
 	if len(casks) == 0 {
 		return nil, ""
 	}
@@ -29,11 +29,11 @@ func AppsToAdopt(home string, casks []string) ([]string, string) {
 		return nil, why
 	}
 	// When brew info can't say whose an app is, it counts as no cask's.
-	m := findApps(home)
+	m := findApps()
 	var apps []string
 	for _, c := range infos {
 		here := m.of(c)
-		if !slices.ContainsFunc(here, func(a macApp) bool { return !a.byHand() || m.ignores(a) }) {
+		if !slices.ContainsFunc(here, func(a macApp) bool { return !a.byHand() }) {
 			apps = append(apps, pathsOf(here)...)
 		}
 	}

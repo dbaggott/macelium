@@ -53,57 +53,47 @@ func keepOutCask(name string) keptOut {
 	return keptOut{entryRef{"cask", name}, caskSkip, skipName(name)}
 }
 
-// settleMissing decides what becomes of the entries brew bundle check found
-// missing whose app this Mac has, and returns items without those whose app
-// this Mac ignores, which are left out as if excluded.
-func (c *Component) settleMissing(d declarations, cs *census, items []component.Item) []component.Item {
-	var settled []component.Item
-	for _, item := range items {
-		word, name, ok := itemEntry(item)
-		ignored := false
-		if ok && strings.HasPrefix(item.Current, "not installed") {
-			switch word {
-			case "cask":
-				line := d.local.line(word, name)
-				if line == "" {
-					line = d.shared.line(word, name)
-				}
-				if !cs.appdirElsewhere && !appsElsewhere(line) {
-					ignored = c.settleCask(cs, name, &item)
-				}
-			case "mas":
-				ignored = c.settleStoreEntry(cs, name, &item)
-			}
-		}
-		if ignored {
-			c.ignoredEntries = append(c.ignoredEntries, item)
+// settleMissing decides what becomes of those of items, the entries brew
+// bundle check found missing, whose app this Mac has. Whether this Mac
+// ignores the app does not count, since the state repo or Brewfile.local
+// lists it.
+func (c *Component) settleMissing(d declarations, cs *census, items []component.Item) {
+	for i := range items {
+		item := &items[i]
+		word, name, ok := itemEntry(*item)
+		if !ok || !strings.HasPrefix(item.Current, "not installed") {
 			continue
 		}
-		settled = append(settled, item)
+		switch word {
+		case "cask":
+			line := d.local.line(word, name)
+			if line == "" {
+				line = d.shared.line(word, name)
+			}
+			if !cs.appdirElsewhere && !appsElsewhere(line) {
+				c.settleCask(cs, name, item)
+			}
+		case "mas":
+			c.settleStoreEntry(cs, name, item)
+		}
 	}
-	return settled
 }
 
-// settleCask settles item, the missing cask named, and reports whether this
-// Mac ignores an app of it. One whose app is another cask's or the App
+// settleCask settles item, the missing cask named. One whose app is another cask's or the App
 // Store's gets a question with no restore, and one whose app is of another
 // version, or of one it can't compare, the question whether to replace it.
 // One of the same version stays as it is, for TakeOver to adopt, and one
 // that updates itself is left to brew bundle, which adopts any version of
 // it.
-func (c *Component) settleCask(cs *census, name string, item *component.Item) (ignored bool) {
+func (c *Component) settleCask(cs *census, name string, item *component.Item) {
 	info := cs.infos[name]
 	apps := cs.of(info)
 	if len(apps) == 0 {
-		return false
-	}
-	if slices.ContainsFunc(apps, cs.ignores) {
-		c.keptOut[item.Key] = keepOutCask(name)
-		return true
+		return
 	}
 	if cs.ownersUnknown != "" {
 		c.ownersUnknown = cs.ownersUnknown
-		return false
+		return
 	}
 	if i := slices.IndexFunc(apps, func(a macApp) bool { return !a.byHand() }); i >= 0 {
 		by := apps[i].cask
@@ -112,39 +102,33 @@ func (c *Component) settleCask(cs *census, name string, item *component.Item) (i
 		}
 		cannotInstall(item, name+" can't be installed: "+by+" already provides "+appName(apps[i].path)+".")
 		c.keptOut[item.Key] = keepOutCask(name)
-		return false
+		return
 	}
 	if !info.AutoUpdates {
 		askIfDifferent(item, apps, info.Version)
 		c.takeOvers[item.Key] = takeOver{name, pathsOf(apps)}
 		c.keptOut[item.Key] = keepOutCask(name)
 	}
-	return false
 }
 
-// settleStoreEntry settles item, the missing App Store entry named, and
-// reports whether this Mac ignores its app. The App Store's own copy, which
-// brew bundle check misses without mas, is left to brew bundle. With any
-// other copy, item gets a question with no restore.
-func (c *Component) settleStoreEntry(cs *census, name string, item *component.Item) (ignored bool) {
+// settleStoreEntry settles item, the missing App Store entry named. The App
+// Store's own copy, which brew bundle check misses without mas, is left to
+// brew bundle. With any other copy, item gets a question with no restore.
+func (c *Component) settleStoreEntry(cs *census, name string, item *component.Item) {
 	a, own, ok := cs.storeEntryApp(name)
 	if !ok {
-		return false
+		return
 	}
 	c.entryApps[item.Key] = a
 	if own {
-		return false
+		return
 	}
 	c.keptOut[item.Key] = keptOut{entryRef{"mas", name}, masSkip, cs.masID(name)}
-	if cs.ignores(a) {
-		return true
-	}
 	why := "this Mac already has a copy."
 	if a.cask != "" {
 		why = a.cask + " already provides it."
 	}
 	cannotInstall(item, name+" can't be installed from the App Store: "+why)
-	return false
 }
 
 // cannotInstall has item ask what to do about an entry that can't be

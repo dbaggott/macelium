@@ -98,6 +98,41 @@ test_hand_apps_leaves_out_what_is_no_hand_installed_app_homebrew_can_install() {
   assert_plan_clean
 }
 
+# 150-D1 of https://github.com/dbaggott/macelium/issues/141.
+test_hand_apps_leaves_out_what_it_cannot_take_over_or_ignore() {
+  hand_state $'brew "hello"\n'
+  # The list has a cask this Homebrew does not know yet.
+  sed -i '' 's/^\[/[{"token": "unknown", "artifacts": [{"app": ["Unknown.app"]}]},/' "$STUB_CASK_LIST"
+  hand_app Unknown com.example.unknown 1.0
+  mkdir -p "$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents"
+  printf '<plist version="1.0"><dict/></plist>\n' >"$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents/Info.plist"
+  assert_plan_clean
+  # Another app is still found.
+  hand_app Second com.example.second 1.0
+  run plan
+  assert_status 2
+  assert_contains "$out" "── Homebrew (1)"
+  # Not when casks install apps elsewhere, or with the installed casks unknown.
+  mkdir -p "$HOME/.config/macelium"
+  echo 'cask_args appdir: "~/Applications"' >"$(local_brewfile)"
+  assert_plan_clean
+  rm "$(local_brewfile)"
+  # A cask Homebrew has no definition of fails brew info --installed.
+  printf 'cask "gone"\n' >"$(local_brewfile)"
+  echo gone >"$HOMEBREW_MAC/casks"
+  assert_plan_clean
+}
+
+test_hand_apps_a_store_app_of_the_same_name_is_not_the_one_listed() {
+  hand_state $'brew "hello"\nmas "Example App", id: 99\n'
+  store_app "Example App" com.example.app 1234
+  run plan
+  assert_status 2
+  assert_contains "$out" "App Example App needs to be installed."
+  assert_not_contains "$out" "(asked on its own)"
+  assert_contains "$out" "1 to change"
+}
+
 test_hand_apps_added_to_all_macs_are_taken_over_once_published() {
   hand_state $'brew "hello"\n'
   hand_app "Example App" com.example.app 2.0
@@ -223,9 +258,12 @@ test_hand_apps_offline_with_no_copy_of_the_list_reports_nothing() {
   run_due_notify
   assert_status 0
   assert_not_contains "$STUB_LOG" "osascript"
-  [[ $(requests) == 2 ]] || fail "$(requests) requests"
+  [[ $(requests) == 1 ]] || fail "$(requests) requests in the hour after one failed"
   cat "$err" >>"$out"
   assert_not_contains "$out" "Warning"
+  sed -i '' 's/"failed":"20[0-9][0-9]/"failed":"2001/' "$HOME/.local/state/macelium/casks.json"
+  run plan
+  [[ $(requests) == 2 ]] || fail "$(requests) requests after the hour"
 }
 
 test_hand_apps_offline_with_an_old_copy_of_the_list_uses_it() {
@@ -282,23 +320,39 @@ test_hand_apps_never_install_a_store_entry_over_another_copy() {
   assert_contains "$STUB_LOG" "bundle mas Other"
 }
 
-test_hand_apps_an_ignored_app_is_no_upgrade_and_no_brew_bundles() {
-  hand_state $'brew "hello"\nbrew "jq"\ncask "updates"\n'
+# The state wins over a plain ignore, for every kind of item.
+test_hand_apps_what_the_state_repo_lists_is_reported_though_ignored() {
+  use_homebrew
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\ncask "updates"\nvscode "me.extension"\n' \
+    macos.sh $'setting com.apple.finder ShowPathbar bool false\n'
+  echo hello >"$HOMEBREW_MAC/formulae"
+  hand_app "Example App" com.example.app 1.0
   hand_app Updates com.example.updates 1.0
-  mkdir -p "$HOME/.config/macelium"
-  printf 'app:com.example.updates\tUpdates\n' >"$(record)"
-  run_tty r y -- "$tool" apply
+  export STUB_DEFAULTS_DIR=$sandbox/defaults
+  mkdir -p "$STUB_DEFAULTS_DIR" "$HOME/.config/macelium"
+  printf '<plist version="1.0"><dict><key>ShowPathbar</key><true/></dict></plist>\n' >"$STUB_DEFAULTS_DIR/com.apple.finder.plist"
+  printf '%s\tx\n' app:com.example.app app:com.example.updates vscode:me.extension macos:com.apple.finder:ShowPathbar >"$(record)"
+  run_tty r i r y -- "$tool" apply
   assert_status 0
-  assert_not_contains "$out" "upgrade"
-  assert_contains "$STUB_LOG" "skips casks: updates"
-  assert_not_contains "$STUB_LOG" "bundle cask updates"
+  assert_order "$out" "Cask example-app needs to be installed." "Cask updates needs to be installed." "VSCode Extension me.extension needs to be installed." \
+    "Homebrew can't take over your copy of Example App: you have 1.0, Homebrew has 2.0." "── macOS settings (1)" "com.apple.finder ShowPathbar"
+  assert_contains "$STUB_LOG" "bundle cask updates"
+  assert_contains "$STUB_LOG" "bundle vscode me.extension"
+  [[ $(cat "$(exclusions)") == 'cask "example-app"' ]] || fail "not excluded"
+}
+
+test_hand_apps_matched_by_file_name_alone_are_in_no_bulk_choice() {
+  hand_state $'brew "hello"\n'
+  casks 'unsure|Unsure|9.0|auto|Perhaps another app|x|"artifacts": [{"app": ["Unsure.app"]}]' 'second|Second|1.0||Another example|com.example.second|'
+  hand_app Unsure com.example.unsure 1.0
+  hand_app Second com.example.second 1.0
+  run_tty m m y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "app Unsure (cask unsure) (asked on its own)" "Add 1 Homebrew item to state, and go through the other 1  m" \
+    "Perhaps another app" "Add this app to state  m" "── Ready to apply"
+  assert_not_contains "$out" "Ignore all"
+  assert_contains "$STUB_LOG" "brew install --cask --adopt unsure"
   assert_plan_clean
-  # Unchecking it brings the entry back.
-  run_tty " " -- "$tool" config ignored
-  assert_contains "$out" "No longer ignored: Updates."
-  run plan
-  assert_status 2
-  assert_contains "$out" "Cask updates needs to be installed."
 }
 
 test_hand_apps_a_pkg_cask_goes_through_brew_bundle() {

@@ -22,8 +22,9 @@ macelium refuses a state repo written to a newer contract than its own.
   at most once a day, and sends nothing about this Mac.
 - One app is one question, whether it came from a cask, the App Store or by
   hand. An app a `Brewfile` lists or `Brewfile.exclude` names in one form is
-  not offered as new in another, and an app you ignore stays ignored however
-  you get it, even when another Mac lists it.
+  not offered as new in another, and an app you ignore is not suggested again
+  however you get it, unless Homebrew installs it. Once a `Brewfile` lists the
+  app, it is compared as usual, ignored or not.
 - Homebrew no longer takes over an app that came from the App Store, and no App
   Store app is installed over another copy: `apply` and `setup` ask whether to
   ignore or remove the entry.
