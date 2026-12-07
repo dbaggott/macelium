@@ -26,7 +26,7 @@ case "$1 $2" in
   unmet=
   while read -r word name; do
     case "$word $name" in
-    cask*) c=$(echo "$name" | tr -d '"'); has "$c" || { echo "→ Cask $c needs to be installed."; unmet=1; } ;;
+    cask*) c=$(echo "$name" | tr -d '",'); has "$c" || { echo "→ Cask $c needs to be installed."; unmet=1; } ;;
     mas*) [ -e "$S/mas" ] && [ -e "$A/Example App.app/Contents/_MASReceipt" ] || { echo "→ App Example App needs to be installed."; unmet=1; } ;;
     esac
   done

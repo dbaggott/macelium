@@ -60,13 +60,15 @@ func tool(item component.Item) string {
 }
 
 // item returns the item of a line of mise ls --current: the tool, the
-// version, "(missing)" when it is not installed, then the config file that
+// version, any mark, such as "(missing)" when it is not installed, then the config file that
 // requests it and the request as written there, when mise names them.
 // Declared is the request, else the version.
 func item(line string) component.Item {
-	// The line of an installed runtime has no mark after its version, or
-	// "(lazy)" for one mise installs on first use.
-	fields := slices.DeleteFunc(strings.Fields(line), func(f string) bool { return f == missingMark || f == "(lazy)" })
+	fields := strings.Fields(line)
+	// A mark such as (missing) or (lazy).
+	if len(fields) > 2 && strings.HasPrefix(fields[2], "(") {
+		fields = slices.Delete(fields, 2, 3)
+	}
 	it := component.Item{
 		Component: name, Kind: component.Missing, Key: "mise:" + line,
 		Current: "not installed", Summary: line,
@@ -151,7 +153,8 @@ func inspect(env *component.Env, it *component.Item, installed bool) (mac compon
 	}
 	mac.Exception.Stuck = false
 	shared, err := requested(env.Home, sharedConfig(env.Home), tool(*it))
-	if err != nil {
+	// With the runtime installed, there is nothing to decide that needs it.
+	if err != nil && !installed {
 		return mac, nil, err
 	}
 	it.Override = &component.Override{Shared: shared}

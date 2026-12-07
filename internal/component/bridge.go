@@ -57,10 +57,15 @@ func (c Compared) asItem(item Item) Item {
 	}
 	if absent {
 		has[AdoptAll] = c.Allows(RepoRemove, MacFollow) || c.Allows(RepoRemove, MacIgnore)
-		has[AdoptLocal] = c.Allows(RepoAsIs, MacIgnore) || overridden && c.Repo == nil && c.Allows(RepoAsIs, MacFollow)
+		has[AdoptLocal] = c.Allows(RepoAsIs, MacIgnore) ||
+			overridden && (c.Repo == nil || item.Override == nil) && c.Allows(RepoAsIs, MacFollow)
 	} else {
 		has[AdoptAll] = c.Allows(RepoMacVersion, MacFollow)
 		has[AdoptLocal] = c.Allows(RepoAsIs, MacLocal) && (c.Difference != Same || !has[RestoreShared])
+	}
+	// Execution deletes the local record of an Override alone.
+	if overridden && item.Override == nil {
+		has[AdoptAll], has[RestoreShared] = false, false
 	}
 	if c.Repo == nil && !overridden && c.Mac.ByHand && c.Allows(RepoAsIs, MacIgnore) {
 		item.Ignored = c.Mac.Ignore

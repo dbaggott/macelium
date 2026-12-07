@@ -85,6 +85,8 @@ func TestCompareAllowsOnlyWhatCanBeDoneAndSaysItsCost(t *testing.T) {
 			[]string{ignore, remove, removeIgnore}},
 		{"a listed app with a copy installed by hand", &Entry{Value: "0", ByHand: true, Stays: true, Drifted: true}, &Entry{Value: "1", CanRemove: true, Ignore: record},
 			[]string{follow + takeOver, ignore, removeIgnore}},
+		{"the same, whose entry can't be left out", &Entry{Value: "0", ByHand: true, Stays: true, Drifted: true, Ignore: record}, &Entry{Value: "1", CanRemove: true},
+			[]string{follow + takeOver, removeIgnore}},
 		{"a file edited on both sides", &Entry{Value: "2", Edited: true, RepoEdited: true, CanShare: true, CanMerge: true}, &Entry{Value: "1"},
 			[]string{follow + " [loses edits on this Mac]", share + " [loses edits in the state repo]", "merged/follow the repo"}},
 		{"a file the repo deletes", &Entry{Value: "2", Edited: true, Stays: true}, &Entry{Deletes: true},
@@ -94,7 +96,8 @@ func TestCompareAllowsOnlyWhatCanBeDoneAndSaysItsCost(t *testing.T) {
 		{"a drifted local value whose record can't be deleted", &Entry{Value: "3", CanShare: true, CanKeep: true, Exception: &Exception{As: AsLocal, Value: "2", Stuck: true}}, &Entry{Value: "1"},
 			[]string{keep, recorded}},
 		{"a local value at the repo's", &Entry{Value: "1", CanShare: true, Exception: local}, &Entry{Value: "1"}, []string{follow, recorded}},
-		{"an ignored package", &Entry{Absent: true, Ignore: record, Exception: &Exception{As: AsIgnored}}, &Entry{Value: "1"}, []string{follow, ignore}},
+		{"the same, with no way to write this Mac's", &Entry{Value: "1", Exception: local, CannotFollow: "no hook"}, &Entry{Value: "1"}, []string{follow}},
+		{"an ignored package", &Entry{Absent: true, Ignore: record, Exception: &Exception{As: AsIgnored}}, &Entry{Value: "1", Ignore: record}, []string{follow, ignore}},
 	} {
 		var got []string
 		for _, a := range one(t, tt.mac, tt.repo).Allowed {

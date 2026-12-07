@@ -279,7 +279,7 @@ func (c *Compared) can(r RepoAnswer, a MacAnswer, declared bool) bool {
 		case r == RepoMacVersion:
 			return true
 		case declared, r == RepoAsIs && c.Repo != nil:
-			return m.CannotFollow == ""
+			return m.CannotFollow == "" || c.Difference == Same
 		}
 		return !c.OnMac() || !m.Stays && len(m.NeededBy) == 0
 	case MacLocal:
@@ -287,7 +287,15 @@ func (c *Compared) can(r RepoAnswer, a MacAnswer, declared bool) bool {
 	case MacRecorded:
 		return r == RepoAsIs && x != nil && x.As == AsLocal && m.CannotFollow == ""
 	}
-	return r != RepoMerged && (m.Ignore.Key != "" || c.Repo != nil && c.Repo.Ignore.Key != "")
+	switch {
+	case r == RepoMerged:
+		return false
+	case c.Repo == nil:
+		return m.Ignore.Key != ""
+	case r == RepoRemove && m.Ignore.Key != "":
+		return true
+	}
+	return c.Repo.Ignore.Key != ""
 }
 
 // costs returns what can's outcome costs.

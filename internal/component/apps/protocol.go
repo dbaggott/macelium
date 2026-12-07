@@ -333,6 +333,7 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *Tar
 	}
 	if l != nil {
 		mac.Ignore = ignored.AppItem(app, meta.key)
+		repo.Ignore = mac.Ignore
 	}
 	if l != nil && l.values {
 		it.Current = valueOr(l.current, "not set")

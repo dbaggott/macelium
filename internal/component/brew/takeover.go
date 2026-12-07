@@ -55,9 +55,11 @@ func keepOutCask(name string) keptOut {
 }
 
 // copies is what this Mac's own copies of a missing entry's app come to:
-// whether Homebrew would take one over, or why the entry can't be installed.
+// whether Homebrew would take one over, and how ignoring that one is recorded,
+// or why the entry can't be installed.
 type copies struct {
 	byHand bool
+	record component.Ignored
 	cannot string
 }
 
@@ -156,16 +158,20 @@ func (c *Component) settleCask(cs *census, name string, item *component.Item) co
 		return cannotInstall(item, name+" can't be installed: "+by+" already provides "+appName(apps[i].path)+"."+toSwitch)
 	}
 	c.changesApps[item.Key] = pathsOf(apps)
+	found := copies{byHand: true}
+	if apps[0].id != "" {
+		found.record = apps[0].asIgnored()
+	}
 	if cs.ownersUnknown != "" {
 		c.ownersUnknown = cs.ownersUnknown
-		return copies{byHand: true}
+		return found
 	}
 	if !info.AutoUpdates {
 		askIfDifferent(item, apps, info.Version)
 		c.takeOvers[item.Key] = takeOver{name, pathsOf(apps)}
 		c.keptOut[item.Key] = keepOutCask(name)
 	}
-	return copies{byHand: true}
+	return found
 }
 
 // settleStoreEntry settles item, the missing App Store entry named. The App

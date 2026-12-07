@@ -208,10 +208,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		d, err = readDeclarations(env, l)
 	}
 	if err == nil {
-		inv.shared, err = listNames(d.shared.String())
-	}
-	if err == nil {
-		inv.local, err = listNames(d.local.String())
+		inv.shared, inv.local, err = listBoth(d.shared.String(), d.local.String())
 	}
 	if err != nil {
 		fail(err)
@@ -343,7 +340,7 @@ func (c *Component) addUnlisted(env *component.Env, inv *inventory, cs *census, 
 	}
 	for _, f := range inv.onMac.formulae {
 		if !inv.lists(entryRef{"brew", f.FullName}) {
-			add(entry{"formula", f.FullName}, component.Entry{Dependency: !f.onRequest(), NeededBy: inv.onMac.neededBy(f, cs.installed)})
+			add(entry{"formula", f.FullName}, component.Entry{Dependency: !inv.onMac.onRequest(f), NeededBy: inv.onMac.neededBy(f, cs.installed)})
 		}
 	}
 	for _, b := range inv.onMac.dumped {
@@ -506,6 +503,10 @@ func (c *Component) addMissing(env *component.Env, inv *inventory, d declaration
 			m.CannotFollow = copies.cannot
 			// This Mac has the app, though not from its cask.
 			m.ByHand, m.Absent, m.Stays = copies.byHand, !copies.byHand, true
+			// What removing the entry leaves to ignore is the copy.
+			if copies.record.Key != "" {
+				m.Ignore = copies.record
+			}
 		}
 	}
 	for _, item := range pins {

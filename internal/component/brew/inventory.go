@@ -29,11 +29,6 @@ type formula struct {
 	} `json:"installed"`
 }
 
-func (f formula) onRequest() bool {
-	n := len(f.Installed)
-	return n > 0 && f.Installed[n-1].OnRequest
-}
-
 // onMac is what Homebrew has installed: the formulae, dependencies included,
 // and the lines brew bundle dump writes for those installed on request, the
 // casks and the taps, in its order.
@@ -74,6 +69,14 @@ func findInstalled() (*onMac, error) {
 	})
 	wg.Wait()
 	return m, errors.Join(infoErr, dumpErr)
+}
+
+// onRequest reports whether f was installed on request. brew bundle dump
+// writes only such formulae, and counts one whose receipt does not say, which
+// brew info does not.
+func (m *onMac) onRequest(f formula) bool {
+	n := len(f.Installed)
+	return n > 0 && f.Installed[n-1].OnRequest || m.line(entryRef{"brew", f.FullName}) != ""
 }
 
 // entryOf returns the entry a Brewfile line starts.
@@ -152,10 +155,30 @@ var listKinds = map[string]string{
 	"npm": "--npm", "go": "--go", "cargo": "--cargo", "uv": "--uv", "krew": "--krew",
 }
 
-// listNames returns the entries of a Brewfile's text, as Ruby evaluates it. A
-// cask goes without its tap. Each kind the text may hold is a call of its own,
+// listBoth returns the entries each Brewfile's text lists. The local one's are
+// what it adds to the state repo's, since its Ruby can use what that defines.
+func listBoth(shared, local string) (inShared, inLocal []entryRef, err error) {
+	before, err := listNames(shared)
+	if err != nil {
+		return nil, nil, err
+	}
+	both := before
+	if strings.TrimSpace(local) != "" {
+		if both, err = listNames(shared + "\n" + local); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, word := range entryWords {
+		inShared = append(inShared, before[word]...)
+		inLocal = append(inLocal, both[word][min(len(before[word]), len(both[word])):]...)
+	}
+	return inShared, inLocal, nil
+}
+
+// listNames returns the entries of a Brewfile's text, by their word, as Ruby
+// evaluates it. A cask goes without its tap. Each kind the text may hold is a call of its own,
 // since brew bundle list does not say which kind a name is.
-func listNames(text string) ([]entryRef, error) {
+func listNames(text string) (map[string][]entryRef, error) {
 	code := withoutComments(text)
 	var words []string
 	for _, word := range entryWords {
@@ -180,7 +203,11 @@ func listNames(text string) ([]entryRef, error) {
 		})
 	}
 	wg.Wait()
-	return slices.Concat(found...), errors.Join(errs...)
+	byWord := map[string][]entryRef{}
+	for i, word := range words {
+		byWord[word] = found[i]
+	}
+	return byWord, errors.Join(errs...)
 }
 
 // inventory is both sides of what Homebrew manages, as the checks fill it in.
@@ -275,7 +302,7 @@ func (inv *inventory) addListed(d declarations) {
 		m.Value, m.CanKeep, m.CanShare, m.Stays = has, writable, writable, e.word == "mas" || !writable
 		if e.word == "brew" {
 			if f, ok := inv.onMac.find(e.name); ok {
-				m.Dependency, m.NeededBy = !f.onRequest(), inv.onMac.neededBy(f, inv.installed)
+				m.Dependency, m.NeededBy = !inv.onMac.onRequest(f), inv.onMac.neededBy(f, inv.installed)
 			}
 		}
 		return m
@@ -441,7 +468,7 @@ func (inv *inventory) tapInUse(tap string, named []entryRef) bool {
 		return true
 	}
 	return slices.ContainsFunc(inv.onMac.formulae, func(f formula) bool {
-		return strings.EqualFold(f.Tap, tap) && (!f.onRequest() || inv.lists(entryRef{"brew", f.FullName}))
+		return strings.EqualFold(f.Tap, tap) && (!inv.onMac.onRequest(f) || inv.lists(entryRef{"brew", f.FullName}))
 	}) || slices.ContainsFunc(inv.dumped(), func(b dumpBlock) bool {
 		return b.entry.word == "cask" && from(b.entry) && inv.lists(b.entry)
 	})

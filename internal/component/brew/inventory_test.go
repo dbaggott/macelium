@@ -175,6 +175,44 @@ func TestANewLineKeepsItsOptionsAndASharedTapTrustsNothingLocal(t *testing.T) {
 	}
 }
 
+func TestAnEntryBothBrewfilesListWithNoSimpleOverrideIsRemovedLocally(t *testing.T) {
+	componenttest.Stub(t, "brew", installedStub)
+	t.Setenv("MISSING", "Formula wget")
+	env := ignoringEnv(t, allInstalled+"brew \"wget\",\n  link: true\n", "")
+	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"wget\"\n")
+	_, items := checkAll(t, env)
+	if want := []component.Resolution{component.AdoptLocal, component.Restore}; len(items) != 1 || !slices.Equal(items[0].Resolutions, want) {
+		t.Errorf("%+v", items)
+	}
+}
+
+func TestAListedAppInstalledByHandCanBeRemovedWhateverItsLine(t *testing.T) {
+	fakeMac(t)
+	env, _ := oneApp(t, "", "", "by hand")
+	componenttest.Write(t, env.Brewfile, "cask \"example-app\",\n  greedy: true\n")
+	_, items := checkAll(t, env)
+	if want := []component.Resolution{component.AdoptAll, component.Restore}; len(items) != 1 || !slices.Equal(items[0].Resolutions, want) {
+		t.Errorf("%+v", items)
+	}
+}
+
+func TestBrewfileLocalListsWhatItAddsToTheStateRepos(t *testing.T) {
+	// Ruby that only the joined text can evaluate.
+	componenttest.Stub(t, "brew", `text=$(cat); case "$text" in *"if work"*) case "$text" in "work = true"*) ;; *) exit 1 ;; esac ;; esac
+printf '%s\n' "$text" | sed -n 's/^brew "\([^"]*\)".*/\1/p'`)
+	shared, local, err := listBoth("work = true\nbrew \"a\"\n", "brew \"a\"\nbrew \"b\" if work\n")
+	if err != nil || !slices.Equal(shared, []entryRef{{"brew", "a"}}) || !slices.Equal(local, []entryRef{{"brew", "a"}, {"brew", "b"}}) {
+		t.Errorf("%v, %v, %v", shared, local, err)
+	}
+}
+
+func TestAFormulaWhoseReceiptDoesNotSayIsOnRequestWhenDumped(t *testing.T) {
+	m := &onMac{dumped: []dumpBlock{{entryRef{"brew", "old"}, []string{`brew "old"`}}}}
+	if !m.onRequest(formula{Name: "old", FullName: "old"}) || m.onRequest(formula{Name: "dep", FullName: "dep"}) {
+		t.Error("goes by brew info alone")
+	}
+}
+
 func TestACaskHeldBackForAnIgnoredAppCannotBeInstalled(t *testing.T) {
 	fakeMac(t)
 	env, _ := oneApp(t, "", "app:com.example.app", "by hand")
