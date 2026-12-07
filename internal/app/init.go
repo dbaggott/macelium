@@ -278,9 +278,9 @@ func (s *Session) capture(visibility, path string) (string, string, bool) {
 	if added {
 		s.println("Listed the packages for this Mac only in ~/.config/macelium/Brewfile.local.")
 	}
-	_, err = dotfiles.SaveLocal(filepath.Join(s.home, ".gitconfig.local"), gitconfigMoved)
+	_, err = dotfiles.SaveLocal(filepath.Join(s.home, ".gitconfig.local"), gitconfigMoved, "")
 	if err == nil {
-		_, err = dotfiles.SaveLocal(filepath.Join(s.home, ".zshrc.local"), zshrcMoved)
+		_, err = dotfiles.SaveLocal(filepath.Join(s.home, ".zshrc.local"), zshrcMoved, "")
 	}
 	if err != nil {
 		s.printError("moving the secrets to the .local files failed; they stay in ~/.gitconfig and ~/.zshrc, and out of the state repo")

@@ -360,3 +360,24 @@ test_new_dotfiles_warns_of_lines_the_repos_version_would_lose() {
   assert_order "$out" "⚠ Using state's version loses 1 line that looks like a secret and can't be moved safely:" "      export DB_PASSWORD=…" \
     "Use state's version  r" "Use this Mac's version, and save it in state  m" "Ignore this file on this Mac  i" "Skip for now  s"
 }
+
+test_new_dotfiles_a_declined_commit_leaves_no_source_behind() {
+  new_mac
+  home_file .config/mise/config.toml $'[tools]\n'
+  run_tty m y n -- "$tool" apply
+  assert_status 1
+  [[ ! -e $state/home/dot_config ]] || fail "left: $(find "$state/home/dot_config")"
+}
+
+test_new_dotfiles_adds_nothing_chezmoi_is_told_to_ignore() {
+  new_mac home/.chezmoiignore $'.zshrc\n.config/mise\n' home/dot_config/mise/config.toml $'x\n'
+  home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
+  home_file .config/mise/config.toml $'[tools]\n'
+  local before
+  before=$(remote_commits)
+  run_tty m y -- "$tool" apply
+  assert_status 1
+  assert_not_contains "$out" "mise/config.toml"
+  assert_contains "$out" "the state repo's .chezmoiignore leaves it out"
+  [[ $(remote_commits) == "$before" && ! -e $HOME/.zshrc.local && -z $(git -C "$state" status --porcelain) ]] || fail "it changed something"
+}

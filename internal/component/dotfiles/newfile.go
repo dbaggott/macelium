@@ -159,19 +159,36 @@ func ReadTrimmed(path string) string {
 	return strings.TrimRight(string(data), "\n")
 }
 
+// hasLines reports whether text has lines, together, anywhere in it.
+func hasLines(text, lines string) bool {
+	return strings.Contains("\n"+text+"\n", "\n"+lines+"\n")
+}
+
+// withLines returns a .local file's text with lines, which it may have.
+func withLines(text, lines string) string {
+	if lines == "" || hasLines(text, lines) {
+		return text
+	}
+	return joinText(text, lines)
+}
+
 // SaveLocal adds lines, which can hold secrets, to a .local file that does not
-// have them, leaving it mode 0600, and returns what puts it back.
-func SaveLocal(path, lines string) (undo func() error, err error) {
+// have them, then last at its end, leaving it mode 0600, and returns what puts
+// it back.
+func SaveLocal(path, lines, last string) (undo func() error, err error) {
 	undo = func() error { return nil }
-	if lines == "" {
+	if lines == "" && last == "" {
 		return undo, nil
 	}
 	text, err := component.ReadText(path)
 	if err != nil {
 		return nil, err
 	}
-	if !strings.Contains("\n"+text+"\n", "\n"+lines+"\n") {
-		if undo, err = appendLines(path, strings.Split(lines, "\n")); err != nil {
+	if hasLines(text, lines) {
+		lines = ""
+	}
+	if add := joinText(lines, last); add != "" {
+		if undo, err = appendLines(path, strings.Split(add, "\n")); err != nil {
 			return nil, err
 		}
 	}
@@ -201,8 +218,8 @@ type NewFile struct {
 }
 
 // addedFile is a new file as it goes into the state repo, and what its .local
-// file gets.
-type addedFile struct{ source, local string }
+// file gets: the lines moved, and what keeps the git identity.
+type addedFile struct{ source, local, identity string }
 
 // NewFile returns the file of a new item, when the last Check was full.
 func (c *Component) NewFile(target string) (NewFile, bool) {
@@ -237,8 +254,11 @@ func findNew(env *component.Env, differs map[string]bool) ([]string, error) {
 	if status != 0 {
 		return nil, errors.New(run.Failure("chezmoi ignored", errs, status))
 	}
+	// An ignored directory is listed without what it holds.
 	skip := strings.Split(out, "\n")
-	return slices.DeleteFunc(found, func(rel string) bool { return slices.Contains(skip, rel) }), nil
+	return slices.DeleteFunc(found, func(rel string) bool {
+		return slices.ContainsFunc(skip, func(s string) bool { return s != "" && strings.HasPrefix(rel+"/", s+"/") })
+	}), nil
 }
 
 // inspectNew returns the item of a file the state repo lacks, and this Mac's
@@ -322,7 +342,7 @@ func readNew(env *component.Env, rel string) (f NewFile, movable bool, err error
 		{&f.whole, f.Content, ""},
 		{&f.moved, SplitLines(true, f.secrets, gitconfig, f.Content), SplitLines(false, f.secrets, gitconfig, f.Content)},
 	} {
-		*v.to = addedFile{loadingLocal(rel, v.content), v.local}
+		*v.to = addedFile{source: loadingLocal(rel, v.content), local: v.local}
 		if !gitconfig {
 			continue
 		}
@@ -337,12 +357,10 @@ func readNew(env *component.Env, rel string) (f NewFile, movable bool, err error
 		if err != nil {
 			return f, false, err
 		}
-		identity, _, err := keepIdentity(env.Home, written, joinText(text, v.local))
-		if err != nil {
+		if v.to.identity, _, err = keepIdentity(env.Home, written, withLines(text, v.local)); err != nil {
 			return f, false, err
 		}
-		f.KeepsIdentity = identity != ""
-		v.to.local = joinText(v.local, identity)
+		f.KeepsIdentity = v.to.identity != ""
 	}
 	return f, movable, nil
 }
@@ -376,37 +394,64 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 	case paths.Exists(d.Source):
 		return []component.Refusal{{Item: d.Item, Why: d.Source + " already exists"}}, nil
 	}
-	// chezmoi's record of a file the state repo once had would have the next
-	// run take this Mac's for one chezmoi wrote (KeepLines).
-	if _, ok := c.recorded[d.Target]; ok {
-		if err := chezmoistate.Forget(d.Target); err != nil {
-			return nil, err
-		}
-	}
 	rel, err := sourcePath(env, d.Item)
 	if err != nil {
 		return nil, err
+	}
+	// chezmoi's record of a file the state repo once had would have the next
+	// run take this Mac's for one chezmoi wrote (KeepLines). It stays deleted
+	// when the commit is kept, though not pushed.
+	if _, ok := c.recorded[d.Target]; ok {
+		restore, err := chezmoistate.Snapshot([]string{d.Target})
+		if err != nil {
+			return nil, err
+		}
+		w.OnDiscard(func() error {
+			if paths.Exists(d.Source) {
+				return nil
+			}
+			return restore()
+		})
+		if err := chezmoistate.Forget(d.Target); err != nil {
+			return nil, err
+		}
 	}
 	source := f.added(d).source + "\n"
 	err = w.Edit(func(root string) ([]string, error) {
 		file := filepath.Join(root, rel)
 		// A directory left behind would be one chezmoi manages.
+		var made []string
 		for dir := filepath.Dir(file); !paths.Exists(dir); dir = filepath.Dir(dir) {
-			w.OnDiscard(func() error { _ = os.Remove(dir); return nil })
+			made = append(made, dir)
 		}
+		w.OnDiscard(func() error {
+			for _, dir := range made {
+				// One that still holds something stays.
+				_ = os.Remove(dir)
+			}
+			return nil
+		})
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return nil, err
 		}
 		return []string{rel}, os.WriteFile(file, []byte(source), 0o644)
 	})
-	if err == nil && d.WithSecrets {
+	if err != nil {
+		return nil, err
+	}
+	// A .chezmoiignore can name a file that had no source.
+	if _, status := run.Output("chezmoi", "source-path", d.Target); status != 0 {
+		_, err := w.Revert(rel)
+		return []component.Refusal{{Item: d.Item, Why: "the state repo's .chezmoiignore leaves it out, so chezmoi would never write it"}}, err
+	}
+	if d.WithSecrets {
 		shown := make([]string, len(d.Secrets))
 		for i, line := range d.Secrets {
 			shown[i] = path.Join("~", strings.TrimPrefix(d.Key, "dotfile:~/")) + ": " + line
 		}
 		w.Accept(rel, f.secrets, shown)
 	}
-	return nil, err
+	return nil, nil
 }
 
 // saveNew adds to a new item's .local file what adding the file moves there,
@@ -419,11 +464,11 @@ func (c *Component) saveNew(x component.Executor, env *component.Env, d componen
 		x.FailedStep(apps.FilesStep+" "+d.Target, editedMeanwhile)
 		return "", nil
 	}
-	local := f.added(d).local
+	added := f.added(d)
 	m := movedLines{live: f.live, undo: func() error { return nil }, targets: f.targets}
-	if local != "" {
+	if added.local != "" || added.identity != "" {
 		written = filepath.Join(env.Home, companions[strings.TrimPrefix(d.Key, "dotfile:~/")])
-		if m.undo, err = SaveLocal(written, local); err != nil {
+		if m.undo, err = SaveLocal(written, added.local, added.identity); err != nil {
 			return "", err
 		}
 	}
@@ -447,15 +492,15 @@ type Taking struct {
 	// ChangesIdentity whether they change all the same.
 	KeepsIdentity, ChangesIdentity bool
 
-	removes bool
-	lines   string
+	removes         bool
+	lines, identity string
 }
 
 // Taking returns what a target of the last full Check has to keep, or false
 // for nothing.
 func (c *Component) Taking(target string) (Taking, bool) {
 	t, ok := c.taking[target]
-	return t, ok && (t.lines != "" || len(t.Loses) > 0 || t.ChangesIdentity)
+	return t, ok && (t.lines != "" || t.identity != "" || len(t.Loses) > 0 || t.ChangesIdentity)
 }
 
 // readTaking works out what taking the state repo's version of a file that
@@ -491,21 +536,16 @@ func readTaking(env *component.Env, rel string, removes bool) (t Taking, err err
 	move, fixed = slices.DeleteFunc(move, has), slices.DeleteFunc(fixed, has)
 	t.Loses = shortened(content, fixed)
 	moved := SplitLines(false, move, gitconfig, content)
-	if strings.Contains("\n"+local+"\n", "\n"+moved+"\n") {
-		moved = ""
+	if moved != "" && !hasLines(local, moved) {
+		t.lines, t.Moves = moved, len(move)
 	}
-	if moved != "" {
-		t.Moves = len(move)
-	}
-	identity := ""
 	if gitconfig {
 		var kept bool
-		if identity, kept, err = keepIdentity(env.Home, replacement, joinText(local, moved)); err != nil {
+		if t.identity, kept, err = keepIdentity(env.Home, replacement, withLines(local, moved)); err != nil {
 			return t, err
 		}
-		t.KeepsIdentity, t.ChangesIdentity = kept && identity != "", !kept
+		t.KeepsIdentity, t.ChangesIdentity = kept && t.identity != "", !kept
 	}
-	t.lines = joinText(moved, identity)
 	return t, nil
 }
 
@@ -519,10 +559,10 @@ func (c *Component) KeepLines(env *component.Env, target string) (written string
 	}
 	rel := strings.TrimPrefix(target, env.Home+"/")
 	t, err := readTaking(env, rel, was.removes)
-	if err != nil || t.lines == "" {
+	if err != nil || t.lines == "" && t.identity == "" {
 		return "", err
 	}
 	written = filepath.Join(env.Home, companions[rel])
-	_, err = SaveLocal(written, t.lines)
+	_, err = SaveLocal(written, t.lines, t.identity)
 	return written, err
 }

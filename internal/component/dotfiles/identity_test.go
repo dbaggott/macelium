@@ -33,6 +33,7 @@ func TestKeepIdentity(t *testing.T) {
 		{name: "the same identity", live: theirs + work, replacement: theirs + work + loads, nothing: true},
 		{name: "one the .local file has", live: theirs + loads, replacement: theirs + loads, local: mine, nothing: true},
 		{name: "a .local file not loaded before", live: mine, replacement: mine + loads, local: theirs},
+		{name: "lines the .local file has, then another folder's own", live: mine, replacement: theirs + loads, local: mine + work},
 		{name: "one in git's other global config", live: "[core]\n\teditor = vim\n", replacement: theirs + loads, xdg: mine},
 		{name: "a version that does not load the .local file", live: mine, replacement: theirs, changes: true},
 		{name: "a folder's config that loads the .local file", live: mine + work, replacement: theirs + work + loads, work: theirs + loads, changes: true, nothing: true},
@@ -71,7 +72,9 @@ func TestKeepIdentity(t *testing.T) {
 				t.Fatalf("keepIdentity = %q, %v, %v", lines, ok, err)
 			}
 			write(".gitconfig", c.replacement)
-			write(".gitconfig.local", joinText(c.local, lines))
+			if _, err := SaveLocal(filepath.Join(home, ".gitconfig.local"), "", lines); err != nil {
+				t.Fatal(err)
+			}
 			if after := identity(); (after == before) == c.changes {
 				t.Errorf("the identity was\n%sand is\n%swith\n%s", before, after, lines)
 			}

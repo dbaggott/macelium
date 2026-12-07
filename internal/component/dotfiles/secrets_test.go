@@ -40,11 +40,12 @@ func TestSecretLines(t *testing.T) {
 
 func TestShortenEndsBeforeTheValue(t *testing.T) {
 	for line, want := range map[string]string{
-		"export GITHUB_TOKEN=abc":              "export GITHUB_TOKEN=…",
-		"\textraHeader = Authorization: abc":   "extraHeader =…",
-		"[url \"https://me:abc@github.com/\"]": "[url \"https://…",
-		"export U=https://me:abc@x":            "export U=…",
-		"MIIEvQIBADANBgkqhkiG9w0BAQEFAASC":     "MIIEvQIBADAN…",
+		"export GITHUB_TOKEN=abc":                "export GITHUB_TOKEN=…",
+		"\textraHeader = Authorization: abc":     "extraHeader =…",
+		"[url \"https://me:abc@github.com/\"]":   "[url \"https://…",
+		"curl -H 'Bearer ghp_abc' https://x?a=1": "curl -H 'Bea…",
+		"export U=https://me:abc@x":              "export U=…",
+		"MIIEvQIBADANBgkqhkiG9w0BAQEFAASC":       "MIIEvQIBADAN…",
 	} {
 		if got := shorten(line); got != want {
 			t.Errorf("shorten(%q) = %q, want %q", line, got, want)

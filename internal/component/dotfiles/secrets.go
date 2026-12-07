@@ -199,13 +199,16 @@ func SplitLines(kept bool, numbers []int, gitconfig bool, content string) string
 	return strings.TrimRight(strings.Join(out, "\n"), "\n")
 }
 
-// shorten returns a line that looks like a secret up to its value.
+// What comes before the value in a line that assigns one, or opens a
+// gitconfig's section for a URL.
+var beforeValue = regexp.MustCompile(`^(#[ \t]*)?((export|alias|typeset|declare|readonly)[ \t]+(-[[:alpha:]]+[ \t]+)*)?[[:alnum:]_.-]+[ \t]*=|^\[url "[a-z+]+://`)
+
+// shorten returns a line that looks like a secret up to its value, or its
+// first few characters when that can't be told.
 func shorten(line string) string {
 	line = strings.TrimSpace(line)
-	for _, before := range []string{"://", "="} {
-		if i := strings.Index(line, before); i >= 0 && (before == "=" || !strings.Contains(line[:i], "=")) {
-			return line[:i+len(before)] + "…"
-		}
+	if before := beforeValue.FindString(line); before != "" {
+		return before + "…"
 	}
 	const most = 12
 	if utf8.RuneCountInString(line) > most {
