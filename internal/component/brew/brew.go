@@ -93,6 +93,9 @@ type Component struct {
 	takeOvers     map[string]takeOver
 	keptOut       map[string]keptOut
 	ownersUnknown string
+	// heldLate says why each entry that ProtectIgnored added to keptOut was
+	// not installed, by the key of its item.
+	heldLate map[string]string
 	// storeIDs are the App Store IDs of the App Store apps found, and
 	// entryApps the app this Mac has of each missing App Store entry, by the
 	// key of their item.
@@ -178,6 +181,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.full = full
 	c.edits = map[string]optionEdit{}
 	c.takeOvers, c.keptOut = map[string]takeOver{}, map[string]keptOut{}
+	c.heldLate = map[string]string{}
 	c.ownersUnknown = ""
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
@@ -1034,6 +1038,9 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	chosen := map[string]bool{}
 	for _, item := range items {
 		chosen[item.Key] = true
+		if why, held := c.heldLate[item.Key]; held {
+			x.Warn(why)
+		}
 	}
 	var leave []entryRef
 	skipped := map[entryRef]string{}

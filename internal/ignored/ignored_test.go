@@ -34,7 +34,6 @@ func TestAddAndRemove(t *testing.T) {
 	}
 }
 
-// A line with no name, as one written by hand may be, goes by its key.
 func TestLabelsOfLinesWithAndWithoutAName(t *testing.T) {
 	home := t.TempDir()
 	text := "\napp:com.example.one\napp:com.example.two\tTwo\nbrew:wget\ncask:iterm2\ntap:me/tap\nmas:Example App\nvscode:me.ext\n" +

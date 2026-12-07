@@ -48,12 +48,18 @@ func (s *Session) requireIgnored() bool {
 	return true
 }
 
-// ignore records items as ignored on this Mac, and returns overlays with
-// the record when that wrote it.
+// ignore records items as ignored on this Mac, has every component protect
+// them, and returns overlays with the record when that wrote it.
 func (s *Session) ignore(items []component.Ignored, overlays []string) ([]string, error) {
 	wrote, err := ignored.Add(s.home, items)
-	if wrote && err == nil {
-		overlays = s.wrote(overlays, []string{ignored.File(s.home)})
+	if !wrote || err != nil {
+		return overlays, err
+	}
+	overlays = s.wrote(overlays, []string{ignored.File(s.home)})
+	for _, c := range s.components {
+		if p, ok := c.(component.IgnoredProtector); ok {
+			err = errors.Join(err, p.ProtectIgnored(s.env()))
+		}
 	}
 	return overlays, err
 }

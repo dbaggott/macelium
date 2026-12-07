@@ -21,7 +21,7 @@ setting com.apple.symbolichotkeys AppleSymbolicHotKeys 64\nTouch ID for sudo\nap
 # R7 of https://github.com/dbaggott/macelium/issues/176, for each kind of
 # entry, with this Mac lacking it, then having it.
 test_what_is_ignored_is_settled_whatever_the_state_repo_and_this_mac_have() {
-  # shellcheck source=tests/test_hand_apps.sh
+  # shellcheck source=/dev/null
   source "$root/tests/test_hand_apps.sh"
   use_homebrew
   casks 'iterm2|iTerm|1.0||x|com.example.iterm|' 'iterm2@beta|iTerm|2.0||x|com.example.iterm|'

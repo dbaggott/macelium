@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
@@ -87,13 +88,53 @@ func (c *Component) settleMissing(d declarations, cs *census, items []component.
 // its own copy of an ignored app, which may be the cask's. It reports whether
 // it did.
 func (c *Component) holdBackUnknown(cs *census, name string, item *component.Item) bool {
-	app := cs.ignoredCopy()
-	if _, known := cs.infos[name]; known || app == "" {
+	why := cs.unknownBeside(name)
+	if why == "" {
 		return false
 	}
-	cannotInstall(item, name+" can't be installed yet: Homebrew can't describe it, so it could take over an app this Mac ignores, such as "+app+". To see why, run `brew info --cask "+name+"`.")
+	cannotInstall(item, name+" can't be installed yet: "+why)
 	c.keptOut[item.Key] = keepOutCask(name)
 	return true
+}
+
+// unknownBeside returns why the missing cask named must not be installed,
+// when brew info can't describe it and this Mac has its own copy of an
+// ignored app, or "".
+func (cs *census) unknownBeside(name string) string {
+	app := cs.ignoredCopy()
+	if _, known := cs.infos[name]; known || app == "" {
+		return ""
+	}
+	return "Homebrew can't describe it, so it could take over an app this Mac ignores, such as " + app + ". To see why, run `brew info --cask " + name + "`."
+}
+
+var _ component.IgnoredProtector = (*Component)(nil)
+
+// ProtectIgnored keeps the missing casks that brew info can't describe out of
+// every brew bundle from here on, when this Mac has its own copy of an app
+// now ignored. Restore warns of those chosen to install.
+func (c *Component) ProtectIgnored(env *component.Env) error {
+	if c.cs == nil {
+		return nil
+	}
+	recorded, err := ignored.Read(env.Home)
+	if err != nil {
+		return err
+	}
+	cs := *c.cs
+	cs.ignored = recorded
+	for _, item := range c.missing.Items {
+		word, name, ok := itemEntry(item)
+		if _, kept := c.keptOut[item.Key]; kept || !ok || word != "cask" || !strings.HasPrefix(item.Current, "not installed") {
+			continue
+		}
+		if why := cs.unknownBeside(name); why != "" {
+			k := keepOutCask(name)
+			c.keptOut[item.Key], c.heldLate[item.Key] = k, name+" was not installed: "+why
+			addSkips(k.skips, []string{k.as})
+		}
+	}
+	return nil
 }
 
 // settleCask settles item, the missing cask named. One whose app is another
