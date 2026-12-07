@@ -112,6 +112,26 @@ func TestDroppingALocalRequestTakesARequestGoneAlreadyAsDropped(t *testing.T) {
 	}
 }
 
+func TestDroppingEachVersionOfOneLocalRequestDeletesItsLine(t *testing.T) {
+	// mise reads the file on disk, which has the line until Record writes it.
+	stubMise(t, "", "20; 22")
+	home := t.TempDir()
+	path := filepath.Join(home, ".config/mise/config.local.toml")
+	componenttest.Write(t, path, "[tools]\nnode = [\"20\", \"22\"]\nruby = \"3.4\"\n")
+	var decisions []component.Decision
+	for _, key := range []string{"mise:node@20.1.0", "mise:node@22.1.0"} {
+		item := component.Item{Key: key, Summary: "node", Override: &component.Override{}}
+		decisions = append(decisions, componenttest.Decided(reconcile.Follow, item, componenttest.LocalEntry(), nil))
+	}
+	written, refused, err := New().(component.Recorder).Record(&componenttest.Executor{}, &component.Env{Home: home}, decisions)
+	if err != nil || len(written) != 1 || len(refused) != 0 {
+		t.Errorf("written %v, refused %+v, err %v", written, refused, err)
+	}
+	if text, err := component.ReadText(path); err != nil || text != "[tools]\nruby = \"3.4\"\n" {
+		t.Errorf("config.local.toml %q, err %v", text, err)
+	}
+}
+
 func TestALocalRequestUnderAnotherKeyIsNoOverride(t *testing.T) {
 	localConfigText = "[tools]\nnodejs = \"22\"\n"
 	t.Cleanup(func() { localConfigText = "[tools]\nnode = \"22\"\n" })

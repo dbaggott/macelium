@@ -461,6 +461,18 @@ test_triage_apps_offers_no_adoption_for_all_macs_of_an_overridden_value_without_
   assert_not_contains "$out" "save it in state"
 }
 
+# The hooks, pending, are item 1.
+test_triage_apps_a_value_only_this_mac_has_is_saved_or_skipped() {
+  apps_state apps/one/check $'printf \'color\\tthe color is red\\tred\\t\\t\\n\'\nexit 2\n' \
+    apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' apps/one/after-apply $'true\n'
+  run_tty e s s -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "2 of 2 · Apps" "  Current value   red" "Use red, and save it for this Mac only  l" \
+    "Use red, and save it in state  m" "Skip for now  s"
+  assert_not_contains "$out" "Saved in state"
+  assert_not_contains "$out" ", saved in state"
+}
+
 test_triage_apps_an_item_a_check_reports_can_be_ignored() {
   apps_state apps/one/check $'printf \'first\\tthe first differs\\nsecond:b\\tthe second differs\\n\'\nexit 2\n'
   mkdir -p "$HOME/.config/macelium"

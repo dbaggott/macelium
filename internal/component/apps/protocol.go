@@ -286,8 +286,8 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 
 // inspect returns an app's item, the line its check printed, or chezmoi's
 // status line for a target it lists, or both, and both sides' entries for it,
-// the state repo's nil when only this Mac's override declares it. What can be
-// done is what the app has a script for. Its adopt writes the state repo, for
+// the state repo's nil when it declares no value. What can be done is what
+// the app has a script for. Its adopt writes the state repo, for
 // a target only when it is a file edited on this Mac; adopt-local records
 // this Mac's value, for a target only when the check reports it; after-apply,
 // or for a target chezmoi apply, gives this Mac the declared one; and
@@ -339,14 +339,15 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *Tar
 		it.Current = valueOr(l.current, component.NotSet)
 		it.Declared = valueOr(l.shared, component.NotDeclared)
 		mac.Value, repo.Value = it.Current, it.Declared
+		if l.shared == "" && (target == nil || l.local != "") {
+			repo = nil
+		}
 		if l.local != "" {
 			// The declared value is this Mac's own.
 			it.Declared, it.Source, it.Local = l.local, "", true
 			it.Override = &component.Override{Shared: l.shared}
 			mac.Exception = &component.Exception{As: component.AsLocal, Value: l.local, Stuck: !has("drop-local")}
-			if l.shared == "" {
-				repo = nil
-			} else {
+			if l.shared != "" {
 				it.Override.Source = dir
 			}
 		}

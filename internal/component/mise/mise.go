@@ -314,11 +314,13 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 	}
 	text := before
 	var refused []component.Refusal
+	// One line can request several versions of a tool, each an item.
+	dropped := map[string]bool{}
 	for _, d := range decisions {
-		edited, why := text, ""
+		edited, drops, why := text, false, ""
 		// A request macelium can't delete is one disable_tools still turns off.
-		if x := d.Compared.Exception(); x != nil && x.As == component.AsLocal && !x.Stuck {
-			edited, _, why = dropLocalRequest(env, text, d.Item)
+		if x := d.Compared.Exception(); x != nil && x.As == component.AsLocal && !x.Stuck && !dropped[tool(d.Item)] {
+			edited, drops, why = dropLocalRequest(env, text, d.Item)
 		}
 		if why == "" && d.Outcome.Mac == component.MacIgnore {
 			edited, _, why = disable(edited, tool(d.Item))
@@ -328,6 +330,9 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 			continue
 		}
 		text = edited
+		if drops {
+			dropped[tool(d.Item)] = true
+		}
 	}
 	if text == before {
 		return written, refused, nil
