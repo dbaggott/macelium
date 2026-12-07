@@ -13,6 +13,12 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.51.6
+
+- When Homebrew can't list its installed casks, `apply` no longer lets a cask in
+  your `Brewfile` take over an app you got from the App Store. It asks what to do
+  with the cask, as it does when Homebrew can list them.
+
 ## 0.51.5
 
 - A `plan --notify` check that failed only because `git fetch` did, as when the
