@@ -235,13 +235,16 @@ func (c *ChangeSet) Discard() error {
 	return revertFailure(failed)
 }
 
-// Revert reverts paths, relative to the root, to HEAD, in the index and the
-// working tree, and takes them out of the change set. Whatever is
-// uncommitted in them is lost, so it is for paths that were clean when the
-// change set opened. One it fails to revert stays in the change set.
+// Revert reverts those of paths, relative to the root, that the change
+// set's writers changed to HEAD, in the index and the working tree, and
+// takes them out of the change set. It leaves any other path as it is, and
+// one it fails to revert in the change set.
 func (c *ChangeSet) Revert(paths ...string) error {
 	var failed []string
 	for _, p := range paths {
+		if !slices.Contains(c.edited, p) {
+			continue
+		}
 		if err := c.revert(p); err != nil {
 			failed = append(failed, err.Error())
 			continue
@@ -256,12 +259,12 @@ func (c *ChangeSet) Revert(paths ...string) error {
 // revert restores path from HEAD, or removes it when HEAD does not have it.
 func (c *ChangeSet) revert(path string) error {
 	if _, status := run.Capture(nil, "git", "-C", c.Root, "cat-file", "-e", "HEAD:"+path); status == 0 {
-		if out, status := run.Capture(nil, "git", "-C", c.Root, "restore", "--source=HEAD", "--staged", "--worktree", "--", path); status != 0 {
+		if out, status := run.Capture(nil, "git", "--literal-pathspecs", "-C", c.Root, "restore", "--source=HEAD", "--staged", "--worktree", "--", path); status != 0 {
 			return errors.New(path + ": " + out)
 		}
 		return nil
 	}
-	_, _ = run.Capture(nil, "git", "-C", c.Root, "rm", "-q", "--cached", "--ignore-unmatch", "--", path)
+	_, _ = run.Capture(nil, "git", "--literal-pathspecs", "-C", c.Root, "rm", "-q", "--cached", "--ignore-unmatch", "--", path)
 	if err := os.Remove(filepath.Join(c.Root, path)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New(path + ": " + err.Error())
 	}

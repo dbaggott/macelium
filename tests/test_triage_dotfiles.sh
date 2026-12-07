@@ -131,7 +131,7 @@ test_triage_dotfiles_leaves_a_declined_template_edit_out_of_the_commit_of_anothe
   run_tty e m m y n y -- "$tool" apply
   assert_status 0
   [[ $(cat "$sandbox/edited") == "$state/home/dot_config/app/greeting.tmpl" ]] || fail "the editor got: $(cat "$sandbox/edited")"
-  assert_order "$out" "Not adopted: MM .config/app/greeting" "Apply complete"
+  assert_order "$out" "Not adopted: MM .config/app/greeting" "The edit was undone." "Apply complete"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   files=$(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)
   [[ $files == home/dot_config/app/plain ]] || fail "the commit holds: $files"

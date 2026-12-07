@@ -366,6 +366,37 @@ func TestRevertTakesItsPathsOutOfTheChangeSet(t *testing.T) {
 	}
 }
 
+// Revert leaves a path changed before the writers ran, and one that the
+// path it reverts matches as a glob.
+func TestRevertLeavesWhatItWasNotAskedToOrDidNotWrite(t *testing.T) {
+	root, _ := sandbox(t)
+	glob := filepath.Join(root, "[B]rewfile")
+	write(t, glob, "shared\n")
+	git(t, root, "add", "--all")
+	git(t, root, "commit", "-q", "-m", "glob")
+	git(t, root, "push", "-q")
+	c := edited(t, root, &fakeUI{})
+	conf := filepath.Join(root, "macelium.conf")
+	write(t, conf, "the operator's\n")
+	err := c.Run(func(string) error {
+		write(t, glob, "changed\n")
+		write(t, conf, "the operator's, changed again\n")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Revert("[B]rewfile", "macelium.conf"); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(t, root, "diff", "--name-only"); got != "Brewfile\nmacelium.conf" {
+		t.Errorf("changed %q", got)
+	}
+	if got := c.Paths(); !slices.Equal(got, []string{"Brewfile"}) {
+		t.Errorf("paths %q", got)
+	}
+}
+
 // An external writer's change set is what was clean before it ran and is
 // changed after.
 func TestRunTakesWhatTheWriterChanged(t *testing.T) {

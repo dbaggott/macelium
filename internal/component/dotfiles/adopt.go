@@ -343,7 +343,7 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			if err := w.Revert(rel); err != nil {
 				return nil, err
 			}
-			return []component.Refusal{{Item: item, Why: target + " still differs from its edited source"}}, nil
+			return []component.Refusal{{Item: item, Why: target + " still differs from its edited source. The edit was undone"}}, nil
 		}
 	}
 }
