@@ -45,6 +45,18 @@ func AppItem(app, key string) component.Ignored {
 	return component.Ignored{Key: appItemKind + ":" + app + ":" + key, Name: "app item " + app + " " + key}
 }
 
+// AppItemKeys returns the key of each of recorded that is an item of app's, as
+// its check reports it.
+func AppItemKeys(recorded []component.Ignored, app string) []string {
+	var keys []string
+	for _, r := range recorded {
+		if key, ok := strings.CutPrefix(r.Key, appItemKind+":"+app+":"); ok {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
 // IsAppItem reports whether item is a recorded AppItem.
 func IsAppItem(item component.Ignored) bool { return strings.HasPrefix(item.Key, appItemKind+":") }
 

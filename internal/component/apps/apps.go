@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -295,20 +296,27 @@ func HookName(hook string) string { return hookApp(hook) + "'s after-apply hook"
 // runHooks runs hooks, each with bash, recording each that fails, which
 // stops none after it, and reports whether all ran and succeeded. It does not
 // run the hook of an app in blocked, nor one that needs something else that
-// failed (needsFailed).
+// failed (needsFailed). MACELIUM_IGNORED has the keys of the app's items that
+// this Mac ignores, a line each, for the hook to leave alone, so none runs
+// when what this Mac ignores can't be read.
 func runHooks(x component.Executor, env *component.Env, hooks []string, blocked map[string]bool) bool {
 	ok := true
 	failures := x.Failures()
+	recorded, err := ignored.Read(env.Home)
+	if err != nil {
+		x.FailedStep("Apps hooks", err.Error())
+	}
 	for _, hook := range hooks {
 		app := hookApp(hook)
 		name := HookName(hook)
-		if blocked[app] || needsFailed(env, hook, failures) {
+		if err != nil || blocked[app] || needsFailed(env, hook, failures) {
 			x.NotRun(name)
 			ok = false
 			continue
 		}
 		fmt.Fprintln(x.Out(), app)
 		cmd := exec.Command("bash", hook)
+		cmd.Env = append(os.Environ(), "MACELIUM_IGNORED="+strings.Join(ignored.AppItemKeys(recorded, app), "\n"))
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, x.Out(), x.Err()
 		if status := run.Status(cmd.Run()); status != 0 {
 			x.Failed(name, fmt.Sprintf("it exited %d", status))

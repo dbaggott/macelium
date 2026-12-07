@@ -29,7 +29,9 @@ macelium refuses a state repo written to a newer contract than its own.
 - "Ignore this package on this Mac" is no longer offered for an entry that isn't
   on a line of its own, which macelium can't leave out.
 - What an app's `check` script reports can be ignored, with an
-  `app-item:<app>:<key>` line in `~/.config/macelium/ignored`.
+  `app-item:<app>:<key>` line in `~/.config/macelium/ignored`. The app's
+  `after-apply` hook still runs, and gets the keys to leave alone, a line each,
+  in `MACELIUM_IGNORED`.
 
 ## 0.53.0
 
