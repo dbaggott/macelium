@@ -507,9 +507,12 @@ func (e *execution) left() []string {
 		if e.undecided[d.Key] || e.changed[c] {
 			continue
 		}
-		done := e.published[d.Key] || e.saved[d.Key]
-		if d.Restores() {
+		done := e.saved[d.Key]
+		switch {
+		case d.Restores():
 			done = e.restored[c] || e.settled[d.Key]
+		case d.Outcome.Mac == component.MacFollow:
+			done = done || e.published[d.Key]
 		}
 		// What is left once an item is adopted: an app to take over, or a
 		// dotfile to write.

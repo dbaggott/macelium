@@ -375,7 +375,7 @@ test_apply_declining_the_upgrades_still_applies_the_rest_without_upgrading() {
   run_tty r s y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 file differs · 2 Homebrew upgrades" "── Files (1)" "── Homebrew upgrades (2)" "Casks:" "    zen" "Formulae:" "    hello" \
-    "❯ Upgrade all 2  u" "✔ Skip for now" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Apply complete"
+    "❯ Upgrade all 2  u" "✔ Skip for now" "Use what's saved in state" "    ~/.zshrc" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Upgrade 2"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
@@ -386,7 +386,7 @@ test_apply_running_the_upgrades_lets_brew_bundle_upgrade() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
   run_tty r u y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Update this Mac from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Apply complete"
+  assert_order "$out" "Use what's saved in state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Apply complete"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
@@ -429,7 +429,7 @@ test_apply_choosing_no_upgrade_upgrades_none() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
   run_tty r e n '' y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "✔ 0 of 1 checked" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Apply complete"
+  assert_order "$out" "✔ 0 of 1 checked" "Use what's saved in state" "    ~/.zshrc" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Hold back"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
   assert_order "$(apply_log_path)" "Homebrew upgrades (1): Decide each separately" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello"

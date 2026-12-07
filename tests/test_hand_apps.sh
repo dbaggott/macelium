@@ -71,9 +71,9 @@ test_hand_apps_are_reported_and_asked_about_with_their_casks_description() {
   assert_order "$out" "── Homebrew (1)" "1.   app Example App (cask example-app)" "0 to change, 0 to upgrade, 1 undecided."
   run_tty e s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── 1 of 1 · Homebrew" "app Example App (cask example-app)" "An example" "Add this app to state  m" \
-    "Add this app to Brewfile.local (this Mac only)  l" "Ignore this app on this Mac  i" "Skip for now  s"
-  assert_not_contains "$out" "(removes it)"
+  assert_order "$out" "── 1 of 1 · Homebrew" "app Example App (cask example-app)" "An example" "Add this app to state, and let Homebrew manage it  m" \
+    "Let Homebrew manage this app, on this Mac only  l" "Ignore this app on this Mac  i" "Skip for now  s"
+  assert_not_contains "$out" "Uninstall"
   run_due_notify
   assert_status 2
   assert_contains "$STUB_LOG" "1 Homebrew item differs."
@@ -182,8 +182,8 @@ test_hand_apps_of_another_version_are_in_no_bulk_choice_and_ask_whether_to_repla
   run_tty m m r y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "app Example App (cask example-app) (asked on its own)" "Add 1 Homebrew item to state, and go through the other 1  m" \
-    "Add this app to state  m" "you have 1.0, Homebrew has 2.0." "Replace it with Homebrew's 2.0  r" \
-    "Keep your copy, and ignore this app on this Mac  i" "Skip for now  s" "── Ready to apply" "Replace with Homebrew's version" "Add to state"
+    "Add this app to state, and let Homebrew manage it  m" "you have 1.0, Homebrew has 2.0." "Replace it with Homebrew's 2.0  r" \
+    "Keep your copy, and ignore this app on this Mac  i" "Skip for now  s" "── Ready to apply" "Add to state" "app Example App" "Replace with Homebrew's version" "app Example App"
   assert_not_contains "$out" "Ignore all"
   assert_not_contains "$out" "Remove this app"
   assert_contains "$STUB_LOG" "brew install --cask --force example-app"
@@ -213,14 +213,16 @@ test_hand_apps_kept_after_adding_to_this_mac_are_ignored() {
   [[ $(cat "$(record)") == $'app:com.example.app\tExample App' ]] || fail "not ignored"
 }
 
-test_hand_apps_skipped_after_adding_are_asked_about_by_the_next_apply() {
+test_hand_apps_skipped_at_the_question_about_their_version_are_left_undecided() {
   different_version
-  run_tty e l s s y -- "$tool" apply
+  run_tty e l s s -- "$tool" apply
   assert_status 0
+  assert_contains "$out" "No changes made."
   assert_not_contains "$STUB_LOG" "brew install"
+  [[ ! -e $HOME/.config/macelium/Brewfile.local ]] || fail "it was listed"
   run plan
   assert_status 2
-  assert_contains "$out" "Cask example-app needs to be installed."
+  assert_contains "$out" "app Example App (cask example-app)"
 }
 
 test_hand_apps_stay_ignored_when_the_cask_is_renamed_or_the_app_comes_from_the_store() {
@@ -380,7 +382,7 @@ test_hand_apps_matched_by_file_name_alone_are_in_no_bulk_choice() {
   run_tty m m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "app Unsure (cask unsure) (asked on its own)" "Add 1 Homebrew item to state, and go through the other 1  m" \
-    "Perhaps another app" "Add this app to state  m" "── Ready to apply"
+    "Perhaps another app" "Add this app to state, and let Homebrew manage it  m" "── Ready to apply"
   assert_not_contains "$out" "Ignore all"
   assert_contains "$STUB_LOG" "brew install --cask --adopt unsure"
   assert_plan_clean
@@ -414,7 +416,7 @@ test_hand_apps_a_failed_uninstall_untap_or_pin_leaves_the_rest_to_run() {
   sed -i '' '2i\
 case "$*" in "uninstall jq" | "untap a/tap" | "pin --formula hello") echo "brew $*" >>"$STUB_LOG"; echo "Error: no" >\&2; exit 1 ;; esac
 ' "$sandbox/bin/brew"
-  run_tty e r r r r r r y -- "$tool" apply
+  run_tty e u u u u r r y -- "$tool" apply
   assert_status 1
   assert_order "$STUB_LOG" "brew pin --formula hello" "brew pin --formula node" "brew uninstall jq" "brew uninstall wget" \
     "brew untap a/tap" "brew untap b/tap" "mise -C"

@@ -320,19 +320,20 @@ test_ignoring_a_missing_cask_records_the_cask_and_no_app() {
   [[ $(cat "$(record)") == $'cask:example-app\tcask example-app' ]] || fail "ignored: $(cat "$(record)")"
 }
 
-# One both Brewfiles list keeps the override's labels, and its app is
+# One both Brewfiles list shows each one's line, and its app is
 # recorded once neither lists it.
-test_a_missing_cask_both_brewfiles_list_keeps_the_override_labels() {
+test_a_missing_cask_both_brewfiles_list_shows_both_values() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
   example_app
   mkdir -p "$HOME/.config/macelium"
   printf 'cask "example-app", greedy: true\n' >"$HOME/.config/macelium/Brewfile.local"
   run_tty m y y -- "$harness" apply
   assert_status 0
-  assert_order "$out" "Update this Mac from its override  o" "Update this Mac from state (removes this Mac's override)  r" \
-    "Update state from this Mac (removes this Mac's override)  m" \
-    "Keep this Mac's value on this Mac only (replaces its override)  l" \
-    "── Ready to apply" "Update state from this Mac (removes the override)" "brew: Cask example-app"
+  assert_order "$out" "  Current value             not installed" "  Saved for this Mac only   cask \"example-app\", greedy: true   (Brewfile.local)" \
+    "  Saved in state            cask \"example-app\"                 (Brewfile)" \
+    "Use cask \"example-app\", greedy: true, saved for this Mac only  o" "Use cask \"example-app\", saved in state  r" \
+    "Remove this package from state  m" "Ignore this package on this Mac  i" \
+    "── Ready to apply" "Remove from state" "brew: Cask example-app" "Ignore on this Mac" "brew: Cask example-app"
   assert_app_recorded
 }
 
@@ -349,8 +350,8 @@ test_an_unlisted_tap_is_called_a_tap_and_offers_no_ignore() {
   export STUB_BREW_UNLISTED_TAPS=some/tap
   run_tty e s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1 of 1 · Homebrew" "Update this Mac from state (removes it)  r" "Add this tap to state  m" \
-    "Add this tap to Brewfile.local (this Mac only)  l" "Skip for now  s"
+  assert_order "$out" "1 of 1 · Homebrew" "Uninstall this tap  u" "Add this tap to state  m" \
+    "Keep this tap on this Mac only  l" "Skip for now  s"
   assert_not_contains "$out" "Ignore"
 }
 

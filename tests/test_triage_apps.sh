@@ -83,9 +83,9 @@ test_triage_apps_adopts_for_all_macs_with_adopt_in_one_commit_of_what_it_changed
   run_tty e m y y -- "$tool" apply
   assert_status 0
   # A two-field line shows its summary only, as before values were added.
-  assert_order "$out" "1.   one: the thing differs" "1 of 1 · Apps" "Update state from this Mac  m" \
-    "Keep this Mac's version on this Mac only  l" "Skip for now  s"
-  assert_not_contains "$out" "This Mac:"
+  assert_order "$out" "1.   one: the thing differs" "1 of 1 · Apps" "Use the current value, and save it for this Mac only  l" \
+    "Use the current value, and save it in state  m" "Skip for now  s"
+  assert_not_contains "$out" "Current value"
   assert_not_contains "$out" "→"
   assert_contains "$STUB_LOG" "adopt thing in $state with $state"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -364,11 +364,9 @@ test_example_app_shows_the_three_values_and_the_five_choices_of_an_overridden_co
   example_overridden
   run_tty s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1.   example: the color is red, not green" "1 of 1 · Apps" "  This Mac: red" "  Local:    green" \
-    "  Shared:   blue ($state/apps/example)" "Update this Mac from its override  o" \
-    "Update this Mac from state (removes this Mac's override)  r" \
-    "Update state from this Mac (removes this Mac's override)  m" \
-    "Keep this Mac's value on this Mac only (replaces its override)  l" "Skip for now  s"
+  assert_order "$out" "1.   example: the color is red, not green" "1 of 1 · Apps" "  Current value             red" "  Saved for this Mac only   green" \
+    "  Saved in state            blue   (apps/example)" "Use green, saved for this Mac only  o" "Use blue, saved in state  r" \
+    "Use red, and save it for this Mac only  l" "Use red, and save it in state  m" "Skip for now  s"
 }
 
 test_example_app_keeps_an_overridden_color_on_this_mac_only_with_adopt_local() {
@@ -458,9 +456,9 @@ test_triage_apps_offers_no_adoption_for_all_macs_of_an_overridden_value_without_
     apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' apps/one/after-apply $'true\n'
   run_tty e s s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "2 of 2 · Apps" "  This Mac: red" "  Local:    green" "  Shared:   blue ($state/apps/one)" \
-    "Update this Mac from its override  o" "Keep this Mac's value on this Mac only (replaces its override)  l"
-  assert_not_contains "$out" "for all Macs"
+  assert_order "$out" "2 of 2 · Apps" "  Saved in state            blue   (apps/one)" \
+    "Use green, saved for this Mac only  o" "Use red, and save it for this Mac only  l"
+  assert_not_contains "$out" "save it in state"
 }
 
 test_triage_apps_an_item_a_check_reports_can_be_ignored() {

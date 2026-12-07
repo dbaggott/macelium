@@ -87,7 +87,9 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 				continue
 			}
 		}
-		if _, isApp := ignored.BundleID(record); !isApp || d.Kind != component.Missing {
+		// Which copy of an app is left to ignore is for leftovers to say.
+		_, isApp := ignored.BundleID(record)
+		if !d.Drops() || d.Kind != component.Missing || !isApp && !d.Compared.Mac.ByHand {
 			ignoring = append(ignoring, record)
 		}
 	}
@@ -100,7 +102,7 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 	// that was ignored.
 	ignore := func(records []component.Ignored) error {
 		wrote, err := ignored.Add(env.Home, records)
-		if wrote && !slices.Contains(written, ignored.File(env.Home)) {
+		if err == nil && wrote && !slices.Contains(written, ignored.File(env.Home)) {
 			written = append(written, ignored.File(env.Home))
 		}
 		return err

@@ -75,7 +75,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 		switch {
 		case ok && d.Outcome.Mac == component.MacLocal:
 			edited, _, why = settings.Edit(path, text, *a.setting, a.declaration(), true)
-		case ok && d.Compared.Treatment() == component.AsLocal:
+		case ok && (d.Outcome.Mac == component.MacIgnore || d.Compared.Treatment() == component.AsLocal):
 			edited, _, why = dropLocal(env, text, a)
 		}
 		if why != "" {

@@ -62,11 +62,11 @@ test_triage_brew_shows_the_three_values_of_an_overridden_entry() {
   overridden
   run_tty s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Homebrew (1)" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  This Mac: linked" \
-    "  Local:    brew \"node\", link: false # local ($(local_brewfile))" "  Shared:   brew \"node\" # shared ($state/Brewfile)" \
-    "Update this Mac from its override  o" "Update this Mac from state (removes this Mac's override)  r" \
-    "Update state from this Mac (removes this Mac's override)  m" \
-    "Keep this Mac's value on this Mac only (replaces its override)  l" "Skip for now  s"
+  assert_order "$out" "── Homebrew (1)" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  Current value             linked" \
+    "  Saved for this Mac only   brew \"node\", link: false # local   (Brewfile.local)" \
+    "  Saved in state            brew \"node\" # shared               (Brewfile)" \
+    "Use brew \"node\", link: false # local, saved for this Mac only  o" "Use brew \"node\" # shared, saved in state  r" \
+    "Use linked, and save it for this Mac only  l" "Use linked, and save it in state  m" "Skip for now  s"
 }
 
 test_triage_brew_keeps_an_overridden_entrys_link_on_all_macs_and_removes_the_override_after_the_push() {
@@ -140,7 +140,7 @@ test_triage_brew_refuses_a_pin_adopted_for_this_mac_beside_a_local_entry_spannin
   local_file $'brew "node",\n  args: []\n'
   run_tty e l y n -- "$tool" apply
   assert_status 0
-  assert_contains "$out" "Not adopted: Formula node needs to be pinned."
+  assert_contains "$out" "Not saved: Formula node needs to be pinned."
   assert_contains "$out" "so macelium won't edit it line by line."
   assert_contains "$out" "left undecided: Formula node needs to be pinned."
   assert_contains "$out" "Open $(local_brewfile) in your editor to make the change yourself?"
@@ -167,7 +167,7 @@ test_triage_brew_adopts_an_unpinned_shared_entry_for_this_mac_only_with_a_local_
   run_tty e l y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Homebrew (1)" "Formula node needs to be pinned." "1 of 1 · Homebrew" \
-    "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" "Skip for now  s"
+    "Use pin: true, saved in state  r" "Use not pinned, and save it for this Mac only  l" "Use not pinned, and save it in state  m" "Skip for now  s"
   [[ $(cat "$(local_brewfile)") == 'brew "node", args: ["x"] # lts' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   assert_not_contains "$STUB_LOG" "brew pin"
   run plan

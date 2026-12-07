@@ -138,6 +138,18 @@ func Update(item component.Item) (component.Decision, bool) {
 
 func uninstalls(d component.Decision) bool { return d.Compared.Repo == nil && d.Removes() }
 
+// dropsLocal reports whether d deletes the only declaration of an item this Mac
+// lacks, which is saved for this Mac only. This Mac then ignores its own copy
+// of the item's app.
+func dropsLocal(d component.Decision) bool {
+	if d.Compared == nil {
+		return false
+	}
+	x := d.Compared.Exception()
+	return x != nil && x.As == component.AsLocal && !x.Stuck && d.Compared.Repo == nil &&
+		(d.Outcome == Follow && !d.Removes() || d.Outcome == Ignore)
+}
+
 // The bulk choices of a section each return the decision they make for an
 // item, or false for one they leave to be asked about on its own.
 
@@ -241,7 +253,7 @@ func Key(d component.Decision) byte {
 		switch {
 		case uninstalls(d):
 			return 'u'
-		case d.Drops():
+		case dropsLocal(d):
 			return 'l'
 		}
 		return 'r'
@@ -254,6 +266,9 @@ func Key(d component.Decision) byte {
 	case Merge:
 		return 'b'
 	case Ignore, ShareIgnored:
+		if dropsLocal(d) && d.Replace == "" {
+			return 'l'
+		}
 		return 'i'
 	}
 	if d.Run {
@@ -287,10 +302,10 @@ func Label(d component.Decision, repo string, width int) string {
 		return "Keep your copy, and ignore " + this + " on this Mac"
 	case o.Repo == component.RepoRemove:
 		return "Remove " + this + " from " + repo
+	case dropsLocal(d):
+		return "Remove " + this + " from " + filepath.Base(item.Source)
 	case o == Ignore:
 		return "Ignore " + this + " on this Mac"
-	case o == Follow && d.Drops() && !d.Removes():
-		return "Remove " + this + " from " + filepath.Base(item.Source)
 	case hasValue(item):
 		return valueLabel(d, repo, width)
 	case isPackage(item):
@@ -386,6 +401,9 @@ func Headings(d component.Decision) []string {
 	case d.Run:
 		return []string{UsesShared}
 	}
+	if dropsLocal(d) {
+		out = append(out, RemovesLocal)
+	}
 	switch d.Outcome.Repo {
 	case component.RepoMacVersion:
 		if valued {
@@ -409,8 +427,7 @@ func Headings(d component.Decision) []string {
 	case d.Outcome.Mac == component.MacLocal:
 		out = append(out, KeepsLocal)
 	case replacing:
-	case d.Outcome == Follow && d.Drops():
-		out = append(out, RemovesLocal)
+	case d.Drops():
 	case d.Restores() && !valued:
 		out = append(out, Installs)
 	case d.Outcome == Recorded:

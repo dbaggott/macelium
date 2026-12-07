@@ -1093,7 +1093,15 @@ func (s *Session) recordDecisions(decisions []component.Decision) {
 // each upgrade's component and key, and, when some were unchecked in the
 // checklist, the upgrades run and those held back.
 func (s *Session) recordUpgrades(decisions []component.Decision, answer string) {
-	_, run, held := splitUpgrades(decisions)
+	var run, held []component.Item
+	for _, d := range decisions {
+		switch {
+		case d.Run:
+			run = append(run, d.Item)
+		case answer == decideEach.Label:
+			held = append(held, d.Item)
+		}
+	}
 	lines := []string{fmt.Sprintf("Homebrew upgrades (%d): %s", len(decisions), answer)}
 	for _, d := range decisions {
 		lines = append(lines, itemRef(d.Item))

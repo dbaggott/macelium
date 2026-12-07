@@ -55,9 +55,9 @@ test_triage_mise_adopts_a_missing_runtime_for_all_macs_in_its_source_then_conver
   before=$(remote_commits)
   run_tty e m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── mise (1)" "go  1.23.0 (missing)" "1 of 1 · mise" \
-    "Update state from this Mac  m" "Keep this Mac's version on this Mac only  l" \
-    "Skip for now  s" "Update state from this Mac" "mise: go" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Apply complete"
+  assert_order "$out" "── mise (1)" "go  1.23.0 (missing)" "1 of 1 · mise tool go" \
+    "Use 1.23, saved in state  r" "Remove this tool from state  m" "Ignore this tool on this Mac  i" \
+    "Skip for now  s" "Remove from state" "mise: go" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Apply complete"
   assert_order "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23" \
     "chezmoi apply --force $(shared_config)"
   assert_not_contains "$STUB_LOG" "re-add"
@@ -181,7 +181,7 @@ test_triage_mise_adopts_a_missing_runtime_for_this_mac_only_in_disable_tools_kee
   chmod 644 "$(local_config)"
   local head
   head=$(git -C "$state" rev-parse HEAD)
-  run_tty e l y -- "$tool" apply
+  run_tty e i y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Wrote $(local_config)"
   [[ $(cat "$(local_config)") == $'# mine\n[settings]\ndisable_tools = ["go"]\nexperimental = true\n\n[tools]\nlua = "5.1"' ]] ||
@@ -193,7 +193,7 @@ test_triage_mise_adopts_a_missing_runtime_for_this_mac_only_in_disable_tools_kee
 
 test_triage_mise_creates_config_local_toml_with_mode_0600() {
   missing_go
-  run_tty e l y -- "$tool" apply
+  run_tty e i y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_config)") == $'[settings]\ndisable_tools = ["go"]' ]] || fail "config.local.toml: $(cat "$(local_config)")"
   [[ $(stat -f %Lp "$(local_config)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_config)")"
@@ -219,16 +219,15 @@ test_triage_mise_shows_the_requests_of_a_runtime_config_local_toml_overrides() {
   overridden
   run_tty s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── mise (1)" "node  22.1.0 (missing)" "1 of 1 · mise" "  This Mac: not installed" \
-    "  Local:    22 (~/.config/mise/config.local.toml)" "  Shared:   20 ($(shared_config))" \
-    "Update this Mac from its override  o" "Update this Mac from state (removes this Mac's override)  r" \
-    "Update state from this Mac (removes this Mac's override)  m" \
-    "Keep this Mac's value on this Mac only (replaces its override)  l" "Skip for now  s"
+  assert_order "$out" "── mise (1)" "node  22.1.0 (missing)" "1 of 1 · mise tool node" "  Current value             not installed" \
+    "  Saved for this Mac only   22   (config.local.toml)" "  Saved in state            20   (config.toml)" \
+    "Use 22, saved for this Mac only  o" "Use 20, saved in state  r" \
+    "Remove this tool from state  m" "Ignore this tool on this Mac  i" "Skip for now  s"
 }
 
 test_triage_mise_leaves_an_overridden_runtime_uninstalled_on_this_mac_only_replacing_the_local_request() {
   overridden
-  run_tty l y -- "$tool" apply
+  run_tty i y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_config)") == $'# mine\n[tools]\n\n[settings]\ndisable_tools = ["node"]' ]] ||
     fail "config.local.toml: $(cat "$(local_config)")"
@@ -295,8 +294,8 @@ test_triage_mise_offers_no_shared_request_for_a_runtime_only_config_local_toml_r
   printf '[tools]\nnode = "22"\n' >"$(local_config)"
   run_tty s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "  Local:    22 (~/.config/mise/config.local.toml)" "  Shared:   not declared" \
-    "Update this Mac from its override  o" "Keep this Mac's value on this Mac only (replaces its override)  l" "Skip for now  s"
-  assert_not_contains "$out" "Update this Mac from state (removes"
-  assert_not_contains "$out" "for all Macs"
+  assert_order "$out" "  Saved for this Mac only   22   (config.local.toml)" \
+    "Use 22, saved for this Mac only  o" "Remove this tool from config.local.toml  l" "Skip for now  s"
+  assert_not_contains "$out" "aved in state"
+  assert_not_contains "$out" "from state"
 }
