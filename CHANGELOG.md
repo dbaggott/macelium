@@ -18,9 +18,9 @@ macelium refuses a state repo written to a newer contract than its own.
 - `apply` offers to ignore only an app you installed by hand, which Homebrew
   would otherwise take over. To keep an App Store app, a VS Code extension or a
   changed macOS setting on this Mac alone, add it to `Brewfile.local` or
-  `macos.local.sh`. An extension or setting you ignored before is shown again;
-  an ignored App Store app stays ignored. Leaving out what a `Brewfile` lists,
-  in `Brewfile.exclude`, is unchanged.
+  `macos.local.sh`. An extension or setting you ignored before is shown again,
+  and so is an App Store app ignored before 0.50.0. Leaving out what a
+  `Brewfile` lists, in `Brewfile.exclude`, is unchanged.
 
 ## 0.50.0
 
