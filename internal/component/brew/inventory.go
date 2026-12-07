@@ -1,6 +1,7 @@
 package brew
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -106,6 +107,11 @@ func (m *onMac) find(name string) (formula, bool) {
 	if m == nil {
 		return formula{}, false
 	}
+	return findFormula(m.formulae, name)
+}
+
+// findFormula is find among formulae.
+func findFormula(formulae []formula, name string) (formula, bool) {
 	name = entryRef{"brew", name}.canonical()
 	tap, short := "", name
 	if i := strings.LastIndex(name, "/"); i >= 0 {
@@ -115,13 +121,50 @@ func (m *onMac) find(name string) (formula, bool) {
 		func(f formula) bool { return strings.EqualFold(f.Name, short) },
 		func(f formula) bool { return slices.Contains(f.Aliases, short) || slices.Contains(f.OldNames, short) },
 	} {
-		for _, f := range m.formulae {
+		for _, f := range formulae {
 			if named(f) && (tap == "" || strings.EqualFold(f.Tap, tap)) {
 				return f, true
 			}
 		}
 	}
 	return formula{}, false
+}
+
+// describe returns what brew info says of the formulae names call, none of
+// them installed, less those it can't describe. A name in a tap this Mac
+// lacks is not looked up, as none is described.
+func (m *onMac) describe(names []string) []formula {
+	names = slices.DeleteFunc(names, func(name string) bool {
+		tap := tapOf(entryRef{"brew", entryRef{"brew", name}.canonical()})
+		return !infoName.MatchString(name) || tap != "homebrew/core" && m.line(entryRef{"tap", tap}) == ""
+	})
+	info := func(names ...string) ([]formula, string) {
+		out, errs, status := run.Split("brew", append([]string{"info", "--formula", "--json=v2"}, names...)...)
+		var parsed struct {
+			Formulae []formula `json:"formulae"`
+		}
+		if status != 0 || json.Unmarshal([]byte(out), &parsed) != nil {
+			return nil, cmp.Or(errs, "it failed")
+		}
+		return parsed.Formulae, ""
+	}
+	for len(names) > 0 {
+		found, why := info(names...)
+		if why == "" {
+			return found
+		}
+		// One name it does not know fails the call for them all.
+		i := slices.IndexFunc(names, func(name string) bool { return strings.Contains(why, `"`+name+`"`) })
+		if i < 0 {
+			for _, name := range names {
+				one, _ := info(name)
+				found = append(found, one...)
+			}
+			return found
+		}
+		names = slices.Delete(names, i, i+1)
+	}
+	return nil
 }
 
 // neededBy returns the installed formulae and casks that need f.
@@ -214,6 +257,10 @@ func listNames(text string) (map[string][]entryRef, error) {
 type inventory struct {
 	onMac     *onMac
 	installed []cask
+	// described is what brew info says of the formulae named that are not
+	// installed, and casks of the casks, by the name a Brewfile gives them.
+	described []formula
+	casks     map[string]cask
 	// The entries each Brewfile lists, and those this Mac ignores.
 	shared, local, ignored []entryRef
 	mac, repo              map[string]*component.Entry
@@ -228,13 +275,15 @@ type inventory struct {
 }
 
 // id returns an entry's ID, the same for each way to name it: a formula's
-// installed name, or the one given when it is not installed, a cask's token,
+// name, or the one given when Homebrew can't describe it, a cask's token,
 // and an App Store app's ID, or its name when no Brewfile gives its ID.
 func (inv *inventory) id(e entryRef) string {
 	name := strings.TrimPrefix(e.bundleName(), "homebrew/core/")
 	switch e.word {
 	case "brew":
 		if f, ok := inv.onMac.find(e.name); ok {
+			name = f.FullName
+		} else if f, ok := findFormula(inv.described, e.name); ok {
 			name = f.FullName
 		}
 	case "mas":
@@ -247,6 +296,11 @@ func (inv *inventory) id(e entryRef) string {
 				name = c.Token
 			}
 		}
+		for listed, c := range inv.casks {
+			if skipName(listed) == name {
+				return e.word + ":" + c.Token
+			}
+		}
 	}
 	return e.word + ":" + name
 }
@@ -254,6 +308,26 @@ func (inv *inventory) id(e entryRef) string {
 // storeAppID is the ID of the App Store app with an App Store ID, which is no
 // app's name.
 func storeAppID(id string) string { return "mas-id:" + id }
+
+// lookUp has id know the formulae and casks named that are not installed.
+func (inv *inventory) lookUp(cs *census) {
+	var names []string
+	for _, e := range slices.Concat(inv.shared, inv.local, inv.ignored) {
+		if _, installed := inv.onMac.find(e.name); e.word == "brew" && !installed && !slices.Contains(names, e.name) {
+			names = append(names, e.name)
+		}
+	}
+	if inv.onMac != nil {
+		inv.described = inv.onMac.describe(names)
+	}
+	inv.casks = cs.infos
+	if inv.casks == nil {
+		// The census asks about none without an app that one may be of.
+		inv.casks = caskInfos(slices.DeleteFunc(slices.Clone(cs.casks), func(name string) bool {
+			return slices.ContainsFunc(inv.dumped(), func(b dumpBlock) bool { return b.entry.word == "cask" && skipName(b.entry.name) == skipName(name) })
+		}))
+	}
+}
 
 func (inv *inventory) macEntry(id string) *component.Entry {
 	if inv.mac[id] == nil {

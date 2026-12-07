@@ -113,8 +113,9 @@ func caskInfos(names []string) map[string]cask {
 			for _, name := range together {
 				if i := slices.IndexFunc(all, func(c cask) bool { return c.Token == name }); i >= 0 {
 					infos[name] = all[i]
-				} else if len(all) == len(together) {
-					// A cask's old name is answered under its new one.
+				} else {
+					// A cask's old name is answered under its new one, once
+					// when both are named.
 					alone(name)
 				}
 			}

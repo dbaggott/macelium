@@ -14,6 +14,7 @@ import (
 func stubMise(t *testing.T, missing, shared string) {
 	componenttest.Stub(t, "mise", `case "$*" in
 *"ls --current") printf '`+missing+`' ;;
+*"ls --installed ruby") printf 'ruby  3.3.0\nruby  3.4.1\n' ;;
 *'config get'*'tools."node"') printf '%s\n' '`+shared+`' ;;
 *'config get'*) echo 'mise ERROR Key not found: tools' >&2; exit 1 ;;
 esac`)
@@ -128,7 +129,7 @@ func TestToolsCompareByTheTable(t *testing.T) {
 	stubMise(t, `go  1.23.0  ~/.config/mise/config.toml  1.23\nnode  22.1.0  ~/.config/mise/config.local.toml  22\nzig  1.0 (missing)  ~/.config/mise/config.toml  1\n`, "20")
 	home := t.TempDir()
 	componenttest.Write(t, filepath.Join(home, ".config/mise/config.toml"), "[tools]\n")
-	componenttest.Write(t, filepath.Join(home, ".config/mise/config.local.toml"), "[tools]\nnode = \"22\"\n[settings]\ndisable_tools = [\"ruby\"]\n")
+	componenttest.Write(t, filepath.Join(home, ".config/mise/config.local.toml"), "[tools]\nnode = \"22\"\n[settings]\ndisable_tools = [\"ruby\", \"perl\"]\n")
 	c := New()
 	c.Check(&component.Env{Home: home}, false)
 	want := map[string]struct {
@@ -139,6 +140,7 @@ func TestToolsCompareByTheTable(t *testing.T) {
 		"mise:zig@1.0":     {component.AsShared, false},
 		"mise:node@22.1.0": {component.AsLocal, true},
 		"mise:ruby":        {component.AsIgnored, true},
+		"mise:perl":        {component.AsIgnored, true},
 	}
 	compared := c.Checks()[0].Compared
 	if len(compared) != len(want) {
@@ -147,6 +149,9 @@ func TestToolsCompareByTheTable(t *testing.T) {
 	for _, item := range compared {
 		if w := want[item.ID]; item.Treatment() != w.as || item.Reconciled != w.reconciled {
 			t.Errorf("%s: %q, reconciled %v", item.ID, item.Treatment(), item.Reconciled)
+		}
+		if item.ID == "mise:ruby" && (!item.OnMac() || item.Mac.Value != "3.3.0, 3.4.1") || item.ID == "mise:perl" && item.OnMac() {
+			t.Errorf("%s: %+v", item.ID, item.Mac)
 		}
 	}
 }

@@ -204,7 +204,15 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	disabled, _ := Disabled(env.Home)
 	for _, t := range disabled {
 		ignore := ignoredTool(t)
-		mac = append(mac, component.Entry{ID: ignore.Key, Absent: true, Ignore: ignore, Exception: &component.Exception{As: component.AsIgnored}})
+		// Named, a disabled tool is listed too, a version a line.
+		var versions []string
+		installed, _ := run.Output("mise", "-C", env.Home, "ls", "--installed", t)
+		for _, line := range strings.Split(installed, "\n") {
+			if fields := strings.Fields(line); len(fields) > 1 {
+				versions = append(versions, fields[1])
+			}
+		}
+		mac = append(mac, component.Entry{ID: ignore.Key, Value: strings.Join(versions, ", "), Absent: len(versions) == 0, Ignore: ignore, Exception: &component.Exception{As: component.AsIgnored}})
 		if shared, err := requested(env.Home, sharedConfig(env.Home), t); err == nil && shared != "" {
 			repo = append(repo, component.Entry{ID: ignore.Key, Value: shared, Ignore: ignore, CanRemove: true})
 		}

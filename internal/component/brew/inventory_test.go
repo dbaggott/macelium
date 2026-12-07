@@ -1,6 +1,7 @@
 package brew
 
 import (
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -148,6 +149,40 @@ func TestComparedHasSharedLocalAndIgnoredItems(t *testing.T) {
 	// Listed under another name than the record's, it is left out all the same.
 	if !slices.Contains(c.covered, entryRef{"brew", "mise"}) {
 		t.Errorf("leaves out %v", c.covered)
+	}
+}
+
+// Homebrew describes wget, once oldget, and the cask new, once old. A name it
+// does not know fails the call for them all.
+func TestWhatIsNotInstalledHasOneIdentityUnderEachOfItsNames(t *testing.T) {
+	componenttest.Stub(t, "brew", `
+[ "$*" = "info --formula --json=v2 --installed" ] || case "$1 $2" in
+"info --formula")
+  case "$*" in *gone/tap*) echo "looked up a tap this Mac lacks" >&2; exit 1 ;; *nosuch*) echo 'Error: No available formula with the name "nosuch".' >&2; exit 1 ;; esac
+  echo '{"formulae": [{"name": "wget", "full_name": "wget", "tap": "homebrew/core", "oldnames": ["oldget"]}]}'
+  exit ;;
+"info --cask") echo '{"casks": [{"token": "new"}]}'; exit ;;
+esac
+`+readsBrewfile+`exit 0`)
+	env := ignoringEnv(t, "brew \"wget\"\nbrew \"nosuch\"\nbrew \"gone/tap/x\"\ncask \"new\"\n", "brew:oldget\ncask:old\n")
+	c, items := checkAll(t, env)
+	if len(items) > 0 {
+		t.Errorf("%q", keysOf(items))
+	}
+	got := map[string]component.Treatment{}
+	for _, item := range c.missing.Compared {
+		got[item.ID] = item.Treatment()
+	}
+	want := map[string]component.Treatment{
+		"brew:wget": component.AsIgnored, "cask:new": component.AsIgnored, "brew:nosuch": component.AsShared, "brew:gone/tap/x": component.AsShared,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	for _, e := range []entryRef{{"brew", "wget"}, {"cask", "new"}} {
+		if !slices.Contains(c.covered, e) {
+			t.Errorf("%v is not left out: %v", e, c.covered)
+		}
 	}
 }
 

@@ -226,6 +226,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		c.cs.installed, _ = caskInfo("--installed")
 	}
 	inv.installed = c.cs.installed
+	inv.lookUp(c.cs)
 	c.covered = append(c.cs.coveredEntries(), inv.otherNames()...)
 	if err := l.leaveApps(c.covered); err != nil {
 		fail(err)
