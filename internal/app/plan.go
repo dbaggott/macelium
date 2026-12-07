@@ -46,10 +46,10 @@ func (s *Session) tally() tally {
 	var t tally
 	for _, c := range s.checkTable() {
 		for _, item := range c.Items {
-			switch {
-			case item.Kind == component.Behind:
+			switch item.Kind {
+			case component.Behind:
 				t.commits++
-			case item.Kind == component.Outdated:
+			case component.Outdated:
 				t.upgrade++
 			default:
 				if _, ok := reconcile.Update(item); ok {

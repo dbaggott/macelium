@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -22,7 +23,7 @@ func init() { registry = append(registry, newHarnessComponent) }
 // harnessComponent finds one item, which a restore resolves.
 type harnessComponent struct{ check component.Check }
 
-func (*harnessComponent) Restore(component.Executor, *component.Env, []component.Item) error {
+func (*harnessComponent) Restore(component.Executor, *component.Env, []component.Decision) error {
 	return nil
 }
 
@@ -35,11 +36,10 @@ func (*harnessComponent) Warnings() []string           { return nil }
 
 func (c *harnessComponent) Check(*component.Env, bool) {
 	c.check = component.Check{Name: "harness"}
-	c.check.Found([]component.Item{{
+	c.check.Compare(component.Inventory{{ID: "thing", Value: "here"}}, component.Inventory{{ID: "thing", Value: "there"}}, nil, []component.Shown{{ID: "thing", Item: component.Item{
 		Component: "harness", Kind: component.Modified, Key: "harness:thing",
 		Current: "here", Declared: "there", Source: "harness", Summary: "thing: here → there",
-		Resolutions: []component.Resolution{component.Restore},
-	}})
+	}}})
 }
 
 func (c *harnessComponent) Plan(*component.Env) ([]component.Section, []string) {
@@ -127,21 +127,21 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	for _, scope := range []string{"e", "r"} {
 		out.Reset()
 		overrideAnswers(s, out, scope, "r")
-		decisions, _, ok := s.decide(sections(s.triageEntries()))
+		decisions, _, ok := s.decide(sections(s.triageItems()))
 		if !ok {
 			t.Fatalf("%s: no decisions\n%s", scope, out)
 		}
 		found := false
 		for _, d := range decisions {
-			if d.item.Key == "harness:thing" {
-				found = d.choice == component.Restore
+			if d.Key == "harness:thing" {
+				found = d.Outcome == reconcile.Follow
 			}
 		}
 		if !found {
-			t.Errorf("%s: the harness item was not chosen Restore: %+v", scope, decisions)
+			t.Errorf("%s: the harness item does not follow the state repo: %+v", scope, decisions)
 		}
 		if scope == "e" {
-			for _, want := range []string{"1 of 1 · harness ─", "  thing: here → there\n  here → there (harness)\n\n  r) Update this Mac from state\n  s) Skip for now\n"} {
+			for _, want := range []string{"1 of 1 · harness ─", "  thing: here → there\n  Current value    here\n  Saved in state   there   (harness)\n\n  r) Use there, saved in state\n  s) Skip for now\n"} {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("triage lacks %q:\n%s", want, out)
 				}
@@ -167,52 +167,63 @@ func (*overrideComponent) Plan(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 
-func (c *overrideComponent) Restore(_ component.Executor, _ *component.Env, items []component.Item) error {
-	for _, item := range items {
-		c.calls = append(c.calls, "restore "+item.Key)
+func (c *overrideComponent) Restore(_ component.Executor, _ *component.Env, decisions []component.Decision) error {
+	for _, d := range decisions {
+		c.calls = append(c.calls, "restore "+d.Key)
 	}
 	return nil
 }
 
-func (c *overrideComponent) AdoptLocal(_ component.Executor, _ *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	for _, item := range items {
-		c.calls = append(c.calls, "adopt-local "+item.Key)
+func (c *overrideComponent) Record(_ component.Executor, _ *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+	for _, d := range decisions {
+		c.calls = append(c.calls, "record "+string(d.Outcome.Mac)+" "+d.Key)
 	}
 	return nil, nil, nil
 }
 
-func (*overrideComponent) Touches(*component.Env, []component.Item) []string {
+func (*overrideComponent) Touches(*component.Env, []component.Decision) []string {
 	return []string{"override"}
 }
 
 // Adopt writes the shared declaration, a file named override.
-func (c *overrideComponent) Adopt(_ component.Executor, w component.StateWriter, _ *component.Env, items []component.Item) ([]component.Refusal, error) {
-	for _, item := range items {
-		c.calls = append(c.calls, "adopt "+item.Key)
+func (c *overrideComponent) Adopt(_ component.Executor, w component.StateWriter, _ *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
+	for _, d := range decisions {
+		c.calls = append(c.calls, "adopt "+d.Key)
 	}
 	return nil, w.Edit(func(root string) ([]string, error) {
 		return []string{"override"}, os.WriteFile(filepath.Join(root, "override"), []byte("here\n"), 0o644)
 	})
 }
 
-func (c *overrideComponent) DropOverrides(_ component.Executor, _ *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	for _, item := range items {
-		c.calls = append(c.calls, "drop "+item.Key)
+// Merge writes the same file, as a merge.
+func (c *overrideComponent) Merge(w component.StateWriter, _ *component.Env, decisions []component.Decision) ([]component.Decision, []component.Refusal, error) {
+	for _, d := range decisions {
+		c.calls = append(c.calls, "merge "+d.Key)
 	}
-	return nil, nil, nil
+	return decisions, nil, w.Edit(func(root string) ([]string, error) {
+		return []string{"override"}, os.WriteFile(filepath.Join(root, "override"), []byte("both\n"), 0o644)
+	})
+}
+
+func (c *overrideComponent) FinishAdopting(_ component.Executor, _ *component.Env, decisions []component.Decision) {
+	for _, d := range decisions {
+		c.calls = append(c.calls, "finish "+d.Key)
+	}
 }
 
 // newOverrideComponent returns the component with its one item found.
 func newOverrideComponent() *overrideComponent {
 	c := &overrideComponent{}
 	c.check = component.Check{Name: "override"}
-	c.check.Found([]component.Item{{
+	c.check.Compare(component.Inventory{{
+		ID: "thing", Value: "here", CanShare: true, CanKeep: true, CanMerge: true,
+		Exception: &component.Exception{As: component.AsLocal, Value: "local"},
+	}}, component.Inventory{{ID: "thing", Value: "shared"}}, nil, []component.Shown{{ID: "thing", Item: component.Item{
 		Component: "override", Kind: component.Modified, Key: "override:thing",
 		Current: "here", Declared: "local", Source: "/local/file", Local: true,
-		Override:    &component.Override{Shared: "shared", Source: "shared/file"},
-		Summary:     "thing: here → local",
-		Resolutions: []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore, component.RestoreShared},
-	}})
+		Override: &component.Override{Shared: "shared", Source: "/shared/other"},
+		Summary:  "thing: here → local",
+	}}})
 	return c
 }
 
@@ -246,65 +257,70 @@ func writeMenu(out *bytes.Buffer, m term.Menu) {
 	}
 }
 
-// D12's prompt and choices come from the engine: an item with an
-// Override, of a component that drops overrides, shows this Mac's, the
-// local and the shared values, offers the five choices, and has its
-// override dropped before its restore when the shared value is restored.
-func TestAnOverriddenItemGetsTheThreeValuesAndRestoreShared(t *testing.T) {
+// An item saved for this Mac only, with another value in the state repo, shows
+// the three values, and following the repo deletes the saved one before the
+// restore.
+func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 	s, out := harnessSession(t)
 	c := newOverrideComponent()
 	s.components = []component.Component{c}
-	// An overridden item has no section choice to update this Mac from
-	// the state repo, so its own screen is the first question.
+	// It has no section choice to update this Mac from the state repo, so its
+	// own screen is the first question.
 	overrideAnswers(s, out, "r")
-	decisions, _, ok := s.decide(sections(s.triageEntries()))
-	if !ok || len(decisions) != 1 || decisions[0].choice != component.RestoreShared {
+	decisions, _, ok := s.decide(sections(s.triageItems()))
+	if !ok || len(decisions) != 1 || decisions[0].Outcome != reconcile.Follow {
 		t.Fatalf("decisions %+v\n%s", decisions, out)
 	}
 	want := "  thing: here → local\n" +
-		"  This Mac: here\n  Local:    local (/local/file)\n  Shared:   shared (shared/file)\n\n" +
-		"  o) Update this Mac from its override\n  r) Update this Mac from state (removes this Mac's override)\n" +
-		"  m) Update state from this Mac (removes this Mac's override)\n" +
-		"  l) Keep this Mac's value on this Mac only (replaces its override)\n  s) Skip for now\n"
+		"  Current value             here\n  Saved for this Mac only   local    (file)\n  Saved in state            shared   (other)\n\n" +
+		"  b) Merge both\n  o) Use local, saved for this Mac only\n  r) Use shared, saved in state\n" +
+		"  l) Use here, and save it for this Mac only\n  m) Use here, and save it in state\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
-	if !s.execute(decisions, nil) {
+	if !s.execute(decisions) {
 		t.Fatalf("stopped\n%s", out)
 	}
-	if got := strings.Join(c.calls, ", "); got != "drop override:thing, restore override:thing" {
+	if got := strings.Join(c.calls, ", "); got != "record follow the repo override:thing, restore override:thing" {
 		t.Errorf("calls: %s", got)
 	}
 }
 
-// Kept for all Macs, the item's override is dropped only once the
-// adoption is published.
-func TestAnOverriddenItemAdoptedForAllMacsDropsItsOverrideAfterThePublish(t *testing.T) {
-	s, out := harnessSession(t)
+// What is written in the state repo is published before this Mac's records
+// change, and before this Mac does.
+func TestTheStateRepoIsPublishedBeforeThisMacsRecords(t *testing.T) {
+	for _, tt := range []struct {
+		outcome component.Outcome
+		wrote   string
+	}{{reconcile.Share, "adopt"}, {reconcile.Merge, "merge"}} {
+		s, out := harnessSession(t)
+		approveCommit(t, s, out)
+		c := newOverrideComponent()
+		s.components = []component.Component{c}
+		if !s.execute([]component.Decision{{Item: c.check.Items[0], Outcome: tt.outcome}}) {
+			t.Fatalf("stopped\n%s", out)
+		}
+		if got := strings.Join(c.calls, ", "); got != tt.wrote+" override:thing, record follow the repo override:thing, finish override:thing" {
+			t.Errorf("calls: %s", got)
+		}
+		if !regexp.MustCompile(`(?s)Commit this and push it.*Removing this Mac's own values: override`).MatchString(out.String()) {
+			t.Errorf("the saved value was not deleted after the push:\n%s", out)
+		}
+	}
+}
+
+// approveCommit has s find its state repo, and approve the commit's review,
+// failing the test at any other question.
+func approveCommit(t *testing.T, s *Session, out *bytes.Buffer) {
+	t.Helper()
 	t.Setenv("STUB_CHEZMOI_DATA", `{"name": "Test", "email": "test@example.com"}`)
 	s.findCheckout()
-	c := newOverrideComponent()
-	s.components = []component.Component{c}
-	overrideAnswers(s, out, "m")
-	answerKeys := s.pick
 	s.pick = func(m term.Menu) (int, bool) {
-		if m.Choices[0].Key == 'y' {
-			writeMenu(out, m)
-			return 0, true
+		writeMenu(out, m)
+		if m.Choices[0].Key != 'y' {
+			t.Errorf("asked %+v", m)
+			return 0, false
 		}
-		return answerKeys(m)
-	}
-	decisions, _, ok := s.decide(sections(s.triageEntries()))
-	if !ok || len(decisions) != 1 || decisions[0].choice != component.AdoptAll {
-		t.Fatalf("decisions %+v\n%s", decisions, out)
-	}
-	if !s.execute(decisions, nil) {
-		t.Fatalf("stopped\n%s", out)
-	}
-	if got := strings.Join(c.calls, ", "); got != "adopt override:thing, drop override:thing" {
-		t.Errorf("calls: %s", got)
-	}
-	if !regexp.MustCompile(`(?s)Commit this and push it.*Removing this Mac's own values: override`).MatchString(out.String()) {
-		t.Errorf("the override was not dropped after the push:\n%s", out)
+		return 0, true
 	}
 }

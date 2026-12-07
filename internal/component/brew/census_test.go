@@ -11,6 +11,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 // A Homebrew with the casks example-app and example-app@beta, both of which
@@ -264,23 +265,24 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 					c, items := checkAll(t, env)
 					var got []string
 					var restore []component.Item
+					var restoring []component.Decision
 					for _, item := range items {
 						line := item.Key + " " + string(item.Kind)
 						if item.AdoptAlone {
 							line += " alone"
 						}
-						if item.Offers(component.Ignore) {
+						if ignorable(item) {
 							line += " ignorable"
-							if item.Ignored.Key != "app:com.example.app" {
-								t.Errorf("ignored as %s", item.Ignored.Key)
+							if key := item.Compared.Mac.Ignore.Key; key != "app:com.example.app" {
+								t.Errorf("ignored as %s", key)
 							}
 						}
 						if item.Question != "" {
 							line += ": " + item.Question
 						}
 						got = append(got, line)
-						if item.Kind == component.Missing && item.Offers(component.Restore) {
-							restore = append(restore, item)
+						if d, ok := reconcile.Update(item); ok && item.Kind == component.Missing {
+							restore, restoring = append(restore, item), append(restoring, d)
 						}
 					}
 					slices.Sort(got)
@@ -290,7 +292,7 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 					}
 					x := &componenttest.Executor{Answer: true}
 					c.TakeOver(x, restore)
-					if err := c.Restore(x, env, restore); err != nil {
+					if err := c.Restore(x, env, restoring); err != nil {
 						t.Fatal(err)
 					}
 					data, _ := os.ReadFile(ran)
@@ -301,20 +303,20 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 					}
 
 					for _, item := range items {
-						if here == "absent" || item.Kind == component.Unlisted && !item.Offers(component.Ignore) {
+						if here == "absent" || item.Kind == component.Unlisted && !ignorable(item) {
 							continue
 						}
-						for _, r := range []component.Resolution{component.Ignore, component.AdoptLocal, component.AdoptAll} {
-							if !item.Offers(r) || item.Kind == component.Unlisted && r != component.Ignore {
+						for _, d := range reconcile.Offers(item) {
+							if d.Undecided() || d.Restores() || item.Kind == component.Unlisted && d.Outcome != reconcile.Ignore {
 								continue
 							}
 							env, _ := oneApp(t, listed, recorded, here)
 							c, _ := checkAll(t, env)
-							settle(t, c, env, item, r)
+							settle(t, c, env, d)
 							_, after := checkAll(t, env)
 							for _, a := range after {
-								if a.Key == item.Key || a.Offers(component.Ignore) || a.Key == "brew:app:Example App" && a.Kind == component.Unlisted {
-									t.Errorf("after %s of %s, still asks about %s", r, item.Key, a.Key)
+								if a.Key == item.Key || ignorable(a) || a.Key == "brew:app:Example App" && a.Kind == component.Unlisted {
+									t.Errorf("after %v of %s, still asks about %s", d.Outcome, item.Key, a.Key)
 								}
 							}
 						}
@@ -325,28 +327,23 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 	}
 }
 
-// settle makes r for item as apply does.
-func settle(t *testing.T, c *Component, env *component.Env, item component.Item, r component.Resolution) {
+// ignorable reports whether an item is something new that offers Ignore.
+func ignorable(item component.Item) bool {
+	return item.Kind == component.Unlisted && strings.Contains(componenttest.Offers(item), "i")
+}
+
+// settle carries out d, which installs nothing, as apply does.
+func settle(t *testing.T, c *Component, env *component.Env, d component.Decision) {
 	t.Helper()
-	items := []component.Item{item}
-	var err error
-	switch r {
-	case component.Ignore:
-		_, err = ignored.Add(env.Home, []component.Ignored{item.Ignored})
-	case component.AdoptLocal:
-		_, _, err = c.AdoptLocal(nil, env, items)
-	case component.AdoptAll:
-		_, err = c.Adopt(nil, &writer{root: env.Repo}, env, items)
+	decisions := []component.Decision{d}
+	if d.WritesRepo() {
+		if _, err := c.Adopt(nil, &writer{root: env.Repo}, env, decisions); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	left, err := c.Leftovers(env, items)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ignored.Add(env.Home, left); err != nil {
-		t.Fatal(err)
+	x := &componenttest.Executor{}
+	if _, refused, err := c.Record(x, env, decisions); err != nil || len(refused)+len(x.Warnings) > 0 {
+		t.Fatal(refused, x.Warnings, err)
 	}
 }
 
@@ -449,14 +446,16 @@ func TestUnignoringWhatWasAdded(t *testing.T) {
 	if len(items) != 1 || items[0].Key != "brew:cask:example-app" {
 		t.Fatalf("%+v", items)
 	}
-	items = append(items, component.Item{Kind: component.Unlisted, Key: "brew:formula:me/tap/tool"}, component.Item{Kind: component.Missing, Key: "brew:formula:wget"})
-	if written, err := c.Unignore(env, items); err != nil || len(written) != 1 {
+	added := append(componenttest.Decide(reconcile.Share, items...),
+		componenttest.Decided(reconcile.Share, component.Item{Kind: component.Unlisted, Key: "brew:formula:me/tap/tool"}, nil, nil),
+		componenttest.Decided(reconcile.Share, component.Item{Kind: component.Missing, Key: "brew:formula:wget"}, nil, nil))
+	if written, err := c.unignore(env, added); err != nil || len(written) != 1 {
 		t.Fatal(written, err)
 	}
 	if keys, _ := ignored.Keys(env.Home); !slices.Equal(keys, []string{"brew:wget", "brew:mas", "app:com.example.other"}) {
 		t.Errorf("left %q", keys)
 	}
-	if written, err := c.Unignore(env, items); err != nil || len(written) != 0 {
+	if written, err := c.unignore(env, added); err != nil || len(written) != 0 {
 		t.Errorf("again: wrote %q, %v", written, err)
 	}
 }
@@ -485,11 +484,11 @@ func TestACaskBrewInfoCannotDescribeIsHeldBackBesideAnIgnoredCopy(t *testing.T) 
 				t.Fatalf("not reported: %+v", items)
 			}
 			item := items[i]
-			if held := strings.Contains(item.Question, "such as Example App"); held != tt.held || item.Offers(component.Restore) == tt.held {
-				t.Errorf("asks %q, offers %v", item.Question, item.Resolutions)
+			if held := strings.Contains(item.Question, "such as Example App"); held != tt.held || strings.Contains(componenttest.Offers(item), "r") == tt.held {
+				t.Errorf("asks %q, offers %q", item.Question, componenttest.Offers(item))
 			}
-			if !item.Offers(component.AdoptAll) || !item.Offers(component.AdoptLocal) {
-				t.Errorf("offers %v", item.Resolutions)
+			if offers := componenttest.Offers(item); !strings.Contains(offers, "m") || !strings.Contains(offers, "i") {
+				t.Errorf("offers %q", offers)
 			}
 			c.PrepareRestore(false)
 			if skipped := slices.Contains(strings.Fields(os.Getenv(caskSkip)), "unknown"); skipped != tt.held {
@@ -497,7 +496,7 @@ func TestACaskBrewInfoCannotDescribeIsHeldBackBesideAnIgnoredCopy(t *testing.T) 
 			}
 			x := &componenttest.Executor{}
 			c.TakeOver(x, []component.Item{item})
-			if err := c.Restore(x, env, []component.Item{item}); err != nil || len(x.Warnings) > 0 {
+			if err := c.Restore(x, env, componenttest.Decide(reconcile.Follow, item)); err != nil || len(x.Warnings) > 0 {
 				t.Fatal(err, x.Warnings)
 			}
 			data, _ := os.ReadFile(ran)

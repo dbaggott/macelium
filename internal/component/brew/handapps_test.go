@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 // The app's bundle ID is com.example.app.
@@ -90,7 +90,7 @@ func TestACaskOfTwoAppsIsOneItem(t *testing.T) {
 	if len(items) != 1 || items[0].Key != "brew:cask:suite" || len(c.takeOvers["brew:cask:suite"].apps) != 2 {
 		t.Fatalf("%+v", items)
 	}
-	settle(t, c, env, items[0], component.Ignore)
+	settle(t, c, env, componenttest.Decide(reconcile.Ignore, items[0])[0])
 	if _, items := checkAll(t, env); len(items) > 0 {
 		t.Errorf("%+v", items)
 	}

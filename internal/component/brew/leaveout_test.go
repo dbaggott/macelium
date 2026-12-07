@@ -10,6 +10,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 func TestSimpleEntryTakesOnlyAWholeStatementOnItsLine(t *testing.T) {
@@ -173,10 +174,10 @@ func TestRestoreGoesOnPastAFailedBundleToThePinsAndUninstallsNothing(t *testing.
 	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+ran+`"; [ "$1" = bundle ] || exit 0; echo "Installing gone has failed!"; exit 1`)
 	env := ignoringEnv(t, "brew \"hello\", pin: true\nbrew \"gone\", pin: true\n", "")
 	x := &componenttest.Executor{}
-	err := new(Component).Restore(x, env, []component.Item{
-		{Key: "brew:formula-pin:hello", Kind: component.Modified},
-		{Key: "brew:formula-pin:gone", Kind: component.Modified},
-		{Key: "brew:formula:extra", Kind: component.Unlisted, Summary: "formula extra"},
+	err := new(Component).Restore(x, env, []component.Decision{
+		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:formula-pin:hello", Kind: component.Modified}, &component.Entry{}, &component.Entry{}),
+		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:formula-pin:gone", Kind: component.Modified}, &component.Entry{}, &component.Entry{}),
+		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:formula:extra", Kind: component.Unlisted, Summary: "formula extra"}, &component.Entry{}, nil),
 	})
 	if err != nil {
 		t.Fatal(err)

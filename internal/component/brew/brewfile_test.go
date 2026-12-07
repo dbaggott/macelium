@@ -8,6 +8,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 func TestAddGoesAfterTheLastEntryOfItsKindKeepingComments(t *testing.T) {
@@ -146,10 +147,10 @@ func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
 	componenttest.Write(t, filepath.Join(root, "Brewfile"), "brew \"jq\"\nbrew \"wget\"\n")
 	c := New().(*Component)
 	w := &writer{root: root}
-	refused, err := c.Adopt(nil, w, env, []component.Item{
-		{Kind: component.Unlisted, Key: "brew:cask:firefox"},
-		{Kind: component.Missing, Key: "brew:formula:wget"},
-		{Kind: component.Missing, Key: "brew:formula:absent"},
+	refused, err := c.Adopt(nil, w, env, []component.Decision{
+		{Item: component.Item{Kind: component.Unlisted, Key: "brew:cask:firefox"}, Outcome: reconcile.Share},
+		{Item: component.Item{Kind: component.Missing, Key: "brew:formula:wget"}, Outcome: reconcile.Remove},
+		{Item: component.Item{Kind: component.Missing, Key: "brew:formula:absent"}, Outcome: reconcile.Remove},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +168,7 @@ func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
 	if strings.Join(w.paths, ",") != "Brewfile" {
 		t.Errorf("paths %v", w.paths)
 	}
-	if got := c.Touches(env, []component.Item{{}}); len(got) != 1 || got[0] != "Brewfile" {
+	if got := c.Touches(env, []component.Decision{{}}); len(got) != 1 || got[0] != "Brewfile" {
 		t.Errorf("touches %v", got)
 	}
 }

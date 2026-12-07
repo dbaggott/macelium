@@ -81,7 +81,7 @@ func shows(item component.Item, o component.Outcome) bool {
 			return true
 		}
 		// Replacing an app leaves both Brewfiles as they are.
-		return c.Repo != nil && item.Replace == "" || c.Repo == nil && lacks(c)
+		return c.Repo != nil && item.Replace == "" || c.Repo == nil && !c.OnMac()
 	case Share:
 		return !lacks(c)
 	case Local:
@@ -92,7 +92,7 @@ func shows(item component.Item, o component.Outcome) bool {
 	case Ignore:
 		if c.Repo == nil && isLocal(c) {
 			// Deleting what is saved for this Mac only does, where it can be.
-			return lacks(c) && !c.Allows(Follow.Repo, Follow.Mac)
+			return lacks(c) && (c.OnMac() || !c.Allows(Follow.Repo, Follow.Mac))
 		}
 		return lacks(c) || c.Repo == nil && c.Mac.ByHand
 	}
@@ -280,7 +280,7 @@ func Key(d component.Decision) byte {
 // replaces reports whether d answers a question whether to replace an app by
 // replacing it.
 func replaces(d component.Decision) bool {
-	return d.Question != "" && d.Replace != "" && !d.Undecided() &&
+	return d.Question != "" && d.Replace != "" && !d.Undecided() && !dropsLocal(d) &&
 		d.Outcome.Mac != component.MacIgnore && d.Outcome.Repo != component.RepoRemove
 }
 
@@ -306,14 +306,14 @@ func Label(d component.Decision, repo string, width int) string {
 		return "Remove " + this + " from " + filepath.Base(item.Source)
 	case o == Ignore:
 		return "Ignore " + this + " on this Mac"
+	case o == Merge:
+		return "Merge both"
 	case hasValue(item):
 		return valueLabel(d, repo, width)
 	case isPackage(item):
 		return packageLabel(d, this, repo)
 	}
 	switch o {
-	case Merge:
-		return "Merge both"
 	case Share:
 		return "Update " + repo + " from this Mac"
 	case Local:
@@ -357,6 +357,10 @@ func packageLabel(d component.Decision, this, repo string) string {
 		return "Let Homebrew manage " + this + ", on this Mac only"
 	case d.Outcome == Local:
 		return "Keep " + this + " on this Mac only"
+	case isLocal(d.Compared) && d.Compared.Repo != nil && d.Outcome == Recorded:
+		return "Install " + this + ", as saved for this Mac only"
+	case isLocal(d.Compared) && d.Compared.Repo != nil:
+		return "Install " + this + ", as saved in " + repo
 	}
 	return "Install " + this
 }

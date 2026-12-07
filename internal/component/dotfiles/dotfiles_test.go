@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 func TestItemsCarryEveryField(t *testing.T) {
@@ -35,11 +36,11 @@ func TestItemsCarryEveryField(t *testing.T) {
 	}
 	for i, w := range want {
 		componenttest.AssertItem(t, items[i], "dotfiles", w.kind)
-		if items[i].Key != w.key || items[i].Offers(component.Restore) != w.restore || items[i].Source != source {
+		if items[i].Key != w.key || strings.HasPrefix(componenttest.Offers(items[i]), "r") != w.restore || items[i].Source != source {
 			t.Errorf("item %+v, want %+v", items[i], w)
 		}
 	}
-	if !items[3].Prompts || items[3].Decided() {
+	if _, ok := reconcile.Update(items[3]); !items[3].Prompts || ok {
 		t.Errorf("the stale config's restore is left to be asked about on its own: %+v", items[3])
 	}
 	if items[0].Current != "edited since chezmoi last wrote it" || items[0].Declared != "to be changed" {
@@ -99,7 +100,7 @@ func TestAddedLines(t *testing.T) {
 	}
 }
 
-func TestAdoptLocalPutsTheCompanionBackWhenTheRestoreFails(t *testing.T) {
+func TestKeepingLinesOnThisMacPutsTheCompanionBackWhenTheRestoreFails(t *testing.T) {
 	for name, before := range map[string]*string{"existing": ptr("export OLD=1\n"), "new": nil} {
 		t.Run(name, func(t *testing.T) {
 			componenttest.Stub(t, "chezmoi", "exit 1")
@@ -111,10 +112,10 @@ func TestAdoptLocalPutsTheCompanionBackWhenTheRestoreFails(t *testing.T) {
 			}
 			item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
 			c, env, x := New().(*Component), &component.Env{Home: home}, &componenttest.Executor{}
-			if written, _, err := c.AdoptLocal(x, env, []component.Item{item}); err != nil || len(written) != 1 {
+			if written, _, err := c.Record(x, env, moving(item)); err != nil || len(written) != 1 {
 				t.Fatalf("written %v, err %v", written, err)
 			}
-			c.FinishAdopting(x, env, []component.Item{item})
+			c.FinishAdopting(x, env, moving(item))
 			if len(x.Failure) != 1 {
 				t.Errorf("failed %q", x.Failure)
 			}
@@ -136,11 +137,11 @@ func TestFinishAdoptingLeavesATargetEditedSinceItsLinesWereMoved(t *testing.T) {
 	componenttest.Write(t, home+"/source", "source ~/.zshrc.local\n")
 	item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
 	c, env, x := New().(*Component), &component.Env{Home: home}, &componenttest.Executor{}
-	if _, _, err := c.AdoptLocal(x, env, []component.Item{item}); err != nil {
+	if _, _, err := c.Record(x, env, moving(item)); err != nil {
 		t.Fatal(err)
 	}
 	componenttest.Write(t, home+"/.zshrc", "source ~/.zshrc.local\nexport A=1\nexport NEW=1\n")
-	c.FinishAdopting(x, env, []component.Item{item})
+	c.FinishAdopting(x, env, moving(item))
 	if len(x.Failure) != 1 || !strings.Contains(x.Failure[0], editedMeanwhile) {
 		t.Errorf("failed %q", x.Failure)
 	}
@@ -150,13 +151,13 @@ func TestFinishAdoptingLeavesATargetEditedSinceItsLinesWereMoved(t *testing.T) {
 }
 
 // A run that stopped before writing the target leaves its lines in both.
-func TestAdoptLocalAddsNoLinesTheCompanionEndsWith(t *testing.T) {
+func TestKeepingLinesOnThisMacAddsNoLinesTheCompanionEndsWith(t *testing.T) {
 	home := t.TempDir()
 	componenttest.Write(t, home+"/.zshrc", "source ~/.zshrc.local\nexport A=1\n")
 	componenttest.Write(t, home+"/source", "source ~/.zshrc.local\n")
 	item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
 	for range 2 {
-		if _, _, err := New().(*Component).AdoptLocal(nil, &component.Env{Home: home}, []component.Item{item}); err != nil {
+		if _, _, err := New().(*Component).Record(nil, &component.Env{Home: home}, moving(item)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -216,4 +217,9 @@ func TestFilesCompareWithThoseThatMatchAndNeverAllowIgnoring(t *testing.T) {
 	if costs := check.Compared[0].Costs(component.RepoAsIs, component.MacFollow); len(costs) != 1 || costs[0] != component.CostMacEdits {
 		t.Errorf("costs %v", costs)
 	}
+}
+
+// moving is item, decided to keep on this Mac only.
+func moving(item component.Item) []component.Decision {
+	return []component.Decision{componenttest.Decided(reconcile.Local, item, &component.Entry{}, &component.Entry{})}
 }

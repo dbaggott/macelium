@@ -10,6 +10,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
@@ -53,7 +54,7 @@ func TestTouchIDIsAnItemOnlyWhenDeclaredAndOff(t *testing.T) {
 		t.Fatalf("no item; check %+v", c.macos)
 	}
 	componenttest.AssertItem(t, *item, "macos", component.Modified)
-	if !item.Decided() || item.Source != env.Settings || item.Summary != "Touch ID for sudo: off → on" {
+	if _, ok := reconcile.Update(*item); !ok || item.Source != env.Settings || item.Summary != "Touch ID for sudo: off → on" {
 		t.Errorf("item %+v: want a restore, from %s", item, env.Settings)
 	}
 	componenttest.Write(t, c.SudoLocal, pamTIDLine+"\n")
@@ -77,7 +78,7 @@ func TestRestoringTouchIDAsksNothing(t *testing.T) {
 	c, env := touchIDComponent(t, "touch_id_sudo\n")
 	c.Check(env, false)
 	x := &componenttest.Executor{Terminal: true}
-	if err := c.Restore(x, env, c.macos.Items); err != nil {
+	if err := c.Restore(x, env, componenttest.Decide(reconcile.Follow, c.macos.Items...)); err != nil {
 		t.Fatal(err)
 	}
 	if len(x.Asked) != 0 {
@@ -101,7 +102,7 @@ func TestRestoringASettingLeavesTouchIDAlone(t *testing.T) {
 		}
 	}
 	x := &componenttest.Executor{Terminal: true, Answer: true}
-	if err := c.Restore(x, env, setting); err != nil {
+	if err := c.Restore(x, env, componenttest.Decide(reconcile.Follow, setting...)); err != nil {
 		t.Fatal(err)
 	}
 	if len(x.Asked) != 0 || !c.written {
@@ -120,7 +121,7 @@ func TestTouchIDRestoredAppendsTheLineOnItsOwn(t *testing.T) {
 		t.Fatalf("items %+v", c.macos.Items)
 	}
 	x := &componenttest.Executor{Terminal: true, Answer: true}
-	if err := c.Restore(x, env, c.macos.Items); err != nil {
+	if err := c.Restore(x, env, componenttest.Decide(reconcile.Follow, c.macos.Items...)); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(c.SudoLocal)
@@ -150,7 +151,7 @@ PLIST`)
 	}
 	for _, item := range items {
 		componenttest.AssertItem(t, item, "macos", component.Modified)
-		if !item.Offers(component.Restore) || item.Local || item.Source != list {
+		if !item.Compared.Allows(component.RepoAsIs, component.MacFollow) || item.Local || item.Source != list {
 			t.Errorf("%+v: want a restore, from %s", item, list)
 		}
 	}
@@ -204,7 +205,7 @@ printf '<plist version="1.0"><dict><key>k</key><integer>%s</integer><key>j</key>
 		t.Fatalf("items %+v", c.macos.Items)
 	}
 	componenttest.Write(t, value, "7")
-	if err := c.Restore(&componenttest.Executor{}, env, c.macos.Items[1:]); err != nil {
+	if err := c.Restore(&componenttest.Executor{}, env, componenttest.Decide(reconcile.Follow, c.macos.Items[1:]...)); err != nil {
 		t.Fatal(err)
 	}
 	a := c.adoptions["macos:com.example.d:k"]
@@ -215,12 +216,12 @@ printf '<plist version="1.0"><dict><key>k</key><integer>%s</integer><key>j</key>
 
 func TestTouchIDOffersAdoptionsByWhereItIsDeclared(t *testing.T) {
 	for _, tc := range []struct {
-		name, shared, local string
-		all, override       bool
+		name, shared, local, offers string
+		override                    bool
 	}{
-		{"the state repo's list alone", "touch_id_sudo\n", "", true, false},
-		{"this Mac's list alone", "", "touch_id_sudo\n", false, true},
-		{"both lists", "touch_id_sudo\n", "touch_id_sudo\n", false, false},
+		{"the state repo's list alone", "touch_id_sudo\n", "", "rmi", false},
+		{"this Mac's list alone", "", "touch_id_sudo\n", "ol", true},
+		{"both lists", "touch_id_sudo\n", "touch_id_sudo\n", "ri", false},
 	} {
 		c, env := touchIDComponent(t, tc.shared)
 		if tc.local != "" {
@@ -231,8 +232,8 @@ func TestTouchIDOffersAdoptionsByWhereItIsDeclared(t *testing.T) {
 		if item == nil {
 			t.Fatalf("%s: no item; check %+v", tc.name, c.macos)
 		}
-		if !item.Offers(component.Restore) || !item.Offers(component.AdoptLocal) || item.Offers(component.AdoptAll) != tc.all || item.Offers(component.RestoreShared) {
-			t.Errorf("%s: resolutions %v", tc.name, item.Resolutions)
+		if offers := componenttest.Offers(*item); offers != tc.offers {
+			t.Errorf("%s: offers %q", tc.name, offers)
 		}
 		if (item.Override != nil) != tc.override || tc.override && *item.Override != (component.Override{}) {
 			t.Errorf("%s: override %+v", tc.name, item.Override)
@@ -263,7 +264,11 @@ func TestAdoptingTouchIDOffForThisMac(t *testing.T) {
 		if item == nil {
 			t.Fatalf("%s: no item; check %+v", tc.name, c.macos)
 		}
-		written, refused, err := c.AdoptLocal(&componenttest.Executor{}, env, []component.Item{*item})
+		off := reconcile.Ignore
+		if tc.record == "" {
+			off = reconcile.Follow
+		}
+		written, refused, err := c.Record(&componenttest.Executor{}, env, componenttest.Decide(off, *item))
 		if err != nil || len(refused) != 0 || len(written) == 0 {
 			t.Fatalf("%s: wrote %q, refused %+v, %v", tc.name, written, refused, err)
 		}
@@ -307,14 +312,14 @@ func TestAdoptingTouchIDOffForEveryMacDeletesEveryLine(t *testing.T) {
 	if item == nil {
 		t.Fatalf("no item; check %+v", c.macos)
 	}
-	refused, err := c.Adopt(&componenttest.Executor{}, editWriter{env.Repo}, env, []component.Item{*item})
+	refused, err := c.Adopt(&componenttest.Executor{}, editWriter{env.Repo}, env, componenttest.Decide(reconcile.Remove, *item))
 	if err != nil || len(refused) != 0 {
 		t.Fatalf("refused %+v, %v", refused, err)
 	}
 	if got, _ := os.ReadFile(env.Settings); string(got) != "setting d k int 1\n" {
 		t.Errorf("macos.sh %q", got)
 	}
-	if got := c.Touches(env, []component.Item{*item}); len(got) != 1 || got[0] != "macos.sh" {
+	if got := c.Touches(env, componenttest.Decide(reconcile.Remove, *item)); len(got) != 1 || got[0] != "macos.sh" {
 		t.Errorf("touches %q", got)
 	}
 }
