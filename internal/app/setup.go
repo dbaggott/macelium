@@ -500,9 +500,8 @@ func (u *setup) setUpFrom(offerSignIn bool) int {
 		return status
 	}
 
-	// The repo read without a sign-in, so pushing to it still needs one. The
-	// Mac is set up by now, so end-of-file is a no, and a failed sign-in is
-	// reported, not a failure.
+	// The Mac is set up by now, so end-of-file is a no, and a failed sign-in
+	// is reported, not a failure.
 	if offerSignIn && !u.forge.SignedIn() {
 		if u.confirm("Sign in to GitHub with gh, so you can push changes from this machine?", true) == 0 {
 			if !u.signIn(false) {
