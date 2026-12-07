@@ -38,16 +38,10 @@ func (a macApp) named(name string) bool {
 	return strings.EqualFold(own, name) || strings.EqualFold(storeName(own), name)
 }
 
-// asIgnored is how the app is recorded when it is ignored: by its bundle ID,
-// or by its App Store ID without one, or zero with neither.
+// asIgnored is how the app, which has a bundle ID, is recorded when it is
+// ignored.
 func (a macApp) asIgnored() component.Ignored {
-	switch {
-	case a.id != "":
-		return component.Ignored{Key: appKey + a.id, Name: appName(a.path)}
-	case a.storeID != "":
-		return component.Ignored{Key: masKey + a.storeID, Name: appName(a.path)}
-	}
-	return component.Ignored{}
+	return ignored.App(a.id, appName(a.path))
 }
 
 // macApps are the apps in Applications, and the casks installed, or why brew
@@ -110,20 +104,9 @@ func (m macApps) installsOver(c cask, a macApp) bool {
 	return slices.ContainsFunc(m.of(c), func(o macApp) bool { return o.path == a.path })
 }
 
-// ignores reports whether this Mac ignores the app: by its bundle ID, by its
-// App Store ID, or, for a copy without one, by the name an App Store app was
-// ignored under.
+// ignores reports whether this Mac ignores the app, however it got it.
 func (cs *census) ignores(a macApp) bool {
-	return slices.ContainsFunc(cs.ignored, func(r component.Ignored) bool {
-		storeID, store := strings.CutPrefix(r.Key, masKey)
-		switch {
-		case !store:
-			return a.id != "" && r.Key == appKey+a.id
-		case a.storeID != "":
-			return storeID == a.storeID
-		}
-		return a.named(r.Name)
-	})
+	return a.id != "" && slices.ContainsFunc(cs.ignored, func(r component.Ignored) bool { return r.Key == a.asIgnored().Key })
 }
 
 // masEntry is a Brewfile's App Store app: its name, and its ID, or "" when

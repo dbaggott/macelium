@@ -9,7 +9,7 @@ exclusions() { echo "$HOME/.config/macelium/Brewfile.exclude"; }
 # Records two apps and excludes two packages.
 ignore_four() {
   mkdir -p "$HOME/.config/macelium"
-  printf 'app:com.example.one\tExample One\nvscode:me.two\tExample Two\n' >"$(record)"
+  printf 'app:com.example.one\tExample One\napp:com.example.two\tExample Two\n' >"$(record)"
   printf '# mine\nbrew "wget"\ncask "firefox" # no\n' >"$(exclusions)"
 }
 
@@ -42,7 +42,7 @@ test_config_ignored_removes_what_is_unchecked_of_each_kind() {
   assert_status 0
   assert_order "$out" "Checked: ignored on this Mac. Unchecked: shown again." "[x] Example One" "[x] cask firefox" \
     "No longer ignored: Example One. Run \`macelium apply\`."
-  [[ $(cat "$(record)") == $'vscode:me.two\tExample Two' ]] || fail "ignored: $(cat "$(record)")"
+  [[ $(cat "$(record)") == $'app:com.example.two\tExample Two' ]] || fail "ignored: $(cat "$(record)")"
   [[ $(cat "$(exclusions)") == $'# mine\nbrew "wget"\ncask "firefox" # no' ]] || fail "Brewfile.exclude: $(cat "$(exclusions)")"
   run_tty "$up " -- "$tool" config ignored
   assert_status 0
@@ -76,6 +76,30 @@ test_config_reports_exclusions_it_cannot_read() {
   assert_contains "$err" "Brewfile.exclude:1: npm \"x\""
   run config ignored
   assert_status 1
+}
+
+# Only an app's line of the record counts. An excluded extension's key is
+# vscode: too, and still does.
+test_lines_of_the_record_that_are_no_apps_have_no_effect() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'vscode "me.excluded"\n' macos.sh ''
+  local contents="$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents"
+  mkdir -p "$contents/_MASReceipt" "$HOME/.config/macelium" "$sandbox/defaults"
+  printf 1234 >"$contents/adam-id"
+  printf '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.store</string></dict></plist>\n' >"$contents/Info.plist"
+  export STUB_BREW_EXTENSIONS=$'me.excluded\nme.extension' STUB_DEFAULTS_DIR=$sandbox/defaults
+  printf '<plist version="1.0"><dict><key>ShowPathbar</key><true/></dict></plist>\n' >"$STUB_DEFAULTS_DIR/com.apple.finder.plist"
+  printf '%s\tNot an app\n' vscode:me.extension mas:1234 macos:com.apple.finder:ShowPathbar >"$(record)"
+  printf 'app:com.example.one\tExample One\n' >>"$(record)"
+  echo 'vscode "me.excluded"' >"$(exclusions)"
+  run plan
+  assert_status 2
+  assert_order "$out" "── Homebrew (2)" "App Store app From Store" "VS Code extension me.extension" "── macOS settings (1)" "Show the path bar in Finder: on"
+  run config ignored
+  [[ $(cat "$out") == $'Example One\nVS Code extension me.excluded' ]] || fail "config ignored"
+  run_tty "$up " -- "$tool" config ignored
+  assert_status 0
+  assert_contains "$out" "No longer ignored: VS Code extension me.excluded."
+  assert_not_contains "$(exclusions)" me.excluded
 }
 
 # Prints the Brewfile plan's missing check read.

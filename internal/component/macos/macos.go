@@ -217,8 +217,7 @@ func (c *Component) changed() []component.Item {
 		}
 		item := component.Item{
 			Component: name, Kind: component.Unlisted, Key: key(setting), Summary: e.Summary(*current),
-			Noun: component.Setting, Ignored: component.Ignored{Key: e.IgnoreKey(), Name: e.Description},
-			Resolutions: []component.Resolution{component.AdoptLocal},
+			Noun: component.Setting, Resolutions: []component.Resolution{component.AdoptLocal},
 		}
 		if e.Shareable(*current, d) {
 			item.Resolutions = append(item.Resolutions, component.AdoptAll)

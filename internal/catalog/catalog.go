@@ -37,15 +37,6 @@ func (e Entry) Setting() settings.Setting {
 	return settings.Setting{CurrentHost: e.CurrentHost, Domain: e.Domain, Key: e.Key, Type: e.Type, Values: []string{e.Default}}
 }
 
-// IgnoreKey is the key the entry is recorded under when it is ignored.
-func (e Entry) IgnoreKey() string {
-	host := ""
-	if e.CurrentHost {
-		host = "current-host:"
-	}
-	return "macos:" + host + e.Domain + ":" + e.Key
-}
-
 // Shareable reports whether current, this Mac's value of the setting in its
 // domain d, can go to every Mac: it has the rest of the setting, and neither
 // holds this Mac's home folder where a declaration can't write it as a ~.
