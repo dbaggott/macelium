@@ -42,7 +42,7 @@ fi
 if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
   [[ -n ${STUB_BREW_DUMP:-} ]] && printf '%s\n' "$STUB_BREW_DUMP"
   # Takes a Brewfile word, then names, a line each.
-  dump_lines() { [[ -z $2 ]] || sed "s|.*|$1 \"&\"|" <<<"$2"; }
+  dump_lines() { [[ -z $2 ]] || printf '%s\n' "$2" | sed "s|.*|$1 \"&\"|"; }
   dump_lines tap "${STUB_BREW_UNLISTED_TAPS:-}"
   dump_lines brew "${STUB_BREW_UNLISTED:-}"
   dump_lines cask "${STUB_BREW_UNLISTED_CASKS:-}"
@@ -51,8 +51,8 @@ fi
 if [[ ${1:-} == bundle && ${2:-} == list ]]; then
   word=${3#--}
   [[ $word == formula ]] && word=brew
-  names=$(sed -n "s/^[[:space:]]*$word[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p")
-  [[ $word == cask ]] && names=$(sed 's|.*/||' <<<"$names")
+  names=$(sed -n "s/^[[:space:]]*${word}[[:space:]]*[\"']\([^\"']*\)[\"'].*/\1/p")
+  [[ $word == cask ]] && names=$(printf '%s\n' "$names" | sed 's|.*/||')
   printf '%s\n' "$names"
   exit 0
 fi
