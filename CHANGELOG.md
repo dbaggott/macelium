@@ -28,6 +28,9 @@ macelium refuses a state repo written to a newer contract than its own.
   is left out of `Brewfile.local` too.
 - `macelium config ignored` also lists, and undoes, ignored settings and the
   tools in mise's `disable_tools`.
+- While a Mac has an ignored app, `apply` doesn't install a listed cask that
+  Homebrew can't describe, such as one from a tap the Mac doesn't have, since it
+  could take over that app. It asks whether to ignore, remove or skip the cask.
 - When `ignored` can't be read, `apply` and `setup` stop before changing
   anything, and `plan` exits 1.
 

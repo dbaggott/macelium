@@ -420,3 +420,27 @@ test_takeover_is_asked_by_setups_install_everything() {
   assert_order "$out" "Install everything from state" "Homebrew can't take over your copy of Example App" "── Ready to apply"
   assert_contains "$STUB_LOG" "brew install --cask --force example-app"
 }
+
+# The rest of apply runs, and once Homebrew can describe the cask it installs.
+test_a_cask_homebrew_cannot_describe_is_held_back_beside_an_ignored_app() {
+  # shellcheck source=tests/test_hand_apps.sh
+  source "$root/tests/test_hand_apps.sh"
+  hand_state $'brew "hello"\nbrew "tree"\ncask "unknown"\n'
+  hand_app "Example App" com.example.app 1.0
+  mkdir -p "$HOME/.config/macelium"
+  printf 'app:com.example.app\tExample App\n' >"$(record)"
+  run_tty r s y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "unknown can't be installed yet: Homebrew can't describe it, so it could take over an app this Mac ignores, such as Example App." \
+    "Ignore this package on this Mac  i" "Remove this package from state  m" "Skip for now  s" "── Ready to apply"
+  assert_contains "$STUB_LOG" "bundle brew tree"
+  assert_contains "$STUB_LOG" "skips casks: unknown;"
+  assert_not_contains "$STUB_LOG" "bundle cask unknown"
+  run plan
+  assert_status 2
+  echo 'unknown|Other|1.0||x|com.example.other|' >>"$HOMEBREW_CASKS"
+  run_tty r y -- "$tool" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "bundle cask unknown"
+  assert_plan_clean
+}

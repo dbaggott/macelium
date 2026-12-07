@@ -65,6 +65,9 @@ func (c *Component) settleMissing(d declarations, cs *census, items []component.
 		}
 		switch word {
 		case "cask":
+			if c.holdBackUnknown(cs, name, item) {
+				continue
+			}
 			line := d.local.line(word, name)
 			if line == "" {
 				line = d.shared.line(word, name)
@@ -76,6 +79,21 @@ func (c *Component) settleMissing(d declarations, cs *census, items []component.
 			c.settleStoreEntry(cs, name, item)
 		}
 	}
+}
+
+// holdBackUnknown gives item, the missing cask named, a question with no
+// restore, and keeps it out of every brew bundle, when brew info can't
+// describe it, as with one of a tap this Mac does not have, and this Mac has
+// its own copy of an ignored app, which may be the cask's. It reports whether
+// it did.
+func (c *Component) holdBackUnknown(cs *census, name string, item *component.Item) bool {
+	app := cs.ignoredCopy()
+	if _, known := cs.infos[name]; known || app == "" {
+		return false
+	}
+	cannotInstall(item, name+" can't be installed yet: Homebrew can't describe it, so it could take over an app this Mac ignores, such as "+app+". To see why, run `brew info --cask "+name+"`.")
+	c.keptOut[item.Key] = keepOutCask(name)
+	return true
 }
 
 // settleCask settles item, the missing cask named. One whose app is another

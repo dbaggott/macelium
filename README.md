@@ -172,6 +172,10 @@ Files on one Mac that change what the state repo declares for it alone. They are
   * `macos:com.apple.dock:autohide` — A macOS setting, by its domain and key. `macos:currentHost:<domain>:<key>` is a `--current-host` one, `macos:com.apple.symbolichotkeys:AppleSymbolicHotKeys:64` the hotkey `64`, and `macos:touch_id_sudo` Touch ID for `sudo`. It is neither compared nor written.
   * `app:com.example.app` — A copy of an app that Homebrew doesn't manage, by its bundle ID. Its cask and App Store entries are left out too. It has no effect while an installed cask provides the app. Once the app is gone, it still covers an entry that its bundle ID or name matches.
 
+  While this Mac has an ignored app, a listed cask that Homebrew can't describe, such as one from a tap this Mac doesn't have, can't be installed from `apply`, since it could take over that app. `brew info --cask <cask>` says why.
+
+  A state repo script or app hook that runs `brew bundle` itself can still install an ignored VS Code extension, since Homebrew can't be told to skip one.
+
   A line macelium can't read makes `plan` exit 1, and stops `apply` and `setup` before they change anything.
 * `macos.local.sh` — This Mac's settings list, read after `macos.sh` by `plan` and `apply`. It takes every `macos.sh` declaration, and the last declaration of a setting wins; `restart_on_change` and `sandboxed_app` from both lists combine, and `touch_id_sudo` in either turns it on.
 

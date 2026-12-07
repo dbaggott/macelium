@@ -366,7 +366,7 @@ func TestAnAppsRecordOnceTheAppIsGone(t *testing.T) {
 	}{
 		{"by its name", "cask \"example-app\"\nmas \"Example App\", id: 1234\n", "app:com.example.app\texample app\n", "", nil},
 		{"one it can't match", "cask \"example-app\"\n", "app:com.example.app\tOther\n", "", []string{"brew:cask:example-app"}},
-		{"a cask brew info doesn't know", "cask \"me/tap/unknown-app\"\ncask \"me/tap/unknown-other\"\n", "app:com.example.x\tUnknown App\n", "", []string{"brew:cask:me/tap/unknown-other"}},
+		{"a cask brew info doesn't know", "cask \"me/tap/unknown-app\"\n", "app:com.example.x\tUnknown App\n", "", []string{"brew:cask:me/tap/unknown-app"}},
 		{"an installed cask of it", "cask \"example-app\"\n", "app:com.example.app\tExample App\n", "example-app@beta\n", []string{"brew:cask:example-app", "brew:cask:example-app@beta"}},
 		{"another cask's entry", "cask \"example-app\"\n", "cask:example-app@beta\n", "", []string{"brew:cask:example-app"}},
 		{"an entry beside another cask", "cask \"example-app\"\ncask \"example-app@beta\"\n", "cask:example-app\n", "example-app@beta\n", nil},
@@ -465,5 +465,52 @@ func TestUnignoringWhatWasAdded(t *testing.T) {
 	}
 	if written, err := c.Unignore(env, items); err != nil || len(written) != 0 {
 		t.Errorf("again: wrote %q, %v", written, err)
+	}
+}
+
+// 177-D1 of https://github.com/dbaggott/macelium/issues/177.
+func TestACaskBrewInfoCannotDescribeIsHeldBackBesideAnIgnoredCopy(t *testing.T) {
+	const name, key = "me/tap/unknown", "brew:cask:me/tap/unknown"
+	fakeMac(t)
+	for _, tt := range []struct {
+		name, brewfile, recorded, here string
+		held                           bool
+	}{
+		{"a copy", "cask \"me/tap/unknown\"\n", "app:com.example.app", "by hand", true},
+		{"the App Store's copy", "cask \"me/tap/unknown\"\n", "app:com.example.app", "the App Store's", true},
+		{"a copy not ignored", "cask \"me/tap/unknown\"\ncask \"example-app\"\n", "", "by hand", false},
+		{"no copy", "cask \"me/tap/unknown\"\n", "app:com.example.app", "absent", false},
+		{"an installed cask's", "cask \"me/tap/unknown\"\ncask \"example-app\"\n", "app:com.example.app", "the cask's", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(caskSkip, "")
+			env, ran := oneApp(t, "", tt.recorded, tt.here)
+			componenttest.Write(t, env.Brewfile, tt.brewfile+"brew \"hello\"\n")
+			c, items := checkAll(t, env)
+			i := slices.IndexFunc(items, func(item component.Item) bool { return item.Key == key })
+			if i < 0 {
+				t.Fatalf("not reported: %+v", items)
+			}
+			item := items[i]
+			if held := strings.Contains(item.Question, "such as Example App"); held != tt.held || item.Offers(component.Restore) == tt.held {
+				t.Errorf("asks %q, offers %v", item.Question, item.Resolutions)
+			}
+			if !item.Offers(component.AdoptAll) || !item.Offers(component.AdoptLocal) {
+				t.Errorf("offers %v", item.Resolutions)
+			}
+			c.PrepareRestore(false)
+			if skipped := slices.Contains(strings.Fields(os.Getenv(caskSkip)), "unknown"); skipped != tt.held {
+				t.Errorf("%s=%q", caskSkip, os.Getenv(caskSkip))
+			}
+			x := &componenttest.Executor{}
+			c.TakeOver(x, []component.Item{item})
+			if err := c.Restore(x, env, []component.Item{item}); err != nil || len(x.Warnings) > 0 {
+				t.Fatal(err, x.Warnings)
+			}
+			data, _ := os.ReadFile(ran)
+			if strings.Contains(string(data), name) == tt.held || !strings.Contains(string(data), "hello") {
+				t.Errorf("ran %q", data)
+			}
+		})
 	}
 }

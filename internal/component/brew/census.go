@@ -231,13 +231,6 @@ func (c cask) isOf(r component.Ignored) bool {
 		})
 }
 
-// namedAfter reports whether a cask's name, less its tap and variant, is what
-// Homebrew calls the cask of an app named app.
-func namedAfter(cask, app string) bool {
-	token, _, _ := strings.Cut(skipName(cask), "@")
-	return token == strings.ReplaceAll(strings.ToLower(app), " ", "-")
-}
-
 // quits returns the bundle IDs the cask's uninstall quits.
 func (c cask) quits() []string {
 	var ids []string
@@ -257,6 +250,17 @@ func (c cask) quits() []string {
 		}
 	}
 	return ids
+}
+
+// ignoredCopy returns the name of an ignored app that this Mac has and no
+// installed cask provides, or "".
+func (cs *census) ignoredCopy() string {
+	for _, a := range cs.apps {
+		if a.cask == "" && cs.ignores(a) {
+			return appName(a.path)
+		}
+	}
+	return ""
 }
 
 // coveredEntries returns the listed casks and App Store apps that a recorded
@@ -280,9 +284,7 @@ func (cs *census) coveredEntries() []entryRef {
 		}
 		for _, name := range cs.casks {
 			info, known := cs.infos[name]
-			// Such as one of a tap this Mac does not have yet.
-			unknown := !known && !cs.isInstalled(name) && namedAfter(name, r.Name)
-			if unknown || known && info.Installed == nil && (info.isOf(r) || slices.ContainsFunc(here, func(a macApp) bool { return cs.installsOver(info, a) })) {
+			if known && info.Installed == nil && (info.isOf(r) || slices.ContainsFunc(here, func(a macApp) bool { return cs.installsOver(info, a) })) {
 				covered = append(covered, entryRef{"cask", name})
 			}
 		}
