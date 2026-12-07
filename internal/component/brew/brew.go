@@ -75,9 +75,9 @@ type Component struct {
 	// The editor the last Check listed the extensions of, which a restore
 	// may put another ahead of.
 	editor string
-	// Whether Brewfile.local lists an undecided entry that brew bundle can't
-	// be kept from (Withhold), so it isn't run.
-	withholdLocal bool
+	// withheld are the undecided entries brew bundle has no skip list for
+	// (Withhold), which Brewfile.local is run without.
+	withheld []entryRef
 	// held are the upgrades apply holds back while it runs the rest.
 	held []entry
 	// edits are the option edits that keep what this Mac has, by the key
@@ -165,7 +165,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.full = full
 	c.edits = map[string]optionEdit{}
 	c.takeOvers, c.keptOut = map[string]takeOver{}, map[string]keptOut{}
-	c.heldLate, c.changesApps, c.withholdLocal = map[string]string{}, map[string][]string{}, false
+	c.heldLate, c.changesApps, c.withheld = map[string]string{}, map[string][]string{}, nil
 	c.ownersUnknown = ""
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
@@ -1009,9 +1009,11 @@ func firstError(lines []string, none string) string {
 // step of its own: the state repo's, then the local one, each less the
 // entries this Mac ignores. It leaves the entries leave names out of both,
 // warning of any it could not leave out that is not in skips, those brew
-// bundle skips (PrepareRestore), nor ignored. It returns the entries that
-// failed, and whether nothing did.
-func (c *Component) install(x component.Executor, env *component.Env, leave []entryRef, skips map[entryRef]bool) (failed []entryRef, ok bool) {
+// bundle skips (PrepareRestore), nor ignored. When the local one can't be run
+// without what is withheld, it is not run, which fails if that leaves any of
+// chosen, the items to restore, or an upgrade undone. It returns the entries
+// that failed, and whether nothing did.
+func (c *Component) install(x component.Executor, env *component.Env, chosen []component.Item, leave []entryRef, skips map[entryRef]bool) (failed []entryRef, ok bool) {
 	if !paths.Exists(env.Brewfile) {
 		return nil, true
 	}
@@ -1025,22 +1027,49 @@ func (c *Component) install(x component.Executor, env *component.Env, leave []en
 	failed, ok = c.runBundle(x, sharedStep, leaveOut(l.shared, leave, left))
 	if paths.IsFile(LocalBrewfile(env.Home)) {
 		const localStep = "brew bundle, this machine's Brewfile.local"
-		if c.withholdLocal {
-			x.NotRun(localStep)
-		} else {
-			localFailed, localOK := c.runBundle(x, localStep, leaveOut(l.local, leave, left))
+		if local, stuck := leaveWithheld(leaveOut(l.local, leave, left), c.withheld); stuck == nil {
+			localFailed, localOK := c.runBundle(x, localStep, local)
 			failed, ok = append(failed, localFailed...), ok && localOK
+		} else if undone := c.onlyLocal(l, chosen); len(undone) > 0 {
+			x.FailedStep(localStep, "it can't be run without "+stuck.word+` "`+stuck.name+`", which was left undecided`)
+			for _, item := range undone {
+				word, name, _ := leaveEntry(item)
+				failed = append(failed, entryRef{word, name})
+				x.NotRun(strings.TrimSuffix(item.Summary, "."))
+			}
+			ok = false
 		}
 	}
 	// readListing has read the record.
 	recorded, _ := ignored.Read(env.Home)
 	for _, e := range leave {
-		unlisted := gone(l.shared, e.name) && gone(l.local, e.name)
+		unlisted := gone(l.shared, e.name) && (gone(l.local, e.name) || slices.Contains(c.withheld, e))
 		if !left[e] && !skips[e] && !unlisted && !slices.ContainsFunc(entriesOf(recorded), e.skippedAs) {
 			x.Warn(e.word + ` "` + e.name + `" was not chosen to restore, but is no simple single-line entry of a Brewfile, so brew bundle was not kept from installing it`)
 		}
 	}
 	return failed, ok
+}
+
+// onlyLocal returns those of chosen, and of the upgrades to make, that only
+// Brewfile.local's brew bundle would do: not a pin, nor what is kept out of it.
+func (c *Component) onlyLocal(l *listing, chosen []component.Item) []component.Item {
+	items := slices.DeleteFunc(slices.Clone(chosen), func(item component.Item) bool {
+		_, kept := c.keptOut[item.Key]
+		return item.Kind != component.Missing || kept
+	})
+	if os.Getenv("HOMEBREW_BUNDLE_NO_UPGRADE") == "" {
+		for _, item := range c.outdated.Items {
+			if !slices.Contains(c.held, checkEntry(item.Summary)) {
+				item.Summary = "Upgrade " + item.Summary
+				items = append(items, item)
+			}
+		}
+	}
+	return slices.DeleteFunc(items, func(item component.Item) bool {
+		_, name, ok := leaveEntry(item)
+		return !ok || gone(l.local, name) || wholeName(name).MatchString(withoutComments(l.shared))
+	})
 }
 
 // leaveOut returns a Brewfile's text without the simple single-line
@@ -1194,7 +1223,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 			x.Warn(strings.TrimSuffix(item.Summary, ".") + " was not restored: brew bundle would also have restored " + strings.TrimSuffix(why, ".") + ", which was not chosen")
 		}
 	}
-	failed, ok := c.install(x, env, leave, skips)
+	failed, ok := c.install(x, env, items, leave, skips)
 	if err := pin(x, env, items, failed); err != nil {
 		x.FailedStep("brew pin", err.Error())
 	}
@@ -1329,16 +1358,21 @@ func (c *Component) PrepareRestore(upgrade bool) {
 var _ component.Withholder = (*Component)(nil)
 
 // Withhold keeps items' entries out of every brew bundle from here on, or,
-// when there is no skip list for one, has Restore not run Brewfile.local.
+// when there is no skip list for one, has Restore leave it out of
+// Brewfile.local. An item that names no entry offers only Restore, so none is
+// left undecided here.
 func (c *Component) Withhold(items []component.Item) {
 	for _, item := range items {
 		word, name, ok := leaveEntry(item)
-		unskippable := word == "mas" && (c.cs == nil || c.cs.masID(name) == "")
-		if !ok || unskippable || !slices.Contains([]string{"brew", "cask", "tap", "mas"}, word) {
-			c.withholdLocal = true
+		if !ok {
 			continue
 		}
 		e := entryRef{word, name}
+		unskippable := word == "mas" && (c.cs == nil || c.cs.masID(name) == "")
+		if unskippable || !slices.Contains([]string{"brew", "cask", "tap", "mas"}, word) {
+			c.withheld = append(c.withheld, e)
+			continue
+		}
 		c.keptOut[item.Key] = keptOut{entryRef: e, as: e.bundleName()}
 		c.skipIgnored([]entryRef{e})
 	}

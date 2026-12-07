@@ -455,21 +455,35 @@ test_a_cask_homebrew_cannot_describe_is_held_back_beside_an_app_a_removal_leaves
   assert_not_contains "$STUB_LOG" "bundle cask unknown"
 }
 
+# aaa, which Homebrew adopts first, is not listed as left to do.
 test_takeover_refused_offers_no_removal_and_stops_when_the_ignore_cannot_be_recorded() {
+  local run
   listed_in shared
   example_app 5.3.0 5.3.0
+  printf 'cask "aaa"\n' >>"$state/Brewfile"
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -qam aaa
+  git -C "$state" push -q
+  cp -R "$MACELIUM_HARNESS_APPLICATIONS/Example App.app" "$MACELIUM_HARNESS_APPLICATIONS/Aaa.app"
+  sed -i '' 's/com.example.app/com.example.aaa/' "$MACELIUM_HARNESS_APPLICATIONS/Aaa.app/Contents/Info.plist"
+  export STUB_BREW_MISSING=$'Cask aaa\nCask example-app'
+  export STUB_BREW_CASK_APPS+=$'\naaa Aaa.app' STUB_BREW_CASK_VERSIONS+=$'\naaa 5.3.0'
+  export STUB_BREW_INSTALL_FAILS=example-app
   touch "$(record)"
   chmod 400 "$(record)"
-  export STUB_BREW_INSTALL_FAILS=--adopt
-  run_tty e r r y --after "it may be a different version." i -- "$harness" apply
-  assert_status 1
-  assert_order "$out" "it may be a different version." "Replace it with Homebrew's version  r" "Keep your copy, and ignore this app on this Mac  i" \
-    "Skip for now  s" "stopped: couldn't write ~/.config/macelium/ignored" "permission denied" "── Not run (2)" \
-    "Run \`macelium apply\` again once that's fixed."
-  assert_not_contains "$out" "Remove this app"
-  assert_not_contains "$STUB_LOG" "brew bundle --file"
-  assert_not_contains "$STUB_LOG" "--force"
-  assert_not_contains "$STUB_LOG" "brew uninstall"
+  for run in apply "__bootstrap $state"; do
+    : >"$STUB_LOG"
+    # shellcheck disable=SC2086 # the command and its argument
+    run_tty e r r r y --after "it may be a different version." i -- "$harness" $run
+    assert_status 1
+    assert_order "$out" "it may be a different version." "Replace it with Homebrew's version  r" "Keep your copy, and ignore this app on this Mac  i" \
+      "Skip for now  s" "stopped: couldn't write ~/.config/macelium/ignored" "permission denied" "── Not run (2)" \
+      "brew: formula wget" "brew: Cask example-app needs to be installed" "Run \`macelium apply\` again once that's fixed."
+    assert_not_contains "$out" "Remove this app"
+    assert_contains "$STUB_LOG" "brew install --cask --adopt aaa"
+    assert_not_contains "$STUB_LOG" "brew bundle --file"
+    assert_not_contains "$STUB_LOG" "--force"
+    assert_not_contains "$STUB_LOG" "brew uninstall"
+  done
 }
 
 # An immutable bundle refuses a change as App Management does.

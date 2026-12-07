@@ -365,6 +365,34 @@ leaves_a_declined_hand_edit_undecided() {
 }
 test_one_flow_leaves_a_declined_hand_edit_undecided_and_does_the_rest() { each_command leaves_a_declined_hand_edit_undecided; }
 
+# brew bundle has no skip list for extensions.
+leaves_out_an_undecided_extension() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  mkdir -p "$(own)"
+  printf 'brew "jq"\nvscode "me.ext" if OS.mac?\n' >"$(own)/Brewfile.local"
+  export STUB_BREW_MISSING=$'Formula jq\nVSCode Extension me.ext'
+  run_as e r l y n
+  assert_status 0
+  assert_contains "$out" "left undecided: VSCode Extension me.ext needs to be installed."
+  assert_not_contains "$out" "was not kept from installing it"
+  [[ $(brew_bundle_stdin 2) == 'brew "jq"' ]] || fail "local bundle: $(brew_bundle_stdin 2)"
+}
+test_one_flow_leaves_an_undecided_extension_out_of_brewfile_local() { each_command leaves_out_an_undecided_extension; }
+
+lists_what_an_undecided_extension_holds_up() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  mkdir -p "$(own)"
+  printf 'brew "jq"\nbrew "tree"\nvscode "me.ext" if OS.mac? &&\n  true\n' >"$(own)/Brewfile.local"
+  export STUB_BREW_MISSING=$'Formula jq\nVSCode Extension me.ext' STUB_BREW_OUTDATED='Formula tree'
+  run_as e r l u y n
+  assert_status 1
+  assert_order "$out" "── Failed (1)" "brew bundle, this machine's Brewfile.local: it can't be run without vscode \"me.ext\", which was left undecided" \
+    "── Not run, because something they need failed (2)" "  Formula jq needs to be installed" "  Upgrade Formula tree"
+  assert_not_contains "$out" "was not kept from installing it"
+  [[ -z $(brew_bundle_stdin 2) ]] || fail "local bundle: $(brew_bundle_stdin 2)"
+}
+test_one_flow_lists_what_an_undecided_extension_holds_up() { each_command lists_what_an_undecided_extension_holds_up; }
+
 names_this_mac_in_the_commit() {
   differing
   STUB_COMPUTER_NAME='' choose_all y

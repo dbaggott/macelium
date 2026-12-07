@@ -342,11 +342,11 @@ type Restorer interface {
 // this Mac already has. apply runs TakeOver with the items chosen Restore
 // or RestoreShared before the component's Restore, which leaves those items
 // alone, and with the Added of an item once it is listed. It returns the
-// items refused, each as the question to ask about it
+// items installed, and those refused, each as the question to ask about it
 // now, which TakeOver takes again when Restore is chosen. A step that fails
 // stops nothing.
 type TakerOver interface {
-	TakeOver(x Executor, items []Item) (refused []Item)
+	TakeOver(x Executor, items []Item) (installed, refused []Item)
 }
 
 // AppChanger is a component that can have Homebrew take over or replace

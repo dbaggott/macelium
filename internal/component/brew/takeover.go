@@ -302,17 +302,21 @@ const differentApp = "is different from the one being installed"
 
 // TakeOver installs the casks among items whose apps this Mac has: it
 // replaces the app of an item that asked to, and has Homebrew adopt any
-// other's. It returns those Homebrew found to be different from its own,
-// each asking whether to replace its app or ignore it: removing it from the
+// other's. It returns those it installed, and those Homebrew found to be
+// different from its own, each asking whether to replace its app or ignore it: removing it from the
 // state repo would be another commit.
-func (c *Component) TakeOver(x component.Executor, items []component.Item) (refused []component.Item) {
+func (c *Component) TakeOver(x component.Executor, items []component.Item) (installed, refused []component.Item) {
 	for _, item := range items {
 		t, ok := c.takeOvers[item.Key]
 		if !ok {
 			continue
 		}
 		if item.Replace == "" {
-			if c.installCask(x, "--adopt", t.cask) {
+			ok, differs := c.installCask(x, "--adopt", t.cask)
+			if ok {
+				installed = append(installed, item)
+			}
+			if differs {
 				askToReplace(&item, t.apps[0], "", "", false)
 				item.Resolutions = slices.DeleteFunc(item.Resolutions, func(r component.Resolution) bool { return r == component.AdoptAll })
 				refused = append(refused, item)
@@ -322,22 +326,24 @@ func (c *Component) TakeOver(x component.Executor, items []component.Item) (refu
 		if !askToQuit(x, t.apps) {
 			continue
 		}
-		c.installCask(x, "--force", t.cask)
+		if ok, _ := c.installCask(x, "--force", t.cask); ok {
+			installed = append(installed, item)
+		}
 	}
-	return refused
+	return installed, refused
 }
 
-// installCask installs a cask over its app with flag, and reports whether
-// Homebrew, asked to adopt the app, found it different from its own. Any other failure is
-// recorded as the cask's.
-func (c *Component) installCask(x component.Executor, flag, cask string) (differs bool) {
+// installCask installs a cask over its app with flag, and reports whether it
+// did, and whether Homebrew, asked to adopt the app, found it different from
+// its own. Any other failure is recorded as the cask's.
+func (c *Component) installCask(x component.Executor, flag, cask string) (ok, differs bool) {
 	argv := []string{"brew", "install", "--cask", flag, cask}
 	status, out := x.LoggedStepOutput(strings.Join(argv, " "), nil, argv...)
 	differs = status != 0 && flag == "--adopt" && strings.Contains(out, differentApp)
 	if status != 0 && !differs {
 		x.Failed(entryRef{"cask", cask}.label(), firstError(strings.Split(out, "\n"), "it failed to install"))
 	}
-	return differs
+	return status == 0, differs
 }
 
 // askToQuit asks to quit each of apps that is running, until none is, and

@@ -37,10 +37,12 @@ type execution struct {
 	// are, and undecided those whose file's edit by hand was declined.
 	overlays         []string
 	saved, undecided map[string]bool
-	// changed are the components whose changes to this Mac are made, and
-	// changing whether any has begun.
-	changed  map[component.Component]bool
-	changing bool
+	// settled are the items taken over, or skipped once Homebrew refused to.
+	settled map[string]bool
+	// restored are the components whose restores are made, changed those whose
+	// other changes to this Mac are too, and changing whether any has begun.
+	restored, changed map[component.Component]bool
+	changing          bool
 }
 
 // execute carries out the decisions, upgrades being those brew bundle may
@@ -50,7 +52,8 @@ type execution struct {
 // recorded, and stops nothing but what needs it.
 func (s *Session) execute(decisions []decision, upgrades []component.Item) bool {
 	e := &execution{Session: s, decisions: decisions, upgrades: upgrades,
-		saved: map[string]bool{}, undecided: map[string]bool{}, changed: map[component.Component]bool{}}
+		saved: map[string]bool{}, undecided: map[string]bool{}, settled: map[string]bool{},
+		restored: map[component.Component]bool{}, changed: map[component.Component]bool{}}
 	if !e.publish() {
 		return false
 	}
@@ -400,6 +403,7 @@ func (e *execution) changeMac() error {
 		if err := e.restore(c); err != nil {
 			return err
 		}
+		e.restored[c] = true
 		if err := e.finishAdopting(c); err != nil {
 			return err
 		}
@@ -466,9 +470,18 @@ func (e *execution) finishAdopting(c component.Component) error {
 			replacing = append(replacing, *added)
 		}
 	}
-	t.TakeOver(e.executor(), replacing)
+	e.runTakeOver(t, replacing)
 	_, err := e.takeOver(c, t, unasked)
 	return err
+}
+
+// runTakeOver runs t over items, and returns those it refused.
+func (e *execution) runTakeOver(t component.TakerOver, items []component.Item) (refused []component.Item) {
+	installed, refused := t.TakeOver(e.executor(), items)
+	for _, item := range installed {
+		e.settled[item.Key] = true
+	}
+	return refused
 }
 
 // takeOver runs t, which is c, over items, and asks about each item it
@@ -476,13 +489,15 @@ func (e *execution) finishAdopting(c component.Component) error {
 // AdoptLocal. It returns what was chosen for each item asked about, one with
 // no answer being skipped. Its error is an ignore that could not be recorded.
 func (e *execution) takeOver(c component.Component, t component.TakerOver, items []component.Item) ([]decision, error) {
-	x := e.executor()
-	refused := t.TakeOver(x, items)
+	refused := e.runTakeOver(t, items)
 	var asked []decision
 	for i, item := range refused {
 		choice, ok := e.pickItem(entry{c, item}, i+1, len(refused))
 		if !ok {
 			choice = component.Skip
+		}
+		if choice == component.Skip {
+			e.settled[item.Key] = true
 		}
 		asked = append(asked, decision{entry: entry{c, item}, choice: choice})
 	}
@@ -491,7 +506,7 @@ func (e *execution) takeOver(c component.Component, t component.TakerOver, items
 	if err := e.adoptLocal(c, chosen(asked, c, component.AdoptLocal)); err != nil {
 		return nil, err
 	}
-	t.TakeOver(x, chosen(asked, c, component.Restore))
+	e.runTakeOver(t, chosen(asked, c, component.Restore))
 	return asked, nil
 }
 
@@ -527,14 +542,16 @@ func (e *execution) left() []string {
 		// What is left of an item once it is adopted or ignored: an app to take
 		// over, or a dotfile to write.
 		_, isFile := d.c.(*dotfiles.Component)
-		more := d.added() != nil && d.afterAdding != component.Skip || isFile && d.choice != component.AdoptAll
-		done := d.choice == component.AdoptAll || e.saved[d.item.Key]
+		added := d.added()
+		more := added != nil && d.afterAdding != component.Skip && !e.settled[added.Key] || isFile && d.choice != component.AdoptAll
+		restored := e.restored[d.c] && (d.choice == component.Restore || d.choice == component.RestoreShared)
+		done := d.choice == component.AdoptAll || e.saved[d.item.Key] || e.settled[d.item.Key] || restored
 		if !done || more {
 			names = append(names, e.displayName(d.entry))
 		}
 	}
 	for _, c := range e.components {
-		if e.changed[c] {
+		if e.restored[c] {
 			continue
 		}
 		for _, name := range upgradeNames(itemsOf(c, e.upgrades)) {
