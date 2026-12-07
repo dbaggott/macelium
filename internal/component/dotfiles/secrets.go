@@ -55,12 +55,12 @@ func hasLogin(line string) bool {
 
 // empty reports whether the value text starts with is the empty string.
 func empty(text string) bool {
-	for _, quotes := range []string{`""`, `''`, ""} {
-		if rest, ok := strings.CutPrefix(text, quotes); ok && endsValue(rest) {
-			return true
+	for _, quotes := range []string{`""`, `''`} {
+		if rest, ok := strings.CutPrefix(text, quotes); ok {
+			return endsValue(rest)
 		}
 	}
-	return false
+	return endsValue(text) && !strings.HasPrefix(text, `"`) && !strings.HasPrefix(text, "'")
 }
 
 // endsValue reports whether a value ends where text starts.

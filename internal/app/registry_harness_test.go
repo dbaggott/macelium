@@ -273,7 +273,7 @@ func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 	}
 	want := "  thing: here → local\n" +
 		"  Current value             here\n  Saved for this Mac only   local    (file)\n  Saved in state            shared   (other)\n\n" +
-		"  b) Merge both\n  o) Use local, saved for this Mac only\n  r) Use shared, saved in state\n" +
+		"  b) Merge both, and save the result in state\n  o) Use local, saved for this Mac only\n  r) Use shared, saved in state\n" +
 		"  l) Use here, and save it for this Mac only\n  m) Use here, and save it in state\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)

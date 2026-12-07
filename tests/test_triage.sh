@@ -24,6 +24,8 @@ overlay() {
 # in git's global config, where macelium writes none.
 skip_only_items() {
   mkdir -p "$HOME/hooks"
+  # Not ~/.gitconfig, which apply would offer to add.
+  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global core.hooksPath "$HOME/hooks"
 }
 
@@ -138,7 +140,7 @@ test_triage_answers_each_kind_of_question_with_arrow_keys() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
   run_tty "$up$up" "$down" "$down$down$down" "$up$up" -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Files (1)" "✔ Decide each separately" "── 1 of 1 · ~/.zshrc" "✔ Update this Mac from state" \
+  assert_order "$out" "── Files (1)" "✔ Decide each separately" "── 1 of 1 · ~/.zshrc" "✔ Use state's version" \
     "── Homebrew upgrades (1)" "❯ Skip for now" "✔ Upgrade it" "Upgrade 1 Homebrew package" "❯ Stop, change nothing" "✔ Go ahead" "Apply complete"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
 }
@@ -385,6 +387,8 @@ test_triage_lists_items_with_nothing_to_choose_without_asking_and_still_asks_the
 # review with its default.
 adopt_on_github() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  # Not ~/.gitconfig, which apply would offer to add.
+  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
   git -C "$state" remote set-url origin https://github.com/example/state
   export_author
@@ -413,6 +417,8 @@ test_triage_review_of_a_private_repo_defaults_to_yes() {
 test_triage_review_is_not_answered_by_an_enter_typed_after_the_go_ahead() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export_author
+  # Not ~/.gitconfig, which apply would offer to add.
+  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
   git -C "$state" remote set-url origin https://github.com/example/state
   export STUB_BREW_UNLISTED_CASKS=firefox STUB_GH_VISIBILITY=PRIVATE
@@ -618,6 +624,8 @@ test_triage_interrupts_on_a_ctrl_c_typed_right_after_a_letter() {
 test_apply_stops_before_anything_when_github_would_refuse_the_push() {
   local branch head api=repos/example/state
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  # Not ~/.gitconfig, which apply would offer to add.
+  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
   git -C "$state" remote set-url origin https://github.com/example/state
   export_author

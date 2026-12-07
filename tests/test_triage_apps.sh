@@ -275,7 +275,7 @@ test_triage_apps_adopts_a_listed_target_for_all_macs_with_the_apps_adopt() {
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1.   one: MM .config/app/greeting" "1 of 1 · Apps" \
-    "Update state from this Mac  m" "Skip for now  s"
+    "Use this Mac's version, and save it in state  m" "Skip for now  s"
   assert_contains "$STUB_LOG" "adopt ~/.config/app/greeting"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "re-add"

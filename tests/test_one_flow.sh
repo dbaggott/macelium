@@ -101,6 +101,8 @@ github_refuses_pushes() {
   local real
   real=$(PATH=${PATH#"$sandbox/bin:"} command -v git)
   git -C "$state" config remote.origin.pushurl https://github.com/example/state
+  # Not ~/.gitconfig, which apply would offer to add.
+  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global "url.file://$sandbox/state.git.insteadOf" https://github.com/example/state
   cat >"$sandbox/bin/git" <<EOF
 #!/bin/bash
