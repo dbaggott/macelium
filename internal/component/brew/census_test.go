@@ -1,6 +1,7 @@
 package brew
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -129,6 +130,7 @@ func TestSaysHowToSwitchFromACaskNoBrewfileLists(t *testing.T) {
 		{"unlisted", "", "", toSwitch},
 		{"shared", "cask \"example-app@beta\"\n", "", ""},
 		{"shared, by its tapped name", "cask \"me/tap/example-app@beta\"\n", "", ""},
+		{"shared, by its tapped name in a Ruby list", "%w[me/tap/example-app@beta].each { |c| cask c }\n", "", ""},
 		{"local", "", "cask \"example-app@beta\"\n", ""},
 		{"local, by its tapped name", "", "cask \"me/tap/example-app@beta\"\n", ""},
 	} {
@@ -144,6 +146,44 @@ func TestSaysHowToSwitchFromACaskNoBrewfileLists(t *testing.T) {
 			want := "example-app can't be installed: example-app@beta already provides Example App." + tt.want
 			if items[i].Question != want {
 				t.Errorf("got %q\nwant %q", items[i].Question, want)
+			}
+		})
+	}
+}
+
+func TestSaysHowToSwitchOnlyWhenEachOfACasksAppsCanGo(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		second macApp
+		want   bool
+	}{
+		{"same cask's", macApp{cask: "one@beta"}, true},
+		{"by hand", macApp{}, true},
+		{"another unlisted cask's", macApp{cask: "two@beta"}, true},
+		{"a listed cask's", macApp{cask: "two"}, false},
+		{"the App Store's", macApp{receipt: true}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			Applications = t.TempDir()
+			first := macApp{path: filepath.Join(Applications, "One.app"), cask: "one@beta"}
+			tt.second.path = filepath.Join(Applications, "Two.app")
+			for _, a := range []macApp{first, tt.second} {
+				if err := os.Mkdir(a.path, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			suite := cask{Token: "suite", Artifacts: []map[string]json.RawMessage{
+				{"app": json.RawMessage(`["One.app"]`)}, {"app": json.RawMessage(`["Two.app"]`)},
+			}}
+			cs := &census{macApps: macApps{apps: []macApp{first, tt.second}}, casks: []string{"suite", "two"}, infos: map[string]cask{"suite": suite}}
+			var item component.Item
+			c := &Component{keptOut: map[string]keptOut{}}
+			c.settleCask(cs, "suite", &item)
+			if !strings.HasPrefix(item.Question, "suite can't be installed: one@beta already provides One.") {
+				t.Fatalf("asks %q", item.Question)
+			}
+			if got := strings.Contains(item.Question, "To switch, uninstall one@beta"); got != tt.want {
+				t.Errorf("asks %q", item.Question)
 			}
 		})
 	}

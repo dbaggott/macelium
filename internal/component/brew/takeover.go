@@ -81,7 +81,7 @@ func (c *Component) settleMissing(d declarations, cs *census, items []component.
 
 // settleCask settles item, the missing cask named. One whose app is another
 // cask's or the App Store's gets a question with no restore, which says how
-// to switch from a cask no Brewfile names. One whose app is of another
+// to switch when no Brewfile names that other cask. One whose app is of another
 // version, or of one it can't compare, gets the question whether to replace
 // it. One of the same version stays as it is, for TakeOver to adopt, and one
 // that updates itself is left to brew bundle, which adopts any version of
@@ -95,10 +95,11 @@ func (c *Component) settleCask(cs *census, name string, item *component.Item) {
 	}
 	if i := slices.IndexFunc(apps, func(a macApp) bool { return !a.byHand() }); i >= 0 {
 		by, toSwitch := apps[i].cask, ""
-		switch {
-		case by == "":
+		if by == "" {
 			by = "the App Store"
-		case !cs.namesCask(by):
+		}
+		// While any of the apps is listed or the App Store's, uninstalling is no switch.
+		if !slices.ContainsFunc(apps, func(a macApp) bool { return !a.byHand() && (a.cask == "" || cs.namesCask(a.cask)) }) {
 			toSwitch = " To switch, uninstall " + by + " and skip this, then run `macelium apply` again."
 		}
 		cannotInstall(item, name+" can't be installed: "+by+" already provides "+appName(apps[i].path)+"."+toSwitch)

@@ -229,10 +229,13 @@ func (cs *census) names(a macApp) bool {
 	return (a.storeID == "" || a.cask != "") && slices.ContainsFunc(cs.mas, func(e masEntry) bool { return a.named(e.name) })
 }
 
+// tapPrefix is the tap in a tapped name.
+var tapPrefix = regexp.MustCompile(`\b[\w.-]+/[\w.-]+/`)
+
 // namesCask reports whether a Brewfile names a cask, given without its tap.
 func (cs *census) namesCask(token string) bool {
 	return slices.ContainsFunc(cs.casks, func(name string) bool { return skipName(name) == token }) ||
-		wholeName(token).MatchString(cs.ruby)
+		wholeName(token).MatchString(tapPrefix.ReplaceAllString(cs.ruby, ""))
 }
 
 // storeEntryApp returns the app this Mac has of the App Store entry named,
