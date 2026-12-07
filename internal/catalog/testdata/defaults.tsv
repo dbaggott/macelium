@@ -76,5 +76,4 @@ user	NSGlobalDomain	_HIHideMenuBar	false	unset	unset	unset	https://github.com/ni
 user	NSGlobalDomain	AppleScrollerPagingBehavior	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
 user	NSGlobalDomain	NSDocumentSaveNewDocumentsToCloud	true	unset	unset	unset	https://macos-defaults.com/finder/nsdocumentsavenewdocumentstocloud.html
 user	com.apple.menuextra.clock	FlashDateSeparators	false	unset	unset	unset	https://macos-defaults.com/menubar/flashdateseparators.html
-user	com.apple.LaunchServices	LSQuarantine	true	unset	unset	unset	https://macos-defaults.com/misc/lsquarantine.html
 user	com.apple.TimeMachine	DoNotOfferNewDisksForBackup	false	unset	unset	unset	https://macos-defaults.com/timemachine/donotoffernewdisksforbackup.html

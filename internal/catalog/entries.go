@@ -159,8 +159,6 @@ var Entries = []Entry{
 		Description: "Save new documents to iCloud by default"},
 	{Domain: "com.apple.menuextra.clock", Key: "FlashDateSeparators", Type: "bool", Default: "false", Category: "System",
 		Description: "Flash the time separators in the menu bar clock"},
-	{Domain: "com.apple.LaunchServices", Key: "LSQuarantine", Type: "bool", Default: "true", Category: "System",
-		Description: "Ask before opening a downloaded app for the first time"},
 	{Domain: "com.apple.TimeMachine", Key: "DoNotOfferNewDisksForBackup", Type: "bool", Default: "false", Category: "System",
 		Description: "Stop Time Machine offering new disks for backup"},
 }
