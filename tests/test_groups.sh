@@ -125,7 +125,7 @@ installs_every_file() {
   export STUB_CHEZMOI_STATUS=$' A .a\n A .b\n A .c\n'
   run_as r y
   assert_status 0
-  assert_order "$out" "In state, not on this Mac (3)" "~/.a" "~/.b" "~/.c" "Install all 3  r" "── Ready to apply"
+  assert_order "$out" "In state, not on this Mac (3)" "/.a " "/.b " "/.c " "Install all 3  r" "── Ready to apply"
   assert_contains "$STUB_LOG" "chezmoi apply --force --exclude scripts"
 }
 test_groups_one_answer_installs_every_file_this_mac_lacks() { in_both installs_every_file; }
@@ -136,7 +136,7 @@ runs_the_jobs() {
   export STUB_CHEZMOI_STATUS=$' R script.sh\n' STUB_BREW_OUTDATED='Formula hello'
   run_as s u y
   assert_status 0
-  assert_order "$out" "2 jobs to run · 1 Homebrew upgrade." "── To run on this Mac (2)" "~/script.sh" "run one" "Run both  r" "Decide each  e" "── Homebrew upgrades (1)"
+  assert_order "$out" "2 jobs to run · 1 Homebrew upgrade." "── To run on this Mac (2)" "/script.sh" "run one" "Run both  r" "Decide each  e" "── Homebrew upgrades (1)"
   assert_not_contains "$STUB_LOG" "hook one ran"
   assert_not_contains "$STUB_LOG" "chezmoi apply --force $HOME/script.sh"
   run plan
@@ -147,7 +147,7 @@ runs_the_jobs() {
   assert_order "$STUB_LOG" "chezmoi apply --force $HOME/script.sh"
   run_as r s y
   assert_status 0
-  assert_order "$out" "✔ Run both" "Run on this Mac" "~/script.sh" "run one" "Go ahead?"
+  assert_order "$out" "✔ Run both" "Run on this Mac" "/script.sh" "run one" "Go ahead?"
   assert_contains "$STUB_LOG" "hook one ran"
 }
 test_groups_one_answer_runs_every_job() { in_both runs_the_jobs; }
