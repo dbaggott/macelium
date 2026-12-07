@@ -281,7 +281,8 @@ func (c *Compared) can(r RepoAnswer, a MacAnswer, declared bool) bool {
 		case declared, r == RepoAsIs && c.Repo != nil:
 			return m.CannotFollow == "" || c.Difference == Same
 		}
-		return !c.OnMac() || !m.Stays && len(m.NeededBy) == 0
+		// A dependency is reconciled as it is once nothing lists it.
+		return !c.OnMac() || m.Dependency || !m.Stays && len(m.NeededBy) == 0
 	case MacLocal:
 		return c.OnMac() && m.CanKeep && (r == RepoAsIs || r == RepoRemove)
 	case MacRecorded:
@@ -304,7 +305,7 @@ func (c *Compared) costs(r RepoAnswer, a MacAnswer, declared bool) []Cost {
 		return nil
 	}
 	var costs []Cost
-	if a == MacFollow && !declared {
+	if a == MacFollow && !declared && !c.Mac.Dependency {
 		costs = append(costs, CostRemoves)
 	}
 	replaced := a == MacRecorded || a == MacFollow && r != RepoMacVersion && r != RepoMerged && c.Difference != Same

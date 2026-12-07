@@ -546,9 +546,6 @@ test_triage_leaves_brewfile_local_alone_when_the_state_repos_edit_is_declined() 
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
-# An entry of the state repo's Brewfile is ignored by leaving out its line,
-# which only an edit for every Mac could make possible here: apply stops
-# before the go-ahead, never offering the editor.
 test_triage_does_not_offer_to_ignore_a_shared_entry_that_cannot_be_left_out() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'

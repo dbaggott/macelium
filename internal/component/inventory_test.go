@@ -77,6 +77,8 @@ func TestCompareAllowsOnlyWhatCanBeDoneAndSaysItsCost(t *testing.T) {
 		{"a new package", &Entry{Value: "1", CanShare: true, CanKeep: true, Ignore: record}, nil,
 			[]string{follow + removes, keep, ignore, share, shareIgnore}},
 		{"a package another needs", &Entry{Value: "1", CanShare: true, NeededBy: []string{"x"}}, nil, []string{share}},
+		{"a listed dependency another needs", &Entry{Value: "1", Dependency: true, NeededBy: []string{"x"}}, &Entry{Value: "1", CanRemove: true}, []string{follow, remove}},
+		{"a listed dependency nothing needs", &Entry{Value: "1", Dependency: true}, &Entry{Value: "1", CanRemove: true}, []string{follow, remove}},
 		{"an app installed by hand", &Entry{Value: "1", CanShare: true, CanKeep: true, Ignore: record, ByHand: true, Stays: true}, nil,
 			[]string{keep + takeOver, ignore, share + takeOver, shareIgnore}},
 		{"a missing package", nil, &Entry{Value: "1", CanRemove: true, Ignore: record}, []string{follow, ignore, remove, removeIgnore}},

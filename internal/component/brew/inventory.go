@@ -367,28 +367,30 @@ func (inv *inventory) otherNames() []entryRef {
 // has is the value of something installed, or tapped, as declared.
 const has = "installed"
 
+// here returns this Mac's entry for e, as it is when this Mac has what e names.
+func (inv *inventory) here(e entryRef) *component.Entry {
+	m := inv.macEntry(inv.id(e))
+	writable := slices.Contains(writableWords, e.word)
+	m.Value, m.CanKeep, m.CanShare, m.Stays = has, writable, writable, e.word == "mas" || !writable
+	if e.word == "brew" {
+		if f, ok := inv.onMac.find(e.name); ok {
+			m.Dependency, m.NeededBy = !inv.onMac.onRequest(f), inv.onMac.neededBy(f, inv.installed)
+		}
+	}
+	return m
+}
+
 // addListed adds what the two Brewfiles list, each as this Mac has it unless
 // unmet says otherwise.
 func (inv *inventory) addListed(d declarations) {
-	here := func(e entryRef) *component.Entry {
-		m := inv.macEntry(inv.id(e))
-		writable := slices.Contains(writableWords, e.word)
-		m.Value, m.CanKeep, m.CanShare, m.Stays = has, writable, writable, e.word == "mas" || !writable
-		if e.word == "brew" {
-			if f, ok := inv.onMac.find(e.name); ok {
-				m.Dependency, m.NeededBy = !inv.onMac.onRequest(f), inv.onMac.neededBy(f, inv.installed)
-			}
-		}
-		return m
-	}
 	for _, e := range inv.shared {
 		r := inv.repoEntry(inv.id(e))
 		r.Value, r.Options = has, optionsOf(d.shared.lineAs(e))
 		r.CanRemove, r.Ignore = slices.Contains(writableWords, e.word), inv.record(e)
-		here(e)
+		inv.here(e)
 	}
 	for _, e := range inv.local {
-		m := here(e)
+		m := inv.here(e)
 		m.Exception = &component.Exception{
 			As: component.AsLocal, Value: has, Options: optionsOf(d.local.lineAs(e)),
 			Stuck: inv.repo[m.ID] == nil && !slices.Contains(writableWords, e.word),
@@ -439,17 +441,11 @@ func optionsOf(line string) string {
 	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(code), ","))
 }
 
-// addIgnored marks what this Mac ignores, with whether it has it: entries by
-// their own records, and those that an ignored app covers.
-func (inv *inventory) addIgnored(cs *census) {
-	mark := func(m *component.Entry, record component.Ignored, here bool) {
-		m.Exception, m.Absent, m.Drifted, m.Ignore = &component.Exception{As: component.AsIgnored}, !here, false, record
-		if here {
-			m.Value = has
-		}
-	}
+// addIgnored adds what this Mac ignores: entries by their own records, and
+// those that an ignored app covers.
+func (inv *inventory) addIgnored(d declarations, cs *census) {
 	for _, e := range inv.ignored {
-		mark(inv.macEntry(inv.id(e)), ignored.Entry(e.word, e.name), inv.isInstalled(cs, e))
+		inv.ignore(d, cs, e, ignored.Entry(e.word, e.name), false)
 	}
 	for _, r := range cs.ignored {
 		id, ok := ignored.BundleID(r)
@@ -459,24 +455,59 @@ func (inv *inventory) addIgnored(cs *census) {
 		here := slices.ContainsFunc(cs.apps, func(a macApp) bool { return a.id == id })
 		covered := cs.coveredBy(r)
 		for _, e := range covered {
-			mark(inv.macEntry(inv.id(e)), r, here)
+			inv.ignore(d, cs, e, r, here)
 		}
 		if len(covered) == 0 {
 			m := inv.macEntry(r.Key)
-			mark(m, r, here)
-			m.Stays = true
+			m.Value, m.Absent, m.Stays = has, !here, true
+			m.Exception, m.Ignore = &component.Exception{As: component.AsIgnored}, r
 		}
 	}
 }
 
-// isInstalled reports whether this Mac has what an entry names.
-func (inv *inventory) isInstalled(cs *census, e entryRef) bool {
-	switch e.word {
-	case "brew":
+// ignore adds an entry that this Mac ignores by record. appHere is whether
+// that is an app's record, and this Mac has the app.
+func (inv *inventory) ignore(d declarations, cs *census, e entryRef, record component.Ignored, appHere bool) {
+	same := func(o entryRef) bool { return o.word == e.word && inv.id(o) == inv.id(e) }
+	listed := slices.ContainsFunc(inv.shared, same) || slices.ContainsFunc(inv.local, same)
+	m := inv.here(e)
+	m.Exception, m.Ignore = &component.Exception{As: component.AsIgnored}, record
+	m.Absent, m.Drifted = false, false
+	if inv.isInstalled(e) {
+		for _, b := range inv.dumped() {
+			if inv.id(b.entry) == m.ID {
+				m.Options = optionsOf(b.lines[0])
+			}
+		}
+		// A tap in use is not untapped.
+		m.Stays = m.Stays || e.word == "tap" && !listed && inv.tapInUse(e.canonical(), nil)
+		return
+	}
+	found := cs.copiesFor(d, e)
+	if found.own {
+		if id := found.apps[0].storeID; !listed {
+			// A new line needs the app's ID.
+			m.CanKeep, m.CanShare = id != "", id != ""
+			if id != "" {
+				m.Options = "id: " + id
+			}
+		}
+		return
+	}
+	m.Absent, m.Stays = !found.byHand && !appHere, true
+	m.ByHand, m.CannotFollow = found.byHand, found.cannot
+	if listed {
+		m.Value = "not installed"
+	}
+	// Once a new line lists its cask, Homebrew takes the copy over.
+	m.CanKeep, m.CanShare = found.byHand && !listed, found.byHand && !listed
+}
+
+// isInstalled reports whether Homebrew has what an entry names.
+func (inv *inventory) isInstalled(e entryRef) bool {
+	if e.word == "brew" {
 		_, ok := inv.onMac.find(e.name)
 		return ok
-	case "mas":
-		return slices.ContainsFunc(cs.apps, func(a macApp) bool { return a.receipt && a.named(e.name) })
 	}
 	return slices.ContainsFunc(inv.dumped(), func(b dumpBlock) bool { return inv.id(b.entry) == inv.id(e) })
 }

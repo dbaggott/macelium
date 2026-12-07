@@ -248,6 +248,97 @@ func TestAFormulaWhoseReceiptDoesNotSayIsOnRequestWhenDumped(t *testing.T) {
 	}
 }
 
+// allowed returns the outcomes the item with an ID allows, with their costs.
+func allowed(t *testing.T, c *Component, id string) []string {
+	t.Helper()
+	for _, item := range slices.Concat(c.unlisted.Compared, c.missing.Compared) {
+		if item.ID == id {
+			var out []string
+			for _, a := range item.Allowed {
+				line := string(a.Repo) + "/" + string(a.Mac)
+				for _, cost := range a.Costs {
+					line += " [" + string(cost) + "]"
+				}
+				out = append(out, line)
+			}
+			return out
+		}
+	}
+	t.Fatalf("no %s", id)
+	return nil
+}
+
+const (
+	follow, keep, ignore = "as is/follow the repo", "as is/local, with what it has now", "as is/ignore"
+	share, shareIgnore   = "this Mac's version/follow the repo", "this Mac's version/ignore"
+	remove, removeIgnore = "remove/follow the repo", "remove/ignore"
+	removes, takesOver   = " [removes it from this Mac]", " [Homebrew takes over a copy installed by hand]"
+)
+
+func TestWhatAnIgnoredPackageAllows(t *testing.T) {
+	componenttest.Stub(t, "brew", installedStub)
+	env := ignoringEnv(t, "brew \"mise\"\nbrew \"me/tap/tool\"\n", "brew:dep\nbrew:lib\nbrew:ripgrep\ntap:me/tap\n")
+	c, _ := checkAll(t, env)
+	for id, want := range map[string][]string{
+		"brew:dep":     {keep, ignore, share, shareIgnore},
+		"brew:lib":     {follow, keep, ignore, share, shareIgnore},
+		"brew:ripgrep": {follow + removes, keep, ignore, share, shareIgnore},
+		"tap:me/tap":   {keep, ignore, share, shareIgnore},
+	} {
+		if got := allowed(t, c, id); !slices.Equal(got, want) {
+			t.Errorf("%s: got %q\nwant %q", id, got, want)
+		}
+	}
+}
+
+func TestWhatAnIgnoredAppAllows(t *testing.T) {
+	const app = "app:com.example.app"
+	fakeMac(t)
+	for _, tt := range []struct {
+		listed, recorded, here, id string
+		want                       []string
+	}{
+		{"ignored mas, removed", "", "the App Store's", "mas:Example App", []string{keep, ignore, share, shareIgnore}},
+		{"ignored mas", "", "by hand", "mas-id:1234", []string{ignore, remove, removeIgnore}},
+		{"cask", app, "by hand", "cask:example-app", []string{follow + takesOver, ignore, removeIgnore}},
+		{"cask", app, "the App Store's", "cask:example-app", []string{ignore, removeIgnore}},
+		{"cask", app, "absent", "cask:example-app", []string{follow, ignore, remove, removeIgnore}},
+		{"ignored cask", "", "by hand", "cask:example-app", []string{follow + takesOver, ignore, removeIgnore}},
+		{"ignored cask", "", "another cask's", "cask:example-app", []string{ignore, remove, removeIgnore}},
+		{"ignored cask, removed", "", "by hand", "cask:example-app", []string{keep + takesOver, ignore, share + takesOver, shareIgnore}},
+		{"ignored cask, removed", "", "the cask's", "cask:example-app", []string{follow + removes, keep, ignore, share, shareIgnore}},
+	} {
+		t.Run(tt.listed+"/"+tt.recorded+"/"+tt.here, func(t *testing.T) {
+			env, _ := oneApp(t, tt.listed, tt.recorded, tt.here)
+			c, _ := checkAll(t, env)
+			if got := allowed(t, c, tt.id); !slices.Equal(got, tt.want) {
+				t.Errorf("got %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// With no app in Applications, as here, only the formulae need the casks.
+func TestAFormulaOnlyACaskNeedsIsNotUninstalled(t *testing.T) {
+	componenttest.Stub(t, "brew", `
+case "$*" in
+"info --formula"*) echo '{"formulae": [{"name": "dep", "full_name": "dep", "tap": "homebrew/core", "installed": [{"installed_on_request": true}]}]}'; exit ;;
+"info --cask --json=v2 --installed") echo '{"casks": [{"token": "app", "installed": "1", "depends_on": {"formula": ["dep"]}}]}'; exit ;;
+"bundle dump --vscode"*) exit ;;
+"bundle dump"*) printf 'brew "dep"\ncask "app"\n'; exit ;;
+esac
+`+readsBrewfile)
+	for brewfile, want := range map[string][]string{
+		"cask \"app\"\n":               {keep, ignore, share, shareIgnore},
+		"cask \"app\"\nbrew \"dep\"\n": {follow, keep, ignore, "remove/local, with what it has now", removeIgnore},
+	} {
+		c, _ := checkAll(t, ignoringEnv(t, brewfile, ""))
+		if got := allowed(t, c, "brew:dep"); !slices.Equal(got, want) {
+			t.Errorf("%q: got %q\nwant %q", brewfile, got, want)
+		}
+	}
+}
+
 func TestACaskHeldBackForAnIgnoredAppCannotBeInstalled(t *testing.T) {
 	fakeMac(t)
 	env, _ := oneApp(t, "", "app:com.example.app", "by hand")

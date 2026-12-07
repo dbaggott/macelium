@@ -221,8 +221,8 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.onMac = inv.onMac
 	c.cs = takeCensus(env, listed)
 	inv.storeID = c.cs.masID
-	// For a listed cask's old name.
-	if c.cs.installed == nil && c.cs.ownersUnknown == "" && slices.ContainsFunc(inv.dumped(), func(b dumpBlock) bool { return b.entry.word == "cask" && !inv.lists(b.entry) }) {
+	// For a listed cask's old name, and the formulae that casks need.
+	if c.cs.installed == nil && c.cs.ownersUnknown == "" && slices.ContainsFunc(inv.dumped(), func(b dumpBlock) bool { return b.entry.word == "cask" }) {
 		c.cs.installed, _ = caskInfo("--installed")
 	}
 	inv.installed = c.cs.installed
@@ -246,7 +246,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	if why == "" {
 		why = c.addMissing(env, inv, d, brewfiles, missing)
 	}
-	inv.addIgnored(c.cs)
+	inv.addIgnored(d, c.cs)
 	unlisted, rest := inv.compare()
 	c.unlisted.Keep(unlisted, nil, inv.shown)
 	c.missing.Keep(rest, nil, inv.shown)
