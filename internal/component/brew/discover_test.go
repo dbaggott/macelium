@@ -43,11 +43,12 @@ func TestDiscoveryCountsWhatABrewfilesRubyNamesAsListed(t *testing.T) {
 	}
 	componenttest.Write(t, filepath.Join(Applications, "ByHand.app/Contents/adam-id"), "4444")
 	componenttest.Stub(t, "mdls", `for app; do :; done; cat "$app/Contents/adam-id" 2>/dev/null || printf '(null)'`)
-	componenttest.Stub(t, "brew", `printf '\nvscode "a.one"\nvscode "a.two"\nvscode "a.two-more"\nvscode "a.three"\n'`)
+	componenttest.Stub(t, "brew", `[ "$1" = info ] && exit 1; printf '\nvscode "a.one"\nvscode "a.two"\nvscode "a.two-more"\nvscode "a.three"\n'`)
 	env := &component.Env{Home: t.TempDir(), Brewfile: "Brewfile"}
 	brewfiles := "{ \"Uno\" => 1111 }.each { |n, id| mas n, id: id }\nmas \"Long\", id: 3_333 # not 2222\n" +
 		"%w[A.One a.two].each { |e| vscode e } # not a.three\n"
-	items := storeApps(env, brewfiles)
+	c := &Component{storeIDs: map[string]string{}}
+	items := c.storeApps(env, takeCensus(env, brewfiles, nil))
 	found, why := extensions(env, brewfiles)
 	if why != "" {
 		t.Fatal(why)
@@ -70,11 +71,10 @@ func TestDiscoveryCountsWhatABrewfilesRubyNamesAsListed(t *testing.T) {
 }
 
 func TestAnAppStoreAppsLinesListMasUnlessItIsListed(t *testing.T) {
-	item := component.Item{Ignored: component.Ignored{Key: "mas:12"}}
 	for have, want := range map[string]int{
 		"": 2, "brew \"mas\"\n": 1, "brew \"mas-cli/tap/mas\", trusted: true\n": 1, "if x\n  brew \"mas\"\nend\n": 2, "brew \"xmas\"\n": 2,
 	} {
-		lines := entryLines(item, "mas", "X Y", parseBrewfile(have))
+		lines := entryLines("12", "mas", "X Y", parseBrewfile(have))
 		if len(lines) != want || lines[want-1] != [2]string{"mas", `mas "X Y", id: 12`} || want == 2 && lines[0] != [2]string{"brew", `brew "mas"`} {
 			t.Errorf("%q: %v", have, lines)
 		}

@@ -124,7 +124,8 @@ test_apply_goes_on_past_an_extension_that_will_not_uninstall() {
   rm -r "$MACELIUM_HARNESS_APPLICATIONS"
   export STUB_CODE_FAILS=1 STUB_BREW_UNLISTED=jq
   run_tty e r r y -- "$tool" apply
-  assert_status 0
+  assert_status 1
+  assert_contains "$out" "Apply finished with 1 failed"
   assert_order "$STUB_LOG" "code --uninstall-extension me.extension" "brew uninstall jq"
   assert_contains "$out" "VS Code extension me.extension was not uninstalled, so the next plan shows it again"
 }
@@ -196,12 +197,13 @@ test_adding_to_this_mac_lists_mas_there_unless_a_brewfile_does() {
   [[ $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "Brewfile: $(cat "$state/Brewfile")"
 }
 
-test_adding_an_app_warns_when_mas_cannot_be_installed() {
+test_adding_an_app_goes_on_and_exits_1_when_mas_cannot_be_installed() {
   one_of_each
   no_mas
   export STUB_BREW_INSTALL_FAILS=mas
   run_tty e l s y -- "$tool" apply
-  assert_status 0
+  assert_status 1
+  assert_order "$out" "==> brew install mas" "==> brew bundle, the state repo's Brewfile" "==> mise install" "Apply finished with 1 failed"
   assert_contains "$out" "brew install mas failed, so the next plan reports the App Store apps as missing"
 }
 
@@ -264,7 +266,7 @@ test_an_ignored_extension_unchecked_in_config_ignored_is_reported_again() {
   one_of_each
   run_tty i y -- "$tool" apply
   assert_status 0
-  [[ $(cat "$HOME/.config/macelium/ignored") == $'mas:1234567\tExample App\nvscode:me.extension\tme.extension' ]] ||
+  [[ $(cat "$HOME/.config/macelium/ignored") == $'app:com.example.app\tExample App\nvscode:me.extension\tme.extension' ]] ||
     fail "ignored: $(cat "$HOME/.config/macelium/ignored")"
   run plan
   assert_status 0

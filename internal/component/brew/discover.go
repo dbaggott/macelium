@@ -2,7 +2,6 @@ package brew
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -10,8 +9,6 @@ import (
 	"unicode"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/ignored"
-	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -41,58 +38,27 @@ func newItem(env *component.Env, e entry, summary string, as component.Ignored) 
 	return item
 }
 
-// storeApps returns an item for each App Store app in Applications whose ID
-// the Brewfiles, whose text is brewfiles, do not hold, less one this Mac
-// ignores and one an installed cask installs, as a cask that took over the
-// App Store's copy does. brew bundle cleanup finds none until a Brewfile
-// lists one, and needs mas.
-func storeApps(env *component.Env, brewfiles string) []component.Item {
-	files, _ := os.ReadDir(Applications)
-	code := digitSeparator.ReplaceAllString(withoutComments(brewfiles), "$1$2")
-	// apply and plan warn of a record they can't read.
-	recorded, _ := ignored.Read(env.Home)
-	skip := map[string]bool{}
-	for _, r := range recorded {
-		skip[r.Key] = true
-	}
-	for _, id := range appleApps {
-		skip[appKey+id] = true
-	}
+// storeApps returns an item for each App Store app in Applications that no
+// Brewfile names in any form, less one this Mac ignores and one an installed
+// cask installs, as a cask that took over the App Store's copy does. brew
+// bundle cleanup finds none until a Brewfile lists one, and needs mas.
+func (c *Component) storeApps(env *component.Env, cs *census) []component.Item {
 	var items []component.Item
-	var bundles []string
-	for _, f := range files {
-		path := filepath.Join(Applications, f.Name())
-		if !strings.HasSuffix(f.Name(), ".app") || !paths.Exists(filepath.Join(path, "Contents/_MASReceipt")) {
+	for _, a := range cs.apps {
+		if a.storeID == "" || a.cask != "" || slices.Contains(appleApps, a.id) || cs.ignores(a) || cs.names(a) {
 			continue
 		}
-		id, status := run.Output("mdls", "-raw", "-name", "kMDItemAppStoreAdamID", path)
-		if status != 0 || !appID.MatchString(id) || skip[masKey+id] || regexp.MustCompile(`\b`+id+`\b`).MatchString(code) {
-			continue
-		}
-		// Removing a cask's line records the app this Mac has by its bundle
-		// ID, wherever the app came from.
-		if app, ok := ignoredApp(path); ok && skip[app.Key] {
-			continue
-		}
-		name := storeName(strings.TrimSuffix(f.Name(), ".app"))
+		name := storeName(appName(a.path))
 		if name == "" {
-			name = id
+			name = a.storeID
 		}
-		items = append(items, newItem(env, entry{"App", name}, storeAppLabel+" "+name, component.Ignored{Key: masKey + id, Name: name}))
-		bundles = append(bundles, f.Name())
+		as := a.asIgnored()
+		as.Name = name
+		item := newItem(env, entry{"App", name}, storeAppLabel+" "+name, as)
+		c.storeIDs[item.Key] = a.storeID
+		items = append(items, item)
 	}
-	if len(items) == 0 {
-		return nil
-	}
-	// When brew info fails, each app is reported.
-	owners, _ := installedApps()
-	var unmanaged []component.Item
-	for i, item := range items {
-		if owners[bundles[i]] == "" {
-			unmanaged = append(unmanaged, item)
-		}
-	}
-	return unmanaged
+	return items
 }
 
 // What an App Store app and a VS Code extension are called where a row names

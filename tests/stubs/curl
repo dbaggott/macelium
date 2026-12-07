@@ -1,0 +1,13 @@
+#!/bin/bash
+# Records the call, then prints the file $STUB_CASK_LIST names, with the status and the ETag curl is asked to
+# write after it, or only those, with status 304, when the call has that ETag. Without $STUB_CASK_LIST it fails,
+# as offline.
+echo "curl $*" >>"$STUB_LOG"
+[[ -n ${STUB_CASK_LIST:-} ]] || exit 6
+etag="W/\"$(cksum <"$STUB_CASK_LIST" | tr -d ' ')\""
+if [[ " $* " == *" If-None-Match: $etag "* ]]; then
+  printf '\n304 %s' "$etag"
+else
+  cat "$STUB_CASK_LIST"
+  printf '\n200 %s' "$etag"
+fi

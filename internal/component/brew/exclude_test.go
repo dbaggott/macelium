@@ -122,7 +122,7 @@ func TestInstallSendsTheSharedBrewfileLessItsExclusions(t *testing.T) {
 	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+read+`"; cat >>"`+read+`"`)
 	env := excludeEnv(t, "brew \"hello\"\nbrew \"wget\"\n", "brew \"wget\"\n")
 	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"wget\"\n")
-	if failed := install(&componenttest.Executor{}, env, true, nil); len(failed) > 0 {
+	if failed := install(&componenttest.Executor{}, env, true, nil, nil); len(failed) > 0 {
 		t.Fatalf("failed %q", failed)
 	}
 	data, err := os.ReadFile(read)
@@ -153,7 +153,7 @@ func TestInstallFailsTheSharedStepWhenAnExclusionCannotApply(t *testing.T) {
 	componenttest.Stub(t, "brew", "exit 0")
 	env := excludeEnv(t, "brew \"hello\"\n", "brew \"wget\"\n")
 	x := &componenttest.Executor{}
-	if failed := install(x, env, true, nil); !slices.Equal(failed, []string{"brew bundle, the state repo's Brewfile"}) {
+	if failed := install(x, env, true, nil, nil); !slices.Equal(failed, []string{"brew bundle, the state repo's Brewfile"}) {
 		t.Errorf("failed %q", failed)
 	}
 	if !strings.Contains(x.Output.String(), "Failed: these exclusions match no simple single-line entry") {

@@ -58,7 +58,7 @@ func (s *Session) appsToAdopt(brewfiles string) ([]string, string) {
 			casks = append(casks, line)
 		}
 	}
-	return brew.AppsToAdopt(casks)
+	return brew.AppsToAdopt(s.home, casks)
 }
 
 // failureOf describes a command that failed, from its errors, or from how

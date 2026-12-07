@@ -665,12 +665,9 @@ func (u *setup) endCapture() int {
 		u.ui().Note("Macelium will check for drift in the background.")
 	}
 	failed := u.failedSteps() > 0
-	next := "It offers to upgrade any out-of-date Homebrew packages."
-	switch {
-	case failed:
+	next := "It goes through what still differs on this Mac,\nand offers to upgrade any out-of-date Homebrew packages."
+	if failed {
 		next = "It offers to fix what failed above,\nand to upgrade any out-of-date Homebrew packages."
-	case !u.captured || len(u.capturedFiles) > 0:
-		next = "It goes through what still differs on this Mac,\nand offers to upgrade any out-of-date Homebrew packages."
 	}
 	u.ui().Note("Next, run `macelium apply`. " + next)
 	if failed {

@@ -16,7 +16,9 @@ import (
 // whole brew bundle with it, when this Mac has a different copy of the app.
 // So a missing cask whose app this Mac has, and which does not update
 // itself, is installed by a step of its own (TakeOver), and kept out of
-// every brew bundle.
+// every brew bundle (keptOut). So is an app this Mac has only in a form no
+// step may install over: another cask's, the App Store's, or, for an App
+// Store entry, any other copy.
 
 // takeOver is such a cask, and the paths of its apps that this Mac has.
 type takeOver struct {
@@ -38,78 +40,145 @@ func appsElsewhere(line string) bool {
 	return appdir.MatchString(codeOf(line)) && !appdirDefault.MatchString(line)
 }
 
-// findTakeOvers finds the missing casks among items whose app this Mac has.
-// One whose app is an installed cask's gets a question with no restore, and
-// one whose app is of another version, or of one it can't compare, the
-// question whether to replace it. One of the same version stays as it is,
-// for TakeOver to adopt, and one that updates itself is left to brew
-// bundle, which adopts any version of it.
-func (c *Component) findTakeOvers(d declarations, brewfiles string, items []component.Item) {
-	for _, line := range strings.Split(brewfiles, "\n") {
-		// On a line that is no entry's own, it is cask_args', for them all.
-		if _, _, entry := simpleAnyEntry(line); !entry && appsElsewhere(line) {
-			return
-		}
-	}
-	missing := map[int]string{}
-	var names []string
-	for i, item := range items {
+// keptOut is an entry every brew bundle leaves out, whatever its Brewfile
+// line: the environment variable listing what brew bundle skips of its kind,
+// and what that calls it, or "" when brew bundle can only be given a
+// Brewfile without its line.
+type keptOut struct {
+	entryRef
+	skips, as string
+}
+
+func keepOutCask(name string) keptOut {
+	return keptOut{entryRef{"cask", name}, caskSkip, skipName(name)}
+}
+
+// settleMissing decides what becomes of the entries brew bundle check found
+// missing whose app this Mac has, and returns items without those whose app
+// this Mac ignores, which are left out as if excluded.
+func (c *Component) settleMissing(d declarations, cs *census, items []component.Item) []component.Item {
+	var settled []component.Item
+	for _, item := range items {
 		word, name, ok := itemEntry(item)
-		if !ok || word != "cask" || !strings.HasPrefix(item.Current, "not installed") {
-			continue
-		}
-		line := d.local.line(word, name)
-		if line == "" {
-			line = d.shared.line(word, name)
-		}
-		if !appsElsewhere(line) {
-			missing[i] = name
-			names = append(names, name)
-		}
-	}
-	infos := caskInfos(names)
-	if !slices.ContainsFunc(names, func(name string) bool { return len(infos[name].appsHere()) > 0 }) {
-		return
-	}
-	owners, why := installedApps()
-	if why != "" {
-		c.ownersUnknown = why
-		return
-	}
-	for i := range items {
-		info := infos[missing[i]]
-		apps := info.appsHere()
-		if len(apps) == 0 {
-			continue
-		}
-		item := &items[i]
-		t := takeOver{missing[i], apps}
-		owned := slices.IndexFunc(apps, func(app string) bool { return owners[filepath.Base(app)] != "" })
-		switch {
-		case owned >= 0:
-			item.Alone = true
-			item.Question = t.cask + " can't be installed: " + owners[filepath.Base(apps[owned])] + " already provides " + appName(apps[owned]) + "."
-			item.Resolutions = slices.DeleteFunc(slices.Clone(item.Resolutions), func(r component.Resolution) bool {
-				return r == component.Restore || r == component.RestoreShared
-			})
-		case info.AutoUpdates:
-			continue
-		default:
-			theirs := shownVersion(info.Version)
-			for _, app := range apps {
-				yours := plistValue(app, "CFBundleShortVersionString")
-				order, comparable := compareVersions(yours, theirs)
-				if yours == "" || theirs == "" {
-					askToReplace(item, app, "", "", false)
-					break
+		ignored := false
+		if ok && strings.HasPrefix(item.Current, "not installed") {
+			switch word {
+			case "cask":
+				line := d.local.line(word, name)
+				if line == "" {
+					line = d.shared.line(word, name)
 				}
-				if !comparable || order != 0 {
-					askToReplace(item, app, yours, theirs, order > 0)
-					break
+				if !cs.appdirElsewhere && !appsElsewhere(line) {
+					ignored = c.settleCask(cs, name, &item)
 				}
+			case "mas":
+				ignored = c.settleStoreEntry(cs, name, &item)
 			}
 		}
-		c.takeOvers[item.Key] = t
+		if ignored {
+			c.ignoredEntries = append(c.ignoredEntries, item)
+			continue
+		}
+		settled = append(settled, item)
+	}
+	return settled
+}
+
+// settleCask settles item, the missing cask named, and reports whether this
+// Mac ignores an app of it. One whose app is another cask's or the App
+// Store's gets a question with no restore, and one whose app is of another
+// version, or of one it can't compare, the question whether to replace it.
+// One of the same version stays as it is, for TakeOver to adopt, and one
+// that updates itself is left to brew bundle, which adopts any version of
+// it.
+func (c *Component) settleCask(cs *census, name string, item *component.Item) (ignored bool) {
+	info := cs.infos[name]
+	apps := cs.of(info)
+	if len(apps) == 0 {
+		return false
+	}
+	if slices.ContainsFunc(apps, cs.ignores) {
+		c.keptOut[item.Key] = keepOutCask(name)
+		return true
+	}
+	if cs.ownersUnknown != "" {
+		c.ownersUnknown = cs.ownersUnknown
+		return false
+	}
+	if i := slices.IndexFunc(apps, func(a macApp) bool { return !a.byHand() }); i >= 0 {
+		by := apps[i].cask
+		if by == "" {
+			by = "the App Store"
+		}
+		cannotInstall(item, name+" can't be installed: "+by+" already provides "+appName(apps[i].path)+".")
+		c.keptOut[item.Key] = keepOutCask(name)
+		return false
+	}
+	if !info.AutoUpdates {
+		askIfDifferent(item, apps, info.Version)
+		c.takeOvers[item.Key] = takeOver{name, pathsOf(apps)}
+		c.keptOut[item.Key] = keepOutCask(name)
+	}
+	return false
+}
+
+// settleStoreEntry settles item, the missing App Store entry named, and
+// reports whether this Mac ignores its app. The App Store's own copy, which
+// brew bundle check misses without mas, is left to brew bundle. With any
+// other copy, item gets a question with no restore.
+func (c *Component) settleStoreEntry(cs *census, name string, item *component.Item) (ignored bool) {
+	a, own, ok := cs.storeEntryApp(name)
+	if !ok {
+		return false
+	}
+	c.entryApps[item.Key] = a
+	if own {
+		return false
+	}
+	c.keptOut[item.Key] = keptOut{entryRef{"mas", name}, masSkip, cs.masID(name)}
+	if cs.ignores(a) {
+		return true
+	}
+	why := "this Mac already has a copy."
+	if a.cask != "" {
+		why = a.cask + " already provides it."
+	}
+	cannotInstall(item, name+" can't be installed from the App Store: "+why)
+	return false
+}
+
+// cannotInstall has item ask what to do about an entry that can't be
+// installed, as question says, with no choice that installs it.
+func cannotInstall(item *component.Item, question string) {
+	item.Alone, item.Question = true, question
+	item.Resolutions = slices.DeleteFunc(slices.Clone(item.Resolutions), func(r component.Resolution) bool {
+		return r == component.Restore || r == component.RestoreShared
+	})
+}
+
+func pathsOf(apps []macApp) []string {
+	var paths []string
+	for _, a := range apps {
+		paths = append(paths, a.path)
+	}
+	return paths
+}
+
+// askIfDifferent has item ask whether to replace the first of apps, of a
+// cask of the version given, that is not of the same version.
+func askIfDifferent(item *component.Item, apps []macApp, version string) {
+	theirs := shownVersion(version)
+	for _, a := range apps {
+		yours := plistValue(a.path, "CFBundleShortVersionString")
+		order, comparable := compareVersions(yours, theirs)
+		if yours == "" || theirs == "" {
+			askToReplace(item, a.path, "", "", false)
+			return
+		}
+		if !comparable || order != 0 {
+			askToReplace(item, a.path, yours, theirs, order > 0)
+			return
+		}
 	}
 }
 
@@ -185,8 +254,8 @@ const differentApp = "is different from the one being installed"
 // TakeOver installs the casks among items whose apps this Mac has: it
 // replaces the app of an item that asked to, and has Homebrew adopt any
 // other's. It returns those Homebrew found to be different from its own,
-// each asking whether to replace its app, and the steps that failed.
-func (c *Component) TakeOver(x component.Executor, items []component.Item) (refused []component.Item, failed []string) {
+// each asking whether to replace its app.
+func (c *Component) TakeOver(x component.Executor, items []component.Item) (refused []component.Item) {
 	for _, item := range items {
 		t, ok := c.takeOvers[item.Key]
 		if !ok {
@@ -194,13 +263,9 @@ func (c *Component) TakeOver(x component.Executor, items []component.Item) (refu
 		}
 		if item.Replace == "" {
 			argv := []string{"brew", "install", "--cask", "--adopt", t.cask}
-			step := strings.Join(argv, " ")
-			switch status, differs := x.Attempt(step, differentApp, argv...); {
-			case differs:
+			if _, differs := x.Attempt(strings.Join(argv, " "), differentApp, argv...); differs {
 				askToReplace(&item, t.apps[0], "", "", false)
 				refused = append(refused, item)
-			case status != 0:
-				failed = append(failed, step)
 			}
 			continue
 		}
@@ -208,12 +273,9 @@ func (c *Component) TakeOver(x component.Executor, items []component.Item) (refu
 			continue
 		}
 		argv := []string{"brew", "install", "--cask", "--force", t.cask}
-		step := strings.Join(argv, " ")
-		if x.LoggedStep(step, argv...) != 0 {
-			failed = append(failed, step)
-		}
+		x.LoggedStep(strings.Join(argv, " "), argv...)
 	}
-	return refused, failed
+	return refused
 }
 
 // askToQuit asks to quit each of apps that is running, until none is, and
