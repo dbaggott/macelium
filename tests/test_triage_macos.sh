@@ -434,25 +434,14 @@ test_catalog_setting_is_added_for_all_macs_and_for_this_mac_only() {
   assert_contains "$out" "Folder screenshots are saved in: $HOME/My Shots (macOS default: ~/Desktop)"
   run_tty e m l y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── macOS settings (2)" "Add all 2 macOS settings to state  m" "Ignore all 2 macOS settings on this Mac  i" \
+  assert_order "$out" "── macOS settings (2)" "Add all 2 macOS settings to state  m" \
     "Show recent apps in the Dock: off (macOS default: on)" \
-    "Add this setting to state  m" "Add this setting to macos.local.sh (this Mac only)  l" "Ignore this setting on this Mac  i" "Skip for now  s"
+    "Add this setting to state  m" "Add this setting to macos.local.sh (this Mac only)  l" "Skip for now  s"
+  assert_not_contains "$out" "Ignore"
   [[ $(last_diff) == '+setting com.apple.dock show-recents bool false # Show recent apps in the Dock' ]] || fail "the commit: $(last_diff)"
   [[ $(sed -n 2p "$state/macos.sh") == 'setting com.apple.dock show-recents '* ]] || fail "macos.sh: $(cat "$state/macos.sh")"
   [[ $(cat "$(local_list)") == "setting com.apple.screencapture location string ~/'My Shots' # Folder screenshots are saved in" ]] ||
     fail "macos.local.sh: $(cat "$(local_list)")"
-  run plan
-  assert_status 0
-}
-
-test_catalog_setting_stays_ignored_when_its_value_changes() {
-  make_state macelium.conf $'contract 1\n' macos.sh ''
-  prefs com.apple.dock '<key>orientation</key><string>left</string>'
-  run_tty e i y -- "$tool" apply
-  assert_status 0
-  [[ $(cat "$HOME/.config/macelium/ignored") == $'macos:com.apple.dock:orientation\tDock position on screen' ]] ||
-    fail "ignored: $(cat "$HOME/.config/macelium/ignored")"
-  prefs com.apple.dock '<key>orientation</key><string>right</string>'
   run plan
   assert_status 0
 }

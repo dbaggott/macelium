@@ -37,6 +37,15 @@ func newApp(name string) component.Item {
 	}
 }
 
+// newSetting is a changed macOS setting no list declares, which offers no
+// Ignore.
+func newSetting() component.Item {
+	return component.Item{
+		Component: "brew", Kind: component.Unlisted, Key: "macos:com.example:k", Summary: "Example setting", Noun: component.Setting,
+		Resolutions: []component.Resolution{component.AdoptAll, component.AdoptLocal},
+	}
+}
+
 // missingPackage is a package the state repo lists and this Mac lacks.
 func missingPackage(name string) component.Item {
 	return component.Item{
@@ -194,11 +203,11 @@ func TestASettingIsAddedToMacosLocalSh(t *testing.T) {
 	}
 }
 
-func TestInstallEverythingSkipsAnItemThatOffersIgnoreWithoutAsking(t *testing.T) {
-	s, out := ignoreSession(t, newApp("One"), missingPackage("wget"))
+func TestInstallEverythingSkipsANewItemWithoutAsking(t *testing.T) {
+	s, out := ignoreSession(t, newApp("One"), newSetting(), missingPackage("wget"))
 	overrideAnswers(s, out)
 	decisions, _, ok := s.installEverything(sections(s.triageEntries()))
-	if !ok || len(decisions) != 2 || decisions[0].choice != component.Skip || decisions[1].choice != component.Restore {
+	if !ok || len(decisions) != 3 || decisions[0].choice != component.Skip || decisions[1].choice != component.Skip || decisions[2].choice != component.Restore {
 		t.Errorf("ok %v, decisions %+v\n%s", ok, decisions, out)
 	}
 }

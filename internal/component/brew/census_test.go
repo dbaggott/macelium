@@ -133,7 +133,8 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 		for _, recorded := range []string{"", "app:com.example.app", "mas:1234"} {
 			for _, here := range []string{"absent", "the cask's", "another cask's", "the App Store's", "the App Store's, without mas", "by hand"} {
 				t.Run(strings.Join([]string{"listed " + listed, "ignored " + recorded, here}, "/"), func(t *testing.T) {
-					ignores := recorded != ""
+					// An App Store ID no longer counts.
+					ignores := recorded == "app:com.example.app"
 					var want []string
 					switch {
 					case here == "the cask's" && !strings.Contains(listed, "cask") && listed != "both":
@@ -147,9 +148,9 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 							want[0] += " alone"
 						}
 					case here == "by hand" && listed == "no" && !ignores:
-						want = append(want, "brew:cask:example-app unlisted new")
+						want = append(want, "brew:cask:example-app unlisted ignorable")
 					case strings.HasPrefix(here, "the App Store's") && listed == "no" && !ignores:
-						want = append(want, "brew:app:Example App unlisted new")
+						want = append(want, "brew:app:Example App unlisted")
 					}
 					// The entries no brew bundle or take-over may install.
 					var never []string
@@ -196,7 +197,7 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 							line += " alone"
 						}
 						if item.Offers(component.Ignore) {
-							line += " new"
+							line += " ignorable"
 							if item.Ignored.Key != "app:com.example.app" {
 								t.Errorf("ignored as %s", item.Ignored.Key)
 							}
@@ -239,7 +240,7 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 							settle(t, c, env, item, r)
 							_, after := checkAll(t, env)
 							for _, a := range after {
-								if a.Key == item.Key || a.Offers(component.Ignore) {
+								if a.Key == item.Key || a.Offers(component.Ignore) || a.Key == "brew:app:Example App" && a.Kind == component.Unlisted {
 									t.Errorf("after %s of %s, still asks about %s", r, item.Key, a.Key)
 								}
 							}

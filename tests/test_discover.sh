@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, harness, sandbox, state, out, err and status
 # App Store apps and VS Code extensions: those no Brewfile lists, which plan
-# reports and apply adds, ignores or uninstalls, and those a Brewfile lists
+# reports and apply adds or uninstalls, and those a Brewfile lists
 # and this Mac lacks.
 
 local_brewfile() { echo "$HOME/.config/macelium/Brewfile.local"; }
@@ -90,11 +90,12 @@ test_apply_offers_to_uninstall_only_the_extension() {
   one_of_each
   run_tty e s r y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Add all 2 Homebrew items to state  m" "Ignore all 2 Homebrew items on this Mac  i" \
+  assert_order "$out" "Add all 2 Homebrew items to state  m" \
     "1 of 2 · Homebrew" "App Store app Example App" "Add this app to state  m" "Add this app to Brewfile.local (this Mac only)  l" \
-    "Ignore this app on this Mac  i" "Skip for now  s" \
+    "Skip for now  s" \
     "2 of 2 · Homebrew" "VS Code extension me.extension" "Update this Mac from state (removes it)  r" "Add this extension to state  m" \
-    "Add this extension to Brewfile.local (this Mac only)  l" "Ignore this extension on this Mac  i" "Skip for now  s" "── Ready to apply"
+    "Add this extension to Brewfile.local (this Mac only)  l" "Skip for now  s" "── Ready to apply"
+  assert_not_contains "$out" "Ignore"
   [[ $(grep -c "(removes it)  r" <(sed '/── Ready/,$d' "$out" | sed -n '/1 of 2/,/2 of 2/p')) == 0 ]] || fail "the app offers uninstalling"
   assert_contains "$STUB_LOG" "code --uninstall-extension me.extension"
 }
@@ -259,22 +260,4 @@ test_installing_everything_does_not_ask_about_an_unlisted_app_or_extension() {
     "VS Code extension me.extension" "Go ahead?" "Setup complete"
   assert_not_contains "$out" " of 2 · "
   assert_not_contains "$STUB_LOG" "uninstall"
-}
-
-# A3 of https://github.com/dbaggott/macelium/issues/141.
-test_an_ignored_extension_unchecked_in_config_ignored_is_reported_again() {
-  one_of_each
-  run_tty i y -- "$tool" apply
-  assert_status 0
-  [[ $(cat "$HOME/.config/macelium/ignored") == $'app:com.example.app\tExample App\nvscode:me.extension\tme.extension' ]] ||
-    fail "ignored: $(cat "$HOME/.config/macelium/ignored")"
-  run plan
-  assert_status 0
-  run_tty "$up " -- "$tool" config ignored
-  assert_status 0
-  assert_contains "$out" "No longer ignored: me.extension. Run \`macelium apply\`."
-  run plan
-  assert_status 2
-  assert_contains "$out" "VS Code extension me.extension"
-  assert_not_contains "$out" "Example App"
 }

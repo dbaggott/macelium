@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Settles what this Mac has besides Homebrew's packages, in ~/.config/macelium,
+# so macelium plan reports none of it: records the apps in /Applications as
+# ignored, and lists the VS Code extensions in Brewfile.local, after what it
+# has, and the settings of macelium's catalog that are set in macos.local.sh.
+# For a CI runner, whose image may come with some.
+set -euo pipefail
+
+if [[ -z ${GITHUB_ACTIONS:-} ]]; then
+  echo "settle-installed.sh replaces files in ~/.config/macelium, so it runs only in GitHub Actions" >&2
+  exit 1
+fi
+
+# The PATH macelium gives brew, which finds the editor on it.
+export PATH=$PATH:/usr/local/bin
+overlays=~/.config/macelium
+mkdir -p "$overlays"
+
+for app in /Applications/*.app; do
+  id=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null) || continue
+  printf 'app:%s\t%s\n' "$id" "$(basename "$app" .app)"
+done >"$overlays/ignored"
+
+brew bundle dump --vscode --file=- | { grep '^vscode ' || true; } >>"$overlays/Brewfile.local"
+
+# Each in the type this Mac has it in, which need not be the catalog's.
+while IFS=$'\t' read -r host domain key _; do
+  case $host in
+    user) at=() flag= ;;
+    current-host) at=(-currentHost) flag='--current-host ' ;;
+    *) continue ;;
+  esac
+  type=$(defaults ${at[@]+"${at[@]}"} read-type "$domain" "$key" 2>/dev/null) || continue
+  value=$(defaults ${at[@]+"${at[@]}"} read "$domain" "$key")
+  case $type in
+    *boolean) type=bool value=$([[ $value == 1 ]] && echo true || echo false) ;;
+    *integer) type=int ;;
+    *float) type=float ;;
+    *string) type=string ;;
+    *) continue ;;
+  esac
+  printf "setting %s%s %s %s '%s'\n" "$flag" "$domain" "$key" "$type" "$value"
+done <"$(dirname "${BASH_SOURCE[0]}")/../internal/catalog/testdata/defaults.tsv" >"$overlays/macos.local.sh"
+
+tail -n +1 "$overlays/ignored" "$overlays/Brewfile.local" "$overlays/macos.local.sh"

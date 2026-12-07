@@ -56,10 +56,12 @@ func TestDiscoveryCountsWhatABrewfilesRubyNamesAsListed(t *testing.T) {
 	var keys []string
 	for _, item := range append(items, found...) {
 		componenttest.AssertItem(t, item, "brew", component.Unlisted)
-		keys = append(keys, item.Key+" "+item.Ignored.Key)
+		if item.Offers(component.Ignore) {
+			t.Errorf("%s offers Ignore", item.Key)
+		}
+		keys = append(keys, item.Key)
 	}
-	want := []string{"brew:app:Three mas:33", "brew:app:Two mas:2222",
-		"brew:vscode-extension:a.two-more vscode:a.two-more", "brew:vscode-extension:a.three vscode:a.three"}
+	want := []string{"brew:app:Three", "brew:app:Two", "brew:vscode-extension:a.two-more", "brew:vscode-extension:a.three"}
 	if len(keys) != len(want) {
 		t.Fatalf("found %q, want %q", keys, want)
 	}

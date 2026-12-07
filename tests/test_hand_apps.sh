@@ -237,15 +237,26 @@ test_hand_apps_stay_ignored_when_the_cask_is_renamed_or_the_app_comes_from_the_s
   assert_plan_clean
 }
 
-test_hand_apps_a_store_app_ignored_then_installed_by_hand_is_not_reported() {
+# A3 of https://github.com/dbaggott/macelium/issues/141.
+test_hand_apps_ignored_then_unchecked_in_config_ignored_are_reported_again() {
   hand_state $'brew "hello"\n'
-  store_app "Example App" com.example.app 1234
-  run_tty e i y -- "$tool" apply
-  assert_status 0
-  assert_contains "$(record)" "app:com.example.app"
-  rm -r "$MACELIUM_HARNESS_APPLICATIONS/Example App.app"
   hand_app "Example App" com.example.app 2.0
+  hand_app Second com.example.second 1.0
+  store_app "From Store" com.example.store 1234
+  echo me.extension >"$HOMEBREW_MAC/extensions"
+  # The bulk Ignore leaves the App Store app and the extension to be added.
+  run_tty i l l y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Ignore 2 Homebrew items on this Mac, and go through the other 2  i" "── 1 of 2 · Homebrew" "── 2 of 2 · Homebrew"
+  [[ $(sort "$(record)") == $'app:com.example.app\tExample App\napp:com.example.second\tSecond' ]] || fail "ignored: $(cat "$(record)")"
   assert_plan_clean
+  run_tty " " -- "$tool" config ignored
+  assert_status 0
+  assert_contains "$out" "No longer ignored: Example App. Run \`macelium apply\`."
+  run plan
+  assert_status 2
+  assert_contains "$out" "app Example App (cask example-app)"
+  assert_not_contains "$out" "cask second"
 }
 
 # Homebrew's cask list.
@@ -320,24 +331,20 @@ test_hand_apps_never_install_a_store_entry_over_another_copy() {
   assert_contains "$STUB_LOG" "bundle mas Other"
 }
 
-# The state wins over a plain ignore, for every kind of item.
+# The state wins over a plain ignore.
 test_hand_apps_what_the_state_repo_lists_is_reported_though_ignored() {
   use_homebrew
-  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\ncask "updates"\nvscode "me.extension"\n' \
-    macos.sh $'setting com.apple.finder ShowPathbar bool false\n'
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\ncask "updates"\n'
   echo hello >"$HOMEBREW_MAC/formulae"
   hand_app "Example App" com.example.app 1.0
   hand_app Updates com.example.updates 1.0
-  export STUB_DEFAULTS_DIR=$sandbox/defaults
-  mkdir -p "$STUB_DEFAULTS_DIR" "$HOME/.config/macelium"
-  printf '<plist version="1.0"><dict><key>ShowPathbar</key><true/></dict></plist>\n' >"$STUB_DEFAULTS_DIR/com.apple.finder.plist"
-  printf '%s\tx\n' app:com.example.app app:com.example.updates vscode:me.extension macos:com.apple.finder:ShowPathbar >"$(record)"
-  run_tty r i r y -- "$tool" apply
+  mkdir -p "$HOME/.config/macelium"
+  printf '%s\tx\n' app:com.example.app app:com.example.updates >"$(record)"
+  run_tty r i y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Cask example-app needs to be installed." "Cask updates needs to be installed." "VSCode Extension me.extension needs to be installed." \
-    "Homebrew can't take over your copy of Example App: you have 1.0, Homebrew has 2.0." "── macOS settings (1)" "com.apple.finder ShowPathbar"
+  assert_order "$out" "Cask example-app needs to be installed." "Cask updates needs to be installed." \
+    "Homebrew can't take over your copy of Example App: you have 1.0, Homebrew has 2.0."
   assert_contains "$STUB_LOG" "bundle cask updates"
-  assert_contains "$STUB_LOG" "bundle vscode me.extension"
   [[ $(cat "$(exclusions)") == 'cask "example-app"' ]] || fail "not excluded"
 }
 
@@ -400,12 +407,20 @@ test_hand_apps_a_failed_take_over_leaves_the_rest_to_run() {
   assert_contains "$out" "Apply finished with 1 failed"
 }
 
-test_hand_apps_are_not_asked_about_by_setups_install_everything() {
-  hand_state $'brew "hello"\nbrew "jq"\n'
+test_new_items_are_not_asked_about_by_setups_install_everything() {
+  use_homebrew
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "jq"\n' macos.sh ''
+  echo hello >"$HOMEBREW_MAC/formulae"
+  echo me.extension >"$HOMEBREW_MAC/extensions"
   hand_app "Example App" com.example.app 1.0
+  store_app "From Store" com.example.store 1234
+  export STUB_DEFAULTS_DIR=$sandbox/defaults
+  mkdir -p "$STUB_DEFAULTS_DIR"
+  printf '<plist version="1.0"><dict><key>ShowPathbar</key><true/></dict></plist>\n' >"$STUB_DEFAULTS_DIR/com.apple.finder.plist"
   run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "Skip for now" "brew: app Example App (cask example-app)" "Setup complete"
+  assert_order "$out" "Skip for now" "brew: app Example App (cask example-app)" "App Store app From Store" "VS Code extension me.extension" \
+    "Show the path bar in Finder" "Setup complete"
   assert_not_contains "$out" "can't take over"
 }
 
@@ -413,8 +428,8 @@ test_hand_apps_are_not_asked_about_by_setups_install_everything() {
 
 # Captures a first Mac with setup into a new state repo at $state, keeping jq
 # on that Mac only, then has apply add Example App, an App Store app and a
-# changed setting to all Macs, keep the app Second on that Mac only, and
-# ignore an extension and the app Updates.
+# changed setting to all Macs, keep the app Second and an extension on that
+# Mac only, and ignore the app Updates.
 first_mac() {
   use_homebrew
   printf 'hello\njq\n' >"$HOMEBREW_MAC/formulae"
@@ -435,7 +450,7 @@ first_mac() {
   run_tty "$down" https://git.example.org/me/new '' '' '' e "$down " n y -- "$harness" setup
   assert_status 0
   assert_order "$out" "✔ This Mac is captured in" "Next, run \`macelium apply\`. It goes through what still differs on this Mac,"
-  run_tty e m l i m i e m y y -- "$tool" apply
+  run_tty e m l i m l e m y y -- "$tool" apply
   assert_status 0
 }
 
@@ -448,8 +463,8 @@ brew "mas"
 cask "example-app"
 mas "From Store", id: 1234' ]] || fail "Brewfile: $(git -C "$sandbox/new.git" show HEAD:Brewfile)"
   assert_contains <(git -C "$sandbox/new.git" show HEAD:macos.sh) "setting com.apple.finder ShowPathbar bool true"
-  [[ $(cat "$(local_brewfile)") == $'brew "jq"\ncask "second"' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
-  [[ $(cat "$(record)") == $'app:com.example.updates\tUpdates\nvscode:me.extension\tme.extension' ]] || fail "ignored: $(cat "$(record)")"
+  [[ $(cat "$(local_brewfile)") == $'brew "jq"\ncask "second"\nvscode "me.extension"' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
+  [[ $(cat "$(record)") == $'app:com.example.updates\tUpdates' ]] || fail "ignored: $(cat "$(record)")"
   local name
   for name in jq second updates extension; do
     if git -C "$sandbox/new.git" grep -iwq "$name" HEAD; then fail "the state repo names $name"; fi

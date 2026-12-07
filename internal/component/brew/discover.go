@@ -27,12 +27,11 @@ var appleApps = []string{
 }
 
 // newItem is an item for e, which this Mac has and neither Brewfile lists.
-func newItem(env *component.Env, e entry, summary string, as component.Ignored) component.Item {
+func newItem(env *component.Env, e entry, summary string) component.Item {
 	item := component.Item{
 		Component: name, Kind: component.Unlisted, Key: e.key(),
 		Current: "installed", Declared: "not listed", Source: env.Brewfile, Summary: summary,
 		Resolutions: []component.Resolution{component.AdoptAll, component.AdoptLocal},
-		Ignored:     as,
 	}
 	item.Noun = entryNoun(item)
 	return item
@@ -52,9 +51,7 @@ func (c *Component) storeApps(env *component.Env, cs *census) []component.Item {
 		if name == "" {
 			name = a.storeID
 		}
-		as := a.asIgnored()
-		as.Name = name
-		item := newItem(env, entry{"App", name}, storeAppLabel+" "+name, as)
+		item := newItem(env, entry{"App", name}, storeAppLabel+" "+name)
 		c.storeIDs[item.Key] = a.storeID
 		items = append(items, item)
 	}
@@ -62,13 +59,10 @@ func (c *Component) storeApps(env *component.Env, cs *census) []component.Item {
 }
 
 // What an App Store app and a VS Code extension are called where a row names
-// their kind, and the prefixes of the keys in the ignored record, before an
-// App Store ID and a bundle ID.
+// their kind.
 const (
 	storeAppLabel  = "App Store app"
 	extensionLabel = "VS Code extension"
-	masKey         = "mas:"
-	appKey         = "app:"
 )
 
 var (
@@ -106,7 +100,7 @@ func extensions(env *component.Env, brewfiles string) ([]component.Item, string)
 		if id = strings.ToLower(id); !ok || word != "vscode" || wholeName(id).MatchString(code) {
 			continue
 		}
-		item := newItem(env, entry{"VSCode Extension", id}, extensionLabel+" "+id, component.Ignored{Key: "vscode:" + id, Name: id})
+		item := newItem(env, entry{"VSCode Extension", id}, extensionLabel+" "+id)
 		item.Resolutions = append(item.Resolutions, component.Restore)
 		item.Destructive = true
 		items = append(items, item)

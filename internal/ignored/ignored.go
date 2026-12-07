@@ -1,6 +1,6 @@
 // Package ignored is this Mac's record of what it ignores,
-// ~/.config/macelium/ignored: a line each, its key, a tab, and its name as
-// shown to the operator.
+// ~/.config/macelium/ignored: an app's line each, its key, a tab, and its
+// name as shown to the operator.
 package ignored
 
 import (
@@ -11,12 +11,21 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 )
 
+// appKey starts each key, before the app's bundle ID.
+const appKey = "app:"
+
+// App is how the app with a bundle ID is recorded.
+func App(bundleID, name string) component.Ignored {
+	return component.Ignored{Key: appKey + bundleID, Name: name}
+}
+
 // File returns the path of the record.
 func File(home string) string {
 	return filepath.Join(home, ".config/macelium/ignored")
 }
 
-// Read returns what the record holds, in its order, none without a record.
+// Read returns the apps the record holds, in its order, none without a
+// record. A line for anything else has no effect, and the next write drops it.
 func Read(home string) ([]component.Ignored, error) {
 	text, err := component.ReadText(File(home))
 	if err != nil {
@@ -24,7 +33,7 @@ func Read(home string) ([]component.Ignored, error) {
 	}
 	var out []component.Ignored
 	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) == "" {
+		if !strings.HasPrefix(line, appKey) {
 			continue
 		}
 		key, name, _ := strings.Cut(line, "\t")

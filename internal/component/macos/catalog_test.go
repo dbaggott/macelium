@@ -68,17 +68,17 @@ func TestACatalogSettingIsAnItemOnlyWhenChangedAndNamedByNoList(t *testing.T) {
 		}
 		item := c.macos.Items[0]
 		if item.Kind != component.Unlisted || item.Noun != component.Setting || item.Summary != "Show the bar: on (macOS default: off)" ||
-			item.Ignored != (component.Ignored{Key: "macos:com.example.d:bar", Name: "Show the bar"}) ||
+			item.Offers(component.Ignore) ||
 			!slices.Equal(item.Resolutions, []component.Resolution{component.AdoptLocal, component.AdoptAll}) {
 			t.Errorf("%s: item %+v", tc.name, item)
 		}
 	}
 }
 
-func TestAPerHostCatalogSettingIsReadWrittenAndIgnoredAsPerHost(t *testing.T) {
+func TestAPerHostCatalogSettingIsReadAndWrittenAsPerHost(t *testing.T) {
 	c, env := catalogComponent(t, "", barOn, "")
 	c.Check(env, false)
-	if len(c.macos.Items) != 1 || c.macos.Items[0].Ignored.Key != "macos:current-host:com.example.d:bar" {
+	if len(c.macos.Items) != 1 {
 		t.Fatalf("check %+v", c.macos)
 	}
 	if _, refused, err := c.AdoptLocal(&componenttest.Executor{}, env, c.macos.Items); err != nil || len(refused) != 0 {

@@ -60,11 +60,11 @@ func (c *Component) handApps(env *component.Env, cs *census) []component.Item {
 // install over apps. Once it is listed, Homebrew takes them over, or, when
 // they are of another version, does what its question was answered.
 func handItem(env *component.Env, m handMatch, apps []macApp) component.Item {
-	item := newItem(env, entry{"cask", m.cask.Token}, "app "+appName(m.app.path)+" (cask "+m.cask.Token+")", m.app.asIgnored())
+	item := newItem(env, entry{"cask", m.cask.Token}, "app "+appName(m.app.path)+" (cask "+m.cask.Token+")")
 	item.Noun = component.App
 	added := item
+	item.Ignored = m.app.asIgnored()
 	added.Kind, added.Current, added.Declared = component.Missing, "not installed", "listed"
-	added.Ignored = component.Ignored{}
 	added.Resolutions = []component.Resolution{component.Restore, component.AdoptLocal}
 	if !m.cask.AutoUpdates {
 		askIfDifferent(&added, apps, m.cask.Version)

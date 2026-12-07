@@ -117,9 +117,10 @@ jobs:
       # A1 and A2 of https://github.com/dbaggott/macelium/issues/50, on the
       # runner the step above bootstrapped from the example, with its bare
       # repo as the remote. The runner's own Homebrew packages are listed for
-      # this Mac only first, in Brewfile.local, and its other apps,
-      # VS Code extensions and changed macOS settings ignored, so plan finds
-      # nothing before the drift is made, and nothing after it is resolved. Each apply runs
+      # this Mac only first, in Brewfile.local, as are its VS Code extensions
+      # and, in macos.local.sh, its macOS settings, and its other apps are
+      # ignored, so plan finds nothing before the drift is made, and nothing
+      # after it is resolved. Each apply runs
       # under expect, which answers each item by the label of the choice
       # its rules name for it, and fails on an item no rule names. The
       # planted tokens are made here, never committed to this repo, and once
@@ -281,7 +282,8 @@ jobs:
           mkdir -p "$overlays"
           brew bundle dump --file=- --formula --cask --tap |
             { grep -v -e '^brew "hello"$' -e '"dbaggott/tap' || true; } >"$overlays/Brewfile.local"
-          .github/ignore-installed.sh
+          .github/settle-installed.sh
+          cp "$overlays/macos.local.sh" "$RUNNER_TEMP/macos.local.sh"
           status=$(plan_status "$RUNNER_TEMP/plan-before.log")
           [[ $status == 0 ]] || { cat "$RUNNER_TEMP/plan-before.log"; fail "before any change, plan exited $status"; }
 
@@ -307,7 +309,7 @@ jobs:
           [[ $lines == "+cask \"$cask\""$'\n-greeting = "hello from the macelium example"\n+greeting = "howdy from CI"' ]] ||
             fail "A1: the commit's Brewfile and chezmoi data lines: $lines"
           [[ $(git --git-dir="$remote" show "main:$plain_source") == "$(cat "$plain")" ]] || fail "A1: the commit's plain dotfile differs from this Mac's"
-          [[ $(cat "$overlays/macos.local.sh") == "setting $domain greeting string howdy" ]] ||
+          [[ $(cat "$overlays/macos.local.sh") == "$(cat "$RUNNER_TEMP/macos.local.sh" - <<<"setting $domain greeting string howdy")" ]] ||
             fail "A1: macos.local.sh: $(cat "$overlays/macos.local.sh")"
           [[ $(defaults read "$domain" colors | tr -d ' \n') == '(red,green)' ]] || fail "A1: colors is $(defaults read "$domain" colors)"
           brew list --cask "$cask" >/dev/null || fail "A1: $cask was uninstalled"
@@ -508,8 +510,8 @@ jobs:
           # the runner, gitleaks scans the staged capture, then the review,
           # the scan of the commit to push, the push and connecting the Mac. Then
           # plan finds nothing to list in the Homebrew or files sections, the
-          # runner's App Store apps and VS Code extensions, which setup
-          # does not capture, being ignored.
+          # runner's other apps, which setup does not capture, being ignored,
+          # and its VS Code extensions listed in Brewfile.local.
           # Upgrades available are left out: they follow Homebrew's
           # releases, not what setup captured. Its runs skip brew bundle's
           # upgrades: the Brewfile is the runner's own, so they would upgrade
@@ -539,7 +541,7 @@ jobs:
             exit 1
           }
 
-          .github/ignore-installed.sh
+          .github/settle-installed.sh
           plan="$RUNNER_TEMP/a1-plan.log"
           status=0
           script -q /dev/null macelium plan </dev/null | tr -d '\r' | tee "$plan" || status=$?
