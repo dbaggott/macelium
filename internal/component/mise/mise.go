@@ -23,10 +23,9 @@ type Component struct {
 }
 
 var (
-	_ component.Restorer     = (*Component)(nil)
-	_ component.Adopter      = (*Component)(nil)
-	_ component.LocalAdopter = (*Component)(nil)
-	_ component.Overrider    = (*Component)(nil)
+	_ component.Restorer = (*Component)(nil)
+	_ component.Adopter  = (*Component)(nil)
+	_ component.Recorder = (*Component)(nil)
 )
 
 func New() component.Component { return &Component{} }
@@ -71,7 +70,7 @@ func item(line string) component.Item {
 	}
 	it := component.Item{
 		Component: name, Kind: component.Missing, Key: "mise:" + line,
-		Current: "not installed", Summary: line,
+		Current: "not installed", Summary: line, Noun: component.Tool,
 	}
 	if len(fields) >= 2 {
 		it.Key, it.Declared = "mise:"+fields[0]+"@"+fields[1], fields[1]
@@ -83,6 +82,7 @@ func item(line string) component.Item {
 	if len(fields) >= 4 {
 		it.Declared = fields[3]
 	}
+	it.Title = "mise tool " + tool(it)
 	return it
 }
 
@@ -239,24 +239,27 @@ func Install(x component.Executor, env *component.Env, specs ...string) string {
 }
 
 // Restore runs mise install: for every missing runtime when every item
-// found is chosen, as before triage, else for each runtime items name. A
-// runtime whose local request is gone, as restoring the shared request
-// removes it, installs what the config requests now.
-func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
+// found is chosen, else for each runtime decisions name. A runtime whose local
+// request is gone, as following the state repo removes it, installs what the
+// config requests now.
+func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
 	var specs []string
-	if len(items) < len(c.mise.Items) {
-		if len(items) == 0 {
+	every := !slices.ContainsFunc(c.mise.Items, func(item component.Item) bool {
+		return !slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Key == item.Key })
+	})
+	if !every {
+		if len(decisions) == 0 {
 			return nil
 		}
-		for _, item := range items {
-			spec := strings.TrimPrefix(item.Key, "mise:")
-			if item.Override != nil {
-				local, err := requested(env.Home, localConfig(env.Home), tool(item))
+		for _, d := range decisions {
+			spec := strings.TrimPrefix(d.Key, "mise:")
+			if d.Override != nil {
+				local, err := requested(env.Home, localConfig(env.Home), tool(d.Item))
 				if err != nil {
 					return err
 				}
 				if local == "" {
-					spec = tool(item)
+					spec = tool(d.Item)
 				}
 			}
 			specs = append(specs, spec)
@@ -266,34 +269,6 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		return errors.New(failed + " failed")
 	}
 	return nil
-}
-
-// editLocal edits this Mac's own config with edit, for each item, writing
-// it with mode 0600 when it changed. It returns the files it wrote and the
-// items it refused.
-func editLocal(env *component.Env, items []component.Item, edit func(text string, item component.Item) (string, bool, string)) ([]string, []component.Refusal, error) {
-	path := localConfig(env.Home)
-	text, err := component.ReadText(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	var refused []component.Refusal
-	changed := false
-	for _, item := range items {
-		edited, did, why := edit(text, item)
-		if why != "" {
-			refused = append(refused, component.Refusal{Item: item, Path: path, Why: path + ": " + why})
-			continue
-		}
-		text, changed = edited, changed || did
-	}
-	if !changed {
-		return nil, refused, nil
-	}
-	if err := component.WriteOverlay(path, text); err != nil {
-		return nil, refused, err
-	}
-	return []string{path}, refused, nil
 }
 
 // dropLocalRequest deletes the line of this Mac's own config's text that
@@ -315,36 +290,59 @@ func dropLocalRequest(env *component.Env, text string, item component.Item) (str
 	return text, false, ""
 }
 
-// AdoptLocal leaves each item's runtime uninstalled on this Mac only: it
-// adds the tool to disable_tools in this Mac's own config, in place of the
-// request there for an item that config requests.
-func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	return editLocal(env, items, func(text string, item component.Item) (string, bool, string) {
-		dropped := false
-		if item.Override != nil {
-			var why string
-			if text, dropped, why = dropLocalRequest(env, text, item); why != "" {
-				return text, false, why
-			}
+// Record edits this Mac's own config, with mode 0600: it deletes the request
+// there of a tool that follows the global config or is ignored, and adds an
+// ignored one to disable_tools, or takes one ignored no more out of it.
+func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+	path := localConfig(env.Home)
+	var enable []string
+	for _, d := range decisions {
+		if d.Compared.Treatment() == component.AsIgnored && d.Outcome.Mac != component.MacIgnore {
+			enable = append(enable, tool(d.Item))
 		}
-		edited, did, why := disable(text, tool(item))
-		return edited, did || dropped, why
-	})
-}
-
-// DropOverrides removes the request of each item's tool from this Mac's own
-// config, so the global config's applies.
-func (c *Component) DropOverrides(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	return editLocal(env, items, func(text string, item component.Item) (string, bool, string) {
-		return dropLocalRequest(env, text, item)
-	})
+	}
+	var written []string
+	if len(enable) > 0 {
+		if err := Enable(env.Home, enable); err != nil {
+			return nil, nil, err
+		}
+		written = []string{path}
+	}
+	before, err := component.ReadText(path)
+	if err != nil {
+		return written, nil, err
+	}
+	text := before
+	var refused []component.Refusal
+	for _, d := range decisions {
+		edited, why := text, ""
+		// A request macelium can't delete is one disable_tools still turns off.
+		if x := d.Compared.Exception(); x != nil && x.As == component.AsLocal && !x.Stuck {
+			edited, _, why = dropLocalRequest(env, text, d.Item)
+		}
+		if why == "" && d.Outcome.Mac == component.MacIgnore {
+			edited, _, why = disable(edited, tool(d.Item))
+		}
+		if why != "" {
+			refused = append(refused, component.Refusal{Item: d.Item, Path: path, Why: path + ": " + why})
+			continue
+		}
+		text = edited
+	}
+	if text == before {
+		return written, refused, nil
+	}
+	if err := component.WriteOverlay(path, text); err != nil {
+		return written, refused, err
+	}
+	return []string{path}, refused, nil
 }
 
 // Touches returns the global config's source, relative to the checkout,
 // which every adoption of a runtime for all Macs writes.
-func (c *Component) Touches(env *component.Env, items []component.Item) []string {
+func (c *Component) Touches(env *component.Env, decisions []component.Decision) []string {
 	source, why := dotfiles.PlainSource(env, sharedConfig(env.Home))
-	if why != "" || len(items) == 0 {
+	if why != "" || len(decisions) == 0 {
 		return nil
 	}
 	rel, err := filepath.Rel(env.Repo, source)
@@ -363,12 +361,12 @@ func (c *Component) Touches(env *component.Env, items []component.Item) []string
 // reads it, is not one version, such as a table, which unuse would remove
 // whole, or whose unuse removed nothing, as mise reports that only as a
 // warning.
-func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
+func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var refused []component.Refusal
 	source, why := dotfiles.PlainSource(env, sharedConfig(env.Home))
 	if why != "" {
-		for _, item := range items {
-			refused = append(refused, component.Refusal{Item: item, Why: why})
+		for _, d := range decisions {
+			refused = append(refused, component.Refusal{Item: d.Item, Why: why})
 		}
 		return refused, nil
 	}
@@ -382,7 +380,8 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 		if err != nil {
 			return err
 		}
-		for _, item := range items {
+		for _, d := range decisions {
+			item := d.Item
 			request, err := requested(env.Home, path, tool(item))
 			if err != nil {
 				return err

@@ -117,7 +117,6 @@ var (
 	_ component.Restorer      = (*Component)(nil)
 	_ component.Preparer      = (*Component)(nil)
 	_ component.SelfUpgrader  = (*Component)(nil)
-	_ component.Overrider     = (*Component)(nil)
 	_ component.UpgradeHolder = (*Component)(nil)
 )
 
@@ -466,7 +465,14 @@ func (c *Component) findMissing(env *component.Env, d declarations, brewfiles st
 				item.Key = e.key()
 				item.Noun = entryNoun(item)
 				item.Current = "not " + m[2]
+				if needsInstall(m[2]) && item.Noun == "" {
+					item.Noun = component.Package
+				}
 				item.Source, item.Local = src.ofItem(item, d.shared.String(), e.name)
+				// What is declared of something this Mac has is how it needs to be.
+				if !needsInstall(m[2]) {
+					item.Declared = m[2]
+				}
 				overriddenItem(env, d, &item)
 			}
 			items = append(items, item)
@@ -475,6 +481,12 @@ func (c *Component) findMissing(env *component.Env, d declarations, brewfiles st
 		return nil, run.Failure("brew bundle check --no-upgrade", out, status)
 	}
 	return items, ""
+}
+
+// needsInstall reports whether needs, what brew bundle check says an entry
+// needs to be, is for something this Mac lacks.
+func needsInstall(needs string) bool {
+	return strings.HasPrefix(needs, "installed") || needs == "tapped"
 }
 
 // addMissing adds missing, which findMissing returned, settled by what this
@@ -491,7 +503,7 @@ func (c *Component) addMissing(env *component.Env, inv *inventory, d declaration
 	}
 	for _, item := range missing {
 		needs := strings.TrimPrefix(item.Current, "not ")
-		absent := strings.HasPrefix(needs, "installed") || needs == "tapped"
+		absent := needsInstall(needs)
 		keep, share := false, false
 		if edit, current, ok := keepEdit(item, needs); ok && item.Override != nil {
 			word, name, _ := leaveEntry(item)
@@ -506,7 +518,7 @@ func (c *Component) addMissing(env *component.Env, inv *inventory, d declaration
 			m.ByHand, m.Absent, m.Stays = copies.byHand, !copies.byHand, true
 			// What removing the entry leaves to ignore is the copy.
 			if copies.record.Key != "" {
-				m.Ignore = copies.record
+				m.Copy, m.Ignore = true, copies.record
 			}
 		}
 	}
@@ -1165,16 +1177,23 @@ func mentions(text string, e entryRef) bool {
 // every missing item not chosen, every one in keptOut, and those of the
 // ignored apps, then pins each
 // entry chosen whose package is not pinned and that the Brewfiles still list
-// with pin: true, then makes each destructive restore chosen: uninstalls
-// the unlisted extensions, then the packages, then untaps the unlisted
-// taps. An item chosen to restore the shared value has had this Mac's
-// override removed already, so the Brewfiles say whether its entry is still
-// pinned. A step that fails stops none of the rest but the pin of what failed
-// to install, and, when brew bundle did, the destructive restores, since what
+// with pin: true, then removes what no Brewfile lists: uninstalls the
+// extensions, then the packages, then untaps the taps. An item that follows
+// the state repo has had its Brewfile.local entry removed already, so the
+// Brewfiles say whether its entry is still pinned. A step that fails stops none of the rest but the pin of what failed
+// to install, and, when brew bundle did, the uninstalls, since what
 // failed to install may be what replaces a package to uninstall.
-func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
+func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
 	chosen := map[string]bool{}
-	for _, item := range items {
+	// Those brew bundle or brew pin restores, and those to uninstall.
+	var items, removing []component.Item
+	for _, d := range decisions {
+		item := d.Item
+		if d.Removes() {
+			removing = append(removing, item)
+		} else {
+			items = append(items, item)
+		}
 		chosen[item.Key] = true
 		if why, held := c.heldLate[item.Key]; held {
 			x.Warn(why)
@@ -1207,7 +1226,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	for _, item := range items {
 		kind, _, _ := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
 		word, name, ok := leaveEntry(item)
-		if why, left := skipped[entryRef{word, name}]; ok && left && pinFlags[kind] == "" && item.Kind != component.Unlisted {
+		if why, left := skipped[entryRef{word, name}]; ok && left && pinFlags[kind] == "" {
 			x.Warn(strings.TrimSuffix(item.Summary, ".") + " was not restored: brew bundle would also have restored " + strings.TrimSuffix(why, ".") + ", which was not chosen")
 		}
 	}
@@ -1216,19 +1235,17 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 		x.FailedStep("brew pin", err.Error())
 	}
 	if !ok {
-		for _, item := range items {
-			if item.Kind == component.Unlisted {
-				x.NotRun("uninstall " + item.Summary)
-			}
+		for _, item := range removing {
+			x.NotRun("uninstall " + item.Summary)
 		}
 		return nil
 	}
 	// First, while the editor that uninstalls them is there.
-	c.uninstallExtensions(x, items)
+	c.uninstallExtensions(x, removing)
 	for _, taps := range []bool{false, true} {
-		for _, item := range items {
+		for _, item := range removing {
 			word, name, ok := itemEntry(item)
-			if item.Kind != component.Unlisted || !ok || word == "vscode" || (word == "tap") != taps {
+			if !ok || word == "vscode" || (word == "tap") != taps {
 				continue
 			}
 			argv := []string{"brew", "uninstall", name}
@@ -1377,6 +1394,19 @@ func (c *Component) skipIgnored(entries []entryRef) {
 		}
 		if list != "" && name != "" && !strings.ContainsAny(name, " \t") && !slices.Contains(strings.Fields(os.Getenv(list)), name) {
 			addSkips(list, []string{name})
+		}
+	}
+}
+
+// unskip has every brew bundle from here on install entries again, which this
+// Mac no longer ignores.
+func (c *Component) unskip(entries []entryRef) {
+	in := func(e entryRef) bool { return slices.ContainsFunc(entries, e.skippedAs) }
+	c.recorded = slices.DeleteFunc(slices.Clone(c.recorded), in)
+	for _, e := range entries {
+		list := map[string]string{"brew": formulaSkip, "cask": caskSkip, "tap": tapSkip}[e.word]
+		if names := strings.Fields(os.Getenv(list)); list != "" && slices.Contains(names, e.bundleName()) {
+			os.Setenv(list, strings.Join(slices.DeleteFunc(names, func(n string) bool { return n == e.bundleName() }), " "))
 		}
 	}
 }

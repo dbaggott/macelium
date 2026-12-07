@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -23,38 +22,6 @@ func (s *Session) requireIgnored() bool {
 		return false
 	}
 	return true
-}
-
-// ignore records items as ignored on this Mac, has every component protect
-// them, and returns overlays with the record when that wrote it.
-func (s *Session) ignore(items []component.Ignored, overlays []string) ([]string, error) {
-	wrote, err := ignored.Add(s.home, items)
-	if !wrote || err != nil {
-		return overlays, err
-	}
-	overlays = s.wrote(overlays, []string{ignored.File(s.home)})
-	for _, c := range s.components {
-		if p, ok := c.(component.IgnoredProtector); ok {
-			err = errors.Join(err, p.ProtectIgnored(s.env()))
-		}
-	}
-	return overlays, err
-}
-
-// ignoreLeftovers records as ignored what c says this Mac still has of
-// items, whose declarations were removed, so no later check offers to add
-// it back. It returns overlays with the record when that wrote it. Not
-// finding what is left is a warning, since the removal is done.
-func (s *Session) ignoreLeftovers(c component.Component, items []component.Item, overlays []string) ([]string, error) {
-	f, ok := c.(component.LeftoverFinder)
-	if !ok {
-		return overlays, nil
-	}
-	left, err := f.Leftovers(s.env(), items)
-	if err != nil {
-		s.warn("could not tell which of the removed packages' apps to ignore on this Mac: " + err.Error())
-	}
-	return s.ignore(left, overlays)
 }
 
 // ignoredEntry is something this Mac ignores: an item of the record, with its

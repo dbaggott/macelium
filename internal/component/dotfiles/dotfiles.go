@@ -43,17 +43,17 @@ type Component struct {
 	// The targets on this Mac that chezmoi never wrote, which differ from
 	// the state repo's.
 	unwritten map[string]bool
-	// What AdoptLocal and Merge left FinishAdopting to write, by target.
+	// What Record and Merge left FinishAdopting to write, by target.
 	moved  map[string]movedLines
 	merged map[string]mergedFile
 }
 
 var (
-	_ component.Restorer     = (*Component)(nil)
-	_ component.Adopter      = (*Component)(nil)
-	_ component.LocalAdopter = (*Component)(nil)
-	_ component.Describer    = (*Component)(nil)
-	_ component.Merger       = (*Component)(nil)
+	_ component.Restorer  = (*Component)(nil)
+	_ component.Adopter   = (*Component)(nil)
+	_ component.Recorder  = (*Component)(nil)
+	_ component.Describer = (*Component)(nil)
+	_ component.Merger    = (*Component)(nil)
 )
 
 func New() component.Component { return &Component{} }
@@ -161,9 +161,9 @@ func staleConfig(source string) component.Item {
 	return component.Item{
 		Component: name, Kind: component.Modified, Key: staleConfigKey,
 		Current: "rendered from an older config template", Declared: "the config template as it is",
-		Source:      source,
-		Summary:     "chezmoi's config is from an older config template (undecided: Restore runs `chezmoi init`, which can ask the template's questions)",
-		Resolutions: []component.Resolution{component.Restore}, Prompts: true,
+		Source:  source,
+		Summary: "chezmoi's config is from an older config template (undecided: Restore runs `chezmoi init`, which can ask the template's questions)",
+		Prompts: true,
 	}
 }
 
@@ -227,7 +227,6 @@ func (c *Component) Check(env *component.Env, full bool) {
 			}
 			it, here, there := inspect(env, line, source, unwritten)
 			if it.Kind == component.Pending {
-				it.Resolutions = []component.Resolution{component.Restore}
 				jobs = append(jobs, component.Job{ID: it.Key, Name: line[3:]})
 			} else {
 				if here.CanShare && sourceKind(it.Source) == plainFile {
@@ -285,10 +284,11 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 // item found is chosen and no target is an app's, else naming only theirs.
 // The scripts are left out of that, then each runs as a step of its own. A
 // failure stops nothing after it, but for the config's, which the rest reads.
-func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
+func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
 	var targets, scripts []component.Item
 	stale := false
-	for _, item := range items {
+	for _, d := range decisions {
+		item := d.Item
 		switch {
 		case item.Key == staleConfigKey:
 			stale = true

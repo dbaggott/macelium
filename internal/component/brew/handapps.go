@@ -63,17 +63,15 @@ func (c *Component) handApps(env *component.Env, inv *inventory, cs *census) {
 func handItem(env *component.Env, m handMatch, apps []macApp) component.Item {
 	item := newItem(env, entry{"cask", m.cask.Token}, "app "+appName(m.app.path)+" (cask "+m.cask.Token+")")
 	item.Noun = component.App
-	added := item
-	added.Kind, added.Current, added.Declared = component.Missing, "not installed", "listed"
-	added.Resolutions = []component.Resolution{component.Restore, component.AdoptLocal}
 	if !m.cask.AutoUpdates {
+		added := item
 		askIfDifferent(&added, apps, m.cask.Version)
+		item.AddedQuestion, item.Replace = added.Question, added.Replace
 	}
-	item.Added = &added
 	// Adopting an app that only shares its file name with the cask's would
 	// have a later upgrade replace it, so the operator sees what it is first.
 	sure, _ := m.cask.namesID(m.app.id)
-	item.Alone = added.Question != "" || !sure
+	item.Alone = item.AddedQuestion != "" || !sure
 	item.Description = m.cask.Desc
 	return item
 }

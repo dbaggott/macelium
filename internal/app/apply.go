@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -77,7 +78,7 @@ func (s *Session) Apply() int {
 type ending struct {
 	finished, nothing bool
 	status            int
-	decisions         []decision
+	decisions         []component.Decision
 }
 
 // reconcile brings this Mac and the state repo, once reached, in line. It
@@ -108,17 +109,17 @@ func (s *Session) reconcile() ending {
 		}
 		return ending{status: s.stopBefore(err)}
 	}
-	t, status, ok := s.triage(s.triageEntries(), warnings)
+	if !s.anyDiffers(warnings) {
+		return ending{finished: true, nothing: true}
+	}
+	decisions, status, ok := s.triage()
 	if !ok {
-		return ending{finished: t.nothing, nothing: t.nothing, status: status}
+		return ending{status: status}
 	}
-	if t.upgrade() && len(t.heldBack) > 0 {
-		s.holdBack(t.heldBack)
-	}
-	if !s.execute(t.decisions, t.upgrades) {
+	if !s.execute(decisions) {
 		return ending{status: 1}
 	}
-	return ending{finished: true, decisions: t.decisions}
+	return ending{finished: true, decisions: decisions}
 }
 
 // settleUnpushed asks what to do with the commits the upstream lacks, if
@@ -230,25 +231,10 @@ func (s *Session) updateCheckout() error {
 	return nil
 }
 
-// triaged is what triage's questions decided: an entry's decisions, and
-// the upgrades chosen and held back.
-type triaged struct {
-	decisions          []decision
-	upgrades, heldBack []component.Item
-	// nothing is a Mac with nothing to decide or run.
-	nothing bool
-}
-
-// upgrade reports whether brew bundle may upgrade: some upgrade was chosen.
-func (t triaged) upgrade() bool { return len(t.upgrades) > 0 }
-
-// triage says in a line what differs, goes through it a section at a time
-// (sections.go), asks about the upgrades, checks that the decisions can be
-// carried out, and asks to go ahead.
-// ok is false when nothing is to run, with status the exit status, having
-// said why.
-func (s *Session) triage(entries []entry, warnings []string) (t triaged, status int, ok bool) {
-	secs, silent := sections(entries)
+// anyDiffers says in a line what differs, then the warnings, and reports
+// whether there is anything to decide or run.
+func (s *Session) anyDiffers(warnings []string) bool {
+	secs, silent := sections(s.triageItems())
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
 	differs := len(secs)+len(silent)+len(upgrades) > 0
@@ -263,39 +249,41 @@ func (s *Session) triage(entries []entry, warnings []string) (t triaged, status 
 		s.println(noChangesLine)
 	}
 	s.printPlanWarnings(warnings)
-	if !differs {
-		t.nothing = true
-		return t, 0, false
-	}
-	decisions, status, ok := s.decide(secs, silent)
+	return differs
+}
+
+// triage is Reconcile: it goes through what the checks found a section at a
+// time (sections.go), asks about the upgrades, checks that the decisions can be
+// carried out, and asks to go ahead. It returns a decision for each item and
+// job. ok is false when nothing is to run, with status the exit status, having
+// said why.
+func (s *Session) triage() (decisions []component.Decision, status int, ok bool) {
+	decisions, status, ok = s.decide(sections(s.triageItems()))
 	if !ok {
-		return t, status, false
+		return nil, status, false
 	}
-	if len(upgrades) > 0 {
+	var upgrades []component.Decision
+	if items := s.upgradeItems(); len(items) > 0 {
 		var answer string
-		if t.upgrades, t.heldBack, answer, ok = s.askUpgrades(upgrades); !ok {
-			return t, 1, false
+		if upgrades, answer, ok = s.askUpgrades(items); !ok {
+			return nil, 1, false
 		}
-		s.recordUpgrades(upgrades, answer, t.upgrades, t.heldBack)
+		s.recordUpgrades(upgrades, answer)
 	}
 	if decisions, ok = s.checkAppManagement(decisions); !ok {
-		return t, 1, false
+		return nil, 1, false
 	}
 	s.recordDecisions(decisions)
-	t.decisions = decisions
-	changes := t.upgrade()
-	for _, d := range decisions {
-		changes = changes || d.choice != component.Skip
-	}
-	if !changes {
+	all := append(decisions, upgrades...)
+	if !slices.ContainsFunc(all, func(d component.Decision) bool { return !d.Undecided() }) {
 		s.println("\nNo changes made.")
 		s.recordEnd("Outcome: no changes made.")
-		return t, 0, false
+		return nil, 0, false
 	}
 	// A skipped item a restore would still change, or an adopted one no edit
 	// can stop it changing, stops before anything runs.
-	refused := s.cannotSkip(decisions, component.Skip)
-	for _, r := range s.cannotSkip(decisions, component.AdoptAll, component.AdoptLocal) {
+	refused := s.cannotSkip(decisions, component.Decision.Undecided)
+	for _, r := range s.cannotSkip(decisions, keeps) {
 		if noEdit(r) {
 			refused = append(refused, r)
 		}
@@ -308,34 +296,34 @@ func (s *Session) triage(entries []entry, warnings []string) (t triaged, status 
 		s.recordRefusals("A restore would still change these, which were skipped, or adopted with no edit that can stop it:", refused)
 		s.println("\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:")
 		s.println(component.Indent(strings.Join(lines, "\n")))
-		s.println("brew bundle cannot be kept from them. Choose \"" + choiceLabel(component.Restore, s.stateRepoName()) + "\" for them, or edit the Brewfile yourself, then run macelium apply again.")
+		s.println("brew bundle cannot be kept from them. Choose to install them, or edit the Brewfile yourself, then run macelium apply again.")
 		s.printStopped("no changes made")
-		return t, 1, false
+		return nil, 1, false
 	}
 	if err := s.uncommitted(decisions); err != nil {
-		return t, s.stopBefore(err), false
+		return nil, s.stopBefore(err), false
 	}
-	s.printReady(decisions, t.upgrades, t.heldBack)
+	s.printReady(all)
 	// With nothing highlighted, an Enter typed ahead, as after an answering
 	// letter, cannot go ahead before the summary is read.
 	if answer := s.confirmAs("Go ahead?", "Go ahead", "Stop, change nothing", term.NoDefault); answer != 0 {
 		s.record("Go ahead? " + answerWord(answer))
 		s.println("No changes made.")
 		s.recordEnd("Outcome: no changes made.")
-		return t, 0, false
+		return nil, 0, false
 	}
 	s.record("Go ahead? yes")
-	return t, 0, true
+	return all, 0, true
 }
 
 // touches returns the components with something to write in the state repo
 // for decisions, and the paths they write, relative to the checkout.
-func (s *Session) touches(decisions []decision) (adopting []component.Component, paths []string) {
+func (s *Session) touches(decisions []component.Decision) (adopting []component.Component, paths []string) {
 	for _, c := range s.components {
 		if a, ok := c.(component.Adopter); ok {
-			if items := forAllMacs(decisions, c); len(items) > 0 {
+			if writing := only(of(c, decisions), component.Decision.WritesRepo); len(writing) > 0 {
 				adopting = append(adopting, c)
-				paths = append(paths, a.Touches(s.env(), items)...)
+				paths = append(paths, a.Touches(s.env(), writing)...)
 			}
 		}
 	}
@@ -344,7 +332,7 @@ func (s *Session) touches(decisions []decision) (adopting []component.Component,
 
 // uncommitted returns the problem that uncommitted changes to what decisions
 // would write in the state repo are, or nil with none.
-func (s *Session) uncommitted(decisions []decision) error {
+func (s *Session) uncommitted(decisions []component.Decision) error {
 	_, paths := s.touches(decisions)
 	dirty, err := staterepo.Uncommitted(s.repo, paths)
 	if err != nil || len(dirty) == 0 {

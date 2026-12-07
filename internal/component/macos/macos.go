@@ -59,13 +59,13 @@ type Component struct {
 	// The keys of the items a restore writes, or nil for every setting
 	// that differs.
 	only map[string]bool
-	// What each item the last Check found would adopt, by key: the values
+	// What each setting the last Check found would adopt, by key: the values
 	// apply showed. Write's own check leaves it alone, so a restore that
 	// runs before the adoptions cannot change what they write.
 	adoptions map[string]adoption
 }
 
-// adoption is a setting that differs, as the list declares it, and the
+// adoption is a setting as the list declares it, and the
 // declaration of its value on this Mac, nil when no declaration says it,
 // or, for Touch ID for sudo, where touch_id_sudo is declared. comment goes
 // after the declaration of a catalog setting.
@@ -171,6 +171,13 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	c.inspectTouchID(&found)
 	c.inspectCatalog(&found)
 	c.inspectIgnored(env, &found)
+	for i := range found.shown {
+		for _, e := range c.Catalog {
+			if e.Setting().ItemKey() == found.shown[i].ID {
+				found.shown[i].Item.Title = e.Description
+			}
+		}
+	}
 	c.macos.Compare(found.mac, found.repo, nil, found.shown)
 }
 
@@ -191,7 +198,7 @@ func (c *Component) inspectTouchID(found *inventories) {
 	const on = "on"
 	mac := component.Entry{ID: touchIDKey, Value: on, Absent: c.touchIDDiffers(c.list), Ignore: ignored.TouchID()}
 	item := component.Item{
-		Component: name, Kind: component.Modified, Key: touchIDKey,
+		Component: name, Kind: component.Modified, Key: touchIDKey, Noun: component.Setting, Title: "Touch ID for sudo",
 		Current: "off", Declared: on, Source: origin.Source, Local: origin.Local,
 		Summary: "Touch ID for sudo: off → on",
 		// Keeping it off for every Mac deletes the declaration.
@@ -205,9 +212,7 @@ func (c *Component) inspectTouchID(found *inventories) {
 		// declaration would keep it on here.
 		found.repo = append(found.repo, component.Entry{ID: touchIDKey, Value: on, Ignore: ignored.TouchID(), CanRemove: !origin.Both})
 	}
-	if mac.Absent {
-		c.adoptions[touchIDKey] = adoption{touchID: origin}
-	}
+	c.adoptions[touchIDKey] = adoption{touchID: origin}
 	found.mac = append(found.mac, mac)
 	found.shown = append(found.shown, component.Shown{ID: touchIDKey, Item: item})
 }
@@ -246,6 +251,7 @@ func (c *Component) inspectCatalog(found *inventories) {
 		})
 		found.shown = append(found.shown, component.Shown{ID: key, Item: component.Item{
 			Component: name, Kind: component.Unlisted, Key: key, Summary: e.Summary(*current), Noun: component.Setting,
+			Title: e.Description, Current: e.Shown(*current),
 		}})
 		c.adoptions[key] = adoption{setting: &setting, current: current, comment: e.Description}
 	}
@@ -381,18 +387,18 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 // Restore writes the settings items name, when the plan found any: every
 // setting that differs when every setting item found is chosen, else only
 // those. It then turns on Touch ID for sudo, when its item is chosen.
-func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
-	if len(items) == 0 {
+func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
+	if len(decisions) == 0 {
 		return nil
 	}
 	x.UI().Step("macOS settings")
-	var chosen []component.Item
+	chosen := map[string]bool{}
 	touchID := false
-	for _, item := range items {
-		if item.Key == touchIDKey {
+	for _, d := range decisions {
+		if d.Key == touchIDKey {
 			touchID = true
 		} else {
-			chosen = append(chosen, item)
+			chosen[d.Key] = true
 		}
 	}
 	var err error
@@ -405,20 +411,13 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	return err
 }
 
-// writeChosen writes the settings chosen, which are every one found when
-// they number as many as the declared settings found.
-func (c *Component) writeChosen(x component.Executor, env *component.Env, chosen []component.Item) error {
-	found := 0
-	for _, item := range c.macos.Items {
-		if item.Key != touchIDKey && item.Kind == component.Modified {
-			found++
-		}
-	}
+// writeChosen writes the settings chosen, by key: every one that differs when
+// they are all that the check found, else only those.
+func (c *Component) writeChosen(x component.Executor, env *component.Env, chosen map[string]bool) error {
 	c.only = nil
-	if len(chosen) < found {
-		c.only = map[string]bool{}
-		for _, item := range chosen {
-			c.only[item.Key] = true
+	for _, item := range c.macos.Items {
+		if item.Key != touchIDKey && item.Kind == component.Modified && !chosen[item.Key] {
+			c.only = chosen
 		}
 	}
 	defer func() { c.only = nil }()

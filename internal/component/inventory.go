@@ -38,6 +38,9 @@ type Entry struct {
 	// Edited is a value with edits of the operator's own, which replacing it
 	// loses. RepoEdited is whether the state repo's has edits this Mac's lacks.
 	Edited, RepoEdited bool
+	// Copy is an app of the item's that this Mac has from elsewhere, though not
+	// the item itself, and that stays when the item's declaration goes.
+	Copy bool
 	// Stays is something macelium neither deletes nor resets to follow a state
 	// repo that lacks it.
 	Stays bool
@@ -282,7 +285,7 @@ func (c *Compared) can(r RepoAnswer, a MacAnswer, declared bool) bool {
 			return m.CannotFollow == "" || c.Difference == Same
 		}
 		// A dependency is reconciled as it is once nothing lists it.
-		return !c.OnMac() || m.Dependency || !m.Stays && len(m.NeededBy) == 0
+		return !c.OnMac() && !m.Copy || c.OnMac() && (m.Dependency || !m.Stays && len(m.NeededBy) == 0)
 	case MacLocal:
 		return c.OnMac() && m.CanKeep && (r == RepoAsIs || r == RepoRemove)
 	case MacRecorded:
@@ -319,4 +322,66 @@ func (c *Compared) costs(r RepoAnswer, a MacAnswer, declared bool) []Cost {
 		costs = append(costs, CostTakeOver)
 	}
 	return costs
+}
+
+// Decision is what Reconcile decided of an item, all that Apply takes: a
+// compared item's outcome, zero while it is undecided, or whether to run a job.
+type Decision struct {
+	Item
+	Outcome Outcome
+	Run     bool
+}
+
+// Undecided reports whether nothing is to be done about the item.
+func (d Decision) Undecided() bool { return d.Outcome == Outcome{} && !d.Run }
+
+// WritesRepo reports whether d changes what the state repo says.
+func (d Decision) WritesRepo() bool { return d.Outcome.Repo != "" && d.Outcome.Repo != RepoAsIs }
+
+// declared reports whether a state repo file has the item once d is published.
+func (d Decision) declared() bool {
+	return d.Outcome.Repo != RepoRemove && (d.Outcome.Repo != RepoAsIs || d.Compared.Repo != nil)
+}
+
+// Removes reports whether following the state repo takes the item off this
+// Mac.
+func (d Decision) Removes() bool {
+	return d.Outcome.Mac == MacFollow && !d.declared() && d.Compared.OnMac() && !d.Compared.Mac.Dependency
+}
+
+// Restores reports whether d changes what this Mac has, rather than only the
+// state repo and this Mac's records.
+func (d Decision) Restores() bool {
+	switch d.Outcome.Mac {
+	case MacFollow:
+		return d.Outcome.Repo == RepoAsIs && d.Compared.Repo != nil || d.Removes()
+	case MacRecorded:
+		return true
+	}
+	return d.Run
+}
+
+// TakesOver reports whether d lists an app installed by hand, which Homebrew
+// then takes over.
+func (d Decision) TakesOver() bool {
+	if d.Compared == nil || d.Compared.Repo != nil || d.Compared.Treatment() == AsLocal || d.Compared.Mac == nil || !d.Compared.Mac.ByHand {
+		return false
+	}
+	return d.Outcome.Mac == MacLocal || d.Outcome == Outcome{RepoMacVersion, MacFollow}
+}
+
+// Drops reports whether d leaves neither the state repo nor this Mac's own
+// records declaring the item.
+func (d Decision) Drops() bool {
+	return (d.Outcome.Mac == MacFollow || d.Outcome.Mac == MacIgnore) && !d.declared()
+}
+
+// IgnoreRecord is how d's item is recorded when it is ignored: as the state
+// repo's entry while the repo has it, and else as what this Mac has.
+func (d Decision) IgnoreRecord() Ignored {
+	c := d.Compared
+	if c.Repo != nil && (d.Outcome.Repo != RepoRemove || c.Mac == nil || c.Mac.Ignore.Key == "") {
+		return c.Repo.Ignore
+	}
+	return c.Mac.Ignore
 }

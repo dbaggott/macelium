@@ -31,33 +31,6 @@ const (
 	Pending Kind = "pending"
 )
 
-// Resolution is a way an item can be resolved.
-type Resolution string
-
-const (
-	// AdoptAll takes this Mac's value into the state repo, for every Mac.
-	AdoptAll Resolution = "adopt-all"
-	// AdoptLocal takes this Mac's value into its local overlay, for this
-	// Mac only.
-	AdoptLocal Resolution = "adopt-local"
-	// Restore brings this Mac in line with the declared value.
-	Restore Resolution = "restore"
-	// MergeBoth merges the edits this Mac and the state repo each made to
-	// an item since they last agreed, on this Mac, then adopts the merge
-	// into the state repo, for every Mac, as AdoptAll does.
-	MergeBoth Resolution = "merge-both"
-	// RestoreShared brings this Mac in line with the state repo's declared
-	// value, removing the local overlay's that overrides it.
-	RestoreShared Resolution = "restore-shared"
-	// Ignore records the item as ignored on this Mac, for every later plan
-	// and apply to leave out. An item offers it by its Ignored, not by its
-	// Resolutions.
-	Ignore Resolution = "ignore"
-	// Skip leaves the item as it is, to show again at the next plan. Every
-	// item offers it, so no item lists it.
-	Skip Resolution = "skip"
-)
-
 // Noun is what an item's choices call it.
 type Noun string
 
@@ -67,14 +40,19 @@ const (
 	Tap       Noun = "tap"
 	Extension Noun = "extension"
 	Setting   Noun = "setting"
+	Tool      Noun = "tool"
 )
 
 // Ignored is something ignored on this Mac: the key it is recorded under,
 // such as app:com.example.app, and its name as shown to the operator.
 type Ignored struct{ Key, Name string }
 
-// Item is one difference a check found.
+// Item is one difference a check found: an item that is not reconciled, or a
+// job, with what a screen shows of it, or a commit the checkout lacks.
 type Item struct {
+	// Compared is both sides of the item, and what its outcomes can be, or
+	// nil for a job or a commit.
+	Compared *Compared
 	// The component that found it.
 	Component string
 	Kind      Kind
@@ -86,22 +64,12 @@ type Item struct {
 	// Local whether it is this Mac's own rather than the state repo's.
 	Source string
 	Local  bool
-	// Summary is the item on one line, as plan lists it.
-	Summary string
-	// Noun has an unlisted item's choices add it rather than update the
-	// state repo, and a missing one's ignore or remove it. With "", they
-	// are worded as any other item's.
-	Noun Noun
-	// Ignored is how the item is recorded when it is ignored, or zero for
-	// an item that does not offer Ignore.
-	Ignored Ignored
-	// Resolutions are the ways the item can be resolved, besides Skip and
-	// Ignore. An item with no restore, or only one that restoring a whole
-	// section in apply never chooses, is undecided: plan says what to do
-	// about it, and apply asks about it on its own.
-	Resolutions []Resolution
-	// Destructive is an item whose restore removes something from this
-	// Mac, which restoring a whole section never chooses.
+	// Summary is the item on one line, as plan lists it, and Title its name
+	// over its question, in place of the Summary, or "".
+	Summary, Title string
+	Noun           Noun
+	// Destructive is a file whose restore removes it from this Mac, which
+	// restoring a whole section never chooses.
 	Destructive bool
 	// RestoreByDefault is an item asked about alone whose question
 	// defaults to its restore.
@@ -109,8 +77,8 @@ type Item struct {
 	// Prompts is an item whose restore asks questions of its own, such as
 	// chezmoi init's, which restoring a whole section never chooses.
 	Prompts bool
-	// Override is set on an item whose declared value is its local
-	// overlay's, which Restore restores.
+	// Override is set on an item whose declared value is the one saved for
+	// this Mac only, in place of the state repo's.
 	Override *Override
 	// Target is the path on this Mac of the dotfile chezmoi manages that
 	// the item is for, or "" for an item that is not one.
@@ -140,21 +108,14 @@ type Item struct {
 	// Description says what the item is, under its Summary where apply asks
 	// about it on its own, or is "".
 	Description string
-	// Added is set on an unlisted item that a TakerOver takes over once it is
-	// listed: the item it then is. When Added has a Question, choosing to add
-	// the item asks it, and its answer is carried out once the item is listed.
-	Added *Item
-	// Replace is the label of the item's Restore when that replaces this
-	// Mac's own copy of the item's app, which its AdoptLocal then keeps, or
-	// "".
-	Replace string
-}
-
-// Decided reports whether restoring a whole section chooses the item: it
-// has a restore, which neither removes anything nor asks questions of its
-// own.
-func (i Item) Decided() bool {
-	return i.Offers(Restore) && !i.Destructive && !i.Prompts
+	// Replace is the choice to replace this Mac's own copy of the item's app,
+	// when Homebrew can't take it over, or "". An unlisted item asks
+	// AddedQuestion about it once adding the item is chosen; any other's
+	// Question does.
+	Replace, AddedQuestion string
+	// FollowLabel and SkipLabel are the item's own words for giving this Mac
+	// the declared version and for skipping it, or "".
+	FollowLabel, SkipLabel string
 }
 
 // Override is what the state repo declares for an item its local overlay
@@ -162,22 +123,6 @@ func (i Item) Decided() bool {
 // state repo declares none.
 type Override struct {
 	Shared, Source string
-}
-
-// Offers reports whether the item can be resolved by r.
-func (i Item) Offers(r Resolution) bool {
-	switch r {
-	case Skip:
-		return true
-	case Ignore:
-		return i.Ignored.Key != ""
-	}
-	for _, have := range i.Resolutions {
-		if have == r {
-			return true
-		}
-	}
-	return false
 }
 
 // Result is how a check ended.
@@ -222,6 +167,43 @@ func (c *Check) Found(items []Item) {
 	if len(items) > 0 {
 		c.Result = Drift
 	}
+}
+
+// Shown is what a screen shows of the compared item, or the job, with an ID.
+type Shown struct {
+	ID   string
+	Item Item
+}
+
+// Compare ends the check with what comparing the two sides found, keeping
+// every item and job, and as its Items those unreconciled, as shown orders
+// them.
+func (c *Check) Compare(mac, repo Inventory, jobs []Job, shown []Shown) {
+	c.Keep(Compare(mac, repo), jobs, shown)
+}
+
+// Keep is Compare for items already compared, which a component with several
+// checks splits between them.
+func (c *Check) Keep(compared []Compared, jobs []Job, shown []Shown) {
+	c.Compared, c.Jobs = compared, jobs
+	byID := map[string]*Compared{}
+	for i, item := range compared {
+		byID[item.ID] = &compared[i]
+	}
+	isJob := map[string]bool{}
+	for _, job := range jobs {
+		isJob[job.ID] = true
+	}
+	var items []Item
+	for _, s := range shown {
+		if isJob[s.ID] {
+			items = append(items, s.Item)
+		} else if item, ok := byID[s.ID]; ok && !item.Reconciled {
+			s.Item.Compared = item
+			items = append(items, s.Item)
+		}
+	}
+	c.Found(items)
 }
 
 // Summaries returns the summary of each item, in order.
@@ -334,21 +316,23 @@ func Indent(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// Restorer is a component that brings this Mac in line with the state repo
-// for the items chosen Restore. apply runs each restorer in registry order.
-// A restore goes on past what fails, recording each failure and what it did
-// not run for one, or returning an error for apply to record.
+// Restorer is a component that changes this Mac: it carries out decisions that
+// have this Mac follow the state repo, removing an item the repo does not have
+// (Decision.Removes), or go back to its recorded version, and runs jobs. apply
+// runs each restorer in registry order. A restore goes on past what fails,
+// recording each failure and what it did not run for one, or returning an
+// error for apply to record.
 type Restorer interface {
-	Restore(x Executor, env *Env, items []Item) error
+	Restore(x Executor, env *Env, decisions []Decision) error
 }
 
 // TakerOver is a component whose restore of some items installs over what
-// this Mac already has. apply runs TakeOver with the items chosen Restore
-// or RestoreShared before the component's Restore, which leaves those items
-// alone, and with the Added of an item once it is listed. It returns the
-// items installed, and those refused, each as the question to ask about it
-// now, which TakeOver takes again when Restore is chosen. A step that fails
-// stops nothing.
+// this Mac already has. apply runs TakeOver with the items to restore before
+// the component's Restore, which leaves those items alone, and with an app
+// installed by hand once it is listed. It returns the items installed, and
+// those refused, each as the question to ask about it now, which TakeOver
+// takes again when replacing the app is chosen. A step that fails stops
+// nothing.
 type TakerOver interface {
 	TakeOver(x Executor, items []Item) (installed, refused []Item)
 }
@@ -361,21 +345,24 @@ type AppChanger interface {
 	ChangesApps(item Item) []string
 }
 
-// LocalAdopter is a component whose items can be adopted for this Mac
-// only: written into its local overlay, with mode 0600. It returns the
-// files it wrote, and the items it would not write line by line. Its error
-// is a file that could not be written, which stops apply.
-type LocalAdopter interface {
-	AdoptLocal(x Executor, env *Env, items []Item) (written []string, refused []Refusal, err error)
+// Recorder is a component with records on this Mac of what may differ from
+// the state repo. Record brings them in line with decisions, whose state repo
+// changes are published: MacFollow leaves no exception, MacLocal one with what
+// this Mac has now, and MacIgnore an ignored one. It writes this Mac's files
+// with mode 0600, and returns those it wrote, and the items it would not edit
+// line by line. Its error is a file that could not be written, which stops
+// apply.
+type Recorder interface {
+	Record(x Executor, env *Env, decisions []Decision) (written []string, refused []Refusal, err error)
 }
 
 // Merger is a component whose items edited on both sides can be resolved
-// by merging the two sides' edits (MergeBoth). Merge writes each item's
+// by merging the two sides' edits (RepoMerged). Merge writes each item's
 // merge into the state repo through w, leaving this Mac's file for
 // FinishAdopting to write once that is published, and returns those it
 // merged and those it refused.
 type Merger interface {
-	Merge(w StateWriter, env *Env, items []Item) (merged []Item, refused []Refusal, err error)
+	Merge(w StateWriter, env *Env, decisions []Decision) (merged []Decision, refused []Refusal, err error)
 }
 
 // StateWriter is the change set to the state repo that an adoption for
@@ -403,39 +390,12 @@ type StateWriter interface {
 type Adopter interface {
 	// Touches returns the paths, relative to the checkout, that adopting
 	// items writes, which must have no uncommitted changes first.
-	Touches(env *Env, items []Item) []string
-	// Adopt writes items under w's root, running any command, such as an
-	// editor, through x. It returns the items it would not write line by
-	// line.
-	Adopt(x Executor, w StateWriter, env *Env, items []Item) (refused []Refusal, err error)
-}
-
-// Overrider is a component whose local overlay can override the state
-// repo's declarations. DropOverrides removes from the overlay each of
-// items' declarations, with mode 0600, so the state repo's apply. It
-// returns the files it wrote, and the items it would not edit line by line.
-// apply drops them for the items chosen RestoreShared before restoring, and
-// for those adopted for every Mac once the adoption is published.
-type Overrider interface {
-	DropOverrides(x Executor, env *Env, items []Item) (written []string, refused []Refusal, err error)
-}
-
-// LeftoverFinder is a component whose missing item, once its declaration is
-// removed, may leave behind on this Mac something a later check would offer
-// to add back, such as an app that its cask did not install. Leftovers
-// returns those of items, whose removal is done, and published when it is
-// for every Mac, for apply to record as ignored. It leaves out an item still
-// declared. With an error it may still return some.
-type LeftoverFinder interface {
-	Leftovers(env *Env, items []Item) ([]Ignored, error)
-}
-
-// Unignorer is a component whose item can be added while this Mac ignores
-// it, or something it needs. Unignore deletes the records that would keep
-// this Mac from having items, which were added for every Mac and published.
-// It returns the files it wrote.
-type Unignorer interface {
-	Unignore(env *Env, items []Item) (written []string, err error)
+	Touches(env *Env, decisions []Decision) []string
+	// Adopt writes under w's root this Mac's version of each item decided
+	// RepoMacVersion, and deletes the declaration of each decided RepoRemove,
+	// running any command, such as an editor, through x. It returns the items
+	// it would not write line by line.
+	Adopt(x Executor, w StateWriter, env *Env, decisions []Decision) (refused []Refusal, err error)
 }
 
 // IgnoredProtector is a component whose restore could change an app this Mac
@@ -448,10 +408,10 @@ type IgnoredProtector interface {
 // AdoptFinisher is a component whose adopted items may need something more
 // on this Mac for the next check to find them as declared, such as the tool
 // that check reads them with, or a merged file. FinishAdopting does it, among
-// the changes to this Mac, for items written into this Mac's overlay, or into
-// the state repo and published. It records a step that fails.
+// the changes to this Mac, for decisions written into this Mac's records,
+// or into the state repo and published. It records a step that fails.
 type AdoptFinisher interface {
-	FinishAdopting(x Executor, env *Env, items []Item)
+	FinishAdopting(x Executor, env *Env, decisions []Decision)
 }
 
 // Refusal is an item a writer would not edit line by line, since its
@@ -464,8 +424,8 @@ type Refusal struct {
 }
 
 // SkipChecker is a component whose restore of some items would still change
-// others not chosen Restore. CannotSkip returns a refusal for each of items,
-// those not chosen Restore, that it would change: Path is the file to edit
+// others. CannotSkip returns a refusal for each of items, those
+// not to restore, that it would change: Path is the file to edit
 // so it would not, relative to the checkout for a file of the state repo
 // and absolute for this Mac's own, or "" when no edit can.
 type SkipChecker interface {
@@ -499,19 +459,6 @@ type UpgradeHolder interface {
 // false for an item it has no such line for.
 type Describer interface {
 	Describe(env *Env, item Item) (name, status string, ok bool)
-}
-
-// SkipNamer is a component that names skipping an item in its own words,
-// saying what skipping leaves undone.
-type SkipNamer interface {
-	SkipName(item Item) string
-}
-
-// RestoreNamer is a component whose restore apply names in its own words,
-// such as reinstalling a hook, rather than as using the repo's version:
-// choice is the item's choice, and group the go-ahead summary's heading.
-type RestoreNamer interface {
-	RestoreName(item Item) (choice, group string)
 }
 
 // ErrDeclined is an Updater's update that was offered and declined.

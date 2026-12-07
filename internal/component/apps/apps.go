@@ -36,10 +36,9 @@ type Component struct {
 }
 
 var (
-	_ component.Restorer     = (*Component)(nil)
-	_ component.Adopter      = (*Component)(nil)
-	_ component.LocalAdopter = (*Component)(nil)
-	_ component.Overrider    = (*Component)(nil)
+	_ component.Restorer = (*Component)(nil)
+	_ component.Adopter  = (*Component)(nil)
+	_ component.Recorder = (*Component)(nil)
 )
 
 func New() component.Component { return &Component{} }
@@ -210,8 +209,7 @@ func pendingItem(env *component.Env) (*component.Item, error) {
 	return &component.Item{
 		Component: name, Kind: component.Pending, Key: pendingKey,
 		Current: current, Declared: hash, Source: env.Apps,
-		Summary:     fmt.Sprintf("run %s (%s)", strings.Join(names, ", "), why),
-		Resolutions: []component.Resolution{component.Restore},
+		Summary: fmt.Sprintf("run %s (%s)", strings.Join(names, ", "), why),
 	}, nil
 }
 
@@ -348,15 +346,15 @@ func needsFailed(env *component.Env, hook string, failures []string) bool {
 	return err != nil || len(files) > 0
 }
 
-// Restore restores the items chosen: chezmoi apply for the targets apps
+// Restore carries out decisions: chezmoi apply for the targets apps
 // list, then every hook when they are pending, else the after-apply of each
-// app with an item chosen.
-func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
+// app with an item among them.
+func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
 	var targets []string
 	all := false
 	apps, blocked := map[string]bool{}, map[string]bool{}
 	targetApps := map[string]bool{}
-	for _, item := range items {
+	for _, item := range decisions {
 		meta := c.items[item.Key]
 		switch {
 		case item.Key == pendingKey:

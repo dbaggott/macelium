@@ -140,17 +140,21 @@ type movedLines struct {
 	undo func() error
 }
 
-// AdoptLocal adds the lines a target adds to its source to the target's
-// companion, created with mode 0600, leaving the target, and the shared
-// source, as they are: FinishAdopting takes the lines out of the target.
-func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
+// Record adds the lines that a target to keep on this Mac only adds to its
+// source to the target's companion, created with mode 0600, leaving the target,
+// and the shared source, as they are: FinishAdopting takes the lines out of the
+// target. No file has any other record.
+func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
 	var written []string
 	var refused []component.Refusal
-	c.moved = map[string]movedLines{}
-	for _, item := range items {
+	if c.moved == nil {
+		c.moved = map[string]movedLines{}
+	}
+	for _, d := range decisions {
+		item := d.Item
 		target := targetPath(env, item)
 		companion, ok := companions[strings.TrimPrefix(item.Key, "dotfile:~/")]
-		if !ok {
+		if !ok || d.Outcome.Mac != component.MacLocal {
 			continue
 		}
 		live, err := os.ReadFile(target)
@@ -175,12 +179,12 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 
 var _ component.AdoptFinisher = (*Component)(nil)
 
-// FinishAdopting writes the targets of items whose lines AdoptLocal moved,
+// FinishAdopting writes the targets of decisions whose lines Record moved,
 // or whose sides Merge merged, with chezmoi apply. When it fails for moved
 // lines, it puts the companion back, so they stay only in the target.
-func (c *Component) FinishAdopting(x component.Executor, env *component.Env, items []component.Item) {
-	for _, item := range items {
-		target := targetPath(env, item)
+func (c *Component) FinishAdopting(x component.Executor, env *component.Env, decisions []component.Decision) {
+	for _, d := range decisions {
+		target := targetPath(env, d.Item)
 		if m, ok := c.merged[target]; ok {
 			c.finishMerge(x, target, m)
 		}
@@ -269,9 +273,10 @@ func sourcePath(env *component.Env, item component.Item) (string, error) {
 
 // Touches returns the sources adopting items writes, relative to the
 // checkout.
-func (c *Component) Touches(env *component.Env, items []component.Item) []string {
+func (c *Component) Touches(env *component.Env, decisions []component.Decision) []string {
 	var paths []string
-	for _, item := range items {
+	for _, d := range decisions {
+		item := d.Item
 		if !inCheckout(env, item.Source) {
 			continue
 		}
@@ -286,11 +291,12 @@ func (c *Component) Touches(env *component.Env, items []component.Item) []string
 // file with chezmoi re-add, and a template or a modify_ script, which
 // re-add skips, by an edit by hand in $EDITOR, after which it checks
 // whether the target still differs.
-func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
+func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var plain []string
 	var edited []component.Item
 	var refused []component.Refusal
-	for _, item := range items {
+	for _, d := range decisions {
+		item := d.Item
 		switch {
 		case !inCheckout(env, item.Source):
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is outside the checkout"})

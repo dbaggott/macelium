@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -50,10 +51,12 @@ func (s *Session) tally() tally {
 				t.commits++
 			case item.Kind == component.Outdated:
 				t.upgrade++
-			case item.Decided():
-				t.change++
 			default:
-				t.undecided++
+				if _, ok := reconcile.Update(item); ok {
+					t.change++
+				} else {
+					t.undecided++
+				}
 			}
 		}
 	}
@@ -127,12 +130,12 @@ func (s *Session) printPlanWarnings(warnings []string) {
 const noChangesLine = "No changes. This machine matches the state repo."
 
 // printPlan prints the components' own sections, then apply's lists of
-// what differs, without its questions: each section's, the silent entries',
+// what differs, without its questions: each section's, the silent items',
 // which apply installs without asking, and the upgrades'. The failed
 // checks, the warnings and the tally follow.
 func (s *Session) printPlan() {
 	listed, warnings := s.planSections()
-	secs, silent := sections(s.triageEntries())
+	secs, silent := sections(s.triageItems())
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
 	for _, l := range listed {
@@ -213,7 +216,7 @@ func (s *Session) notification() (title, message string) {
 	case 1:
 		return checkFailed, "Couldn't check " + strings.Join(s.failedSections(), ", ") + ". Run `macelium plan`, or see ~/Library/Logs/macelium-drift.log."
 	default:
-		secs, silent := sections(s.triageEntries())
+		secs, silent := sections(s.triageItems())
 		return "Macelium drift", s.overview(secs, silent, 0) + " Run `macelium apply`."
 	}
 }
@@ -240,7 +243,7 @@ func (s *Session) failedSections() []string {
 	var titles []string
 	for _, c := range s.components {
 		if slices.ContainsFunc(c.Checks(), func(check *component.Check) bool { return check.Result == component.Error }) {
-			titles = append(titles, sectionTitle(c))
+			titles = append(titles, sectionTitle(c.Name()))
 		}
 	}
 	return titles

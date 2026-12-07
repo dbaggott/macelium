@@ -81,10 +81,11 @@ func (e Entry) Changed(current settings.Setting) bool {
 
 // Summary returns the entry with this Mac's value and macOS's default.
 func (e Entry) Summary(current settings.Setting) string {
-	return e.Description + ": " + e.shown(current) + " (macOS default: " + e.shown(e.Setting()) + ")"
+	return e.Description + ": " + e.Shown(current) + " (macOS default: " + e.Shown(e.Setting()) + ")"
 }
 
-func (e Entry) shown(s settings.Setting) string {
+// Shown returns a value of the entry as the operator reads it.
+func (e Entry) Shown(s settings.Setting) string {
 	if e.Type == "bool" {
 		switch e.normal(s) {
 		case "true":

@@ -26,10 +26,8 @@ type Component struct {
 }
 
 var (
-	_ component.Restorer     = (*Component)(nil)
-	_ component.Describer    = (*Component)(nil)
-	_ component.RestoreNamer = (*Component)(nil)
-	_ component.SkipNamer    = (*Component)(nil)
+	_ component.Restorer  = (*Component)(nil)
+	_ component.Describer = (*Component)(nil)
 )
 
 func New() component.Component { return NewComponent() }
@@ -122,6 +120,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	var shown []component.Shown
 	for _, hook := range Hooks {
 		item, differs, err := inspect(dir, hook, env.Home)
+		item.FollowLabel, item.SkipLabel = reinstallLabel(item), "Skip for now, leaving "+checks[hook]+" unchecked"
 		if err != nil {
 			c.guard.Fail(err.Error())
 			return
@@ -237,21 +236,16 @@ func (c *Component) Describe(_ *component.Env, item component.Item) (string, str
 	return hookName(item) + " hook", item.Current, true
 }
 
-// RestoreName names a hook's restore as reinstalling it, keeping a hook
-// that replaced it as its .local, which runs first.
-func (c *Component) RestoreName(item component.Item) (string, string) {
+// reinstallLabel is the choice to reinstall a hook, keeping a hook that
+// replaced it as its .local, which runs first.
+func reinstallLabel(item component.Item) string {
 	switch item.Current {
 	case Replaced:
-		return "Reinstall macelium's hook, and keep the other one running as " + hookName(item) + ".local", "Install"
+		return "Reinstall macelium's hook, and keep the other one running as " + hookName(item) + ".local"
 	case Edited:
-		return "Reinstall macelium's hook, discarding the edits", "Install"
+		return "Reinstall macelium's hook, discarding the edits"
 	}
-	return "Reinstall macelium's hook", "Install"
-}
-
-// SkipName says what skipping a hook leaves unchecked.
-func (c *Component) SkipName(item component.Item) string {
-	return "Skip for now, leaving " + checks[hookName(item)] + " unchecked"
+	return "Reinstall macelium's hook"
 }
 
 // Plan returns nothing: plan lists the hooks as apply does.
@@ -259,12 +253,16 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 
-// Restore installs the hooks items name.
-func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
-	if len(items) == 0 {
+// Restore installs the hooks decisions name.
+func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
+	if len(decisions) == 0 {
 		return nil
 	}
 	x.UI().Step("Guard hooks")
+	var items []component.Item
+	for _, d := range decisions {
+		items = append(items, d.Item)
+	}
 	return installItems(x, env, items)
 }
 
@@ -360,7 +358,8 @@ func (c *Component) Install(x component.Executor, env *component.Env) (skipped b
 	}
 	var restore []component.Item
 	for _, item := range c.guard.Items {
-		if item.Offers(component.Restore) {
+		// One that can't be installed until the operator acts says so.
+		if item.Blocked || item.Compared.Allows(component.RepoAsIs, component.MacFollow) {
 			restore = append(restore, item)
 		} else {
 			skipped = true
