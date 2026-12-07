@@ -64,10 +64,19 @@ func GroupOf(item component.Item) Group {
 	return Different
 }
 
-// SelfKey is the key of macelium's own package, which is always shared.
-const SelfKey = "brew:formula:dbaggott/tap/macelium"
+// Self is macelium's own formula, which is always shared.
+const Self = "dbaggott/tap/macelium"
 
-func isSelf(item component.Item) bool { return item.Key == SelfKey }
+// isSelf reports whether an item is macelium's formula, or its pin. A Brewfile
+// may name it without its tap.
+func isSelf(item component.Item) bool {
+	for _, kind := range []string{"formula", "formula-pin"} {
+		if name, ok := strings.CutPrefix(item.Key, "brew:"+kind+":"); ok && (name == Self || name == "macelium") {
+			return true
+		}
+	}
+	return false
+}
 
 // keepsShared reports whether an outcome leaves macelium's own package shared.
 func keepsShared(c *component.Compared, o component.Outcome) bool {

@@ -44,7 +44,8 @@ func TestEachItemIsInOneGroupWithTheAnswersItAllows(t *testing.T) {
 	unlisted := component.Item{Kind: component.Unlisted, Noun: component.Package}
 	pkg, setting := component.Item{Kind: component.Missing, Noun: component.Package}, component.Item{Kind: component.Modified, Noun: component.Setting}
 	self, selfMissing, removes, alone := unlisted, pkg, unlisted, unlisted
-	self.Key, selfMissing.Key, removes.AdoptAlone, alone.Alone = SelfKey, SelfKey, true, true
+	selfPin := component.Item{Kind: component.Modified, Key: "brew:formula-pin:" + Self}
+	self.Key, selfMissing.Key, removes.AdoptAlone, alone.Alone = "brew:formula:"+Self, "brew:formula:macelium", true, true
 	differs := &component.Entry{Value: "2"}
 	for _, tt := range []struct {
 		name    string
@@ -61,6 +62,7 @@ func TestEachItemIsInOneGroupWithTheAnswersItAllows(t *testing.T) {
 		{"one whose sharing removes something", compared(removes, &here, nil), OnlyMac, "smlu", 's', "l"},
 		{"macelium", compared(self, &here, nil), OnlyMac, "m", 'm', "m"},
 		{"macelium, missing", compared(selfMissing, nil, listed), OnlyRepo, "r", 'r', "r"},
+		{"macelium's pin", compared(selfPin, &here, differs), Different, "r", 'r', "rm"},
 		{"an app installed by hand", compared(unlisted, with(func(e *component.Entry) { e.ByHand, e.Stays = true, true }), nil), ByHand, "smli", 'm', "mli"},
 		{"a missing package", compared(pkg, nil, listed), OnlyRepo, "srim", 'r', "ri"},
 		{"a listed app installed by hand", compared(pkg, &component.Entry{ByHand: true, Stays: true, Drifted: true, Ignore: ignore}, listed), OnlyRepo, "srim", 'r', "ri"},

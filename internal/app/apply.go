@@ -253,10 +253,10 @@ func (s *Session) anyDiffers(warnings []string) bool {
 }
 
 // triage is Reconcile: it goes through what the checks found a section at a
-// time, then the jobs (sections.go), asks about the upgrades, checks that the decisions can be
-// carried out, and asks to go ahead. It returns a decision for each item and
-// job. ok is false when nothing is to run, with status the exit status, having
-// said why.
+// time, then the jobs (sections.go), asks about the upgrades, checks that the
+// decisions can be carried out, and asks to go ahead. It returns a decision for
+// each item and job. ok is false when nothing is to run, with status the exit
+// status, having said why.
 func (s *Session) triage() (decisions []component.Decision, status int, ok bool) {
 	items := s.triageItems()
 	decisions, status, ok = s.decide(sections(items))

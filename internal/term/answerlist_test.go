@@ -65,6 +65,14 @@ func TestAnswerListLinesFitTheTerminal(t *testing.T) {
 	}
 }
 
+func TestARowWithALineBreakTakesOneLine(t *testing.T) {
+	l := answerList()
+	l.Rows[1].Item = "note: a\nb\tc"
+	if got := newAnswerState(l).lines(80, false); got[1] != "    note: a b c   skip for now" {
+		t.Errorf("lines %q", got)
+	}
+}
+
 // Every redraw keeps to the height, the hint's lines included, with the cursor
 // in the window.
 func TestAnAnswerListTallerThanTheScreenScrolls(t *testing.T) {

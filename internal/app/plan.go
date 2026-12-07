@@ -131,8 +131,8 @@ const noChangesLine = "No changes. This machine matches the state repo."
 
 // printPlan prints the components' own sections, then apply's lists of
 // what differs, without its questions: each section's, the silent items',
-// which apply installs without asking, the jobs', and the upgrades'. The failed
-// checks, the warnings and the tally follow.
+// which apply installs without asking, the jobs', and the upgrades'. The
+// failed checks, the warnings and the tally follow.
 func (s *Session) printPlan() {
 	listed, warnings := s.planSections()
 	secs, jobs, silent := sections(s.triageItems())

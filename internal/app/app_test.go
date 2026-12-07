@@ -15,8 +15,8 @@ import (
 )
 
 func TestReconcileKnowsMaceliumsOwnPackage(t *testing.T) {
-	if want := "brew:formula:" + brew.SelfFormula; reconcile.SelfKey != want {
-		t.Errorf("SelfKey is %q, want %q", reconcile.SelfKey, want)
+	if reconcile.Self != brew.SelfFormula {
+		t.Errorf("Self is %q, want %q", reconcile.Self, brew.SelfFormula)
 	}
 }
 
