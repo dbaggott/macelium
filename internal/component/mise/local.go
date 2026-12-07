@@ -385,6 +385,25 @@ func addToList(line, value, tool string) (string, bool, bool) {
 	return before + insert + line[closing:], true, true
 }
 
+// nextToken returns the offset in a list's text of what follows its leading
+// space, newlines and comments.
+func nextToken(s string) int {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case ' ', '\t', '\r', '\n':
+		case '#':
+			end := strings.IndexByte(s[i:], '\n')
+			if end < 0 {
+				return len(s)
+			}
+			i += end
+		default:
+			return i
+		}
+	}
+	return len(s)
+}
+
 // disabled returns the names in disable_tools in a config's text, the text
 // without those that drop holds, or why it can't tell.
 func disabled(text string, drop []string) (names []string, edited, why string) {
@@ -415,11 +434,9 @@ func disabled(text string, drop []string) (names []string, edited, why string) {
 			if !slices.Contains(drop, found[i].name) {
 				continue
 			}
-			// With its comma, which is the one before it for the last name.
-			after := strings.TrimLeft(value[found[i].end:], " \t")
-			before := value[:found[i].start]
-			if rest, ok := strings.CutPrefix(after, ","); ok {
-				after = strings.TrimLeft(rest, " \t")
+			before, after := value[:found[i].start], value[found[i].end:]
+			if k := nextToken(after); strings.HasPrefix(after[k:], ",") {
+				after = strings.TrimLeft(after[:k]+after[k+1:], " \t")
 			} else if trimmed := strings.TrimRight(before, " \t"); strings.HasSuffix(trimmed, ",") {
 				before = strings.TrimSuffix(trimmed, ",")
 			}

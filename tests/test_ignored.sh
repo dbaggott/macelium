@@ -149,6 +149,15 @@ test_config_ignored_without_a_terminal_lists_every_kind() {
   assert_contains "$err" "macelium config: ignored takes no value"
 }
 
+test_config_ignored_lists_the_record_when_it_cannot_read_mises() {
+  ignore_each
+  echo 'settings = { disable_tools = ["node"] }' >"$(mise_config)"
+  run config ignored
+  assert_status 0
+  [[ $(cat "$out") == "${each_label%$'\n'*}" ]] || fail "config ignored: $(cat "$out")"
+  assert_contains "$err" "could not list the mise tools this Mac ignores: $(mise_config): line 1 sets disable_tools in an inline table"
+}
+
 test_config_ignored_removes_what_is_unchecked_of_each_kind() {
   ignore_each
   # The space unchecks the row the cursor is on, and Enter confirms.

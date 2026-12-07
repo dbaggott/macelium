@@ -149,13 +149,13 @@ func TestInstallSendsEachBrewfileLessWhatIsIgnored(t *testing.T) {
 func TestTheUnlistedCheckCountsAnIgnoredEntryListed(t *testing.T) {
 	read := filepath.Join(t.TempDir(), "read")
 	componenttest.Stub(t, "brew", `case "$2" in cleanup) cat >"`+read+`" ;; *) cat >/dev/null ;; esac`)
-	env := ignoringEnv(t, "brew \"hello\"\n", "brew:wget\n")
+	env := ignoringEnv(t, "brew \"hello\"\nif ENV[\"WORK\"]\n  brew \"wget\"\nend\n", "brew:wget\n")
 	New().Check(env, false)
 	data, err := os.ReadFile(read)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), `brew "wget"`) {
+	if !strings.Contains(string(data), "\nbrew \"wget\"") {
 		t.Errorf("cleanup read %q, without the ignored entry", data)
 	}
 }

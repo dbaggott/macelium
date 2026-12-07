@@ -41,6 +41,7 @@ case "$1 $2" in
 "install "*) echo "$*" >>"$S/ran" ;;
 "info --cask")
   shift 3
+  case "$*" in *unknown*) exit 1 ;; esac
   if [ "$1" = --installed ]; then set -- $(cat "$S/installed"); fi
   sep=
   printf '{"casks": ['
@@ -365,6 +366,7 @@ func TestAnAppsRecordOnceTheAppIsGone(t *testing.T) {
 	}{
 		{"by its name", "cask \"example-app\"\nmas \"Example App\", id: 1234\n", "app:com.example.app\texample app\n", "", nil},
 		{"one it can't match", "cask \"example-app\"\n", "app:com.example.app\tOther\n", "", []string{"brew:cask:example-app"}},
+		{"a cask brew info doesn't know", "cask \"me/tap/unknown-app\"\ncask \"me/tap/unknown-other\"\n", "app:com.example.x\tUnknown App\n", "", []string{"brew:cask:me/tap/unknown-other"}},
 		{"an installed cask of it", "cask \"example-app\"\n", "app:com.example.app\tExample App\n", "example-app@beta\n", []string{"brew:cask:example-app", "brew:cask:example-app@beta"}},
 		{"another cask's entry", "cask \"example-app\"\n", "cask:example-app@beta\n", "", []string{"brew:cask:example-app"}},
 		{"an entry beside another cask", "cask \"example-app\"\ncask \"example-app@beta\"\n", "cask:example-app\n", "example-app@beta\n", nil},
@@ -404,10 +406,20 @@ func TestACaskIsOfAnAppItAloneQuits(t *testing.T) {
 
 // A loop's cask reaches brew bundle whatever its name, so it can't be left
 // out of what the checks read.
-func TestAnIgnoredAppsCaskInALoopFailsTheCheck(t *testing.T) {
+func TestAnIgnoredCaskInALoopFailsTheCheck(t *testing.T) {
+	for record, brewfile := range map[string]string{
+		"app:com.example.app": "%w[example-app].each { |c| cask c }\n",
+		"cask:example-app":    "%w[app].each { |c| cask \"example-#{c}\" }\n",
+	} {
+		testIgnoredInALoop(t, record, brewfile)
+	}
+}
+
+func testIgnoredInALoop(t *testing.T, record, brewfile string) {
+	t.Helper()
 	fakeMac(t)
-	env, _ := oneApp(t, "", "app:com.example.app", "by hand")
-	componenttest.Write(t, env.Brewfile, "%w[example-app].each { |c| cask c }\n")
+	env, _ := oneApp(t, "", record, "by hand")
+	componenttest.Write(t, env.Brewfile, brewfile)
 	componenttest.Stub(t, "brew", `[ "$1 $2" = "bundle check" ] && { echo "→ Cask example-app needs to be installed."; exit 1; }
 `+fakeBrew)
 	c := New().(*Component)

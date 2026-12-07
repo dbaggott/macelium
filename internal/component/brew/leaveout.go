@@ -187,8 +187,8 @@ func bringsIn(ruby string, e entryRef, left, included bool) bool {
 }
 
 // listedText returns the text of the two Brewfiles as they are, then a line
-// for each formula, cask and tap this Mac ignores that neither lists, so
-// that what reads it takes an ignored entry for a listed one.
+// for each formula, cask and tap this Mac ignores that neither surely lists,
+// so that what reads it takes an ignored entry for a listed one.
 func listedText(env *component.Env) (string, error) {
 	shared, err := component.ReadText(env.Brewfile)
 	if err != nil {
@@ -203,9 +203,11 @@ func listedText(env *component.Env) (string, error) {
 		return "", err
 	}
 	text := shared + "\n" + local
+	// An entry in a Ruby block may not count as listed on this Mac.
+	listed := topLevelEntries(text)
 	for _, e := range entriesOf(recorded) {
 		// brew runs the text as Ruby, so only a name that is plain text goes in.
-		if (e.word == "brew" || e.word == "cask" || e.word == "tap") && infoName.MatchString(e.name) && !mentions(text, e) {
+		if (e.word == "brew" || e.word == "cask" || e.word == "tap") && infoName.MatchString(e.name) && !listed[e] {
 			text += "\n" + e.word + ` "` + e.name + `"`
 		}
 	}

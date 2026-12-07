@@ -58,6 +58,7 @@ func TestDisabledListsAndDropsTools(t *testing.T) {
 		{"the last", "[settings]\ndisable_tools = [\"go\", \"node\"]\nx = 1\n", "go node", "[settings]\ndisable_tools = [\"go\"]\nx = 1\n"},
 		{"twice", "[settings]\ndisable_tools = [\"node\", \"go\", \"node\"]\n", "node go node", "[settings]\ndisable_tools = [\"go\"]\n"},
 		{"over lines", "[settings]\ndisable_tools = [ # off\n  \"go\", # \"not\"\n  \"node\",\n]\nx = 1\n", "go node", "[settings]\ndisable_tools = [ # off\n  \"go\", # \"not\"\n  \n]\nx = 1\n"},
+		{"a comma on the next line", "[settings]\ndisable_tools = [\n\"node\" # old\n, \"go\"\n]\n", "node go", "[settings]\ndisable_tools = [\n# old\n \"go\"\n]\n"},
 		{"a dotted key", "settings.disable_tools = [\"node\", \"go\"]\n", "node go", "settings.disable_tools = [\"go\"]\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -98,7 +98,7 @@ type ignoredEntry struct {
 }
 
 // ignoredEntries returns what this Mac ignores: what the record holds, then
-// mise's disable_tools.
+// mise's disable_tools, warning when it can't read that.
 func (s *Session) ignoredEntries() ([]ignoredEntry, error) {
 	recorded, err := ignored.Read(s.home)
 	if err != nil {
@@ -106,7 +106,7 @@ func (s *Session) ignoredEntries() ([]ignoredEntry, error) {
 	}
 	tools, err := mise.Disabled(s.home)
 	if err != nil {
-		return nil, err
+		s.warn("could not list the mise tools this Mac ignores: " + err.Error())
 	}
 	var entries []ignoredEntry
 	for _, r := range recorded {
@@ -128,6 +128,7 @@ func (s *Session) configIgnored() int {
 		s.printError(err.Error())
 		return 1
 	}
+	s.printWarnings()
 	if len(entries) == 0 {
 		s.println("Nothing is ignored on this Mac.")
 		return 0

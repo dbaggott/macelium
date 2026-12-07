@@ -725,9 +725,9 @@ func (s *Session) wrote(overlays, written []string) []string {
 // pushes them, and once they are pushed removes this Mac's overrides of
 // the items adopted, stops ignoring the added ones, ignores what the
 // removed ones leave on this Mac (ignoreLeftovers), and brings the dotfiles
-// the push changed in line (converge), returning overlays with the files that wrote. An item
-// edited for by hand already, which the writer then finds nothing to do
-// for, counts as adopted. On a stop it reverts what the change set's
+// the push changed in line (converge), returning overlays with the
+// files that wrote. An item edited for by hand already, which the writer then
+// finds nothing to do for, counts as adopted. On a stop it reverts what the change set's
 // writers changed, says why, and returns false, with no override removed.
 func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting []component.Component, overlays []string, edited map[string]bool) ([]string, bool) {
 	env := s.env()

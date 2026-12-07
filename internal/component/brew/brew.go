@@ -231,11 +231,11 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 }
 
-// missingIgnored returns why a check of missing can't go on when one is an
-// ignored app's, as one a Ruby loop lists can be: every other was left out of
-// what brew bundle check read.
+// missingIgnored returns why a check of missing can't go on when this Mac
+// ignores one, or its app. Only one that Ruby lists, as a loop does, is among
+// them: every other was left out of what brew bundle check read.
 func (c *Component) missingIgnored(missing []component.Item) string {
-	for _, e := range c.cs.coveredEntries() {
+	for _, e := range append(slices.Clone(c.recorded), c.cs.coveredEntries()...) {
 		for _, item := range missing {
 			if word, name, ok := itemEntry(item); ok && e.skippedAs(entryRef{word, name}) {
 				return cannotLeaveOut(e, filepath.Base(item.Source)).Error()
