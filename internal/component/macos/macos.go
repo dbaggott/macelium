@@ -196,8 +196,8 @@ func (c *Component) Check(env *component.Env, _ bool) {
 }
 
 // changed returns an item for each catalog setting that neither list names
-// and this Mac has at a value other than macOS's default, and records what
-// each would adopt. A domain that can't be read has none.
+// and this Mac has in effect at a value other than macOS's default, and
+// records what each would adopt. A domain that can't be read has none.
 func (c *Component) changed() []component.Item {
 	var items []component.Item
 	for _, e := range c.Catalog {
@@ -212,7 +212,7 @@ func (c *Component) changed() []component.Item {
 			c.exports[k] = d
 		}
 		current, expressible := setting.Current(d)
-		if !expressible || current == nil || !e.Changed(*current) {
+		if !expressible || current == nil || !e.Changed(*current) || !e.InEffect(c.Catalog, d) {
 			continue
 		}
 		item := component.Item{

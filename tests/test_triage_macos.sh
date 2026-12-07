@@ -459,8 +459,8 @@ test_catalog_setting_stays_ignored_when_its_value_changes() {
 
 # Declared, it would name this Mac's home folder on every Mac.
 test_catalog_value_with_the_home_folder_inside_is_not_offered_for_all_macs() {
-  make_state macelium.conf $'contract 1\n' macos.sh ''
-  prefs com.apple.finder "<key>NewWindowTargetPath</key><string>file://$HOME/Code/</string>"
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.apple.finder NewWindowTarget string PfLo\n'
+  prefs com.apple.finder "<key>NewWindowTarget</key><string>PfLo</string><key>NewWindowTargetPath</key><string>file://$HOME/Code/</string>"
   run_tty e s -- "$tool" apply
   assert_status 0
   assert_order "$out" "Folder new Finder windows show: file://$HOME/Code/ (macOS default: none)" "Add this setting to macos.local.sh (this Mac only)  l"
@@ -499,4 +499,13 @@ test_catalog_finder_target_is_not_offered_for_all_macs_without_its_folder() {
     fail "the commit: $(last_diff)"
   [[ $(cat "$(local_list)") == 'setting com.apple.finder NewWindowTarget string PfLo # What new Finder windows show' ]] ||
     fail "macos.local.sh: $(cat "$(local_list)")"
+}
+
+test_catalog_finder_folder_is_shown_only_for_another_folder() {
+  make_state macelium.conf $'contract 1\n' macos.sh ''
+  prefs com.apple.finder "<key>NewWindowTarget</key><string>PfHm</string><key>NewWindowTargetPath</key><string>file://$HOME/</string>"
+  run plan
+  assert_status 2
+  assert_contains "$out" "What new Finder windows show: home folder (macOS default: Recents)"
+  assert_not_contains "$out" "Folder new Finder windows show"
 }

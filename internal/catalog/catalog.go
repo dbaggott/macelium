@@ -29,6 +29,7 @@ type Entry struct {
 
 // Rest is the key of the same domain that holds the rest of a setting at
 // Value, which means little without it, or zero for a setting with none.
+// Key has no effect while the setting is at another value.
 type Rest struct{ Value, Key string }
 
 // Setting returns the entry as a setting no list declares, at its default.
@@ -52,11 +53,32 @@ func (e Entry) Shareable(current settings.Setting, d settings.Domain) bool {
 	if current.NamesHome() {
 		return false
 	}
-	if e.Rest.Key == "" || current.Declared() != e.Rest.Value {
+	if !e.needsRest(current) {
 		return true
 	}
 	rest, expressible := settings.Setting{Domain: e.Domain, Key: e.Rest.Key, Type: "string"}.Current(d)
 	return expressible && rest != nil && !rest.NamesHome()
+}
+
+func (e Entry) needsRest(current settings.Setting) bool {
+	return e.Rest.Key != "" && current.Declared() == e.Rest.Value
+}
+
+// InEffect reports whether e has an effect on this Mac, whose domain of e is
+// d: no entry of entries has it as its Rest, or one that does is at the value
+// that needs it.
+func (e Entry) InEffect(entries []Entry, d settings.Domain) bool {
+	inEffect := true
+	for _, whole := range entries {
+		if whole.CurrentHost != e.CurrentHost || whole.Domain != e.Domain || whole.Rest.Key != e.Key {
+			continue
+		}
+		if current, _ := whole.Setting().Current(d); current != nil && whole.needsRest(*current) {
+			return true
+		}
+		inEffect = false
+	}
+	return inEffect
 }
 
 // Changed reports whether current, this Mac's value of the setting as

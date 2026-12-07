@@ -133,3 +133,26 @@ func TestShareableWithTheRestOfTheSetting(t *testing.T) {
 		}
 	}
 }
+
+func TestTheRestOfASettingIsInEffectOnlyAtItsValue(t *testing.T) {
+	target := Entry{Domain: "d", Key: "target", Type: "string", Rest: Rest{Value: "other", Key: "path"}}
+	path := Entry{Domain: "d", Key: "path", Type: "string"}
+	elsewhere := Entry{Domain: "e", Key: "path", Type: "string"}
+	entries := []Entry{target, path, elsewhere}
+	for _, tc := range []struct {
+		e    Entry
+		d    settings.Domain
+		want bool
+	}{
+		{path, settings.Domain{"target": "other", "path": "x"}, true},
+		{path, settings.Domain{"target": "home", "path": "x"}, false},
+		{path, settings.Domain{"path": "x"}, false},
+		{path, settings.Domain{"target": []byte("other"), "path": "x"}, false},
+		{target, settings.Domain{"target": "home"}, true},
+		{elsewhere, settings.Domain{"path": "x"}, true},
+	} {
+		if got := tc.e.InEffect(entries, tc.d); got != tc.want {
+			t.Errorf("%s %s with %v: %t", tc.e.Domain, tc.e.Key, tc.d, got)
+		}
+	}
+}
