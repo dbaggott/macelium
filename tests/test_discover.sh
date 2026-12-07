@@ -126,7 +126,7 @@ test_apply_goes_on_past_an_extension_that_will_not_uninstall() {
   export STUB_CODE_FAILS=1 STUB_BREW_UNLISTED=jq
   run_tty e r r y -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "Apply finished with 1 failed"
+  assert_contains "$out" "── Failed (1)"
   assert_order "$STUB_LOG" "code --uninstall-extension me.extension" "brew uninstall jq"
   assert_contains "$out" "VS Code extension me.extension was not uninstalled, so the next plan shows it again"
 }
@@ -204,8 +204,8 @@ test_adding_an_app_goes_on_and_exits_1_when_mas_cannot_be_installed() {
   export STUB_BREW_INSTALL_FAILS=mas
   run_tty e l s y -- "$tool" apply
   assert_status 1
-  assert_order "$out" "==> brew install mas" "==> brew bundle, the state repo's Brewfile" "==> mise install" "Apply finished with 1 failed"
-  assert_contains "$out" "brew install mas failed, so the next plan reports the App Store apps as missing"
+  assert_order "$out" "==> brew bundle, the state repo's Brewfile" "==> brew install mas" "==> mise install" "── Failed (1)"
+  assert_contains "$out" "without mas, the next plan reports the App Store apps as missing"
 }
 
 # Takes the answers for a missing app and a missing extension, listed in the

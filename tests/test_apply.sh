@@ -59,15 +59,15 @@ test_apply_logs_its_brew_bundle_and_mise_install_steps() {
   assert_contains "$out" "Apply complete"
 }
 
-test_apply_stops_when_brew_bundle_fails() {
+test_apply_goes_on_past_a_brew_bundle_that_fails() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_FAILS=1
   run_tty r y -- "$tool" apply
   assert_status 1
-  assert_order "$out" "Failed, exit status 1:" "Error: the bundle failed" "stopped: brew bundle, the state repo's Brewfile failed"
+  assert_order "$out" "Failed, exit status 1:" "Error: the bundle failed" "==> mise install" "── Failed (1)" \
+    "brew bundle, the state repo's Brewfile: the bundle failed" "Everything else is done. Run \`macelium apply\` to try again."
   assert_contains "$(apply_log_path)" "Error: the bundle failed"
-  assert_not_contains "$STUB_LOG" "mise -C $HOME install"
   assert_not_contains "$out" "Apply complete"
 }
 
@@ -80,7 +80,7 @@ Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shott
   run_tty r y -- "$tool" apply
   assert_status 1
   assert_order "$out" "Error: the bundle failed" "App Management (System Settings → Privacy & Security → App Management)" \
-    "mv /opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app ~/.Trash/" "stopped: brew bundle, the state repo's Brewfile failed"
+    "mv /opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app ~/.Trash/" "── Failed (1)"
 }
 
 test_apply_declined_changes_nothing() {
@@ -274,7 +274,7 @@ test_apply_for_a_newer_pulled_contract_offers_only_the_upgrade() {
   push_newer_manifest
   run_tty y --after "is written to contract 3" '' -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Pull them first?" "is written to contract 3" "Exit"
+  assert_order "$out" "Pull them now?" "is written to contract 3" "Exit"
   assert_not_contains "$out" "Proceed without upgrading"
   assert_upgraded_and_execd apply
   assert_compared_nothing
@@ -359,7 +359,8 @@ test_apply_with_a_failed_check_reports_it_and_stops_before_any_section() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty -- "$tool" apply
   assert_status 1
-  assert_order "$out" "Check 'hooks' failed: \`apps/one/check\` exited 1:" "broken" "No changes made."
+  assert_order "$out" "stopped: couldn't check Apps" "  \`apps/one/check\` exited 1:" "  broken" \
+    "Nothing was changed. Run \`macelium apply\` again once that's fixed."
   assert_not_contains "$out" "── Files"
   assert_not_contains "$out" "file differs"
   assert_not_contains "$STUB_LOG" "chezmoi apply"

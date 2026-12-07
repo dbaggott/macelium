@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -271,6 +272,8 @@ func (c *Component) finishMerge(x component.Executor, target string, m mergedFil
 		x.UI().Step("chezmoi apply")
 		if x.Interactive("chezmoi", "apply", "--force", target) != 0 {
 			x.Failed("chezmoi apply "+target, "it failed")
+			return
 		}
+		fmt.Fprintln(x.Out(), "Merged both sides' edits into "+target)
 	}
 }

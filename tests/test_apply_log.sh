@@ -50,10 +50,9 @@ test_apply_log_records_an_editor_offer_and_the_stop_with_no_restore_after_them()
   local log
   log=$(apply_log)
   assert_order "$log" "adopt-all: brew brew:formula:wget" "Go ahead? yes" \
-    'Not adopted: brew brew:formula:wget — brew "wget" is not on a single line of its own' \
+    'Not adopted: brew brew:formula:wget — Brewfile: its line 2 does not hold the whole entry' \
     "Open $state/Brewfile in your editor to make the change yourself? no" \
-    "brew bundle would still install these, which were adopted:" \
-    "adopt-all: brew brew:formula:wget — " "Stopped: no changes restored"
+    "Stopped: nothing was committed"
   sed -n '/Go ahead? yes/,$p' "$log" >"$sandbox/after"
   assert_not_contains "$sandbox/after" "==> "
 }
@@ -95,11 +94,11 @@ test_apply_log_never_holds_a_settings_values() {
   # Kept for all Macs, which the declaration spanning lines refuses; the
   # editor is declined.
   run_tty e m y n -- "$tool" apply
-  assert_status 0
+  assert_status 1
   assert_contains "$out" "currentQZX"
   local log
   log=$(apply_log)
-  assert_order "$log" "adopt-all: macos " "Go ahead? yes" "Not adopted: macos " "Outcome: Apply complete"
+  assert_order "$log" "adopt-all: macos " "Go ahead? yes" "Not adopted: macos " "Stopped: nothing was committed"
   assert_not_contains "$log" "currentQZX"
   assert_not_contains "$log" "declaredQZX"
 }

@@ -152,7 +152,7 @@ test_hand_apps_added_to_this_mac_are_taken_over_and_stay_out_of_the_state_repo()
   hand_app "Example App" com.example.app 2.0
   run_tty e l y -- "$tool" apply
   assert_status 0
-  assert_order "$STUB_LOG" "brew install --cask --adopt example-app" "skips casks: example-app"
+  assert_order "$STUB_LOG" "skips casks: example-app" "brew install --cask --adopt example-app"
   [[ $(cat "$(local_brewfile)") == 'cask "example-app"' && $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "listed elsewhere"
   assert_plan_clean
 }
@@ -419,7 +419,7 @@ case "$*" in "uninstall jq" | "untap a/tap" | "pin --formula hello") echo "brew 
   assert_order "$STUB_LOG" "brew pin --formula hello" "brew pin --formula node" "brew uninstall jq" "brew uninstall wget" \
     "brew untap a/tap" "brew untap b/tap" "mise -C"
   assert_order "$out" "==> brew pin --formula hello" "Failed, exit status 1:" "==> brew uninstall jq" "Failed, exit status 1:" \
-    "==> brew untap a/tap" "Failed, exit status 1:" "Apply finished with 3 failed"
+    "==> brew untap a/tap" "Failed, exit status 1:" "── Failed (3)"
 }
 
 test_hand_apps_a_failed_take_over_leaves_the_rest_to_run() {
@@ -427,8 +427,8 @@ test_hand_apps_a_failed_take_over_leaves_the_rest_to_run() {
   export HOMEBREW_REFUSES="--force"
   run_tty e l r l y -- "$tool" apply
   assert_status 1
-  assert_order "$STUB_LOG" "brew install --cask --force example-app" "brew install --cask --adopt second" "brew bundle --file=-" "mise -C"
-  assert_contains "$out" "Apply finished with 1 failed"
+  assert_order "$STUB_LOG" "brew bundle --file=-" "brew install --cask --force example-app" "brew install --cask --adopt second" "mise -C"
+  assert_contains "$out" "── Failed (1)"
 }
 
 test_new_items_are_not_asked_about_by_setups_install_everything() {

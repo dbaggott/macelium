@@ -1,7 +1,8 @@
 #!/bin/bash
 # Records the call. A domain exports $STUB_DEFAULTS_DIR/<domain>.plist, or
 # $STUB_DEFAULTS_DIR/currentHost/<domain>.plist with -currentHost, when there
-# is one, and otherwise empty, so every declared setting differs.
+# is one, and otherwise empty, so every declared setting differs. A write of
+# the key $STUB_DEFAULTS_WRITE_FAILS fails.
 echo "defaults $*" >>"$STUB_LOG"
 host=
 for arg in "$@"; do
@@ -23,4 +24,4 @@ if [[ -n ${exporting:-} ]]; then
 PLIST
   fi
 fi
-exit 0
+[[ " $* " != *" write "*" ${STUB_DEFAULTS_WRITE_FAILS:-none} "* ]]

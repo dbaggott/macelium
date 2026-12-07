@@ -79,7 +79,7 @@ test_triage_brew_keeps_an_overridden_entrys_link_on_all_macs_and_removes_the_ove
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(last_diff) == $'-brew "node" # shared\n+brew "node", link: true # shared' ]] || fail "the commit's diff: $(last_diff)"
   [[ $(cat "$(local_brewfile)") == '# Mine' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
-  assert_order "$out" "Commit this and push it" "Removing this Mac's overrides: brew" "Wrote $(local_brewfile)"
+  assert_order "$out" "Commit this and push it" "Removing this Mac's own values: brew" "Wrote $(local_brewfile)"
 }
 
 test_triage_brew_leaves_the_override_when_the_push_fails() {
@@ -124,7 +124,7 @@ test_triage_brew_refuses_an_overridden_entry_inside_a_ruby_block_and_offers_the_
   export STUB_BREW_UNMET='Formula node needs to be unlinked.'
   export_author
   run_tty m y n -- "$tool" apply
-  assert_status 0
+  assert_status 1
   assert_contains "$out" "Not adopted: Formula node needs to be unlinked."
   assert_contains "$out" "Brewfile: its line 2 is inside a Ruby block, so macelium won't edit it line by line."
   assert_contains "$out" "Open $state/Brewfile in your editor to make the change yourself?"
@@ -139,9 +139,10 @@ test_triage_brew_refuses_a_pin_adopted_for_this_mac_beside_a_local_entry_spannin
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true\n'
   local_file $'brew "node",\n  args: []\n'
   run_tty e l y n -- "$tool" apply
-  assert_status 1
+  assert_status 0
   assert_contains "$out" "Not adopted: Formula node needs to be pinned."
-  assert_contains "$out" "brew \"node\" is not on a single line of its own in the Brewfile or Brewfile.local, so macelium won't edit it line by line."
+  assert_contains "$out" "so macelium won't edit it line by line."
+  assert_contains "$out" "left undecided: Formula node needs to be pinned."
   assert_contains "$out" "Open $(local_brewfile) in your editor to make the change yourself?"
   [[ $(cat "$(local_brewfile)") == $'brew "node",\n  args: []' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"

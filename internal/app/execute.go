@@ -63,11 +63,16 @@ func (s *Session) execute(decisions []decision, upgrades []component.Item) bool 
 		e.stopUnsaved(err)
 		return false
 	}
-	if len(e.overlays) > 0 {
-		s.println("\nWritten on this Mac only: " + strings.Join(e.overlays, ", "))
-		s.record("Written on this Mac only: " + strings.Join(e.overlays, ", "))
-	}
+	e.printOverlays()
 	return true
+}
+
+// printOverlays says which of this Mac's own files were written.
+func (e *execution) printOverlays() {
+	if len(e.overlays) > 0 {
+		e.println("\nWritten on this Mac only: " + strings.Join(e.overlays, ", "))
+		e.record("Written on this Mac only: " + strings.Join(e.overlays, ", "))
+	}
 }
 
 // publish writes what is for every Mac through one change set, then commits
@@ -196,7 +201,8 @@ func (e *execution) stopUnpublished(err error, cs *staterepo.ChangeSet) {
 		}
 	}
 	first = "nothing was committed: " + first
-	e.recordEnd("Stopped: " + first)
+	// The log, which anyone on this Mac can read, gets no item's values.
+	e.recordEnd("Stopped: nothing was committed")
 	e.printStop(first, detail, "Nothing on this Mac was changed. Run `macelium apply` to start again.")
 }
 
@@ -270,6 +276,7 @@ func (e *execution) editByHand(lead string, r component.Refusal, again func() (r
 		return err
 	}
 	if ran {
+		e.overlays = e.wrote(e.overlays, []string{r.Path})
 		refused, err := again()
 		if err != nil || !refused {
 			return err
@@ -499,6 +506,7 @@ func (e *execution) stopUnsaved(err error) {
 	case e.cs != nil:
 		state = e.stateRepoName() + " is pushed, but nothing was installed or changed on this Mac after that."
 	}
+	e.printOverlays()
 	left := e.left()
 	e.recordEnd("Stopped: "+first, fmt.Sprintf("Not run: %d", len(left)))
 	e.printStop(first, detail, state)

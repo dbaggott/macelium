@@ -60,7 +60,7 @@ test_failed_hook_records_no_hash() {
     apps/two/after-apply $'echo "hook two ran" >>"$STUB_LOG"\n'
   run_tty r y -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "after-apply failed for one"
+  assert_contains "$out" "one's after-apply hook: it exited 3"
   assert_contains "$STUB_LOG" "hook two ran"
   [[ ! -e $HOME/.local/state/macelium/apps-hooks.sha256 ]] || fail "hash recorded after a failed hook"
 }

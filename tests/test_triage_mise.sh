@@ -77,10 +77,10 @@ test_triage_mise_refuses_all_macs_when_the_global_configs_source_is_a_template()
   local head
   head=$(git -C "$state" rev-parse HEAD)
   run_tty e m y -- "$tool" apply
-  assert_status 0
+  assert_status 1
   assert_contains "$out" "Not adopted: go  1.23.0 (missing)"
   assert_contains "$out" "$(shared_config)'s source $state/home/dot_config/mise/config.toml.tmpl is a template or a modify_ script, not a plain file."
-  assert_contains "$out" "Nothing to commit"
+  assert_contains "$out" "stopped: nothing was committed"
   assert_not_contains "$STUB_LOG" "unuse"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   [[ $(cat "$(shared_config)") == $'[tools]\ngo = "1.23"' ]] || fail "config.toml: $(cat "$(shared_config)")"
@@ -110,10 +110,10 @@ test_triage_mise_refuses_a_runtime_whose_unuse_removes_nothing() {
   missing_go
   export STUB_MISE_UNUSE_NOOP=1
   run_tty e m y -- "$tool" apply
-  assert_status 0
+  assert_status 1
   assert_contains "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23"
   assert_contains "$out" "mise unuse found no request go@1.23 in home/dot_config/mise/config.toml."
-  assert_contains "$out" "Nothing to commit"
+  assert_contains "$out" "stopped: nothing was committed"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
@@ -121,7 +121,7 @@ test_triage_mise_refuses_a_runtime_whose_shared_request_is_a_table() {
   runtimes dot_config/mise/config.toml $'[tools]\njq = { version = "1.6", os = ["macos"] }\n' \
     $'jq  1.6 (missing)  ~/.config/mise/config.toml  1.6\n'
   run_tty e m y -- "$tool" apply
-  assert_status 0
+  assert_status 1
   assert_contains "$out" "home/dot_config/mise/config.toml requests jq as something other than one version."
   assert_not_contains "$STUB_LOG" "unuse"
   [[ $(cat "$(shared_source)") == $'[tools]\njq = { version = "1.6", os = ["macos"] }' ]] || fail "the source: $(cat "$(shared_source)")"
@@ -149,8 +149,8 @@ test_triage_mise_reports_a_convergence_that_fails_and_shows_the_runtime_again() 
   export_author
   export STUB_CHEZMOI_APPLY_FAILS=1
   run_tty e m y y -- "$tool" apply
-  assert_status 0
-  assert_contains "$out" "chezmoi apply failed on $(shared_config), so this Mac's dotfiles that differ from what was published show at the next plan"
+  assert_status 1
+  assert_contains "$out" "chezmoi apply: it failed on at least one of $(shared_config)"
   [[ $(published_source) == $'[tools]\nzig = "0.9"' ]] || fail "the source: $(published_source)"
   [[ $(cat "$(shared_config)") == $'[tools]\ngo = "1.23" # build\nzig = "0.9"' ]] || fail "config.toml: $(cat "$(shared_config)")"
   run plan
@@ -173,39 +173,6 @@ test_triage_mise_converges_no_dotfile_for_an_adoption_of_files_chezmoi_does_not_
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$out" "could not find the dotfiles"
   assert_not_contains "$out" "Bringing this Mac's dotfiles in line"
-}
-
-test_triage_mise_converges_no_template_whose_edit_was_declined_beside_another_adoption() {
-  missing_go
-  mkdir -p "$state/home/dot_config/app"
-  printf '{{ .greeting }}\n' >"$state/home/dot_config/app/greeting.tmpl"
-  git -C "$state" add -A
-  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m greeting
-  git -C "$state" push -q 2>/dev/null
-  mkdir -p "$HOME/.config/app"
-  printf 'hi there\n' >"$HOME/.config/app/greeting"
-  export STUB_CHEZMOI_STATUS=$'MM .config/app/greeting\n' STUB_CHEZMOI_RECHECK='MM .config/app/greeting' \
-    STUB_CHEZMOI_SOURCES=$STUB_CHEZMOI_SOURCES$'\n.config/app/greeting\tdot_config/app/greeting.tmpl' \
-    STUB_CHEZMOI_MANAGED=$STUB_CHEZMOI_MANAGED$'.config/app\n.config/app/greeting\n'
-  # shellcheck disable=SC2016 # the editor's own $1
-  printf '#!/bin/bash\necho edited >>"$1"\n' >"$sandbox/bin/editor"
-  chmod +x "$sandbox/bin/editor"
-  export EDITOR=$sandbox/bin/editor
-  export_author
-  # The template adopted for all Macs (e, m), the runtime adopted for all
-  # Macs (e, m), then, after the go-ahead, the template's edit not made
-  # again (n).
-  run_tty e m e m y n y -- "$tool" apply
-  assert_status 0
-  assert_contains "$out" "still differs from its edited source"
-  local files
-  files=$(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD | sort | tr '\n' ' ')
-  [[ $files == "home/dot_config/mise/config.toml " ]] || fail "the commit holds: $files"
-  assert_contains "$STUB_LOG" "chezmoi apply --force $(shared_config)"
-  if grep "chezmoi apply" "$STUB_LOG" | grep -qF "$HOME/.config/app/greeting"; then
-    fail "the template's target was forced: $(grep "chezmoi apply" "$STUB_LOG")"
-  fi
-  [[ $(cat "$HOME/.config/app/greeting") == 'hi there' ]] || fail "the greeting: $(cat "$HOME/.config/app/greeting")"
 }
 
 test_triage_mise_adopts_a_missing_runtime_for_this_mac_only_in_disable_tools_keeping_the_file() {
@@ -282,7 +249,7 @@ test_triage_mise_leaves_an_overridden_runtime_uninstalled_on_all_macs_removing_t
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/mise/config.toml) == $'[tools]\ngo = "1.23"' ]] ||
     fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/mise/config.toml)"
-  assert_order "$out" "Commit this and push it" "Removing this Mac's overrides: mise" "Wrote $(local_config)"
+  assert_order "$out" "Commit this and push it" "Removing this Mac's own values: mise" "Wrote $(local_config)"
   [[ $(cat "$(local_config)") == $'# mine\n[tools]' ]] || fail "config.local.toml: $(cat "$(local_config)")"
 }
 
@@ -316,7 +283,7 @@ test_triage_mise_installs_the_shared_request_after_removing_the_local_one() {
   and_go_skipped
   run_tty e r s y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Removing this Mac's overrides: mise" "Wrote $(local_config)" "mise install"
+  assert_order "$out" "Removing this Mac's own values: mise" "Wrote $(local_config)" "mise install"
   grep -qx "mise -C $HOME install node" "$STUB_LOG" || fail "no mise install node: $(cat "$STUB_LOG")"
   [[ $(cat "$(local_config)") == $'# mine\n[tools]' ]] || fail "config.local.toml: $(cat "$(local_config)")"
   [[ $(cat "$(shared_config)") == $'[tools]\nnode = "20"\ngo = "1.23"' ]] || fail "config.toml changed"

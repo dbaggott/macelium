@@ -186,7 +186,7 @@ test_config_ignored_changes_nothing_with_every_row_checked_or_no_answer() {
   assert_not_contains "$out" "No longer ignored"
   run_tty " $eof" -- "$tool" config ignored
   assert_status 1
-  assert_contains "$out" "macelium config: stopped: no answer"
+  assert_contains "$out" "stopped: no answer"
   run config ignored
   [[ $(cat "$out") == "$each_label" ]] || fail "config ignored: $(cat "$out")"
 }
