@@ -1,22 +1,72 @@
 // Package ignored is this Mac's record of what it ignores,
-// ~/.config/macelium/ignored: an app's line each, its key, a tab, and its
-// name as shown to the operator.
+// ~/.config/macelium/ignored: a line per item, its key, a tab, and its name.
+// A key starts with the kind of item it is.
 package ignored
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/settings"
 )
 
-// appKey starts each key, before the app's bundle ID.
-const appKey = "app:"
+// The kinds of key besides a Brewfile entry's, which is its word.
+const (
+	appKind     = "app"
+	settingKind = "macos"
+)
 
-// App is how the app with a bundle ID is recorded.
+// entryLabels is what each kind of Brewfile entry is called, by its word.
+var entryLabels = map[string]string{
+	"brew": "formula", "cask": "cask", "tap": "tap", "mas": "App Store app", "vscode": "VS Code extension",
+}
+
+// App is how the app with a bundle ID is recorded. It covers a copy of the
+// app that Homebrew does not manage.
 func App(bundleID, name string) component.Ignored {
-	return component.Ignored{Key: appKey + bundleID, Name: name}
+	return component.Ignored{Key: appKind + ":" + bundleID, Name: name}
+}
+
+// BundleID returns the bundle ID of a recorded app, and whether item is one.
+func BundleID(item component.Ignored) (string, bool) {
+	return strings.CutPrefix(item.Key, appKind+":")
+}
+
+// Entry is how the Brewfile entry of a word, such as cask, and a name is
+// recorded.
+func Entry(word, name string) component.Ignored {
+	return component.Ignored{Key: word + ":" + name, Name: entryLabels[word] + " " + name}
+}
+
+// EntryOf returns the word and name of a recorded Brewfile entry, and
+// whether item is one.
+func EntryOf(item component.Ignored) (word, name string, ok bool) {
+	word, name, _ = strings.Cut(item.Key, ":")
+	_, ok = entryLabels[word]
+	return word, name, ok
+}
+
+// Setting is how a macOS setting is recorded.
+func Setting(s settings.Setting) component.Ignored {
+	return component.Ignored{Key: s.ItemKey(), Name: settingName(s.Name())}
+}
+
+func settingName(name string) string { return "setting " + name }
+
+// TouchID is how Touch ID for sudo is recorded.
+func TouchID() component.Ignored {
+	return component.Ignored{Key: settings.TouchIDItemKey, Name: "Touch ID for sudo"}
+}
+
+// Label is what a list of ignored items calls item.
+func Label(item component.Ignored) string {
+	if _, ok := BundleID(item); ok {
+		return "app " + item.Name
+	}
+	return item.Name
 }
 
 // File returns the path of the record.
@@ -24,25 +74,61 @@ func File(home string) string {
 	return filepath.Join(home, ".config/macelium/ignored")
 }
 
-// Read returns the apps the record holds, in its order, none without a
-// record. A line for anything else has no effect, and the next write drops it.
+// Read returns the items the record holds, in its order, none without a
+// record. A line whose kind it does not know is an error, since taking it to
+// ignore nothing could let Homebrew install something.
 func Read(home string) ([]component.Ignored, error) {
+	const failed = "couldn't read what this Mac ignores: "
 	text, err := component.ReadText(File(home))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf(failed+"%w", err)
 	}
 	var out []component.Ignored
-	for _, line := range strings.Split(text, "\n") {
-		if !strings.HasPrefix(line, appKey) {
+	for i, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		key, name, _ := strings.Cut(line, "\t")
-		if name == "" {
-			name = key
+		key, name, _ := strings.Cut(strings.TrimRight(line, "\r"), "\t")
+		item, ok := parse(strings.TrimSpace(key))
+		if !ok {
+			return nil, fmt.Errorf(failed+"%s:%d: not an item macelium can ignore: %s", File(home), i+1, line)
 		}
-		out = append(out, component.Ignored{Key: key, Name: name})
+		if name != "" {
+			item.Name = name
+		}
+		out = append(out, item)
 	}
 	return out, nil
+}
+
+// parse returns the item of a key, with the name one written by hand with
+// none goes by, and whether its kind is known.
+func parse(key string) (component.Ignored, bool) {
+	kind, rest, _ := strings.Cut(key, ":")
+	_, isEntry := entryLabels[kind]
+	switch {
+	case rest == "":
+		return component.Ignored{}, false
+	case isEntry:
+		return Entry(kind, rest), true
+	case kind == appKind:
+		return App(rest, rest), true
+	case key == settings.TouchIDItemKey:
+		return TouchID(), true
+	case kind == settingKind && strings.Contains(rest, ":"):
+		return component.Ignored{Key: key, Name: settingName(strings.ReplaceAll(rest, ":", " "))}, true
+	}
+	return component.Ignored{}, false
+}
+
+// Keys returns the keys the record holds.
+func Keys(home string) ([]string, error) {
+	items, err := Read(home)
+	keys := make([]string, len(items))
+	for i, item := range items {
+		keys[i] = item.Key
+	}
+	return keys, err
 }
 
 // Add records each of items whose key is not recorded, and reports whether

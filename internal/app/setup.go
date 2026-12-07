@@ -1054,6 +1054,9 @@ func (s *Session) Setup(args []string) int {
 		s.printError("needs chezmoi to manage your dotfiles: brew install chezmoi")
 		return 1
 	}
+	if !s.requireIgnored() {
+		return 1
+	}
 	if status, stop := s.setupSelfUpgrade(args); stop {
 		return status
 	}

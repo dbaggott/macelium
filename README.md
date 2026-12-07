@@ -73,7 +73,7 @@ macelium pushes commits directly to your state repo's branch rather than opening
 * **Keep this Mac's version on this Mac only:** Saves the change in this Mac's local overlay: `~/.config/macelium/` for packages and macOS settings, `~/.config/mise/config.local.toml` for `mise` tools. Among dotfiles, only lines added to `~/.zshrc` or `~/.gitconfig` can be kept this way, in `~/.zshrc.local` or `~/.gitconfig.local`. An app's own settings need its `adopt-local` script.
 * **Update this Mac from `<repo>`:** Replaces this Mac's version with the state repo's. For a package or VS Code extension that isn't in your `Brewfile`, this uninstalls it; the choice that updates a whole section at once never does.
 * **Add this package to `<repo>`**, or **to Brewfile.local (this Mac only):** The first two choices' names for a package, tap, app or VS Code extension that isn't in your `Brewfile`. The label names which: "Add this app", "Add this extension". Homebrew takes over an app you installed by hand once it's listed, leaving your copy in place. If your copy is a different version that doesn't update itself, `apply` asks right away whether to replace it or keep it. A macOS setting you changed goes to `macos.sh` or `macos.local.sh`.
-* **Ignore this package on this Mac:** For a package, tap, App Store app or VS Code extension in your shared `Brewfile` that this Mac doesn't have, leaves it out on this Mac, in `Brewfile.exclude`. Your other Macs still get it. For an app you installed by hand, stops suggesting it, recorded in `~/.config/macelium/ignored`. That is for an app Homebrew shouldn't take over: the cask is a different app of the same name, you keep a version Homebrew doesn't have, or someone else manages the app, such as your employer. To keep anything else on this Mac alone, add it to `Brewfile.local` or `macos.local.sh` (this Mac only). An ignored app stays ignored however you get it later, unless Homebrew installs it. Ignoring only stops suggestions: while `<repo>` lists the app, as when another Mac adds it, `plan` shows it if this Mac doesn't match. To leave a listed item out on this Mac, use `Brewfile.exclude`, or `unmanaged` in `macos.local.sh` for a setting.
+* **Ignore this package on this Mac:** For a package, tap, App Store app or VS Code extension in your shared `Brewfile` that this Mac doesn't have, leaves it out on this Mac. Your other Macs still get it. For an app you installed by hand, stops suggesting it. That is for an app Homebrew shouldn't take over: the cask is a different app of the same name, you keep a version Homebrew doesn't have, or someone else manages the app, such as your employer. To keep anything else on this Mac alone, add it to `Brewfile.local` or `macos.local.sh` (this Mac only). What you ignore is recorded in `~/.config/macelium/ignored`, and stays ignored when another Mac adds it to `<repo>` or removes it, until you undo it. An app you installed by hand stays ignored however you get it later, unless Homebrew installs it, and its entries are left out of what Homebrew installs, so Homebrew doesn't take it over.
 * **Remove this package from `<repo>`**, or **from Brewfile.local:** Deletes the line of a package, tap, App Store app or VS Code extension this Mac doesn't have, for all Macs or for this one. If it's an app and this Mac has its own copy, the copy stays and is ignored on this Mac.
 * **Replace it with Homebrew's version:** Offered when your `Brewfile` lists a cask and this Mac already has a different version of the app that doesn't update itself, which Homebrew won't take over. Homebrew deletes your copy and installs its own; if the app is running, `apply` asks you to quit it first. **Keep your copy, and ignore this app on this Mac** leaves it as it is, and **Remove this app from `<repo>`** stops listing it for all Macs. When this Mac has the app from another cask, as `iterm2@beta` is for `iterm2`, or from the App Store, or your `Brewfile` lists an App Store app and this Mac has another copy, you can only ignore or remove it. To switch from a cask no `Brewfile` lists to the listed one, uninstall the old one and skip the question, then run `macelium apply` again. Whatever you choose, everything else still installs.
 * **Merge both:** Offered for a dotfile edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
@@ -81,7 +81,7 @@ macelium pushes commits directly to your state repo's branch rather than opening
 
 None of these choices take effect until you confirm the summary at the end. One question can come after it: when this Mac's copy of an app looks like the same version as Homebrew's, `apply` has Homebrew take it over without asking, and if Homebrew refuses, asks then whether to replace it. Each run's decisions and output are logged to `~/Library/Logs/macelium-apply.log`.
 
-To undo an Ignore, run `macelium config ignored`, uncheck what you want shown again, and run `macelium apply`.
+To undo an Ignore, run `macelium config ignored`, which lists everything this Mac ignores, uncheck what you want shown again, and run `macelium apply`. Adding a package from this Mac also stops ignoring its tap.
 
 Use `↑` / `↓` and `Enter` (or press a choice's shortcut letter) to navigate prompts, and `Esc` to quit at any time.
 
@@ -120,7 +120,7 @@ apps/<app>/          Per-app hooks, file watches, manual steps, and drift script
 
 * **Shared across Macs:** Values every Mac shares — such as your git identity (`git_name` and `git_email`) — live in `home/.chezmoidata.toml` (populated by `macelium setup`) and render into templates like `dot_gitconfig.tmpl`.
 * **Local dotfile overrides:** Keep work identities or machine-specific shell tweaks out of git in `~/.gitconfig.local` and `~/.zshrc.local`. `macelium setup` wires `[include]` and `source` hooks into your managed configs automatically.
-* **This Mac only:** Packages and settings unique to one machine live under `~/.config/macelium/` and never enter the state repo: `Brewfile.local` adds packages, `Brewfile.exclude` skips entries from the shared `Brewfile`, and `macos.local.sh` overrides settings or leaves them unmanaged (see [Configuration reference](#configuration-reference)).
+* **This Mac only:** Packages and settings unique to one machine live under `~/.config/macelium/` and never enter the state repo: `Brewfile.local` adds packages, `macos.local.sh` gives settings this Mac's own values, and `ignored` lists what macelium ignores on this Mac (see [Configuration reference](#configuration-reference)).
 
 ### Secret scanning and guard hooks
 
@@ -167,18 +167,21 @@ Declarative macOS settings, one per line (`\` supported for line continuation). 
 Files on one Mac that change what the state repo declares for it alone. They are never committed.
 
 * `Brewfile.local` — A Brewfile of this Mac's own packages, checked and installed after the state repo's `Brewfile` (and only when the state repo has one).
-* `Brewfile.exclude` — Entries of the state repo's `Brewfile` to leave out on this Mac, one `brew "x"`, `cask "x"`, `tap "x"`, `mas "x"` or `vscode "x"` line each, with no options (a `mas` line takes no `id:`), spelled as the `Brewfile` spells them (`#` comments allowed). An excluded entry is neither reported missing nor installed, nor reported unlisted when it is installed. Only an entry whose whole statement is on its own line can be excluded; an exclusion matching none makes `plan` exit 1, naming it.
-* `ignored` — The apps `plan` and `apply` don't suggest adding on this Mac, a line each: `app:` and the app's bundle ID, as in `app:com.example.app`, a tab, and a name. Other lines have no effect. `apply` writes it, and `macelium config ignored` lists both files' entries and removes those you uncheck.
-* `macos.local.sh` — This Mac's settings list, read after `macos.sh` by `plan` and `apply`. It takes every `macos.sh` declaration, and the last declaration of a setting wins; `restart_on_change` and `sandboxed_app` from both lists combine, and `touch_id_sudo` in either turns it on. Two declarations are valid only here:
-  * `unmanaged [--current-host] <domain> <key>` — Neither compares nor writes the setting on this Mac. `unmanaged touch_id_sudo` does the same for Touch ID for sudo.
-  * `unmanaged_hotkey <id>` — Neither compares nor writes the disabled hotkey on this Mac.
+* `ignored` — What macelium ignores on this Mac, whatever the state repo, `Brewfile.local` or `macos.local.sh` lists: a line each, its key, a tab, and a name, which a line you write by hand can leave out. `apply` writes it, and `macelium config ignored` lists it, with the tools in `disable_tools` of mise's `config.local.toml`, and removes what you uncheck. The keys:
+  * `brew:wget`, `cask:iterm2`, `tap:me/tap`, `mas:Xcode`, `vscode:me.extension` — A `Brewfile` entry, by its word and name. It is neither reported nor installed, upgraded or removed. Only an entry on a line of its own can be left out; while the `Brewfile` lists it in another form, such as a loop, `plan` exits 1, naming it.
+  * `macos:com.apple.dock:autohide` — A macOS setting, by its domain and key. `macos:currentHost:<domain>:<key>` is a `--current-host` one, `macos:com.apple.symbolichotkeys:AppleSymbolicHotKeys:64` the hotkey `64`, and `macos:touch_id_sudo` Touch ID for `sudo`. It is neither compared nor written.
+  * `app:com.example.app` — A copy of an app that Homebrew doesn't manage, by its bundle ID. Its cask and App Store entries are left out too. It has no effect while an installed cask provides the app. Once the app is gone, it still covers an entry that its bundle ID or name matches.
 
-  An `unmanaged` or `unmanaged_hotkey` naming nothing either list declares makes `plan` exit 1, naming it.
+  While this Mac has an ignored app, a listed cask that Homebrew can't describe, such as one from a tap this Mac doesn't have, can't be installed from `apply`, since it could take over that app. `brew info --cask <cask>` says why.
+
+  A state repo script or app hook that runs `brew bundle` itself can still install an ignored VS Code extension, since Homebrew can't be told to skip one.
+
+  A line macelium can't read makes `plan` exit 1, and stops `apply` and `setup` before they change anything.
+* `macos.local.sh` — This Mac's settings list, read after `macos.sh` by `plan` and `apply`. It takes every `macos.sh` declaration, and the last declaration of a setting wins; `restart_on_change` and `sandboxed_app` from both lists combine, and `touch_id_sudo` in either turns it on.
 
 ```sh
 # ~/.config/macelium/macos.local.sh
 setting -g KeyRepeat int 1
-unmanaged com.apple.dock autohide
 ```
 </details>
 

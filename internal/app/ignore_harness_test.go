@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/ignored"
 )
 
@@ -212,15 +214,21 @@ func TestInstallEverythingSkipsANewItemWithoutAsking(t *testing.T) {
 	}
 }
 
-// A record that can't be read leaves nothing out, and says so.
-func TestAnUnreadableRecordWarnsAndLeavesNothingOut(t *testing.T) {
+// The Homebrew and macOS checks fail on a record that can't be read, whether
+// or not the state repo has anything for them.
+func TestAnUnreadableRecordFailsTheChecks(t *testing.T) {
 	s, _ := harnessSession(t)
 	if err := os.MkdirAll(filepath.Join(ignored.File(s.home), "dir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	s.components = []component.Component{&ignorableComponent{items: []component.Item{newApp("One")}}}
+	s.components = []component.Component{brew.New(), macos.New()}
 	s.runChecks(true, component.Machine)
-	if len(s.triageEntries()) != 1 || len(s.warnings) != 1 || !strings.HasPrefix(s.warnings[0], "could not read what this Mac ignores: ") {
-		t.Errorf("entries %v, warnings %v", s.triageEntries(), s.warnings)
+	if s.planStatus() != 1 {
+		t.Errorf("status %d", s.planStatus())
+	}
+	for _, check := range s.checkTable() {
+		if check.Result != component.Error || !strings.HasPrefix(check.Detail, "couldn't read what this Mac ignores: ") {
+			t.Errorf("check %+v", check)
+		}
 	}
 }

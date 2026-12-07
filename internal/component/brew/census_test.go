@@ -41,6 +41,7 @@ case "$1 $2" in
 "install "*) echo "$*" >>"$S/ran" ;;
 "info --cask")
   shift 3
+  case "$*" in *unknown*) exit 1 ;; esac
   if [ "$1" = --installed ]; then set -- $(cat "$S/installed"); fi
   sep=
   printf '{"casks": ['
@@ -59,7 +60,7 @@ func oneApp(t *testing.T, listed, recorded, here string) (env *component.Env, ra
 	Applications = t.TempDir()
 	t.Cleanup(func() { Applications = "/nonexistent" })
 	const caskLine, masLine = "cask \"example-app\"\n", "mas \"Example App\", id: 1234\n"
-	brewfile, exclude := "brew \"hello\"\n", ""
+	brewfile, record := "brew \"hello\"\n", ""
 	switch listed {
 	case "cask":
 		brewfile += caskLine
@@ -67,16 +68,21 @@ func oneApp(t *testing.T, listed, recorded, here string) (env *component.Env, ra
 		brewfile += masLine
 	case "both":
 		brewfile += caskLine + masLine
-	case "excluded cask":
-		brewfile, exclude = brewfile+caskLine, caskLine
-	case "excluded mas":
-		brewfile, exclude = brewfile+masLine, "mas \"Example App\"\n"
+	case "ignored cask":
+		brewfile, record = brewfile+caskLine, "cask:example-app\n"
+	case "ignored cask, removed":
+		record = "cask:example-app\n"
+	case "ignored mas":
+		brewfile, record = brewfile+masLine, "mas:Example App\n"
+	case "ignored mas, removed":
+		record = "mas:Example App\n"
 	}
-	env = excludeEnv(t, brewfile, exclude)
+	env = ignoringEnv(t, brewfile, "")
 	env.StateDir = filepath.Join(env.Home, "state")
 	if recorded != "" {
-		componenttest.Write(t, ignored.File(env.Home), recorded+"\tExample App\n")
+		record += recorded + "\tExample App\n"
 	}
+	componenttest.Write(t, ignored.File(env.Home), record)
 	s := t.TempDir()
 	contents := filepath.Join(Applications, "Example App.app/Contents")
 	if here != "absent" {
@@ -189,7 +195,8 @@ func TestSaysHowToSwitchOnlyWhenEachOfACasksAppsCanGo(t *testing.T) {
 	}
 }
 
-// R30 to R32 of https://github.com/dbaggott/macelium/issues/141.
+// R30 to R32 of https://github.com/dbaggott/macelium/issues/141, but that an
+// ignored app stays ignored when a Brewfile lists it.
 func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 	const (
 		missingCask = "brew:cask:example-app missing"
@@ -197,12 +204,14 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 		replace     = ": Homebrew can't take over your copy of Example App: you have 1.0, Homebrew has 2.0."
 	)
 	fakeMac(t)
-	for _, listed := range []string{"no", "cask", "mas", "both", "excluded cask", "excluded mas"} {
+	for _, listed := range []string{"no", "cask", "mas", "both", "ignored cask", "ignored cask, removed", "ignored mas", "ignored mas, removed"} {
 		for _, recorded := range []string{"", "app:com.example.app", "mas:1234"} {
 			for _, here := range []string{"absent", "the cask's", "another cask's", "the App Store's", "the App Store's, without mas", "by hand"} {
 				t.Run(strings.Join([]string{"listed " + listed, "ignored " + recorded, here}, "/"), func(t *testing.T) {
-					// An App Store ID no longer counts.
+					// An App Store entry goes by its name, not its ID.
 					ignores := recorded == "app:com.example.app"
+					// An ignored app's entries, while no installed cask provides it.
+					covered := ignores && here != "the cask's" && here != "another cask's"
 					var want []string
 					switch {
 					case here == "the cask's" && !strings.Contains(listed, "cask") && listed != "both":
@@ -222,7 +231,10 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 					}
 					// The entries no brew bundle or take-over may install.
 					var never []string
-					if listed == "cask" || listed == "both" {
+					if covered {
+						never = []string{"example-app", "mas "}
+					}
+					if (listed == "cask" || listed == "both") && !covered {
 						switch here {
 						case "absent":
 							want = append(want, missingCask)
@@ -237,7 +249,7 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 							never = append(never, "example-app")
 						}
 					}
-					if listed == "mas" || listed == "both" {
+					if (listed == "mas" || listed == "both") && !covered {
 						switch here {
 						case "the App Store's":
 						case "absent", "the App Store's, without mas":
@@ -342,5 +354,163 @@ func settle(t *testing.T, c *Component, env *component.Env, item component.Item,
 	}
 	if _, err := ignored.Add(env.Home, left); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// With the app gone, its record covers what its name or bundle ID matches.
+func TestAnAppsRecordOnceTheAppIsGone(t *testing.T) {
+	fakeMac(t)
+	for _, tt := range []struct {
+		name, brewfile, record, installed string
+		missing                           []string
+	}{
+		{"by its name", "cask \"example-app\"\nmas \"Example App\", id: 1234\n", "app:com.example.app\texample app\n", "", nil},
+		{"one it can't match", "cask \"example-app\"\n", "app:com.example.app\tOther\n", "", []string{"brew:cask:example-app"}},
+		{"a cask brew info doesn't know", "cask \"me/tap/unknown-app\"\n", "app:com.example.x\tUnknown App\n", "", []string{"brew:cask:me/tap/unknown-app"}},
+		{"an installed cask of it", "cask \"example-app\"\n", "app:com.example.app\tExample App\n", "example-app@beta\n", []string{"brew:cask:example-app", "brew:cask:example-app@beta"}},
+		{"another cask's entry", "cask \"example-app\"\n", "cask:example-app@beta\n", "", []string{"brew:cask:example-app"}},
+		{"an entry beside another cask", "cask \"example-app\"\ncask \"example-app@beta\"\n", "cask:example-app\n", "example-app@beta\n", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env, _ := oneApp(t, "", "", "absent")
+			componenttest.Write(t, env.Brewfile, tt.brewfile)
+			componenttest.Write(t, ignored.File(env.Home), tt.record)
+			componenttest.Write(t, filepath.Join(os.Getenv("FAKE_STATE"), "installed"), tt.installed)
+			_, items := checkAll(t, env)
+			var keys []string
+			for _, item := range items {
+				keys = append(keys, item.Key)
+			}
+			slices.Sort(keys)
+			if !slices.Equal(keys, tt.missing) {
+				t.Errorf("got %q, want %q", keys, tt.missing)
+			}
+		})
+	}
+}
+
+func TestACaskIsOfAnAppItAloneQuits(t *testing.T) {
+	for quit, want := range map[string]bool{
+		`"com.example.App"`:                             true,
+		`["com.example.app", "com.example.app.helper"]`: true,
+		`["com.example.app", "com.example.autoupdate"]`: false,
+		`"com.example.app.beta"`:                        false,
+		`"com.example.application"`:                     false,
+	} {
+		c := cask{Artifacts: []map[string]json.RawMessage{{"uninstall": json.RawMessage(`[{"quit": ` + quit + `}]`)}}}
+		if got := c.isOf(ignored.App("com.example.app", "Example")); got != want {
+			t.Errorf("%s: %v", quit, got)
+		}
+	}
+}
+
+// A loop's cask reaches brew bundle whatever its name, so it can't be left
+// out of what the checks read.
+func TestAnIgnoredCaskInALoopFailsTheCheck(t *testing.T) {
+	for record, brewfile := range map[string]string{
+		"app:com.example.app": "%w[example-app].each { |c| cask c }\n",
+		"cask:example-app":    "%w[app].each { |c| cask \"example-#{c}\" }\n",
+	} {
+		testIgnoredInALoop(t, record, brewfile)
+	}
+}
+
+func testIgnoredInALoop(t *testing.T, record, brewfile string) {
+	t.Helper()
+	fakeMac(t)
+	env, _ := oneApp(t, "", record, "by hand")
+	componenttest.Write(t, env.Brewfile, brewfile)
+	componenttest.Stub(t, "brew", `[ "$1 $2" = "bundle check" ] && { echo "→ Cask example-app needs to be installed."; exit 1; }
+`+fakeBrew)
+	c := New().(*Component)
+	c.Check(env, false)
+	if c.missing.Result != component.Error || c.missing.Detail != `macelium can't leave out cask "example-app", which this Mac ignores: it isn't on a line of its own in Brewfile` {
+		t.Errorf("missing %+v", c.missing)
+	}
+}
+
+func TestPreparingARestoreSkipsWhatThisMacIgnores(t *testing.T) {
+	fakeMac(t)
+	lists := map[string]string{formulaSkip: "wget", caskSkip: "example-app other", tapSkip: "me/tap", masSkip: "1234"}
+	for list := range lists {
+		t.Setenv(list, "")
+	}
+	env, _ := oneApp(t, "both", "brew:wget\ntap:Me/homebrew-tap\ncask:me/tap/Other\nvscode:me.ext\napp:com.example.app", "by hand")
+	c, _ := checkAll(t, env)
+	c.PrepareRestore(false)
+	for list, want := range lists {
+		got := strings.Fields(os.Getenv(list))
+		slices.Sort(got)
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s=%q, want %q", list, got, want)
+		}
+	}
+}
+
+// Adding an installed cask, or a package of an ignored tap, deletes what
+// would keep this Mac from it.
+func TestUnignoringWhatWasAdded(t *testing.T) {
+	fakeMac(t)
+	env, _ := oneApp(t, "no", "brew:wget\ntap:me/tap\nbrew:me/tap/tool\nbrew:mas\napp:com.example.other\tOther\napp:com.example.app", "the cask's")
+	c, items := checkAll(t, env)
+	if len(items) != 1 || items[0].Key != "brew:cask:example-app" {
+		t.Fatalf("%+v", items)
+	}
+	items = append(items, component.Item{Kind: component.Unlisted, Key: "brew:formula:me/tap/tool"}, component.Item{Kind: component.Missing, Key: "brew:formula:wget"})
+	if written, err := c.Unignore(env, items); err != nil || len(written) != 1 {
+		t.Fatal(written, err)
+	}
+	if keys, _ := ignored.Keys(env.Home); !slices.Equal(keys, []string{"brew:wget", "brew:mas", "app:com.example.other"}) {
+		t.Errorf("left %q", keys)
+	}
+	if written, err := c.Unignore(env, items); err != nil || len(written) != 0 {
+		t.Errorf("again: wrote %q, %v", written, err)
+	}
+}
+
+// 177-D1 of https://github.com/dbaggott/macelium/issues/177.
+func TestACaskBrewInfoCannotDescribeIsHeldBackBesideAnIgnoredCopy(t *testing.T) {
+	const name, key = "me/tap/unknown", "brew:cask:me/tap/unknown"
+	fakeMac(t)
+	for _, tt := range []struct {
+		name, brewfile, recorded, here string
+		held                           bool
+	}{
+		{"a copy", "cask \"me/tap/unknown\"\n", "app:com.example.app", "by hand", true},
+		{"the App Store's copy", "cask \"me/tap/unknown\"\n", "app:com.example.app", "the App Store's", true},
+		{"a copy not ignored", "cask \"me/tap/unknown\"\ncask \"example-app\"\n", "", "by hand", false},
+		{"no copy", "cask \"me/tap/unknown\"\n", "app:com.example.app", "absent", false},
+		{"an installed cask's", "cask \"me/tap/unknown\"\ncask \"example-app\"\n", "app:com.example.app", "the cask's", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(caskSkip, "")
+			env, ran := oneApp(t, "", tt.recorded, tt.here)
+			componenttest.Write(t, env.Brewfile, tt.brewfile+"brew \"hello\"\n")
+			c, items := checkAll(t, env)
+			i := slices.IndexFunc(items, func(item component.Item) bool { return item.Key == key })
+			if i < 0 {
+				t.Fatalf("not reported: %+v", items)
+			}
+			item := items[i]
+			if held := strings.Contains(item.Question, "such as Example App"); held != tt.held || item.Offers(component.Restore) == tt.held {
+				t.Errorf("asks %q, offers %v", item.Question, item.Resolutions)
+			}
+			if !item.Offers(component.AdoptAll) || !item.Offers(component.AdoptLocal) {
+				t.Errorf("offers %v", item.Resolutions)
+			}
+			c.PrepareRestore(false)
+			if skipped := slices.Contains(strings.Fields(os.Getenv(caskSkip)), "unknown"); skipped != tt.held {
+				t.Errorf("%s=%q", caskSkip, os.Getenv(caskSkip))
+			}
+			x := &componenttest.Executor{}
+			c.TakeOver(x, []component.Item{item})
+			if err := c.Restore(x, env, []component.Item{item}); err != nil || len(x.Warnings) > 0 {
+				t.Fatal(err, x.Warnings)
+			}
+			data, _ := os.ReadFile(ran)
+			if strings.Contains(string(data), name) == tt.held || !strings.Contains(string(data), "hello") {
+				t.Errorf("ran %q", data)
+			}
+		})
 	}
 }

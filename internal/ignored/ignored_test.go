@@ -3,6 +3,7 @@ package ignored
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -33,25 +34,42 @@ func TestAddAndRemove(t *testing.T) {
 	}
 }
 
-// A line with no name, as one written by hand may be, goes by its key.
-func TestReadNamesALineWithNoNameByItsKey(t *testing.T) {
+func TestLabelsOfLinesWithAndWithoutAName(t *testing.T) {
 	home := t.TempDir()
-	if err := component.WriteOverlay(File(home), "\napp:one\n"); err != nil {
+	text := "\napp:com.example.one\napp:com.example.two\tTwo\nbrew:wget\ncask:iterm2\ntap:me/tap\nmas:Example App\nvscode:me.ext\n" +
+		"macos:com.apple.dock:autohide\nmacos:touch_id_sudo\nmacos:d:k\tsetting d k (mine)\n"
+	if err := component.WriteOverlay(File(home), text); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Read(home)
-	if want := []component.Ignored{{Key: "app:one", Name: "app:one"}}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("read %v, %v, want %v", got, err, want)
+	items, err := Read(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, item := range items {
+		got = append(got, Label(item))
+	}
+	want := []string{
+		"app com.example.one", "app Two", "formula wget", "cask iterm2", "tap me/tap", "App Store app Example App", "VS Code extension me.ext",
+		"setting com.apple.dock autohide", "Touch ID for sudo", "setting d k (mine)",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
 
-func TestOnlyAppsLinesCount(t *testing.T) {
-	home := t.TempDir()
-	if err := component.WriteOverlay(File(home), "vscode:me.extension\tme.extension\napp:one\tOne\nmas:1234\tOne\nmacos:com.example:key\tA key\n"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Read(home)
-	if want := []component.Ignored{App("one", "One")}; err != nil || !slices.Equal(got, want) {
-		t.Errorf("read %v, %v, want %v", got, err, want)
+func TestALineOfAnUnknownKindIsAnError(t *testing.T) {
+	for _, line := range []string{"npm:x\tx", "wget", "brew:", "brew \"wget\"", "macos:autohide", "# mine"} {
+		home := t.TempDir()
+		if err := component.WriteOverlay(File(home), "brew:hello\n"+line+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Read(home)
+		if err == nil || !strings.HasPrefix(err.Error(), "couldn't read what this Mac ignores: ") || !strings.HasSuffix(err.Error(), ":2: not an item macelium can ignore: "+line) {
+			t.Errorf("%s: %v", line, err)
+		}
+		if err := Remove(home, []string{"brew:hello"}); err == nil {
+			t.Errorf("%s: rewrote a record it can't read", line)
+		}
 	}
 }

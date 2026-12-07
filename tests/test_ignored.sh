@@ -1,16 +1,130 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, harness, sandbox, state, out, err and status
-# What this Mac ignores: macelium config ignored, which lists it and stops
-# ignoring what is unchecked, and the apps recorded when a cask's line is
-# removed while this Mac has its app.
+# What this Mac ignores: that it stays ignored whatever the state repo lists,
+# macelium config ignored, which lists it and stops ignoring what is
+# unchecked, and the apps recorded when a cask's line is removed while this
+# Mac has its app.
 
 record() { echo "$HOME/.config/macelium/ignored"; }
-exclusions() { echo "$HOME/.config/macelium/Brewfile.exclude"; }
+mise_config() { echo "$HOME/.config/mise/config.local.toml"; }
 
-# Records two apps and excludes two packages.
-ignore_four() {
+# Ignores one of each kind.
+ignore_each() {
+  mkdir -p "$HOME/.config/macelium" "$HOME/.config/mise"
+  printf '%s\n' brew:wget cask:iterm2 tap:some/tap "mas:From Store" vscode:me.ext macos:com.apple.dock:autohide \
+    macos:com.apple.symbolichotkeys:AppleSymbolicHotKeys:64 macos:touch_id_sudo $'app:us.zoom.xos\tZoom' >"$(record)"
+  printf '[settings]\ndisable_tools = ["node"]\n' >"$(mise_config)"
+}
+
+each_label=$'formula wget\ncask iterm2\ntap some/tap\nApp Store app From Store\nVS Code extension me.ext\nsetting com.apple.dock autohide
+setting com.apple.symbolichotkeys AppleSymbolicHotKeys 64\nTouch ID for sudo\napp Zoom\nmise tool node'
+
+# R7 of https://github.com/dbaggott/macelium/issues/176, for each kind of
+# entry, with this Mac lacking it, then having it.
+test_what_is_ignored_is_settled_whatever_the_state_repo_and_this_mac_have() {
+  # shellcheck source=/dev/null
+  source "$root/tests/test_hand_apps.sh"
+  use_homebrew
+  casks 'iterm2|iTerm|1.0||x|com.example.iterm|' 'iterm2@beta|iTerm|2.0||x|com.example.iterm|'
+  ignore_each
+  make_state macelium.conf $'contract 1\n' \
+    Brewfile $'tap "some/tap"\nbrew "wget"\ncask "iterm2"\ncask "iterm2@beta"\nmas "From Store", id: 1234\nvscode "Me.Ext"\n' \
+    macos.sh $'touch_id_sudo\nsetting com.apple.dock autohide bool true\ndisabled_hotkey 64 65535 49 1048576\n'
+  export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
+  touch "$HOMEBREW_MAC/taps"
+  hand_app iTerm com.example.iterm 2.0
+  echo iterm2@beta >"$HOMEBREW_MAC/casks"
+  local lists
+  for lists in all none; do
+    if [[ $lists == none ]]; then
+      echo 'cask "iterm2@beta"' >"$state/Brewfile"
+      : >"$state/macos.sh"
+    fi
+    rm -f "$HOMEBREW_MAC"/{formulae,extensions}
+    rm -rf "$MACELIUM_HARNESS_APPLICATIONS/From Store.app"
+    : >"$HOMEBREW_MAC/taps"
+    run_harness_plan
+    assert_status 0
+    # As when another package pulled in the formula.
+    echo wget >"$HOMEBREW_MAC/formulae"
+    echo some/tap >"$HOMEBREW_MAC/taps"
+    echo me.ext >"$HOMEBREW_MAC/extensions"
+    store_app "From Store" com.example.store 1234
+    run_harness_plan
+    assert_status 0
+  done
+  # The same plan, with nothing ignored.
+  rm "$(record)"
+  run_harness_plan
+  assert_status 2
+  assert_contains "$out" "── Homebrew (4)"
+}
+
+# run plan, with the test build.
+run_harness_plan() { tool=$harness run plan; }
+
+test_a_setting_ignored_under_one_spelling_stays_ignored_under_another() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting NSGlobalDomain com.example.k int 1\n'
+  run plan
+  assert_status 2
   mkdir -p "$HOME/.config/macelium"
-  printf 'app:com.example.one\tExample One\napp:com.example.two\tExample Two\n' >"$(record)"
-  printf '# mine\nbrew "wget"\ncask "firefox" # no\n' >"$(exclusions)"
+  echo macos:-g:com.example.k >"$(record)"
+  run plan
+  assert_status 0
+}
+
+# Adding a package of an ignored tap. The brew stub reports a formula
+# unlisted though it is ignored.
+test_adding_an_entry_back_deletes_its_record_and_its_taps_once_published() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_UNLISTED=some/tap/tool STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
+  mkdir -p "$HOME/.config/macelium"
+  printf '%s\tx\n' brew:wget tap:some/tap brew:some/tap/tool >"$(record)"
+  run_tty e m y n -- "$tool" apply
+  assert_status 1
+  [[ $(wc -l <"$(record)") -eq 3 ]] || fail "ignored, with nothing published: $(cat "$(record)")"
+  run_tty e m y y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$(record)") == $'brew:wget\tx' ]] || fail "ignored: $(cat "$(record)")"
+  assert_contains "$state/Brewfile" 'tap "some/tap"'
+}
+
+test_adding_an_entry_to_brewfile_local_deletes_its_taps_record() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_UNLISTED=some/tap/tool
+  mkdir -p "$HOME/.config/macelium"
+  printf '%s\tx\n' brew:wget tap:some/tap >"$(record)"
+  run_tty e l y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$(record)") == $'brew:wget\tx' ]] || fail "ignored: $(cat "$(record)")"
+  [[ $(brew_bundle_stdin 2) == $'tap "some/tap"\nbrew "some/tap/tool", trusted: true' ]] || fail "brew bundle read: $(brew_bundle_stdin 2)"
+}
+
+test_an_unreadable_record_stops_apply_and_setup_and_fails_plan() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_MISSING='Formula hello'
+  mkdir -p "$HOME/.config/macelium"
+  printf 'brew:wget\nnpm:x\n' >"$(record)"
+  local why
+  why="couldn't read what this Mac ignores: $(record):2: not an item macelium can ignore: npm:x"
+  run plan
+  assert_status 1
+  assert_contains "$err" "$why"
+  run config ignored
+  assert_status 1
+  assert_contains "$err" "$why"
+  : >"$STUB_LOG"
+  run_tty -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "macelium apply: $why"
+  run_tty -- "$harness" setup me/state
+  assert_status 1
+  assert_contains "$out" "macelium setup: $why"
+  run_tty -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_contains "$out" "$why"
+  assert_not_contains "$STUB_LOG" brew
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_not_contains "$STUB_LOG" "chezmoi init"
 }
 
 test_config_ignored_with_nothing_recorded() {
@@ -22,41 +136,51 @@ test_config_ignored_with_nothing_recorded() {
   assert_contains "$out" "Nothing is ignored on this Mac."
 }
 
-test_config_ignored_without_a_terminal_lists_both_sources() {
-  ignore_four
+test_config_ignored_without_a_terminal_lists_every_kind() {
+  ignore_each
   run config ignored
   assert_status 0
-  [[ $(cat "$out") == $'Example One\nExample Two\nformula wget\ncask firefox' ]] || fail "config ignored"
+  [[ $(cat "$out") == "$each_label" ]] || fail "config ignored: $(cat "$out")"
   run config
   assert_status 0
-  assert_contains "$out" "ignored   4 items   (macelium config ignored)"
+  assert_contains "$out" "ignored   10 items  (macelium config ignored)"
   run config ignored x
   assert_status 1
   assert_contains "$err" "macelium config: ignored takes no value"
 }
 
+test_config_ignored_lists_the_record_when_it_cannot_read_mises() {
+  ignore_each
+  echo 'settings = { disable_tools = ["node"] }' >"$(mise_config)"
+  run config ignored
+  assert_status 0
+  [[ $(cat "$out") == "${each_label%$'\n'*}" ]] || fail "config ignored: $(cat "$out")"
+  assert_contains "$err" "could not list the mise tools this Mac ignores: $(mise_config): line 1 sets disable_tools in an inline table"
+}
+
 test_config_ignored_removes_what_is_unchecked_of_each_kind() {
-  ignore_four
+  ignore_each
   # The space unchecks the row the cursor is on, and Enter confirms.
   run_tty " " -- "$tool" config ignored
   assert_status 0
-  assert_order "$out" "Checked: ignored on this Mac. Unchecked: shown again." "[x] Example One" "[x] cask firefox" \
-    "No longer ignored: Example One. Run \`macelium apply\`."
-  [[ $(cat "$(record)") == $'app:com.example.two\tExample Two' ]] || fail "ignored: $(cat "$(record)")"
-  [[ $(cat "$(exclusions)") == $'# mine\nbrew "wget"\ncask "firefox" # no' ]] || fail "Brewfile.exclude: $(cat "$(exclusions)")"
+  assert_order "$out" "Checked: ignored on this Mac. Unchecked: shown again." "[x] formula wget" "[x] mise tool node" \
+    "No longer ignored: formula wget. Run \`macelium apply\`."
+  assert_not_contains "$(record)" wget
+  assert_contains "$(record)" $'cask:iterm2\tcask iterm2'
   run_tty "$up " -- "$tool" config ignored
   assert_status 0
-  assert_contains "$out" "No longer ignored: cask firefox. Run \`macelium apply\`."
-  [[ $(cat "$(exclusions)") == $'# mine\nbrew "wget"' ]] || fail "Brewfile.exclude: $(cat "$(exclusions)")"
+  assert_contains "$out" "No longer ignored: mise tool node. Run \`macelium apply\`."
+  [[ $(cat "$(mise_config)") == $'[settings]\ndisable_tools = []' ]] || fail "config.local.toml: $(cat "$(mise_config)")"
+  ignore_each
   run_tty n '' -- "$tool" config ignored
   assert_status 0
-  assert_contains "$out" "No longer ignored: Example Two, formula wget. Run \`macelium apply\`."
+  assert_contains "$out" "No longer ignored: formula wget, cask iterm2, "
   run config ignored
   assert_contains "$out" "Nothing is ignored on this Mac."
 }
 
 test_config_ignored_changes_nothing_with_every_row_checked_or_no_answer() {
-  ignore_four
+  ignore_each
   run_tty '' -- "$tool" config ignored
   assert_status 0
   assert_not_contains "$out" "No longer ignored"
@@ -64,42 +188,7 @@ test_config_ignored_changes_nothing_with_every_row_checked_or_no_answer() {
   assert_status 1
   assert_contains "$out" "macelium config: stopped: no answer"
   run config ignored
-  [[ $(cat "$out") == $'Example One\nExample Two\nformula wget\ncask firefox' ]] || fail "config ignored"
-}
-
-test_config_reports_exclusions_it_cannot_read() {
-  mkdir -p "$HOME/.config/macelium"
-  printf 'npm "x"\n' >"$(exclusions)"
-  run config
-  assert_status 1
-  assert_contains "$out" "schedule  every 4h  (default)"
-  assert_contains "$err" "Brewfile.exclude:1: npm \"x\""
-  run config ignored
-  assert_status 1
-}
-
-# Only an app's line of the record counts. An excluded extension's key is
-# vscode: too, and still does.
-test_lines_of_the_record_that_are_no_apps_have_no_effect() {
-  make_state macelium.conf $'contract 1\n' Brewfile $'vscode "me.excluded"\n' macos.sh ''
-  local contents="$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents"
-  mkdir -p "$contents/_MASReceipt" "$HOME/.config/macelium" "$sandbox/defaults"
-  printf 1234 >"$contents/adam-id"
-  printf '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.store</string></dict></plist>\n' >"$contents/Info.plist"
-  export STUB_BREW_EXTENSIONS=$'me.excluded\nme.extension' STUB_DEFAULTS_DIR=$sandbox/defaults
-  printf '<plist version="1.0"><dict><key>ShowPathbar</key><true/></dict></plist>\n' >"$STUB_DEFAULTS_DIR/com.apple.finder.plist"
-  printf '%s\tNot an app\n' vscode:me.extension mas:1234 macos:com.apple.finder:ShowPathbar >"$(record)"
-  printf 'app:com.example.one\tExample One\n' >>"$(record)"
-  echo 'vscode "me.excluded"' >"$(exclusions)"
-  run plan
-  assert_status 2
-  assert_order "$out" "── Homebrew (2)" "App Store app From Store" "VS Code extension me.extension" "── macOS settings (1)" "Show the path bar in Finder: on"
-  run config ignored
-  [[ $(cat "$out") == $'Example One\nVS Code extension me.excluded' ]] || fail "config ignored"
-  run_tty "$up " -- "$tool" config ignored
-  assert_status 0
-  assert_contains "$out" "No longer ignored: VS Code extension me.excluded."
-  assert_not_contains "$(exclusions)" me.excluded
+  [[ $(cat "$out") == "$each_label" ]] || fail "config ignored: $(cat "$out")"
 }
 
 # Prints the Brewfile plan's missing check read.
@@ -112,7 +201,7 @@ check_read() {
 test_a_package_unchecked_in_config_ignored_is_checked_by_the_next_plan() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n'
   mkdir -p "$HOME/.config/macelium"
-  printf 'brew "wget"\n' >"$(exclusions)"
+  echo brew:wget >"$(record)"
   run plan
   assert_status 0
   [[ $(check_read) == 'brew "hello"' ]] || fail "plan checked: $(check_read)"
@@ -222,14 +311,13 @@ test_removing_a_casks_line_warns_when_its_app_cannot_be_looked_up() {
   [[ ! -e $(record) ]] || fail "recorded: $(cat "$(record)")"
 }
 
-# Brewfile.exclude already keeps its app from being offered.
-test_ignoring_a_missing_cask_excludes_it_and_records_no_app() {
+# The cask's record already keeps its app from being offered.
+test_ignoring_a_missing_cask_records_the_cask_and_no_app() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
   example_app
   run_tty e i y -- "$harness" apply
   assert_status 0
-  [[ $(cat "$(exclusions)") == 'cask "example-app"' ]] || fail "Brewfile.exclude: $(cat "$(exclusions)")"
-  [[ ! -e $(record) ]] || fail "recorded: $(cat "$(record)")"
+  [[ $(cat "$(record)") == $'cask:example-app\tcask example-app' ]] || fail "ignored: $(cat "$(record)")"
 }
 
 # One both Brewfiles list keeps the override's labels, and its app is

@@ -86,9 +86,9 @@ func storeName(name string) string {
 }
 
 // extensions returns an item for each VS Code extension that the Brewfiles,
-// whose text is brewfiles, do not name, in any case, or why brew could not
-// list the extensions.
-func extensions(env *component.Env, brewfiles string) ([]component.Item, string) {
+// whose text is brewfiles, do not name, in any case, and recorded, the entries
+// this Mac ignores, does not hold, or why brew could not list the extensions.
+func extensions(env *component.Env, brewfiles string, recorded []entryRef) ([]component.Item, string) {
 	out, errs, status := run.Split("brew", "bundle", "dump", "--vscode", "--file=-")
 	if status != 0 {
 		return nil, run.Failure("brew bundle dump --vscode", errs, status)
@@ -97,7 +97,7 @@ func extensions(env *component.Env, brewfiles string) ([]component.Item, string)
 	var items []component.Item
 	for _, line := range strings.Split(out, "\n") {
 		word, id, ok := simpleEntry(line)
-		if id = strings.ToLower(id); !ok || word != "vscode" || wholeName(id).MatchString(code) {
+		if id = strings.ToLower(id); !ok || word != "vscode" || wholeName(id).MatchString(code) || slices.ContainsFunc(recorded, entryRef{word, id}.skippedAs) {
 			continue
 		}
 		item := newItem(env, entry{"VSCode Extension", id}, extensionLabel+" "+id)

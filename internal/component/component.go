@@ -408,6 +408,21 @@ type LeftoverFinder interface {
 	Leftovers(env *Env, items []Item) ([]Ignored, error)
 }
 
+// Unignorer is a component whose item can be added while this Mac ignores
+// it, or something it needs. Unignore deletes the records that would keep
+// this Mac from having items, which were added for every Mac and published.
+// It returns the files it wrote.
+type Unignorer interface {
+	Unignore(env *Env, items []Item) (written []string, err error)
+}
+
+// IgnoredProtector is a component whose restore could change an app this Mac
+// ignores. apply runs ProtectIgnored each time it has recorded something as
+// ignored, so that what it installs after that leaves the app alone.
+type IgnoredProtector interface {
+	ProtectIgnored(env *Env) error
+}
+
 // AdoptFinisher is a component whose adopted items may need something more
 // on this Mac for the next check to find them as declared, such as the tool
 // that check reads them with. FinishAdopting does it, for items written into

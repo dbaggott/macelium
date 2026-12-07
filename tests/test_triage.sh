@@ -143,15 +143,18 @@ test_triage_answers_each_kind_of_question_with_arrow_keys() {
   assert_contains "$STUB_LOG" "chezmoi apply --force"
 }
 
-test_triage_adopts_a_missing_entry_for_this_mac_only_as_an_exclusion() {
+test_triage_adopts_a_missing_entry_for_this_mac_only_by_ignoring_it() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n'
   export STUB_BREW_MISSING='Formula wget'
   run_tty e i y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Update this Mac from state  r" "Remove this package from state  m" "Ignore this package on this Mac  i" "Skip for now  s" \
     "── Ready to apply" "Ignore on this Mac" "brew: Formula wget"
-  [[ $(cat "$(overlay Brewfile.exclude)") == 'brew "wget"' ]] || fail "Brewfile.exclude: $(cat "$(overlay Brewfile.exclude)")"
-  [[ $(stat -f %Lp "$(overlay Brewfile.exclude)") == 600 ]] || fail "mode $(stat -f %Lp "$(overlay Brewfile.exclude)")"
+  assert_not_contains "$out" "Warning:"
+  [[ $(cat "$(overlay ignored)") == $'brew:wget\tformula wget' ]] || fail "ignored: $(cat "$(overlay ignored)")"
+  [[ $(stat -f %Lp "$(overlay ignored)") == 600 ]] || fail "mode $(stat -f %Lp "$(overlay ignored)")"
+  # What a state repo's script that runs brew bundle would skip.
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=wget"
   [[ $(brew_bundle_stdin 1) != *wget* ]] || fail "brew bundle read wget: $(brew_bundle_stdin 1)"
 }
 
@@ -166,7 +169,7 @@ test_triage_adopts_a_missing_entry_from_brewfile_local_for_this_mac_only_by_dele
     "── Ready to apply" "Remove from Brewfile.local" "brew: Formula tree"
   assert_not_contains "$out" "Ignore"
   [[ $(cat "$(overlay Brewfile.local)") == $'# mine\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
-  [[ ! -e $(overlay Brewfile.exclude) ]] || fail "it wrote an exclusion"
+  [[ ! -e $(overlay ignored) ]] || fail "it ignored it"
 }
 
 test_triage_refuses_an_entry_inside_a_ruby_block_and_offers_the_editor() {
@@ -251,7 +254,7 @@ test_triage_runs_no_command_while_it_asks() {
   assert_contains "$out" "No changes made."
   ran=$(sort "$STUB_LOG")
   [[ $ran == "$planned" ]] || fail "ran: $(diff <(echo "$planned") <(echo "$ran"))"
-  [[ ! -e $(overlay Brewfile.local) && ! -e $(overlay Brewfile.exclude) ]] || fail "it wrote an overlay"
+  [[ ! -e $(overlay Brewfile.local) && ! -e $(overlay ignored) ]] || fail "it wrote an overlay"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
 }
 
@@ -310,7 +313,7 @@ test_plan_notify_changes_nothing_macelium_writes() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   mkdir -p "$HOME/.config/macelium" "$HOME/.local/state/macelium"
   printf 'brew "tree"\n' >"$(overlay Brewfile.local)"
-  printf '' >"$(overlay Brewfile.exclude)"
+  printf '' >"$(overlay ignored)"
   printf 'setting com.example.notify other string x\n' >"$(overlay macos.local.sh)"
   echo old >"$HOME/.local/state/macelium/apps-hooks.sha"
   local old_check
@@ -558,10 +561,10 @@ test_triage_puts_back_brewfile_local_when_a_later_edit_is_declined() {
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
-# An entry of the state repo's Brewfile adopted for this Mac only needs an
-# exclusion, which only an edit for every Mac could make match: apply stops
+# An entry of the state repo's Brewfile is ignored by leaving out its line,
+# which only an edit for every Mac could make possible here: apply stops
 # before the go-ahead, never offering the editor.
-test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_only_that_no_exclusion_matches() {
+test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_only_that_cannot_be_left_out() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
   run_tty e i -- "$tool" apply
@@ -571,7 +574,7 @@ test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_onl
   assert_not_contains "$out" "Go ahead?"
   assert_not_contains "$out" "in your editor"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
-  [[ ! -e $(overlay Brewfile.exclude) ]] || fail "it wrote an exclusion"
+  [[ ! -e $(overlay ignored) ]] || fail "it ignored it"
 }
 
 # With no item to decide on, only upgrades are left, and they wait for a

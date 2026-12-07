@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -92,11 +93,21 @@ type Component struct {
 	takeOvers     map[string]takeOver
 	keptOut       map[string]keptOut
 	ownersUnknown string
+	// heldLate says why each entry that ProtectIgnored added to keptOut was
+	// not installed, by the key of its item.
+	heldLate map[string]string
 	// storeIDs are the App Store IDs of the App Store apps found, and
 	// entryApps the app this Mac has of each missing App Store entry, by the
 	// key of their item.
 	storeIDs  map[string]string
 	entryApps map[string]macApp
+	// cs is the last Check's census, recorded the entries this Mac ignored
+	// then, and covered those the apps it ignored cover. appRecords are the
+	// keys of the ignored apps that an unlisted cask provides, by the key of
+	// its item.
+	cs                *census
+	recorded, covered []entryRef
+	appRecords        map[string][]string
 }
 
 var (
@@ -139,26 +150,21 @@ func (c *Component) Warnings() []string {
 	return warnings
 }
 
-// Brewfiles returns the state repo's Brewfile, less the entries this Mac
-// excludes, and then the machine's local one, when it has one.
+// Brewfiles returns the state repo's Brewfile and then the machine's local
+// one, less what this Mac ignores, its ignored apps' entries included.
 func Brewfiles(env *component.Env) (string, error) {
-	shared, err := SharedBrewfile(env)
+	l, err := readListing(env)
 	if err != nil {
 		return "", err
 	}
-	return withLocal(env, shared), nil
-}
-
-// withLocal returns shared, a state repo's Brewfile, then the machine's
-// local one, when it has one.
-func withLocal(env *component.Env, shared string) string {
-	// A Brewfile without a final newline would otherwise join the next one.
-	all := shared + "\n"
-	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
-		data, _ := os.ReadFile(local)
-		all += string(data)
+	listed, err := listedText(env)
+	if err != nil {
+		return "", err
 	}
-	return all
+	if err := l.leaveApps(takeCensus(env, listed).coveredEntries()); err != nil {
+		return "", err
+	}
+	return l.String(), nil
 }
 
 // bundle runs brew bundle with the Brewfiles on stdin.
@@ -175,9 +181,19 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.full = full
 	c.edits = map[string]optionEdit{}
 	c.takeOvers, c.keptOut = map[string]takeOver{}, map[string]keptOut{}
+	c.heldLate = map[string]string{}
 	c.ownersUnknown = ""
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
+	c.cs, c.covered, c.appRecords = nil, nil, map[string][]string{}
+	recorded, err := ignored.Read(env.Home)
+	c.recorded = entriesOf(recorded)
+	if err != nil {
+		for _, check := range c.Checks() {
+			check.Fail(err.Error())
+		}
+		return
+	}
 	if env.Repo == "" {
 		for _, check := range c.Checks() {
 			check.Fail(env.RepoDetail)
@@ -190,24 +206,47 @@ func (c *Component) Check(env *component.Env, full bool) {
 		}
 		return
 	}
-	brewfiles, err := Brewfiles(env)
+	l, err := readListing(env)
+	var listed string
+	if err == nil {
+		listed, err = listedText(env)
+	}
+	if err == nil {
+		c.cs = takeCensus(env, listed)
+		c.covered = c.cs.coveredEntries()
+		err = l.leaveApps(c.covered)
+	}
 	if err != nil {
 		for _, check := range c.Checks() {
 			check.Fail(err.Error())
 		}
 		return
 	}
-	// An excluded entry still counts as listed, so one installed is not
-	// reported unlisted, with advice to list what is listed.
-	unfiltered, _ := os.ReadFile(env.Brewfile)
-	listed := withLocal(env, string(unfiltered))
-	d, missing, why := c.findMissing(env, brewfiles)
-	cs := takeCensus(env, listed, missing)
-	c.checkUnlisted(env, listed, cs)
-	c.checkMissing(env, d, brewfiles, cs, missing, why)
+	brewfiles := l.String()
+	d, missing, why := c.findMissing(env, l)
+	c.cs.addMissing(missing)
+	if why == "" {
+		why = c.missingIgnored(missing)
+	}
+	c.checkUnlisted(env, listed, c.cs)
+	c.checkMissing(env, d, brewfiles, c.cs, missing, why)
 	if full {
 		c.checkOutdated(env, brewfiles)
 	}
+}
+
+// missingIgnored returns why a check of missing can't go on when this Mac
+// ignores one, or its app. Only one that Ruby lists, as a loop does, is among
+// them: every other was left out of what brew bundle check read.
+func (c *Component) missingIgnored(missing []component.Item) string {
+	for _, e := range append(slices.Clone(c.recorded), c.cs.coveredEntries()...) {
+		for _, item := range missing {
+			if word, name, ok := itemEntry(item); ok && e.skippedAs(entryRef{word, name}) {
+				return cannotLeaveOut(e, filepath.Base(item.Source)).Error()
+			}
+		}
+	}
+	return ""
 }
 
 // UpdateReleases runs brew update, returning the last line of a failed
@@ -306,6 +345,9 @@ func (c *Component) checkUnlisted(env *component.Env, brewfiles string, cs *cens
 			item.AdoptAlone = e.kind == "cask" && slices.ContainsFunc(cs.apps, func(a macApp) bool {
 				return a.cask == skipName(e.name) && cs.names(a)
 			})
+			if e.kind == "cask" {
+				c.appRecords[item.Key] = cs.recordsOf(e.name)
+			}
 			items = append(items, item)
 		}
 	default:
@@ -315,7 +357,7 @@ func (c *Component) checkUnlisted(env *component.Env, brewfiles string, cs *cens
 	items = append(items, c.handApps(env, cs)...)
 	items = append(items, c.storeApps(env, cs)...)
 	c.editor = run.LookBrewPath(editors...)
-	found, why := extensions(env, brewfiles)
+	found, why := extensions(env, brewfiles, c.recorded)
 	c.extensionsFailed = why
 	c.unlisted.Found(append(items, found...))
 }
@@ -401,7 +443,7 @@ func (d declarations) keepAll(e entryRef, edit optionEdit) bool {
 // --no-upgrade an installed package with a newer release counts as unmet.
 // check has no filter by entry type, so it covers every kind of entry a
 // Brewfile holds.
-func (c *Component) findMissing(env *component.Env, brewfiles string) (d declarations, items []component.Item, why string) {
+func (c *Component) findMissing(env *component.Env, l *listing) (d declarations, items []component.Item, why string) {
 	sharedText, err := component.ReadText(env.Brewfile)
 	if err != nil {
 		return d, nil, err.Error()
@@ -410,12 +452,8 @@ func (c *Component) findMissing(env *component.Env, brewfiles string) (d declara
 	if err != nil {
 		return d, nil, err.Error()
 	}
-	_, overridden, err := sharedBrewfile(env)
-	if err != nil {
-		return d, nil, err.Error()
-	}
-	d = declarations{parseBrewfile(sharedText), parseBrewfile(localText), overridden}
-	out, status := bundle(brewfiles, "check", "--no-upgrade", "--verbose", "--file=-")
+	d = declarations{parseBrewfile(sharedText), parseBrewfile(localText), l.overridden}
+	out, status := bundle(l.String(), "check", "--no-upgrade", "--verbose", "--file=-")
 	switch {
 	case status == 0:
 	case status == 1 && unmetEntry.MatchString(out):
@@ -470,7 +508,7 @@ func (c *Component) checkMissing(env *component.Env, d declarations, brewfiles s
 // this Mac's own Brewfile overrides the state repo's entry for it: restore
 // the local entry, restore the shared one, and keep this Mac's state. An
 // entry not installed is kept so for this Mac by deleting the local entry
-// and excluding the shared one, and for every Mac by deleting the shared
+// and ignoring the shared one, and for every Mac by deleting the shared
 // entry, then the local one once that is published. A link or a service
 // this Mac lacks is kept by rewriting the entry's option (keepAll says
 // when for every Mac).
@@ -837,9 +875,6 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 	if paths.IsFile(LocalBrewfile(env.Home)) && !paths.Exists(env.Brewfile) {
 		warnings = append(warnings, "macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile, and "+env.Brewfile+" does not exist: its packages are not checked or installed")
 	}
-	if paths.IsFile(ExcludeFile(env.Home)) && !paths.Exists(env.Brewfile) {
-		warnings = append(warnings, "macelium reads ~/.config/macelium/Brewfile.exclude only with the state repo's Brewfile, and "+env.Brewfile+" does not exist: its exclusions apply to nothing")
-	}
 	return nil, warnings
 }
 
@@ -847,38 +882,39 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 type entryRef struct{ word, name string }
 
 // install runs brew bundle over each Brewfile, on stdin, each a logged
-// step of its own: the state repo's, less the entries this Mac excludes,
-// then the local one. It leaves the entries leave names out of both,
+// step of its own: the state repo's, then the local one, each less the
+// entries this Mac ignores. It leaves the entries leave names out of both,
 // warning of any it could not leave out that is not in skips, those brew
-// bundle skips (PrepareRestore). A step that fails stops those after it when
-// stop is set. It returns the names of the steps that failed.
+// bundle skips (PrepareRestore), nor ignored. A step that fails stops those
+// after it when stop is set. It returns the names of the steps that failed.
 func install(x component.Executor, env *component.Env, stop bool, leave []entryRef, skips map[entryRef]bool) []string {
 	if !paths.Exists(env.Brewfile) {
 		return nil
 	}
+	const sharedStep = "brew bundle, the state repo's Brewfile"
+	l, err := readListing(env)
+	if err != nil {
+		x.FailedStep(sharedStep, err.Error())
+		return []string{sharedStep}
+	}
 	left := map[entryRef]bool{}
 	var failed []string
-	const sharedStep = "brew bundle, the state repo's Brewfile"
-	if shared, err := SharedBrewfile(env); err != nil {
-		x.FailedStep(sharedStep, err.Error())
-		failed = append(failed, sharedStep)
-	} else if x.LoggedStepInput(sharedStep, leaveOut(shared, leave, left), "brew", "bundle", "--file=-") != 0 {
+	if x.LoggedStepInput(sharedStep, leaveOut(l.shared, leave, left), "brew", "bundle", "--file=-") != 0 {
 		failed = append(failed, sharedStep)
 	}
 	if len(failed) > 0 && stop {
 		return failed
 	}
-	if local := LocalBrewfile(env.Home); paths.IsFile(local) {
+	if paths.IsFile(LocalBrewfile(env.Home)) {
 		const localStep = "brew bundle, this machine's Brewfile.local"
-		if data, err := os.ReadFile(local); err != nil {
-			x.FailedStep(localStep, err.Error())
-			failed = append(failed, localStep)
-		} else if x.LoggedStepInput(localStep, leaveOut(string(data), leave, left), "brew", "bundle", "--file=-") != 0 {
+		if x.LoggedStepInput(localStep, leaveOut(l.local, leave, left), "brew", "bundle", "--file=-") != 0 {
 			failed = append(failed, localStep)
 		}
 	}
+	// readListing has read the record.
+	recorded, _ := ignored.Read(env.Home)
 	for _, e := range leave {
-		if !left[e] && !skips[e] {
+		if !left[e] && !skips[e] && !slices.ContainsFunc(entriesOf(recorded), e.skippedAs) {
 			x.Warn(e.word + ` "` + e.name + `" was not chosen to restore, but is no simple single-line entry of a Brewfile, so brew bundle was not kept from installing it`)
 		}
 	}
@@ -912,13 +948,13 @@ var _ component.SkipChecker = (*Component)(nil)
 // lines. The file to edit is the one
 // that lists it so, Brewfile.local first, else the state repo's Brewfile.
 func (c *Component) CannotSkip(env *component.Env, items []component.Item) []component.Refusal {
-	shared, err := SharedBrewfile(env)
+	l, err := readListing(env)
 	if err != nil {
 		return nil
 	}
+	shared, local := l.shared, l.local
 	sharedPath, _ := brewfilePath(env)
 	localPath := LocalBrewfile(env.Home)
-	local, _ := component.ReadText(localPath)
 	var refused []component.Refusal
 	for _, item := range items {
 		if item.Kind != component.Missing && item.Kind != component.Modified {
@@ -987,7 +1023,8 @@ func mentions(text string, e entryRef) bool {
 }
 
 // Restore runs brew bundle over each Brewfile, leaving out the entry of
-// every missing item not chosen, and every one in keptOut, then pins each
+// every missing item not chosen, every one in keptOut, and those of the
+// ignored apps, then pins each
 // entry chosen whose package is not pinned and that the Brewfiles still list
 // with pin: true, then makes each destructive restore chosen: uninstalls
 // the unlisted extensions, then the packages, then untaps the unlisted
@@ -1001,6 +1038,9 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	chosen := map[string]bool{}
 	for _, item := range items {
 		chosen[item.Key] = true
+		if why, held := c.heldLate[item.Key]; held {
+			x.Warn(why)
+		}
 	}
 	var leave []entryRef
 	skipped := map[entryRef]string{}
@@ -1008,6 +1048,10 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	for _, k := range c.keptOut {
 		leave = append(leave, k.entryRef)
 		skips[k.entryRef] = k.as != ""
+	}
+	for _, e := range c.covered {
+		leave = append(leave, e)
+		skips[e] = true
 	}
 	for _, item := range c.missing.Items {
 		if _, kept := c.keptOut[item.Key]; kept || chosen[item.Key] {
@@ -1088,11 +1132,11 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 	if len(pins) == 0 {
 		return nil
 	}
-	brewfiles, err := Brewfiles(env)
+	l, err := readListing(env)
 	if err != nil {
 		return err
 	}
-	listed := pinEntries(brewfiles)
+	listed := pinEntries(l.String())
 	for _, p := range pins {
 		if !slices.Contains(listed, p.entry) {
 			continue
@@ -1108,9 +1152,9 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 // runs brew bundle included. When they run, it leaves the upgrades held
 // back out of every brew bundle, which skipping an installed entry only
 // keeps from upgrading, under the name brew bundle check gave a formula, and
-// a cask's without its tap, the ones its skip lists match. It leaves out keptOut's entries the same way,
-// which reaches a line Restore can't leave out and a brew bundle that a state
-// repo's script runs.
+// a cask's without its tap, the ones its skip lists match. It leaves out keptOut's entries, and those this
+// Mac ignores (skipIgnored), the same way, which reaches a line Restore can't
+// leave out and a brew bundle that a state repo's script runs.
 // With macelium held back, it also leaves macelium out of every brew
 // bundle, under both names a Brewfile may write for it, its full name and
 // its short one, unless its line is kept (KeepSelfLine): then no upgrade
@@ -1150,9 +1194,25 @@ func (c *Component) PrepareRestore(upgrade bool) {
 	}
 	slices.Sort(casks)
 	slices.Sort(storeIDs)
-	addSkips("HOMEBREW_BUNDLE_BREW_SKIP", formulae)
+	addSkips(formulaSkip, formulae)
 	addSkips(caskSkip, casks)
 	addSkips(masSkip, storeIDs)
+	c.skipIgnored(append(slices.Clone(c.recorded), c.covered...))
+}
+
+// skipIgnored has every brew bundle from here on skip entries, which this Mac
+// ignores. brew bundle has no skip list for VS Code extensions, and its lists
+// are split at spaces, so an App Store app goes by its ID.
+func (c *Component) skipIgnored(entries []entryRef) {
+	for _, e := range entries {
+		name, list := e.bundleName(), map[string]string{"brew": formulaSkip, "cask": caskSkip, "tap": tapSkip, "mas": masSkip}[e.word]
+		if e.word == "mas" && c.cs != nil {
+			name = c.cs.masID(e.name)
+		}
+		if list != "" && name != "" && !strings.ContainsAny(name, " \t") && !slices.Contains(strings.Fields(os.Getenv(list)), name) {
+			addSkips(list, []string{name})
+		}
+	}
 }
 
 // KeepSelfLine has a held-back macelium's Brewfile line still run, held
@@ -1175,10 +1235,11 @@ func StartSelfService(x component.Executor, env *component.Env) (bool, error) {
 // nothing, as the logged step named step, and reports whether there were any
 // and they succeeded.
 func runSelfLine(x component.Executor, env *component.Env, step string) (bool, error) {
-	brewfiles, err := Brewfiles(env)
+	l, err := readListing(env)
 	if err != nil {
 		return false, err
 	}
+	brewfiles := l.String()
 	var lines []string
 	for _, line := range strings.Split(brewfiles, "\n") {
 		if word, name, ok := simpleAnyEntry(line); ok && word == "brew" && (name == selfName || name == SelfFormula) {
@@ -1191,7 +1252,7 @@ func runSelfLine(x component.Executor, env *component.Env, step string) (bool, e
 		}
 		return false, nil
 	}
-	skips, skipSet := os.LookupEnv("HOMEBREW_BUNDLE_BREW_SKIP")
+	skips, skipSet := os.LookupEnv(formulaSkip)
 	noUpgrade, noUpgradeSet := os.LookupEnv("HOMEBREW_BUNDLE_NO_UPGRADE")
 	var others []string
 	for _, f := range strings.Fields(skips) {
@@ -1199,9 +1260,9 @@ func runSelfLine(x component.Executor, env *component.Env, step string) (bool, e
 			others = append(others, f)
 		}
 	}
-	os.Setenv("HOMEBREW_BUNDLE_BREW_SKIP", strings.Join(others, " "))
+	os.Setenv(formulaSkip, strings.Join(others, " "))
 	os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
-	defer restoreEnv("HOMEBREW_BUNDLE_BREW_SKIP", skips, skipSet)
+	defer restoreEnv(formulaSkip, skips, skipSet)
 	defer restoreEnv("HOMEBREW_BUNDLE_NO_UPGRADE", noUpgrade, noUpgradeSet)
 	if x.LoggedStepInput(step, strings.Join(lines, "\n")+"\n", "brew", "bundle", "--file=-") != 0 {
 		return false, errors.New(step + " failed")
@@ -1219,11 +1280,13 @@ func restoreEnv(v, value string, set bool) {
 	}
 }
 
-// caskSkip and masSkip are the environment variables listing the casks, and
+// The environment variables listing the formulae, the casks, the taps, and
 // the IDs of the App Store apps, that brew bundle skips.
 const (
-	caskSkip = "HOMEBREW_BUNDLE_CASK_SKIP"
-	masSkip  = "HOMEBREW_BUNDLE_MAS_SKIP"
+	formulaSkip = "HOMEBREW_BUNDLE_BREW_SKIP"
+	caskSkip    = "HOMEBREW_BUNDLE_CASK_SKIP"
+	tapSkip     = "HOMEBREW_BUNDLE_TAP_SKIP"
+	masSkip     = "HOMEBREW_BUNDLE_MAS_SKIP"
 )
 
 // skipName is the name brew bundle matches a cask by in caskSkip: without

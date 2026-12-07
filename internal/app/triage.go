@@ -159,8 +159,8 @@ func isNew(item component.Item) bool {
 }
 
 // ignores reports whether making r for item ignores it on this Mac: Ignore,
-// or the AdoptLocal of a missing item the state repo lists, which excludes
-// it, or of one whose app this Mac keeps its own copy of.
+// or the AdoptLocal of a missing item the state repo lists, or of one whose
+// app this Mac keeps its own copy of.
 func ignores(item component.Item, r component.Resolution) bool {
 	return r == component.Ignore || r == component.AdoptLocal && removes(item) && (!item.Local || item.Replace != "")
 }
@@ -723,11 +723,11 @@ func (s *Session) wrote(overlays, written []string) []string {
 
 // adopt writes the adoptions for every Mac through cs, then commits and
 // pushes them, and once they are pushed removes this Mac's overrides of
-// the items adopted, ignores what the removed ones leave on this Mac
-// (ignoreLeftovers), and brings the dotfiles the push changed in line
-// (converge), returning overlays with the files that wrote. An item
-// edited for by hand already, which the writer then finds nothing to do
-// for, counts as adopted. On a stop it reverts what the change set's
+// the items adopted, stops ignoring the added ones, ignores what the
+// removed ones leave on this Mac (ignoreLeftovers), and brings the dotfiles
+// the push changed in line (converge), returning overlays with the
+// files that wrote. An item edited for by hand already, which the writer then
+// finds nothing to do for, counts as adopted. On a stop it reverts what the change set's
 // writers changed, says why, and returns false, with no override removed.
 func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting []component.Component, overlays []string, edited map[string]bool) ([]string, bool) {
 	env := s.env()
@@ -832,6 +832,8 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	overlays = s.dropAdoptedOverrides(adopting, adopted, overlays)
 	for _, c := range adopting {
 		mine := slices.DeleteFunc(slices.Clone(adopted), func(item component.Item) bool { return item.Component != c.Name() })
+		// First, since finishing can ask about an app, and ignore it.
+		overlays = s.unignore(c, mine, overlays)
 		overlays = s.finishAdopting(c, mine, false, overlays)
 		overlays = s.ignoreLeftovers(c, mine, overlays)
 	}

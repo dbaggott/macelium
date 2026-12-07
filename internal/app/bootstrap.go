@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
@@ -114,7 +115,7 @@ func (s *Session) checkPreflight() string {
 		}
 	}
 	if paths.Exists(s.stateSettings) {
-		l, why := settings.Load(s.stateSettings, settings.LocalList(s.home))
+		l, why := s.loadSettings()
 		if l == nil {
 			problem(why)
 		} else {
@@ -129,6 +130,15 @@ func (s *Session) checkPreflight() string {
 		}
 	}
 	return strings.Join(problems, "\n")
+}
+
+// loadSettings reads the settings lists, or returns why it can't.
+func (s *Session) loadSettings() (*settings.List, string) {
+	recorded, err := ignored.Keys(s.home)
+	if err != nil {
+		return nil, err.Error()
+	}
+	return settings.Load(s.stateSettings, settings.LocalList(s.home), recorded)
 }
 
 // checkFileVault says so, at once and among the warnings at the end, when
@@ -211,7 +221,7 @@ func (s *Session) remaining() []string {
 	// config.
 	steps := []string{"Run `exec zsh -l`, so this shell reads its new config."}
 	if paths.Exists(s.stateSettings) {
-		if l, _ := settings.Load(s.stateSettings, settings.LocalList(s.home)); l != nil {
+		if l, _ := s.loadSettings(); l != nil {
 			for _, note := range macos.SandboxNotes(s.home, l) {
 				steps = append(steps, note+".")
 			}
@@ -337,6 +347,10 @@ func (s *Session) connect() bool {
 // (setupApply), and changes this Mac only once it has the go-ahead.
 func (s *Session) Bootstrap(checkout string) int {
 	if !s.openCheckout(checkout) {
+		return 1
+	}
+	// Setup checks it too, but the checks below read it again.
+	if !s.requireIgnored() {
 		return 1
 	}
 	s.println("Checking what setup needs from macOS...")

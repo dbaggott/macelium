@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
@@ -54,9 +55,8 @@ func keepOutCask(name string) keptOut {
 }
 
 // settleMissing decides what becomes of those of items, the entries brew
-// bundle check found missing, whose app this Mac has. Whether this Mac
-// ignores the app does not count, since the state repo or Brewfile.local
-// lists it.
+// bundle check found missing, whose app this Mac has. What this Mac ignores
+// is not among them.
 func (c *Component) settleMissing(d declarations, cs *census, items []component.Item) {
 	for i := range items {
 		item := &items[i]
@@ -66,6 +66,9 @@ func (c *Component) settleMissing(d declarations, cs *census, items []component.
 		}
 		switch word {
 		case "cask":
+			if c.holdBackUnknown(cs, name, item) {
+				continue
+			}
 			line := d.local.line(word, name)
 			if line == "" {
 				line = d.shared.line(word, name)
@@ -77,6 +80,61 @@ func (c *Component) settleMissing(d declarations, cs *census, items []component.
 			c.settleStoreEntry(cs, name, item)
 		}
 	}
+}
+
+// holdBackUnknown gives item, the missing cask named, a question with no
+// restore, and keeps it out of every brew bundle, when brew info can't
+// describe it, as with one of a tap this Mac does not have, and this Mac has
+// its own copy of an ignored app, which may be the cask's. It reports whether
+// it did.
+func (c *Component) holdBackUnknown(cs *census, name string, item *component.Item) bool {
+	why := cs.unknownBeside(name)
+	if why == "" {
+		return false
+	}
+	cannotInstall(item, name+" can't be installed yet: "+why)
+	c.keptOut[item.Key] = keepOutCask(name)
+	return true
+}
+
+// unknownBeside returns why the missing cask named must not be installed,
+// when brew info can't describe it and this Mac has its own copy of an
+// ignored app, or "".
+func (cs *census) unknownBeside(name string) string {
+	app := cs.ignoredCopy()
+	if _, known := cs.infos[name]; known || app == "" {
+		return ""
+	}
+	return "Homebrew can't describe it, so it could take over an app this Mac ignores, such as " + app + ". To see why, run `brew info --cask " + name + "`."
+}
+
+var _ component.IgnoredProtector = (*Component)(nil)
+
+// ProtectIgnored keeps the missing casks that brew info can't describe out of
+// every brew bundle from here on, when this Mac has its own copy of an app
+// now ignored. Restore warns of those chosen to install.
+func (c *Component) ProtectIgnored(env *component.Env) error {
+	if c.cs == nil {
+		return nil
+	}
+	recorded, err := ignored.Read(env.Home)
+	if err != nil {
+		return err
+	}
+	cs := *c.cs
+	cs.ignored = recorded
+	for _, item := range c.missing.Items {
+		word, name, ok := itemEntry(item)
+		if _, kept := c.keptOut[item.Key]; kept || !ok || word != "cask" || !strings.HasPrefix(item.Current, "not installed") {
+			continue
+		}
+		if why := cs.unknownBeside(name); why != "" {
+			k := keepOutCask(name)
+			c.keptOut[item.Key], c.heldLate[item.Key] = k, name+" was not installed: "+why
+			addSkips(k.skips, []string{k.as})
+		}
+	}
+	return nil
 }
 
 // settleCask settles item, the missing cask named. One whose app is another

@@ -184,21 +184,8 @@ func (s Setting) Declaration() string {
 	return strings.Join(parts, " ")
 }
 
-// Unmanaged returns the line of this Mac's own list that leaves s
-// unmanaged.
-func (s Setting) Unmanaged() string {
-	if s.Type == "hotkey" {
-		return "unmanaged_hotkey " + s.Values[0]
-	}
-	parts := []string{"unmanaged"}
-	if s.CurrentHost {
-		parts = append(parts, "--current-host")
-	}
-	return strings.Join(append(parts, s.domainWord(), word(s.Key)), " ")
-}
-
 // declared is a declaration of a list, with the id of the setting it
-// declares or leaves unmanaged, and its host and domain.
+// declares, and its host and domain.
 type declared struct {
 	declare.Declaration
 	id, hostDomain string
@@ -215,8 +202,8 @@ func hostDomain(id string) string {
 }
 
 // declarationsOf returns every declaration of the list text, the file at
-// path, and those that declare a setting or Touch ID for sudo, or leave one
-// unmanaged, or why the list cannot be read.
+// path, and those that declare a setting or Touch ID for sudo, or why the
+// list cannot be read.
 func declarationsOf(path, text string) ([]declare.Declaration, []declared, string) {
 	f, errs, err := declare.Parse(path, []byte(text), declarations)
 	if err != nil {
@@ -227,9 +214,8 @@ func declarationsOf(path, text string) ([]declare.Declaration, []declared, strin
 	}
 	var out []declared
 	for _, d := range f.Declarations {
-		// Each is read on its own, as this Mac's own list, which takes
-		// every declaration.
-		r := &reading{List: &List{}, unmanaged: map[string]string{}, local: true}
+		// Each is read on its own.
+		r := &reading{List: &List{}}
 		if r.declare(d) != "" {
 			continue
 		}
@@ -238,9 +224,6 @@ func declarationsOf(path, text string) ([]declare.Declaration, []declared, strin
 		}
 		if r.TouchID != nil {
 			out = append(out, declared{d, touchIDID, touchIDID})
-		}
-		for id := range r.unmanaged {
-			out = append(out, declared{d, id, hostDomain(id)})
 		}
 	}
 	return f.Declarations, out, ""
@@ -258,8 +241,7 @@ func lineBounds(text string, offset int) (int, int) {
 }
 
 // Edit edits the list text, the file at path, for the setting target
-// names: it replaces the last line that declares the setting, or leaves it
-// unmanaged, with line, keeping what follows the declaration on its line,
+// names: it replaces the last line that declares the setting with line, keeping what follows the declaration on its line,
 // or deletes that line when line is "". When the list has no such line and
 // add is set, it appends line after the last declaration of a setting of
 // the same domain and host, else at the end. It returns the new text, whether it
@@ -269,15 +251,9 @@ func Edit(path, text string, target Setting, line string, add bool) (string, boo
 	return edit(path, text, target.id(), target.Name(), line, add)
 }
 
-// UnmanagedTouchID is the line of this Mac's own list that leaves Touch ID
-// for sudo unmanaged.
-const UnmanagedTouchID = "unmanaged touch_id_sudo"
-
-// EditTouchID is Edit for Touch ID for sudo: the lines it finds are
-// touch_id_sudo and unmanaged touch_id_sudo, and one it adds goes at the
-// end.
-func EditTouchID(path, text, line string, add bool) (string, bool, string) {
-	return edit(path, text, touchIDID, "touch_id_sudo", line, add)
+// DropTouchID is Edit for deleting the last touch_id_sudo line.
+func DropTouchID(path, text string) (string, bool, string) {
+	return edit(path, text, touchIDID, "touch_id_sudo", "", false)
 }
 
 // edit is Edit for what id names, which a refusal calls name.

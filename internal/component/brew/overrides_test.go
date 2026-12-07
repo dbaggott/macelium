@@ -8,6 +8,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/ignored"
 )
 
 func TestEditOptionsKeepsTheRestOfTheLine(t *testing.T) {
@@ -44,10 +45,11 @@ func TestSharedBrewfileLeavesOutWhatBrewfileLocalOverrides(t *testing.T) {
 	env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
 	componenttest.Write(t, env.Brewfile, "brew \"jq\"\nbrew \"node\" # shared\nif OS.mac?\n  cask \"x\"\nend\nbrew \"wget\",\n  args: []\n")
 	componenttest.Write(t, LocalBrewfile(home), "brew \"node\", pin: true\ncask \"x\"\nbrew \"wget\"\nif OS.mac?\n  brew \"jq\"\nend\n")
-	got, overridden, err := sharedBrewfile(env)
+	l, err := readListing(env)
 	if err != nil {
 		t.Fatal(err)
 	}
+	got, overridden := l.shared, l.overridden
 	if want := "brew \"jq\"\nif OS.mac?\nend\nbrew \"wget\",\n  args: []\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -127,7 +129,7 @@ func TestDropOverridesDeletesTheLocalEntry(t *testing.T) {
 	}
 }
 
-func TestAdoptingAnOverriddenEntryNotInstalledForThisMacExcludesTheSharedOne(t *testing.T) {
+func TestAdoptingAnOverriddenEntryNotInstalledForThisMacIgnoresTheSharedOne(t *testing.T) {
 	home := t.TempDir()
 	env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
 	componenttest.Write(t, env.Brewfile, "brew \"node\"\n")
@@ -141,8 +143,8 @@ func TestAdoptingAnOverriddenEntryNotInstalledForThisMacExcludesTheSharedOne(t *
 	if data, _ := os.ReadFile(LocalBrewfile(home)); string(data) != "" {
 		t.Errorf("Brewfile.local %q", data)
 	}
-	if data, _ := os.ReadFile(ExcludeFile(home)); string(data) != "brew \"node\"\n" {
-		t.Errorf("Brewfile.exclude %q", data)
+	if data, _ := os.ReadFile(ignored.File(home)); string(data) != "brew:node\tformula node\n" {
+		t.Errorf("ignored %q", data)
 	}
 }
 

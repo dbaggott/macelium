@@ -26,17 +26,10 @@
 //	  not taking it is drift.
 //
 // This Mac's own list, ~/.config/macelium/macos.local.sh, is read after the
-// state repo's. It takes every declaration above, and two only it takes:
-//
-//	unmanaged [--current-host] <domain> <key>
-//	unmanaged touch_id_sudo
-//	unmanaged_hotkey <id>
-//	  The setting, Touch ID for sudo, or the disabled hotkey, is neither
-//	  compared nor written on this Mac, whichever list declares it.
-//
-// The last declaration of a setting wins, restart_on_change and
-// sandboxed_app declarations from both lists combine, and touch_id_sudo in
-// either turns it on, unless this Mac's list leaves it unmanaged.
+// state repo's, and takes the same declarations. The last declaration of a
+// setting wins, restart_on_change and sandboxed_app declarations from both
+// lists combine, and touch_id_sudo in either turns it on. What this Mac
+// ignores (package ignored) is left out, whichever list declares it.
 package settings
 
 import (
@@ -63,7 +56,7 @@ import (
 // restarts.
 var FallbackRestarts = []string{"Dock", "Finder", "SystemUIServer", "ControlCenter"}
 
-var declarations = []string{"setting", "disabled_hotkey", "restart_on_change", "sandboxed_app", "touch_id_sudo", "unmanaged", "unmanaged_hotkey"}
+var declarations = []string{"setting", "disabled_hotkey", "restart_on_change", "sandboxed_app", "touch_id_sudo"}
 
 // LocalList returns this Mac's own settings list, which Load reads after the
 // state repo's.
@@ -91,14 +84,42 @@ type Setting struct {
 	Shared *Setting
 }
 
-// id names the setting a later declaration replaces and unmanaged leaves
-// out: its host, domain and key, and a hotkey's id.
+// id names the setting a later declaration replaces: its host, domain and
+// key, and a hotkey's id.
 func (s Setting) id() string {
 	id := fmt.Sprintf("%t\x00%s\x00%s", s.CurrentHost, s.Domain, s.Key)
 	if s.Type == "hotkey" {
 		id += "\x00" + s.Values[0]
 	}
 	return id
+}
+
+// What a setting's item key starts with, and what follows that for the
+// current host's.
+const (
+	itemPrefix = "macos:"
+	hostPrefix = "currentHost:"
+)
+
+// TouchIDItemKey is the item key of Touch ID for sudo.
+const TouchIDItemKey = itemPrefix + "touch_id_sudo"
+
+// ItemKey returns a setting's item key: its domain and key, the current
+// host's marked, and a hotkey's id.
+func (s Setting) ItemKey() string {
+	k := itemPrefix
+	if s.CurrentHost {
+		k += hostPrefix
+	}
+	return k + s.Domain + s.afterDomain()
+}
+
+// afterDomain is what follows the domain in a setting's item key.
+func (s Setting) afterDomain() string {
+	if s.Type == "hotkey" {
+		return ":" + s.Key + ":" + s.Values[0]
+	}
+	return ":" + s.Key
 }
 
 // Restart is a restart_on_change.
@@ -117,17 +138,29 @@ type List struct {
 	Restarts  []Restart
 	Sandboxes []Sandbox
 	// TouchID is where touch_id_sudo is declared, the state repo's list
-	// when both declare it, or nil when neither does or this Mac's list
-	// leaves it unmanaged.
+	// when both declare it, or nil when neither does or this Mac ignores
+	// it.
 	TouchID *Origin
-	// named holds the id of every setting either list declares, those
-	// unmanaged included, each with its domain's FileKey.
+	// named holds the id of every setting either list declares, each with
+	// its domain's FileKey.
 	named map[string]bool
+	// ignored holds the item keys of what this Mac ignores.
+	ignored []string
 }
 
-// Names reports whether either list declares s, or this Mac's leaves it
-// unmanaged.
-func (l *List) Names(s Setting) bool { return l.named[l.fileID(s)] }
+// Names reports whether either list declares s, or this Mac ignores it.
+func (l *List) Names(s Setting) bool { return l.named[l.fileID(s)] || l.ignores(s) }
+
+// ignores reports whether this Mac ignores s, under any spelling of its
+// domain.
+func (l *List) ignores(s Setting) bool {
+	return slices.ContainsFunc(l.ignored, func(key string) bool {
+		rest, ok := strings.CutPrefix(key, itemPrefix)
+		rest, host := strings.CutPrefix(rest, hostPrefix)
+		domain, same := strings.CutSuffix(rest, s.afterDomain())
+		return ok && same && host == s.CurrentHost && l.FileKey(host, domain) == l.FileKey(host, s.Domain)
+	})
+}
 
 // fileID returns s's id with its domain's FileKey for the domain.
 func (l *List) fileID(s Setting) string {
@@ -177,8 +210,8 @@ type Origin struct {
 	Both   bool
 }
 
-// touchIDID is the id unmanaged touch_id_sudo leaves out, which no
-// setting's id, holding its parts' separators, can be.
+// touchIDID is the id of Touch ID for sudo, which no setting's id, holding
+// its parts' separators, can be.
 const touchIDID = "touch_id_sudo"
 
 var (
@@ -188,11 +221,11 @@ var (
 )
 
 // Load reads the list at path, then this Mac's own list at local when there
-// is a file there, and merges them. It returns why, as the plan says it, when
-// either cannot be read or declares something wrongly, or an unmanaged names
-// no setting either declares.
-func Load(path, local string) (*List, string) {
-	r := &reading{List: &List{}, unmanaged: map[string]string{}}
+// is a file there, and merges them, less what ignored, the item keys of what
+// this Mac ignores, names. It returns why, as the plan says it, when either
+// cannot be read or declares something wrongly.
+func Load(path, local string, ignored []string) (*List, string) {
+	r := &reading{List: &List{ignored: ignored}}
 	if why := r.read(path, false); why != "" {
 		return nil, why
 	}
@@ -201,18 +234,15 @@ func Load(path, local string) (*List, string) {
 			return nil, why
 		}
 	}
-	return r.merged()
+	return r.merged(), ""
 }
 
 // reading is a list as its files are read: every setting each declares, in
-// order, and the ids of those the local list leaves unmanaged, each with
-// where it does.
+// order.
 type reading struct {
 	*List
-	source    string
-	local     bool
-	line      int
-	unmanaged map[string]string
+	source string
+	local  bool
 }
 
 // read reads one list's declarations into r.
@@ -234,7 +264,6 @@ func (r *reading) read(path string, local bool) string {
 		return "the settings list holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n")
 	}
 	for _, d := range f.Declarations {
-		r.line = d.Line
 		if msg := r.declare(d); msg != "" {
 			errs = append(errs, fmt.Sprintf("%s:%d: %s", path, d.Line, msg))
 		}
@@ -246,21 +275,26 @@ func (r *reading) read(path string, local bool) string {
 }
 
 // merged returns the list with each setting as its last declaration has it,
-// where its first stood, leaving out those unmanaged, and each sandboxed
-// domain's app as its last declaration names it. It returns why when an
-// unmanaged names no setting either list declares, which would otherwise
-// leave a misspelt one managed.
-func (r *reading) merged() (*List, string) {
+// where its first stood, leaving out those this Mac ignores, and each
+// sandboxed domain's app as its last declaration names it.
+func (r *reading) merged() *List {
 	l := *r.List
 	l.Settings, l.Sandboxes, l.named = nil, nil, map[string]bool{}
+	// First, since a domain's FileKey depends on them.
+	for _, sb := range r.Sandboxes {
+		if i := l.sandboxNamed(sb.Domain); i >= 0 {
+			l.Sandboxes[i] = sb
+		} else {
+			l.Sandboxes = append(l.Sandboxes, sb)
+		}
+	}
 	at := map[string]int{}
-	matched := map[string]bool{}
 	for _, s := range r.Settings {
-		id := s.id()
-		if _, ok := r.unmanaged[id]; ok {
-			matched[id] = true
+		l.named[l.fileID(s)] = true
+		if l.ignores(s) {
 			continue
 		}
+		id := s.id()
 		if i, ok := at[id]; ok {
 			if prev := l.Settings[i]; s.Local && !prev.Local {
 				s.Shared = &prev
@@ -273,38 +307,10 @@ func (r *reading) merged() (*List, string) {
 		at[id] = len(l.Settings)
 		l.Settings = append(l.Settings, s)
 	}
-	for _, sb := range r.Sandboxes {
-		if i := l.sandboxNamed(sb.Domain); i >= 0 {
-			l.Sandboxes[i] = sb
-		} else {
-			l.Sandboxes = append(l.Sandboxes, sb)
-		}
-	}
-	// A domain's FileKey depends on the merged sandboxes.
-	for _, s := range r.Settings {
-		l.named[l.fileID(s)] = true
-	}
-	if _, ok := r.unmanaged[touchIDID]; ok && l.TouchID != nil {
-		matched[touchIDID] = true
+	if slices.Contains(l.ignored, TouchIDItemKey) {
 		l.TouchID = nil
 	}
-	var unmatched []string
-	for id, where := range r.unmanaged {
-		if !matched[id] {
-			unmatched = append(unmatched, where)
-		}
-	}
-	if len(unmatched) > 0 {
-		sort.Strings(unmatched)
-		return nil, "the settings list leaves unmanaged what no list declares:\n" + strings.Join(unmatched, "\n")
-	}
-	return &l, ""
-}
-
-// unmanage records that the setting id names is unmanaged, at the
-// declaration being read.
-func (r *reading) unmanage(id, declaration string) {
-	r.unmanaged[id] = fmt.Sprintf("%s:%d: %s", r.source, r.line, declaration)
+	return &l
 }
 
 // declare records a declaration, or returns what it gets wrong.
@@ -384,35 +390,6 @@ func (r *reading) declare(d declare.Declaration) string {
 		} else if l.TouchID.Local != r.local {
 			l.TouchID.Both = true
 		}
-	case "unmanaged":
-		if !r.local {
-			return "unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
-		}
-		declaration := strings.Join(append([]string{name}, args...), " ")
-		if len(args) == 1 && args[0] == "touch_id_sudo" {
-			r.unmanage(touchIDID, declaration)
-			break
-		}
-		host := false
-		if len(args) > 0 && args[0] == "--current-host" {
-			host, args = true, args[1:]
-		}
-		if len(args) != 2 {
-			return "unmanaged takes a domain and a key, or touch_id_sudo"
-		}
-		domain := args[0]
-		if domain == "-g" {
-			domain = "NSGlobalDomain"
-		}
-		r.unmanage(Setting{CurrentHost: host, Domain: domain, Key: args[1]}.id(), declaration)
-	case "unmanaged_hotkey":
-		if !r.local {
-			return "unmanaged_hotkey is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
-		}
-		if len(args) != 1 || !unsignedRe.MatchString(args[0]) {
-			return "unmanaged_hotkey takes a hotkey id"
-		}
-		r.unmanage(hotkey(args, "", false).id(), "unmanaged_hotkey "+args[0])
 	}
 	return ""
 }

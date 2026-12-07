@@ -128,6 +128,7 @@ func (s *Session) printConfig(f *localconfig.File) int {
 		rows = append(rows, configRow{ignoredWord, count, "macelium config " + ignoredWord})
 	}
 	s.printRows(rows)
+	s.printWarnings()
 	status := s.printBadLines(f)
 	if err != nil {
 		s.printError(err.Error())

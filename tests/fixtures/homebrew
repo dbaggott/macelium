@@ -5,7 +5,8 @@
 # cask, its app, its version, "auto" when it updates itself, its description, its app's bundle ID, and other
 # members of its JSON. It records each call, and what a plain brew bundle was told to skip. With
 # $HOMEBREW_REFUSES holding one of a command's words, that command fails, as Homebrew does on an app that is
-# different from its own when the word is --adopt. It knows a Brewfile's simple lines alone.
+# different from its own when the word is --adopt. It knows a Brewfile's simple lines alone, and taps only
+# when $HOMEBREW_MAC/taps, this Mac's, exists.
 echo "brew $*" >>"$STUB_LOG"
 touch "$HOMEBREW_MAC"/{formulae,casks,extensions}
 refuses() {
@@ -46,7 +47,7 @@ install_cask() {
 }
 has_store_app() { command -v mas >/dev/null && grep -qx "$1" "$MACELIUM_HARNESS_APPLICATIONS"/*.app/Contents/adam-id 2>/dev/null; }
 # Reads a Brewfile on stdin, and prints each entry's word, its name, and an App Store app's ID, split by |.
-entries() { sed -nE 's/^(brew|cask|mas|vscode) "([^"]*)"(, id: ([0-9]+))?.*/\1|\2|\4/p'; }
+entries() { sed -nE 's/^(brew|cask|tap|mas|vscode) "([^"]*)"(, id: ([0-9]+))?.*/\1|\2|\4/p'; }
 
 case "${1:-} ${2:-}" in
   "bundle dump")
@@ -71,6 +72,12 @@ case "${1:-} ${2:-}" in
         echo "$name"
       done <"$HOMEBREW_MAC/$kind"
     done
+    heading='Would untap:'
+    while IFS= read -r name; do
+      grep -qxF "tap|$name|" <<<"$listed" && continue
+      printf '%s\n' ${heading:+"$heading"} "$name"
+      heading='' status=1
+    done < <(cat "$HOMEBREW_MAC/taps" 2>/dev/null)
     exit "$status"
     ;;
   "bundle check")
@@ -79,6 +86,7 @@ case "${1:-} ${2:-}" in
       case $word in
         brew) has formulae "$name" || { echo "→ Formula $name needs to be installed." && status=1; } ;;
         cask) has casks "$name" || { echo "→ Cask $name needs to be installed." && status=1; } ;;
+        tap) [[ ! -e $HOMEBREW_MAC/taps ]] || has taps "$name" || { echo "→ Tap $name needs to be tapped." && status=1; } ;;
         vscode) has extensions "$name" || { echo "→ VSCode Extension $name needs to be installed." && status=1; } ;;
         mas) has_store_app "$id" || { echo "→ App $name needs to be installed." && status=1; } ;;
       esac

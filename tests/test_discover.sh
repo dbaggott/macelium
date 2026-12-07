@@ -46,12 +46,12 @@ test_plan_reports_an_unlisted_store_app_and_extension_as_the_service_does() {
   assert_contains "$STUB_LOG" "2 Homebrew items differ. Run"
 }
 
-test_plan_reports_no_listed_excluded_or_apple_app_or_extension() {
+test_plan_reports_no_listed_ignored_or_apple_app_or_extension() {
   make_state macelium.conf $'contract 1\n' \
-    Brewfile $'mas "Renamed", id: 1234567\nmas "Kept Off", id: 22\nvscode "Me.Extension"\nvscode "me.excluded"\n'
+    Brewfile $'mas "Renamed", id: 1234567\nmas "Kept Off", id: 22\nvscode "Me.Extension"\nvscode "me.ignored"\n'
   mkdir -p "$HOME/.config/macelium"
   printf 'mas "Local", id: 33\nvscode "me.local"\n' >"$(local_brewfile)"
-  printf 'mas "Kept Off"\nvscode "me.excluded"\n' >"$HOME/.config/macelium/Brewfile.exclude"
+  printf 'mas:Kept Off\nvscode:me.ignored\n' >"$HOME/.config/macelium/ignored"
   store_app "Example App" 1234567 com.example.app
   store_app "Kept Off" 22 com.example.off
   store_app "Local" 33 com.example.local
@@ -65,15 +65,15 @@ test_plan_reports_no_listed_excluded_or_apple_app_or_extension() {
   store_app "New Pages" 361309726 com.apple.Pages
   # One whose ID mdls does not give.
   store_app "No ID" "(null)" com.example.none
-  export STUB_BREW_EXTENSIONS=$'me.extension\nme.excluded\nme.local'
+  export STUB_BREW_EXTENSIONS=$'me.extension\nme.ignored\nme.local'
   run plan
   assert_status 0
-  # brew bundle check reads neither excluded entry, so it reports neither
+  # brew bundle check reads neither ignored entry, so it reports neither
   # missing.
   assert_not_contains <(awk '/^==> brew / { reading = ($0 ~ /bundle check/); next } reading' "$STUB_BREW_STDIN") "Kept Off"
-  assert_not_contains <(awk '/^==> brew / { reading = ($0 ~ /bundle check/); next } reading' "$STUB_BREW_STDIN") "me.excluded"
+  assert_not_contains <(awk '/^==> brew / { reading = ($0 ~ /bundle check/); next } reading' "$STUB_BREW_STDIN") "me.ignored"
   run config ignored
-  [[ $(cat "$out") == $'App Store app Kept Off\nVS Code extension me.excluded' ]] || fail "config ignored"
+  [[ $(cat "$out") == $'App Store app Kept Off\nVS Code extension me.ignored' ]] || fail "config ignored"
 }
 
 test_plan_warns_when_brew_cannot_list_the_extensions() {
@@ -225,12 +225,12 @@ resolve_missing() {
   assert_status 0
 }
 
-test_a_missing_app_and_extension_are_ignored_in_brewfile_exclude() {
+test_a_missing_app_and_extension_are_recorded_as_ignored() {
   resolve_missing e i i y
   assert_order "$out" "Update this Mac from state  r" "Remove this app from state  m" "Ignore this app on this Mac  i" "Skip for now  s" \
     "Remove this extension from state  m" "Ignore this extension on this Mac  i" "── Ready to apply" "Ignore on this Mac"
-  [[ $(cat "$HOME/.config/macelium/Brewfile.exclude") == $'mas "Example App"\nvscode "Me.Extension"' ]] ||
-    fail "Brewfile.exclude: $(cat "$HOME/.config/macelium/Brewfile.exclude")"
+  [[ $(cat "$HOME/.config/macelium/ignored") == $'mas:Example App\tApp Store app Example App\nvscode:Me.Extension\tVS Code extension Me.Extension' ]] ||
+    fail "ignored: $(cat "$HOME/.config/macelium/ignored")"
   [[ $(brew_bundle_stdin 1) == 'brew "hello"' ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
 }
 

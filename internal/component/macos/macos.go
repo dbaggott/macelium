@@ -16,6 +16,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/catalog"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
@@ -93,7 +94,7 @@ var (
 
 // touchIDKey is the key of the item for Touch ID for sudo, which the list
 // declares and sudo does not take.
-const touchIDKey = "macos:touch_id_sudo"
+const touchIDKey = settings.TouchIDItemKey
 
 func New() component.Component { return NewComponent() }
 
@@ -155,20 +156,6 @@ func exportDomain(currentHost bool, domain string) (settings.Domain, string) {
 	return d, ""
 }
 
-// key returns a setting's item key: its domain and key, the current host's
-// marked, and a hotkey's id.
-func key(s settings.Setting) string {
-	k := "macos:"
-	if s.CurrentHost {
-		k += "currentHost:"
-	}
-	k += s.Domain + ":" + s.Key
-	if s.Type == "hotkey" {
-		k += ":" + s.Values[0]
-	}
-	return k
-}
-
 // Check compares the settings the list declares with the machine's, and
 // Touch ID for sudo, when it declares it, with sudo's, then finds the
 // catalog's settings that are changed and not declared. Each comparison
@@ -216,7 +203,7 @@ func (c *Component) changed() []component.Item {
 			continue
 		}
 		item := component.Item{
-			Component: name, Kind: component.Unlisted, Key: key(setting), Summary: e.Summary(*current),
+			Component: name, Kind: component.Unlisted, Key: setting.ItemKey(), Summary: e.Summary(*current),
 			Noun: component.Setting, Resolutions: []component.Resolution{component.AdoptLocal},
 		}
 		if e.Shareable(*current, d) {
@@ -233,6 +220,11 @@ func (c *Component) changed() []component.Item {
 func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 	c.macos = component.Check{Name: "macos"}
 	c.list, c.differing, c.notes = nil, nil, nil
+	recorded, err := ignored.Keys(env.Home)
+	if err != nil {
+		c.macos.Fail(err.Error())
+		return
+	}
 	if env.Repo == "" {
 		c.macos.Fail(env.RepoDetail)
 		return
@@ -241,7 +233,7 @@ func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 		c.macos.Result = component.Skipped
 		return
 	}
-	l, detail := settings.Load(env.Settings, settings.LocalList(env.Home))
+	l, detail := settings.Load(env.Settings, settings.LocalList(env.Home), recorded)
 	if l == nil {
 		c.macos.Fail(detail)
 		return
@@ -271,7 +263,7 @@ func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 		}
 		c.differing = append(c.differing, i)
 		item := component.Item{
-			Component: name, Kind: component.Modified, Key: key(setting),
+			Component: name, Kind: component.Modified, Key: setting.ItemKey(),
 			Current: current, Declared: setting.Declared(), Source: setting.Source, Local: setting.Local,
 			Summary: fmt.Sprintf("%s: %s → %s", setting.Name(), current, setting.Declared()),
 		}
@@ -443,7 +435,7 @@ func (c *Component) Write(x component.Executor, env *component.Env) error {
 		var differing []int
 		summaries = nil
 		for n, i := range c.differing {
-			if c.only[key(c.list.Settings[i])] {
+			if c.only[c.list.Settings[i].ItemKey()] {
 				differing = append(differing, i)
 				summaries = append(summaries, c.macos.Items[n].Summary)
 			}
