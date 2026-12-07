@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/run"
@@ -130,7 +131,7 @@ func HarnessFinishCapture(version, checkout string, files []string) int {
 	s := NewSession("setup", version)
 	s.capturedFiles = map[string]string{}
 	for _, rel := range files {
-		s.capturedFiles[rel] = readTrimmed(filepath.Join(s.home, rel))
+		s.capturedFiles[rel] = dotfiles.ReadTrimmed(filepath.Join(s.home, rel))
 	}
 	u := &setup{Session: s, path: checkout, captured: len(files) > 0}
 	u.name = "me/state"

@@ -92,6 +92,12 @@ func TestEachOutcomesWordsAndHeadings(t *testing.T) {
 	long.Current, long.Declared, long.Override = strings.Repeat("6", 60), strings.Repeat("4", 60), &component.Override{Shared: strings.Repeat("3", 60)}
 	file := component.Item{Target: "/home/.zshrc"}
 	edited := &component.Entry{Value: "mine", CanShare: true, CanKeep: true, CanMerge: true}
+	newFile := component.Item{Kind: component.Unlisted, Target: "/home/.zshrc", Noun: component.File, LocalFile: "~/.zshrc.local"}
+	zshrc, withSecrets, fixed := newFile, newFile, newFile
+	zshrc.Kind = component.Modified
+	withSecrets.Secrets, withSecrets.SecretsMove = []string{"A=…", "B=…"}, true
+	fixed.Secrets = []string{"A=…"}
+	unlistedFile := &component.Entry{Value: "mine", CanShare: true, Stays: true, Ignore: ignore}
 	for _, tt := range []struct {
 		name string
 		item component.Item
@@ -123,8 +129,22 @@ func TestEachOutcomesWordsAndHeadings(t *testing.T) {
 			"l Use the current value, and save it for this Mac only: Save for this Mac only", "m Use the current value, and save it in state: Save in {repo}",
 		}},
 		{"a file", compared(file, edited, &component.Entry{Value: "theirs"}), []string{
-			"b Merge both: Merge both", "r Update this Mac from state: Use what's saved in {repo}",
-			"m Update state from this Mac: Save in {repo}", "l Keep this Mac's version on this Mac only: Save for this Mac only",
+			"b Merge both, and save the result in state: Merge both", "r Use state's version: Use what's saved in {repo}",
+			"m Use this Mac's version, and save it in state: Save in {repo}", "l Keep this Mac's version on this Mac only: Save for this Mac only",
+		}},
+		{"a zshrc", compared(zshrc, &component.Entry{Value: "mine", CanKeep: true, Ignore: ignore}, &component.Entry{Value: "theirs", Ignore: ignore}), []string{
+			"r Use state's version: Use what's saved in {repo}", "l Move this Mac's added lines to ~/.zshrc.local: Save for this Mac only",
+			"i Ignore this file on this Mac: Ignore on this Mac",
+		}},
+		{"a new file", compared(newFile, unlistedFile, nil), []string{
+			"m Add this file to state: Add to {repo}", "i Ignore this file on this Mac: Ignore on this Mac",
+		}},
+		{"a new file with secrets", compared(withSecrets, unlistedFile, nil), []string{
+			"m Add this file, with those lines moved to ~/.zshrc.local, which is never committed: Add to {repo}",
+			"a Add the whole file, including those lines: Add to {repo}", "i Ignore this file on this Mac: Ignore on this Mac",
+		}},
+		{"a new file with a secret that can't be moved", compared(fixed, unlistedFile, nil), []string{
+			"a Add the whole file, including that line: Add to {repo}", "i Ignore this file on this Mac: Ignore on this Mac",
 		}},
 		{"a job", component.Item{Kind: component.Pending}, []string{"r Update this Mac from state: Use what's saved in {repo}"}},
 	} {

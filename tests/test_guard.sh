@@ -178,6 +178,8 @@ test_guard_writes_nothing_where_core_hooks_path_is_set_globally() {
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out
   mkdir -p "$HOME/hooks"
+  # Not ~/.gitconfig, which apply would offer to add.
+  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global core.hooksPath "$HOME/hooks"
   assert_guard_writes_nothing_in "$HOME/hooks" "core.hooksPath is set in git's global config"
   run_tty -- "$harness" __bootstrap "$state"

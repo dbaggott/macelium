@@ -58,6 +58,8 @@ type Session struct {
 	// checkoutMoved once it has pulled, pushed or undone commits, and
 	// selfOffered once it has settled whether to upgrade macelium.
 	connected, checkoutMoved, selfOffered bool
+	// public is whether the state repo is public, once asked (isPublic).
+	public *bool
 	// capturedFiles is each file setup's capture took into the state repo on this
 	// run, by its path under the home directory, with its content then, less
 	// those syncCaptured has made match it.

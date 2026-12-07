@@ -1,11 +1,11 @@
 package app
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 
 	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -41,7 +41,7 @@ func (s *Session) FinishCapture(checkout string) bool {
 func (s *Session) syncCaptured() {
 	var targets, synced []string
 	for rel, content := range s.capturedFiles {
-		if on, ok := s.targetsOf(rel); ok && readTrimmed(filepath.Join(s.home, rel)) == content {
+		if on, why := dotfiles.TargetsOf(s.home, rel); why == "" && dotfiles.ReadTrimmed(filepath.Join(s.home, rel)) == content {
 			targets = append(targets, on...)
 			synced = append(synced, rel)
 		}
@@ -60,29 +60,4 @@ func (s *Session) syncCaptured() {
 		delete(s.capturedFiles, rel)
 	}
 	s.syncedFiles = synced
-}
-
-// targetsOf returns the path of a file under the home directory and those of
-// the directories it is in there, each a target of chezmoi's. It fails when
-// one is a symlink, which chezmoi would replace, or has a mode chezmoi would
-// open to more users.
-func (s *Session) targetsOf(rel string) ([]string, bool) {
-	var targets []string
-	for ; rel != "."; rel = filepath.Dir(rel) {
-		path := filepath.Join(s.home, rel)
-		info, err := os.Lstat(path)
-		if err != nil || info.Mode()&os.ModeSymlink != 0 {
-			return nil, false
-		}
-		// What chezmoi gives a target not marked private (sourceName).
-		mode := os.FileMode(0o644)
-		if info.IsDir() {
-			mode = 0o755
-		}
-		if !ownerOnly(info) && mode&0o077&^info.Mode().Perm() != 0 {
-			return nil, false
-		}
-		targets = append(targets, path)
-	}
-	return targets, true
 }

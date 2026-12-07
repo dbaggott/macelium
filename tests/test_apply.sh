@@ -546,7 +546,7 @@ test_apply_shows_a_files_diff_with_its_sides_labeled() {
   # The whole diff scrolls the choices away, so they are asked again below
   # it, with nothing more to show.
   sed -n '/-line 40/,/── 2 of 2/p' "$out" >"$sandbox/after-diff"
-  assert_contains "$sandbox/after-diff" "Update this Mac from state  r"
+  assert_contains "$sandbox/after-diff" "Use state's version  r"
   assert_not_contains "$sandbox/after-diff" "Show the whole diff"
   assert_not_contains "$out" "a/.zshrc"
   assert_not_contains "$out" "MM .zshrc"

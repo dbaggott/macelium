@@ -18,6 +18,7 @@ const (
 	appKind     = "app"
 	appItemKind = "app-item"
 	settingKind = "macos"
+	dotfileKind = "file"
 )
 
 // entryLabels is what each kind of Brewfile entry is called, by its word.
@@ -86,6 +87,21 @@ func TouchID() component.Ignored {
 	return component.Ignored{Key: settings.TouchIDItemKey, Name: "Touch ID for sudo"}
 }
 
+// Dotfile is how a file, named by its path from the home directory, is
+// recorded, or zero for a path that a line of the record can't hold.
+func Dotfile(rel string) component.Ignored {
+	if rel == "" || strings.TrimSpace(rel) != rel || strings.ContainsAny(rel, "\t\n") {
+		return component.Ignored{}
+	}
+	return component.Ignored{Key: dotfileKind + ":" + rel, Name: "file ~/" + rel}
+}
+
+// DotfileOf returns the path from the home directory of a recorded file, and
+// whether item is one.
+func DotfileOf(item component.Ignored) (string, bool) {
+	return strings.CutPrefix(item.Key, dotfileKind+":")
+}
+
 // Label is what a list of ignored items calls item.
 func Label(item component.Ignored) string {
 	if _, ok := BundleID(item); ok {
@@ -142,6 +158,9 @@ func parse(key string) (component.Ignored, bool) {
 		app, itemKey, _ := strings.Cut(rest, ":")
 		item := AppItem(app, itemKey)
 		return item, app != "" && item.Key != ""
+	case kind == dotfileKind:
+		// As written by hand, ~/.zshrc is .zshrc.
+		return Dotfile(strings.TrimPrefix(rest, "~/")), rest != "~/"
 	case key == settings.TouchIDItemKey:
 		return TouchID(), true
 	case kind == settingKind && strings.Contains(rest, ":"):

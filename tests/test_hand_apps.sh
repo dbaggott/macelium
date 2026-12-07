@@ -450,13 +450,15 @@ first_mac() {
   export STUB_DEFAULTS_DIR=$sandbox/defaults
   mkdir -p "$STUB_DEFAULTS_DIR"
   printf '<plist version="1.0"><dict><key>ShowPathbar</key><true/></dict></plist>\n' >"$STUB_DEFAULTS_DIR/com.apple.finder.plist"
+  # Not ~/.gitconfig, which apply would offer to add.
+  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global user.name Test
   git config --global user.email test@example.com
   git init -q --bare "$sandbox/new.git"
   git config --global url."file://$sandbox/new.git".insteadOf https://git.example.org/me/new
   state=$HOME/.local/share/macelium/new
   export STUB_SOURCE_PATH=$state MACELIUM_SKIP_SELF_UPGRADE=1
-  run_tty "$down" https://git.example.org/me/new '' '' '' e "$down " n y -- "$harness" setup
+  run_tty "$down" https://git.example.org/me/new '' '' '' e "$down " y -- "$harness" setup
   assert_status 0
   assert_order "$out" "✔ This Mac is captured in" "Next, run \`macelium apply\`. It goes through what still differs on this Mac,"
   run_tty e m l i m l e m y y -- "$tool" apply
@@ -485,10 +487,8 @@ mas "From Store", id: 1234' ]] || fail "Brewfile: $(git -C "$sandbox/new.git" sh
 # from the first one's state repo.
 second_mac() {
   first_mac
-  cp "$HOME/.gitconfig" "$sandbox/gitconfig"
   export HOME=$sandbox/home2 HOMEBREW_MAC=$sandbox/homebrew2 MACELIUM_HARNESS_APPLICATIONS=$sandbox/Applications2 STUB_DEFAULTS_DIR=$sandbox/defaults2
   mkdir -p "$HOME" "$HOMEBREW_MAC" "$MACELIUM_HARNESS_APPLICATIONS"
-  mv "$sandbox/gitconfig" "$HOME/.gitconfig"
   rm "$sandbox/bin/mas"
   state=$HOME/.local/share/macelium/new
   export STUB_SOURCE_PATH=$state

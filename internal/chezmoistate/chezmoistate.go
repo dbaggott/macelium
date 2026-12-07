@@ -62,6 +62,12 @@ func Snapshot(targets []string) (restore func() error, err error) {
 	}, nil
 }
 
+// Forget deletes chezmoi's entry of target, an absolute path.
+func Forget(target string) error {
+	_, err := entryState("delete", target)
+	return err
+}
+
 // entryState runs a chezmoi state command on target's entry, and returns
 // what it printed.
 func entryState(command, target string, args ...string) (string, error) {

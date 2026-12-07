@@ -508,7 +508,7 @@ assert_asks_before_overwriting() {
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "-mine" "+repo" \
-    "Update this Mac from state  r" "Update state from this Mac  m" "Skip for now  s" "No changes made."
+    "Use state's version  r" "Use this Mac's version, and save it in state  m" "Skip for now  s" "No changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   [[ $(cat "$HOME/.zshrc") == mine ]] || fail ".zshrc was overwritten when skipped"
   run_tty r y -- "$harness" __bootstrap "$state"
@@ -528,8 +528,8 @@ test_bootstrap_asks_before_removing_a_file_chezmoi_never_wrote() {
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "── 1 of 1 · ~/.old · already on this Mac, state removes it" \
-    "Update this Mac from state (removes it)  r" "Skip for now  s" "No changes made."
-  assert_not_contains "$out" "Update state from this Mac"
+    "Use state's version (removes it)  r" "Skip for now  s" "No changes made."
+  assert_not_contains "$out" "save it in state"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
@@ -541,7 +541,7 @@ test_bootstrap_asks_before_overwriting_a_target_an_app_lists_that_chezmoi_never_
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "── 1 of 1 · Apps" "one: ~/.config/app/greeting is already on this Mac, and differs from the state repo's" \
-    "Update this Mac from state  r" "Update state from this Mac  m" "Skip for now  s" "No changes made."
+    "Use state's version  r" "Use this Mac's version, and save it in state  m" "Skip for now  s" "No changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 

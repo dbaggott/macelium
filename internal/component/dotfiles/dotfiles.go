@@ -7,12 +7,15 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/gitdiff"
+	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -46,6 +49,12 @@ type Component struct {
 	// What Record and Merge left FinishAdopting to write, by target.
 	moved  map[string]movedLines
 	merged map[string]mergedFile
+	// The files the state repo lacks, and what each .zshrc or .gitconfig that
+	// chezmoi never wrote has to keep, by target, once a full Check read them,
+	// and whether this Mac ignores any file.
+	newFiles map[string]NewFile
+	taking   map[string]Taking
+	ignores  bool
 }
 
 var (
@@ -107,7 +116,7 @@ func inspect(env *component.Env, line, source string, unwritten bool) (it compon
 	it = component.Item{
 		Component: name, Kind: kind, Key: targetID(target),
 		Current: lastWritten[line[0]], Declared: toApply[line[1]], Source: source,
-		Summary: line, Target: filepath.Join(env.Home, target),
+		Summary: line, Target: filepath.Join(env.Home, target), Noun: component.File, LocalFile: localFile(target),
 	}
 	mac = component.Entry{
 		ID: it.Key, Value: it.Current, Absent: line[1] == 'A', Drifted: true,
@@ -185,6 +194,13 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.configStale, c.diffs, c.appTargets = false, nil, false
 	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
 	c.unwritten = map[string]bool{}
+	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
+	ignoring, err := apps.IgnoredFiles(env)
+	if err != nil {
+		c.chezmoi.Fail(err.Error())
+		return
+	}
+	c.ignores = len(ignoring) > 0
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
@@ -207,15 +223,37 @@ func (c *Component) Check(env *component.Env, full bool) {
 	var jobs []component.Job
 	var shown []component.Shown
 	differs := map[string]bool{}
+	files := strings.Split(managed, "\n")
+	// ignore sets how an entry's target is ignored, unless it is a directory,
+	// whose record could not cover what it holds, and whether it is.
+	ignore := func(target string, here, there *component.Entry) {
+		info, err := os.Lstat(filepath.Join(env.Home, target))
+		if err == nil && info.IsDir() || err != nil && !slices.Contains(files, target) {
+			return
+		}
+		here.Ignore = ignored.Dotfile(target)
+		there.Ignore = here.Ignore
+		if ignoring[filepath.Join(env.Home, target)] {
+			here.Exception = &component.Exception{As: component.AsIgnored}
+		}
+	}
 	for _, line := range strings.Split(out, "\n") {
 		if statusLine.MatchString(line) {
 			target := filepath.Join(env.Home, line[3:])
 			differs[targetID(line[3:])] = true
+			unwritten := chezmoistate.NeverWritten(c.recorded, line[:2], target)
+			if unwritten && companions[line[3:]] != "" && !ignoring[target] && full && paths.IsFile(target) {
+				t, err := readTaking(env, line[3:], line[1] == 'D')
+				if err != nil {
+					c.chezmoi.Fail(err.Error())
+					return
+				}
+				c.taking[target] = t
+			}
 			if _, ok := listed[target]; ok {
 				c.appTargets = true
 				continue
 			}
-			unwritten := chezmoistate.NeverWritten(c.recorded, line[:2], target)
 			// Without chezmoi's record, this Mac's own file would pass for
 			// one to overwrite with the rest.
 			if unwritten && c.stateErr != nil {
@@ -232,6 +270,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 				if here.CanShare && sourceKind(it.Source) == plainFile {
 					here.CanMerge = c.compareSides(env, it)
 				}
+				ignore(line[3:], &here, &there)
 				here.RepoEdited = line[:2] == " M" || line[:2] == "MM" && c.bothSides(target)
 				mac, repo = append(mac, here), append(repo, there)
 			}
@@ -241,14 +280,33 @@ func (c *Component) Check(env *component.Env, full bool) {
 			c.configStale = true
 		}
 	}
-	for _, target := range strings.Split(managed, "\n") {
+	for _, target := range files {
 		if id := targetID(target); target != "" && !differs[id] {
 			const value = "as the source has it"
-			mac = append(mac, component.Entry{ID: id, Value: value})
-			repo = append(repo, component.Entry{ID: id, Value: value})
+			here, there := component.Entry{ID: id, Value: value}, component.Entry{ID: id, Value: value}
+			ignore(target, &here, &there)
+			mac, repo = append(mac, here), append(repo, there)
 		}
 	}
 	targets := len(shown)
+	found, err := findNew(env, differs)
+	if err != nil {
+		c.chezmoi.Fail(err.Error())
+		return
+	}
+	for _, rel := range found {
+		skip := ignoring[filepath.Join(env.Home, rel)]
+		it, here, err := c.inspectNew(env, rel, full && !skip)
+		if err != nil {
+			c.chezmoi.Fail(err.Error())
+			return
+		}
+		if skip {
+			here.Exception = &component.Exception{As: component.AsIgnored}
+		}
+		mac = append(mac, here)
+		shown = append(shown, component.Shown{ID: it.Key, Item: it})
+	}
 	if c.configStale {
 		it := staleConfig(source)
 		jobs = append(jobs, component.Job{ID: it.Key, Name: "chezmoi init"})
@@ -280,8 +338,9 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 }
 
 // Restore regenerates a stale config with chezmoi init, then runs chezmoi
-// apply over the targets items name: over every target when every target
-// item found is chosen and no target is an app's, else naming only theirs.
+// apply over the targets items name: over every target when every item found
+// is chosen, no target is an app's and no file is ignored, else naming only
+// theirs. A file being added is not chosen here: FinishAdopting writes it.
 // The scripts are left out of that, then each runs as a step of its own. A
 // failure stops nothing after it, but for the config's, which the rest reads.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
@@ -310,7 +369,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 	}
 	if len(targets) > 0 {
 		args := []string{"apply", "--force"}
-		if c.appTargets || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)) {
+		if c.appTargets || c.ignores || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)) {
 			// A directory's item is the directory alone: what it holds that
 			// differs has items of its own, which may be skipped.
 			args = append(args, "--recursive=false")
@@ -332,7 +391,8 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 	return nil
 }
 
-// targetItems returns the items that are targets, all but a stale config.
+// targetItems returns the items that are files or scripts, all but a stale
+// config.
 func targetItems(items []component.Item) []component.Item {
 	var out []component.Item
 	for _, item := range items {

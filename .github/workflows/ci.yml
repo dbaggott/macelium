@@ -302,8 +302,8 @@ jobs:
           defaults write "$domain" greeting -string howdy
           defaults write "$domain" colors -array blue
           RULES='\n  cask font-fira-code\r?\n => Add this package to \S+
-          ~/\.config/macelium-example/plain  => Update \S+ from this Mac
-          example: [^\n]*\.config/macelium-example/greeting => Update \S+ from this Mac
+          ~/\.config/macelium-example/plain  => Use this Mac.s version, and save it in \S+
+          example: [^\n]*\.config/macelium-example/greeting => Use this Mac.s version, and save it in \S+
           com\.example\.macelium-example greeting  => Use howdy, and save it for this Mac only
           com\.example\.macelium-example colors  => Use .+, saved in \S+' \
             apply_with "$RUNNER_TEMP/a1.log"
@@ -332,7 +332,7 @@ jobs:
           head=$(git --git-dir="$remote" rev-parse main)
           token >>"$plain"
           line=$(wc -l <"$plain" | tr -d ' ')
-          rules='~/\.config/macelium-example/plain  => Update \S+ from this Mac'
+          rules='~/\.config/macelium-example/plain  => Use this Mac.s version, and save it in \S+'
           # At the remedy, nothing is committed or pushed.
           at_remedy="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]"
           status=0

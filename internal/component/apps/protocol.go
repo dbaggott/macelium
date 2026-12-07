@@ -96,6 +96,28 @@ func Targets(env *component.Env) map[string]Target {
 	return out
 }
 
+// IgnoredFiles returns the files this Mac ignores, by path: those recorded as
+// files, and the targets recorded as an app's items.
+func IgnoredFiles(env *component.Env) (map[string]bool, error) {
+	recorded, err := ignored.Read(env.Home)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	targets := Targets(env)
+	for _, r := range recorded {
+		if rel, ok := ignored.DotfileOf(r); ok {
+			out[filepath.Join(env.Home, rel)] = true
+		}
+		for path, t := range targets {
+			if ignored.AppItem(t.App, t.Listed).Key == r.Key {
+				out[path] = true
+			}
+		}
+	}
+	return out, nil
+}
+
 // script returns the path of an app's script under the apps directory dir,
 // and whether it is a file.
 func script(dir, app, name string) (string, bool) {
@@ -213,6 +235,9 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 	add := func(app string, l *line, target *Target, status string, unwritten bool) {
 		item, here, there := c.inspect(env, app, l, target, status, unwritten)
 		record := ignored.AppItem(app, c.items[item.Key].key)
+		if target != nil && slices.ContainsFunc(ignoring, func(r component.Ignored) bool { return r.Key == dotfileOf(env, target.Path).Key }) {
+			record = dotfileOf(env, target.Path)
+		}
 		if record.Key != "" && slices.ContainsFunc(ignoring, func(r component.Ignored) bool { return r.Key == record.Key }) {
 			here.Ignore, here.Exception = record, &component.Exception{As: component.AsIgnored}
 			ignoring = slices.DeleteFunc(ignoring, func(r component.Ignored) bool { return r.Key == record.Key })
@@ -284,6 +309,16 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 	return mac, repo, shown, failed
 }
 
+// dotfileOf is how the file at path is recorded as ignored, or zero for one
+// outside the home directory.
+func dotfileOf(env *component.Env, path string) component.Ignored {
+	rel, _ := strings.CutPrefix(path, env.Home+"/")
+	if filepath.IsAbs(rel) {
+		return component.Ignored{}
+	}
+	return ignored.Dotfile(rel)
+}
+
 // inspect returns an app's item, the line its check printed, or chezmoi's
 // status line for a target it lists, or both, and both sides' entries for it,
 // the state repo's nil when it declares no value. What can be done is what
@@ -291,7 +326,8 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 // a target only when it is a file edited on this Mac; adopt-local records
 // this Mac's value, for a target only when the check reports it; after-apply,
 // or for a target chezmoi apply, gives this Mac the declared one; and
-// drop-local deletes its override. Only what a check reports can be ignored.
+// drop-local deletes its override. What a check reports is ignored as the
+// app's item, and any other target as a file.
 //
 // A target chezmoi never wrote (unwritten) is this Mac's own: it is asked
 // about alone, adopted as one edited on this Mac is, and, when the state
@@ -307,7 +343,7 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *Tar
 	}
 	if target != nil {
 		meta.key, meta.target = target.Listed, target.Path
-		it.Target = target.Path
+		it.Target, it.Noun = target.Path, component.File
 		if l == nil {
 			it.Summary = app + ": " + status
 		}
@@ -331,10 +367,13 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *Tar
 	if target == nil && !has("after-apply") {
 		mac.CannotFollow = app + " has no after-apply hook"
 	}
-	if l != nil {
+	switch {
+	case l != nil:
 		mac.Ignore = ignored.AppItem(app, meta.key)
-		repo.Ignore = mac.Ignore
+	case !paths.IsDir(target.Path):
+		mac.Ignore = dotfileOf(env, target.Path)
 	}
+	repo.Ignore = mac.Ignore
 	if l != nil && l.values {
 		it.Current = valueOr(l.current, component.NotSet)
 		it.Declared = valueOr(l.shared, component.NotDeclared)

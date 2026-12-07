@@ -11,7 +11,9 @@ import (
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/staterepo"
 )
 
 // The kinds of source a target can have, as adopting it for every Mac
@@ -135,24 +137,42 @@ func localLines(env *component.Env, item component.Item) ([]string, bool) {
 
 // movedLines is a target whose added lines its companion now has: the target
 // as it was then, and what puts the companion back.
+// targets are what chezmoi then writes for a file being added to the state
+// repo, and nil for one it had, where that is the target alone.
 type movedLines struct {
-	live []byte
-	undo func() error
+	live    []byte
+	undo    func() error
+	targets []string
 }
 
-// Record adds the lines that a target to keep on this Mac only adds to its
-// source to the target's companion, created with mode 0600, leaving the target,
-// and the shared source, as they are: FinishAdopting takes the lines out of the
-// target. No file has any other record.
-func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+// Record records what is ignored, and adds to a target's companion the lines
+// that adding the target to the state repo moves there, or that a target to
+// keep on this Mac only adds to its source. It leaves the target as it is:
+// FinishAdopting takes the lines out of it.
+func (c *Component) Record(x component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
 	var written []string
 	var refused []component.Refusal
 	if c.moved == nil {
 		c.moved = map[string]movedLines{}
 	}
+	if wrote, err := ignored.Settle(env.Home, decisions); err != nil {
+		return nil, nil, err
+	} else if wrote {
+		written = append(written, ignored.File(env.Home))
+	}
 	for _, d := range decisions {
 		item := d.Item
 		target := targetPath(env, item)
+		if isNew(item) && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow {
+			local, err := c.saveNew(x, env, d)
+			if err != nil {
+				return written, refused, err
+			}
+			if local != "" {
+				written = append(written, local)
+			}
+			continue
+		}
 		companion, ok := companions[strings.TrimPrefix(item.Key, "dotfile:~/")]
 		if !ok || d.Outcome.Mac != component.MacLocal {
 			continue
@@ -171,7 +191,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 		if err != nil {
 			return written, refused, err
 		}
-		c.moved[target] = movedLines{live, undo}
+		c.moved[target] = movedLines{live: live, undo: undo}
 		written = append(written, path)
 	}
 	return written, refused, nil
@@ -179,9 +199,9 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 
 var _ component.AdoptFinisher = (*Component)(nil)
 
-// FinishAdopting writes the targets of decisions whose lines Record moved,
+// FinishAdopting writes the targets of decisions that Record readied,
 // or whose sides Merge merged, with chezmoi apply. When it fails for moved
-// lines, it puts the companion back, so they stay only in the target.
+// lines still in the target, it puts the companion back.
 func (c *Component) FinishAdopting(x component.Executor, env *component.Env, decisions []component.Decision) {
 	for _, d := range decisions {
 		target := targetPath(env, d.Item)
@@ -195,18 +215,35 @@ func (c *Component) FinishAdopting(x component.Executor, env *component.Env, dec
 }
 
 // finishMove writes a target whose lines its companion now has, unless it
-// was edited since. When it can't, it puts the companion back.
+// was edited since. When it can't, it puts the companion back, unless the
+// target is a file being added that changed: something else, such as a script
+// that runs chezmoi apply, may have taken the lines out of it.
 func (c *Component) finishMove(x component.Executor, target string, m movedLines) {
 	why := "it failed"
-	if live, err := os.ReadFile(target); err != nil {
+	live, err := os.ReadFile(target)
+	unchanged := err == nil && bytes.Equal(live, m.live)
+	if err != nil {
 		why = err.Error()
-	} else if !bytes.Equal(live, m.live) {
+	} else if !unchanged {
 		why = editedMeanwhile
 	} else {
+		args := []string{"apply", "--force", target}
+		if m.targets != nil {
+			args = append([]string{"apply", "--force", "--recursive=false"}, m.targets...)
+		}
 		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", "apply", "--force", target) == 0 {
+		if x.Interactive("chezmoi", args...) == 0 {
 			return
 		}
+		// It can fail with the target written, which then needs its companion.
+		if live, err := os.ReadFile(target); err != nil || !bytes.Equal(live, m.live) {
+			x.FailedStep(apps.FilesStep+" "+target, why)
+			return
+		}
+	}
+	if m.targets != nil && !unchanged {
+		x.FailedStep(apps.FilesStep+" "+target, why)
+		return
 	}
 	if err := m.undo(); err != nil {
 		why += "; its .local file could not be put back: " + err.Error()
@@ -283,12 +320,15 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 		if rel, err := sourcePath(env, item); err == nil {
 			paths = append(paths, rel)
 		}
+		if d.WithSecrets {
+			paths = append(paths, staterepo.IgnoreFile)
+		}
 	}
 	return paths
 }
 
-// Adopt writes items' targets into their sources under w's root: a plain
-// file with chezmoi re-add, and a template or a modify_ script, which
+// Adopt writes items' targets into their sources under w's root: a file the
+// state repo lacks as a new source, a plain file with chezmoi re-add, and a template or a modify_ script, which
 // re-add skips, by an edit by hand in $EDITOR, after which it checks
 // whether the target still differs.
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
@@ -300,6 +340,12 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		switch {
 		case !inCheckout(env, item.Source):
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is outside the checkout"})
+		case isNew(item):
+			r, err := c.addNew(w, env, d)
+			if err != nil {
+				return nil, err
+			}
+			refused = append(refused, r...)
 		case sourceKind(item.Source) == plainFile:
 			plain = append(plain, targetPath(env, item))
 		case sourceKind(item.Source) == editedFile:

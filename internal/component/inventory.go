@@ -330,6 +330,9 @@ type Decision struct {
 	Item
 	Outcome Outcome
 	Run     bool
+	// WithSecrets is a file added to the state repo whole, with the lines that
+	// look like secrets (Item.Secrets).
+	WithSecrets bool
 }
 
 // Undecided reports whether nothing is to be done about the item.

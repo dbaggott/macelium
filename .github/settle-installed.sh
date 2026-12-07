@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Settles what this Mac has besides Homebrew's packages, in ~/.config/macelium,
-# so macelium plan reports none of it: records the apps in /Applications as
-# ignored, and lists the VS Code extensions in Brewfile.local, after what it
+# so macelium plan reports none of it: records the apps in /Applications, and
+# the dotfiles the state repo lacks, as ignored, and lists the VS Code extensions in Brewfile.local, after what it
 # has, and the settings of macelium's catalog that are set in macos.local.sh.
 # For a CI runner, whose image may come with some.
 set -euo pipefail
@@ -20,6 +20,13 @@ for app in /Applications/*.app; do
   id=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null) || continue
   printf 'app:%s\t%s\n' "$id" "$(basename "$app" .app)"
 done >"$overlays/ignored"
+
+# Those of the dotfiles macelium looks for that the state repo lacks.
+for file in .zshrc .gitconfig .config/mise/config.toml; do
+  if [[ -f ~/$file ]] && ! chezmoi source-path ~/"$file" >/dev/null 2>&1; then
+    echo "file:$file" >>"$overlays/ignored"
+  fi
+done
 
 brew bundle dump --vscode --file=- | { grep '^vscode ' || true; } >>"$overlays/Brewfile.local"
 

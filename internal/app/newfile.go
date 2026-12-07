@@ -1,0 +1,109 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/reconcile"
+	"github.com/dbaggott/macelium/internal/staterepo"
+	"github.com/dbaggott/macelium/internal/ui"
+)
+
+// files returns the dotfiles component, or nil without one.
+func (s *Session) files() *dotfiles.Component {
+	for _, c := range s.components {
+		if d, ok := c.(*dotfiles.Component); ok {
+			return d
+		}
+	}
+	return nil
+}
+
+const keepsIdentity = "Your git name and email on this Mac stay as they are, in ~/.gitconfig.local."
+
+// printNewFile shows a file the state repo lacks, and what adding it does.
+func (s *Session) printNewFile(item component.Item) {
+	files := s.files()
+	if files == nil || item.Target == "" || !reconcile.IsNew(item) {
+		return
+	}
+	f, ok := files.NewFile(item.Target)
+	if !ok {
+		return
+	}
+	p := s.ui()
+	p.Text(f.Content, ui.Mac, 0)
+	s.println()
+	switch {
+	case len(item.Secrets) > 0:
+		look := "This line looks like a secret:"
+		if n := len(item.Secrets); n > 1 {
+			look = fmt.Sprintf("These %d lines look like secrets:", n)
+		}
+		s.println("  " + p.Warning(look))
+		s.printLines(item.Secrets)
+	case !f.Unscanned:
+		s.println("  " + p.Ticked("No secrets found."))
+	}
+	name := strings.TrimPrefix(item.Key, "dotfile:")
+	if f.Unscanned {
+		s.println("  gitleaks could not scan " + name + " now; it is scanned again before anything is committed.")
+	}
+	if item.Description != "" {
+		s.println("  " + item.Description)
+		return
+	}
+	if len(item.Secrets) == 0 && f.LoadsLocal {
+		what := "a line"
+		if item.LocalFile == "~/.gitconfig.local" {
+			what = "a section"
+		}
+		s.println("  Adding it puts " + what + " at the end that loads " + item.LocalFile + ", for anything")
+		s.println("  that belongs only on this Mac.")
+	}
+	if f.KeepsIdentity {
+		s.println("  " + keepsIdentity)
+	}
+	if s.isPublic() {
+		s.println("  " + s.stateRepoName() + " is public: anyone can read this file.")
+	}
+}
+
+func (s *Session) printLines(lines []string) {
+	for _, line := range lines {
+		s.println("      " + line)
+	}
+}
+
+// printTaking says what the state repo's version of a .zshrc or .gitconfig
+// that chezmoi never wrote does with what only this Mac's has.
+func (s *Session) printTaking(item component.Item) {
+	files := s.files()
+	if files == nil || item.Target == "" {
+		return
+	}
+	t, ok := files.Taking(item.Target)
+	if !ok {
+		return
+	}
+	using := "Using " + s.stateRepoName() + "'s version "
+	s.println()
+	if t.Moves > 0 {
+		s.println("  " + using + "moves " + staterepo.SecretsPhrase(t.Moves) + " to " + t.Local + " first.")
+	}
+	if t.KeepsIdentity {
+		s.println("  " + keepsIdentity)
+	}
+	if t.Moves > 0 && !t.Loaded {
+		s.println("  " + s.ui().Warning("That version doesn't load "+t.Local+"."))
+	}
+	if t.ChangesIdentity {
+		s.println("  " + s.ui().Warning(using+"changes your git name or email on this Mac."))
+	}
+	if n := len(t.Loses); n > 0 {
+		s.println("  " + s.ui().Warning(using+"loses "+staterepo.SecretsPhrase(n)+" and can't be moved safely:"))
+		s.printLines(t.Loses)
+	}
+}

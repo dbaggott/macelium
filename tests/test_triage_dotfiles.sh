@@ -41,9 +41,9 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
   before=$(remote_commits)
   run_tty e m y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Update state from this Mac  m" \
+  assert_order "$out" "Use this Mac's version, and save it in state  m" \
     "── Ready to apply" "Save in state" "    ~/.config/app/plain" "Apply complete"
-  assert_not_contains "$out" "on this Mac only"
+  assert_not_contains "$out" "added lines"
   assert_contains "$STUB_LOG" "chezmoi --source $state/home re-add $HOME/.config/app/plain"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -142,8 +142,8 @@ test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_ma
   before=$(git -C "$state" rev-parse HEAD)
   run_tty e l y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Update state from this Mac  m" \
-    "Keep this Mac's version on this Mac only  l" "Keep this Mac's version on this Mac only" "    ~/.zshrc" "Apply complete"
+  assert_order "$out" "Use this Mac's version, and save it in state  m" \
+    "Move this Mac's added lines to ~/.zshrc.local  l" "Save for this Mac only" "    ~/.zshrc" "Apply complete"
   [[ $(cat "$HOME/.zshrc.local") == $'export A=1\nexport B=2' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/.zshrc.local")"
   assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.zshrc"
@@ -166,17 +166,17 @@ test_triage_dotfiles_keeps_a_gitconfig_line_in_its_section_when_moving_it_to_the
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_a_line_was_removed() {
   dotfile .zshrc dot_zshrc $'shared\nsource ~/.zshrc.local\n' $'shared\nexport A=1\n'
   run_tty e s -- "$tool" apply
-  assert_order "$out" "Update state from this Mac  m" "Skip for now  s" \
+  assert_order "$out" "Use this Mac's version, and save it in state  m" "Skip for now  s" \
     "No changes made."
-  assert_not_contains "$out" "on this Mac only"
+  assert_not_contains "$out" "added lines"
 }
 
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_the_source_does_not_read_the_companion() {
   dotfile .zshrc dot_zshrc $'shared\n' $'shared\nexport A=1\n'
   run_tty e s -- "$tool" apply
-  assert_order "$out" "Update state from this Mac  m" "Skip for now  s" \
+  assert_order "$out" "Use this Mac's version, and save it in state  m" "Skip for now  s" \
     "No changes made."
-  assert_not_contains "$out" "on this Mac only"
+  assert_not_contains "$out" "added lines"
 }
 
 test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write() {
@@ -188,7 +188,7 @@ test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write
   run_tty e s s s s s -- "$tool" apply
   assert_status 0
   local offers
-  offers=$(grep -A1 -x "    Update this Mac from state  r" "$out" | grep -cx "    Skip for now  s")
+  offers=$(grep -A1 -xE "    (Use state's version|Update this Mac from state)  r" "$out" | grep -cx "    Skip for now  s")
   [[ $offers == 5 ]] || fail "$offers items offer the repo's version, then Skip"
   assert_not_contains "$out" "Keep this Mac's version"
 }
@@ -257,7 +257,7 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
 
   run_tty e r n -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── 1 of 1 · ~/.config/app/plain · ⚠ edited on both sides" "✔ Update this Mac from state" \
+  assert_order "$out" "── 1 of 1 · ~/.config/app/plain · ⚠ edited on both sides" "✔ Use state's version" \
     "Use what's saved in state" "    ~/.config/app/plain ⚠ loses edits on this Mac" "✔ Stop, change nothing"
   assert_contains "$sandbox/typescript" $'~/.config/app/plain \033[1m\033[33m⚠\033[0m loses edits on this Mac'
   assert_contains "$sandbox/typescript" $'\033[1m── 1 of 1 · ~/.config/app/plain · \033[1m\033[33m⚠\033[0m\033[1m edited on both sides'
@@ -328,7 +328,7 @@ test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {
   assert_order "$out" "1.   ~/.config/app/plain   ⚠ edited on both sides   this Mac +1 −1 · state +2 −1" \
     "── 1 of 1 · ~/.config/app/plain · ⚠ edited on both sides" \
     "Changed on this Mac" "-two" "+TWO" "Changed in state" "-seven" "+SEVEN" "+nine" \
-    "Merge both  b" "Compare the two copies  c" "- only on this Mac   + only in state" "✔ Merge both" \
+    "Merge both, and save the result in state  b" "Compare the two copies  c" "- only on this Mac   + only in state" "✔ Merge both, and save the result in state" \
     "── Ready to apply" "Merge both (commits to state)" "    ~/.config/app/plain" \
     "Merged both sides' edits into $HOME/.config/app/plain" "Apply complete"
   assert_not_contains "$out" "Edits overlap"
@@ -346,7 +346,7 @@ test_triage_dotfiles_offers_no_merge_when_both_sides_edits_overlap() {
   run_tty e s -- "$tool" apply
   assert_status 0
   assert_order "$out" "this Mac +1 −1 · state +1 −1" "Changed on this Mac" "Changed in state" \
-    "Edits overlap; choose one side." "Update this Mac from state  r" "Skip for now  s"
+    "Edits overlap; choose one side." "Use state's version  r" "Skip for now  s"
   assert_not_contains "$out" "Merge both"
   [[ $(cat "$HOME/.config/app/plain") == $'one\nmine\nthree\nfour\nfive\nsix\nseven\neight' ]] || fail "this Mac's file changed"
 }
@@ -407,7 +407,7 @@ test_triage_dotfiles_keeps_a_merge_that_is_the_state_repos_version() {
   before=$(remote_commits)
   run_tty e b y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "✔ Merge both" "Nothing to commit: state already has these changes." "Apply complete"
+  assert_order "$out" "✔ Merge both, and save the result in state" "Nothing to commit: state already has these changes." "Apply complete"
   [[ $(cat "$HOME/.config/app/plain") == $'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight' ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
 }
@@ -419,7 +419,7 @@ test_triage_dotfiles_asks_about_a_file_chezmoi_never_wrote_on_its_own_and_keeps_
   run_tty m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Files (1)" "1.   ~/.zshrc   already on this Mac, differs from state" \
-    "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "Update this Mac from state  r" "Update state from this Mac  m" \
+    "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "Use state's version  r" "Use this Mac's version, and save it in state  m" \
     "── Ready to apply" "Save in state" "    ~/.zshrc" "Apply complete"
   assert_not_contains "$out" "changed in state"
   assert_contains "$STUB_LOG" "re-add $HOME/.zshrc"

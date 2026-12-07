@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )
@@ -520,10 +521,10 @@ func (s *Session) choice(label string, key byte) term.Choice {
 	switch key {
 	case 'r', 'i':
 		bold("this Mac")
-	case 'm':
+	case 'm', 'b':
 		bold(s.stateRepoName())
 	case 'l':
-		bold("Brewfile.local", "macos.local.sh", "config.local.toml", "this Mac only")
+		bold("Brewfile.local", "macos.local.sh", "config.local.toml", "~/.zshrc.local", "~/.gitconfig.local", "this Mac only")
 	}
 	c.Marks = append(c.Marks, term.Mark{Text: ui.WarnSign, Bold: true, Color: ui.Mac})
 	return c
@@ -622,6 +623,8 @@ func (s *Session) pickItem(item component.Item, choices []component.Decision, n,
 	case hasDiff:
 		truncated = s.ui().SidesDiff(d, s.stateRepoName(), ui.DiffLimit)
 	}
+	s.printNewFile(item)
+	s.printTaking(item)
 	// A choice's line has four spaces before its label, and two and its letter
 	// after it.
 	_, cols := term.Size()
@@ -679,7 +682,7 @@ func sideColor(key byte) string {
 	switch key {
 	case 'r', 'u':
 		return ui.Repo
-	case 'o', 'm', 'l', 'i':
+	case 'o', 'm', 'a', 'l', 'i':
 		return ui.Mac
 	}
 	return ""
@@ -943,6 +946,9 @@ func (s *Session) printReady(decisions []component.Decision) {
 			name := s.displayName(d.Item)
 			if loses := s.loses(d); loses != "" {
 				name += " " + s.ui().Warning(loses)
+			}
+			if d.WithSecrets {
+				name += " " + s.ui().Warning("includes "+staterepo.SecretsPhrase(len(d.Secrets)))
 			}
 			groups[g] = append(groups[g], name)
 		}

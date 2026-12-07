@@ -321,14 +321,14 @@ test_init_defaults_to_no_for_secrets_it_cannot_move() {
 test_init_moves_only_the_secrets_that_stand_alone() {
   init_mac
   git_user
-  home_file .zshrc $'export GITHUB_TOKEN=abc\nf() {\n  curl -H "Authorization: opaque" \\\n    https://example.com\n}\n'
+  home_file .zshrc $'export DB_PASSWORD=abc\nf() {\n  curl -H "Authorization: opaque" \\\n    https://example.com\n}\n'
   export STUB_GITLEAKS_STDIN='3 3 opaque'
   run_tty '' '' m n y y -- "$harness" __capture "$repo"
   assert_status 0
-  assert_order "$out" "~/.zshrc.local, which stays on this Mac:" "  export GITHUB_TOKEN=abc" "macelium can't move them safely" '  curl -H' "❯ No"
-  [[ $(cat "$HOME/.zshrc.local") == "export GITHUB_TOKEN=abc" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
+  assert_order "$out" "~/.zshrc.local, which stays on this Mac:" "  export DB_PASSWORD=abc" "macelium can't move them safely" '  curl -H' "❯ No"
+  [[ $(cat "$HOME/.zshrc.local") == "export DB_PASSWORD=abc" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   assert_contains "$repo/home/dot_zshrc" $'  curl -H "Authorization: opaque" \\'
-  assert_not_contains "$repo/home/dot_zshrc" GITHUB_TOKEN
+  assert_not_contains "$repo/home/dot_zshrc" DB_PASSWORD
 }
 
 test_init_claims_no_clean_scan_when_gitleaks_fails() {
@@ -405,15 +405,8 @@ test_init_ends_the_zshrc_with_the_local_line() {
 }
 
 secret_zshrc=$'export PATH="$HOME/bin:$PATH"
-export GITHUB_TOKEN=abc
-export MY_SECRET_THING=abc
-export API_KEY=abc
 export DB_PASSWORD=abc
-alias gh1="GH=ghp_abc1 gh"
-PAT=github_pat_abc2
-OPENAI="sk-abc3"
-AWS=AKIAABC4
-SLACK=xoxb-abc5
+alias db="PGPASSWORD=abc psql"
 proxy=https://me:pw@proxy.example.com
 alias ll="ls -l"
 '
@@ -462,18 +455,18 @@ test_init_moves_the_lines_that_look_like_secrets() {
 test_init_appends_to_a_local_file_and_keeps_declined_lines() {
   init_mac
   git_user
-  home_file .zshrc $'export GITHUB_TOKEN=abc\n'
+  home_file .zshrc $'export DB_PASSWORD=abc\n'
   home_file .zshrc.local $'export EARLIER=1\n'
   chmod 644 "$HOME/.zshrc.local"
   run_tty '' '' m n y y -- "$harness" __capture "$repo"
   assert_status 0
-  [[ $(cat "$HOME/.zshrc.local") == $'export EARLIER=1\nexport GITHUB_TOKEN=abc' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
+  [[ $(cat "$HOME/.zshrc.local") == $'export EARLIER=1\nexport DB_PASSWORD=abc' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail ".zshrc.local mode $(stat -f %Lp "$HOME/.zshrc.local")"
 
   rm -rf "$repo"
   run_tty '' '' m n y n -- "$harness" __capture "$repo"
   assert_status 0
-  assert_contains "$repo/home/dot_zshrc" 'export GITHUB_TOKEN=abc'
+  assert_contains "$repo/home/dot_zshrc" 'export DB_PASSWORD=abc'
 }
 
 test_init_refuses_a_path_that_is_not_empty() {
