@@ -248,9 +248,10 @@ func TestAnUndecidedItemIsUntouchedAndShowsAgain(t *testing.T) {
 func TestADeclinedGoAheadChangesNothing(t *testing.T) {
 	m := newOutcomeMac(t, brew.New(), map[string]string{"Brewfile": "brew \"hello\"\nbrew \"wget\"\n"})
 	for _, answer := range []byte{'r', 'm', 'i'} {
+		m.each = eachAnswers(string(answer))
 		m.out.Reset()
 		m.find(t)
-		answers := []byte{'e', answer, 'n'}
+		answers := []byte{'e', 'n'}
 		m.pick = func(menu term.Menu) (int, bool) {
 			key := answers[0]
 			answers = answers[1:]

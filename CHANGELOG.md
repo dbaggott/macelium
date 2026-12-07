@@ -13,6 +13,21 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.57.0
+
+- `apply`, and `setup` from an existing state repo, ask about each group of a
+  section apart: what only this Mac has, the apps you installed yourself, what
+  only the state repo has, and what differs. Each has one answer for the whole
+  group, or `Decide each`, one list where every row has its own answer.
+- A section starts with how many of its items are shared, on this Mac only and
+  ignored, and `plan` lists the rest under the same groups.
+- App hooks and chezmoi scripts waiting to run are one question, after the
+  sections.
+- macelium's own package can no longer be kept on one Mac only, ignored,
+  uninstalled or removed from the state repo.
+- Something that has drifted from what is saved for this Mac only, a missing
+  package in `Brewfile.local` included, is always asked about on its own.
+
 ## 0.56.0
 
 - `plan` and `apply` now find a `~/.zshrc`, `~/.gitconfig` or

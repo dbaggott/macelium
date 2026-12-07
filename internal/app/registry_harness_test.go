@@ -96,7 +96,7 @@ func TestARegisteredComponentShowsInPlan(t *testing.T) {
 	if status := s.Plan(false); status != 2 {
 		t.Errorf("status %d, want 2\n%s", status, out)
 	}
-	for _, want := range []string{"\n── harness (1) ─", "\n  1.   thing: here → there\n", "Plan: 1 to change, 0 to upgrade, 0 undecided."} {
+	for _, want := range []string{"\n── harness ─", "\nDifferent on this Mac (1)\n  1.   thing: here → there\n", "Plan: 1 to change, 0 to upgrade, 0 undecided."} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("plan lacks %q:\n%s", want, out)
 		}
@@ -126,7 +126,8 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	s.runChecks(true, component.Checkout, component.Machine)
 	for _, scope := range []string{"e", "r"} {
 		out.Reset()
-		overrideAnswers(s, out, scope, "r")
+		overrideAnswers(s, out, scope)
+		s.each = eachAnswers("r")
 		decisions, _, ok := s.decide(sections(s.triageItems()))
 		if !ok {
 			t.Fatalf("%s: no decisions\n%s", scope, out)
@@ -140,12 +141,8 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 		if !found {
 			t.Errorf("%s: the harness item does not follow the state repo: %+v", scope, decisions)
 		}
-		if scope == "e" {
-			for _, want := range []string{"1 of 1 · harness ─", "  thing: here → there\n  Current value    here\n  Saved in state   there   (harness)\n\n  r) Use there, saved in state\n  s) Skip for now\n"} {
-				if !strings.Contains(out.String(), want) {
-					t.Errorf("triage lacks %q:\n%s", want, out)
-				}
-			}
+		if want := "\n  r) Update it on this Mac from state\n  e) Decide each\n  s) Skip for now\n"; !strings.Contains(out.String(), want) {
+			t.Errorf("triage lacks %q:\n%s", want, out)
 		}
 	}
 }
@@ -246,6 +243,22 @@ func overrideAnswers(s *Session, out *bytes.Buffer, answers ...string) {
 	}
 }
 
+// eachAnswers answers a list's rows with letters, in turn, and gives no answer
+// when a row can't have its letter, or there are not as many.
+func eachAnswers(letters string) func(term.AnswerList) ([]byte, bool) {
+	return func(l term.AnswerList) ([]byte, bool) {
+		if len(l.Rows) != len(letters) {
+			return nil, false
+		}
+		for i, r := range l.Rows {
+			if !strings.Contains(r.Allowed, letters[i:i+1]) {
+				return nil, false
+			}
+		}
+		return []byte(letters), true
+	}
+}
+
 // writeMenu writes a menu's question, then each choice with its key.
 func writeMenu(out *bytes.Buffer, m term.Menu) {
 	out.WriteString("\n")
@@ -264,8 +277,7 @@ func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 	s, out := harnessSession(t)
 	c := newOverrideComponent()
 	s.components = []component.Component{c}
-	// It has no section choice to update this Mac from the state repo, so its
-	// own screen is the first question.
+	// It is in no group, so its own screen is the first question.
 	overrideAnswers(s, out, "r")
 	decisions, _, ok := s.decide(sections(s.triageItems()))
 	if !ok || len(decisions) != 1 || decisions[0].Outcome != reconcile.Follow {

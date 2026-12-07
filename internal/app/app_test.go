@@ -9,55 +9,14 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
-// A section's choices name how many of its items they update, add or ignore
-// and where, and warn when some is a file edited on both sides.
-func TestBulkLabelNamesTheItemsAndWarnsOfLostEdits(t *testing.T) {
-	files := noun{"file", "files"}
-	update, share := reconcile.Follow, reconcile.Share
-	for _, c := range []struct {
-		o          component.Outcome
-		n, askable int
-		bothSides  bool
-		want       string
-	}{
-		{update, 3, 3, false, "Update all 3 files on this Mac from macelium-state"},
-		{share, 3, 3, false, "Update all 3 files in macelium-state from this Mac"},
-		{update, 1, 1, false, "Update this file on this Mac from macelium-state"},
-		{share, 1, 1, false, "Update this file in macelium-state from this Mac"},
-		{update, 2, 3, false, "Update 2 files on this Mac from macelium-state, and go through the other 1"},
-		{share, 2, 3, false, "Update 2 files in macelium-state from this Mac, and go through the other 1"},
-		{update, 1, 3, false, "Update 1 file on this Mac from macelium-state, and go through the other 2"},
-		{share, 1, 3, false, "Update 1 file in macelium-state from this Mac, and go through the other 2"},
-		{update, 3, 3, true, "Update all 3 files on this Mac from macelium-state (⚠ loses edits on this Mac)"},
-		{share, 3, 3, true, "Update all 3 files in macelium-state from this Mac (⚠ loses edits in macelium-state)"},
-		{update, 1, 1, true, "Update this file on this Mac from macelium-state (⚠ loses edits on this Mac)"},
-		{share, 2, 3, true, "Update 2 files in macelium-state from this Mac, and go through the other 1 (⚠ loses edits in macelium-state)"},
-	} {
-		if got := bulkLabel(c.o, "macelium-state", files, c.n, c.askable, false, c.bothSides); got != c.want {
-			t.Errorf("bulkLabel(%v, %d of %d, %v) = %q, want %q", c.o, c.n, c.askable, c.bothSides, got, c.want)
-		}
-	}
-	if got := bulkLabel(update, "s", itemNoun("other"), 1, 1, false, false); got != "Update this item on this Mac from s" {
-		t.Errorf("a component outside sectionNames: %q", got)
-	}
-	for _, c := range []struct {
-		o          component.Outcome
-		n, askable int
-		want       string
-	}{
-		{share, 9, 9, "Add all 9 files to macelium-state"},
-		{share, 1, 1, "Add this file to macelium-state"},
-		{share, 4, 9, "Add 4 files to macelium-state, and go through the other 5"},
-		{reconcile.Ignore, 9, 9, "Ignore all 9 files on this Mac"},
-		{reconcile.Ignore, 4, 9, "Ignore 4 files on this Mac, and go through the other 5"},
-	} {
-		if got := bulkLabel(c.o, "macelium-state", files, c.n, c.askable, c.o == share, false); got != c.want {
-			t.Errorf("bulkLabel(%v, %d of %d) of new items = %q, want %q", c.o, c.n, c.askable, got, c.want)
-		}
+func TestReconcileKnowsMaceliumsOwnPackage(t *testing.T) {
+	if want := "brew:formula:" + brew.SelfFormula; reconcile.SelfKey != want {
+		t.Errorf("SelfKey is %q, want %q", reconcile.SelfKey, want)
 	}
 }
 

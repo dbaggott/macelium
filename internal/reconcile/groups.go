@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/brew"
 )
 
 // Group is which question asks about an item.
@@ -65,9 +64,10 @@ func GroupOf(item component.Item) Group {
 	return Different
 }
 
-// isSelf reports whether an item is macelium's own package, which is always
-// shared.
-func isSelf(item component.Item) bool { return item.Key == "brew:formula:"+brew.SelfFormula }
+// SelfKey is the key of macelium's own package, which is always shared.
+const SelfKey = "brew:formula:dbaggott/tap/macelium"
+
+func isSelf(item component.Item) bool { return item.Key == SelfKey }
 
 // keepsShared reports whether an outcome leaves macelium's own package shared.
 func keepsShared(c *component.Compared, o component.Outcome) bool {

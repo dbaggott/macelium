@@ -146,7 +146,8 @@ func TestEachOutcomesWordsAndHeadings(t *testing.T) {
 		{"a new file with a secret that can't be moved", compared(fixed, unlistedFile, nil), []string{
 			"a Add the whole file, including that line: Add to {repo}", "i Ignore this file on this Mac: Ignore on this Mac",
 		}},
-		{"a job", component.Item{Kind: component.Pending}, []string{"r Update this Mac from state: Use what's saved in {repo}"}},
+		{"a job", component.Item{Kind: component.Pending}, []string{"r Run it: Run on this Mac"}},
+		{"chezmoi's stale config", component.Item{Kind: component.Modified}, []string{"r Update this Mac from state: Use what's saved in {repo}"}},
 	} {
 		var got []string
 		for _, d := range Offers(tt.item) {

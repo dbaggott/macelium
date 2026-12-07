@@ -29,20 +29,16 @@ skip_only_items() {
   git config --global core.hooksPath "$HOME/hooks"
 }
 
-# An item's question has no default: an empty answer chooses nothing. A
-# section of unlisted entries, none of them restorable, offers to adopt
-# them all.
+# A group's question has no default: an empty answer chooses nothing.
 test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_entry_with_no_default() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_UNLISTED=extra
-  run_tty r e --after "1 of 1 · Homebrew" '' s y -- "$tool" apply
+  run_tty r --after "not in state (1)" '' s y -- "$tool" apply
   assert_status 0
   assert_order "$out" "1 file differs · 1 Homebrew item differs" "── Files ─" "1.   ~/.zshrc   changed in state" \
     "Update it on this Mac from state  r" "Decide each  e" "Skip for now  s" "↑↓ move · enter or letter to choose · esc quit" \
-    "── Homebrew ─" "1.   formula extra" "Add this Homebrew item to state  m" \
-    "1 of 1 · Homebrew" "installed → not listed" "Uninstall this package  u" \
-    "Add this package to state  m" "Keep this package on this Mac only  l" \
+    "── Homebrew ─" "1.   formula extra" "Add it to state  m" "Keep it on this Mac only  l" "Decide each  e" \
     "Skip for now  s" "choose one first: ↑↓ or a letter" "✔ Skip for now" \
     "── Ready to apply " "Use what's saved in state" "    ~/.zshrc" "Skip for now" "brew: formula extra" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Ignore"

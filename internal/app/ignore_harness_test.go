@@ -113,13 +113,10 @@ func recordText(t *testing.T, s *Session) string {
 
 func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	s, out := ignoreSession(t, newApp("One"))
-	decisions, _ := choicesByKey(t, s, out, "e", "i")
-	want := "  m) Add this app to state, and let Homebrew manage it\n  l) Let Homebrew manage this app, on this Mac only\n  i) Ignore this app on this Mac\n  s) Skip for now\n"
+	decisions, _ := choicesByKey(t, s, out, "i")
+	want := "  m) Add it to state, and let Homebrew manage it\n  l) Let Homebrew manage it, on this Mac only\n  i) Ignore it on this Mac\n  e) Decide each\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
-	}
-	if strings.Contains(out.String(), "Ignore this Homebrew item") {
-		t.Errorf("a bulk Ignore of one item:\n%s", out)
 	}
 	if text := recordText(t, s); text != "" {
 		t.Errorf("recorded before the decisions were carried out: %q", text)
@@ -156,7 +153,7 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 }
 
 func TestSkippingOrDecliningTheGoAheadRecordsNothing(t *testing.T) {
-	for _, answers := range [][]string{{"e", "s"}, {"e", "i", "n"}} {
+	for _, answers := range [][]string{{"s"}, {"i", "n"}} {
 		s, out := ignoreSession(t, newApp("One"))
 		overrideAnswers(s, out, answers...)
 		if _, status, ok := s.triage(); ok || status != 0 {
@@ -171,50 +168,20 @@ func TestSkippingOrDecliningTheGoAheadRecordsNothing(t *testing.T) {
 	}
 }
 
-func TestTheBulkIgnoreDecidesOnlyTheNewItems(t *testing.T) {
-	s, out := ignoreSession(t, newApp("One"), newApp("Two"))
-	_, byKey := choicesByKey(t, s, out, "i")
-	want := "  m) Add all 2 Homebrew items to state\n  i) Ignore all 2 Homebrew items on this Mac\n  e) Decide each separately\n"
-	if !strings.Contains(out.String(), want) {
-		t.Errorf("triage lacks %q:\n%s", want, out)
+// Ignoring one group leaves the other to its own question, and an item to ask
+// about alone to its own.
+func TestIgnoringAGroupDecidesNothingElse(t *testing.T) {
+	alone := newApp("Alone")
+	alone.item.Alone = true
+	s, out := ignoreSession(t, newApp("One"), missingPackage("wget"), alone, newApp("Two"))
+	_, byKey := choicesByKey(t, s, out, "i", "r", "s")
+	for _, want := range []string{"\nApps you installed yourself (2)\n", "  i) Ignore both on this Mac\n", "\nIn state, not on this Mac (1)\n", "\n  1.   app Alone (asked on its own)\n"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("triage lacks %q:\n%s", want, out)
+		}
 	}
-	if byKey["brew:app:One"] != "i" || byKey["brew:app:Two"] != "i" {
+	if byKey["brew:app:One"] != "i" || byKey["brew:app:Two"] != "i" || byKey["brew:formula:wget"] != "r" || byKey["brew:app:Alone"] != "s" {
 		t.Errorf("choices %v", byKey)
-	}
-
-	s, out = ignoreSession(t, newApp("One"), missingPackage("wget"), newApp("Two"))
-	_, byKey = choicesByKey(t, s, out, "i", "s")
-	if want := "  i) Ignore 2 Homebrew items on this Mac, and go through the other 1\n"; !strings.Contains(out.String(), want) {
-		t.Errorf("triage lacks %q:\n%s", want, out)
-	}
-	if byKey["brew:app:One"] != "i" || byKey["brew:app:Two"] != "i" || byKey["brew:formula:wget"] != "s" {
-		t.Errorf("choices %v", byKey)
-	}
-}
-
-// An item that is only ignorable, and one to ask about alone.
-func TestTheBulkIgnoreLeavesOutAnItemAskedAboutAlone(t *testing.T) {
-	one, two, alone := newApp("One"), newApp("Two"), newApp("Alone")
-	one.mac.CanShare, two.mac.CanShare, alone.item.Alone = false, false, true
-	s, out := ignoreSession(t, one, two, alone)
-	_, byKey := choicesByKey(t, s, out, "i", "s")
-	if strings.Count(out.String(), "(asked on its own)") != 1 || !strings.Contains(out.String(), "app Alone (asked on its own)") {
-		t.Errorf("list:\n%s", out)
-	}
-	if byKey["brew:app:Alone"] != "s" || byKey["brew:app:One"] != "i" {
-		t.Errorf("choices %v", byKey)
-	}
-}
-
-// A bulk adoption of new items and others keeps "Update".
-func TestABulkAdoptionOfMoreThanNewItemsUpdates(t *testing.T) {
-	changed := missingPackage("pinned")
-	changed.item.Kind = component.Modified
-	changed.mac = &component.Entry{ID: changed.item.Key, Drifted: true, CanShare: true}
-	s, out := ignoreSession(t, newApp("One"), changed)
-	choicesByKey(t, s, out, "m")
-	if want := "  m) Update all 2 Homebrew items in state from this Mac\n"; !strings.Contains(out.String(), want) {
-		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
 }
 
