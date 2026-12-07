@@ -304,8 +304,8 @@ jobs:
           RULES='\n  cask font-fira-code\r?\n => Add this package to \S+
           ~/\.config/macelium-example/plain  => Update \S+ from this Mac
           example: [^\n]*\.config/macelium-example/greeting => Update \S+ from this Mac
-          com\.example\.macelium-example greeting: => Keep this Mac'"'"'s version on this Mac only
-          com\.example\.macelium-example colors: => Update this Mac from \S+' \
+          com\.example\.macelium-example greeting  => Use howdy, and save it for this Mac only
+          com\.example\.macelium-example colors  => Use .+, saved in \S+' \
             apply_with "$RUNNER_TEMP/a1.log"
 
           [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] ||
