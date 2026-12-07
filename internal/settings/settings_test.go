@@ -366,25 +366,72 @@ func TestASettingsSourceIsItsListAsGiven(t *testing.T) {
 }
 
 func TestNamesTakesADomainsOtherNames(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	path := filepath.Join(home, "macos.sh")
-	for _, tc := range []struct{ declared, domain string }{
-		{"-g", "NSGlobalDomain"},
-		{"-globalDomain", "NSGlobalDomain"},
-		{"'Apple Global Domain'", "NSGlobalDomain"},
-		{"~/Library/Preferences/.GlobalPreferences.plist", "NSGlobalDomain"},
-		{"~/Library/Preferences/com.example.d", "com.example.d"},
+	t.Setenv("HOME", t.TempDir())
+	const sandboxed = "sandboxed_app com.example.d Example\n"
+	const path, container = "~/Library/Preferences/com.example.d", "~/Library/Containers/com.example.d/Data/Library/Preferences/com.example.d"
+	for _, tc := range []struct {
+		list  string
+		names Setting
+		want  bool
+	}{
+		{"setting -g k int 1\n", Setting{Domain: "NSGlobalDomain"}, true},
+		{"setting NSGlobalDomain k int 1\n", Setting{Domain: "NSGlobalDomain"}, true},
+		{"setting -globalDomain k int 1\n", Setting{Domain: "NSGlobalDomain"}, true},
+		{"setting 'Apple Global Domain' k int 1\n", Setting{Domain: "NSGlobalDomain"}, true},
+		{"setting .GlobalPreferences k int 1\n", Setting{Domain: "NSGlobalDomain"}, true},
+		{"setting ~/Library/Preferences/.GlobalPreferences.plist k int 1\n", Setting{Domain: "NSGlobalDomain"}, true},
+		{"setting " + path + " k int 1\n", Setting{Domain: "com.example.d"}, true},
+		{"setting " + path + ".plist k int 1\n", Setting{Domain: "com.example.d"}, true},
+		{"setting " + path + ".plist k int 1\n", Setting{Domain: "com.example.other"}, false},
+		{"setting " + path + ".plist k int 1\n" + sandboxed, Setting{Domain: "com.example.d"}, false},
+		{"setting " + container + ".plist k int 1\n" + sandboxed, Setting{Domain: "com.example.d"}, true},
+		{"setting " + container + ".plist k int 1\n", Setting{Domain: "com.example.d"}, false},
+		{"setting --current-host com.example.d k int 1\n", Setting{CurrentHost: true, Domain: "com.example.d"}, true},
+		{"setting --current-host " + path + ".plist k int 1\n", Setting{CurrentHost: true, Domain: "com.example.d"}, false},
+		{"setting --current-host " + path + ".plist k int 1\n", Setting{Domain: "com.example.d"}, false},
 	} {
-		if err := os.WriteFile(path, []byte("setting "+tc.declared+" k int 1\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		l, why := Load(path, path+".none")
+		l, why, _ := load(t, tc.list)
 		if l == nil {
 			t.Fatal(why)
 		}
-		if !l.Names(Setting{Domain: tc.domain, Key: "k"}) || l.Names(Setting{Domain: "com.example.other", Key: "k"}) {
-			t.Errorf("%s: names %v", tc.declared, l.named)
+		tc.names.Key = "k"
+		if got := l.Names(tc.names); got != tc.want {
+			t.Errorf("%q names %s: got %v, want %v", tc.list, tc.names.Name(), got, tc.want)
+		}
+	}
+}
+
+func TestRestartsAndSandboxesMatchADomainsOtherNames(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const sandboxed = "sandboxed_app com.example.d Example\n"
+	const path, container = "~/Library/Preferences/com.example.d.plist", "~/Library/Containers/com.example.d/Data/Library/Preferences/com.example.d.plist"
+	for _, tc := range []struct {
+		setting, restart, rest string
+		restarts               bool
+		sandbox                int
+	}{
+		{path, "com.example.d", "", true, -1},
+		{"com.example.d", path, "", true, -1},
+		{"-g", "-g", "", true, -1},
+		{"NSGlobalDomain", "-g", "", true, -1},
+		{container, "com.example.d", "", false, -1},
+		{"com.example.d", "com.example.d", sandboxed, true, 0},
+		{container, "com.example.d", sandboxed, true, 0},
+		{path, "com.example.d", sandboxed, false, -1},
+	} {
+		l, why, _ := load(t, "setting "+tc.setting+" k int 1\nrestart_on_change "+tc.restart+" App\n"+tc.rest)
+		if l == nil {
+			t.Fatal(why)
+		}
+		domain, want := l.Settings[0].Domain, FallbackRestarts
+		if tc.restarts {
+			want = []string{"App"}
+		}
+		if got := l.RestartsFor(domain); !reflect.DeepEqual(got, want) {
+			t.Errorf("%+v: restarts %q, want %q", tc, got, want)
+		}
+		if got := l.SandboxOf(domain); got != tc.sandbox {
+			t.Errorf("%+v: sandbox %d", tc, got)
 		}
 	}
 }

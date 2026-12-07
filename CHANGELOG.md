@@ -13,6 +13,14 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.51.4
+
+- `restart_on_change` and `sandboxed_app` now match a setting whose domain names
+  the same preferences file in another spelling: `com.example` and
+  `~/Library/Preferences/com.example.plist`, or, for a `sandboxed_app`, the path
+  of the file in its container. Before, `apply` restarted the wrong apps after
+  writing such a setting, and `restart_on_change -g` never matched.
+
 ## 0.51.3
 
 - When you decline to go on editing a template or `modify_` script that `apply`

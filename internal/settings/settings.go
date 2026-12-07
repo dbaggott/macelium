@@ -121,27 +121,52 @@ type List struct {
 	// leaves it unmanaged.
 	TouchID *Origin
 	// named holds the id of every setting either list declares, those
-	// unmanaged included, each with its domain's plain name.
+	// unmanaged included, each with its domain's FileKey.
 	named map[string]bool
 }
 
 // Names reports whether either list declares s, or this Mac's leaves it
 // unmanaged.
-func (l *List) Names(s Setting) bool { return l.named[s.plain().id()] }
+func (l *List) Names(s Setting) bool { return l.named[l.fileID(s)] }
 
-// plain returns s with the name of its domain where the domain is another
-// way defaults takes it: the global domain's other names, or the path of
-// its file in the home folder's preferences.
-func (s Setting) plain() Setting {
-	prefs := filepath.Join(os.Getenv("HOME"), "Library/Preferences") + "/"
-	if file, ok := strings.CutPrefix(s.Domain, prefs); ok {
-		s.Domain = strings.TrimSuffix(file, ".plist")
+// fileID returns s's id with its domain's FileKey for the domain.
+func (l *List) fileID(s Setting) string {
+	s.Domain = l.FileKey(s.CurrentHost, s.Domain)
+	return s.id()
+}
+
+// FileKey returns a key two domains share when they name one preferences
+// file: NSGlobalDomain for the global domain's, and the bundle ID for the
+// path of the file defaults reads for it, which is in the app's container
+// when a sandboxed_app names it and in the home folder's preferences
+// otherwise. Any other domain is its own key. So is every path with
+// currentHost: defaults -currentHost ignores the host for a path, but not
+// for a bundle ID.
+func (l *List) FileKey(currentHost bool, domain string) string {
+	if !currentHost {
+		domain = l.bundleID(domain)
 	}
-	switch s.Domain {
-	case "-globalDomain", "Apple Global Domain", ".GlobalPreferences":
-		s.Domain = "NSGlobalDomain"
+	switch domain {
+	case "-g", "-globalDomain", "Apple Global Domain", ".GlobalPreferences":
+		return "NSGlobalDomain"
 	}
-	return s
+	return domain
+}
+
+// bundleID returns the domain whose file path is, with or without its
+// .plist, or path itself when it is no domain's.
+func (l *List) bundleID(path string) string {
+	library := filepath.Join(os.Getenv("HOME"), "Library")
+	dir, file := filepath.Split(path)
+	id := strings.TrimSuffix(file, ".plist")
+	prefs := filepath.Join(library, "Preferences")
+	if l.sandboxNamed(id) >= 0 {
+		prefs = filepath.Join(library, "Containers", id, "Data/Library/Preferences")
+	}
+	if id == "" || dir != prefs+"/" {
+		return path
+	}
+	return id
 }
 
 // Origin is the list a declaration is in, whether that is this Mac's own,
@@ -232,7 +257,6 @@ func (r *reading) merged() (*List, string) {
 	matched := map[string]bool{}
 	for _, s := range r.Settings {
 		id := s.id()
-		l.named[s.plain().id()] = true
 		if _, ok := r.unmanaged[id]; ok {
 			matched[id] = true
 			continue
@@ -250,11 +274,15 @@ func (r *reading) merged() (*List, string) {
 		l.Settings = append(l.Settings, s)
 	}
 	for _, sb := range r.Sandboxes {
-		if i := l.SandboxOf(sb.Domain); i >= 0 {
+		if i := l.sandboxNamed(sb.Domain); i >= 0 {
 			l.Sandboxes[i] = sb
 		} else {
 			l.Sandboxes = append(l.Sandboxes, sb)
 		}
+	}
+	// A domain's FileKey depends on the merged sandboxes.
+	for _, s := range r.Settings {
+		l.named[l.fileID(s)] = true
 	}
 	if _, ok := r.unmanaged[touchIDID]; ok && l.TouchID != nil {
 		matched[touchIDID] = true
@@ -398,19 +426,22 @@ func hotkey(args []string, source string, local bool) Setting {
 // SandboxOf returns the index of the sandboxed app a domain belongs to, or
 // -1.
 func (l *List) SandboxOf(domain string) int {
-	for i, s := range l.Sandboxes {
-		if s.Domain == domain {
-			return i
-		}
-	}
-	return -1
+	return l.sandboxNamed(l.FileKey(false, domain))
+}
+
+// sandboxNamed returns the index of the sandboxed_app declared with id, or
+// -1. A sandboxed_app's domain names its container's directory, so it is a
+// bundle ID, never a path.
+func (l *List) sandboxNamed(id string) int {
+	return slices.IndexFunc(l.Sandboxes, func(s Sandbox) bool { return s.Domain == id })
 }
 
 // RestartsFor returns the apps to restart after a write to domain.
 func (l *List) RestartsFor(domain string) []string {
+	key := l.FileKey(false, domain)
 	var apps []string
 	for _, r := range l.Restarts {
-		if r.Domain == domain {
+		if l.FileKey(false, r.Domain) == key {
 			apps = append(apps, r.App)
 		}
 	}

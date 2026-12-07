@@ -81,10 +81,10 @@ func (a adoption) declaration() string {
 	return a.current.Declaration() + " # " + a.comment
 }
 
-// exported names an exported domain.
+// exported names an exported domain, by its FileKey.
 type exported struct {
-	host   bool
-	domain string
+	host bool
+	key  string
 }
 
 var (
@@ -205,7 +205,7 @@ func (c *Component) changed() []component.Item {
 		if c.list.Names(setting) {
 			continue
 		}
-		k := exported{e.CurrentHost, e.Domain}
+		k := exported{e.CurrentHost, c.list.FileKey(e.CurrentHost, e.Domain)}
 		d, ok := c.exports[k]
 		if !ok {
 			d, _ = exportDomain(e.CurrentHost, e.Domain)
@@ -254,7 +254,7 @@ func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 		if sb := l.SandboxOf(setting.Domain); sb >= 0 && l.Sandboxes[sb].State != "readable" {
 			continue
 		}
-		k := exported{setting.CurrentHost, setting.Domain}
+		k := exported{setting.CurrentHost, l.FileKey(setting.CurrentHost, setting.Domain)}
 		d, ok := c.exports[k]
 		if !ok {
 			var why string
@@ -397,7 +397,7 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 	box := c.list.Sandboxes[sb]
 	var keys []int
 	for _, i := range c.differing {
-		if c.list.Settings[i].Domain == box.Domain {
+		if c.list.SandboxOf(c.list.Settings[i].Domain) == sb {
 			keys = append(keys, i)
 		}
 	}
