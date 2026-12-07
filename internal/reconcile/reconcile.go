@@ -56,7 +56,7 @@ func Offers(item component.Item) []component.Decision {
 	}
 	var out []component.Decision
 	for _, o := range order {
-		if !item.Compared.Allows(o.Repo, o.Mac) || !shows(item, o) {
+		if !item.Compared.Allows(o.Repo, o.Mac) || !shows(item, o) || isSelf(item) && !keepsShared(item.Compared, o) {
 			continue
 		}
 		secrets := o == Share && len(item.Secrets) > 0
@@ -155,39 +155,6 @@ func dropsLocal(d component.Decision) bool {
 	x := d.Compared.Exception()
 	return x != nil && x.As == component.AsLocal && !x.Stuck && d.Compared.Repo == nil &&
 		(d.Outcome == Follow && !d.Removes() || d.Outcome == Ignore)
-}
-
-// The bulk choices of a section each return the decision they make for an
-// item, or false for one they leave to be asked about on its own.
-
-// BulkUpdate updates this Mac from what is declared, unless that replaces
-// something the operator made, or the item's saved version is not the state
-// repo's.
-func BulkUpdate(item component.Item) (component.Decision, bool) {
-	d, ok := Update(item)
-	return d, ok && !item.Alone && item.Override == nil
-}
-
-// BulkShare saves this Mac's version in the state repo. It never removes a
-// declaration there.
-func BulkShare(item component.Item) (component.Decision, bool) {
-	d, ok := offered(item, Share)
-	return d, ok && item.Kind != component.Missing && !item.AdoptAlone && item.Override == nil && !item.Alone
-}
-
-// BulkIgnore ignores what is new on this Mac.
-func BulkIgnore(item component.Item) (component.Decision, bool) {
-	d, ok := offered(item, Ignore)
-	return d, ok && IsNew(item) && !item.Alone
-}
-
-func offered(item component.Item, o component.Outcome) (component.Decision, bool) {
-	for _, d := range Offers(item) {
-		if d.Outcome == o {
-			return d, true
-		}
-	}
-	return component.Decision{}, false
 }
 
 // IsNew reports whether an item is one this Mac has and nothing lists.
@@ -310,6 +277,8 @@ func Label(d component.Decision, repo string, width int) string {
 		return "Skip for now"
 	case item.FollowLabel != "":
 		return item.FollowLabel
+	case item.Kind == component.Pending:
+		return "Run it"
 	case replaces(d):
 		return item.Replace
 	case item.Replace != "" && item.Question != "" && o.Mac == component.MacIgnore && o.Repo != component.RepoRemove:
@@ -416,6 +385,7 @@ const (
 	Ignores        = "Ignore on this Mac"
 	Replaces       = "Replace with Homebrew's version"
 	MergesBoth     = "Merge both"
+	Runs           = "Run on this Mac"
 	Upgrades       = "Upgrade"
 	HoldsBack      = "Hold back"
 	LeavesForLater = "Skip for now"
@@ -424,7 +394,7 @@ const (
 // HeadingOrder is the order of the headings.
 var HeadingOrder = []string{
 	Installs, Uninstalls, Adds, Removes, RemovesLocal, UsesShared, UsesLocal, SavesShared, SavesLocal,
-	KeepsLocal, Ignores, Replaces, MergesBoth, Upgrades, HoldsBack, LeavesForLater,
+	KeepsLocal, Ignores, Replaces, MergesBoth, Runs, Upgrades, HoldsBack, LeavesForLater,
 }
 
 // Headings returns the headings the summary lists a decision under: what
@@ -439,6 +409,8 @@ func Headings(d component.Decision) []string {
 		return []string{LeavesForLater}
 	case d.Silent, d.FollowLabel != "":
 		return []string{Installs}
+	case d.Kind == component.Pending:
+		return []string{Runs}
 	case d.Run:
 		return []string{UsesShared}
 	}

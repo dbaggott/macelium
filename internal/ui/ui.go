@@ -165,6 +165,9 @@ func (p Printer) Note(text string) { p.println("\n" + text) }
 // Warn says something to look out for, after a blank line.
 func (p Printer) Warn(text string) { p.Note(p.Warning(text)) }
 
+// Strong is text in bold, when the printer draws in bold.
+func (p Printer) Strong(text string) string { return Paint(text, Bold, p.bold) }
+
 // Rows prints a list's rows in aligned columns, indented.
 func (p Printer) Rows(rows [][]string) {
 	for _, line := range Columns(rows) {

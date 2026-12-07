@@ -234,11 +234,11 @@ func (s *Session) updateCheckout() error {
 // anyDiffers says in a line what differs, then the warnings, and reports
 // whether there is anything to decide or run.
 func (s *Session) anyDiffers(warnings []string) bool {
-	secs, silent := sections(s.triageItems())
+	secs, jobs, silent := sections(s.triageItems())
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
-	differs := len(secs)+len(silent)+len(upgrades) > 0
-	line := s.overview(secs, silent, len(upgrades))
+	differs := len(secs)+len(jobs)+len(silent)+len(upgrades) > 0
+	line := s.overview(secs, jobs, silent, len(upgrades))
 	s.println()
 	switch {
 	case differs:
@@ -253,7 +253,7 @@ func (s *Session) anyDiffers(warnings []string) bool {
 }
 
 // triage is Reconcile: it goes through what the checks found a section at a
-// time (sections.go), asks about the upgrades, checks that the decisions can be
+// time, then the jobs (sections.go), asks about the upgrades, checks that the decisions can be
 // carried out, and asks to go ahead. It returns a decision for each item and
 // job. ok is false when nothing is to run, with status the exit status, having
 // said why.

@@ -86,9 +86,11 @@ type Session struct {
 
 	// pick asks a question with a fixed set of answers on the terminal,
 	// which hasTerminal says there is, check asks which of a checklist's
-	// items to take, and prompt asks for a reply. Tests replace them.
+	// items to take, each asks for an answer for each of a list's rows, and
+	// prompt asks for a reply. Tests replace them.
 	pick        func(m term.Menu) (int, bool)
 	check       func(c term.Checklist) ([]bool, bool)
+	each        func(l term.AnswerList) ([]byte, bool)
 	prompt      func(question string) (string, bool)
 	hasTerminal func() bool
 }
@@ -102,7 +104,7 @@ func NewSession(sub, version string) *Session {
 	return &Session{
 		Sub: sub, Version: version, Out: os.Stdout, Err: os.Stderr,
 		home: os.Getenv("HOME"), tick: 5 * time.Second,
-		pick: term.Select, check: term.SelectMany, prompt: term.Prompt, hasTerminal: term.Usable,
+		pick: term.Select, check: term.SelectMany, each: term.SelectEach, prompt: term.Prompt, hasTerminal: term.Usable,
 		components: newComponents(),
 	}
 }

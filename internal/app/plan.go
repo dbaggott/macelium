@@ -131,11 +131,11 @@ const noChangesLine = "No changes. This machine matches the state repo."
 
 // printPlan prints the components' own sections, then apply's lists of
 // what differs, without its questions: each section's, the silent items',
-// which apply installs without asking, and the upgrades'. The failed
+// which apply installs without asking, the jobs', and the upgrades'. The failed
 // checks, the warnings and the tally follow.
 func (s *Session) printPlan() {
 	listed, warnings := s.planSections()
-	secs, silent := sections(s.triageItems())
+	secs, jobs, silent := sections(s.triageItems())
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
 	for _, l := range listed {
@@ -149,6 +149,9 @@ func (s *Session) printPlan() {
 	}
 	if len(silent) > 0 {
 		s.printSilent(silent)
+	}
+	if len(jobs) > 0 {
+		s.printJobs(jobs)
 	}
 	if len(upgrades) > 0 {
 		s.printUpgrades(upgrades)
@@ -216,8 +219,8 @@ func (s *Session) notification() (title, message string) {
 	case 1:
 		return checkFailed, "Couldn't check " + strings.Join(s.failedSections(), ", ") + ". Run `macelium plan`, or see ~/Library/Logs/macelium-drift.log."
 	default:
-		secs, silent := sections(s.triageItems())
-		return "Macelium drift", s.overview(secs, silent, 0) + " Run `macelium apply`."
+		secs, jobs, silent := sections(s.triageItems())
+		return "Macelium drift", s.overview(secs, jobs, silent, 0) + " Run `macelium apply`."
 	}
 }
 
