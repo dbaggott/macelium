@@ -54,8 +54,9 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
     fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain)"
 }
 
-# The stub keeps no state, so these check the calls; CI's A2 run checks their
-# effect with the real chezmoi.
+# The stub keeps no state, so these check the calls. CI's A2 run checks the
+# effect of state get and state set with the real chezmoi, not of state
+# delete.
 test_triage_dotfiles_puts_chezmois_entry_back_when_a_secret_stops_the_adoption() {
   dotfile .config/app/plain dot_config/app/plain $'shared\n' $'shared\nmine\n'
   export_author
