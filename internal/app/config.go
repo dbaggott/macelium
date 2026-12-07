@@ -188,9 +188,8 @@ func (s *Session) printRows(rows []configRow) {
 }
 
 // checkDue reports whether plan --notify's check is due at now, as this
-// Mac's schedule has it, and records now as the last check's time when it
-// is. It sets configError when the settings file has a bad line or could
-// not be read.
+// Mac's schedule has it. It sets configError when the settings file has a
+// bad line or could not be read.
 func (s *Session) checkDue(now time.Time) bool {
 	value := schedule.Default
 	if f, err := localconfig.Read(s.configFile(), configSettings); err != nil {
@@ -209,11 +208,13 @@ func (s *Session) checkDue(now time.Time) bool {
 		// One that does not parse stays zero, which is due.
 		last, _ = time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
 	}
-	if !sched.Due(last, now) {
-		return false
-	}
+	return sched.Due(last, now)
+}
+
+// recordCheck records started, when a check of plan --notify's started, as
+// the last check's time.
+func (s *Session) recordCheck(started time.Time) {
 	// A record that fails to write leaves the next tick due, which runs
 	// the check again rather than skipping one.
-	_ = paths.WriteAtomic(s.lastCheckFile(), []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o644)
-	return true
+	_ = paths.WriteAtomic(s.lastCheckFile(), []byte(started.UTC().Format(time.RFC3339)+"\n"), 0o644)
 }

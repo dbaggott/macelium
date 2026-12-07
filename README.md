@@ -100,7 +100,7 @@ The background Homebrew service runs on the hour and triggers `macelium plan --n
 
 * **Change the schedule:** Run `macelium config schedule every 2h` (1–24 hours) or `macelium config schedule daily 9` (0–23 in local time). Reset with `macelium config schedule default`.
 * **Sync the schedule across Macs:** Add `~/.config/macelium/config` to your state repo (`chezmoi add ~/.config/macelium/config`), then commit and push it. A later change on one Mac shows up as a dotfile difference in `apply`.
-* **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium-drift.log` without firing a notification.
+* **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium-drift.log` without firing a notification. If nothing else failed, the check doesn't count as done, so macelium checks again at the next hour.
 
 ---
 
