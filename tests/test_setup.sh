@@ -94,6 +94,7 @@ test_setup_after_a_self_upgrade_asks_nothing_of_it() {
   assert_status 0
   assert_contains "$out" "Upgraded macelium to "
   assert_not_contains "$out" "→ 0.99.0"
+  assert_not_contains "$STUB_LOG" "brew outdated --json=v2 dbaggott/tap/macelium"
   assert_not_contains "$STUB_LOG" "upgraded macelium"
   assert_contains "$STUB_LOG" "Setting up this Mac from $sandbox/clone"
 }
