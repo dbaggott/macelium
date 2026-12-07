@@ -303,7 +303,8 @@ func (w editWriter) Run(write func(root string) error) error { return write(w.ro
 
 func (editWriter) Revert(...string) ([]string, error) { return nil, nil }
 
-func (editWriter) OnDiscard(func() error) {}
+func (editWriter) OnDiscard(func() error)         {}
+func (editWriter) Accept(string, []int, []string) {}
 
 func TestAdoptingTouchIDOffForEveryMacDeletesEveryLine(t *testing.T) {
 	c, env := touchIDComponent(t, "touch_id_sudo # one\nsetting d k int 1\ntouch_id_sudo\n")

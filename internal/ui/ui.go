@@ -147,7 +147,10 @@ func (p Printer) Step(name string) {
 }
 
 // StepDone says how the step above ended well.
-func (p Printer) StepDone(text string) { p.println(DoneMark(p.color) + " " + text) }
+func (p Printer) StepDone(text string) { p.println(p.Ticked(text)) }
+
+// Ticked is text marked as done.
+func (p Printer) Ticked(text string) string { return DoneMark(p.color) + " " + text }
 
 // Done says, after a blank line, what is done, or already was, outside a
 // step.

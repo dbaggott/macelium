@@ -56,8 +56,15 @@ func Offers(item component.Item) []component.Decision {
 	}
 	var out []component.Decision
 	for _, o := range order {
-		if item.Compared.Allows(o.Repo, o.Mac) && shows(item, o) {
+		if !item.Compared.Allows(o.Repo, o.Mac) || !shows(item, o) {
+			continue
+		}
+		secrets := o == Share && len(item.Secrets) > 0
+		if !secrets || item.SecretsMove {
 			out = append(out, component.Decision{Item: item, Outcome: o})
+		}
+		if secrets {
+			out = append(out, component.Decision{Item: item, Outcome: o, WithSecrets: true})
 		}
 	}
 	return append(out, undecided)
@@ -94,7 +101,7 @@ func shows(item component.Item, o component.Outcome) bool {
 			// Deleting what is saved for this Mac only does, where it can be.
 			return lacks(c) && (c.OnMac() || !c.Allows(Follow.Repo, Follow.Mac))
 		}
-		return lacks(c) || c.Repo == nil && c.Mac.ByHand
+		return lacks(c) || c.Repo == nil && c.Mac.ByHand || isFile(item)
 	}
 	return true
 }
@@ -186,6 +193,9 @@ func offered(item component.Item, o component.Outcome) (component.Decision, bool
 // IsNew reports whether an item is one this Mac has and nothing lists.
 func IsNew(item component.Item) bool { return item.Kind == component.Unlisted }
 
+// isFile reports whether an item is a file, rather than a script chezmoi runs.
+func isFile(item component.Item) bool { return item.Target != "" && item.Compared != nil }
+
 func isPackage(item component.Item) bool {
 	switch item.Noun {
 	case component.App, component.Package, component.Tap, component.Extension:
@@ -241,12 +251,16 @@ func shared(item component.Item) (value, source string) {
 
 // Key is the letter a choice is listed under: r and o for a saved value, the
 // state repo's and this Mac's own, m and l to keep what this Mac has, in the
-// state repo and on this Mac only, u to uninstall, b for both sides' edits, i
+// state repo and on this Mac only, a to add a file with the lines that look
+// like secrets, u to uninstall, b for both sides' edits, i
 // to ignore, and s to skip. What is missing is kept so by deleting its
 // declaration, under m and l too.
 func Key(d component.Decision) byte {
-	if replaces(d) {
+	switch {
+	case replaces(d):
 		return 'r'
+	case d.WithSecrets:
+		return 'a'
 	}
 	switch d.Outcome {
 	case Follow:
@@ -307,11 +321,13 @@ func Label(d component.Decision, repo string, width int) string {
 	case o == Ignore:
 		return "Ignore " + this + " on this Mac"
 	case o == Merge:
-		return "Merge both"
+		return "Merge both, and save the result in " + repo
 	case hasValue(item):
 		return valueLabel(d, repo, width)
 	case isPackage(item):
 		return packageLabel(d, this, repo)
+	case isFile(item):
+		return fileLabel(d, repo)
 	}
 	switch o {
 	case Share:
@@ -319,11 +335,31 @@ func Label(d component.Decision, repo string, width int) string {
 	case Local:
 		return "Keep this Mac's version on this Mac only"
 	}
-	label := "Update this Mac from " + repo
-	if item.Destructive {
-		label += " (removes it)"
+	return "Update this Mac from " + repo
+}
+
+func fileLabel(d component.Decision, repo string) string {
+	lines := "those lines"
+	if len(d.Secrets) == 1 {
+		lines = "that line"
 	}
-	return label
+	switch {
+	case d.WithSecrets:
+		return "Add the whole file, including " + lines
+	case d.Outcome == Share && len(d.Secrets) > 0:
+		return "Add this file, with " + lines + " moved to " + d.LocalFile + ", which is never committed"
+	case d.Outcome == Share && IsNew(d.Item):
+		return "Add this file to " + repo
+	case d.Outcome == Share:
+		return "Use this Mac's version, and save it in " + repo
+	case d.Outcome == Local && d.LocalFile != "":
+		return "Move this Mac's added lines to " + d.LocalFile
+	case d.Outcome == Local:
+		return "Keep this Mac's version on this Mac only"
+	case d.Destructive:
+		return "Use " + repo + "'s version (removes it)"
+	}
+	return "Use " + repo + "'s version"
 }
 
 func valueLabel(d component.Decision, repo string, width int) string {
@@ -410,7 +446,7 @@ func Headings(d component.Decision) []string {
 	}
 	switch d.Outcome.Repo {
 	case component.RepoMacVersion:
-		if valued {
+		if valued && !(isFile(d.Item) && IsNew(d.Item)) {
 			out = append(out, SavesShared)
 		} else {
 			out = append(out, Adds)

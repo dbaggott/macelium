@@ -21,6 +21,14 @@ const foundStatus = 3
 type Findings struct {
 	Report       string
 	Fingerprints []string
+	located      []finding
+}
+
+// finding is where a gate found a secret, and its fingerprint.
+type finding struct {
+	file string
+	Lines
+	fingerprint string
 }
 
 // ScanFailure is a scan gitleaks failed to make, with what it printed.
@@ -132,8 +140,8 @@ func scan(root string, mode ...string) (*Findings, error) {
 		return nil, fmt.Errorf("gitleaks found secrets in %s and wrote no report of them: %v", root, err)
 	}
 	var found []struct {
-		File, RuleID string
-		StartLine    int
+		File, RuleID       string
+		StartLine, EndLine int
 	}
 	if err := json.Unmarshal(data, &found); err != nil {
 		return nil, fmt.Errorf("gitleaks's report on %s does not parse: %v", root, err)
@@ -142,6 +150,7 @@ func scan(root string, mode ...string) (*Findings, error) {
 	seen := map[string]bool{}
 	for _, x := range found {
 		fp := fmt.Sprintf("%s:%s:%d", x.File, x.RuleID, x.StartLine)
+		f.located = append(f.located, finding{x.File, Lines{x.StartLine, x.EndLine}, fp})
 		if !seen[fp] {
 			seen[fp] = true
 			f.Fingerprints = append(f.Fingerprints, fp)
@@ -150,9 +159,9 @@ func scan(root string, mode ...string) (*Findings, error) {
 	return f, nil
 }
 
-// chezmoiString returns the string at key in chezmoi's data as JSON, or ""
+// ChezmoiString returns the string at key in chezmoi's data as JSON, or ""
 // when it holds none.
-func chezmoiString(data, key string) string {
+func ChezmoiString(data, key string) string {
 	var values map[string]any
 	_ = json.Unmarshal([]byte(data), &values)
 	switch v := values[key].(type) {

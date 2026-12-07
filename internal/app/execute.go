@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -96,7 +97,14 @@ func (e *execution) publish() bool {
 		e.stopUnpublished(err, nil)
 		return false
 	}
-	e.differing, e.differingErr = dotfiles.Differing(env)
+	if e.differing, e.differingErr = dotfiles.Differing(env); e.differingErr == nil {
+		// A file being added is the component's own to write.
+		for _, d := range e.decisions {
+			if reconcile.IsNew(d.Item) && d.Target != "" {
+				e.differing[d.Target] = true
+			}
+		}
+	}
 	e.hooksCurrent, e.hooksErr = apps.Current(env)
 	var merged []component.Decision
 	for _, c := range adopting {
@@ -236,6 +244,9 @@ func (e *execution) written(c component.Component) []component.Decision {
 // repo, now that the push is done, and those of what is kept on this Mac only
 // and of what is ignored. Its error is a file that could not be written.
 func (e *execution) saveRecords() error {
+	if err := e.keepLines(); err != nil {
+		return err
+	}
 	for _, c := range e.components {
 		for _, answer := range []component.MacAnswer{component.MacFollow, component.MacLocal, component.MacIgnore} {
 			if err := e.saveRecordsOf(c, answer, e.written(c)); err != nil {
@@ -247,6 +258,30 @@ func (e *execution) saveRecords() error {
 		return err
 	}
 	return e.editLocal()
+}
+
+// keepLines saves what this Mac's .zshrc or .gitconfig has to keep in its
+// .local file, before the state repo's version replaces it.
+func (e *execution) keepLines() error {
+	for _, c := range e.components {
+		files, ok := c.(*dotfiles.Component)
+		if !ok {
+			continue
+		}
+		for _, d := range e.decisions {
+			if d.Target == "" || d.Outcome != reconcile.Follow {
+				continue
+			}
+			written, err := files.KeepLines(e.env(), d.Target)
+			if err != nil {
+				return err
+			}
+			if written != "" {
+				e.overlays = e.wrote(e.overlays, []string{written})
+			}
+		}
+	}
+	return nil
 }
 
 // recordSteps are the steps that write each answer's records.
@@ -517,7 +552,7 @@ func (e *execution) left() []string {
 		// dotfile to write.
 		_, isFile := c.(*dotfiles.Component)
 		more := d.TakesOver() && !e.settled[d.Key] ||
-			isFile && (d.Outcome.Mac == component.MacLocal || d.Outcome.Repo == component.RepoMerged)
+			isFile && (reconcile.IsNew(d.Item) && d.WritesRepo() || d.Outcome.Mac == component.MacLocal || d.Outcome.Repo == component.RepoMerged)
 		if !done || more {
 			names = append(names, e.displayName(d.Item))
 		}
@@ -549,8 +584,8 @@ func (e *execution) left() []string {
 }
 
 // toConverge returns the deployed files to bring in line with what was just
-// published: each target chezmoi manages whose source the change set changed
-// and whose live file matched its source before the change set was written.
+// published: each target chezmoi manages, and this Mac does not ignore, whose
+// source the change set changed and whose live file matched its source before the change set was written.
 // Any other, such as one whose edits the operator kept, shows as drift at the
 // next plan.
 func (e *execution) toConverge() ([]string, error) {
@@ -561,7 +596,11 @@ func (e *execution) toConverge() ([]string, error) {
 	if e.differingErr != nil {
 		return nil, e.differingErr
 	}
-	return slices.DeleteFunc(targets, func(target string) bool { return e.differing[target] }), nil
+	ignoring, err := apps.IgnoredFiles(e.env())
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(targets, func(target string) bool { return e.differing[target] || ignoring[target] }), nil
 }
 
 // converge runs chezmoi apply --force on the files toConverge returns. No
@@ -621,13 +660,30 @@ func (s *Session) wrote(overlays, written []string) []string {
 // defaults to no.
 func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review {
 	remote := pushURL(cs.Root, cs.Remote)
-	r := &staterepo.Review{Target: remote, KnownOnly: true}
-	if f, path := forgeOf(remote); f != nil {
+	return &staterepo.Review{Target: remote, KnownOnly: true, Visibility: visibility(remote)}
+}
+
+// visibility returns the visibility of the repo at url as its forge reports
+// it, or "" off a forge, or when the forge can't say.
+func visibility(url string) string {
+	if f, path := forgeOf(url); f != nil {
 		if repo, err := f.Lookup(path); err == nil {
-			r.Visibility = repo.Visibility
+			return repo.Visibility
 		}
 	}
-	return r
+	return ""
+}
+
+// isPublic reports whether the state repo's forge says it is public, which it
+// asks once a run.
+func (s *Session) isPublic() bool {
+	if s.public == nil {
+		branch, _ := run.Output("git", "-C", s.repo, "symbolic-ref", "-q", "--short", "HEAD")
+		remote, _ := run.Output("git", "-C", s.repo, "config", "--get", "branch."+branch+".remote")
+		public := visibility(pushURL(s.repo, cmp.Or(remote, "origin"))) == "PUBLIC"
+		s.public = &public
+	}
+	return *s.public
 }
 
 // pushURL returns the URL a checkout's remote pushes to as configured, its

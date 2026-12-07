@@ -65,6 +65,9 @@ type ChangeSet struct {
 	// paths are what the commit takes, relative to the root; edited are
 	// those this change set's writers changed, which Discard reverts.
 	paths, edited []string
+	// accepted are the lines that look like secrets that the operator chose to
+	// include.
+	accepted []acceptedLines
 	// undos are what Discard, or a push that fails, runs, once.
 	undos []func() error
 	// resume says how to go on once a remedy is made, and target names
@@ -218,6 +221,69 @@ func (c *ChangeSet) OnDiscard(undo func() error) {
 	c.undos = append(c.undos, undo)
 }
 
+// IgnoreFile is the file, at the root, that names the findings gitleaks is to
+// pass over, by their fingerprints.
+const IgnoreFile = ".gitleaksignore"
+
+// acceptedLines are lines of the file at path, by number, as they were
+// accepted, with what the review lists for them.
+type acceptedLines struct {
+	path  string
+	text  map[int]string
+	shown []string
+}
+
+// Accept records that the operator chose to include the lines numbered of the
+// file at path, relative to the root, which look like secrets. The commit then
+// adds the fingerprint of a finding on those lines alone to IgnoreFile, and its
+// review lists them, as shown has them, and defaults to no.
+func (c *ChangeSet) Accept(path string, numbers []int, shown []string) {
+	a := acceptedLines{path: path, text: map[int]string{}, shown: shown}
+	lines := c.fileLines(path)
+	for _, n := range numbers {
+		if n <= len(lines) {
+			a.text[n] = lines[n-1]
+		}
+	}
+	c.accepted = append(c.accepted, a)
+}
+
+func (c *ChangeSet) fileLines(path string) []string {
+	data, _ := os.ReadFile(filepath.Join(c.Root, path))
+	return strings.Split(string(data), "\n")
+}
+
+// acceptedFingerprints returns the fingerprints of the findings that only
+// accepted lines, unchanged since, are in.
+func (c *ChangeSet) acceptedFingerprints(f *Findings) []string {
+	var out []string
+	for _, l := range f.located {
+		for _, a := range c.accepted {
+			if a.path != l.file {
+				continue
+			}
+			lines := c.fileLines(a.path)
+			all := l.First > 0 && l.Last >= l.First
+			for n := l.First; n <= l.Last && all; n++ {
+				text, ok := a.text[n]
+				all = ok && n <= len(lines) && lines[n-1] == text
+			}
+			if all && !slices.Contains(out, l.fingerprint) {
+				out = append(out, l.fingerprint)
+			}
+		}
+	}
+	return out
+}
+
+// includeAnyway adds fingerprints to the root's IgnoreFile, which joins the
+// change set.
+func (c *ChangeSet) includeAnyway(fingerprints []string) error {
+	return c.Edit(func(root string) ([]string, error) {
+		return []string{IgnoreFile}, appendLines(filepath.Join(root, IgnoreFile), fingerprints)
+	})
+}
+
 // Discard reverts what the change set's writers changed to HEAD, in the
 // index and the working tree, leaving the repo as it was before them, then
 // runs the undos they registered, the last first.
@@ -369,6 +435,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	}
 	// What gate 1 scanned.
 	var scanned string
+	included := map[string]bool{}
 	for {
 		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"--literal-pathspecs", "-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
 			return fmt.Errorf("git add in %s failed", c.Root)
@@ -389,6 +456,16 @@ func (c *ChangeSet) Commit(opts Commit) error {
 		if f == nil {
 			c.ui.UI().StepDone("No secrets detected in the staged changes.")
 			break
+		}
+		// One still found once its fingerprint is added is like any other.
+		if fps := slices.DeleteFunc(c.acceptedFingerprints(f), func(fp string) bool { return included[fp] }); len(fps) > 0 {
+			for _, fp := range fps {
+				included[fp] = true
+			}
+			if err := c.includeAnyway(fps); err != nil {
+				return err
+			}
+			continue
 		}
 		// A false positive's fingerprint joins this change set and shows in
 		// the review, so only a reviewed commit offers it.
@@ -515,7 +592,8 @@ func (c *ChangeSet) stagedTree() (string, error) {
 
 // review lists the files the staged diff changes, shows each one's part,
 // where it goes and how, and asks whether to commit and publish it,
-// defaulting as Review says. A long part is cut short, and shown whole on
+// defaulting as Review says, or to no when it includes lines that look like
+// secrets. A long part is cut short, and shown whole on
 // request, only for a repo known not to be public.
 func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 	args := []string{"-C", c.Root, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/"}
@@ -549,6 +627,10 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 		}
 		return cut
 	}
+	var accepted []string
+	for _, a := range c.accepted {
+		accepted = append(accepted, a.shown...)
+	}
 	public := r.Visibility == "PUBLIC"
 	limit := 0
 	if r.Visibility != "" && !public {
@@ -566,9 +648,15 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 		default:
 			p.Note("Branch " + c.Branch + ".")
 		}
-		p.Done("gitleaks found no secrets in these changes.")
+		if len(accepted) == 0 {
+			p.Done("gitleaks found no secrets in these changes.")
+		}
 		if found := allowlistChanges(files); len(found) > 0 {
 			p.Warn("This change edits the secret scan's allowlist: " + strings.Join(found, ", ") + ".")
+		}
+		if len(accepted) > 0 {
+			p.Warn("You chose to include " + SecretsPhrase(len(accepted)) + ":")
+			fmt.Fprintln(c.ui.Out(), component.Indent(component.Indent(strings.Join(accepted, "\n"))))
 		}
 	}
 	var whole func()
@@ -579,9 +667,17 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 		}
 	}
 	closing()
-	def := !public && (r.Visibility != "" || !r.KnownOnly)
+	def := len(accepted) == 0 && !public && (r.Visibility != "" || !r.KnownOnly)
 	yes, ok = c.ui.Ask("Commit this and push it to "+r.Target+"?", def, whole)
 	return yes, ok, nil
+}
+
+// SecretsPhrase counts n lines that look like secrets.
+func SecretsPhrase(n int) string {
+	if n == 1 {
+		return "1 line that looks like a secret"
+	}
+	return strconv.Itoa(n) + " lines that look like secrets"
 }
 
 // fileChange says what a commit does to a file.
@@ -609,7 +705,7 @@ func (c *ChangeSet) amendBase() (string, error) {
 }
 
 // The files gitleaks reads its allowlist from, at the scanned tree's root.
-var allowlistFiles = []string{".gitleaksignore", ".gitleaks.toml"}
+var allowlistFiles = []string{IgnoreFile, ".gitleaks.toml"}
 
 // allowlistChanges returns what in a diff changes the secret scan's
 // allowlist: each allowlist file it touches, and "a gitleaks:allow comment"
@@ -672,7 +768,7 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	out := c.ui.Out()
 	fmt.Fprintf(out, "%s\n\n", f.Report)
 	fmt.Fprintln(c.ui.Err(), "gitleaks found what look like secrets, shown above redacted. Nothing is committed or pushed while a finding stands.")
-	ignore := filepath.Join(c.Root, ".gitleaksignore")
+	ignore := filepath.Join(c.Root, IgnoreFile)
 	if !offer {
 		fmt.Fprintln(out, "To go on, either:")
 		fmt.Fprintf(out, "  1) Take the secret out, such as into ~/.zshrc.local or ~/.gitconfig.local, which stay on this Mac, then %s.\n", c.resume)
@@ -692,9 +788,7 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	if choice != 1 {
 		return false, nil
 	}
-	err = c.Edit(func(string) ([]string, error) {
-		return []string{".gitleaksignore"}, appendLines(ignore, f.Fingerprints)
-	})
+	err = c.includeAnyway(f.Fingerprints)
 	return err == nil, err
 }
 
@@ -722,20 +816,27 @@ func appendLines(path string, lines []string) error {
 	return os.WriteFile(path, []byte(text), 0o644)
 }
 
-// author returns the name and email the state repo's chezmoi data gives
-// every machine, asking for either it lacks, offering git's global config.
-func (c *ChangeSet) author() (name, email string, ok bool) {
+// ChezmoiData returns the chezmoi data the state repo at root gives every
+// machine, as JSON.
+func ChezmoiData(root string) string {
 	// A config file that does not exist keeps this Mac's chezmoi config
 	// out. It is in the git directory, which a worktree's .git file only
 	// names.
-	gitDir, status := run.Output("git", "-C", c.Root, "rev-parse", "--absolute-git-dir")
+	gitDir, status := run.Output("git", "-C", root, "rev-parse", "--absolute-git-dir")
 	if status != 0 {
-		gitDir = filepath.Join(c.Root, ".git")
+		gitDir = filepath.Join(root, ".git")
 	}
-	data, _ := run.Output("chezmoi", "data", "--source", c.Root, "--config", gitDir+"/no-chezmoi-config.toml", "--format", "json")
+	data, _ := run.Output("chezmoi", "data", "--source", root, "--config", gitDir+"/no-chezmoi-config.toml", "--format", "json")
+	return data
+}
+
+// author returns the name and email the state repo's chezmoi data gives
+// every machine, asking for either it lacks, offering git's global config.
+func (c *ChangeSet) author() (name, email string, ok bool) {
+	data := ChezmoiData(c.Root)
 	// A state repo captured before 0.41.0 has them as name and email.
-	name = cmp.Or(chezmoiString(data, "git_name"), chezmoiString(data, "name"))
-	email = cmp.Or(chezmoiString(data, "git_email"), chezmoiString(data, "email"))
+	name = cmp.Or(ChezmoiString(data, "git_name"), ChezmoiString(data, "name"))
+	email = cmp.Or(ChezmoiString(data, "git_email"), ChezmoiString(data, "email"))
 	if name == "" || email == "" {
 		fmt.Fprintln(c.ui.Out(), "The state repo's chezmoi data names no author for its commit.")
 	}

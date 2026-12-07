@@ -48,6 +48,7 @@ const (
 	Extension Noun = "extension"
 	Setting   Noun = "setting"
 	Tool      Noun = "tool"
+	File      Noun = "file"
 )
 
 // Ignored is something ignored on this Mac: the key it is recorded under,
@@ -90,6 +91,14 @@ type Item struct {
 	// Target is the path on this Mac of the dotfile chezmoi manages that
 	// the item is for, or "" for an item that is not one.
 	Target string
+	// LocalFile is the file that holds this Mac's own lines of the Target, such
+	// as ~/.zshrc.local, or "".
+	LocalFile string
+	// Secrets are the lines that look like secrets in a file the state repo
+	// lacks, each up to its value, and SecretsMove whether adding the file can
+	// move them to its LocalFile.
+	Secrets     []string
+	SecretsMove bool
 	// Silent is an item whose only resolution is a restore that loses and
 	// moves nothing on this Mac, which apply makes on the go-ahead without
 	// asking.
@@ -390,6 +399,10 @@ type StateWriter interface {
 	// OnDiscard registers what undoes a writer's effect outside the root
 	// when the change set is discarded, or is not pushed.
 	OnDiscard(undo func() error)
+	// Accept records that the operator chose to include the lines numbered of
+	// the file at path, relative to the root, which look like secrets. The
+	// review lists them as shown has them.
+	Accept(path string, numbers []int, shown []string)
 }
 
 // Adopter is a component whose items can be adopted for every Mac: written

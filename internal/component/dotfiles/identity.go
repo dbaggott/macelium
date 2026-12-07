@@ -3,6 +3,7 @@ package dotfiles
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,8 +42,10 @@ type gitFiles struct {
 	text map[string]string
 }
 
-// maxIncludes is how deep git follows includes.
+// maxIncludes is how deep git follows includes before it fails.
 const maxIncludes = 10
+
+var errIncludeLoop = errors.New("its includes nest too deeply")
 
 // events returns what sets the identity in the global config, in order.
 func (g gitFiles) events() ([]identityEvent, error) {
@@ -62,18 +65,18 @@ func (g gitFiles) events() ([]identityEvent, error) {
 }
 
 func (g gitFiles) eventsIn(path string, depth int) ([]identityEvent, error) {
+	if depth > maxIncludes {
+		return nil, fmt.Errorf("git can't read %s: %w", path, errIncludeLoop)
+	}
 	text, ok := g.text[path]
 	if !ok {
 		data, err := os.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) || depth > maxIncludes {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		} else if err != nil {
 			return nil, err
 		}
 		text = string(data)
-	}
-	if depth > maxIncludes {
-		return nil, nil
 	}
 	cmd := exec.Command("git", "config", "--no-includes", "--file", "-", "--list", "-z")
 	cmd.Stdin = strings.NewReader(text)
@@ -180,7 +183,13 @@ func keepIdentity(home, replacement, local string) (lines string, ok bool, err e
 	// needs its own.
 	for _, keys := range [][]string{changed, identityKeys} {
 		lines = identityLines(home, before, keys)
-		if changed, err = kept(lines); err != nil || len(changed) == 0 {
+		changed, err = kept(lines)
+		// An [includeIf]'s file that loads ~/.gitconfig.local can't be loaded
+		// from it.
+		if errors.Is(err, errIncludeLoop) {
+			return "", false, nil
+		}
+		if err != nil || len(changed) == 0 {
 			return lines, err == nil, err
 		}
 	}

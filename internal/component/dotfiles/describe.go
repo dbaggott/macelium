@@ -79,6 +79,13 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 	if item.Target == "" || item.Component != name || len(item.Summary) < 3 {
 		return "", "", false
 	}
+	repo := env.RepoName
+	if repo == "" {
+		repo = "the state repo"
+	}
+	if isNew(item) {
+		return strings.TrimPrefix(item.Key, "dotfile:"), "Not in " + repo, true
+	}
 	code := item.Summary[:2]
 	label, ok := statusLabels[code]
 	if !ok {
@@ -91,10 +98,6 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 		label = neverWrittenLabel
 	case code == "MM" && c.bothSides(item.Target):
 		label = BothSides
-	}
-	repo := env.RepoName
-	if repo == "" {
-		repo = "the state repo"
 	}
 	return path.Join("~", item.Summary[3:]), strings.ReplaceAll(label, "{repo}", repo), true
 }

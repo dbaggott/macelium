@@ -138,7 +138,8 @@ func (w *writer) Run(write func(string) error) error { return write(w.root) }
 
 func (*writer) Revert(...string) ([]string, error) { return nil, nil }
 
-func (*writer) OnDiscard(func() error) {}
+func (*writer) OnDiscard(func() error)         {}
+func (*writer) Accept(string, []int, []string) {}
 
 func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
 	checkout, root := t.TempDir(), t.TempDir()
