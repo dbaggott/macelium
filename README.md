@@ -179,11 +179,6 @@ Files on one Mac that change what the state repo declares for it alone. They are
 # ~/.config/macelium/macos.local.sh
 setting -g KeyRepeat int 1
 ```
-
-```
-cask:iterm2
-macos:com.apple.dock:autohide
-```
 </details>
 
 <details>
