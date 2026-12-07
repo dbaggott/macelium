@@ -1,10 +1,13 @@
 # The ci-required job is the check the account's branch protection requires.
 # Its job id is the check name, so it takes no `name:`, and the workflow takes
 # no `paths` filter so the check reports on every pull request. It passes when
-# the checks job and the two end-to-end jobs, which run at once, all pass.
+# every other job, which run at once, passes.
 #
-# The checks but the example's bootstrap and the installer's runs are in
-# .github/check.sh, which runs locally too.
+# GitHub runs at most 5 macOS jobs at once for the whole account, on any plan
+# below Enterprise, and a run of this workflow takes all 5: a sixth would wait
+# for one of the others to end.
+#
+# .github/check.sh runs all but the end-to-end jobs' checks locally.
 
 name: CI
 
@@ -23,8 +26,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  checks:
-    runs-on: macos-latest
+  # On Linux, which leaves the macOS runners to the jobs that need one.
+  static:
+    runs-on: ubuntu-latest
     defaults:
       run:
         shell: bash
@@ -39,16 +43,64 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # The shell tests stub mise; one renders a template with the real chezmoi.
-      - name: Install chezmoi, gitleaks, shellcheck and golangci-lint
-        run: brew install chezmoi gitleaks shellcheck golangci-lint
+      # The runner's Homebrew is not on PATH. Its bin goes last, so the Go
+      # golangci-lint brings is not the one the checks run.
+      - name: Install gitleaks, shellcheck and golangci-lint
+        run: |
+          /home/linuxbrew/.linuxbrew/bin/brew install gitleaks shellcheck golangci-lint
+          echo "PATH=$PATH:/home/linuxbrew/.linuxbrew/bin" >>"$GITHUB_ENV"
 
-      - name: Run the checks
-        timeout-minutes: 15
+      - name: Run the static checks
+        timeout-minutes: 10
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: .github/check.sh "$BASE_SHA..$HEAD_SHA"
+          # macelium compiles only for macOS.
+          GOOS: darwin
+        run: .github/static.sh "$BASE_SHA..$HEAD_SHA"
+
+  go-tests:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run the Go tests
+        timeout-minutes: 10
+        run: make gotest
+
+  shell-tests:
+    runs-on: macos-latest
+    strategy:
+      # Each share reports its own failures.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # The shell tests stub mise; one renders a template with the real chezmoi.
+      - name: Install chezmoi
+        run: brew install chezmoi
+
+      - name: Run the shell tests
+        timeout-minutes: 15
+        run: tests/run.sh --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The example's bootstrap, then its triage and publishing, on one runner,
   # since the triage runs on the state repo the bootstrap sets up.
@@ -585,18 +637,16 @@ jobs:
         run: cat ~/Library/Logs/macelium-setup.log
 
   ci-required:
-    needs: [checks, e2e-bootstrap, e2e-install]
+    needs: [static, go-tests, shell-tests, e2e-bootstrap, e2e-install]
     # !cancelled(), so a failed job above fails this check rather than skipping
     # it, which branch protection would take as a pass, while a run a newer
     # push cancelled stays cancelled.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require the checks and the end-to-end runs
+      - name: Require every job above
         env:
-          CHECKS: ${{ needs.checks.result }}
-          E2E_BOOTSTRAP: ${{ needs.e2e-bootstrap.result }}
-          E2E_INSTALL: ${{ needs.e2e-install.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "checks: $CHECKS, e2e-bootstrap: $E2E_BOOTSTRAP, e2e-install: $E2E_INSTALL"
-          [[ $CHECKS == success && $E2E_BOOTSTRAP == success && $E2E_INSTALL == success ]]
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS"
