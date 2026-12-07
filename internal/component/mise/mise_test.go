@@ -123,3 +123,30 @@ func TestALocalRequestUnderAnotherKeyIsNoOverride(t *testing.T) {
 		t.Errorf("item %+v, override %+v", item, item.Override)
 	}
 }
+
+func TestToolsCompareByTheTable(t *testing.T) {
+	stubMise(t, `go  1.23.0  ~/.config/mise/config.toml  1.23\nnode  22.1.0  ~/.config/mise/config.local.toml  22\nzig  1.0 (missing)  ~/.config/mise/config.toml  1\n`, "20")
+	home := t.TempDir()
+	componenttest.Write(t, filepath.Join(home, ".config/mise/config.toml"), "[tools]\n")
+	componenttest.Write(t, filepath.Join(home, ".config/mise/config.local.toml"), "[tools]\nnode = \"22\"\n[settings]\ndisable_tools = [\"ruby\"]\n")
+	c := New()
+	c.Check(&component.Env{Home: home}, false)
+	want := map[string]struct {
+		as         component.Treatment
+		reconciled bool
+	}{
+		"mise:go@1.23.0":   {component.AsShared, true},
+		"mise:zig@1.0":     {component.AsShared, false},
+		"mise:node@22.1.0": {component.AsLocal, true},
+		"mise:ruby":        {component.AsIgnored, true},
+	}
+	compared := c.Checks()[0].Compared
+	if len(compared) != len(want) {
+		t.Fatalf("%+v", compared)
+	}
+	for _, item := range compared {
+		if w := want[item.ID]; item.Treatment() != w.as || item.Reconciled != w.reconciled {
+			t.Errorf("%s: %q, reconciled %v", item.ID, item.Treatment(), item.Reconciled)
+		}
+	}
+}

@@ -13,6 +13,24 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.54.0
+
+- `plan` and `apply` find differences the same way for every section, by listing
+  what this Mac has and what the state repo has and comparing the two lists.
+- A formula you installed yourself that no `Brewfile` lists is now reported even
+  when another package needs it, so some may show up as new once. While another
+  package needs it, uninstalling it isn't a choice. A formula installed only as
+  a dependency is never reported, orphaned or not.
+- A `Brewfile` line matches the installed formula by its alias or old name too,
+  and so does a line of `~/.config/macelium/ignored`.
+- A new `Brewfile` or `Brewfile.local` line keeps the options `brew bundle dump`
+  gives, such as `args:`, `link:` and `restart_service:`. A shared tap's
+  `trusted:` names only packages the state repo lists, and those they need.
+- "Ignore this package on this Mac" is no longer offered for an entry that isn't
+  on a line of its own, which macelium can't leave out.
+- What an app's `check` script reports can be ignored, with an
+  `app-item:<app>:<key>` line in `~/.config/macelium/ignored`.
+
 ## 0.53.0
 
 - `setup` from an existing state repo now runs what `apply` runs, a section at a

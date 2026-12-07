@@ -101,13 +101,13 @@ type Component struct {
 	// key of their item.
 	storeIDs  map[string]string
 	entryApps map[string]macApp
-	// cs is the last Check's census, recorded the entries this Mac ignored
-	// then, and covered those the apps it ignored cover. appRecords are the
+	// cs is the last Check's census, onMac what it found Homebrew had
+	// installed, or nil when it could not tell, recorded the entries this Mac
+	// ignored then, and covered those the apps it ignored cover, and those a
+	// Brewfile lists under another name than the record's. appRecords are the
 	// keys of the ignored apps that an unlisted cask provides, by the key of
 	// its item.
-	cs *census
-	// onMac is what the last Check found Homebrew had installed, or nil when
-	// it could not tell.
+	cs                *census
 	onMac             *onMac
 	recorded, covered []entryRef
 	appRecords        map[string][]string
@@ -678,6 +678,7 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 		return
 	}
 	items := make([]component.Item, len(entries))
+	jobs, shown := make([]component.Job, len(entries)), make([]component.Shown, len(entries))
 	sources := newSources(env)
 	// Only apply shows the versions, so a run no one watches skips the
 	// call.
@@ -711,8 +712,10 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 		if e.kind == "Cask" && running[e.name] {
 			items[i].Note = "running"
 		}
+		jobs[i] = component.Job{ID: "upgrade:" + items[i].Key, Name: "Upgrade " + text}
+		shown[i] = component.Shown{ID: jobs[i].ID, Item: items[i]}
 	}
-	c.outdated.Found(items)
+	c.outdated.Keep(nil, jobs, shown)
 }
 
 // runningCasks returns which of the casks named have an app running, as

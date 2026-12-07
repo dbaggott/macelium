@@ -198,3 +198,22 @@ func TestDeployedRunsNoChezmoiForNoPathUnderTheSourceDirectory(t *testing.T) {
 		t.Errorf("Deployed = %v, %v", got, err)
 	}
 }
+
+func TestFilesCompareWithThoseThatMatchAndNeverAllowIgnoring(t *testing.T) {
+	componenttest.Stub(t, "chezmoi", `case "$1" in status) printf 'MM .zshrc\n D .old\n R run.sh\n' ;; managed) printf '.zshrc\n.vimrc\n' ;; esac`)
+	c := New()
+	c.Check(&component.Env{Repo: t.TempDir()}, false)
+	check := c.Checks()[0]
+	want := map[string]bool{"dotfile:~/.zshrc": false, "dotfile:~/.old": false, "dotfile:~/.vimrc": true}
+	if len(check.Compared) != len(want) || len(check.Jobs) != 1 || check.Jobs[0].ID != "dotfile:~/run.sh" {
+		t.Fatalf("%+v", check)
+	}
+	for _, item := range check.Compared {
+		if item.Reconciled != want[item.ID] || item.Allows(component.RepoAsIs, component.MacIgnore) {
+			t.Errorf("%+v", item)
+		}
+	}
+	if costs := check.Compared[0].Costs(component.RepoAsIs, component.MacFollow); len(costs) != 1 || costs[0] != component.CostMacEdits {
+		t.Errorf("costs %v", costs)
+	}
+}
