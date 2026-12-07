@@ -71,17 +71,45 @@ If a push still fails, your commit is kept. The next `apply` or `setup` offers t
 
 ### Triage in `apply`
 
-`macelium apply` walks through each section with drift (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`), shows the diff or current vs. shared values, and lets you choose how to resolve each item:
+`macelium-state` holds what your Macs share. When one Mac changes it, each of your other Macs asks about the change the next time you run `apply` there, and any Mac can keep its own.
 
-* **Update `<repo>` from this Mac:** Commits this Mac's version to the state repo, scanned for secrets with gitleaks first, and pushes it. Your other Macs pick it up when you run `apply` on them.
-* **Keep this Mac's version on this Mac only:** Saves the change in this Mac's local overlay: `~/.config/macelium/` for packages and macOS settings, `~/.config/mise/config.local.toml` for `mise` tools. Among dotfiles, only lines added to `~/.zshrc` or `~/.gitconfig` can be kept this way, in `~/.zshrc.local` or `~/.gitconfig.local`. An app's own settings need its `adopt-local` script.
-* **Update this Mac from `<repo>`:** Replaces this Mac's version with the state repo's. For a package or VS Code extension that isn't in your `Brewfile`, this uninstalls it; the choice that updates a whole section at once never does.
-* **Add this package to `<repo>`**, or **to Brewfile.local (this Mac only):** The first two choices' names for a package, tap, app or VS Code extension that isn't in your `Brewfile`. The label names which: "Add this app", "Add this extension". Homebrew takes over an app you installed by hand once it's listed, leaving your copy in place. If your copy is a different version that doesn't update itself, `apply` asks right away whether to replace it or keep it. A macOS setting you changed goes to `macos.sh` or `macos.local.sh`.
-* **Ignore this package on this Mac:** For a package, tap, App Store app or VS Code extension in your shared `Brewfile` that this Mac doesn't have, leaves it out on this Mac. Your other Macs still get it. For an app you installed by hand, stops suggesting it. That is for an app Homebrew shouldn't take over: the cask is a different app of the same name, you keep a version Homebrew doesn't have, or someone else manages the app, such as your employer. To keep anything else on this Mac alone, add it to `Brewfile.local` or `macos.local.sh` (this Mac only). What you ignore is recorded in `~/.config/macelium/ignored`, and stays ignored when another Mac adds it to `<repo>` or removes it, until you undo it. An app you installed by hand stays ignored however you get it later, unless Homebrew installs it, and its entries are left out of what Homebrew installs, so Homebrew doesn't take it over.
-* **Remove this package from `<repo>`**, or **from Brewfile.local:** Deletes the line of a package, tap, App Store app or VS Code extension this Mac doesn't have, for all Macs or for this one. If it's an app and this Mac has its own copy, the copy stays and is ignored on this Mac.
-* **Replace it with Homebrew's version:** Offered when your `Brewfile` lists a cask and this Mac already has a different version of the app that doesn't update itself, which Homebrew won't take over. Homebrew deletes your copy and installs its own; if the app is running, `apply` asks you to quit it first. **Keep your copy, and ignore this app on this Mac** leaves it as it is, and **Remove this app from `<repo>`** stops listing it for all Macs. When this Mac has the app from another cask, as `iterm2@beta` is for `iterm2`, or from the App Store, or your `Brewfile` lists an App Store app and this Mac has another copy, you can only ignore or remove it. To switch from a cask no `Brewfile` lists to the listed one, uninstall the old one and skip the question, then run `macelium apply` again. Whatever you choose, everything else still installs.
-* **Merge both:** Offered for a dotfile edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
-* **Skip for now:** Leaves the item as it is, to show again next time.
+`macelium apply` walks through each section with drift (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`), and asks what you want for each item: what the state repo should say, and what this Mac should do. Below, `macelium-state` stands for your state repo's name.
+
+**Something with a value**, such as a macOS setting, a `mise` version or a package's options, shows the current value and each saved one, with the file it is saved in:
+
+```
+1 of 1 · Dock size
+  Current value             64
+  Saved for this Mac only   48   (macos.local.sh)
+  Saved in macelium-state   36   (macos.sh)
+
+    Use 48, saved for this Mac only  o
+    Use 36, saved in macelium-state  r
+    Use 64, and save it for this Mac only  l
+    Use 64, and save it in macelium-state  m
+    Skip for now  s
+```
+
+Using the value in `macelium-state`, or saving one there, deletes the one saved for this Mac only. When this Mac lacks a setting or tool that `macelium-state` has, you can remove it from there, or ignore it on this Mac. Values for this Mac only are in `~/.config/macelium/` for packages and macOS settings, and in `~/.config/mise/config.local.toml` for `mise` tools. An app's own settings need its `adopt-local` script.
+
+**A package, tap, app or VS Code extension** is named in its choices, as in "Install this app":
+
+* **Install this package:** Installs what your `Brewfile` or `Brewfile.local` lists and this Mac doesn't have.
+* **Uninstall this package:** Removes a package, tap or VS Code extension that neither lists. The choice that updates a whole section at once never does.
+* **Add this package to `macelium-state`**, or **Keep this package on this Mac only:** Lists it in your shared `Brewfile`, or in `Brewfile.local`.
+* **Add this app to `macelium-state`, and let Homebrew manage it**, or **Let Homebrew manage this app, on this Mac only:** The same for an app you installed by hand. Homebrew takes it over once it's listed, leaving your copy in place. If your copy is a different version that doesn't update itself, `apply` asks right away whether to replace it or keep it, and skipping that question leaves the app unlisted.
+* **Ignore this package on this Mac:** For something in your shared `Brewfile` that this Mac doesn't have, leaves it out on this Mac. Your other Macs still get it. For an app you installed by hand, stops suggesting it. That is for an app Homebrew shouldn't take over: the cask is a different app of the same name, you keep a version Homebrew doesn't have, or someone else manages the app, such as your employer. What you ignore is recorded in `~/.config/macelium/ignored`, or for a `mise` tool in `disable_tools` in `~/.config/mise/config.local.toml`, and stays ignored when another Mac adds it to `macelium-state` or removes it, until you undo it. An app you installed by hand stays ignored however you get it later, unless Homebrew installs it, and its entries are left out of what Homebrew installs, so Homebrew doesn't take it over.
+* **Remove this package from `macelium-state`**, or **from Brewfile.local:** Deletes the line of something this Mac doesn't have, for all Macs or for this one. If it's an app and this Mac has its own copy, the copy stays and is ignored on this Mac.
+* **Replace it with Homebrew's version:** Offered when your `Brewfile` lists a cask and this Mac already has a different version of the app that doesn't update itself, which Homebrew won't take over. Homebrew deletes your copy and installs its own; if the app is running, `apply` asks you to quit it first. **Keep your copy, and ignore this app on this Mac** leaves it as it is, and **Remove this app from `macelium-state`** stops listing it for all Macs. When this Mac has the app from another cask, as `iterm2@beta` is for `iterm2`, or from the App Store, or your `Brewfile` lists an App Store app and this Mac has another copy, you can only ignore or remove it. To switch from a cask no `Brewfile` lists to the listed one, uninstall the old one and skip the question, then run `macelium apply` again. Whatever you choose, everything else still installs.
+
+**A file** shows its diff:
+
+* **Update this Mac from `macelium-state`:** Replaces this Mac's version with the state repo's.
+* **Update `macelium-state` from this Mac:** Commits this Mac's version to the state repo.
+* **Keep this Mac's version on this Mac only:** Offered for lines added to `~/.zshrc` or `~/.gitconfig`, which move to `~/.zshrc.local` or `~/.gitconfig.local`.
+* **Merge both:** Offered for a file edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
+
+**Skip for now** leaves any item as it is, to show again next time. Whatever goes to `macelium-state` is scanned for secrets with gitleaks, committed and pushed.
 
 None of these choices take effect until you confirm the summary at the end, and any problem found before that stops the run. `setup` from an existing state repo asks the same questions as `apply`, and both then work in this order:
 
@@ -103,7 +131,7 @@ Use `↑` / `↓` and `Enter` (or press a choice's shortcut letter) to navigate 
 * **Homebrew packages:** The `Homebrew` section lists each cask, tap and formula that isn't in your `Brewfile` or `Brewfile.local`, however those name it: by an alias, an old name or with its tap. A formula you installed yourself is listed even when another package needs it, and then can't be uninstalled from `apply`. One that Homebrew installed only as a dependency never is. A line added for a package keeps the options it is installed with, such as `args:`, `link:` and `restart_service:`.
 * **App Store apps and VS Code extensions:** The `Homebrew` section also lists each App Store app in `/Applications` and each VS Code extension that isn't in your `Brewfile` or `Brewfile.local`. Extensions are those of the first of `code`, `codium`, `cursor` and `code-insiders` that `brew` finds. Adding an App Store app also adds `brew "mas"`, which Homebrew installs App Store apps with, and installs it if it's missing. macelium never uninstalls an App Store app, and leaves out GarageBand, iMovie, Keynote, Numbers and Pages.
 * **One app, however you got it:** An app your `Brewfile` lists as a cask or as an App Store app isn't listed again as new in another form. There are two limits. A cask that installs a `pkg` rather than an app, such as `microsoft-word`, isn't matched to the app it installs. A copy that isn't from the App Store matches a `mas` line only when their names agree. Homebrew installs those entries as usual.
-* **macOS settings you changed:** Besides the settings your lists declare, `plan` shows common ones, such as the Dock's and Finder's, that this Mac has at a value other than macOS's default: `Show the path bar in Finder: on (macOS default: off)`. In `apply`, add each to `<repo>`, or to `macos.local.sh` for this Mac only. One whose value has your home folder's path inside it, such as a `file://` URL, can't be added to `<repo>`, and neither can Finder's "another folder" for new windows when that folder is such a URL. This needs a settings list (`macos.sh`) in the state repo, which `setup` creates. The [catalog](internal/catalog/entries.go) started from [OpenBoot](https://github.com/openbootdotdev/openboot)'s (MIT).
+* **macOS settings you changed:** Besides the settings your lists declare, `plan` shows common ones, such as the Dock's and Finder's, that this Mac has at a value other than macOS's default: `Show the path bar in Finder: on (macOS default: off)`. In `apply`, save each in `<repo>`, or in `macos.local.sh` for this Mac only. One whose value has your home folder's path inside it, such as a `file://` URL, can't be saved in `<repo>`, and neither can Finder's "another folder" for new windows when that folder is such a URL. This needs a settings list (`macos.sh`) in the state repo, which `setup` creates. The [catalog](internal/catalog/entries.go) started from [OpenBoot](https://github.com/openbootdotdev/openboot)'s (MIT).
 
 ### The drift check's schedule
 

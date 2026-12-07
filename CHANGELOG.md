@@ -13,6 +13,19 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.55.0
+
+- `apply`'s choices name the value they use and where it is saved, as in "Use 64,
+  and save it for this Mac only". Packages get plain verbs, such as "Install this
+  package" and "Uninstall this package", and the summary's headings match.
+- Uninstalling something no `Brewfile` lists is now under `u` rather than `r`.
+  Reinstalling what `Brewfile.local` lists is under `o`. Ignoring a setting or a
+  `mise` tool this Mac lacks is under `i` rather than `l`.
+- When your copy of an app is a different version from Homebrew's, skipping the
+  question about it no longer adds the app to a `Brewfile`.
+- A `mise` tool that only `config.local.toml` requests can be removed from it,
+  rather than turned off with `disable_tools`.
+
 ## 0.54.0
 
 - `plan` and `apply` find differences the same way for every section, by listing

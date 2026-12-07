@@ -49,10 +49,9 @@ type execution struct {
 
 // execute is Apply: it works out the steps of decisions, which is all it takes
 // of how they were made, and carries them out. It returns false when it
-// stopped, having said why: for the state
-// repo's changes not being pushed, with nothing on this Mac changed, or for
-// one of this Mac's records that can't be written. Any later failure is
-// recorded, and stops nothing but what needs it.
+// stopped, having said why: for the state repo's changes not being pushed, with
+// nothing on this Mac changed, or for one of this Mac's records that can't be
+// written. Any later failure is recorded, and stops nothing but what needs it.
 func (s *Session) execute(decisions []component.Decision) bool {
 	decisions, upgrades, held := splitUpgrades(decisions)
 	s.holdBack(held)
