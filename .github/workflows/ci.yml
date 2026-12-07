@@ -38,17 +38,17 @@ jobs:
           # gitleaks reads the pull request's commits from history.
           fetch-depth: 0
 
+      # The runner's Homebrew is not on PATH. setup-go comes after, so its Go
+      # is ahead of the one golangci-lint brings.
+      - name: Install gitleaks, shellcheck and golangci-lint
+        run: |
+          /home/linuxbrew/.linuxbrew/bin/brew install gitleaks shellcheck golangci-lint
+          echo /home/linuxbrew/.linuxbrew/bin >>"$GITHUB_PATH"
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-
-      # The runner's Homebrew is not on PATH. Its bin goes last, so the Go
-      # golangci-lint brings is not the one the checks run.
-      - name: Install gitleaks, shellcheck and golangci-lint
-        run: |
-          /home/linuxbrew/.linuxbrew/bin/brew install gitleaks shellcheck golangci-lint
-          echo "PATH=$PATH:/home/linuxbrew/.linuxbrew/bin" >>"$GITHUB_ENV"
 
       - name: Run the static checks
         timeout-minutes: 10
@@ -94,9 +94,9 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # The shell tests stub mise; one renders a template with the real chezmoi.
-      - name: Install chezmoi
-        run: brew install chezmoi
+      # The shell tests stub mise; some run the real chezmoi and gitleaks.
+      - name: Install chezmoi and gitleaks
+        run: brew install chezmoi gitleaks
 
       - name: Run the shell tests
         timeout-minutes: 15

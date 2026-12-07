@@ -19,6 +19,10 @@ if [[ ${1:-} == --shard=* ]]; then
   shard=${BASH_REMATCH[1]} shards=${BASH_REMATCH[2]}
   shift
 fi
+if (($# > 1)) || [[ ${1:-} == -* ]]; then
+  echo "usage: tests/run.sh [--shard=<k>/<n>] [<name pattern>]" >&2
+  exit 2
+fi
 
 tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # The tests run macelium and its test build as this checkout builds them.
