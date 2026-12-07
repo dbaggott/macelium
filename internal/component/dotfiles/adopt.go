@@ -308,7 +308,9 @@ func PlainSource(env *component.Env, target string) (source, why string) {
 // editSource opens an item's source under w's root in $EDITOR, then asks
 // chezmoi, reading that source, whether apply would still change the
 // target, offering to edit again while it would. An item left differing is
-// refused, so the commit does not name it.
+// refused and its source reverted, so the commit neither names it nor holds
+// its edit. A source w did not record as changed is left as it is, and is
+// not in the commit either.
 func editSource(x component.Executor, w component.StateWriter, env *component.Env, item component.Item) ([]component.Refusal, error) {
 	rel, err := sourcePath(env, item)
 	if err != nil {
@@ -339,7 +341,15 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			return nil, err
 		}
 		if !x.Confirm(target+" still differs from its edited source ("+differs+"). Edit it again?", true) {
-			return []component.Refusal{{Item: item, Why: target + " still differs from its edited source"}}, nil
+			reverted, err := w.Revert(rel)
+			if err != nil {
+				return nil, err
+			}
+			why := target + " still differs from its edited source"
+			if len(reverted) > 0 {
+				why += ". The edit was undone"
+			}
+			return []component.Refusal{{Item: item, Why: why}}, nil
 		}
 	}
 }

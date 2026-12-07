@@ -136,7 +136,7 @@ func upToDate(ui UI, root string) error {
 // changed returns which of the paths under root, all of them with none
 // named, differ from HEAD or are untracked, sorted.
 func changed(root string, paths ...string) ([]string, error) {
-	args := []string{"-C", root, "status", "--porcelain", "-z", "--untracked-files=all", "--"}
+	args := []string{"--literal-pathspecs", "-C", root, "status", "--porcelain", "-z", "--untracked-files=all", "--"}
 	out, status := run.Output("git", append(args, paths...)...)
 	if status != 0 {
 		return nil, fmt.Errorf("git status in %s failed", root)
@@ -221,15 +221,8 @@ func (c *ChangeSet) OnDiscard(undo func() error) {
 func (c *ChangeSet) Discard() error {
 	var failed []string
 	for _, p := range c.edited {
-		if _, status := run.Capture(nil, "git", "-C", c.Root, "cat-file", "-e", "HEAD:"+p); status == 0 {
-			if out, status := run.Capture(nil, "git", "-C", c.Root, "restore", "--source=HEAD", "--staged", "--worktree", "--", p); status != 0 {
-				failed = append(failed, p+": "+out)
-			}
-			continue
-		}
-		_, _ = run.Capture(nil, "git", "-C", c.Root, "rm", "-q", "--cached", "--ignore-unmatch", "--", p)
-		if err := os.Remove(filepath.Join(c.Root, p)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			failed = append(failed, p+": "+err.Error())
+		if err := c.revert(p); err != nil {
+			failed = append(failed, err.Error())
 		}
 	}
 	undos := c.undos
@@ -239,10 +232,51 @@ func (c *ChangeSet) Discard() error {
 			failed = append(failed, err.Error())
 		}
 	}
-	if len(failed) > 0 {
-		return errors.New("reverting failed: " + strings.Join(failed, "; "))
+	return revertFailure(failed)
+}
+
+// Revert reverts those of paths, relative to the root, that the change
+// set's writers changed to HEAD, in the index and the working tree, and
+// takes them out of the change set, returning them. It leaves any other
+// path as it is, and one it fails to revert in the change set.
+func (c *ChangeSet) Revert(paths ...string) (reverted []string, err error) {
+	var failed []string
+	for _, p := range paths {
+		if !slices.Contains(c.edited, p) {
+			continue
+		}
+		if err := c.revert(p); err != nil {
+			failed = append(failed, err.Error())
+			continue
+		}
+		is := func(q string) bool { return q == p }
+		c.edited = slices.DeleteFunc(c.edited, is)
+		c.paths = slices.DeleteFunc(c.paths, is)
+		reverted = append(reverted, p)
+	}
+	return reverted, revertFailure(failed)
+}
+
+// revert restores path from HEAD, or removes it when HEAD does not have it.
+func (c *ChangeSet) revert(path string) error {
+	if _, status := run.Capture(nil, "git", "-C", c.Root, "cat-file", "-e", "HEAD:"+path); status == 0 {
+		if out, status := run.Capture(nil, "git", "--literal-pathspecs", "-C", c.Root, "restore", "--source=HEAD", "--staged", "--worktree", "--", path); status != 0 {
+			return errors.New(path + ": " + out)
+		}
+		return nil
+	}
+	_, _ = run.Capture(nil, "git", "--literal-pathspecs", "-C", c.Root, "rm", "-q", "--cached", "--ignore-unmatch", "--", path)
+	if err := os.Remove(filepath.Join(c.Root, path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New(path + ": " + err.Error())
 	}
 	return nil
+}
+
+func revertFailure(failed []string) error {
+	if len(failed) == 0 {
+		return nil
+	}
+	return errors.New("reverting failed: " + strings.Join(failed, "; "))
 }
 
 func union(a, b []string) []string {
@@ -326,7 +360,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	// What gate 1 scanned.
 	var scanned string
 	for {
-		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
+		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"--literal-pathspecs", "-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
 			return fmt.Errorf("git add in %s failed", c.Root)
 		}
 		if err := c.allowlistStaged(); err != nil {
@@ -446,10 +480,10 @@ func (c *ChangeSet) unstage() {
 		return
 	}
 	if _, status := run.Capture(nil, "git", "-C", c.Root, "rev-parse", "-q", "--verify", "HEAD"); status == 0 {
-		_, _ = run.Capture(nil, "git", append([]string{"-C", c.Root, "reset", "-q", "--"}, c.paths...)...)
+		_, _ = run.Capture(nil, "git", append([]string{"--literal-pathspecs", "-C", c.Root, "reset", "-q", "--"}, c.paths...)...)
 		return
 	}
-	_, _ = run.Capture(nil, "git", append([]string{"-C", c.Root, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"}, c.paths...)...)
+	_, _ = run.Capture(nil, "git", append([]string{"--literal-pathspecs", "-C", c.Root, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--"}, c.paths...)...)
 }
 
 // gate1 scans what the commit would hold, tree being the index's.
