@@ -120,6 +120,28 @@ type List struct {
 	// when both declare it, or nil when neither does or this Mac's list
 	// leaves it unmanaged.
 	TouchID *Origin
+	// named holds the id of every setting either list declares, those
+	// unmanaged included, each with its domain's plain name.
+	named map[string]bool
+}
+
+// Names reports whether either list declares s, or this Mac's leaves it
+// unmanaged.
+func (l *List) Names(s Setting) bool { return l.named[s.plain().id()] }
+
+// plain returns s with the name of its domain where the domain is another
+// way defaults takes it: the global domain's other names, or the path of
+// its file in the home folder's preferences.
+func (s Setting) plain() Setting {
+	prefs := filepath.Join(os.Getenv("HOME"), "Library/Preferences") + "/"
+	if file, ok := strings.CutPrefix(s.Domain, prefs); ok {
+		s.Domain = strings.TrimSuffix(file, ".plist")
+	}
+	switch s.Domain {
+	case "-globalDomain", "Apple Global Domain", ".GlobalPreferences":
+		s.Domain = "NSGlobalDomain"
+	}
+	return s
 }
 
 // Origin is the list a declaration is in, whether that is this Mac's own,
@@ -205,11 +227,12 @@ func (r *reading) read(path string, local bool) string {
 // leave a misspelt one managed.
 func (r *reading) merged() (*List, string) {
 	l := *r.List
-	l.Settings, l.Sandboxes = nil, nil
+	l.Settings, l.Sandboxes, l.named = nil, nil, map[string]bool{}
 	at := map[string]int{}
 	matched := map[string]bool{}
 	for _, s := range r.Settings {
 		id := s.id()
+		l.named[s.plain().id()] = true
 		if _, ok := r.unmanaged[id]; ok {
 			matched[id] = true
 			continue

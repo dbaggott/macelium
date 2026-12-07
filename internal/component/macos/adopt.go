@@ -125,7 +125,7 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 			edited, added, why := settings.EditTouchID(path, text, settings.UnmanagedTouchID, true)
 			return edited, dropped || added, why
 		case a.current != nil:
-			return settings.Edit(path, text, *a.setting, a.current.Declaration(), true)
+			return settings.Edit(path, text, *a.setting, a.declaration(), true)
 		case a.setting.Local && a.setting.Shared == nil:
 			return dropAll(path, text, *a.setting)
 		}
@@ -217,7 +217,7 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 			case a.touchID != nil:
 				edited, did, why = dropAllTouchID(rel, text)
 			case a.current != nil:
-				edited, did, why = settings.Edit(rel, text, *a.setting, a.current.Declaration(), true)
+				edited, did, why = settings.Edit(rel, text, *a.setting, a.declaration(), true)
 			default:
 				edited, did, why = dropAll(rel, text, *a.setting)
 			}

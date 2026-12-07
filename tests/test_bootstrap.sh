@@ -62,6 +62,18 @@ test_bootstrap_installing_everything_leaves_what_only_this_mac_has_without_askin
   assert_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
+test_bootstrap_installing_everything_leaves_a_changed_catalog_setting_without_asking() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' macos.sh ''
+  export STUB_BREW_MISSING='Formula hello' STUB_DEFAULTS_DIR=$sandbox/defaults
+  mkdir -p "$STUB_DEFAULTS_DIR"
+  echo '<plist version="1.0"><dict><key>autohide</key><true/></dict></plist>' >"$STUB_DEFAULTS_DIR/com.apple.dock.plist"
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "── Ready to apply" "Formula hello needs to be installed." "Skip for now" "Hide and show the Dock automatically: on" "Go ahead?" "Setup complete"
+  assert_not_contains "$out" " of 1 · "
+  [[ ! -e $HOME/.config/macelium/macos.local.sh && ! -e $HOME/.config/macelium/ignored ]] || fail "the setting was decided"
+}
+
 # The banner.
 
 test_setup_opens_with_the_banner_then_the_welcome_then_the_first_question() {

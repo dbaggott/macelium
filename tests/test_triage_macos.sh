@@ -419,3 +419,93 @@ test_triage_macos_keeps_touch_id_for_sudo_both_lists_declare_off_on_this_mac_onl
   harness_plan
   assert_status 0
 }
+
+# The catalog: settings no list declares, changed from macOS's default.
+
+test_catalog_setting_is_added_for_all_macs_and_for_this_mac_only() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.apple.dock autohide bool true\nsetting com.example.mac k int 1\n'
+  prefs com.example.mac '<key>k</key><integer>1</integer>'
+  prefs com.apple.dock '<key>autohide</key><true/><key>show-recents</key><false/>'
+  prefs com.apple.screencapture "<key>location</key><string>$HOME/My Shots</string><key>type</key><string>png</string>"
+  export_author
+  run plan
+  assert_status 2
+  assert_contains "$out" "Show recent apps in the Dock: off (macOS default: on)"
+  assert_contains "$out" "Folder screenshots are saved in: $HOME/My Shots (macOS default: ~/Desktop)"
+  run_tty e m l y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "── macOS settings (2)" "Add all 2 macOS settings to state  m" "Ignore all 2 macOS settings on this Mac  i" \
+    "Show recent apps in the Dock: off (macOS default: on)" \
+    "Add this setting to state  m" "Add this setting to macos.local.sh (this Mac only)  l" "Ignore this setting on this Mac  i" "Skip for now  s"
+  [[ $(last_diff) == '+setting com.apple.dock show-recents bool false # Show recent apps in the Dock' ]] || fail "the commit: $(last_diff)"
+  [[ $(sed -n 2p "$state/macos.sh") == 'setting com.apple.dock show-recents '* ]] || fail "macos.sh: $(cat "$state/macos.sh")"
+  [[ $(cat "$(local_list)") == "setting com.apple.screencapture location string ~/'My Shots' # Folder screenshots are saved in" ]] ||
+    fail "macos.local.sh: $(cat "$(local_list)")"
+  run plan
+  assert_status 0
+}
+
+test_catalog_setting_stays_ignored_when_its_value_changes() {
+  make_state macelium.conf $'contract 1\n' macos.sh ''
+  prefs com.apple.dock '<key>orientation</key><string>left</string>'
+  run_tty e i y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$HOME/.config/macelium/ignored") == $'macos:com.apple.dock:orientation\tDock position on screen' ]] ||
+    fail "ignored: $(cat "$HOME/.config/macelium/ignored")"
+  prefs com.apple.dock '<key>orientation</key><string>right</string>'
+  run plan
+  assert_status 0
+}
+
+# Declared, it would name this Mac's home folder on every Mac.
+test_catalog_value_with_the_home_folder_inside_is_not_offered_for_all_macs() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.apple.finder NewWindowTarget string PfLo\n'
+  prefs com.apple.finder "<key>NewWindowTarget</key><string>PfLo</string><key>NewWindowTargetPath</key><string>file://$HOME/Code/</string>"
+  run_tty e s -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Folder new Finder windows show: file://$HOME/Code/ (macOS default: none)" "Add this setting to macos.local.sh (this Mac only)  l"
+  assert_not_contains "$out" "to state  m"
+  prefs com.apple.dock '<key>autohide</key><true/><key>show-recents</key><false/>'
+  export_author
+  run_tty m s y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Add 2 macOS settings to state, and go through the other" "── 1 of 1 · macOS settings" "Folder new Finder windows show"
+  [[ $(last_diff | wc -l | tr -d ' ') == 2 ]] || fail "the commit: $(last_diff)"
+  assert_not_contains "$state/macos.sh" NewWindowTargetPath
+}
+
+test_declared_value_under_the_home_folder_is_adopted_with_a_tilde() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac dir string ~/old\n'
+  prefs com.example.mac "<key>dir</key><string>$HOME/new dir</string>"
+  export_author
+  run_tty e m y y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$state/macos.sh") == "setting com.example.mac dir string ~/'new dir'" ]] || fail "macos.sh: $(cat "$state/macos.sh")"
+  run plan
+  assert_status 0
+}
+
+# Its folder stays on this Mac, so "another folder" does too.
+test_catalog_finder_target_is_not_offered_for_all_macs_without_its_folder() {
+  make_state macelium.conf $'contract 1\n' macos.sh ''
+  prefs com.apple.finder "<key>NewWindowTarget</key><string>PfLo</string><key>NewWindowTargetPath</key><string>file://$HOME/Code/</string><key>FXPreferredViewStyle</key><string>Nlsv</string><key>ShowPathbar</key><true/>"
+  export_author
+  run_tty m l s y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Finder view: list (macOS default: icons)" "What new Finder windows show: another folder (macOS default: Recents)" \
+    "Add 2 macOS settings to state, and go through the other" "── 1 of 2 · macOS settings" "What new Finder windows show" "── 2 of 2 · macOS settings"
+  assert_not_contains "$out" "Add this setting to state"
+  [[ $(last_diff) == $'+setting com.apple.finder ShowPathbar bool true # Show the path bar in Finder\n+setting com.apple.finder FXPreferredViewStyle string Nlsv # Finder view' ]] ||
+    fail "the commit: $(last_diff)"
+  [[ $(cat "$(local_list)") == 'setting com.apple.finder NewWindowTarget string PfLo # What new Finder windows show' ]] ||
+    fail "macos.local.sh: $(cat "$(local_list)")"
+}
+
+test_catalog_finder_folder_is_shown_only_for_another_folder() {
+  make_state macelium.conf $'contract 1\n' macos.sh ''
+  prefs com.apple.finder "<key>NewWindowTarget</key><string>PfHm</string><key>NewWindowTargetPath</key><string>file://$HOME/</string>"
+  run plan
+  assert_status 2
+  assert_contains "$out" "What new Finder windows show: home folder (macOS default: Recents)"
+  assert_not_contains "$out" "Folder new Finder windows show"
+}

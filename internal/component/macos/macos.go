@@ -1,5 +1,6 @@
 // Package macos is the component for the macOS settings the state repo's
-// settings list declares, as this Mac's own list overrides them.
+// settings list declares, as this Mac's own list overrides them, and for
+// those of the catalog that neither declares and this Mac has changed.
 package macos
 
 import (
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dbaggott/macelium/internal/catalog"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
@@ -38,6 +40,8 @@ var (
 type Component struct {
 	// SudoLocal is the PAM file Touch ID for sudo goes in.
 	SudoLocal string
+	// Catalog is the settings noticed without a list declaring them.
+	Catalog []catalog.Entry
 
 	macos component.Check
 	// The settings list as the last check read it, the indexes of the
@@ -46,6 +50,8 @@ type Component struct {
 	list      *settings.List
 	differing []int
 	notes     []string
+	// The domains the last check exported.
+	exports map[exported]settings.Domain
 	// Whether the last write had a key to write.
 	written bool
 	// The keys of the items a restore writes, or nil for every setting
@@ -59,10 +65,26 @@ type Component struct {
 
 // adoption is a setting that differs, as the list declares it, and the
 // declaration of its value on this Mac, nil when no declaration says it,
-// or, for Touch ID for sudo, where touch_id_sudo is declared.
+// or, for Touch ID for sudo, where touch_id_sudo is declared. comment goes
+// after the declaration of a catalog setting.
 type adoption struct {
 	setting, current *settings.Setting
+	comment          string
 	touchID          *settings.Origin
+}
+
+// declaration returns the line that declares this Mac's value.
+func (a adoption) declaration() string {
+	if a.comment == "" {
+		return a.current.Declaration()
+	}
+	return a.current.Declaration() + " # " + a.comment
+}
+
+// exported names an exported domain.
+type exported struct {
+	host   bool
+	domain string
 }
 
 var (
@@ -77,7 +99,7 @@ func New() component.Component { return NewComponent() }
 
 // NewComponent returns the component as its own type, for bootstrap, which
 // writes the settings outside a plan.
-func NewComponent() *Component { return &Component{SudoLocal: SudoLocal} }
+func NewComponent() *Component { return &Component{SudoLocal: SudoLocal, Catalog: catalog.Entries} }
 
 func (*Component) Name() string                 { return name }
 func (*Component) Stage() component.Stage       { return component.Machine }
@@ -148,7 +170,8 @@ func key(s settings.Setting) string {
 }
 
 // Check compares the settings the list declares with the machine's, and
-// Touch ID for sudo, when it declares it, with sudo's. Each comparison
+// Touch ID for sudo, when it declares it, with sudo's, then finds the
+// catalog's settings that are changed and not declared. Each comparison
 // exports afresh: apply's runs after chezmoi apply, whose scripts may have
 // written the keys.
 func (c *Component) Check(env *component.Env, _ bool) {
@@ -167,6 +190,43 @@ func (c *Component) Check(env *component.Env, _ bool) {
 		item.Resolutions, item.Override = touchIDResolutions(origin)
 		c.macos.Found(append(c.macos.Items, item))
 	}
+	if c.list != nil && c.macos.Result != component.Error {
+		c.macos.Found(append(c.macos.Items, c.changed()...))
+	}
+}
+
+// changed returns an item for each catalog setting that neither list names
+// and this Mac has in effect at a value other than macOS's default, and
+// records what each would adopt. A domain that can't be read has none.
+func (c *Component) changed() []component.Item {
+	var items []component.Item
+	for _, e := range c.Catalog {
+		setting := e.Setting()
+		if c.list.Names(setting) {
+			continue
+		}
+		k := exported{e.CurrentHost, e.Domain}
+		d, ok := c.exports[k]
+		if !ok {
+			d, _ = exportDomain(e.CurrentHost, e.Domain)
+			c.exports[k] = d
+		}
+		current, expressible := setting.Current(d)
+		if !expressible || current == nil || !e.Changed(*current) || !e.InEffect(c.Catalog, d) {
+			continue
+		}
+		item := component.Item{
+			Component: name, Kind: component.Unlisted, Key: key(setting), Summary: e.Summary(*current),
+			Noun: component.Setting, Ignored: component.Ignored{Key: e.IgnoreKey(), Name: e.Description},
+			Resolutions: []component.Resolution{component.AdoptLocal},
+		}
+		if e.Shareable(*current, d) {
+			item.Resolutions = append(item.Resolutions, component.AdoptAll)
+		}
+		c.adoptions[item.Key] = adoption{setting: &setting, current: current, comment: e.Description}
+		items = append(items, item)
+	}
+	return items
 }
 
 // check compares the settings, recording what each item would adopt in
@@ -189,18 +249,14 @@ func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 	}
 	c.list = l
 	c.notes = SandboxNotes(env.Home, l)
-	type domainKey struct {
-		host   bool
-		domain string
-	}
-	exports := map[domainKey]settings.Domain{}
+	c.exports = map[exported]settings.Domain{}
 	var items []component.Item
 	for i, setting := range l.Settings {
 		if sb := l.SandboxOf(setting.Domain); sb >= 0 && l.Sandboxes[sb].State != "readable" {
 			continue
 		}
-		k := domainKey{setting.CurrentHost, setting.Domain}
-		d, ok := exports[k]
+		k := exported{setting.CurrentHost, setting.Domain}
+		d, ok := c.exports[k]
 		if !ok {
 			var why string
 			if d, why = exportDomain(setting.CurrentHost, setting.Domain); d == nil {
@@ -208,7 +264,7 @@ func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
 				c.differing = nil
 				return
 			}
-			exports[k] = d
+			c.exports[k] = d
 		}
 		current, same := setting.Compare(d)
 		if same {
@@ -264,11 +320,11 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 }
 
 // writeChosen writes the settings chosen, which are every one found when
-// they number as many as the setting items found.
+// they number as many as the declared settings found.
 func (c *Component) writeChosen(x component.Executor, env *component.Env, chosen []component.Item) error {
 	found := 0
 	for _, item := range c.macos.Items {
-		if item.Key != touchIDKey {
+		if item.Key != touchIDKey && item.Kind == component.Modified {
 			found++
 		}
 	}
