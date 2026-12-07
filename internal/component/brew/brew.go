@@ -110,7 +110,9 @@ type Component struct {
 	cs                *census
 	onMac             *onMac
 	recorded, covered []entryRef
-	appRecords        map[string][]string
+	// spellings are the names the Brewfiles list each entry by, by its ID.
+	spellings  map[string][]entryRef
+	appRecords map[string][]string
 }
 
 var (
@@ -226,6 +228,10 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 	inv.installed = c.cs.installed
 	inv.lookUp(c.cs)
+	c.spellings = map[string][]entryRef{}
+	for _, e := range slices.Concat(inv.shared, inv.local) {
+		c.spellings[inv.id(e)] = append(c.spellings[inv.id(e)], e)
+	}
 	c.covered = append(c.cs.coveredEntries(), inv.otherNames()...)
 	if err := l.leaveApps(c.covered); err != nil {
 		fail(err)
@@ -1403,6 +1409,7 @@ func (c *Component) skipIgnored(entries []entryRef) {
 func (c *Component) unskip(entries []entryRef) {
 	in := func(e entryRef) bool { return slices.ContainsFunc(entries, e.skippedAs) }
 	c.recorded = slices.DeleteFunc(slices.Clone(c.recorded), in)
+	c.covered = slices.DeleteFunc(slices.Clone(c.covered), in)
 	for _, e := range entries {
 		list := map[string]string{"brew": formulaSkip, "cask": caskSkip, "tap": tapSkip}[e.word]
 		if names := strings.Fields(os.Getenv(list)); list != "" && slices.Contains(names, e.bundleName()) {

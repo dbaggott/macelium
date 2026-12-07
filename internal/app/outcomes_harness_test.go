@@ -68,7 +68,7 @@ esac`)
 		componenttest.Write(t, filepath.Join(s.repo, name), text)
 	}
 	for _, args := range [][]string{
-		{"add", "-A"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "files"}, {"push", "-q", "--no-verify"},
+		{"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "files"}, {"push", "-q"},
 	} {
 		if output, err := exec.Command("git", append([]string{"-C", s.repo}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, output)

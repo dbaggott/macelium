@@ -336,8 +336,8 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *Tar
 		repo.Ignore = mac.Ignore
 	}
 	if l != nil && l.values {
-		it.Current = valueOr(l.current, "not set")
-		it.Declared = valueOr(l.shared, "not declared")
+		it.Current = valueOr(l.current, component.NotSet)
+		it.Declared = valueOr(l.shared, component.NotDeclared)
 		mac.Value, repo.Value = it.Current, it.Declared
 		if l.local != "" {
 			// The declared value is this Mac's own.

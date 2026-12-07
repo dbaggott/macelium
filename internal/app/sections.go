@@ -523,7 +523,7 @@ func (s *Session) choice(label string, key byte) term.Choice {
 	case 'm':
 		bold(s.stateRepoName())
 	case 'l':
-		bold("Brewfile.local", "macos.local.sh", "this Mac only")
+		bold("Brewfile.local", "macos.local.sh", "config.local.toml", "this Mac only")
 	}
 	c.Marks = append(c.Marks, term.Mark{Text: ui.WarnSign, Bold: true, Color: ui.Mac})
 	return c

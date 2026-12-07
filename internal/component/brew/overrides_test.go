@@ -145,6 +145,23 @@ func TestIgnoringAnOverriddenEntryNotInstalledIgnoresTheSharedOne(t *testing.T) 
 	}
 }
 
+func TestIgnoringAnEntryInARubyBlockDropsTheLocalOneAndRecordsIt(t *testing.T) {
+	for shared, refuses := range map[string]bool{"if OS.mac?\n  brew \"node\"\nend\n": false, "brew \"node\",\n  link: true\n": true} {
+		home := t.TempDir()
+		env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
+		componenttest.Write(t, env.Brewfile, shared)
+		componenttest.Write(t, LocalBrewfile(home), "brew \"node\", link: false\n")
+		_, refused, err := New().(*Component).Record(nil, env, []component.Decision{componenttest.Decided(reconcile.Ignore, component.Item{Kind: component.Missing, Key: "brew:formula:node"},
+			componenttest.LocalEntry(), &component.Entry{Ignore: ignored.Entry("brew", "node")})})
+		local, _ := os.ReadFile(LocalBrewfile(home))
+		keys, _ := ignored.Keys(home)
+		// Refused, neither file changes.
+		if err != nil || (len(refused) > 0) != refuses || (len(local) > 0) != refuses || (len(keys) == 0) != refuses {
+			t.Errorf("%q: refused %+v, Brewfile.local %q, ignored %q, %v", shared, refused, local, keys, err)
+		}
+	}
+}
+
 func TestAdoptingForThisMacRefusesBesideALocalEntryItCannotEdit(t *testing.T) {
 	home := t.TempDir()
 	env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}

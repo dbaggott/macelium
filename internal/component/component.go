@@ -31,6 +31,13 @@ const (
 	Pending Kind = "pending"
 )
 
+// The values shown of an item that has none, on this Mac and where it would be
+// declared.
+const (
+	NotSet      = "not set"
+	NotDeclared = "not declared"
+)
+
 // Noun is what an item's choices call it.
 type Noun string
 

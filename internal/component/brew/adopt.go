@@ -60,8 +60,15 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 			unignoring = append(unignoring, d)
 			continue
 		}
+		if d.Outcome.Mac == component.MacIgnore && !d.Drops() {
+			// plan fails on an ignored entry that can't be left out.
+			if _, err := leaveIgnored(sharedText, env.Brewfile, []entryRef{e}, true); err != nil {
+				refused = append(refused, component.Refusal{Item: d.Item, Why: err.Error()})
+				continue
+			}
+		}
 		if d.Outcome.Mac == component.MacIgnore || d.Compared.Treatment() == component.AsLocal {
-			if why := dropEntry(local, e); why != "" {
+			if why := dropEntry(local, local.spelled(e, c.spellings[d.Compared.ID])); why != "" {
 				refused = append(refused, component.Refusal{Item: d.Item, Path: localPath, Why: localPath + ": " + why})
 				continue
 			}
@@ -78,14 +85,6 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 		record := d.IgnoreRecord()
 		if d.Outcome.Repo == component.RepoMacVersion {
 			record = ignored.Entry(word, name)
-		}
-		if !d.Drops() {
-			// Only a simple single-line entry can be left out, and plan
-			// fails on any other that is ignored.
-			if _, why := shared.find(word, name); why != "" {
-				refused = append(refused, component.Refusal{Item: d.Item, Why: env.Brewfile + ": " + why + ", so it cannot be ignored on this Mac"})
-				continue
-			}
 		}
 		// Which copy of an app is left to ignore is for leftovers to say.
 		_, isApp := ignored.BundleID(record)
@@ -124,7 +123,24 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 	if err != nil {
 		x.Warn("could not tell which of the removed packages' apps to ignore on this Mac: " + err.Error())
 	}
-	return written, refused, ignore(left)
+	err = ignore(left)
+	return written, refused, err
+}
+
+// spelled returns e as b names it: as it is when b has a line for that, and
+// else as the first of b's lines for one of others, its other names.
+func (b *brewfile) spelled(e entryRef, others []entryRef) entryRef {
+	if mentions(b.String(), e) {
+		return e
+	}
+	for _, line := range b.lines {
+		if m := anyEntryLine.FindStringSubmatch(line); m != nil {
+			if listed := (entryRef{m[1], m[2] + m[3]}); slices.ContainsFunc(others, listed.skippedAs) {
+				return listed
+			}
+		}
+	}
+	return e
 }
 
 // dropEntry deletes e's line from local, or returns why it cannot. A hand edit
@@ -186,7 +202,10 @@ func (c *Component) unignore(env *component.Env, decisions []component.Decision)
 	if err := ignored.Remove(env.Home, keys); err != nil {
 		return nil, err
 	}
-	c.unskip(append(entriesOf(recorded), listed...))
+	// Any other entry now listed is skipped for another reason, such as an
+	// upgrade that was not offered (PrepareRestore).
+	covered := slices.DeleteFunc(listed, func(e entryRef) bool { return !slices.ContainsFunc(c.covered, e.skippedAs) })
+	c.unskip(append(entriesOf(recorded), covered...))
 	return []string{ignored.File(env.Home)}, nil
 }
 
@@ -284,7 +303,8 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 			}
 			did, why := true, ""
 			if edit, edits := c.edits[d.Key]; d.Outcome.Repo == component.RepoRemove {
-				why = b.remove(word, name)
+				e := b.spelled(entryRef{word, name}, c.spellings[d.Compared.ID])
+				why = b.remove(e.word, e.name)
 			} else if edits {
 				did, why = b.edit(word, name, edit)
 			} else {

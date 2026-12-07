@@ -338,7 +338,7 @@ func valueLabel(d component.Decision, repo string, width int) string {
 		none, where = "the value", ", saved in "+repo
 	}
 	label := "Use " + value + where
-	if value == "" || strings.Contains(value, "\n") || utf8.RuneCountInString(label) > width {
+	if value == "" || value == component.NotSet || value == component.NotDeclared || strings.Contains(value, "\n") || utf8.RuneCountInString(label) > width {
 		return "Use " + none + where
 	}
 	return label

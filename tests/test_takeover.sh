@@ -220,7 +220,9 @@ takeover_refused() {
   example_app 5.3.0 5.3.0
   STUB_BREW_INSTALL_FAILS="--adopt ${STUB_BREW_INSTALL_FAILS:-}"
   export STUB_BREW_INSTALL_FAILS
-  run_tty e u r y --after "it may be a different version." "$@" -- "$harness" apply
+  local install=r
+  [[ ${listed:-} != local ]] || install=o
+  run_tty e u "$install" y --after "it may be a different version." "$@" -- "$harness" apply
   assert_order "$out" "Go ahead" "==> brew install --cask --adopt example-app" "Failed, exit status 1:" \
     "Homebrew can't take over your copy of Example App: it may be a different version." "Replace it with Homebrew's version  r"
   assert_rest_ran
