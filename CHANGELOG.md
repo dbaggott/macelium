@@ -13,6 +13,11 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.51.1
+
+- `setup`'s "Set it up again from there" now offers the GitHub sign-in when the
+  state repo is on GitHub and gh is signed out.
+
 ## 0.51.0
 
 - `apply` offers to ignore only an app you installed by hand, which Homebrew

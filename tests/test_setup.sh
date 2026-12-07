@@ -969,14 +969,36 @@ test_setup_guided_sets_a_mac_set_up_already_up_again_from_its_checkout() {
   clone_state "$HOME/git/macelium-state"
   chezmoi_config "$HOME/git/macelium-state"
   : >"$STUB_LOG"
-  run_tty '' -- macelium-setup
+  run_tty '' n -- macelium-setup
   assert_status 0
   assert_order "$out" "This Mac is already set up from $HOME/git/macelium-state (https://github.com/me/macelium-state)." \
-    "Set it up again from there" "Use a different state repo" "==> Setting up this Mac from $HOME/git/macelium-state"
+    "Set it up again from there" "Use a different state repo" "==> Setting up this Mac from $HOME/git/macelium-state" \
+    "Sign in to GitHub with gh, so you can push changes from this machine?" "GitHub sign-in: skipped"
   assert_not_contains "$out" "Found your state repo"
   assert_not_contains "$out" "What source control provider do you use?"
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/macelium-state tty=yes"
-  ! grep -q '^gh ' "$STUB_LOG" || fail "it called gh: $(cat "$STUB_LOG")"
+  ! grep -v '^gh auth status ' "$STUB_LOG" | grep -q '^gh ' || fail "it called gh beyond auth status: $(cat "$STUB_LOG")"
+}
+
+test_setup_guided_offers_no_github_sign_in_setting_up_again_from_a_checkout_not_on_github() {
+  guided_mac
+  github_repo me/macelium-state public
+  clone_state "$HOME/git/macelium-state"
+  chezmoi_config "$HOME/git/macelium-state"
+  git -C "$HOME/git/macelium-state" remote set-url origin https://gitlab.com/me/macelium-state
+  run_tty '' -- macelium-setup
+  assert_status 0
+  assert_contains "$out" "This Mac is already set up from $HOME/git/macelium-state (https://gitlab.com/me/macelium-state)."
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/macelium-state tty=yes"
+  assert_not_contains "$out" "Sign in to GitHub"
+
+  git -C "$HOME/git/macelium-state" remote remove origin
+  : >"$STUB_LOG"
+  run_tty '' -- macelium-setup
+  assert_status 0
+  assert_contains "$out" "This Mac is already set up from $HOME/git/macelium-state."
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/macelium-state tty=yes"
+  assert_not_contains "$out" "Sign in to GitHub"
 }
 
 test_setup_guided_moves_a_mac_set_up_already_to_another_state_repo() {

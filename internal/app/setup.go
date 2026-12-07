@@ -500,9 +500,8 @@ func (u *setup) setUpFrom(offerSignIn bool) int {
 		return status
 	}
 
-	// The repo read without a sign-in, so pushing to it still needs one. The
-	// Mac is set up by now, so end-of-file is a no, and a failed sign-in is
-	// reported, not a failure.
+	// The Mac is set up by now, so end-of-file is a no, and a failed sign-in
+	// is reported, not a failure.
 	if offerSignIn && !u.forge.SignedIn() {
 		if u.confirm("Sign in to GitHub with gh, so you can push changes from this machine?", true) == 0 {
 			if !u.signIn(false) {
@@ -868,8 +867,8 @@ func (u *setup) guided() int {
 func (u *setup) fromThisMac() (int, bool) {
 	if u.chezmoiConfigFile() != "" {
 		if checkout, err := chezmoiCheckout(); err == nil {
-			current := checkout
-			if origin := originOf(checkout); origin != "" {
+			current, origin := checkout, originOf(checkout)
+			if origin != "" {
 				current += " (" + origin + ")"
 			}
 			choice, ok := u.choose("This Mac is already set up from "+current+".", 0,
@@ -882,7 +881,8 @@ func (u *setup) fromThisMac() (int, bool) {
 				return 0, false
 			}
 			u.path = checkout
-			return u.setUpFrom(false), true
+			u.forge, _ = forgeOf(origin)
+			return u.setUpFrom(u.forge != nil), true
 		}
 	}
 
