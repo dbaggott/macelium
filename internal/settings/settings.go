@@ -160,7 +160,7 @@ func (l *List) bundleID(path string) string {
 	dir, file := filepath.Split(path)
 	id := strings.TrimSuffix(file, ".plist")
 	prefs := filepath.Join(library, "Preferences")
-	if slices.ContainsFunc(l.Sandboxes, func(s Sandbox) bool { return s.Domain == id }) {
+	if l.sandboxNamed(id) >= 0 {
 		prefs = filepath.Join(library, "Containers", id, "Data/Library/Preferences")
 	}
 	if id == "" || dir != prefs+"/" {
@@ -274,7 +274,7 @@ func (r *reading) merged() (*List, string) {
 		l.Settings = append(l.Settings, s)
 	}
 	for _, sb := range r.Sandboxes {
-		if i := l.SandboxOf(sb.Domain); i >= 0 {
+		if i := l.sandboxNamed(sb.Domain); i >= 0 {
 			l.Sandboxes[i] = sb
 		} else {
 			l.Sandboxes = append(l.Sandboxes, sb)
@@ -426,8 +426,14 @@ func hotkey(args []string, source string, local bool) Setting {
 // SandboxOf returns the index of the sandboxed app a domain belongs to, or
 // -1.
 func (l *List) SandboxOf(domain string) int {
-	key := l.FileKey(false, domain)
-	return slices.IndexFunc(l.Sandboxes, func(s Sandbox) bool { return l.FileKey(false, s.Domain) == key })
+	return l.sandboxNamed(l.FileKey(false, domain))
+}
+
+// sandboxNamed returns the index of the sandboxed_app declared with id, or
+// -1. A sandboxed_app's domain names its container's directory, so it is a
+// bundle ID, never a path.
+func (l *List) sandboxNamed(id string) int {
+	return slices.IndexFunc(l.Sandboxes, func(s Sandbox) bool { return s.Domain == id })
 }
 
 // RestartsFor returns the apps to restart after a write to domain.
