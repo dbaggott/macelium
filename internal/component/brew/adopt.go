@@ -60,7 +60,7 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 			// Brewfile.local is read after the state repo's Brewfile, less
 			// its exclusions, so a tap either lists counts.
 			have := parseBrewfile(included + "\n" + local.String())
-			for _, l := range entryLines(item, word, name, have) {
+			for _, l := range entryLines(c.storeIDs[item.Key], word, name, have) {
 				local.add(l[0], l[1])
 			}
 			localChanged = true
@@ -213,7 +213,7 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 				continue
 			}
 			if item.Kind == component.Unlisted {
-				for _, l := range entryLines(item, word, name, b) {
+				for _, l := range entryLines(c.storeIDs[item.Key], word, name, b) {
 					b.add(l[0], l[1])
 				}
 				changed = true

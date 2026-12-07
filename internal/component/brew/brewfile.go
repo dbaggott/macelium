@@ -174,14 +174,14 @@ func (b *brewfile) remove(word, name string) string {
 // name, in a Brewfile whose entries, read with any before it, are have: the
 // tap's line first when have lacks it, and trusted: true for a formula from
 // a third-party tap, which brew must trust before it loads it. An App Store
-// app's has its ID, after mas's own line when have lacks it.
-func entryLines(item component.Item, word, name string, have *brewfile) [][2]string {
+// app's has storeID, its ID, after mas's own line when have lacks it.
+func entryLines(storeID, word, name string, have *brewfile) [][2]string {
 	var lines [][2]string
 	if word == "mas" {
 		if !have.listsMas() {
 			lines = append(lines, [2]string{"brew", `brew "mas"`})
 		}
-		return append(lines, [2]string{word, `mas "` + name + `", id: ` + strings.TrimPrefix(item.Ignored.Key, masKey)})
+		return append(lines, [2]string{word, `mas "` + name + `", id: ` + storeID})
 	}
 	tap := ""
 	if word != "tap" && strings.Count(name, "/") >= 2 {

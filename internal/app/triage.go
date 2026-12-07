@@ -26,11 +26,29 @@ type entry struct {
 	item component.Item
 }
 
-// decision is what was chosen for an entry, and the go-ahead summary's
-// group for it, when setup made it without asking, else "".
+// decision is what was chosen for an entry, and, when that adds it, at its
+// Added's question, or "" when it has none.
 type decision struct {
 	entry
-	choice component.Resolution
+	choice      component.Resolution
+	afterAdding component.Resolution
+}
+
+// added returns the item that d's becomes once it is listed, or nil when d
+// does not add it, or nothing follows.
+func (d decision) added() *component.Item {
+	if d.item.Added == nil || d.choice != component.AdoptAll && d.choice != component.AdoptLocal {
+		return nil
+	}
+	return addedItem(d.item, d.choice == component.AdoptLocal)
+}
+
+// addedItem returns the item that item, one with an Added, becomes once it is
+// listed: in this Mac's overlay when local.
+func addedItem(item component.Item, local bool) *component.Item {
+	added := *item.Added
+	added.Local = local
+	return &added
 }
 
 // triageEntries returns the items apply triages, in registry order: all
@@ -61,9 +79,10 @@ func (e entry) restorable() bool {
 // adoptable reports whether a section's "update the state repo from this
 // Mac" chooses e: it can be adopted for all Macs, is not one to ask about alone,
 // is not overridden, and its adoption removes no declaration from the state
-// repo for every Mac, as a missing item's would.
+// repo for every Mac, as a missing item's would, nor is to be made alone for
+// another reason.
 func (e entry) adoptable() bool {
-	return e.item.Kind != component.Missing && !e.item.AdoptRemoves && e.item.Override == nil && !e.item.Alone &&
+	return e.item.Kind != component.Missing && !e.item.AdoptAlone && e.item.Override == nil && !e.item.Alone &&
 		slices.Contains(e.choices(), component.AdoptAll)
 }
 
@@ -463,6 +482,10 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 		return 1
 	}
 	s.prepareRestores(upgrade)
+	s.afterAdding = map[string]component.Resolution{}
+	for _, d := range decisions {
+		s.afterAdding[d.item.Key] = d.afterAdding
+	}
 
 	// 1. This Mac's overlays.
 	var ignoring []component.Ignored
@@ -572,7 +595,7 @@ func (s *Session) execute(decisions []decision, upgrade bool) int {
 				if s.failedSteps() == failedBefore {
 					s.recordStep(sectionTitle(c), "failed")
 				}
-			case len(items) > 0:
+			case len(items) > 0 && s.failedSteps() == failedBefore:
 				s.recordStep(sectionTitle(c), "ok")
 			}
 			continue
@@ -628,7 +651,7 @@ func (s *Session) adoptLocal(c component.Component, a component.LocalAdopter, it
 	if err != nil {
 		return overlays, err
 	}
-	s.finishAdopting(c, items)
+	overlays = s.finishAdopting(c, items, true, overlays)
 	return s.ignoreLeftovers(c, items, overlays), nil
 }
 
@@ -638,8 +661,7 @@ func (s *Session) adoptLocal(c component.Component, a component.LocalAdopter, it
 // fails stops nothing, and has apply exit 1 at its end.
 func (s *Session) takeOver(c component.Component, t component.TakerOver, items []component.Item) []decision {
 	x := s.executor()
-	refused, failed := t.TakeOver(x, items)
-	s.notTakenOver += len(failed)
+	refused := t.TakeOver(x, items)
 	var asked []decision
 	for i, item := range refused {
 		e := entry{c, item}
@@ -647,11 +669,10 @@ func (s *Session) takeOver(c component.Component, t component.TakerOver, items [
 		if !ok {
 			choice = component.Skip
 		}
-		asked = append(asked, decision{e, choice})
+		asked = append(asked, decision{entry: e, choice: choice})
 	}
 	s.recordDecisions(asked)
-	_, failed = t.TakeOver(x, chosen(asked, c, component.Restore))
-	s.notTakenOver += len(failed)
+	t.TakeOver(x, chosen(asked, c, component.Restore))
 	return asked
 }
 
@@ -670,7 +691,6 @@ func (s *Session) openLate(cs *staterepo.ChangeSet, c component.Component, asked
 	}
 	if err != nil {
 		s.executor().FailedStep("Removing from "+s.stateRepoName(), err.Error())
-		s.notTakenOver++
 	}
 	return cs, err == nil
 }
@@ -812,7 +832,7 @@ func (s *Session) adopt(cs *staterepo.ChangeSet, decisions []decision, adopting 
 	overlays = s.dropAdoptedOverrides(adopting, adopted, overlays)
 	for _, c := range adopting {
 		mine := slices.DeleteFunc(slices.Clone(adopted), func(item component.Item) bool { return item.Component != c.Name() })
-		s.finishAdopting(c, mine)
+		overlays = s.finishAdopting(c, mine, false, overlays)
 		overlays = s.ignoreLeftovers(c, mine, overlays)
 	}
 	s.converge(cs, differing, recordErr)
@@ -984,20 +1004,48 @@ func (s *Session) adoptLocallyInstead(decisions []decision, adopted []component.
 			s.warn(err.Error())
 			continue
 		}
-		s.finishAdopting(c, items)
+		overlays = s.finishAdopting(c, items, true, overlays)
 	}
 	return overlays
 }
 
 // finishAdopting has c do what its adopted items need on this Mac
-// (component.AdoptFinisher). A failure is a warning, since the adoption is
-// written.
-func (s *Session) finishAdopting(c component.Component, items []component.Item) {
+// (component.AdoptFinisher), and take over those to be taken over once they
+// are listed, in this Mac's overlay when local, as was chosen at their
+// question (component.Item's Added). It returns overlays with the files that
+// wrote. A failure stops nothing, since the adoption is written.
+func (s *Session) finishAdopting(c component.Component, items []component.Item, local bool, overlays []string) []string {
 	if f, ok := c.(component.AdoptFinisher); ok {
 		if err := f.FinishAdopting(s.executor(), items); err != nil {
 			s.warn(err.Error())
 		}
 	}
+	t, ok := c.(component.TakerOver)
+	if !ok {
+		return overlays
+	}
+	var answered []decision
+	var unasked []component.Item
+	for _, item := range items {
+		if item.Kind != component.Unlisted || item.Added == nil {
+			continue
+		}
+		added := addedItem(item, local)
+		if added.Question == "" {
+			unasked = append(unasked, *added)
+		} else {
+			answered = append(answered, decision{entry: entry{c, *added}, choice: s.afterAdding[item.Key]})
+		}
+	}
+	t.TakeOver(s.executor(), chosen(answered, c, component.Restore))
+	answered = append(answered, s.takeOver(c, t, unasked)...)
+	if keep := chosen(answered, c, component.AdoptLocal); len(keep) > 0 {
+		var err error
+		if overlays, err = s.adoptLocal(c, c.(component.LocalAdopter), keep, overlays, nil); err != nil {
+			s.warn(err.Error())
+		}
+	}
+	return overlays
 }
 
 // The lead-ins of offerEditor: an adoption not written, and an override

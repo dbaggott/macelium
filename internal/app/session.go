@@ -76,9 +76,9 @@ type Session struct {
 	// whether it has been written.
 	runHeader      string
 	headerRecorded bool
-	// How many of apply's take-overs (component.TakerOver), and of the
-	// choices made about them, failed, which stop nothing.
-	notTakenOver int
+	// What was chosen at the question of each item's Added, by the item's
+	// key.
+	afterAdding map[string]component.Resolution
 	// How long a logged step's status waits between updates.
 	tick time.Duration
 

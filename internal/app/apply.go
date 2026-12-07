@@ -94,7 +94,8 @@ func (s *Session) Apply() int {
 	}
 	s.printWarnings()
 	s.println()
-	if n := s.notTakenOver; n > 0 {
+	// A step whose failure stops apply has stopped it already.
+	if n := s.failedSteps(); n > 0 {
 		s.printf("Apply finished with %d failed: fix what is shown above, or in %s, and run `macelium apply` again.\n", n, s.stepLog)
 		s.recordEnd(fmt.Sprintf("Outcome: %d failed.", n))
 		return 1

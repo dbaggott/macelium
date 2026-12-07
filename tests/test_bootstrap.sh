@@ -717,7 +717,7 @@ test_finish_capture_syncs_the_captured_files_and_starts_the_service_then_names_a
     "✔ This Mac is captured in me/state." \
     ".zshrc now loads ~/.zshrc.local." "Put anything that belongs only on this Mac in that .local file." \
     "Macelium will check for drift in the background." \
-    "Next, run \`macelium apply\`. It offers to upgrade any out-of-date Homebrew packages."
+    "Next, run \`macelium apply\`. It goes through what still differs on this Mac," "and offers to upgrade any out-of-date Homebrew packages."
   local text
   for text in "Go ahead?" "Homebrew upgrades" "── Steps" "── Manual steps" "Guard hooks" "Installed "; do
     assert_not_contains "$out" "$text"

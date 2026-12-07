@@ -122,10 +122,10 @@ type Item struct {
 	// does what its Summary says, which apply shows and skips without
 	// asking.
 	Blocked bool
-	// AdoptRemoves is an item whose adoption for all Macs removes its
-	// declaration from the state repo, which adopting a whole section never
-	// chooses.
-	AdoptRemoves bool
+	// AdoptAlone is an item that adopting a whole section for all Macs never
+	// chooses, such as one whose adoption removes its declaration from the
+	// state repo.
+	AdoptAlone bool
 	// Note is a few words apply shows after the item's name, such as that
 	// the app it upgrades is running, or "".
 	Note string
@@ -136,6 +136,13 @@ type Item struct {
 	// Question is what apply shows above the item's choices in place of its
 	// Summary and values, or "".
 	Question string
+	// Description says what the item is, under its Summary where apply asks
+	// about it on its own, or is "".
+	Description string
+	// Added is set on an unlisted item that a TakerOver takes over once it is
+	// listed: the item it then is. When Added has a Question, choosing to add
+	// the item asks it, and its answer is carried out once the item is listed.
+	Added *Item
 	// Replace is the label of the item's Restore when that replaces this
 	// Mac's own copy of the item's app, which its AdoptLocal then keeps, or
 	// "".
@@ -326,11 +333,12 @@ type Restorer interface {
 // TakerOver is a component whose restore of some items installs over what
 // this Mac already has. apply runs TakeOver with the items chosen Restore
 // or RestoreShared before the component's Restore, which leaves those items
-// alone. It returns the items refused, each as the question to ask about it
-// now, which TakeOver takes again when Restore is chosen, and the steps that
-// failed, which stop nothing.
+// alone, and with the Added of an item once it is listed. It returns the
+// items refused, each as the question to ask about it
+// now, which TakeOver takes again when Restore is chosen. A step that fails
+// stops nothing.
 type TakerOver interface {
-	TakeOver(x Executor, items []Item) (refused []Item, failed []string)
+	TakeOver(x Executor, items []Item) (refused []Item)
 }
 
 // LocalAdopter is a component whose items can be adopted for this Mac
@@ -395,7 +403,8 @@ type LeftoverFinder interface {
 // AdoptFinisher is a component whose adopted items may need something more
 // on this Mac for the next check to find them as declared, such as the tool
 // that check reads them with. FinishAdopting does it, for items written into
-// this Mac's overlay, or into the state repo and published.
+// this Mac's overlay, or into the state repo and published. Its error says
+// what a step that failed, which stops nothing, leaves undone.
 type AdoptFinisher interface {
 	FinishAdopting(x Executor, items []Item) error
 }

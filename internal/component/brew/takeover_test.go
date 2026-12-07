@@ -47,20 +47,33 @@ func TestAppsElsewhere(t *testing.T) {
 }
 
 // Setup asks for leave to change only the apps Homebrew would take over.
-func TestAppsToAdoptLeavesOutAnotherInstalledCasksApp(t *testing.T) {
+func TestAppsToAdoptLeavesOutAppsHomebrewDoesNotTakeOver(t *testing.T) {
 	was := Applications
 	t.Cleanup(func() { Applications = was })
 	Applications = t.TempDir()
-	for _, app := range []string{"One.app", "Two.app"} {
-		componenttest.Write(t, filepath.Join(Applications, app, "Contents/Info.plist"), "")
+	for _, app := range []string{"One.app", "Two.app", "Store.app"} {
+		componenttest.Write(t, filepath.Join(Applications, app, "Contents/Info.plist"), `<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>id.`+app+`</string></dict></plist>`)
 	}
+	componenttest.Write(t, filepath.Join(Applications, "Store.app/Contents/_MASReceipt/receipt"), "")
+	componenttest.Stub(t, "mdls", "printf '(null)'")
 	componenttest.Stub(t, "brew", `case "$*" in
 *--installed) echo '{"casks": [{"token": "two@beta", "installed": "1", "artifacts": [{"app": ["Two.app"]}]}]}' ;;
-*) echo '{"casks": [{"token": "one", "artifacts": [{"app": ["One.app"]}]}, {"token": "two", "artifacts": [{"app": ["Two.app"]}]}]}' ;;
+*) echo '{"casks": [{"token": "one", "artifacts": [{"app": ["One.app"]}]}, {"token": "two", "artifacts": [{"app": ["Two.app"]}]}, {"token": "store", "artifacts": [{"app": ["Store.app"]}]}]}' ;;
 esac`)
-	apps, why := AppsToAdopt([]string{"one", "two"})
+	apps, why := AppsToAdopt([]string{"one", "two", "store"})
 	if why != "" || !slices.Equal(apps, []string{filepath.Join(Applications, "One.app")}) {
 		t.Errorf("%v, %q", apps, why)
+	}
+}
+
+func TestCaskInfosGoesOnPastACaskBrewCannotLoad(t *testing.T) {
+	componenttest.Stub(t, "brew", `case "$*" in
+*bad*) echo "Error: Cask bad exists in multiple taps" >&2; exit 1 ;;
+*) echo '{"casks": [{"token": "one", "version": "1"}]}' ;;
+esac`)
+	infos := caskInfos([]string{"bad", "one"})
+	if len(infos) != 1 || infos["one"].Version != "1" {
+		t.Errorf("%+v", infos)
 	}
 }
 

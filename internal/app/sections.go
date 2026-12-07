@@ -400,11 +400,17 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 		}
 	}
 	for i, e := range ask {
-		choice, ok := s.askItem(e, i+1, len(ask))
-		if !ok {
+		d := decision{entry: e}
+		var ok bool
+		if d.choice, ok = s.askItem(e, i+1, len(ask)); !ok {
 			return nil, false
 		}
-		decisions = append(decisions, decision{entry: e, choice: choice})
+		if added := d.added(); added != nil && added.Question != "" {
+			if d.afterAdding, ok = s.askItem(entry{e.c, *added}, i+1, len(ask)); !ok {
+				return nil, false
+			}
+		}
+		decisions = append(decisions, d)
 	}
 	return decisions, true
 }
@@ -616,6 +622,9 @@ func (s *Session) pickItem(e entry, n, total int) (choice component.Resolution, 
 		}
 	case !described:
 		s.println("  " + item.Summary)
+		if item.Description != "" {
+			s.println("  " + item.Description)
+		}
 		s.printValues(item)
 	case item.Target == "":
 		s.println("  " + item.Summary)
@@ -1160,12 +1169,20 @@ func losesEdits(r component.Resolution, repo string) string {
 }
 
 // grouped returns the go-ahead summary's groups in order, and each one's
-// decisions. A group a component names goes before Skip, in the order the
+// decisions, with what was chosen for an item once it is added as a decision
+// of its own. A group a component names goes before Skip, in the order the
 // decisions first name it.
 func grouped(decisions []decision) (order []string, groups map[string][]decision) {
 	groups = map[string][]decision{}
 	order = slices.Clone(groupOrder[:len(groupOrder)-1])
+	var all []decision
 	for _, d := range decisions {
+		all = append(all, d)
+		if d.afterAdding != "" {
+			all = append(all, decision{entry: entry{d.c, *d.added()}, choice: d.afterAdding})
+		}
+	}
+	for _, d := range all {
 		g := groupOf(d)
 		if !slices.Contains(groupOrder, g) && !slices.Contains(order, g) {
 			order = append(order, g)
