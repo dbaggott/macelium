@@ -9,6 +9,7 @@ import (
 	"github.com/dbaggott/macelium/internal/catalog"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
@@ -38,23 +39,25 @@ const barOn = "<key>bar</key><true/>"
 
 func TestACatalogSettingIsAnItemOnlyWhenChangedAndNamedByNoList(t *testing.T) {
 	for _, tc := range []struct {
-		name, user, shared, local string
-		want                      bool
+		name, user, shared, local, ignored string
+		want                               bool
 	}{
-		{"changed", barOn, "", "", true},
-		{"unset", "", "", "", false},
-		{"at the default", "<key>bar</key><false/>", "", "", false},
-		{"declared by the state repo", barOn, "setting com.example.d bar bool true\n", "", false},
-		{"declared by its file", barOn, "setting ~/Library/Preferences/com.example.d.plist bar bool true\n", "", false},
-		{"declared by this Mac", barOn, "", "setting com.example.d bar bool true\n", false},
-		{"unmanaged", barOn, "setting com.example.d bar bool false\n", "unmanaged com.example.d bar\n", false},
-		{"declared for the current host", barOn, "setting --current-host com.example.d bar bool true\nsetting com.example.d x int 1\n", "unmanaged --current-host com.example.d bar\nunmanaged com.example.d x\n", true},
-		{"a value no declaration says", "<key>bar</key><dict/>", "", "", false},
+		{"changed", barOn, "", "", "", true},
+		{"unset", "", "", "", "", false},
+		{"at the default", "<key>bar</key><false/>", "", "", "", false},
+		{"declared by the state repo", barOn, "setting com.example.d bar bool true\n", "", "", false},
+		{"declared by its file", barOn, "setting ~/Library/Preferences/com.example.d.plist bar bool true\n", "", "", false},
+		{"declared by this Mac", barOn, "", "setting com.example.d bar bool true\n", "", false},
+		{"ignored", barOn, "setting com.example.d bar bool false\n", "", "macos:com.example.d:bar", false},
+		{"ignored, and declared by no list", barOn, "", "", "macos:com.example.d:bar", false},
+		{"declared for the current host", barOn, "setting --current-host com.example.d bar bool true\nsetting com.example.d x int 1\n", "", "macos:currentHost:com.example.d:bar\nmacos:com.example.d:x", true},
+		{"a value no declaration says", "<key>bar</key><dict/>", "", "", "", false},
 	} {
 		c, env := catalogComponent(t, tc.user, "", tc.shared)
 		if tc.local != "" {
 			componenttest.Write(t, settings.LocalList(env.Home), tc.local)
 		}
+		componenttest.Write(t, ignored.File(env.Home), tc.ignored)
 		c.Check(env, false)
 		if !tc.want {
 			if c.macos.Result != component.Clean {

@@ -33,7 +33,9 @@ func (e entryRef) bundleName() string {
 }
 
 // skippedAs reports whether brew bundle takes the two for one entry.
-func (e entryRef) skippedAs(o entryRef) bool { return e.word == o.word && e.bundleName() == o.bundleName() }
+func (e entryRef) skippedAs(o entryRef) bool {
+	return e.word == o.word && e.bundleName() == o.bundleName()
+}
 
 // entriesOf returns the Brewfile entries among what this Mac ignores.
 func entriesOf(recorded []component.Ignored) []entryRef {

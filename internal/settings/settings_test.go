@@ -109,7 +109,7 @@ func load(t *testing.T, content string) (*List, string, string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	l, why := Load(path, "")
+	l, why := Load(path, "", nil)
 	return l, why, path
 }
 
@@ -175,10 +175,10 @@ touch_id_sudo yes
 }
 
 func TestLoadNamesAListItCannotRead(t *testing.T) {
-	if _, why := Load(filepath.Join(t.TempDir(), "missing.sh"), ""); !strings.HasPrefix(why, "cannot read the settings list ") {
+	if _, why := Load(filepath.Join(t.TempDir(), "missing.sh"), "", nil); !strings.HasPrefix(why, "cannot read the settings list ") {
 		t.Errorf("got %q", why)
 	}
-	if _, why := Load("-h", ""); why != "cannot read the settings list ./-h" {
+	if _, why := Load("-h", "", nil); why != "cannot read the settings list ./-h" {
 		t.Errorf("got %q", why)
 	}
 }
@@ -193,7 +193,7 @@ func loadBoth(t *testing.T, shared, local string) (*List, string, string, string
 			t.Fatal(err)
 		}
 	}
-	l, why := Load(sharedPath, localPath)
+	l, why := Load(sharedPath, localPath, nil)
 	return l, why, sharedPath, localPath
 }
 
@@ -238,27 +238,58 @@ disabled_hotkey 64 32 49 262144
 	}
 }
 
-func TestLoadLeavesOutWhatTheLocalListLeavesUnmanaged(t *testing.T) {
-	l, why, _, _ := loadBoth(t, `setting -g KeyRepeat int 2
-setting --current-host -g KeyRepeat int 5
-setting d k string kept
-disabled_hotkey 64 65535 49 1048576
-disabled_hotkey 65 65535 49 1048576
-`, `unmanaged -g KeyRepeat
-unmanaged_hotkey 64
-setting d gone string x
-unmanaged d gone
-`)
+// loadIgnoring is the names of the settings loaded of a state repo's list,
+// with ignored ignored, and the list.
+func loadIgnoring(t *testing.T, shared string, ignored ...string) ([]string, *List) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "macos.sh")
+	if err := os.WriteFile(path, []byte(shared), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, why := Load(path, path+".none", ignored)
 	if l == nil {
 		t.Fatal(why)
 	}
-	var names []string
+	names := []string{}
 	for _, s := range l.Settings {
 		names = append(names, s.Name())
 	}
+	return names, l
+}
+
+func TestLoadLeavesOutWhatThisMacIgnores(t *testing.T) {
+	names, _ := loadIgnoring(t, `setting -g KeyRepeat int 2
+setting --current-host -g KeyRepeat int 5
+setting d k string kept
+setting d a:b string x
+disabled_hotkey 64 65535 49 1048576
+disabled_hotkey 65 65535 49 1048576
+`, "macos:NSGlobalDomain:KeyRepeat", "macos:com.apple.symbolichotkeys:AppleSymbolicHotKeys:64", "macos:d:a:b", "macos:currentHost:d:k", "macos:gone:k", "brew:d")
 	want := []string{"NSGlobalDomain KeyRepeat (current host)", "d k", "com.apple.symbolichotkeys AppleSymbolicHotKeys.65.enabled"}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("settings %q, want %q", names, want)
+	}
+}
+
+func TestAnIgnoredSettingIsOneUnderAnySpellingOfItsDomain(t *testing.T) {
+	t.Setenv("HOME", "/Users/me")
+	for _, tc := range []struct{ shared, ignored string }{
+		{"setting NSGlobalDomain k int 1\n", "macos:-g:k"},
+		{"setting -g k int 1\n", "macos:Apple Global Domain:k"},
+		{"setting --current-host -g k int 1\n", "macos:currentHost:-g:k"},
+		{"setting com.example k int 1\n", "macos:/Users/me/Library/Preferences/com.example.plist:k"},
+		{"setting ~/Library/Containers/com.example/Data/Library/Preferences/com.example.plist k int 1\nsandboxed_app com.example App\n", "macos:com.example:k"},
+	} {
+		if names, _ := loadIgnoring(t, tc.shared, tc.ignored); len(names) != 0 {
+			t.Errorf("%s: %q declares %q", tc.ignored, tc.shared, names)
+		}
+	}
+}
+
+func TestNamesCountsAnIgnoredSettingNoListDeclares(t *testing.T) {
+	_, l := loadIgnoring(t, "", "macos:d:k")
+	if !l.Names(Setting{Domain: "d", Key: "k"}) || l.Names(Setting{Domain: "d", Key: "other"}) || l.Names(Setting{CurrentHost: true, Domain: "d", Key: "k"}) {
+		t.Error("what the list names")
 	}
 }
 
@@ -286,53 +317,16 @@ func TestLoadCombinesRestartsSandboxesAndTouchID(t *testing.T) {
 	}
 }
 
-func TestLoadLeavesOutTouchIDTheLocalListLeavesUnmanaged(t *testing.T) {
-	for _, lists := range [][2]string{
-		{"touch_id_sudo\n", "unmanaged touch_id_sudo\n"},
-		{"touch_id_sudo\n", "unmanaged touch_id_sudo\ntouch_id_sudo\n"},
-		{"", "touch_id_sudo\nunmanaged touch_id_sudo\n"},
-	} {
-		l, why, _, _ := loadBoth(t, lists[0], lists[1])
-		if l == nil {
-			t.Fatal(why)
-		}
-		if l.TouchID != nil {
-			t.Errorf("%q: Touch ID %+v", lists, l.TouchID)
-		}
-	}
-	_, why, _, local := loadBoth(t, "setting d k int 1\n", "unmanaged touch_id_sudo\n")
-	if want := "the settings list leaves unmanaged what no list declares:\n" + local + ":1: unmanaged touch_id_sudo"; why != want {
-		t.Errorf("got:\n%s\nwant:\n%s", why, want)
+func TestLoadLeavesOutAnIgnoredTouchID(t *testing.T) {
+	if _, l := loadIgnoring(t, "touch_id_sudo\n", TouchIDItemKey); l.TouchID != nil {
+		t.Errorf("Touch ID %+v", l.TouchID)
 	}
 }
 
-func TestLoadTakesUnmanagedOnlyFromTheLocalList(t *testing.T) {
-	_, why, shared, _ := loadBoth(t, "setting d k int 1\nunmanaged d k\nunmanaged_hotkey 64\ntouch_id_sudo\nunmanaged touch_id_sudo\n", "")
-	want := "the settings list declares something wrongly:\n" +
-		shared + ":2: unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh\n" +
-		shared + ":3: unmanaged_hotkey is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh\n" +
-		shared + ":5: unmanaged is valid only in this Mac's own list, ~/.config/macelium/macos.local.sh"
-	if why != want {
-		t.Errorf("got:\n%s\nwant:\n%s", why, want)
-	}
-	_, why, _, local := loadBoth(t, "touch_id_sudo\n", "unmanaged d\nunmanaged_hotkey x\nunmanaged --current-host touch_id_sudo\n")
-	want = "the settings list declares something wrongly:\n" +
-		local + ":1: unmanaged takes a domain and a key, or touch_id_sudo\n" +
-		local + ":2: unmanaged_hotkey takes a hotkey id\n" +
-		local + ":3: unmanaged takes a domain and a key, or touch_id_sudo"
-	if why != want {
-		t.Errorf("got:\n%s\nwant:\n%s", why, want)
-	}
-}
-
-func TestLoadNamesAnUnmanagedThatNamesNoDeclaredSetting(t *testing.T) {
-	_, why, _, local := loadBoth(t, "setting d k int 1\ndisabled_hotkey 64 65535 49 1048576\n",
-		"unmanaged d k\nunmanaged --current-host d k\nunmanaged d kk\nunmanaged_hotkey 64\nunmanaged_hotkey 065\n")
-	want := "the settings list leaves unmanaged what no list declares:\n" +
-		local + ":2: unmanaged --current-host d k\n" +
-		local + ":3: unmanaged d kk\n" +
-		local + ":5: unmanaged_hotkey 065"
-	if why != want {
+func TestLoadRefusesUnmanaged(t *testing.T) {
+	_, why, _, local := loadBoth(t, "touch_id_sudo\n", "unmanaged touch_id_sudo\nunmanaged_hotkey 64\n")
+	want := "the settings list holds more than declarations and comments:\n" + local + ":1: unmanaged touch_id_sudo\n" + local + ":2: unmanaged_hotkey 64"
+	if !strings.HasPrefix(why, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", why, want)
 	}
 }
@@ -346,7 +340,7 @@ func TestLoadNamesALocalListItCannotRead(t *testing.T) {
 	if err := os.Mkdir(local, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, why := Load(shared, local); why != "cannot read the settings list "+local {
+	if _, why := Load(shared, local, nil); why != "cannot read the settings list "+local {
 		t.Errorf("got %q", why)
 	}
 }
@@ -356,7 +350,7 @@ func TestASettingsSourceIsItsListAsGiven(t *testing.T) {
 	if err := os.WriteFile("list.sh", []byte("setting d k int 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	l, why := Load("list.sh", "")
+	l, why := Load("list.sh", "", nil)
 	if l == nil {
 		t.Fatal(why)
 	}

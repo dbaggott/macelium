@@ -48,8 +48,8 @@ func TestDiscoveryCountsWhatABrewfilesRubyNamesAsListed(t *testing.T) {
 	brewfiles := "{ \"Uno\" => 1111 }.each { |n, id| mas n, id: id }\nmas \"Long\", id: 3_333 # not 2222\n" +
 		"%w[A.One a.two].each { |e| vscode e } # not a.three\n"
 	c := &Component{storeIDs: map[string]string{}}
-	items := c.storeApps(env, takeCensus(env, brewfiles, nil))
-	found, why := extensions(env, brewfiles)
+	items := c.storeApps(env, takeCensus(env, brewfiles))
+	found, why := extensions(env, brewfiles, nil)
 	if why != "" {
 		t.Fatal(why)
 	}

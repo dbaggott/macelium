@@ -88,7 +88,7 @@ func TestDeclarationReadsBackAsItsSetting(t *testing.T) {
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	l, why := Load(path, "")
+	l, why := Load(path, "", nil)
 	if why != "" {
 		t.Fatalf("%s\n%s", why, strings.Join(lines, "\n"))
 	}
@@ -100,16 +100,6 @@ func TestDeclarationReadsBackAsItsSetting(t *testing.T) {
 	}
 	if lines[0] != "setting -g KeyRepeat int 2" {
 		t.Errorf("the domain's spelling: %q", lines[0])
-	}
-}
-
-func TestUnmanagedLeavesTheSettingUnmanaged(t *testing.T) {
-	s := Setting{CurrentHost: true, Domain: "NSGlobalDomain", DomainWord: "-g", Key: "k"}
-	if got := s.Unmanaged(); got != "unmanaged --current-host -g k" {
-		t.Errorf("got %q", got)
-	}
-	if got := hotkey([]string{"64", "1", "2", "3"}, "", false).Unmanaged(); got != "unmanaged_hotkey 64" {
-		t.Errorf("got %q", got)
 	}
 }
 
@@ -154,8 +144,8 @@ func TestEditAppendsAfterTheLastDeclarationOfTheDomain(t *testing.T) {
 	if got != "setting a x int 1\nsetting q k int 2\n" {
 		t.Errorf("at the end: got %q", got)
 	}
-	got, _, _ = Edit("macos.sh", "", Setting{Domain: "q", Key: "k"}, "unmanaged q k", true)
-	if got != "unmanaged q k\n" {
+	got, _, _ = Edit("macos.sh", "", Setting{Domain: "q", Key: "k"}, "setting q k int 2", true)
+	if got != "setting q k int 2\n" {
 		t.Errorf("an empty list: got %q", got)
 	}
 	if got, changed, _ := Edit("macos.sh", text, Setting{Domain: "q", Key: "k"}, "", false); changed || got != text {
@@ -187,7 +177,7 @@ func TestLoadKeepsTheSharedDeclarationALocalOneOverrides(t *testing.T) {
 	if err := os.WriteFile(local, []byte("setting d k int 2\nsetting d k int 3\nsetting d only int 4\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	l, why := Load(shared, local)
+	l, why := Load(shared, local, nil)
 	if why != "" {
 		t.Fatal(why)
 	}
@@ -211,7 +201,7 @@ func TestADeclarationKeepsTheDomainsSpelling(t *testing.T) {
 	if err := os.WriteFile(path, []byte("setting ~/Library/Preferences/x.plist k string a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	l, why := Load(path, "")
+	l, why := Load(path, "", nil)
 	if why != "" {
 		t.Fatal(why)
 	}
@@ -221,9 +211,6 @@ func TestADeclarationKeepsTheDomainsSpelling(t *testing.T) {
 	}
 	if got := s.Declaration(); got != "setting ~/Library/Preferences/x.plist k string a" {
 		t.Errorf("declaration %q", got)
-	}
-	if got := s.Unmanaged(); got != "unmanaged ~/Library/Preferences/x.plist k" {
-		t.Errorf("unmanaged %q", got)
 	}
 }
 
@@ -235,27 +222,19 @@ func TestEditAppendsAfterTheLastDeclarationOfTheSameHost(t *testing.T) {
 	}
 }
 
-func TestEditTouchIDFindsItsLinesAndNoSettings(t *testing.T) {
+func TestDropTouchIDFindsItsLinesAndNoSettings(t *testing.T) {
 	text := "touch_id_sudo # on\nsetting d k int 1\ntouch_id_sudo\n"
-	got, changed, why := EditTouchID("macos.sh", text, "", false)
+	got, changed, why := DropTouchID("macos.sh", text)
 	if why != "" || !changed || got != "touch_id_sudo # on\nsetting d k int 1\n" {
 		t.Errorf("deleting the last: got %q, %t, %q", got, changed, why)
 	}
-	got, _, _ = EditTouchID("macos.local.sh", "setting d k int 1\n# Mine\ntouch_id_sudo # mine\n", UnmanagedTouchID, true)
-	if got != "setting d k int 1\n# Mine\nunmanaged touch_id_sudo # mine\n" {
-		t.Errorf("replacing: got %q", got)
-	}
-	got, _, _ = EditTouchID("macos.local.sh", "setting d k int 1", UnmanagedTouchID, true)
-	if got != "setting d k int 1\nunmanaged touch_id_sudo\n" {
-		t.Errorf("appending: got %q", got)
-	}
-	if got, changed, _ := EditTouchID("macos.sh", "setting d k int 1\n", "", false); changed || got != "setting d k int 1\n" {
+	if got, changed, _ := DropTouchID("macos.sh", "setting d k int 1\n"); changed || got != "setting d k int 1\n" {
 		t.Errorf("deleting what no line declares: got %q", got)
 	}
 	if got, changed, _ := Edit("macos.sh", "touch_id_sudo\n", Setting{Domain: "d", Key: "k"}, "", false); changed || got != "touch_id_sudo\n" {
 		t.Errorf("a setting's edit: got %q", got)
 	}
-	got, changed, why = EditTouchID("macos.sh", "setting d k int 1; touch_id_sudo\n", "", false)
+	got, changed, why = DropTouchID("macos.sh", "setting d k int 1; touch_id_sudo\n")
 	if why != "line 1 declares touch_id_sudo and more" || changed {
 		t.Errorf("a line declaring more: got %q, %t, %q", got, changed, why)
 	}
@@ -286,7 +265,7 @@ func TestDeclarationWritesTheHomeFolderAsATilde(t *testing.T) {
 			if err := os.WriteFile(path, []byte(line+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			l, why := Load(path, path+".none")
+			l, why := Load(path, path+".none", nil)
 			if l == nil || len(l.Settings) != 1 || !reflect.DeepEqual(l.Settings[0].Values, s.Values) {
 				t.Errorf("%s: read back %+v, %s", line, l, why)
 			}

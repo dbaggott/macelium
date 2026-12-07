@@ -84,7 +84,7 @@ func TestACaskOfTwoAppsIsOneItem(t *testing.T) {
 	const suite = `{"token": "suite", "artifacts": [{"app": ["One.app"]}, {"app": ["Two.app"]}]}`
 	componenttest.Stub(t, "curl", `printf '[`+suite+`]\n200 "1"'`)
 	componenttest.Stub(t, "brew", `case "$*" in *--installed) echo '{"casks": []}' ;; info*) echo '{"casks": [`+suite+`]}' ;; *) cat >/dev/null ;; esac`)
-	env := excludeEnv(t, "brew \"hello\"\n", "")
+	env := ignoringEnv(t, "brew \"hello\"\n", "")
 	env.StateDir = filepath.Join(env.Home, "state")
 	c, items := checkAll(t, env)
 	if len(items) != 1 || items[0].Key != "brew:cask:suite" || len(c.takeOvers["brew:cask:suite"].apps) != 2 {

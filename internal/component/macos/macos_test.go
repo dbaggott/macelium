@@ -9,6 +9,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
@@ -239,9 +240,9 @@ func TestTouchIDOffersAdoptionsByWhereItIsDeclared(t *testing.T) {
 	}
 }
 
-func TestTouchIDUnmanagedIsNoItemAndNoQuestion(t *testing.T) {
+func TestTouchIDIgnoredIsNoItemAndNoQuestion(t *testing.T) {
 	c, env := touchIDComponent(t, "touch_id_sudo\n")
-	componenttest.Write(t, settings.LocalList(env.Home), "unmanaged touch_id_sudo\n")
+	componenttest.Write(t, ignored.File(env.Home), "macos:touch_id_sudo\n")
 	c.Check(env, false)
 	if c.macos.Result != component.Clean {
 		t.Errorf("check %+v", c.macos)
@@ -249,10 +250,10 @@ func TestTouchIDUnmanagedIsNoItemAndNoQuestion(t *testing.T) {
 }
 
 func TestAdoptingTouchIDOffForThisMac(t *testing.T) {
-	for _, tc := range []struct{ name, shared, local, want string }{
-		{"the state repo's list alone", "touch_id_sudo\n", "setting d k int 1\n", "setting d k int 1\nunmanaged touch_id_sudo\n"},
-		{"this Mac's list alone", "", "touch_id_sudo\nsetting d k int 1\ntouch_id_sudo # again\n", "setting d k int 1\n"},
-		{"both lists", "touch_id_sudo\n", "touch_id_sudo # mine\nsetting d k int 1\ntouch_id_sudo\n", "setting d k int 1\nunmanaged touch_id_sudo\n"},
+	for _, tc := range []struct{ name, shared, local, want, record string }{
+		{"the state repo's list alone", "touch_id_sudo\n", "setting d k int 1\n", "setting d k int 1\n", "macos:touch_id_sudo\tTouch ID for sudo\n"},
+		{"this Mac's list alone", "", "touch_id_sudo\nsetting d k int 1\ntouch_id_sudo # again\n", "setting d k int 1\n", ""},
+		{"both lists", "touch_id_sudo\n", "touch_id_sudo # mine\nsetting d k int 1\ntouch_id_sudo\n", "setting d k int 1\n", "macos:touch_id_sudo\tTouch ID for sudo\n"},
 	} {
 		c, env := touchIDComponent(t, tc.shared)
 		path := settings.LocalList(env.Home)
@@ -263,13 +264,16 @@ func TestAdoptingTouchIDOffForThisMac(t *testing.T) {
 			t.Fatalf("%s: no item; check %+v", tc.name, c.macos)
 		}
 		written, refused, err := c.AdoptLocal(&componenttest.Executor{}, env, []component.Item{*item})
-		if err != nil || len(refused) != 0 || len(written) != 1 {
+		if err != nil || len(refused) != 0 || len(written) == 0 {
 			t.Fatalf("%s: wrote %q, refused %+v, %v", tc.name, written, refused, err)
 		}
 		if got, _ := os.ReadFile(path); string(got) != tc.want {
 			t.Errorf("%s: macos.local.sh %q, want %q", tc.name, got, tc.want)
 		}
-		if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		if got, _ := component.ReadText(ignored.File(env.Home)); got != tc.record {
+			t.Errorf("%s: ignored %q, want %q", tc.name, got, tc.record)
+		}
+		if info, _ := os.Stat(written[len(written)-1]); info.Mode().Perm() != 0o600 {
 			t.Errorf("%s: mode %v", tc.name, info.Mode().Perm())
 		}
 		c.Check(env, false)

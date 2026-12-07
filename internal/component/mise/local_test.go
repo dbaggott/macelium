@@ -50,6 +50,30 @@ func TestDisableRefusesWhatIsNotOneSimpleLine(t *testing.T) {
 	}
 }
 
+func TestDisabledListsAndDropsTools(t *testing.T) {
+	for _, tc := range []struct{ name, text, names, want string }{
+		{"none", "[tools]\nnode = \"22\"\n", "", "[tools]\nnode = \"22\"\n"},
+		{"the only one", "[settings]\ndisable_tools = [\"node\"] # mine\n", "node", "[settings]\ndisable_tools = [] # mine\n"},
+		{"the first", "[settings]\ndisable_tools = ['node', \"go\"]\n", "node go", "[settings]\ndisable_tools = [\"go\"]\n"},
+		{"the last", "[settings]\ndisable_tools = [\"go\", \"node\"]\nx = 1\n", "go node", "[settings]\ndisable_tools = [\"go\"]\nx = 1\n"},
+		{"twice", "[settings]\ndisable_tools = [\"node\", \"go\", \"node\"]\n", "node go node", "[settings]\ndisable_tools = [\"go\"]\n"},
+		{"over lines", "[settings]\ndisable_tools = [ # off\n  \"go\", # \"not\"\n  \"node\",\n]\nx = 1\n", "go node", "[settings]\ndisable_tools = [ # off\n  \"go\", # \"not\"\n  \n]\nx = 1\n"},
+		{"a dotted key", "settings.disable_tools = [\"node\", \"go\"]\n", "node go", "settings.disable_tools = [\"go\"]\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			names, got, why := disabled(tc.text, []string{"node"})
+			if why != "" || strings.Join(names, " ") != tc.names || got != tc.want {
+				t.Errorf("disabled = %q, %q, %q; want %q", names, got, why, tc.want)
+			}
+		})
+	}
+	for _, text := range []string{"settings = { disable_tools = [\"go\"] }\n", "[settings]\ndisable_tools = \"go\"\n"} {
+		if _, got, why := disabled(text, []string{"go"}); why == "" || got != text {
+			t.Errorf("%q: got %q, %q", text, got, why)
+		}
+	}
+}
+
 func TestDropRequestDeletesTheToolsLineOnly(t *testing.T) {
 	text := "# mine\n[tools]\nnode = \"22\" # local\n\"npm:prettier\" = \"3\"\n[settings]\nnode = 1\n"
 	got, changed, why := dropRequest(text, "node")
