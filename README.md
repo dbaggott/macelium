@@ -112,7 +112,7 @@ Using the value in `macelium-state`, or saving one there, deletes the one saved 
 
 **A file `macelium-state` doesn't have** is shown whole. macelium looks for `~/.zshrc`, `~/.gitconfig` and `~/.config/mise/config.toml`:
 
-* **Add this file to `macelium-state`:** Commits it. `~/.zshrc` and `~/.gitconfig` then load `~/.zshrc.local` and `~/.gitconfig.local` last, for what belongs only on this Mac. `.gitconfig` becomes a template when the state repo has `git_name` and `git_email`, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, or a file that other users would get more access to, can't be added.
+* **Add this file to `macelium-state`:** Commits it. `~/.zshrc` and `~/.gitconfig` then load `~/.zshrc.local` and `~/.gitconfig.local` last, for what belongs only on this Mac. `.gitconfig` becomes a template when the state repo has `git_name` and `git_email`, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, a file that other users would get more access to, or a `.gitconfig` whose git name or email can't be kept, can't be added.
 * **Add this file, with those lines moved to `~/.zshrc.local`:** Offered when lines look like secrets and can all be moved safely. They never enter the state repo.
 * **Add the whole file, including those lines:** The commit's review lists them, and defaults to no. Their gitleaks fingerprints go into `.gitleaksignore`.
 * **Ignore this file on this Mac:** Stops suggesting it.

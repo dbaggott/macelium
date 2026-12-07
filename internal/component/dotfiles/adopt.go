@@ -137,7 +137,8 @@ func localLines(env *component.Env, item component.Item) ([]string, bool) {
 
 // movedLines is a target whose added lines its companion now has: the target
 // as it was then, and what puts the companion back.
-// targets are what chezmoi then writes, the target alone when nil.
+// targets are what chezmoi then writes for a file being added to the state
+// repo, and nil for one it had, where that is the target alone.
 type movedLines struct {
 	live    []byte
 	undo    func() error
@@ -200,7 +201,7 @@ var _ component.AdoptFinisher = (*Component)(nil)
 
 // FinishAdopting writes the targets of decisions that Record readied,
 // or whose sides Merge merged, with chezmoi apply. When it fails for moved
-// lines, it puts the companion back, so they stay only in the target.
+// lines still in the target, it puts the companion back.
 func (c *Component) FinishAdopting(x component.Executor, env *component.Env, decisions []component.Decision) {
 	for _, d := range decisions {
 		target := targetPath(env, d.Item)
@@ -214,12 +215,16 @@ func (c *Component) FinishAdopting(x component.Executor, env *component.Env, dec
 }
 
 // finishMove writes a target whose lines its companion now has, unless it
-// was edited since. When it can't, it puts the companion back.
+// was edited since. When it can't, it puts the companion back, unless the
+// target is a file being added that changed: something else, such as a script
+// that runs chezmoi apply, may have taken the lines out of it.
 func (c *Component) finishMove(x component.Executor, target string, m movedLines) {
 	why := "it failed"
-	if live, err := os.ReadFile(target); err != nil {
+	live, err := os.ReadFile(target)
+	unchanged := err == nil && bytes.Equal(live, m.live)
+	if err != nil {
 		why = err.Error()
-	} else if !bytes.Equal(live, m.live) {
+	} else if !unchanged {
 		why = editedMeanwhile
 	} else {
 		args := []string{"apply", "--force", target}
@@ -235,6 +240,10 @@ func (c *Component) finishMove(x component.Executor, target string, m movedLines
 			x.FailedStep(apps.FilesStep+" "+target, why)
 			return
 		}
+	}
+	if m.targets != nil && !unchanged {
+		x.FailedStep(apps.FilesStep+" "+target, why)
+		return
 	}
 	if err := m.undo(); err != nil {
 		why += "; its .local file could not be put back: " + err.Error()

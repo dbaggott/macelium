@@ -222,6 +222,46 @@ test_new_dotfiles_refuses_to_add_a_symlink_or_open_up_a_mode() {
   assert_not_contains "$out" "Add this file"
 }
 
+# ~/.gitconfig.local can't load a file that loads it.
+test_new_dotfiles_refuses_to_add_a_gitconfig_whose_identity_would_change() {
+  new_mac
+  work_gitconfig
+  home_file .gitconfig-work $'[user]\n\temail = me@work.example.com\n[include]\n\tpath = ~/.gitconfig.local\n'
+  run_tty s -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Adding it would change your git name or email on this Mac." "Ignore this file on this Mac  i"
+  assert_not_contains "$out" "Add this file"
+  assert_not_contains "$out" "stay as they are"
+}
+
+# Taking the state repo's version of every other file leaves the files being
+# added to be written after their .local files.
+test_new_dotfiles_adds_files_while_taking_the_repos_version_of_the_only_other() {
+  new_mac home/dot_other $'repo\n'
+  home_file .other $'mine\n'
+  home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
+  work_gitconfig
+  local before
+  before=$(identity)
+  run_tty r m m y y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$HOME/.other") == repo ]] || fail ".other: $(cat "$HOME/.other")"
+  [[ $(cat "$HOME/.zshrc.local") == "export DB_PASSWORD=hunter2" ]] || fail "lost the line"
+  assert_not_contains "$HOME/.zshrc" hunter2
+  [[ $(identity) == "$before" ]] || fail "the identity was $before, and is $(identity)"
+  assert_clean
+}
+
+test_new_dotfiles_keep_the_moved_lines_when_a_script_rewrites_the_file() {
+  new_mac home/run_once_rewrite.sh $'#!/bin/sh\necho a=1 >~/.zshrc\n'
+  home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
+  run_tty r m y y -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "it was edited while apply ran"
+  [[ $(cat "$HOME/.zshrc") == a=1 ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
+  [[ $(cat "$HOME/.zshrc.local") == "export DB_PASSWORD=hunter2" ]] || fail "lost the line"
+}
+
 test_new_dotfiles_uses_the_directory_source_the_repo_has() {
   new_mac home/dot_config/other $'x\n'
   home_file .config/mise/config.toml $'[tools]\n'

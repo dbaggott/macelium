@@ -338,9 +338,9 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 }
 
 // Restore regenerates a stale config with chezmoi init, then runs chezmoi
-// apply over the targets items name: over every target when every target
-// item found is chosen, no target is an app's and no file is ignored, else
-// naming only theirs.
+// apply over the targets items name: over every target when every item found
+// is chosen, no target is an app's and no file is ignored, else naming only
+// theirs. A file being added is not chosen here: FinishAdopting writes it.
 // The scripts are left out of that, then each runs as a step of its own. A
 // failure stops nothing after it, but for the config's, which the rest reads.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
@@ -391,12 +391,12 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 	return nil
 }
 
-// targetItems returns the items that are chezmoi's targets, all but a stale
-// config and the files the state repo lacks.
+// targetItems returns the items that are files or scripts, all but a stale
+// config.
 func targetItems(items []component.Item) []component.Item {
 	var out []component.Item
 	for _, item := range items {
-		if item.Key != staleConfigKey && !isNew(item) {
+		if item.Key != staleConfigKey {
 			out = append(out, item)
 		}
 	}

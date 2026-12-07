@@ -278,9 +278,13 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	if !full {
 		return it, mac, nil
 	}
-	f, movable, err := readNew(env, rel)
+	f, movable, changesIdentity, err := readNew(env, rel)
 	if err != nil {
 		return it, mac, err
+	}
+	if changesIdentity && why == "" {
+		mac.CanShare = false
+		it.Description = "macelium can't add this file. Adding it would change your git name or email on this Mac."
 	}
 	f.targets = targets
 	it.Secrets, it.SecretsMove = shortened(f.Content, f.secrets), movable
@@ -321,9 +325,11 @@ func identityData(repo string) bool {
 // readNew reads a file the state repo lacks, and works out how it goes into
 // the state repo and what its .local file gets, with the lines that look like
 // secrets moved there, when movable says they can be, and with them included.
-func readNew(env *component.Env, rel string) (f NewFile, movable bool, err error) {
+// changesIdentity is whether this Mac's git name or email would change all the
+// same.
+func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentity bool, err error) {
 	if f.live, err = os.ReadFile(filepath.Join(env.Home, rel)); err != nil {
-		return f, false, err
+		return f, false, false, err
 	}
 	gitconfig := rel == ".gitconfig"
 	f.Content = strings.TrimRight(string(f.live), "\n")
@@ -355,14 +361,16 @@ func readNew(env *component.Env, rel string) (f NewFile, movable bool, err error
 		}
 		text, err := component.ReadText(filepath.Join(env.Home, companions[rel]))
 		if err != nil {
-			return f, false, err
+			return f, false, false, err
 		}
-		if v.to.identity, _, err = keepIdentity(env.Home, written, withLines(text, v.local)); err != nil {
-			return f, false, err
+		var kept bool
+		if v.to.identity, kept, err = keepIdentity(env.Home, written, withLines(text, v.local)); err != nil {
+			return f, false, false, err
 		}
+		changesIdentity = changesIdentity || !kept
 		f.KeepsIdentity = v.to.identity != ""
 	}
-	return f, movable, nil
+	return f, movable, changesIdentity, nil
 }
 
 // localFile returns a file's .local file as the operator sees it, or "".
