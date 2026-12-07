@@ -13,13 +13,13 @@ import (
 	"github.com/dbaggott/macelium/internal/run"
 )
 
-// handApps returns an item for each cask that would install an app this Mac
+// handApps adds an item for each cask that would install an app this Mac
 // has that was installed by hand, no Brewfile names, and this Mac does not
 // ignore. It fetches Homebrew's cask list at most daily (caskList.due), and
 // only for an app its copy of the list gives no cask for.
-func (c *Component) handApps(env *component.Env, cs *census) []component.Item {
+func (c *Component) handApps(env *component.Env, inv *inventory, cs *census) {
 	if cs.ownersUnknown != "" || cs.appdirElsewhere {
-		return nil
+		return
 	}
 	var open []macApp
 	for _, a := range cs.apps {
@@ -30,7 +30,7 @@ func (c *Component) handApps(env *component.Env, cs *census) []component.Item {
 		}
 	}
 	if len(open) == 0 {
-		return nil
+		return
 	}
 	list, now := readCaskList(env.StateDir), time.Now()
 	found, open := cs.match(open, list)
@@ -40,7 +40,6 @@ func (c *Component) handApps(env *component.Env, cs *census) []component.Item {
 			found = append(found, more...)
 		}
 	}
-	var items []component.Item
 	for _, m := range found {
 		key := entry{"cask", m.cask.Token}.key()
 		apps := cs.of(m.cask)
@@ -52,9 +51,10 @@ func (c *Component) handApps(env *component.Env, cs *census) []component.Item {
 		c.takeOvers[key] = takeOver{m.cask.Token, pathsOf(apps)}
 		c.changesApps[key] = pathsOf(apps)
 		c.keptOut[key] = keepOutCask(m.cask.Token)
-		items = append(items, handItem(env, m, apps))
+		inv.addUnlisted(component.Entry{
+			ID: inv.id(entryRef{"cask", m.cask.Token}), Ignore: m.app.asIgnored(), ByHand: true, Stays: true,
+		}, handItem(env, m, apps))
 	}
-	return items
 }
 
 // handItem is the item for an app installed by hand, whose cask would
@@ -64,7 +64,6 @@ func handItem(env *component.Env, m handMatch, apps []macApp) component.Item {
 	item := newItem(env, entry{"cask", m.cask.Token}, "app "+appName(m.app.path)+" (cask "+m.cask.Token+")")
 	item.Noun = component.App
 	added := item
-	item.Ignored = m.app.asIgnored()
 	added.Kind, added.Current, added.Declared = component.Missing, "not installed", "listed"
 	added.Resolutions = []component.Resolution{component.Restore, component.AdoptLocal}
 	if !m.cask.AutoUpdates {

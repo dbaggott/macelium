@@ -136,43 +136,40 @@ func (c *Component) Sides(target string) (Sides, bool) {
 // compareSides tells, for an item edited on this Mac whose source is a
 // plain file in the checkout, whether the source has changed since chezmoi
 // last wrote the target, and, when it has and there is a base, what each
-// side changed and whether the two merge, offering MergeBoth when they
-// do. A plain file's source is what chezmoi would write, so it is read as
-// it is.
-func (c *Component) compareSides(env *component.Env, it *component.Item) {
+// side changed. It reports whether the two merge. A plain file's source is
+// what chezmoi would write, so it is read as it is.
+func (c *Component) compareSides(env *component.Env, it component.Item) bool {
 	c.readState()
 	recorded, ok := c.written[it.Target]
 	if !ok {
-		return
+		return false
 	}
 	repoHash, ok := fileHash(it.Source)
 	if !ok {
-		return
+		return false
 	}
 	both := repoHash != recorded
 	c.both[it.Target] = both
 	if !both {
-		return
+		return false
 	}
 	base, remove, ok := baseFile(env, it.Target, it.Source, recorded)
 	if !ok {
-		return
+		return false
 	}
 	defer remove()
 	mac, err := diffFiles(base, it.Target)
 	if err != nil {
-		return
+		return false
 	}
 	repo, err := diffFiles(base, it.Source)
 	if err != nil {
-		return
+		return false
 	}
 	_, conflicts, err := merge(base, it.Target, it.Source)
 	merges := err == nil && conflicts == 0
 	c.sides[it.Target] = Sides{Mac: mac, Repo: repo, Merges: merges, Overlap: err == nil && conflicts > 0}
-	if merges {
-		it.Resolutions = append(it.Resolutions, component.MergeBoth)
-	}
+	return merges
 }
 
 // diffFiles returns what changed from file a to file b, its hunks only,

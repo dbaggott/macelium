@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -163,114 +164,209 @@ func exportDomain(currentHost bool, domain string) (settings.Domain, string) {
 // written the keys.
 func (c *Component) Check(env *component.Env, _ bool) {
 	c.adoptions = map[string]adoption{}
-	c.check(env, c.adoptions)
-	if c.macos.Result != component.Error && c.touchIDDiffers(c.list) {
-		origin := *c.list.TouchID
-		c.adoptions[touchIDKey] = adoption{touchID: &origin}
-		item := component.Item{
-			Component: name, Kind: component.Modified, Key: touchIDKey,
-			Current: "off", Declared: "on", Source: origin.Source, Local: origin.Local,
-			Summary: "Touch ID for sudo: off → on",
-			// Keeping it off for every Mac deletes the declaration.
-			AdoptAlone: true,
-		}
-		item.Resolutions, item.Override = touchIDResolutions(origin)
-		c.macos.Found(append(c.macos.Items, item))
+	found, ok := c.inspect(env, c.adoptions)
+	if !ok {
+		return
 	}
-	if c.list != nil && c.macos.Result != component.Error {
-		c.macos.Found(append(c.macos.Items, c.changed()...))
-	}
+	c.inspectTouchID(&found)
+	c.inspectCatalog(&found)
+	c.inspectIgnored(env, &found)
+	c.macos.Compare(found.mac, found.repo, nil, found.shown)
 }
 
-// changed returns an item for each catalog setting that neither list names
-// and this Mac has in effect at a value other than macOS's default, and
-// records what each would adopt. A domain that can't be read has none.
-func (c *Component) changed() []component.Item {
-	var items []component.Item
+// inventories are both sides' settings, and their items.
+type inventories struct {
+	mac, repo component.Inventory
+	shown     []component.Shown
+}
+
+// inspectTouchID adds Touch ID for sudo, when a list declares it. This Mac's
+// own declaration is an exception only without the state repo's, since either
+// turns it on.
+func (c *Component) inspectTouchID(found *inventories) {
+	origin := c.list.TouchID
+	if origin == nil {
+		return
+	}
+	const on = "on"
+	mac := component.Entry{ID: touchIDKey, Value: on, Absent: c.touchIDDiffers(c.list), Ignore: ignored.TouchID()}
+	item := component.Item{
+		Component: name, Kind: component.Modified, Key: touchIDKey,
+		Current: "off", Declared: on, Source: origin.Source, Local: origin.Local,
+		Summary: "Touch ID for sudo: off → on",
+		// Keeping it off for every Mac deletes the declaration.
+		AdoptAlone: true,
+	}
+	if origin.Local {
+		mac.Exception = &component.Exception{As: component.AsLocal, Value: on}
+		item.Override = &component.Override{}
+	} else {
+		// With this Mac's list declaring it too, deleting the state repo's
+		// declaration would keep it on here.
+		found.repo = append(found.repo, component.Entry{ID: touchIDKey, Value: on, Ignore: ignored.TouchID(), CanRemove: !origin.Both})
+	}
+	if mac.Absent {
+		c.adoptions[touchIDKey] = adoption{touchID: origin}
+	}
+	found.mac = append(found.mac, mac)
+	found.shown = append(found.shown, component.Shown{ID: touchIDKey, Item: item})
+}
+
+// export returns a domain's preferences, exported once a check, or why it
+// could not.
+func (c *Component) export(currentHost bool, domain string) (settings.Domain, string) {
+	k := exported{currentHost, c.list.FileKey(currentHost, domain)}
+	d, ok := c.exports[k]
+	why := ""
+	if !ok {
+		d, why = exportDomain(currentHost, domain)
+		c.exports[k] = d
+	}
+	return d, why
+}
+
+// inspectCatalog adds each catalog setting that neither list names and this
+// Mac has in effect at a value other than macOS's default, and records what
+// each would adopt. A domain that can't be read has none.
+func (c *Component) inspectCatalog(found *inventories) {
 	for _, e := range c.Catalog {
 		setting := e.Setting()
 		if c.list.Names(setting) {
 			continue
 		}
-		k := exported{e.CurrentHost, c.list.FileKey(e.CurrentHost, e.Domain)}
-		d, ok := c.exports[k]
-		if !ok {
-			d, _ = exportDomain(e.CurrentHost, e.Domain)
-			c.exports[k] = d
-		}
+		d, _ := c.export(e.CurrentHost, e.Domain)
 		current, expressible := setting.Current(d)
 		if !expressible || current == nil || !e.Changed(*current) || !e.InEffect(c.Catalog, d) {
 			continue
 		}
-		item := component.Item{
-			Component: name, Kind: component.Unlisted, Key: setting.ItemKey(), Summary: e.Summary(*current),
-			Noun: component.Setting, Resolutions: []component.Resolution{component.AdoptLocal},
-		}
-		if e.Shareable(*current, d) {
-			item.Resolutions = append(item.Resolutions, component.AdoptAll)
-		}
-		c.adoptions[item.Key] = adoption{setting: &setting, current: current, comment: e.Description}
-		items = append(items, item)
+		key := setting.ItemKey()
+		found.mac = append(found.mac, component.Entry{
+			ID: key, Value: current.Declared(), Ignore: ignored.Setting(setting),
+			Stays: true, CanKeep: true, CanShare: e.Shareable(*current, d),
+		})
+		found.shown = append(found.shown, component.Shown{ID: key, Item: component.Item{
+			Component: name, Kind: component.Unlisted, Key: key, Summary: e.Summary(*current), Noun: component.Setting,
+		}})
+		c.adoptions[key] = adoption{setting: &setting, current: current, comment: e.Description}
 	}
-	return items
 }
 
-// check compares the settings, recording what each item would adopt in
-// adoptions, when there is one.
-func (c *Component) check(env *component.Env, adoptions map[string]adoption) {
+// inspectIgnored adds what this Mac ignores, whether or not a list declares
+// it. A value that can't be read counts as not set.
+func (c *Component) inspectIgnored(env *component.Env, found *inventories) {
+	seen := map[string]bool{}
+	add := func(s settings.Setting, key string, shared *settings.Setting) {
+		seen[key] = true
+		record := component.Ignored{Key: key, Name: s.Name()}
+		mac := component.Entry{ID: key, Absent: true, Ignore: record, Stays: true, Exception: &component.Exception{As: component.AsIgnored}}
+		if sb := c.list.SandboxOf(s.Domain); sb < 0 || c.list.Sandboxes[sb].State == "readable" {
+			d, _ := c.export(s.CurrentHost, s.Domain)
+			mac.Value, _ = currentValue(s, shared, d)
+			mac.Absent = mac.Value == settings.NotSet
+		}
+		found.mac = append(found.mac, mac)
+		if shared != nil {
+			found.repo = append(found.repo, component.Entry{ID: key, Value: shared.Declared(), Ignore: record, CanRemove: true})
+		}
+	}
+	for _, s := range c.list.Ignored {
+		add(s, s.ItemKey(), sharedOf(&s))
+	}
+	// check has read the record.
+	recorded, _ := ignored.Keys(env.Home)
+	for _, key := range recorded {
+		if key == touchIDKey {
+			sudo, _ := os.ReadFile(c.SudoLocal)
+			found.mac = append(found.mac, component.Entry{
+				ID: key, Value: "on", Absent: !pamTID.Match(sudo), Ignore: ignored.TouchID(), Exception: &component.Exception{As: component.AsIgnored},
+			})
+			if o := c.list.IgnoredTouchID; o != nil && !o.Local {
+				found.repo = append(found.repo, component.Entry{ID: key, Value: "on", Ignore: ignored.TouchID(), CanRemove: true})
+			}
+		} else if s, ok := settings.OfItemKey(key); ok && !seen[key] && !slices.ContainsFunc(c.list.Ignored, func(d settings.Setting) bool { return c.list.SameSetting(s, d) }) {
+			add(s, key, nil)
+		}
+	}
+}
+
+// sharedOf returns what the state repo declares of a setting, or nil.
+func sharedOf(s *settings.Setting) *settings.Setting {
+	if s.Local {
+		return s.Shared
+	}
+	return s
+}
+
+// currentValue returns this Mac's value of a setting, spelled as the
+// declaration it meets when it meets s or shared, and whether it meets s.
+func currentValue(s settings.Setting, shared *settings.Setting, d settings.Domain) (string, bool) {
+	value, same := s.Compare(d)
+	if same {
+		return s.Declared(), true
+	}
+	if shared != nil {
+		if _, atShared := shared.Compare(d); atShared {
+			return shared.Declared(), false
+		}
+	}
+	return value, false
+}
+
+// check compares the settings the lists declare.
+func (c *Component) check(env *component.Env) {
+	if found, ok := c.inspect(env, nil); ok {
+		c.macos.Compare(found.mac, found.repo, nil, found.shown)
+	}
+}
+
+// inspect returns the settings the lists declare, recording what each that
+// differs would adopt in adoptions, when there is one. ok is false once it
+// has ended the check.
+func (c *Component) inspect(env *component.Env, adoptions map[string]adoption) (found inventories, ok bool) {
 	c.macos = component.Check{Name: "macos"}
 	c.list, c.differing, c.notes = nil, nil, nil
 	recorded, err := ignored.Keys(env.Home)
 	if err != nil {
 		c.macos.Fail(err.Error())
-		return
+		return found, false
 	}
 	if env.Repo == "" {
 		c.macos.Fail(env.RepoDetail)
-		return
+		return found, false
 	}
 	if !paths.Exists(env.Settings) {
 		c.macos.Result = component.Skipped
-		return
+		return found, false
 	}
 	l, detail := settings.Load(env.Settings, settings.LocalList(env.Home), recorded)
 	if l == nil {
 		c.macos.Fail(detail)
-		return
+		return found, false
 	}
 	c.list = l
 	c.notes = SandboxNotes(env.Home, l)
 	c.exports = map[exported]settings.Domain{}
-	var items []component.Item
 	for i, setting := range l.Settings {
 		if sb := l.SandboxOf(setting.Domain); sb >= 0 && l.Sandboxes[sb].State != "readable" {
 			continue
 		}
-		k := exported{setting.CurrentHost, l.FileKey(setting.CurrentHost, setting.Domain)}
-		d, ok := c.exports[k]
-		if !ok {
-			var why string
-			if d, why = exportDomain(setting.CurrentHost, setting.Domain); d == nil {
-				c.macos.Fail(why)
-				c.differing = nil
-				return
-			}
-			c.exports[k] = d
+		d, why := c.export(setting.CurrentHost, setting.Domain)
+		if d == nil {
+			c.macos.Fail(why)
+			c.differing = nil
+			return found, false
 		}
-		current, same := setting.Compare(d)
-		if same {
-			continue
+		mac, repo, item := inspectSetting(setting, d, adoptions)
+		if mac.Drifted {
+			c.differing = append(c.differing, i)
 		}
-		c.differing = append(c.differing, i)
-		item := component.Item{
-			Component: name, Kind: component.Modified, Key: setting.ItemKey(),
-			Current: current, Declared: setting.Declared(), Source: setting.Source, Local: setting.Local,
-			Summary: fmt.Sprintf("%s: %s → %s", setting.Name(), current, setting.Declared()),
+		found.mac = append(found.mac, mac)
+		if repo != nil {
+			found.repo = append(found.repo, *repo)
 		}
-		item.Resolutions, item.Override, item.AdoptAlone = resolutions(setting, d, adoptions)
-		items = append(items, item)
+		found.shown = append(found.shown, component.Shown{ID: mac.ID, Item: item})
 	}
-	c.macos.Found(items)
+	return found, true
 }
 
 // Plan returns only the warnings: plan lists the settings as apply does.
@@ -425,7 +521,7 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 // restarts the apps that read them. A failed write
 // stops none of the rest.
 func (c *Component) Write(x component.Executor, env *component.Env) error {
-	c.check(env, nil)
+	c.check(env)
 	if c.macos.Result == component.Error {
 		return errors.New("could not read the macOS settings: " + c.macos.Detail)
 	}

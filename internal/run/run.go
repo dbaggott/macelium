@@ -91,7 +91,13 @@ func Output(name string, args ...string) (string, int) {
 // Split runs a command with nothing on stdin, and returns its output and
 // its errors apart, each without trailing newlines, and its exit status.
 func Split(name string, args ...string) (stdout, stderr string, status int) {
+	return SplitInput(nil, name, args...)
+}
+
+// SplitInput is Split with stdin on the command's stdin.
+func SplitInput(stdin io.Reader, name string, args ...string) (stdout, stderr string, status int) {
 	cmd := Command(name, args...)
+	cmd.Stdin = stdin
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()

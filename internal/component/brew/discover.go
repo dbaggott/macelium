@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -30,18 +31,15 @@ func newItem(env *component.Env, e entry, summary string) component.Item {
 	item := component.Item{
 		Component: name, Kind: component.Unlisted, Key: e.key(),
 		Current: "installed", Declared: "not listed", Source: env.Brewfile, Summary: summary,
-		Resolutions: []component.Resolution{component.AdoptAll, component.AdoptLocal},
 	}
 	item.Noun = entryNoun(item)
 	return item
 }
 
-// storeApps returns an item for each App Store app in Applications that no
+// storeApps adds an item for each App Store app in Applications that no
 // Brewfile names in any form, less one this Mac ignores and one an installed
-// cask installs, as a cask that took over the App Store's copy does. brew
-// bundle cleanup finds none until a Brewfile lists one, and needs mas.
-func (c *Component) storeApps(env *component.Env, cs *census) []component.Item {
-	var items []component.Item
+// cask installs, as a cask that took over the App Store's copy does.
+func (c *Component) storeApps(env *component.Env, inv *inventory, cs *census) {
 	for _, a := range cs.apps {
 		if a.storeID == "" || a.cask != "" || slices.Contains(appleApps, a.id) || cs.ignores(a) || cs.names(a) {
 			continue
@@ -52,9 +50,8 @@ func (c *Component) storeApps(env *component.Env, cs *census) []component.Item {
 		}
 		item := newItem(env, entry{"App", name}, storeAppLabel+" "+name)
 		c.storeIDs[item.Key] = a.storeID
-		items = append(items, item)
+		inv.addUnlisted(component.Entry{ID: inv.id(entryRef{"mas", name}), Ignore: ignored.Entry("mas", name), Options: "id: " + a.storeID, Stays: true}, item)
 	}
-	return items
 }
 
 // What an App Store app and a VS Code extension are called where a row names
@@ -84,27 +81,27 @@ func storeName(name string) string {
 	return strings.TrimSpace(interpolation.ReplaceAllString(name, "$1"))
 }
 
-// extensions returns an item for each VS Code extension that the Brewfiles,
-// whose text is brewfiles, do not name, in any case, and recorded, the entries
-// this Mac ignores, does not hold, or why brew could not list the extensions.
-func extensions(env *component.Env, brewfiles string, recorded []entryRef) ([]component.Item, string) {
+// extensions adds an item for each VS Code extension that no Brewfile lists
+// and this Mac does not ignore, or returns why brew could not list them.
+func extensions(env *component.Env, inv *inventory) (why string) {
 	out, errs, status := run.Split("brew", "bundle", "dump", "--vscode", "--file=-")
 	if status != 0 {
-		return nil, run.Failure("brew bundle dump --vscode", errs, status)
+		return run.Failure("brew bundle dump --vscode", errs, status)
 	}
-	code := strings.ToLower(withoutComments(brewfiles))
-	var items []component.Item
 	for _, line := range strings.Split(out, "\n") {
 		word, id, ok := simpleEntry(line)
-		if id = strings.ToLower(id); !ok || word != "vscode" || wholeName(id).MatchString(code) || slices.ContainsFunc(recorded, entryRef{word, id}.skippedAs) {
+		id = strings.ToLower(id)
+		e := entryRef{word, id}
+		if !ok || word != "vscode" {
 			continue
 		}
-		item := newItem(env, entry{"VSCode Extension", id}, extensionLabel+" "+id)
-		item.Resolutions = append(item.Resolutions, component.Restore)
-		item.Destructive = true
-		items = append(items, item)
+		if inv.lists(e) {
+			inv.onMac.dumped = append(inv.onMac.dumped, dumpBlock{e, []string{line}})
+			continue
+		}
+		inv.addUnlisted(component.Entry{ID: inv.id(e), Ignore: ignored.Entry(word, id)}, newItem(env, entry{"VSCode Extension", id}, extensionLabel+" "+id))
 	}
-	return items, ""
+	return ""
 }
 
 // wholeName matches name where it is not part of a longer package name.

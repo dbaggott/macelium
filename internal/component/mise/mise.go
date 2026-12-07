@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -58,26 +59,27 @@ func tool(item component.Item) string {
 	return spec
 }
 
-// item returns the drift item of a line mise ls --missing marks missing:
-// the tool, the version, "(missing)", then the config file that requests
-// it and the request as written there, when mise names them. Declared is
-// the request, else the version.
+// item returns the item of a line of mise ls --current: the tool, the
+// version, "(missing)" when it is not installed, then the config file that
+// requests it and the request as written there, when mise names them.
+// Declared is the request, else the version.
 func item(line string) component.Item {
-	fields := strings.Fields(line)
+	// The line of an installed runtime has no mark after its version, or
+	// "(lazy)" for one mise installs on first use.
+	fields := slices.DeleteFunc(strings.Fields(line), func(f string) bool { return f == missingMark || f == "(lazy)" })
 	it := component.Item{
 		Component: name, Kind: component.Missing, Key: "mise:" + line,
 		Current: "not installed", Summary: line,
-		Resolutions: []component.Resolution{component.Restore},
 	}
 	if len(fields) >= 2 {
 		it.Key, it.Declared = "mise:"+fields[0]+"@"+fields[1], fields[1]
 	}
-	if len(fields) >= 4 && fields[2] == "(missing)" {
-		it.Source = fields[3]
+	if len(fields) >= 3 {
+		it.Source = fields[2]
 		it.Local = strings.HasSuffix(filepath.Base(it.Source), ".local.toml")
 	}
-	if len(fields) >= 5 && fields[2] == "(missing)" {
-		it.Declared = fields[4]
+	if len(fields) >= 4 {
+		it.Declared = fields[3]
 	}
 	return it
 }
@@ -120,67 +122,91 @@ func simple(request string) bool {
 	return request != "" && !strings.ContainsAny(request, "[]{}=; \"'")
 }
 
-// resolve sets what an item offers. Every missing runtime can be left
-// uninstalled on this Mac only, through disable_tools. One the global
-// config requests can be left uninstalled on all Macs, by removing its
-// request there. One this Mac's own config requests overrides what the
-// global one requests, if anything: it offers to restore that, removing
-// the local request, and, with nothing requested there, removing the local
-// request is all leaving it uninstalled could mean, so it offers no
-// adoption for all Macs. A local request under a key other than the name
-// mise lists, such as the alias nodejs for node, is not one macelium can
-// find, so the item is not an override: disable_tools still turns it off.
-func resolve(env *component.Env, it *component.Item) error {
-	it.Resolutions = append(it.Resolutions, component.AdoptLocal)
-	switch expand(env.Home, it.Source) {
-	case sharedConfig(env.Home):
-		it.Resolutions = append(it.Resolutions, component.AdoptAll)
-	case localConfig(env.Home):
-		local, err := component.ReadText(localConfig(env.Home))
-		if err != nil {
-			return err
-		}
-		if i, why := request(local, tool(*it)); i < 0 && why == "" {
-			return nil
-		}
-		request, err := requested(env.Home, sharedConfig(env.Home), tool(*it))
-		if err != nil {
-			return err
-		}
-		it.Override = &component.Override{Shared: request}
-		if request != "" {
-			it.Override.Source = sharedConfig(env.Home)
-			it.Resolutions = append(it.Resolutions, component.AdoptAll, component.RestoreShared)
-		}
+// missingMark is how mise ls marks a version that is not installed.
+const missingMark = "(missing)"
+
+// inspect returns an item's entry for this Mac, with whether it has the
+// runtime, and for the state repo, nil when its global config requests none.
+// A missing runtime can be ignored through disable_tools. One this Mac's own
+// config requests is local, and overrides what the global one requests. A
+// local request under a key other than the name mise lists, such as the alias
+// nodejs for node, is not one macelium can find, so it can't be deleted, nor
+// can one in any other file: disable_tools still turns it off.
+func inspect(env *component.Env, it *component.Item, installed bool) (mac component.Entry, repo *component.Entry, err error) {
+	ignore := ignoredTool(tool(*it))
+	mac = component.Entry{ID: it.Key, Value: it.Declared, Absent: !installed, Ignore: ignore}
+	if expand(env.Home, it.Source) == sharedConfig(env.Home) {
+		return mac, &component.Entry{ID: it.Key, Value: it.Declared, Ignore: ignore, CanRemove: true}, nil
 	}
-	return nil
+	mac.Exception = &component.Exception{As: component.AsLocal, Value: it.Declared, Stuck: true}
+	if expand(env.Home, it.Source) != localConfig(env.Home) {
+		return mac, nil, nil
+	}
+	local, err := component.ReadText(localConfig(env.Home))
+	if err != nil {
+		return mac, nil, err
+	}
+	if i, why := request(local, tool(*it)); i < 0 && why == "" {
+		return mac, nil, nil
+	}
+	mac.Exception.Stuck = false
+	shared, err := requested(env.Home, sharedConfig(env.Home), tool(*it))
+	if err != nil {
+		return mac, nil, err
+	}
+	it.Override = &component.Override{Shared: shared}
+	if shared == "" {
+		return mac, nil, nil
+	}
+	it.Override.Source = sharedConfig(env.Home)
+	return mac, &component.Entry{ID: it.Key, Value: shared, Ignore: ignore, CanRemove: true}, nil
 }
 
-// Check lists the runtimes the mise global config requests that are not
-// installed. mise also loads the config files in the current directory and
-// its parents, so it runs from the home directory to keep a project's own
-// requests out. It exits 0 whether or not a version is missing, and marks
-// each one it lists.
+// ignoredTool is a tool ignored on this Mac, which disable_tools records.
+func ignoredTool(tool string) component.Ignored {
+	return component.Ignored{Key: "mise:" + tool, Name: "mise tool " + tool}
+}
+
+// Check compares the runtimes the mise global config, and this Mac's own,
+// request with those installed. mise also loads the config files in the
+// current directory and its parents, so it runs from the home directory to
+// keep a project's own requests out. It leaves out the tools disable_tools
+// names.
 func (c *Component) Check(env *component.Env, _ bool) {
 	c.mise = component.Check{Name: "mise"}
-	out, status := run.Capture(nil, "mise", "-C", env.Home, "ls", "--missing")
+	out, errs, status := run.Split("mise", "-C", env.Home, "ls", "--current")
 	if status != 0 {
-		c.mise.Fail(run.Failure("mise ls --missing", out, status))
+		c.mise.Fail(run.Failure("mise ls --current", strings.TrimSpace(out+"\n"+errs), status))
 		return
 	}
-	var items []component.Item
+	var mac, repo component.Inventory
+	var shown []component.Shown
 	for _, line := range strings.Split(out, "\n") {
-		if !strings.Contains(line, "(missing)") {
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		it := item(line)
-		if err := resolve(env, &it); err != nil {
+		here, there, err := inspect(env, &it, !strings.Contains(line, missingMark))
+		if err != nil {
 			c.mise.Fail(err.Error())
 			return
 		}
-		items = append(items, it)
+		mac = append(mac, here)
+		if there != nil {
+			repo = append(repo, *there)
+		}
+		shown = append(shown, component.Shown{ID: it.Key, Item: it})
 	}
-	c.mise.Found(items)
+	// What can't be read here is a warning of config ignored's.
+	disabled, _ := Disabled(env.Home)
+	for _, t := range disabled {
+		ignore := ignoredTool(t)
+		mac = append(mac, component.Entry{ID: ignore.Key, Absent: true, Ignore: ignore, Exception: &component.Exception{As: component.AsIgnored}})
+		if shared, err := requested(env.Home, sharedConfig(env.Home), t); err == nil && shared != "" {
+			repo = append(repo, component.Entry{ID: ignore.Key, Value: shared, Ignore: ignore, CanRemove: true})
+		}
+	}
+	c.mise.Compare(mac, repo, nil, shown)
 }
 
 // Plan returns nothing: plan lists the runtimes as apply does.

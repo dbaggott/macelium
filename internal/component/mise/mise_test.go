@@ -9,11 +9,11 @@ import (
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 )
 
-// stubMise stubs mise: ls --missing prints missing, and config get prints
+// stubMise stubs mise: ls --current prints missing, and config get prints
 // shared for node, failing as mise does for any other key.
 func stubMise(t *testing.T, missing, shared string) {
 	componenttest.Stub(t, "mise", `case "$*" in
-*"ls --missing") printf '`+missing+`' ;;
+*"ls --current") printf '`+missing+`' ;;
 *'config get'*'tools."node"') printf '%s\n' '`+shared+`' ;;
 *'config get'*) echo 'mise ERROR Key not found: tools' >&2; exit 1 ;;
 esac`)

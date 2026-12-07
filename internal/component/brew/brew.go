@@ -27,9 +27,8 @@ const name = "brew"
 const SelfFormula = "dbaggott/tap/macelium"
 
 var (
-	unmetEntry    = regexp.MustCompile(`(?m)^→ .* needs to be `)
-	unlistedEntry = regexp.MustCompile(`(?m)^Would (uninstall|untap)`)
-	bundleEntry   = regexp.MustCompile(`^(?:→ )?(.*) needs to be (.*?)\.?$`)
+	unmetEntry  = regexp.MustCompile(`(?m)^→ .* needs to be `)
+	bundleEntry = regexp.MustCompile(`^(?:→ )?(.*) needs to be (.*?)\.?$`)
 	// A line starting an entry whose name is a Ruby string. One whose
 	// argument starts with no quote, such as a block's variable, is not.
 	quotedEntryStart = regexp.MustCompile(`^\s*(brew|cask|tap|mas|vscode)\s+["']`)
@@ -106,7 +105,10 @@ type Component struct {
 	// then, and covered those the apps it ignored cover. appRecords are the
 	// keys of the ignored apps that an unlisted cask provides, by the key of
 	// its item.
-	cs                *census
+	cs *census
+	// onMac is what the last Check found Homebrew had installed, or nil when
+	// it could not tell.
+	onMac             *onMac
 	recorded, covered []entryRef
 	appRecords        map[string][]string
 }
@@ -169,7 +171,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.ownersUnknown = ""
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
-	c.cs, c.covered, c.appRecords = nil, nil, map[string][]string{}
+	c.cs, c.onMac, c.covered, c.appRecords = nil, nil, nil, map[string][]string{}
 	recorded, err := ignored.Read(env.Home)
 	c.recorded = entriesOf(recorded)
 	if err != nil {
@@ -190,30 +192,71 @@ func (c *Component) Check(env *component.Env, full bool) {
 		}
 		return
 	}
+	fail := func(err error) {
+		for _, check := range c.Checks() {
+			check.Fail(err.Error())
+		}
+	}
 	l, err := readListing(env)
 	var listed string
 	if err == nil {
 		listed, err = listedText(env)
 	}
+	inv := &inventory{ignored: c.recorded, mac: map[string]*component.Entry{}, repo: map[string]*component.Entry{}, unlisted: map[string]bool{}}
+	var d declarations
 	if err == nil {
-		c.cs = takeCensus(env, listed)
-		c.covered = c.cs.coveredEntries()
-		err = l.leaveApps(c.covered)
+		d, err = readDeclarations(env, l)
+	}
+	if err == nil {
+		inv.shared, err = listNames(d.shared.String())
+	}
+	if err == nil {
+		inv.local, err = listNames(d.local.String())
 	}
 	if err != nil {
-		for _, check := range c.Checks() {
-			check.Fail(err.Error())
-		}
+		fail(err)
+		return
+	}
+	found, installedErr := findInstalled()
+	if installedErr == nil {
+		inv.onMac = found
+	}
+	c.onMac = inv.onMac
+	c.cs = takeCensus(env, listed)
+	// For a listed cask's old name.
+	if c.cs.installed == nil && c.cs.ownersUnknown == "" && slices.ContainsFunc(inv.dumped(), func(b dumpBlock) bool { return b.entry.word == "cask" && !inv.lists(b.entry) }) {
+		c.cs.installed, _ = caskInfo("--installed")
+	}
+	inv.installed = c.cs.installed
+	c.covered = append(c.cs.coveredEntries(), inv.otherNames()...)
+	if err := l.leaveApps(c.covered); err != nil {
+		fail(err)
 		return
 	}
 	brewfiles := l.String()
-	d, missing, why := c.findMissing(env, l)
+	missing, why := c.findMissing(env, d, brewfiles)
 	c.cs.addMissing(missing)
 	if why == "" {
 		why = c.missingIgnored(missing)
 	}
-	c.checkUnlisted(env, listed, c.cs)
-	c.checkMissing(env, d, brewfiles, c.cs, missing, why)
+	inv.leavable = leavable(d)
+	inv.addListed(d)
+	if installedErr == nil {
+		c.addUnlisted(env, inv, c.cs, listedEntries(withoutComments(listed)))
+	}
+	if why == "" {
+		why = c.addMissing(env, inv, d, brewfiles, missing)
+	}
+	inv.addIgnored(c.cs)
+	unlisted, rest := inv.compare()
+	c.unlisted.Keep(unlisted, nil, inv.shown)
+	c.missing.Keep(rest, nil, inv.shown)
+	if installedErr != nil {
+		c.unlisted.Fail(installedErr.Error())
+	}
+	if why != "" {
+		c.missing.Fail(why)
+	}
 	if full {
 		c.checkOutdated(env, brewfiles)
 	}
@@ -223,7 +266,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 // ignores one, or its app. Only one that Ruby lists, as a loop does, is among
 // them: every other was left out of what brew bundle check read.
 func (c *Component) missingIgnored(missing []component.Item) string {
-	for _, e := range append(slices.Clone(c.recorded), c.cs.coveredEntries()...) {
+	for _, e := range slices.Concat(c.recorded, c.covered, c.cs.coveredEntries()) {
 		for _, item := range missing {
 			if word, name, ok := itemEntry(item); ok && e.skippedAs(entryRef{word, name}) {
 				return cannotLeaveOut(e, filepath.Base(item.Source)).Error()
@@ -276,74 +319,41 @@ func checkEntry(s string) entry {
 	return entry{kind, name}
 }
 
-// unlistedEntries takes brew bundle cleanup's output and returns each entry
-// under its "Would uninstall" and "Would untap" headings. Any other line
-// starting "Would " opens a list that is not of entries, such as the cache
-// files `brew cleanup` would remove.
-func unlistedEntries(out string) []entry {
-	var entries []entry
-	kind := ""
-	for _, line := range strings.Split(out, "\n") {
-		switch {
-		case line == "Would uninstall casks:":
-			kind = "cask"
-		case line == "Would uninstall formulae:":
-			kind = "formula"
-		case line == "Would untap:":
-			kind = "tap"
-		case strings.HasPrefix(line, "Would uninstall ") && strings.HasSuffix(line, ":"):
-			kind = strings.TrimSuffix(strings.TrimPrefix(line, "Would uninstall "), ":")
-		case strings.HasPrefix(line, "Would ") || strings.HasPrefix(line, "Run `brew bundle cleanup"):
-			kind = ""
-		case kind != "" && strings.TrimSpace(line) != "":
-			entries = append(entries, entry{kind, line})
+// addUnlisted adds what Homebrew has that no Brewfile lists and this Mac does
+// not ignore, then the apps installed by hand that Homebrew has a cask for, the
+// App Store apps and the VS Code extensions (handApps, storeApps, extensions).
+// named are the entries the Brewfiles' lines start.
+func (c *Component) addUnlisted(env *component.Env, inv *inventory, cs *census, named []entryRef) {
+	add := func(e entry, m component.Entry) {
+		item := newItem(env, e, e.String())
+		word, name, _ := itemEntry(item)
+		ref := entryRef{word, name}
+		m.ID, m.Ignore, m.Options = inv.id(ref), ignored.Entry(word, name), optionsOf(inv.onMac.line(ref))
+		if word == "cask" {
+			item.AdoptAlone = slices.ContainsFunc(cs.apps, func(a macApp) bool { return a.cask == skipName(name) && cs.names(a) })
+			c.appRecords[item.Key] = cs.recordsOf(name)
+		}
+		inv.addUnlisted(m, item)
+	}
+	for _, b := range inv.onMac.dumped {
+		if b.entry.word == "cask" && !inv.lists(b.entry) {
+			add(entry{"cask", b.entry.name}, component.Entry{})
 		}
 	}
-	return entries
-}
-
-// checkUnlisted lists what Homebrew has that neither Brewfile lists, then
-// the apps installed by hand that Homebrew has a cask for, the App Store apps
-// and the VS Code extensions (handApps, storeApps, extensions).
-// Without --force, brew bundle cleanup lists what it would remove and exits
-// 1 only when that includes something to uninstall or untap. Its list of
-// cache files `brew cleanup` would remove leaves the exit status 0, so the
-// status is the signal. The Brewfiles arrive on stdin, so stdin is never a
-// terminal and cleanup cannot ask to go ahead. --formula --cask --tap keeps
-// it to what Homebrew installs, leaving out the package managers it also
-// covers by default (npm, uv, cargo, go, VS Code extensions).
-func (c *Component) checkUnlisted(env *component.Env, brewfiles string, cs *census) {
-	out, status := bundle(brewfiles, "cleanup", "--formula", "--cask", "--tap", "--file=-")
-	var items []component.Item
-	switch {
-	case status == 0:
-	case status == 1 && unlistedEntry.MatchString(out):
-		for _, e := range unlistedEntries(out) {
-			item := component.Item{
-				Component: name, Kind: component.Unlisted, Key: e.key(),
-				Current: "installed", Declared: "not listed", Source: env.Brewfile, Summary: e.String(),
-				Resolutions: []component.Resolution{component.AdoptAll, component.AdoptLocal, component.Restore},
-				Destructive: true,
-			}
-			item.Noun = entryNoun(item)
-			item.AdoptAlone = e.kind == "cask" && slices.ContainsFunc(cs.apps, func(a macApp) bool {
-				return a.cask == skipName(e.name) && cs.names(a)
-			})
-			if e.kind == "cask" {
-				c.appRecords[item.Key] = cs.recordsOf(e.name)
-			}
-			items = append(items, item)
+	for _, f := range inv.onMac.formulae {
+		if !inv.lists(entryRef{"brew", f.FullName}) {
+			add(entry{"formula", f.FullName}, component.Entry{Dependency: !f.onRequest(), NeededBy: inv.onMac.neededBy(f, cs.installed)})
 		}
-	default:
-		c.unlisted.Fail(run.Failure("brew bundle cleanup", out, status))
-		return
 	}
-	items = append(items, c.handApps(env, cs)...)
-	items = append(items, c.storeApps(env, cs)...)
+	for _, b := range inv.onMac.dumped {
+		if b.entry.word == "tap" && !inv.lists(b.entry) && !inv.tapInUse(b.entry.name, named) {
+			add(entry{"tap", b.entry.name}, component.Entry{})
+		}
+	}
+	c.handApps(env, inv, cs)
+	c.storeApps(env, inv, cs)
 	c.editor = run.LookBrewPath(editors...)
-	found, why := extensions(env, brewfiles, c.recorded)
-	c.extensionsFailed = why
-	c.unlisted.Found(append(items, found...))
+	c.extensionsFailed = extensions(env, inv)
 }
 
 // sources tells which Brewfile lists a package: the local one when it
@@ -418,8 +428,18 @@ func (d declarations) keepAll(e entryRef, edit optionEdit) bool {
 	return why == "" && sameOptions(localEdited, sharedEdited)
 }
 
-// findMissing returns what either Brewfile lists that the machine lacks, and
-// what the two declare, or why it could not tell.
+// readDeclarations returns what the two Brewfiles declare.
+func readDeclarations(env *component.Env, l *listing) (declarations, error) {
+	shared, err := component.ReadText(env.Brewfile)
+	if err != nil {
+		return declarations{}, err
+	}
+	local, err := component.ReadText(LocalBrewfile(env.Home))
+	return declarations{parseBrewfile(shared), parseBrewfile(local), l.overridden}, err
+}
+
+// findMissing returns what either Brewfile lists that the machine lacks, or
+// why it could not tell.
 // brew bundle check exits 1 both for an entry the machine does not meet
 // and for a Brewfile it cannot read, so the output tells them apart:
 // --verbose prints a line per unmet entry, whatever it lacks (not
@@ -427,17 +447,8 @@ func (d declarations) keepAll(e entryRef, edit optionEdit) bool {
 // --no-upgrade an installed package with a newer release counts as unmet.
 // check has no filter by entry type, so it covers every kind of entry a
 // Brewfile holds.
-func (c *Component) findMissing(env *component.Env, l *listing) (d declarations, items []component.Item, why string) {
-	sharedText, err := component.ReadText(env.Brewfile)
-	if err != nil {
-		return d, nil, err.Error()
-	}
-	localText, err := component.ReadText(LocalBrewfile(env.Home))
-	if err != nil {
-		return d, nil, err.Error()
-	}
-	d = declarations{parseBrewfile(sharedText), parseBrewfile(localText), l.overridden}
-	out, status := bundle(l.String(), "check", "--no-upgrade", "--verbose", "--file=-")
+func (c *Component) findMissing(env *component.Env, d declarations, brewfiles string) (items []component.Item, why string) {
+	out, status := bundle(brewfiles, "check", "--no-upgrade", "--verbose", "--file=-")
 	switch {
 	case status == 0:
 	case status == 1 && unmetEntry.MatchString(out):
@@ -450,59 +461,68 @@ func (c *Component) findMissing(env *component.Env, l *listing) (d declarations,
 			item := component.Item{
 				Component: name, Kind: component.Missing, Key: "brew:" + rest,
 				Current: "not as listed", Declared: "listed", Source: env.Brewfile, Summary: rest,
-				Resolutions: []component.Resolution{component.Restore},
 			}
 			if m := bundleEntry.FindStringSubmatch(rest); m != nil {
 				e := checkEntry(m[1])
 				item.Key = e.key()
 				item.Noun = entryNoun(item)
 				item.Current = "not " + m[2]
-				item.Source, item.Local = src.ofItem(item, sharedText, e.name)
-				item.Resolutions = missingResolutions(item, m[2])
-				c.overriddenItem(env, d, &item, m[2])
+				item.Source, item.Local = src.ofItem(item, d.shared.String(), e.name)
+				overriddenItem(env, d, &item)
 			}
 			items = append(items, item)
 		}
 	default:
-		return d, nil, run.Failure("brew bundle check --no-upgrade", out, status)
+		return nil, run.Failure("brew bundle check --no-upgrade", out, status)
 	}
-	return d, items, ""
+	return items, ""
 }
 
-// checkMissing lists missing, which findMissing returned, or failed to, for
-// why, settled by what this Mac has of their apps (settleMissing). brew
-// bundle check never compares a pin, so the entries with pin: true that brew
-// has installed but not pinned are found apart.
-func (c *Component) checkMissing(env *component.Env, d declarations, brewfiles string, cs *census, missing []component.Item, why string) {
-	if why != "" {
-		c.missing.Fail(why)
-		return
-	}
-	c.settleMissing(d, cs, missing)
+// addMissing adds missing, which findMissing returned, settled by what this
+// Mac has of their apps (settleMissing), or returns why it could not tell the
+// rest. brew bundle check never compares a pin, so the entries with pin: true
+// that brew has installed but not pinned are found apart.
+//
+// A link or a service this Mac lacks can be kept by rewriting the option of an
+// entry that Brewfile.local overrides, for every Mac when keepAll says so.
+func (c *Component) addMissing(env *component.Env, inv *inventory, d declarations, brewfiles string, missing []component.Item) (why string) {
 	pins, why := c.unpinned(env, d, brewfiles, missing)
 	if why != "" {
-		c.missing.Fail(why)
-		return
+		return why
 	}
-	c.missing.Found(append(missing, pins...))
+	for _, item := range missing {
+		needs := strings.TrimPrefix(item.Current, "not ")
+		absent := strings.HasPrefix(needs, "installed") || needs == "tapped"
+		keep, share := false, false
+		if edit, current, ok := keepEdit(item, needs); ok && item.Override != nil {
+			word, name, _ := leaveEntry(item)
+			c.edits[item.Key], item.Current = edit, current
+			keep, share = true, d.keepAll(entryRef{word, name}, edit)
+		}
+		copies := c.settleMissing(d, c.cs, &item)
+		m := inv.unmet(item, absent, keep, share)
+		if absent {
+			m.CannotFollow = copies.cannot
+			// This Mac has the app, though not from its cask.
+			m.ByHand, m.Absent, m.Stays = copies.byHand, !copies.byHand, true
+		}
+	}
+	for _, item := range pins {
+		word, name, _ := leaveEntry(item)
+		share := !item.Local || item.Override != nil && d.keepAll(entryRef{word, name}, unpinEdit)
+		inv.unmet(item, false, true, share)
+	}
+	return ""
 }
 
-// overriddenItem gives item, an entry brew bundle check says needs to be
-// what needs names, the three values and the choices of an override, when
-// this Mac's own Brewfile overrides the state repo's entry for it: restore
-// the local entry, restore the shared one, and keep this Mac's state. An
-// entry not installed is kept so for this Mac by deleting the local entry
-// and ignoring the shared one, and for every Mac by deleting the shared
-// entry, then the local one once that is published. A link or a service
-// this Mac lacks is kept by rewriting the entry's option (keepAll says
-// when for every Mac).
-func (c *Component) overriddenItem(env *component.Env, d declarations, item *component.Item, needs string) {
+// overriddenItem gives item the three values of an override, when this Mac's
+// own Brewfile overrides the state repo's entry for it.
+func overriddenItem(env *component.Env, d declarations, item *component.Item) {
 	word, name, ok := leaveEntry(*item)
 	if !ok {
 		return
 	}
-	e := entryRef{word, name}
-	override := d.overrides(env, e)
+	override := d.overrides(env, entryRef{word, name})
 	if override == nil {
 		return
 	}
@@ -511,20 +531,6 @@ func (c *Component) overriddenItem(env *component.Env, d declarations, item *com
 	item.Declared = strings.TrimSpace(d.local.line(word, name))
 	if item.Declared == "" {
 		item.Declared = "listed"
-	}
-	item.Resolutions = []component.Resolution{component.Restore, component.RestoreShared}
-	if _, _, writable := itemEntry(*item); writable && (strings.HasPrefix(needs, "installed") || needs == "tapped") {
-		item.Resolutions = append(item.Resolutions, component.AdoptLocal, component.AdoptAll)
-		return
-	}
-	edit, current, ok := keepEdit(*item, needs)
-	if !ok {
-		return
-	}
-	c.edits[item.Key], item.Current = edit, current
-	item.Resolutions = append(item.Resolutions, component.AdoptLocal)
-	if d.keepAll(e, edit) {
-		item.Resolutions = append(item.Resolutions, component.AdoptAll)
 	}
 }
 
@@ -614,40 +620,16 @@ func (c *Component) unpinned(env *component.Env, d declarations, brewfiles strin
 			Summary: label + " " + e.name + " needs to be pinned.",
 		}
 		c.edits[item.Key] = unpinEdit
-		local := d.local.line(e.word, e.name) != ""
-		switch override := d.overrides(env, e); {
-		case override != nil:
-			item.Override, item.Source, item.Local = override, LocalBrewfile(env.Home), true
+		if override := d.overrides(env, e); override != nil {
+			item.Override = override
 			item.Declared = strings.TrimSpace(d.local.line(e.word, e.name))
-			item.Resolutions = []component.Resolution{component.Restore, component.RestoreShared, component.AdoptLocal}
-			if d.keepAll(e, unpinEdit) {
-				item.Resolutions = append(item.Resolutions, component.AdoptAll)
-			}
-		case local:
+		}
+		if item.Override != nil || d.local.line(e.word, e.name) != "" {
 			item.Source, item.Local = LocalBrewfile(env.Home), true
-			item.Resolutions = []component.Resolution{component.Restore, component.AdoptLocal}
-		default:
-			item.Resolutions = []component.Resolution{component.Restore, component.AdoptLocal, component.AdoptAll}
 		}
 		items = append(items, item)
 	}
 	return items, ""
-}
-
-// missingResolutions returns the ways a missing entry can be resolved,
-// given what brew bundle check says it needs to be: restored, and, for an
-// entry the writer edits that is not installed or not tapped, adopted.
-// One that comes from Brewfile.local is adopted only there.
-func missingResolutions(item component.Item, needs string) []component.Resolution {
-	restore := []component.Resolution{component.Restore}
-	absent := strings.HasPrefix(needs, "installed") || needs == "tapped"
-	if _, _, ok := itemEntry(item); !ok || !absent {
-		return restore
-	}
-	if item.Local {
-		return append([]component.Resolution{component.AdoptLocal}, restore...)
-	}
-	return append([]component.Resolution{component.AdoptAll, component.AdoptLocal}, restore...)
 }
 
 // bundleEntries returns the entries in brew bundle check's messages: the

@@ -118,24 +118,32 @@ func (c *Component) Check(env *component.Env, _ bool) {
 		c.guard.Fail(err.Error())
 		return
 	}
-	var items []component.Item
+	var mac, repo component.Inventory
+	var shown []component.Shown
 	for _, hook := range Hooks {
-		item, ok, err := compare(dir, hook, env.Home)
+		item, differs, err := inspect(dir, hook, env.Home)
 		if err != nil {
 			c.guard.Fail(err.Error())
 			return
 		}
-		if ok {
-			items = append(items, item)
+		here := component.Entry{ID: item.Key, Value: item.Declared}
+		if differs {
+			here.Value, here.Absent, here.Edited = item.Current, item.Kind == component.Missing, item.Current == Edited
+			if dir.Foreign != "" || item.Blocked {
+				here.CannotFollow = item.Summary
+			}
 		}
+		mac = append(mac, here)
+		repo = append(repo, component.Entry{ID: item.Key, Value: item.Declared})
+		shown = append(shown, component.Shown{ID: item.Key, Item: item})
 	}
-	c.guard.Found(items)
+	c.guard.Compare(mac, repo, nil, shown)
 }
 
-// compare returns the item for the hook, and whether it differs from what
+// inspect returns the item for the hook, and whether it differs from what
 // this macelium writes. home is the home directory, which the item's
 // summary writes as ~.
-func compare(dir Dir, hook, home string) (component.Item, bool, error) {
+func inspect(dir Dir, hook, home string) (component.Item, bool, error) {
 	path := filepath.Join(dir.Path, hook)
 	item := component.Item{
 		Component: name, Key: "guard:hook:" + hook, Source: path,
@@ -190,7 +198,6 @@ func compare(dir Dir, hook, home string) (component.Item, bool, error) {
 		// Nothing to restore: skipping is the only choice.
 		item.Summary += fmt.Sprintf(" (%s, where macelium writes no hooks: to scan commits and pushes made by hand, put the hook in %s yourself)", dir.Foreign, dir.Path)
 	} else {
-		item.Resolutions = []component.Resolution{component.Restore}
 		item.Silent, item.Alone, item.Blocked = silent, alone, blocked
 		// The secret scan is worth having: a hook asked about alone is
 		// reinstalled unless the answer says otherwise.

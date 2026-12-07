@@ -171,15 +171,26 @@ func (b *brewfile) remove(word, name string) string {
 }
 
 // entryLines returns the lines that list an unlisted item's entry, word and
-// name, in a Brewfile whose entries, read with any before it, are have: the
-// tap's line first when have lacks it, and trusted: true for a formula from
-// a third-party tap, which brew must trust before it loads it. An App Store
+// name, in a Brewfile whose entries, read with any before it, are have: as
+// brew bundle dump writes them, when dumped has them. The tap's comes first
+// when have lacks it, trusting none of keptOut. A formula from a third-party
+// tap has trusted: true, which brew needs before it loads it. An App Store
 // app's has storeID, its ID, after mas's own line when have lacks it.
-func entryLines(storeID, word, name string, have *brewfile) [][2]string {
+func entryLines(dumped *onMac, keptOut []entryRef, storeID, word, name string, have *brewfile) [][2]string {
 	var lines [][2]string
+	lineOf := func(e entryRef) string {
+		line := dumped.line(e)
+		if line == "" {
+			line = e.word + ` "` + e.name + `"`
+		}
+		if e.word == "tap" {
+			return trustOnlyShared(dumpBlock{e, []string{line}}, keptOut)[0]
+		}
+		return line
+	}
 	if word == "mas" {
 		if !have.listsMas() {
-			lines = append(lines, [2]string{"brew", `brew "mas"`})
+			lines = append(lines, [2]string{"brew", lineOf(entryRef{"brew", "mas"})})
 		}
 		return append(lines, [2]string{word, `mas "` + name + `", id: ` + storeID})
 	}
@@ -188,13 +199,57 @@ func entryLines(storeID, word, name string, have *brewfile) [][2]string {
 		tap = name[:strings.LastIndex(name, "/")]
 	}
 	if tap != "" && !have.has("tap", tap) {
-		lines = append(lines, [2]string{"tap", `tap "` + tap + `"`})
+		lines = append(lines, [2]string{"tap", lineOf(entryRef{"tap", tap})})
 	}
-	line := word + ` "` + name + `"`
-	if word == "brew" && tap != "" {
+	if word == "tap" && have.has("tap", name) {
+		// A package from it, added first, brought its line.
+		return lines
+	}
+	line := lineOf(entryRef{word, name})
+	if _, trusts := option(line, "trusted"); word == "brew" && tap != "" && !trusts {
 		line += ", trusted: true"
 	}
 	return append(lines, [2]string{word, line})
+}
+
+// dumpBlock is an entry's line of the dump, after its description's. A line
+// that is no entry has none.
+type dumpBlock struct {
+	entry entryRef
+	lines []string
+}
+
+// The packages a dumped tap's trusted: option names, and each list of them.
+var (
+	tapTrust     = regexp.MustCompile(`, trusted: \{ (.*) \}$`)
+	tapTrustList = regexp.MustCompile(`(\w+): \[([^\]]*)\]`)
+)
+
+// trustOnlyShared returns a tap's lines, its trusted: option naming none of
+// the packages kept local.
+func trustOnlyShared(tap dumpBlock, keptLocal []entryRef) []string {
+	last := len(tap.lines) - 1
+	line := tap.lines[last]
+	m := tapTrust.FindStringSubmatchIndex(line)
+	if m == nil {
+		return tap.lines
+	}
+	words := map[string]string{"formulae": "brew", "casks": "cask"}
+	var lists []string
+	for _, list := range tapTrustList.FindAllStringSubmatch(line[m[2]:m[3]], -1) {
+		names := slices.DeleteFunc(strings.Split(list[2], ", "), func(quoted string) bool {
+			e := entryRef{words[list[1]], tap.entry.name + "/" + strings.Trim(quoted, `"`)}
+			return slices.ContainsFunc(keptLocal, e.same)
+		})
+		if len(names) > 0 {
+			lists = append(lists, list[1]+": ["+strings.Join(names, ", ")+"]")
+		}
+	}
+	line = line[:m[0]]
+	if len(lists) > 0 {
+		line += ", trusted: { " + strings.Join(lists, ", ") + " }"
+	}
+	return append(slices.Clone(tap.lines[:last]), line)
 }
 
 // optionEdit changes an entry's options to say what this Mac has: it

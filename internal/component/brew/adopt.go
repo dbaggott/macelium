@@ -56,7 +56,7 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 			// Brewfile.local is read after the state repo's Brewfile, so a
 			// tap either lists counts.
 			have := parseBrewfile(sharedText + "\n" + local.String())
-			for _, l := range entryLines(c.storeIDs[item.Key], word, name, have) {
+			for _, l := range entryLines(c.onMac, nil, c.storeIDs[item.Key], word, name, have) {
 				local.add(l[0], l[1])
 			}
 			added = append(added, item)
@@ -222,6 +222,29 @@ func (c *Component) Touches(env *component.Env, items []component.Item) []string
 	return []string{rel}
 }
 
+// notShared returns the packages that the state repo's Brewfile, whose text is
+// shared, does not list once items are added to it: those installed, and those
+// in Brewfile.local.
+func (c *Component) notShared(env *component.Env, shared string, items []component.Item) ([]entryRef, error) {
+	local, err := component.ReadText(LocalBrewfile(env.Home))
+	if err != nil {
+		return nil, err
+	}
+	listed := listedEntries(shared)
+	for _, item := range items {
+		if word, name, ok := itemEntry(item); ok && item.Kind == component.Unlisted {
+			listed = append(listed, entryRef{word, name})
+		}
+	}
+	have := listedEntries(local)
+	if c.onMac != nil {
+		for _, b := range c.onMac.dumped {
+			have = append(have, b.entry)
+		}
+	}
+	return slices.DeleteFunc(have, func(e entryRef) bool { return slices.ContainsFunc(listed, e.same) }), nil
+}
+
 // Adopt writes items into the state repo's Brewfile under w's root: an
 // unlisted entry is appended, a missing entry's line deleted, and an entry
 // whose option this Mac does not have has the option rewritten to say
@@ -239,6 +262,10 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 			return nil, err
 		}
 		b := parseBrewfile(text)
+		notShared, err := c.notShared(env, text, items)
+		if err != nil {
+			return nil, err
+		}
 		changed := false
 		for _, item := range items {
 			if edit, ok := c.edits[item.Key]; ok {
@@ -256,7 +283,7 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 				continue
 			}
 			if item.Kind == component.Unlisted {
-				for _, l := range entryLines(c.storeIDs[item.Key], word, name, b) {
+				for _, l := range entryLines(c.onMac, notShared, c.storeIDs[item.Key], word, name, b) {
 					b.add(l[0], l[1])
 				}
 				changed = true

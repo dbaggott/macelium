@@ -22,7 +22,7 @@ local_config() {
 }
 
 # Takes the global config's source file, relative to home/ in the state
-# repo, the global config's content, and the lines mise ls --missing
+# repo, the global config's content, and the lines mise ls --current
 # prints. Makes the state repo holding the source, and the global config,
 # as chezmoi wrote it and manages it, with chezmoi apply copying the source
 # over it.

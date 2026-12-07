@@ -166,15 +166,17 @@ func (c *Component) Check(env *component.Env, _ bool) {
 		c.hooks.Result = component.Skipped
 		return
 	}
-	var items []component.Item
+	var jobs []component.Job
+	var shown []component.Shown
 	var failed []string
 	if pending, err := pendingItem(env); err != nil {
 		failed = append(failed, err.Error())
 	} else if pending != nil {
-		items = append(items, *pending)
+		jobs = append(jobs, component.Job{ID: pendingKey, Name: pending.Summary})
+		shown = append(shown, component.Shown{ID: pendingKey, Item: *pending})
 	}
-	appItems, appFailed := c.checkApps(env)
-	c.hooks.Found(append(items, appItems...))
+	mac, repo, appShown, appFailed := c.checkApps(env)
+	c.hooks.Compare(mac, repo, jobs, append(shown, appShown...))
 	if failed = append(failed, appFailed...); len(failed) > 0 {
 		c.hooks.Fail(strings.Join(failed, "\n"))
 	}
