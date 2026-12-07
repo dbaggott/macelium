@@ -336,15 +336,18 @@ func ansiQuote(s string) string {
 
 // Plan compares this machine with the state repo, prints the difference, or
 // with notify one log line, and returns plan's exit status. With notify, it
-// does nothing but when this Mac's schedule has a check due.
+// does nothing but when this Mac's schedule has a check due, and records the
+// check unless only the fetch failed, which leaves the next tick due.
 func (s *Session) Plan(notifyMode bool) int {
-	if notifyMode && !s.checkDue(time.Now()) {
+	started := time.Now()
+	if notifyMode && !s.checkDue(started) {
 		return 0
 	}
 	s.findCheckout()
 	if s.manifestFailed {
 		if notifyMode {
 			s.printLogLine()
+			s.recordCheck(started)
 		} else {
 			s.printError(s.repoDetail)
 		}
@@ -356,6 +359,9 @@ func (s *Session) Plan(notifyMode bool) int {
 		s.unattended = true
 		s.runChecks(false, component.Checkout, component.Machine)
 		s.printLogLine()
+		if !s.onlyFetchFailed() {
+			s.recordCheck(started)
+		}
 		return s.planStatus()
 	}
 	if s.repo == "" {

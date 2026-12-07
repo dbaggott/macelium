@@ -13,6 +13,13 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.51.5
+
+- A `plan --notify` check that failed only because `git fetch` did, as when the
+  Mac wakes with no network, no longer counts as the last check, so the next
+  hour's tick checks again. Nor does one that was killed partway. Before, the
+  next check could be a day away.
+
 ## 0.51.4
 
 - `restart_on_change` and `sandboxed_app` now match a setting whose domain names

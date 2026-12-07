@@ -139,6 +139,66 @@ test_plan_notify_overwrites_a_last_check_that_does_not_parse_or_is_later_than_no
   done
 }
 
+# Runs plan --notify on the test build, which retries a failed fetch at
+# once, with the state repo's remote away.
+run_notify_offline() {
+  mv "$sandbox/state.git" "$sandbox/away.git"
+  tool=$harness run plan --notify
+  mv "$sandbox/away.git" "$sandbox/state.git"
+  assert_status 1
+  assert_contains "$out" 'git\ fetch'
+}
+
+# Takes the check's exit status once the fetch works. Checks that a check
+# whose fetch alone failed leaves last-check as it was, and the next run due.
+assert_failed_fetch_is_not_recorded() {
+  run_notify_offline
+  [[ ! -e $(last_check) ]] || fail "a failed fetch wrote last-check"
+  checked_ago 5H
+  local before
+  before=$(cat "$(last_check)")
+  run_notify_offline
+  assert_file "$(last_check)" "$before"
+  run plan --notify
+  assert_status "$1"
+  assert_contains "$out" " behind=clean "
+  [[ $(cat "$(last_check)") != "$before" ]] || fail "the check after the failed fetch was not recorded"
+}
+
+test_plan_notify_does_not_record_a_check_whose_fetch_alone_failed() {
+  make_state macelium.conf $'contract 1\n'
+  assert_failed_fetch_is_not_recorded 0
+}
+
+test_plan_notify_does_not_record_a_failed_fetch_with_drift() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_UNLISTED=extra
+  assert_failed_fetch_is_not_recorded 2
+  assert_contains "$out" " brew=drift "
+}
+
+test_plan_notify_records_a_failed_fetch_with_another_failed_check() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo yes\n'
+  run_notify_offline
+  [[ -s $(last_check) ]] || fail "last-check was not written"
+}
+
+test_plan_notify_records_a_refused_manifest() {
+  make_state macelium.conf $'contract 3\n'
+  run plan --notify
+  assert_status 1
+  assert_contains "$out" "manifest=error"
+  [[ -s $(last_check) ]] || fail "last-check was not written"
+}
+
+test_plan_notify_records_a_missing_checkout() {
+  chezmoi_config "$sandbox/gone"
+  run plan --notify
+  assert_status 1
+  assert_contains "$out" " behind=error "
+  [[ -s $(last_check) ]] || fail "last-check was not written"
+}
+
 test_plan_notify_follows_the_schedule_setting() {
   make_state macelium.conf $'contract 1\n'
   run config schedule every 24h
