@@ -152,7 +152,7 @@ test_new_dotfiles_moves_secret_lines_out_of_the_repo() {
   run_tty m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "  ⚠ These 3 lines look like secrets:" "      export GITHUB_TOKEN=…" "      export DB_PASSWORD=…" "      export DB=…" \
-    "which is never committed" "Add the whole file, including those lines  a" "Ignore this file on this Mac  i"
+    "Add this file, with those lines moved to ~/.zshrc.local, which is never" "Add the whole file, including those lines  a" "Ignore this file on this Mac  i"
   [[ $(cat "$HOME/.zshrc.local") == "mine=1"$'\n'"$(sed -n 2,4p "$sandbox/before")" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   assert_mode "$HOME/.zshrc.local" 600
   assert_not_contains "$HOME/.zshrc" hunter2
@@ -176,8 +176,6 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
   [[ $(remote_commits) == "$before" && -z $(git -C "$state" status --porcelain) ]] || fail "declining left something"
 
   # A finding elsewhere in the same commit still stops it.
-  home_file .config/mise/config.toml "[env]"$'\n'"OTHER = \"${token%???}xY9\""$'\n'
-  echo 'file:.config/mise/config.toml' >"$sandbox/ignored"
   home_file .plain "shared"$'\n'
   printf 'shared\n' >"$state/home/dot_plain"
   git -C "$state" add -A
@@ -185,8 +183,6 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
   git -C "$state" push -q
   chezmoi apply "$HOME/.plain"
   echo "OTHER_TOKEN=${token%???}xY9" >>"$HOME/.plain"
-  mkdir -p "$HOME/.config/macelium"
-  cp "$sandbox/ignored" "$HOME/.config/macelium/ignored"
   before=$(remote_commits)
   run_tty e m a y --after "Include these lines?" '' -- "$tool" apply
   assert_status 1
@@ -206,9 +202,7 @@ test_new_dotfiles_adds_a_plain_gitconfig_without_an_identity_in_the_data() {
   work_gitconfig
   local before
   before=$(identity)
-  run_tty m y --after "Git email" me@example.com --after "Commit" y -- "$tool" apply
-  # The review comes before the author is asked for.
-  if ((status != 0)); then run_tty m y y --after "Git email" me@example.com -- "$tool" apply; fi
+  run_tty m y y --after "Git email" me@example.com -- "$tool" apply
   assert_status 0
   assert_contains <(in_repo home/dot_gitconfig) "email = me@example.com"
   [[ ! -e $HOME/.gitconfig.local ]] || fail "wrote ~/.gitconfig.local"
@@ -233,7 +227,7 @@ test_new_dotfiles_uses_the_directory_source_the_repo_has() {
   home_file .config/mise/config.toml $'[tools]\n'
   home_file .config/other $'x\n'
   chmod 700 "$HOME/.config"
-  echo n | chezmoi apply --force "$HOME/.config/other"
+  chezmoi apply --force "$HOME/.config/other"
   run_tty e s m y y -- "$tool" apply
   assert_status 0
   in_repo home/dot_config/mise/config.toml >/dev/null || fail "added: $(git -C "$state" ls-files)"

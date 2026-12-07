@@ -13,6 +13,23 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.56.0
+
+- `plan` and `apply` now find a `~/.zshrc`, `~/.gitconfig` or
+  `~/.config/mise/config.toml` that the state repo doesn't have. `apply` can add
+  it, with the lines that look like secrets moved to `~/.zshrc.local` or
+  `~/.gitconfig.local`, or ignore it.
+- Any file the state repo has can be ignored too, so that this Mac keeps its
+  own. It is recorded as a `file:` line in `~/.config/macelium/ignored`.
+- Adding a whole file, with lines that look like secrets, is asked about again at
+  the commit, which then defaults to no.
+- Besides what gitleaks finds, only a password and a URL with a login now look
+  like a secret, and a password read from a command or a variable doesn't.
+- Before the state repo's `.zshrc` or `.gitconfig` replaces one that macelium
+  hasn't written on this Mac, lines that look like secrets, and your git name
+  and email, go to its `.local` file.
+- A file's choices have new words, such as "Use macelium-state's version".
+
 ## 0.55.0
 
 - `apply`'s choices name the value they use and where it is saved, as in "Use 64,

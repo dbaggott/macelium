@@ -104,10 +104,20 @@ Using the value in `macelium-state`, or saving one there, deletes the one saved 
 
 **A file** shows its diff:
 
-* **Update this Mac from `macelium-state`:** Replaces this Mac's version with the state repo's.
-* **Update `macelium-state` from this Mac:** Commits this Mac's version to the state repo.
-* **Keep this Mac's version on this Mac only:** Offered for lines added to `~/.zshrc` or `~/.gitconfig`, which move to `~/.zshrc.local` or `~/.gitconfig.local`.
-* **Merge both:** Offered for a file edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
+* **Use `macelium-state`'s version:** Replaces this Mac's version with the state repo's. If this Mac's `~/.zshrc` or `~/.gitconfig` is one macelium never wrote, its lines that look like secrets, and a git name or email that differs, are first saved in `~/.zshrc.local` or `~/.gitconfig.local`. `apply` warns about any that can't be moved safely.
+* **Use this Mac's version, and save it in `macelium-state`:** Commits this Mac's version to the state repo.
+* **Move this Mac's added lines to `~/.zshrc.local`**, or **`~/.gitconfig.local`:** Offered when this Mac's version only adds lines, and the state repo's loads that file.
+* **Ignore this file on this Mac:** Keeps this Mac's version, or leaves the file out, whatever the state repo does with it. macelium never writes an ignored file, but a `chezmoi apply` you run by hand does.
+* **Merge both, and save the result in `macelium-state`:** Offered for a file edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
+
+**A file `macelium-state` doesn't have** is shown whole. macelium looks for `~/.zshrc`, `~/.gitconfig` and `~/.config/mise/config.toml`:
+
+* **Add this file to `macelium-state`:** Commits it. `~/.zshrc` and `~/.gitconfig` then load `~/.zshrc.local` and `~/.gitconfig.local` last, for what belongs only on this Mac. `.gitconfig` becomes a template when the state repo has `git_name` and `git_email`, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, or a file that other users would get more access to, can't be added.
+* **Add this file, with those lines moved to `~/.zshrc.local`:** Offered when lines look like secrets and can all be moved safely. They never enter the state repo.
+* **Add the whole file, including those lines:** The commit's review lists them, and defaults to no. Their gitleaks fingerprints go into `.gitleaksignore`.
+* **Ignore this file on this Mac:** Stops suggesting it.
+
+What looks like a secret is whatever [gitleaks](https://github.com/gitleaks/gitleaks) finds, a value given to a name with `PASSWORD` in it, and a URL with a password, such as `https://me:secret@example.com`. A password that is only a variable or a command, such as `$(security find-generic-password …)`, isn't one.
 
 **Skip for now** leaves any item as it is, to show again next time. Whatever goes to `macelium-state` is scanned for secrets with gitleaks, committed and pushed.
 
@@ -209,6 +219,7 @@ Files on one Mac that change what the state repo declares for it alone. They are
 * `ignored` — What macelium ignores on this Mac, whatever the state repo, `Brewfile.local` or `macos.local.sh` lists: a line each, its key, a tab, and a name, which a line you write by hand can leave out. `apply` writes it, and `macelium config ignored` lists it, with the tools in `disable_tools` of mise's `config.local.toml`, and removes what you uncheck. The keys:
   * `brew:wget`, `cask:iterm2`, `tap:me/tap`, `mas:Xcode`, `vscode:me.extension` — A `Brewfile` entry, by its word and name. It is neither reported nor installed, upgraded or removed. Only an entry on a line of its own can be left out; while the `Brewfile` lists it in another form, such as a loop, `plan` exits 1, naming it.
   * `macos:com.apple.dock:autohide` — A macOS setting, by its domain and key. `macos:currentHost:<domain>:<key>` is a `--current-host` one, `macos:com.apple.symbolichotkeys:AppleSymbolicHotKeys:64` the hotkey `64`, and `macos:touch_id_sudo` Touch ID for `sudo`. It is neither compared nor written.
+  * `file:.zshrc` — A dotfile, by its path from your home folder. It is neither compared nor written by macelium, though a `chezmoi apply` run by hand writes it.
   * `app:com.example.app` — A copy of an app that Homebrew doesn't manage, by its bundle ID. Its cask and App Store entries are left out too. It has no effect while an installed cask provides the app. Once the app is gone, it still covers an entry that its bundle ID or name matches.
   * `app-item:example:color` — What the `check` script of the state repo's app `example` reports under the key `color`. It is not reported. The app's `after-apply` hook still runs, with the app's ignored keys in `MACELIUM_IGNORED`, and should leave them alone; macelium doesn't enforce it.
 
