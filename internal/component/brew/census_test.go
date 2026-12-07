@@ -154,13 +154,13 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 					// The entries no brew bundle or take-over may install.
 					var never []string
 					if listed == "cask" || listed == "both" {
-						switch {
-						case here == "absent":
+						switch here {
+						case "absent":
 							want = append(want, missingCask)
-						case here == "the cask's":
-						case here == "by hand":
+						case "the cask's":
+						case "by hand":
 							want = append(want, missingCask+replace)
-						case here == "another cask's":
+						case "another cask's":
 							want = append(want, missingCask+": example-app can't be installed: example-app@beta already provides Example App.")
 							never = append(never, "example-app")
 						default:
@@ -169,11 +169,11 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 						}
 					}
 					if listed == "mas" || listed == "both" {
-						switch {
-						case here == "the App Store's":
-						case here == "absent", here == "the App Store's, without mas":
+						switch here {
+						case "the App Store's":
+						case "absent", "the App Store's, without mas":
 							want = append(want, missingMas)
-						case here == "by hand":
+						case "by hand":
 							want = append(want, missingMas+": Example App can't be installed from the App Store: this Mac already has a copy.")
 							never = append(never, "mas ")
 						default:
