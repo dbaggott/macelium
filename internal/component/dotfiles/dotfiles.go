@@ -43,9 +43,8 @@ type Component struct {
 	// The targets on this Mac that chezmoi never wrote, which differ from
 	// the state repo's.
 	unwritten map[string]bool
-	// What AdoptLocal and Merge left FinishAdopting to write, by target: what
-	// puts back the companion the target's lines went to, and the merge.
-	moved  map[string]func() error
+	// What AdoptLocal and Merge left FinishAdopting to write, by target.
+	moved  map[string]movedLines
 	merged map[string]mergedFile
 }
 
@@ -269,7 +268,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	if stale {
 		x.UI().Step("chezmoi init")
 		if x.Interactive("chezmoi", "init") != 0 {
-			x.Failed("chezmoi init", "it failed")
+			x.Failed(apps.FilesStep, "chezmoi init failed")
 			for _, item := range append(targets, scripts...) {
 				x.NotRun("chezmoi apply " + strings.TrimPrefix(item.Key, "dotfile:"))
 			}
@@ -278,15 +277,15 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	}
 	if len(targets) > 0 {
 		args := []string{"apply", "--force"}
-		switch {
-		case c.appTargets || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)):
+		if c.appTargets || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)) {
 			// A directory's item is the directory alone: what it holds that
 			// differs has items of its own, which may be skipped.
 			args = append(args, "--recursive=false")
 			for _, item := range targets {
 				args = append(args, targetPath(env, item))
 			}
-		case len(scripts) > 0:
+		} else {
+			// Nor any script that the state repo's new commit made pending.
 			args = append(args, "--exclude", "scripts")
 		}
 		x.UI().Step("chezmoi apply")

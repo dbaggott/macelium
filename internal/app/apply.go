@@ -163,11 +163,13 @@ func (s *Session) settleUnpushed() (status int, ok bool) {
 				choices = choices[1:]
 				continue
 			}
+			s.checkoutMoved = true
 			if err := u.Push(s.changeSetUI(), s.stateRepoName(), "run `macelium apply` again"); err != nil {
 				return s.stopBefore(s.pushFailure(err)), false
 			}
 			// The fetch that found them predates the push.
 			s.runChecks(true, component.Checkout)
+			s.useMovedCheckout()
 			return 0, true
 		case 'u':
 			if err := u.Undo(); err != nil {
@@ -177,6 +179,7 @@ func (s *Session) settleUnpushed() (status int, ok bool) {
 				s.println("Undid " + c.ID)
 				s.record("Undid " + c.ID)
 			}
+			s.useMovedCheckout()
 			return 0, true
 		}
 		s.println(s.nothingChanged())
@@ -185,12 +188,19 @@ func (s *Session) settleUnpushed() (status int, ok bool) {
 	}
 }
 
+// useMovedCheckout loads the manifest again, which what moved the checkout
+// may have changed.
+func (s *Session) useMovedCheckout() {
+	s.checkoutMoved = true
+	s.useCheckout(s.repo)
+}
+
 // pushFailure is the problem a push that failed is.
 func (s *Session) pushFailure(err error) *stopError {
 	detail := err.Error()
 	var pe *staterepo.PushError
 	if errors.As(err, &pe) {
-		detail = pe.Output
+		detail = strings.TrimSpace(pe.Output + strings.TrimPrefix(detail, pe.Error()))
 	}
 	return &stopError{first: "couldn't push to " + s.stateRepoName(), detail: detail}
 }
@@ -214,8 +224,7 @@ func (s *Session) updateCheckout() error {
 			return &stopError{"couldn't pull " + s.stateRepoName(), err.Error(), "Commit or discard your changes in " + s.repo + "."}
 		}
 		if changed {
-			// The update may change the manifest.
-			s.useCheckout(s.repo)
+			s.useMovedCheckout()
 		}
 	}
 	return nil

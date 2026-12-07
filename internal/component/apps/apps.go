@@ -64,7 +64,8 @@ func appsHooks(env *component.Env) []string {
 	return hooks
 }
 
-// FilesStep is the step that writes the dotfiles, as its failure names it.
+// FilesStep is the step that writes the dotfiles, as its failure names it,
+// with the file after it for one written on its own.
 const FilesStep = "chezmoi apply"
 
 func hookApp(hook string) string {
@@ -326,7 +327,7 @@ func needsFailed(env *component.Env, hook string, failures []string) bool {
 			return true
 		}
 	}
-	if !slices.Contains(failures, FilesStep) {
+	if !slices.ContainsFunc(failures, func(f string) bool { return strings.HasPrefix(f, FilesStep) }) {
 		return false
 	}
 	specs := watchSpecs(filepath.Join(filepath.Dir(hook), "watches"))

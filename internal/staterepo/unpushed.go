@@ -42,7 +42,7 @@ type Unpushed struct {
 // lacks.
 func FindUnpushed(root string) (*Unpushed, error) {
 	u := &Unpushed{root: root}
-	out, err := u.git("log", "--format=%H%x09%h %s%x09%(trailers:key="+macTrailer+",valueonly,separator=%x2C)", "@{upstream}..HEAD")
+	out, err := u.git("log", "--no-show-signature", "--format=%H%x09%h %s%x09%(trailers:key="+macTrailer+",valueonly,separator=%x2C)", "@{upstream}..HEAD")
 	if err != nil || out == "" {
 		return u, err
 	}
@@ -50,6 +50,9 @@ func FindUnpushed(root string) (*Unpushed, error) {
 	for _, line := range strings.Split(out, "\n") {
 		id, rest, _ := strings.Cut(line, "\t")
 		i := strings.LastIndex(rest, "\t")
+		if i < 0 {
+			return nil, errors.New("git log printed a line that is no commit: " + line)
+		}
 		u.Commits = append(u.Commits, UnpushedCommit{id, rest[:i]})
 		u.Undoable = u.Undoable && rest[i+1:] != ""
 	}
@@ -116,11 +119,11 @@ func (u *Unpushed) Replay() error {
 		return err
 	}
 	// Git needs a committer, which this Mac's git config may not name.
-	name, err := u.git("log", "-1", "--format=%cn")
+	name, err := u.git("log", "--no-show-signature", "-1", "--format=%cn")
 	if err != nil {
 		return err
 	}
-	email, err := u.git("log", "-1", "--format=%ce")
+	email, err := u.git("log", "--no-show-signature", "-1", "--format=%ce")
 	if err != nil {
 		return err
 	}

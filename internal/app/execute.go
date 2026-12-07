@@ -591,7 +591,7 @@ func (e *execution) converge() {
 		return
 	}
 	e.ui().Step(step)
-	if e.interactive("chezmoi", append([]string{"apply", "--force"}, targets...)...) != 0 {
+	if e.interactive("chezmoi", append([]string{"apply", "--force"}, append(targets, "--keep-going")...)...) != 0 {
 		e.recordFailure(apps.FilesStep, "it failed on at least one of "+strings.Join(targets, ", "))
 	}
 }

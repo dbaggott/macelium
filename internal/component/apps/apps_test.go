@@ -106,7 +106,7 @@ func TestAHookThatNeedsAFailedStepIsNotRun(t *testing.T) {
 	env := &component.Env{Repo: repo, Apps: repo + "/apps", StateDir: t.TempDir()}
 	c := New()
 	c.Check(env, false)
-	x := &componenttest.Executor{Failure: []string{"cask me/tap/Figma: download failed", FilesStep + ": it failed"}}
+	x := &componenttest.Executor{Failure: []string{"cask me/tap/Figma: download failed", FilesStep + " /home/.zshrc: it failed"}}
 	if err := c.(component.Restorer).Restore(x, env, componenttest.Items(c)); err != nil {
 		t.Fatal(err)
 	}

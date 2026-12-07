@@ -16,10 +16,14 @@ type stopError struct{ first, detail, fix string }
 func (e *stopError) Error() string { return e.first }
 
 // nothingChanged says what a run that stopped before changing this Mac left:
-// nothing changed, beyond connecting it.
+// nothing changed, beyond connecting it and what was chosen for the
+// checkout's commits.
 func (s *Session) nothingChanged() string {
 	if s.connected {
 		return "This Mac is connected to " + s.stateRepoName() + ". Nothing else was changed."
+	}
+	if s.checkoutMoved {
+		return "Nothing else was changed."
 	}
 	return "Nothing was changed."
 }

@@ -375,3 +375,27 @@ names_this_mac_in_the_commit() {
   assert_not_contains "$STUB_LOG" "sudo"
 }
 test_one_flow_names_this_mac_in_the_commit_by_its_host_name_without_another() { each_command names_this_mac_in_the_commit; }
+
+# git blames the sign-in for an archived repo, which signing in can't fix.
+test_one_flow_names_an_archived_repo_rather_than_the_sign_in() {
+  as=setup
+  differing
+  github_refuses_pushes
+  github_api repos/example/state '{"archived": true, "permissions": {"admin": true, "push": true}}'
+  cp "$root/tests/stubs/gh" "$sandbox/bin/gh"
+  run_as
+  assert_status 1
+  assert_contains "$out" "stopped: github.com/example/state won't accept macelium's pushes"
+  assert_contains "$out" "archived"
+  assert_not_contains "$out" "Sign in to GitHub?"
+}
+
+test_one_flow_reads_a_manifest_that_a_replay_brought() {
+  as=apply
+  failed_push
+  from_another_mac macelium.conf $'contract 99\n'
+  run_as p
+  assert_status 1
+  assert_contains "$out" "is written to contract 99"
+  assert_not_contains "$out" "── Files"
+}

@@ -49,11 +49,6 @@ func (x *Executor) Interactive(name string, args ...string) int {
 func (x *Executor) LoggedStep(_ string, argv ...string) int {
 	return x.Interactive(argv[0], argv[1:]...)
 }
-func (x *Executor) Attempt(name, refusal string, argv ...string) (int, bool) {
-	before := x.Output.Len()
-	status := x.LoggedStep(name, argv...)
-	return status, status != 0 && strings.Contains(x.Output.String()[before:], refusal)
-}
 func (x *Executor) FailedStep(name, why string) {
 	x.UI().Step(name)
 	x.Output.WriteString("Failed: " + why + "\n")
@@ -68,9 +63,12 @@ func (x *Executor) Failures() []string {
 	}
 	return names
 }
-func (x *Executor) LoggedStepOutput(name, input string, argv ...string) (int, string) {
+func (x *Executor) LoggedStepOutput(_ string, stdin io.Reader, argv ...string) (int, string) {
 	before := x.Output.Len()
-	status := x.LoggedStepInput(name, input, argv...)
+	cmd := run.Command(argv[0], argv[1:]...)
+	cmd.Stdin = stdin
+	cmd.Stdout, cmd.Stderr = &x.Output, &x.Output
+	status := run.Status(cmd.Run())
 	return status, x.Output.String()[before:]
 }
 func (x *Executor) LoggedStepInput(_, input string, argv ...string) int {

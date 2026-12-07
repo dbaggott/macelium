@@ -89,8 +89,21 @@ func (s *Session) reach() error {
 	// First, since it never asks for a GitHub password, which GitHub would
 	// refuse, as the fetch would.
 	out, status := s.tryPush(remote, url)
+	// What the forge says is in the way, such as an archived repo, comes before
+	// git's sign-in, which git blames for it.
+	refused := func() error {
+		if onBranch == 0 {
+			if blocked := pushBlocked(url, branch); blocked != nil {
+				return blocked
+			}
+		}
+		if status != 0 {
+			return cannotPush(url, out)
+		}
+		return nil
+	}
 	if status != 0 && signInFailed.MatchString(out) {
-		return cannotPush(url, out)
+		return refused()
 	}
 	s.runChecks(true, component.Checkout)
 	for _, c := range s.components {
@@ -101,17 +114,12 @@ func (s *Session) reach() error {
 		}
 	}
 	if status != 0 {
-		return cannotPush(url, out)
+		return refused()
 	}
 	if err := s.failedCheck(slices.DeleteFunc(slices.Clone(s.components), func(c component.Component) bool { return c.Stage() != component.Checkout })); err != nil {
 		return err
 	}
-	if onBranch == 0 {
-		if blocked := pushBlocked(url, branch); blocked != nil {
-			return blocked
-		}
-	}
-	return nil
+	return refused()
 }
 
 // signInFailed is what git prints for a remote that refused this Mac, rather

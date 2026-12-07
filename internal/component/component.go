@@ -278,15 +278,12 @@ type Executor interface {
 	// LoggedStep runs a command as a step with its output in the step log,
 	// records the step, and returns its exit status.
 	LoggedStep(name string, argv ...string) int
-	// Attempt is LoggedStep for a step the operator is asked about when it
-	// fails with refusal in its output. It reports whether it did, and
-	// records the step as refused then rather than failed.
-	Attempt(name, refusal string, argv ...string) (status int, refused bool)
 	// LoggedStepInput is LoggedStep with input on the command's stdin.
 	LoggedStepInput(name, input string, argv ...string) int
-	// LoggedStepOutput is LoggedStepInput for a step whose failures the
-	// caller records itself, by what the output it returns names.
-	LoggedStepOutput(name, input string, argv ...string) (status int, output string)
+	// LoggedStepOutput is LoggedStep, with stdin on the command's stdin unless
+	// it is nil, for a step whose failures the caller records itself, by what
+	// the output it returns names.
+	LoggedStepOutput(name string, stdin io.Reader, argv ...string) (status int, output string)
 	// FailedStep says that a step failed, for why, and records it.
 	FailedStep(name, why string)
 	// Failed records a failure already shown.

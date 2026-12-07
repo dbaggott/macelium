@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -125,6 +126,26 @@ func TestAdoptLocalPutsTheCompanionBackWhenTheRestoreFails(t *testing.T) {
 				t.Errorf("the companion is %q, want %q", got, *before)
 			}
 		})
+	}
+}
+
+func TestFinishAdoptingLeavesATargetEditedSinceItsLinesWereMoved(t *testing.T) {
+	componenttest.Stub(t, "chezmoi", "exit 0")
+	home := t.TempDir()
+	componenttest.Write(t, home+"/.zshrc", "source ~/.zshrc.local\nexport A=1\n")
+	componenttest.Write(t, home+"/source", "source ~/.zshrc.local\n")
+	item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
+	c, env, x := New().(*Component), &component.Env{Home: home}, &componenttest.Executor{}
+	if _, _, err := c.AdoptLocal(x, env, []component.Item{item}); err != nil {
+		t.Fatal(err)
+	}
+	componenttest.Write(t, home+"/.zshrc", "source ~/.zshrc.local\nexport A=1\nexport NEW=1\n")
+	c.FinishAdopting(x, env, []component.Item{item})
+	if len(x.Failure) != 1 || !strings.Contains(x.Failure[0], editedMeanwhile) {
+		t.Errorf("failed %q", x.Failure)
+	}
+	if _, err := os.Stat(home + "/.zshrc.local"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the companion stays: %v", err)
 	}
 }
 

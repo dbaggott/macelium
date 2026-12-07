@@ -53,6 +53,7 @@ func TestUndoIsOnlyForCommitsMaceliumMadeWithTheirFilesClean(t *testing.T) {
 	if u := unpushed(t, root); len(u.Commits) != 0 {
 		t.Fatalf("%+v", u)
 	}
+	git(t, root, "config", "log.showSignature", "true")
 	commitBrewfile(t, root, "brew \"tree\"\n")
 	write(t, filepath.Join(root, "macelium.conf"), "contract 1\n# mine\n")
 	u := unpushed(t, root)

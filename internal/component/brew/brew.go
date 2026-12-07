@@ -890,7 +890,7 @@ var (
 func (c *Component) runBundle(x component.Executor, step, text string) (failed []entryRef, ok bool) {
 	ok = true
 	for {
-		status, out := x.LoggedStepOutput(step, text, "brew", "bundle", "--file=-")
+		status, out := x.LoggedStepOutput(step, strings.NewReader(text), "brew", "bundle", "--file=-")
 		if status == 0 {
 			return failed, ok
 		}
@@ -1333,7 +1333,8 @@ var _ component.Withholder = (*Component)(nil)
 func (c *Component) Withhold(items []component.Item) {
 	for _, item := range items {
 		word, name, ok := leaveEntry(item)
-		if !ok || word == "vscode" || !slices.Contains([]string{"brew", "cask", "tap", "mas"}, word) {
+		unskippable := word == "mas" && (c.cs == nil || c.cs.masID(name) == "")
+		if !ok || unskippable || !slices.Contains([]string{"brew", "cask", "tap", "mas"}, word) {
 			c.withholdLocal = true
 			continue
 		}

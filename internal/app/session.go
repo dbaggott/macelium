@@ -55,8 +55,9 @@ type Session struct {
 	// Set on plan --notify's run, which no one watches.
 	unattended bool
 	// connected is set once this run has connected this Mac to the state repo,
-	// and selfOffered once it has settled whether to upgrade macelium.
-	connected, selfOffered bool
+	// checkoutMoved once it has pulled, pushed or undone commits, and
+	// selfOffered once it has settled whether to upgrade macelium.
+	connected, checkoutMoved, selfOffered bool
 	// capturedFiles is each file setup's capture took into the state repo on this
 	// run, by its path under the home directory, with its content then, less
 	// those syncCaptured has made match it.

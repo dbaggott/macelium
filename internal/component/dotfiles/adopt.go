@@ -1,6 +1,7 @@
 package dotfiles
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -131,18 +133,29 @@ func localLines(env *component.Env, item component.Item) ([]string, bool) {
 	return added, true
 }
 
+// movedLines is a target whose added lines its companion now has: the target
+// as it was then, and what puts the companion back.
+type movedLines struct {
+	live []byte
+	undo func() error
+}
+
 // AdoptLocal adds the lines a target adds to its source to the target's
 // companion, created with mode 0600, leaving the target, and the shared
 // source, as they are: FinishAdopting takes the lines out of the target.
 func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
 	var written []string
 	var refused []component.Refusal
-	c.moved = map[string]func() error{}
+	c.moved = map[string]movedLines{}
 	for _, item := range items {
 		target := targetPath(env, item)
 		companion, ok := companions[strings.TrimPrefix(item.Key, "dotfile:~/")]
 		if !ok {
 			continue
+		}
+		live, err := os.ReadFile(target)
+		if err != nil {
+			return written, refused, err
 		}
 		added, ok := localLines(env, item)
 		if !ok {
@@ -154,7 +167,7 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 		if err != nil {
 			return written, refused, err
 		}
-		c.moved[target] = undo
+		c.moved[target] = movedLines{live, undo}
 		written = append(written, path)
 	}
 	return written, refused, nil
@@ -171,20 +184,37 @@ func (c *Component) FinishAdopting(x component.Executor, env *component.Env, ite
 		if m, ok := c.merged[target]; ok {
 			c.finishMerge(x, target, m)
 		}
-		undo, ok := c.moved[target]
-		if !ok {
-			continue
-		}
-		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", "apply", "--force", target) != 0 {
-			why := "it failed, so its .local file is as it was"
-			if err := undo(); err != nil {
-				why = "it failed, and its .local file could not be put back: " + err.Error()
-			}
-			x.Failed("chezmoi apply "+target, why)
+		if m, ok := c.moved[target]; ok {
+			c.finishMove(x, target, m)
 		}
 	}
 }
+
+// finishMove writes a target whose lines its companion now has, unless it
+// was edited since. When it can't, it puts the companion back.
+func (c *Component) finishMove(x component.Executor, target string, m movedLines) {
+	why := "it failed"
+	if live, err := os.ReadFile(target); err != nil {
+		why = err.Error()
+	} else if !bytes.Equal(live, m.live) {
+		why = editedMeanwhile
+	} else {
+		x.UI().Step("chezmoi apply")
+		if x.Interactive("chezmoi", "apply", "--force", target) == 0 {
+			return
+		}
+	}
+	if err := m.undo(); err != nil {
+		why += "; its .local file could not be put back: " + err.Error()
+	} else {
+		why += "; its .local file is as it was"
+	}
+	x.FailedStep(apps.FilesStep+" "+target, why)
+}
+
+// editedMeanwhile is why a target edited since its item was decided is not
+// written over.
+const editedMeanwhile = "it was edited while apply ran, so it is left as it is"
 
 // appendLines appends lines to the file at path, creating it with mode
 // 0600. A file already ending with them, as a run that stopped leaves it, is

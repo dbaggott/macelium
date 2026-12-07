@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -265,13 +266,13 @@ func (c *Component) finishMerge(x component.Executor, target string, m mergedFil
 	live, err := os.ReadFile(target)
 	switch {
 	case err != nil:
-		x.FailedStep("Merge into "+target, err.Error())
+		x.FailedStep(apps.FilesStep+" "+target, err.Error())
 	case !bytes.Equal(live, m.live) && !bytes.Equal(live, m.result):
-		x.FailedStep("Merge into "+target, "it was edited while apply ran, so it is left as it is")
+		x.FailedStep(apps.FilesStep+" "+target, editedMeanwhile)
 	default:
 		x.UI().Step("chezmoi apply")
 		if x.Interactive("chezmoi", "apply", "--force", target) != 0 {
-			x.Failed("chezmoi apply "+target, "it failed")
+			x.Failed(apps.FilesStep+" "+target, "it failed")
 			return
 		}
 		fmt.Fprintln(x.Out(), "Merged both sides' edits into "+target)
