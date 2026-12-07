@@ -1,0 +1,6 @@
+#!/bin/bash
+# Prints this Mac's computer name, $STUB_COMPUTER_NAME, or "Test Mac" when
+# that is unset. Empty, it fails, as scutil does with no name set.
+name=${STUB_COMPUTER_NAME-Test Mac}
+[[ -n $name ]] || exit 1
+printf '%s\n' "$name"

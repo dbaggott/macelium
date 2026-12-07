@@ -24,26 +24,25 @@ import (
 var shownLine = regexp.MustCompile(`^(Tapping|Installing|Upgrading) |has failed!$`)
 
 // step is a logged step's command: a program and its arguments, with what
-// it reads on stdin when not the terminal's, or a function run in a copy of
-// the session writing to the step's output, with the name its log gives it.
+// it reads on stdin when not the terminal's.
 type step struct {
 	argv  []string
 	stdin io.Reader
-	fn    func(*Session) bool
-	label string
 }
 
 func command(argv ...string) step { return step{argv: argv} }
 
 func (st step) String() string {
-	if st.fn != nil {
-		return st.label
-	}
 	return strings.Join(st.argv, " ")
 }
 
 func (s *Session) recordStep(name, result string) {
-	s.stepResults = append(s.stepResults, stepResult{name, result})
+	s.stepResults = append(s.stepResults, stepResult{name: name, result: result})
+}
+
+// recordFailure records a step that failed, for why.
+func (s *Session) recordFailure(name, why string) {
+	s.stepResults = append(s.stepResults, stepResult{name, "failed", why})
 }
 
 // useStepLog takes the log for the logged steps that follow.
@@ -119,6 +118,18 @@ func (s *Session) runLoggedStep(name string, st step) int {
 
 // runStepOutput is runLoggedStep, also returning the step's output.
 func (s *Session) runStepOutput(name string, st step) (int, string) {
+	status, output, why := s.runStep(name, st)
+	if status == 0 {
+		s.recordStep(name, "ok")
+	} else {
+		s.recordFailure(name, why)
+	}
+	return status, output
+}
+
+// runStep runs a logged step as runLoggedStep does, recording nothing, and
+// returns its exit status, its output, and why it failed.
+func (s *Session) runStep(name string, st step) (status int, text, why string) {
 	s.ui().Step(fmt.Sprintf("%s (output in %s)", name, s.stepLog))
 	log := s.openStepLog()
 	if log != nil {
@@ -136,43 +147,28 @@ func (s *Session) runStepOutput(name string, st step) (int, string) {
 
 	r, w, err := os.Pipe()
 	if err != nil {
-		s.recordStep(name, "failed")
 		s.printf("Failed: %v\n", err)
-		return 1, ""
+		return 1, "", err.Error()
 	}
-	status := make(chan int, 1)
-	if st.fn != nil {
-		child := s.child(w)
-		go func() {
-			ok := st.fn(child)
-			w.Close()
-			if ok {
-				status <- 0
-			} else {
-				status <- 1
-			}
-		}()
-	} else {
-		cmd := run.Command(st.argv[0], st.argv[1:]...)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, w, w
-		if st.stdin != nil {
-			cmd.Stdin = st.stdin
-		}
-		err := cmd.Start()
-		w.Close()
-		if err != nil {
-			code := 1
-			if errors.Is(err, exec.ErrNotFound) {
-				code = 127
-			}
-			fmt.Fprintf(io.MultiWriter(logOrDiscard(log), s.Out), "%s: %v\n", st.argv[0], err)
-			r.Close()
-			s.recordStep(name, "failed")
-			s.printf("Failed, exit status %d:\n", code)
-			return code, ""
-		}
-		go func() { status <- run.Status(cmd.Wait()) }()
+	ended := make(chan int, 1)
+	cmd := run.Command(st.argv[0], st.argv[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, w, w
+	if st.stdin != nil {
+		cmd.Stdin = st.stdin
 	}
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
+		code := 1
+		if errors.Is(err, exec.ErrNotFound) {
+			code = 127
+		}
+		fmt.Fprintf(io.MultiWriter(logOrDiscard(log), s.Out), "%s: %v\n", st.argv[0], err)
+		r.Close()
+		s.printf("Failed, exit status %d:\n", code)
+		return code, "", err.Error()
+	}
+	go func() { ended <- run.Status(cmd.Wait()) }()
 
 	var output bytes.Buffer
 	lines := make(chan string)
@@ -202,12 +198,10 @@ func (s *Session) runStepOutput(name string, st step) (int, string) {
 	}
 	view.Run(lines)
 	r.Close()
-	code := <-status
+	code := <-ended
 	if code == 0 {
-		s.recordStep(name, "ok")
-		return 0, output.String()
+		return 0, output.String(), ""
 	}
-	s.recordStep(name, "failed")
 	s.printf("Failed, exit status %d:\n", code)
 	// brew's errors start "Error:"; without any, the end of the output says
 	// why.
@@ -233,7 +227,11 @@ func (s *Session) runStepOutput(name string, st step) (int, string) {
 			s.println(hint)
 		}
 	}
-	return code, output.String()
+	why = fmt.Sprintf("it exited %d", code)
+	if len(errorLines) > 0 {
+		why = strings.TrimPrefix(errorLines[0], "Error: ")
+	}
+	return code, output.String(), why
 }
 
 // The App Management pane of System Settings.

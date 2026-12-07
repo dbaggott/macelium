@@ -339,7 +339,7 @@ jobs:
           RULES=$rules AT_REMEDY=$at_remedy REMEDY=1 apply_with "$RUNNER_TEMP/a2-remedy1.log" || status=$?
           [[ $status == 1 ]] || fail "A2: apply exited $status at the first remedy, expected 1"
           # expect's own failures exit 1 too.
-          grep -qF "macelium apply: stopped: nothing was committed" "$RUNNER_TEMP/a2-remedy1.log" || fail "A2: the first remedy did not stop apply"
+          grep -qF "stopped: nothing was committed" "$RUNNER_TEMP/a2-remedy1.log" || fail "A2: the first remedy did not stop apply"
           [[ $(git --git-dir="$remote" rev-parse main) == "$head" ]] || fail "A2: the first remedy pushed"
           RULES=$rules AT_REMEDY=$at_remedy REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
           grep -q '^Secret: *REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"

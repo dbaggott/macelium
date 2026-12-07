@@ -388,28 +388,26 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 }
 
 // AdoptLocal runs each item's app's adopt-local <key> from the checkout,
-// and returns the files the scripts listed as written. One that fails is
-// refused, naming it.
+// and returns the files the scripts listed as written. One that fails
+// is an error naming it, since its value was not saved.
 func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	written, refused := c.runEach(x, env, items, "adopt-local")
-	return written, refused, nil
+	written, err := c.runEach(x, env, items, "adopt-local")
+	return written, nil, err
 }
 
 // DropOverrides runs each item's app's drop-local <key> from the checkout,
-// and returns the files the scripts listed as written. One that fails is
-// refused, naming it.
+// and returns the files the scripts listed as written. One that fails
+// is an error naming it, since its value was not saved.
 func (c *Component) DropOverrides(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	written, refused := c.runEach(x, env, items, "drop-local")
-	return written, refused, nil
+	written, err := c.runEach(x, env, items, "drop-local")
+	return written, nil, err
 }
 
 // runEach runs each item's app's script name with its key, from the
 // checkout, and returns the files they listed as written, a failing
-// script's included, since what it wrote stays, and refuses those whose
-// script fails.
-func (c *Component) runEach(x component.Executor, env *component.Env, items []component.Item, name string) ([]string, []component.Refusal) {
+// script's included, since what it wrote stays. It stops at one that fails.
+func (c *Component) runEach(x component.Executor, env *component.Env, items []component.Item, name string) ([]string, error) {
 	var written []string
-	var refused []component.Refusal
 	for _, item := range items {
 		meta := c.items[item.Key]
 		fmt.Fprintf(x.Out(), "%s: %s %s\n", meta.app, name, meta.key)
@@ -421,10 +419,10 @@ func (c *Component) runEach(x component.Executor, env *component.Env, items []co
 			}
 		}
 		if err != nil {
-			refused = append(refused, component.Refusal{Item: item, Why: err.Error()})
+			return written, err
 		}
 	}
-	return written, refused
+	return written, nil
 }
 
 // runLocal runs an app's adopt-local or drop-local as runScript does, with

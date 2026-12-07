@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,7 +70,7 @@ func TestHashIsTheShellVersions(t *testing.T) {
 func TestItemsCarryEveryField(t *testing.T) {
 	repo := stateRepo(t, map[string]string{"apps/one/after-apply": "true\n"}, "apps")
 	env := &component.Env{Repo: repo, Apps: repo + "/apps", StateDir: t.TempDir()}
-	c := NewComponent()
+	c := New()
 	for _, recorded := range []string{"", "an older hash\n"} {
 		if recorded != "" {
 			componenttest.Write(t, filepath.Join(env.StateDir, "apps-hooks.sha256"), recorded)
@@ -84,14 +85,36 @@ func TestItemsCarryEveryField(t *testing.T) {
 			t.Errorf("%+v: want a restore, from %s", items[0], env.Apps)
 		}
 	}
-	if !Run(&componenttest.Executor{}, env) {
-		t.Fatal("the hook failed")
+	if err := c.(component.Restorer).Restore(&componenttest.Executor{}, env, componenttest.Items(c)); err != nil {
+		t.Fatal(err)
 	}
-	if c.Check(env, false); c.Hooks().Result != component.Clean {
-		t.Errorf("after a run, %+v", c.Hooks())
+	if c.Check(env, false); c.Checks()[0].Result != component.Clean {
+		t.Errorf("after a run, %+v", c.Checks()[0])
 	}
 	if _, err := os.Stat(filepath.Join(env.StateDir, "apps-hooks.sha256")); err != nil {
 		t.Error(err)
+	}
+}
+
+// A hook is not run when the package its app is named for failed, or when
+// the dotfiles did and it watches a file, and the hooks then stay pending.
+func TestAHookThatNeedsAFailedStepIsNotRun(t *testing.T) {
+	repo := stateRepo(t, map[string]string{
+		"apps/figma/after-apply": "true\n", "apps/one/after-apply": "true\n",
+		"apps/two/after-apply": "true\n", "apps/two/watches": "config\n", "config": "x\n",
+	}, "apps", "config")
+	env := &component.Env{Repo: repo, Apps: repo + "/apps", StateDir: t.TempDir()}
+	c := New()
+	c.Check(env, false)
+	x := &componenttest.Executor{Failure: []string{"cask me/tap/Figma: download failed", FilesStep + ": it failed"}}
+	if err := c.(component.Restorer).Restore(x, env, componenttest.Items(c)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"figma's after-apply hook", "two's after-apply hook"}; !slices.Equal(x.Unrun, want) {
+		t.Errorf("not run %q, want %q", x.Unrun, want)
+	}
+	if c.Check(env, false); c.Checks()[0].Result != component.Drift {
+		t.Error("the hooks are no longer pending")
 	}
 }
 

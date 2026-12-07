@@ -109,9 +109,13 @@ func TestAdoptLocalPutsTheCompanionBackWhenTheRestoreFails(t *testing.T) {
 				componenttest.Write(t, home+"/.zshrc.local", *before)
 			}
 			item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
-			written, _, err := New().(*Component).AdoptLocal(&componenttest.Executor{}, &component.Env{Home: home}, []component.Item{item})
-			if err == nil || len(written) != 0 {
+			c, env, x := New().(*Component), &component.Env{Home: home}, &componenttest.Executor{}
+			if written, _, err := c.AdoptLocal(x, env, []component.Item{item}); err != nil || len(written) != 1 {
 				t.Fatalf("written %v, err %v", written, err)
+			}
+			c.FinishAdopting(x, env, []component.Item{item})
+			if len(x.Failure) != 1 {
+				t.Errorf("failed %q", x.Failure)
 			}
 			got, rerr := os.ReadFile(home + "/.zshrc.local")
 			switch {
@@ -121,6 +125,22 @@ func TestAdoptLocalPutsTheCompanionBackWhenTheRestoreFails(t *testing.T) {
 				t.Errorf("the companion is %q, want %q", got, *before)
 			}
 		})
+	}
+}
+
+// A run that stopped before writing the target leaves its lines in both.
+func TestAdoptLocalAddsNoLinesTheCompanionEndsWith(t *testing.T) {
+	home := t.TempDir()
+	componenttest.Write(t, home+"/.zshrc", "source ~/.zshrc.local\nexport A=1\n")
+	componenttest.Write(t, home+"/source", "source ~/.zshrc.local\n")
+	item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
+	for range 2 {
+		if _, _, err := New().(*Component).AdoptLocal(nil, &component.Env{Home: home}, []component.Item{item}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := os.ReadFile(home + "/.zshrc.local"); string(got) != "export A=1\n" {
+		t.Errorf("the companion is %q", got)
 	}
 }
 

@@ -62,11 +62,14 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 			added = append(added, item)
 			localChanged = true
 		case item.Local:
-			if why := local.remove(word, name); why != "" {
-				refused = append(refused, component.Refusal{Item: item, Path: localPath, Why: localPath + ": " + why})
-				continue
+			// A hand edit may have deleted it already.
+			if mentions(local.String(), entryRef{word, name}) {
+				if why := local.remove(word, name); why != "" {
+					refused = append(refused, component.Refusal{Item: item, Path: localPath, Why: localPath + ": " + why})
+					continue
+				}
+				localChanged = true
 			}
-			localChanged = true
 			// The state repo's entry, which the local one overrode, would
 			// apply once it is gone.
 			if item.Override != nil {

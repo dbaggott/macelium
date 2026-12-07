@@ -64,7 +64,7 @@ test_triage_dotfiles_puts_chezmois_entry_back_when_a_secret_stops_the_adoption()
   local entry="--bucket=entryState --key=$HOME/.config/app/plain"
   run_tty e m y "$down" -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "macelium apply: stopped: nothing was committed"
+  assert_contains "$out" "stopped: nothing was committed"
   assert_order "$STUB_LOG" "chezmoi state get $entry" "chezmoi --source $state/home re-add $HOME/.config/app/plain" \
     "chezmoi state set $entry --value=$STUB_CHEZMOI_ENTRY_STATE"
   assert_not_contains "$STUB_LOG" "chezmoi state delete"
@@ -78,7 +78,7 @@ test_triage_dotfiles_deletes_the_entry_re_add_made_when_a_secret_stops_the_adopt
   local entry="--bucket=entryState --key=$HOME/.config/app/plain"
   run_tty m y "$down" -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "macelium apply: stopped: nothing was committed"
+  assert_contains "$out" "stopped: nothing was committed"
   assert_order "$STUB_LOG" "chezmoi state get $entry" "chezmoi --source $state/home re-add $HOME/.config/app/plain" \
     "chezmoi state delete $entry"
   assert_not_contains "$STUB_LOG" "chezmoi state set"

@@ -3,6 +3,7 @@
 package brew
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,12 +75,9 @@ type Component struct {
 	// The editor the last Check listed the extensions of, which a restore
 	// may put another ahead of.
 	editor string
-	// Whether a held-back macelium's own Brewfile line still runs, without
-	// its upgrade (KeepSelfLine), and whether this run's restore runs it on
-	// its own for that, as the other upgrades run.
-	keepSelfLine, selfLineAlone bool
-	// Whether Restore goes on past a step that fails (GoOnPastFailures).
-	goOn bool
+	// Whether Brewfile.local lists an undecided entry that brew bundle can't
+	// be kept from (Withhold), so it isn't run.
+	withholdLocal bool
 	// held are the upgrades apply holds back while it runs the rest.
 	held []entry
 	// edits are the option edits that keep what this Mac has, by the key
@@ -93,6 +91,9 @@ type Component struct {
 	takeOvers     map[string]takeOver
 	keptOut       map[string]keptOut
 	ownersUnknown string
+	// changesApps are the paths of the apps installed by hand that Homebrew takes
+	// over for a cask, by the key of its item.
+	changesApps map[string][]string
 	// heldLate says why each entry that ProtectIgnored added to keptOut was
 	// not installed, by the key of its item.
 	heldLate map[string]string
@@ -150,23 +151,6 @@ func (c *Component) Warnings() []string {
 	return warnings
 }
 
-// Brewfiles returns the state repo's Brewfile and then the machine's local
-// one, less what this Mac ignores, its ignored apps' entries included.
-func Brewfiles(env *component.Env) (string, error) {
-	l, err := readListing(env)
-	if err != nil {
-		return "", err
-	}
-	listed, err := listedText(env)
-	if err != nil {
-		return "", err
-	}
-	if err := l.leaveApps(takeCensus(env, listed).coveredEntries()); err != nil {
-		return "", err
-	}
-	return l.String(), nil
-}
-
 // bundle runs brew bundle with the Brewfiles on stdin.
 func bundle(brewfiles string, args ...string) (string, int) {
 	return run.Capture(strings.NewReader(brewfiles), "brew", append([]string{"bundle"}, args...)...)
@@ -181,7 +165,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.full = full
 	c.edits = map[string]optionEdit{}
 	c.takeOvers, c.keptOut = map[string]takeOver{}, map[string]keptOut{}
-	c.heldLate = map[string]string{}
+	c.heldLate, c.changesApps, c.withholdLocal = map[string]string{}, map[string][]string{}, false
 	c.ownersUnknown = ""
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
@@ -881,44 +865,182 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 // entryRef names a Brewfile entry by its word and name.
 type entryRef struct{ word, name string }
 
+// label names an entry among the failures.
+func (e entryRef) label() string {
+	if e.word == "brew" {
+		return "formula " + e.name
+	}
+	return e.word + " " + e.name
+}
+
+var (
+	// The lines brew bundle prints for an entry that failed.
+	entryFailed = regexp.MustCompile(`(?:^|\s)(?:Installing|Upgrading|Tapping) (\S.*?) has failed!$`)
+	entryRaised = regexp.MustCompile(`Failed to install (\S+): (.*)$`)
+	errorLine   = regexp.MustCompile(`^Error: (.+)$`)
+	// What brew bundle prints when it can't tap a tap no Brewfile lists, which
+	// ends it before it installs anything.
+	tapClone = regexp.MustCompile(`git\b.* clone .*github\.com/([^/\s]+)/homebrew-([^/\s` + "`" + `]+)`)
+)
+
+// runBundle runs brew bundle over text, a Brewfile, as the logged step named
+// step, and records each entry that failed, returning them, and whether it
+// failed. When it ends for a tap it can't reach, it runs again without that
+// tap's entries.
+func (c *Component) runBundle(x component.Executor, step, text string) (failed []entryRef, ok bool) {
+	ok = true
+	for {
+		status, out := x.LoggedStepOutput(step, text, "brew", "bundle", "--file=-")
+		if status == 0 {
+			return failed, ok
+		}
+		ok = false
+		lines := strings.Split(out, "\n")
+		if tap, unreached := unreachedTap(lines, text, failed); len(unreached) > 0 {
+			for _, e := range unreached {
+				x.Failed(e.label(), "Homebrew couldn't add its tap, "+tap)
+			}
+			failed = append(failed, unreached...)
+			c.skipIgnored(unreached)
+			continue
+		}
+		found := failedEntries(lines, text)
+		for _, f := range found {
+			x.Failed(f.label(), f.why)
+			failed = append(failed, f.entryRef)
+		}
+		if len(found) == 0 {
+			x.Failed(step, firstError(lines, "it failed"))
+		}
+		return failed, false
+	}
+}
+
+// unreachedTap returns the tap that lines, brew bundle's output, says could
+// not be cloned, and its formulae and casks in text, less those in failed. It
+// returns none when brew bundle went on to the entries.
+func unreachedTap(lines []string, text string, failed []entryRef) (tap string, entries []entryRef) {
+	for _, line := range lines {
+		if strings.Contains(line, "`brew bundle` failed!") {
+			return "", nil
+		}
+		if m := tapClone.FindStringSubmatch(line); m != nil {
+			tap = strings.ToLower(m[1] + "/" + m[2])
+		}
+	}
+	if tap == "" {
+		return "", nil
+	}
+	for _, line := range strings.Split(text, "\n") {
+		m := entryLine.FindStringSubmatch(line)
+		if m == nil || m[1] != "brew" && m[1] != "cask" {
+			continue
+		}
+		e := entryRef{m[1], m[2] + m[3]}
+		if strings.EqualFold(tapOf(e), tap) && !slices.Contains(failed, e) {
+			entries = append(entries, e)
+		}
+	}
+	return tap, entries
+}
+
+// failedEntry is an entry brew bundle failed to install, and why.
+type failedEntry struct {
+	entryRef
+	why string
+}
+
+// failedEntries returns the entries of text that lines, brew bundle's output,
+// says failed, each with the first message that names it, else the only error.
+// brew's errors can come after the lines they explain.
+func failedEntries(lines []string, text string) []failedEntry {
+	words := map[string]string{}
+	for _, line := range strings.Split(text, "\n") {
+		if m := anyEntryLine.FindStringSubmatch(line); m != nil {
+			words[m[2]+m[3]] = m[1]
+			words[skipName(m[2]+m[3])] = m[1]
+		}
+	}
+	var messages, errs []string
+	for _, line := range lines {
+		if m := errorLine.FindStringSubmatch(line); m != nil {
+			errs = append(errs, m[1])
+			messages = append(messages, m[1])
+		} else if warning, ok := strings.CutPrefix(line, "Warning: "); ok {
+			messages = append(messages, warning)
+		}
+	}
+	var found []failedEntry
+	for _, line := range lines {
+		name, why := "", ""
+		if m := entryFailed.FindStringSubmatch(line); m != nil {
+			name = m[1]
+			if len(errs) == 1 {
+				why = errs[0]
+			}
+			named := wholeName(name)
+			if i := slices.IndexFunc(messages, func(s string) bool { return named.MatchString(strings.TrimSuffix(s, ".")) }); i >= 0 {
+				why = messages[i]
+			}
+		} else if m := entryRaised.FindStringSubmatch(line); m != nil {
+			name, why = m[1], m[2]
+		}
+		if name == "" {
+			continue
+		}
+		word := cmp.Or(words[name], "package")
+		found = append(found, failedEntry{entryRef{word, name}, cmp.Or(why, "it failed to install")})
+	}
+	return found
+}
+
+// firstError returns the first error in lines, a brew command's output, or
+// none.
+func firstError(lines []string, none string) string {
+	for _, line := range lines {
+		if m := errorLine.FindStringSubmatch(line); m != nil {
+			return m[1]
+		}
+	}
+	return none
+}
+
 // install runs brew bundle over each Brewfile, on stdin, each a logged
 // step of its own: the state repo's, then the local one, each less the
 // entries this Mac ignores. It leaves the entries leave names out of both,
 // warning of any it could not leave out that is not in skips, those brew
-// bundle skips (PrepareRestore), nor ignored. A step that fails stops those
-// after it when stop is set. It returns the names of the steps that failed.
-func install(x component.Executor, env *component.Env, stop bool, leave []entryRef, skips map[entryRef]bool) []string {
+// bundle skips (PrepareRestore), nor ignored. It returns the entries that
+// failed, and whether nothing did.
+func (c *Component) install(x component.Executor, env *component.Env, leave []entryRef, skips map[entryRef]bool) (failed []entryRef, ok bool) {
 	if !paths.Exists(env.Brewfile) {
-		return nil
+		return nil, true
 	}
 	const sharedStep = "brew bundle, the state repo's Brewfile"
 	l, err := readListing(env)
 	if err != nil {
 		x.FailedStep(sharedStep, err.Error())
-		return []string{sharedStep}
+		return nil, false
 	}
 	left := map[entryRef]bool{}
-	var failed []string
-	if x.LoggedStepInput(sharedStep, leaveOut(l.shared, leave, left), "brew", "bundle", "--file=-") != 0 {
-		failed = append(failed, sharedStep)
-	}
-	if len(failed) > 0 && stop {
-		return failed
-	}
+	failed, ok = c.runBundle(x, sharedStep, leaveOut(l.shared, leave, left))
 	if paths.IsFile(LocalBrewfile(env.Home)) {
 		const localStep = "brew bundle, this machine's Brewfile.local"
-		if x.LoggedStepInput(localStep, leaveOut(l.local, leave, left), "brew", "bundle", "--file=-") != 0 {
-			failed = append(failed, localStep)
+		if c.withholdLocal {
+			x.NotRun(localStep)
+		} else {
+			localFailed, localOK := c.runBundle(x, localStep, leaveOut(l.local, leave, left))
+			failed, ok = append(failed, localFailed...), ok && localOK
 		}
 	}
 	// readListing has read the record.
 	recorded, _ := ignored.Read(env.Home)
 	for _, e := range leave {
-		if !left[e] && !skips[e] && !slices.ContainsFunc(entriesOf(recorded), e.skippedAs) {
+		unlisted := gone(l.shared, e.name) && gone(l.local, e.name)
+		if !left[e] && !skips[e] && !unlisted && !slices.ContainsFunc(entriesOf(recorded), e.skippedAs) {
 			x.Warn(e.word + ` "` + e.name + `" was not chosen to restore, but is no simple single-line entry of a Brewfile, so brew bundle was not kept from installing it`)
 		}
 	}
-	return failed
+	return failed, ok
 }
 
 // leaveOut returns a Brewfile's text without the simple single-line
@@ -1030,10 +1152,9 @@ func mentions(text string, e entryRef) bool {
 // the unlisted extensions, then the packages, then untaps the unlisted
 // taps. An item chosen to restore the shared value has had this Mac's
 // override removed already, so the Brewfiles say whether its entry is still
-// pinned. A brew bundle that fails stops what comes after it, or,
-// with GoOnPastFailures, only the destructive restores, since what failed
-// to install may be what replaces a package to uninstall. A pin, an uninstall
-// or an untap that fails, each a step of its own, stops nothing.
+// pinned. A step that fails stops none of the rest but the pin of what failed
+// to install, and, when brew bundle did, the destructive restores, since what
+// failed to install may be what replaces a package to uninstall.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	chosen := map[string]bool{}
 	for _, item := range items {
@@ -1073,25 +1194,17 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 			x.Warn(strings.TrimSuffix(item.Summary, ".") + " was not restored: brew bundle would also have restored " + strings.TrimSuffix(why, ".") + ", which was not chosen")
 		}
 	}
-	var failures []string
-	for _, step := range install(x, env, !c.goOn, leave, skips) {
-		failures = append(failures, step+" failed")
+	failed, ok := c.install(x, env, leave, skips)
+	if err := pin(x, env, items, failed); err != nil {
+		x.FailedStep("brew pin", err.Error())
 	}
-	if c.selfLineAlone && (c.goOn || len(failures) == 0) {
-		if _, err := runSelfLine(x, env, "brew bundle, macelium's own line, without its upgrade"); err != nil {
-			failures = append(failures, err.Error())
+	if !ok {
+		for _, item := range items {
+			if item.Kind == component.Unlisted {
+				x.NotRun("uninstall " + item.Summary)
+			}
 		}
-	}
-	if c.goOn || len(failures) == 0 {
-		if err := pin(x, env, items); err != nil {
-			failures = append(failures, err.Error())
-		}
-	}
-	if len(failures) > 0 {
-		if slices.ContainsFunc(items, func(item component.Item) bool { return item.Kind == component.Unlisted }) {
-			failures = append(failures, "nothing was uninstalled or untapped")
-		}
-		return errors.New(strings.Join(failures, "; "))
+		return nil
 	}
 	// First, while the editor that uninstalls them is there.
 	c.uninstallExtensions(x, items)
@@ -1115,8 +1228,9 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 }
 
 // pin runs brew pin for each pin item of items whose entry the Brewfiles
-// still list with pin: true, going on past one that fails.
-func pin(x component.Executor, env *component.Env, items []component.Item) error {
+// still list with pin: true, and is not in failed, going on past one that
+// fails.
+func pin(x component.Executor, env *component.Env, items []component.Item, failed []entryRef) error {
 	type pinning struct {
 		entry entryRef
 		flag  string
@@ -1142,6 +1256,10 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 			continue
 		}
 		argv := []string{"brew", "pin", p.flag, p.entry.name}
+		if slices.ContainsFunc(failed, p.entry.skippedAs) {
+			x.NotRun(strings.Join(argv, " "))
+			continue
+		}
 		x.LoggedStep(strings.Join(argv, " "), argv...)
 	}
 	return nil
@@ -1157,18 +1275,26 @@ func pin(x component.Executor, env *component.Env, items []component.Item) error
 // leave out and a brew bundle that a state repo's script runs.
 // With macelium held back, it also leaves macelium out of every brew
 // bundle, under both names a Brewfile may write for it, its full name and
-// its short one, unless its line is kept (KeepSelfLine): then no upgrade
-// running already holds it back, and with upgrades running, Restore runs
-// its line on its own, without them.
+// its short one. When upgrades run, it leaves out what no Brewfile listed at
+// the check: one listed since is installed, and its upgrade was not offered.
 func (c *Component) PrepareRestore(upgrade bool) {
 	noUpgrade := !upgrade || len(c.outdated.Items) == 0
 	if noUpgrade {
 		os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
 	}
-	c.selfLineAlone = c.heldBack && c.keepSelfLine && !noUpgrade
 	var formulae, casks []string
-	if c.heldBack && (!c.keepSelfLine || !noUpgrade) {
+	if c.heldBack {
 		formulae = append(formulae, selfName, SelfFormula)
+	}
+	if !noUpgrade {
+		for _, item := range c.unlisted.Items {
+			switch word, name, _ := itemEntry(item); word {
+			case "brew":
+				formulae = append(formulae, name)
+			case "cask":
+				casks = append(casks, name)
+			}
+		}
 	}
 	if upgrade {
 		for _, e := range c.held {
@@ -1200,8 +1326,25 @@ func (c *Component) PrepareRestore(upgrade bool) {
 	c.skipIgnored(append(slices.Clone(c.recorded), c.covered...))
 }
 
-// skipIgnored has every brew bundle from here on skip entries, which this Mac
-// ignores. brew bundle has no skip list for VS Code extensions, and its lists
+var _ component.Withholder = (*Component)(nil)
+
+// Withhold keeps items' entries out of every brew bundle from here on, or,
+// when there is no skip list for one, has Restore not run Brewfile.local.
+func (c *Component) Withhold(items []component.Item) {
+	for _, item := range items {
+		word, name, ok := leaveEntry(item)
+		if !ok || word == "vscode" || !slices.Contains([]string{"brew", "cask", "tap", "mas"}, word) {
+			c.withholdLocal = true
+			continue
+		}
+		e := entryRef{word, name}
+		c.keptOut[item.Key] = keptOut{entryRef: e, as: e.bundleName()}
+		c.skipIgnored([]entryRef{e})
+	}
+}
+
+// skipIgnored has every brew bundle from here on skip entries, as those this
+// Mac ignores. brew bundle has no skip list for VS Code extensions, and its lists
 // are split at spaces, so an App Store app goes by its ID.
 func (c *Component) skipIgnored(entries []entryRef) {
 	for _, e := range entries {
@@ -1215,14 +1358,11 @@ func (c *Component) skipIgnored(entries []entryRef) {
 	}
 }
 
-// KeepSelfLine has a held-back macelium's Brewfile line still run, held
-// back from its upgrade alone: setup's, whose line starts the drift check's
-// service on a new Mac.
-func (c *Component) KeepSelfLine() { c.keepSelfLine = true }
-
-// GoOnPastFailures has Restore go on past a step that fails: setup's, so
-// that one bad cask leaves the rest of a new Mac set up.
-func (c *Component) GoOnPastFailures() { c.goOn = true }
+// ListsSelf reports whether item is macelium's own entry.
+func ListsSelf(item component.Item) bool {
+	word, name, ok := leaveEntry(item)
+	return ok && word == "brew" && (name == selfName || name == SelfFormula)
+}
 
 // StartSelfService starts macelium's own service, the drift check, through
 // its Brewfile line, upgrading nothing, and reports whether it did: not

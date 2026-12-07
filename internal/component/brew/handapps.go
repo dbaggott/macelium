@@ -50,6 +50,7 @@ func (c *Component) handApps(env *component.Env, cs *census) []component.Item {
 			continue
 		}
 		c.takeOvers[key] = takeOver{m.cask.Token, pathsOf(apps)}
+		c.changesApps[key] = pathsOf(apps)
 		c.keptOut[key] = keepOutCask(m.cask.Token)
 		items = append(items, handItem(env, m, apps))
 	}

@@ -1,16 +1,13 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"regexp"
-	"strconv"
+	"slices"
 	"strings"
-	"syscall"
 
+	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
@@ -20,116 +17,8 @@ import (
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
-// Listing it needs Full Disk Access: it holds the system's privacy database.
-const fullDiskAccessProbe = "/Library/Application Support/com.apple.TCC"
-
-var caskName = regexp.MustCompile(`^[[:alnum:]@._/+-]+$`)
-
 func (s *Session) setupLog() string {
 	return filepath.Join(s.home, "Library/Logs/macelium-setup.log")
-}
-
-// terminalApp returns the name of the app running this process, from the
-// bundle identifier macOS puts in its environment.
-func terminalApp() string {
-	if id := os.Getenv("__CFBundleIdentifier"); id != "" {
-		out, _ := run.Output("mdfind", "kMDItemCFBundleIdentifier == '"+id+"'")
-		if path := strings.SplitN(out, "\n", 2)[0]; path != "" {
-			return strings.TrimSuffix(filepath.Base(path), ".app")
-		}
-	}
-	return "your terminal app"
-}
-
-// appsToAdopt returns the path of each app brew bundle would adopt, of the
-// casks brewfiles lists (brew.AppsToAdopt). It returns why when the casks
-// cannot be read.
-func (s *Session) appsToAdopt(brewfiles string) ([]string, string) {
-	cmd := run.Command("brew", "bundle", "list", "--cask", "--file=-")
-	cmd.Stdin = strings.NewReader(brewfiles)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, failureOf("brew bundle list --cask", stderr.String(), err)
-	}
-	var casks []string
-	for _, line := range strings.Split(string(out), "\n") {
-		if caskName.MatchString(line) {
-			casks = append(casks, line)
-		}
-	}
-	return brew.AppsToAdopt(casks)
-}
-
-// failureOf describes a command that failed, from its errors, or from how
-// it failed when it printed none.
-func failureOf(command, stderr string, err error) string {
-	if stderr = strings.TrimRight(stderr, "\n"); stderr != "" {
-		return stderr
-	}
-	return run.Failure(command, err.Error(), run.Status(err))
-}
-
-// mayChangeApp fails when macOS's App Management protection refuses this
-// process a change inside the app's bundle. A refusal by ownership is left
-// to the sudo that brew runs.
-func (s *Session) mayChangeApp(app string, problem func(string)) bool {
-	probe := filepath.Join(app, "Contents", ".macelium-setup-probe")
-	if err := os.Mkdir(probe, 0o755); err != nil {
-		return !errors.Is(err, syscall.EPERM)
-	}
-	if os.Remove(probe) != nil {
-		problem("Could not remove " + probe + ", made to check App Management: remove it by hand.")
-	}
-	return true
-}
-
-// checkPreflight changes nothing. It returns what needs fixing before the
-// setup can run, each problem and its fix a paragraph.
-func (s *Session) checkPreflight() string {
-	var problems []string
-	problem := func(p string) { problems = append(problems, p+"\n") }
-	terminal := terminalApp()
-	if !run.Lookable("chezmoi") {
-		problem("chezmoi is not installed: `brew install chezmoi`.")
-	}
-	if paths.Exists(s.stateBrewfile) {
-		if brewfiles, err := brew.Brewfiles(s.env()); err != nil {
-			problem(err.Error())
-		} else if apps, why := s.appsToAdopt(brewfiles); why != "" {
-			problem("Could not list the apps Homebrew would take over, to check that it may:\n" + why)
-		} else {
-			blocked := ""
-			for _, app := range apps {
-				if !s.mayChangeApp(app, problem) {
-					blocked += "  " + strings.TrimSuffix(filepath.Base(app), ".app") + "\n"
-				}
-			}
-			if blocked != "" {
-				problem("These apps are pre-installed and Homebrew needs to take over installation:\n\n" + blocked +
-					"\nYou can resolve this in one of two ways:\n\n" +
-					"  1. uninstall them by deleting them from /Applications (your user data will be preserved and Homebrew will install fresh copies)\n" +
-					"  2. grant " + terminal + " \"App Management\" permission (via " + appManagementSettings + "), and keep it: `macelium apply` needs it to upgrade apps too")
-			}
-		}
-	}
-	if paths.Exists(s.stateSettings) {
-		l, why := s.loadSettings()
-		if l == nil {
-			problem(why)
-		} else {
-			var sandboxed []string
-			for _, sb := range l.Sandboxes {
-				sandboxed = append(sandboxed, sb.App)
-			}
-			if _, err := os.ReadDir(fullDiskAccessProbe); len(sandboxed) > 0 && err != nil {
-				problem("The settings list has settings for " + strings.Join(sandboxed, ", ") + ", which macOS sandboxes, so reading and writing them needs Full Disk Access:\n\n" +
-					"  grant " + terminal + " \"Full Disk Access\" permission (via System Settings → Privacy & Security → Full Disk Access)")
-			}
-		}
-	}
-	return strings.Join(problems, "\n")
 }
 
 // loadSettings reads the settings lists, or returns why it can't.
@@ -155,54 +44,6 @@ func (s *Session) checkFileVault() {
 		"best practice. If you want it, enable it through System Settings. Macelium will",
 		"work either way, and you can enable it after this process completes.")
 	s.warn("FileVault is off: enable it through System Settings → Privacy & Security → FileVault if you want it.")
-}
-
-// startSudo asks for the password once for macelium's own steps, and keeps
-// sudo's credentials fresh until the bootstrap ends, returning what stops
-// the keeping. Homebrew discards them the first time a brew process needs
-// sudo, so a cask that runs sudo asks again.
-func (s *Session) startSudo() (func(), bool) {
-	s.println()
-	s.println("Macelium will now configure your computer according to your specifications. This")
-	s.println("includes installing your Homebrew-managed applications and, depending on what you")
-	s.println("are installing, this may take a long time. You'll be prompted to enter your")
-	s.println("password one or more times as part of installation.")
-	s.println()
-	if s.interactive("sudo", "-v") != 0 {
-		return nil, false
-	}
-	// The keeper is off the terminal, since under use_pty, sudo's default,
-	// sudo relays the terminal's input to the command it runs, away from
-	// the step reading it. It is outside this process's tree, where a logged
-	// step's display would take its sudo for one asking for a password.
-	keeper := fmt.Sprintf(`while kill -0 %d 2>/dev/null; do sudo -n -v; sleep 50; done </dev/null >/dev/null 2>&1 & echo $!`, os.Getpid())
-	out, status := run.Output("sh", "-c", keeper)
-	pid, err := strconv.Atoi(out)
-	if status != 0 || err != nil {
-		return func() {}, true
-	}
-	kill := func() {
-		if p, err := os.FindProcess(pid); err == nil {
-			_ = p.Kill()
-		}
-	}
-	// An interrupt ends bootstrap with the keeper stopped, as a return does.
-	interrupted := make(chan os.Signal, 1)
-	signal.Notify(interrupted, os.Interrupt, syscall.SIGTERM)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case sig := <-interrupted:
-			kill()
-			os.Exit(128 + int(sig.(syscall.Signal)))
-		case <-done:
-		}
-	}()
-	return func() {
-		signal.Stop(interrupted)
-		close(done)
-		kill()
-	}, true
 }
 
 // printInitNotes prints the state repo's notes on chezmoi init's questions,
@@ -328,12 +169,13 @@ func (s *Session) connect() bool {
 		return false
 	}
 	s.recordStep(step, "ok")
+	s.connected = true
 	// The hooks scan commits and pushes made by hand in the checkout. What
 	// installing them prints is shown only when one was not installed.
 	var out strings.Builder
 	switch skipped, err := guard.NewComponent().Install(s.child(&out).executor(), s.env()); {
 	case err != nil:
-		s.recordStep("Guard hooks", "failed")
+		s.recordFailure("Guard hooks", err.Error())
 		s.println(out.String() + "Guard hooks failed: " + err.Error())
 	case skipped:
 		s.recordStep("Guard hooks", "skipped")
@@ -342,10 +184,12 @@ func (s *Session) connect() bool {
 	return true
 }
 
-// Bootstrap sets up this Mac from the checkout of an existing state repo:
-// it connects this Mac to it, then goes through what differs as apply does
-// (setupApply), and changes this Mac only once it has the go-ahead.
+// Bootstrap sets up this Mac from the checkout of an existing state repo: it
+// reaches the repo, signing in to GitHub when pushing needs that, connects
+// this Mac to it, then runs what apply runs (reconcile). setup has offered a
+// newer macelium already.
 func (s *Session) Bootstrap(checkout string) int {
+	s.selfOffered = true
 	if !s.openCheckout(checkout) {
 		return 1
 	}
@@ -353,16 +197,24 @@ func (s *Session) Bootstrap(checkout string) int {
 	if !s.requireIgnored() {
 		return 1
 	}
-	s.println("Checking what setup needs from macOS...")
-	if problems := s.checkPreflight(); problems != "" {
-		fmt.Fprintf(s.Err, "\n%s", problems)
-		return 1
+	if err := s.reachOrSignIn(); err != nil {
+		return s.stopBefore(err)
 	}
 	s.checkFileVault()
 	if !s.connect() {
 		return 1
 	}
-	return s.setupApply()
+	end := s.reconcile()
+	switch {
+	case end.finished:
+		return s.finishSetup(end.decisions)
+	case end.status == 0:
+		s.println("This Mac is connected to " + s.stateRepoName() + ": run `macelium apply` to go on.")
+		if s.failedSteps() > 0 {
+			return 1
+		}
+	}
+	return end.status
 }
 
 // failedSteps counts the steps that failed.
@@ -376,24 +228,29 @@ func (s *Session) failedSteps() int {
 	return n
 }
 
-// finishSetup lists the steps and how each ended, and the manual steps,
-// then says how setup ended: failed when a step did, or stopped, as
-// execute does, having said why.
-func (s *Session) finishSetup(stopped bool) int {
-	s.ui().Rule("Steps")
-	for _, r := range s.stepResults {
-		s.printf("  %-7s %s\n", r.result, r.name)
+// finishSetup starts macelium's drift check, unless decisions skipped its
+// entry, then lists the manual steps and says how setup ended.
+func (s *Session) finishSetup(decisions []decision) int {
+	skipped := slices.ContainsFunc(decisions, func(d decision) bool { return d.choice == component.Skip && brew.ListsSelf(d.item) })
+	started := false
+	if !skipped && paths.Exists(s.stateBrewfile) {
+		failed := s.failedSteps()
+		var err error
+		if started, err = brew.StartSelfService(s.executor(), s.env()); err != nil && s.failedSteps() == failed {
+			s.recordFailure("Starting macelium's drift check", err.Error())
+		}
 	}
-	failed := s.failedSteps()
 	s.ui().Rule("Manual steps")
 	for _, line := range s.remaining() {
 		s.println("  - " + line)
 	}
 	s.printWarnings()
 	s.println()
-	if failed > 0 || stopped {
-		s.printf("Setup finished with %d failed: fix what is shown above, or in %s, and run `macelium setup` again; what is done is not done again.\n", max(failed, 1), s.setupLog())
-		s.recordEnd(fmt.Sprintf("Outcome: %d failed.", max(failed, 1)))
+	if started {
+		s.println("macelium will check for drift in the background.")
+	}
+	if s.failedSteps() > 0 {
+		s.printFailures()
 		return 1
 	}
 	s.printOutcome("Setup complete")

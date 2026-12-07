@@ -477,9 +477,8 @@ func (u *setup) findRepo(anonymous bool) bool {
 }
 
 // cloneAndBootstrap clones the state repo to the path, unless it already
-// holds the clone, and sets this Mac up from it, then offers the GitHub
-// sign-in when offerSignIn is set.
-func (u *setup) cloneAndBootstrap(offerSignIn, cloned bool) int {
+// holds the clone, and sets this Mac up from it.
+func (u *setup) cloneAndBootstrap(cloned bool) int {
 	if cloned {
 		u.ui().Done("Clone: " + u.path + " is already a clone of " + u.name)
 	} else {
@@ -489,36 +488,19 @@ func (u *setup) cloneAndBootstrap(offerSignIn, cloned bool) int {
 			return 1
 		}
 	}
-	return u.setUpFrom(offerSignIn)
+	return u.setUpFromPath()
 }
 
-// setUpFrom sets this Mac up from the checkout at the path, then offers the
-// GitHub sign-in when offerSignIn is set.
-func (u *setup) setUpFrom(offerSignIn bool) int {
+// setUpFromPath sets this Mac up from the checkout at the path.
+func (u *setup) setUpFromPath() int {
 	u.ui().Step("Setting up this Mac from " + u.path)
-	if status := bootstrapCheckout(u.Session, u.path); status != 0 {
-		return status
-	}
-
-	// The Mac is set up by now, so end-of-file is a no, and a failed sign-in
-	// is reported, not a failure.
-	if offerSignIn && !u.forge.SignedIn() {
-		if u.confirm("Sign in to GitHub with gh, so you can push changes from this machine?", true) == 0 {
-			if !u.signIn(false) {
-				u.ui().Note("GitHub sign-in: failed; run gh auth login and gh auth setup-git to push from this machine")
-			}
-		} else {
-			u.ui().Note("GitHub sign-in: skipped; run gh auth login and gh auth setup-git to push from this machine")
-		}
-	}
-	return 0
+	return bootstrapCheckout(u.Session, u.path)
 }
 
 // cloneAskedPath is the guided form's clone: it offers the clone at
 // clonePath when there is one, unless it is the one being replaced or a
 // clone found on this Mac was turned down, else asks the path, then clones
-// and bootstraps, offering the sign-in after when GitHub read the repo
-// without one.
+// and bootstraps.
 func (u *setup) cloneAskedPath() int {
 	if !u.declined {
 		u.path = u.clonePath()
@@ -529,7 +511,7 @@ func (u *setup) cloneAskedPath() int {
 				return 1
 			}
 			if yes {
-				return u.cloneAndBootstrap(u.public, true)
+				return u.cloneAndBootstrap(true)
 			}
 		}
 	}
@@ -539,9 +521,9 @@ func (u *setup) cloneAskedPath() int {
 	u.readPathState()
 	switch u.pathState {
 	case "empty":
-		return u.cloneAndBootstrap(u.public, false)
+		return u.cloneAndBootstrap(false)
 	case "named":
-		return u.cloneAndBootstrap(u.public, true)
+		return u.cloneAndBootstrap(true)
 	}
 	u.printError(u.path + " holds something other than a clone of " + u.name + ": run macelium setup again and answer another path")
 	return 1
@@ -881,8 +863,7 @@ func (u *setup) fromThisMac() (int, bool) {
 				return 0, false
 			}
 			u.path = checkout
-			u.forge, _ = forgeOf(origin)
-			return u.setUpFrom(u.forge != nil), true
+			return u.setUpFromPath(), true
 		}
 	}
 
@@ -926,8 +907,7 @@ func (u *setup) fromThisMac() (int, bool) {
 		return 0, false
 	}
 	u.path = clone.path
-	u.forge, _ = forgeOf(clone.origin)
-	return u.setUpFrom(u.forge != nil), true
+	return u.setUpFromPath(), true
 }
 
 // confirmSignedIn, with gh signed in already, says as whom, and asks
@@ -1089,17 +1069,15 @@ func (s *Session) Setup(args []string) int {
 
 	// A GitHub repo is probed over HTTPS, whatever form names it, since that
 	// is what an anonymous read and gh's sign-in both use.
-	offerSignIn := false
 	if u.forge == nil {
 		if !cloned {
 			u.tellSignIn(u.host)
 		}
 	} else if _, ok := u.forge.ReadRefs(u.repoPath, false); ok {
-		s.ui().Done("GitHub sign-in: not needed, git can read " + u.name)
-		offerSignIn = true
+		s.ui().Done("git can read " + u.name)
 	} else if !u.signIn(false) {
 		s.printStopped("git can't read " + u.name + " without a GitHub sign-in")
 		return 1
 	}
-	return u.cloneAndBootstrap(offerSignIn, cloned)
+	return u.cloneAndBootstrap(cloned)
 }

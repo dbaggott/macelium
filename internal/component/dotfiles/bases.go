@@ -205,21 +205,16 @@ func merge(base, target, source string) (merged []byte, conflicts int, err error
 	return out.Bytes(), 0, nil
 }
 
-// Merge writes to this Mac each item's merge of the edits it and its
-// source made since the last sync, for Adopt to adopt, refusing an item
-// Adopt would refuse, or whose sides no longer merge or whose base is no
-// longer found. undo puts the targets written back as they were, but for
-// a merge that is the source as it is: that file now holds both sides'
-// edits, and adopting it changes nothing.
-func (c *Component) Merge(env *component.Env, items []component.Item) (merged []component.Item, refused []component.Refusal, undo func() error, err error) {
-	originals := map[string][]byte{}
-	undo = func() error {
-		var errs []error
-		for target, data := range originals {
-			errs = append(errs, os.WriteFile(target, data, 0o600))
-		}
-		return errors.Join(errs...)
-	}
+// mergedFile is a merge written into the state repo, and the edits on this
+// Mac it was made from.
+type mergedFile struct{ live, result []byte }
+
+// Merge writes into each item's source, under w's root, the merge of the
+// edits it and its target made since the last sync, refusing an item Adopt
+// would refuse, or whose sides no longer merge or whose base is no longer
+// found.
+func (c *Component) Merge(w component.StateWriter, env *component.Env, items []component.Item) (merged []component.Item, refused []component.Refusal, err error) {
+	c.merged = map[string]mergedFile{}
 	for _, item := range items {
 		target := item.Target
 		if !inCheckout(env, item.Source) || sourceKind(item.Source) != plainFile {
@@ -231,24 +226,51 @@ func (c *Component) Merge(env *component.Env, items []component.Item) (merged []
 			refused = append(refused, component.Refusal{Item: item, Why: "what was last synced to " + target + " is no longer in the state repo's history"})
 			continue
 		}
+		live, rerr := os.ReadFile(target)
+		if rerr != nil {
+			remove()
+			return merged, refused, rerr
+		}
 		result, conflicts, merr := merge(base, target, item.Source)
 		remove()
 		if merr != nil || conflicts > 0 {
 			refused = append(refused, component.Refusal{Item: item, Why: "the edits to " + target + " on this Mac and in the state repo no longer merge"})
 			continue
 		}
-		data, rerr := os.ReadFile(target)
-		if rerr != nil {
-			return merged, refused, undo, rerr
+		rel, err := sourcePath(env, item)
+		if err != nil {
+			return merged, refused, err
 		}
-		// WriteFile keeps an existing file's mode.
-		if werr := os.WriteFile(target, result, 0o600); werr != nil {
-			return merged, refused, undo, errors.Join(werr, os.WriteFile(target, data, 0o600))
+		err = w.Edit(func(root string) ([]string, error) {
+			path := filepath.Join(root, rel)
+			if source, err := os.ReadFile(path); err != nil || bytes.Equal(source, result) {
+				return nil, err
+			}
+			// WriteFile keeps an existing file's mode.
+			return []string{rel}, os.WriteFile(path, result, 0o644)
+		})
+		if err != nil {
+			return merged, refused, err
 		}
-		if source, serr := os.ReadFile(item.Source); serr != nil || !bytes.Equal(source, result) {
-			originals[target] = data
-		}
+		c.merged[target] = mergedFile{live, result}
 		merged = append(merged, item)
 	}
-	return merged, refused, undo, nil
+	return merged, refused, nil
+}
+
+// finishMerge writes a merge, now that the state repo has it, to its target,
+// unless that was edited since the merge was made.
+func (c *Component) finishMerge(x component.Executor, target string, m mergedFile) {
+	live, err := os.ReadFile(target)
+	switch {
+	case err != nil:
+		x.FailedStep("Merge into "+target, err.Error())
+	case !bytes.Equal(live, m.live) && !bytes.Equal(live, m.result):
+		x.FailedStep("Merge into "+target, "it was edited while apply ran, so it is left as it is")
+	default:
+		x.UI().Step("chezmoi apply")
+		if x.Interactive("chezmoi", "apply", "--force", target) != 0 {
+			x.Failed("chezmoi apply "+target, "it failed")
+		}
+	}
 }

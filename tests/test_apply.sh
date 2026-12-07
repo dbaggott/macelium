@@ -65,7 +65,7 @@ test_apply_stops_when_brew_bundle_fails() {
   export STUB_BREW_BUNDLE_FAILS=1
   run_tty r y -- "$tool" apply
   assert_status 1
-  assert_order "$out" "Failed, exit status 1:" "Error: the bundle failed" "macelium apply: stopped: brew bundle, the state repo's Brewfile failed"
+  assert_order "$out" "Failed, exit status 1:" "Error: the bundle failed" "stopped: brew bundle, the state repo's Brewfile failed"
   assert_contains "$(apply_log_path)" "Error: the bundle failed"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
   assert_not_contains "$out" "Apply complete"
@@ -80,7 +80,7 @@ Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shott
   run_tty r y -- "$tool" apply
   assert_status 1
   assert_order "$out" "Error: the bundle failed" "App Management (System Settings → Privacy & Security → App Management)" \
-    "mv /opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app ~/.Trash/" "macelium apply: stopped: brew bundle, the state repo's Brewfile failed"
+    "mv /opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app ~/.Trash/" "stopped: brew bundle, the state repo's Brewfile failed"
 }
 
 test_apply_declined_changes_nothing() {

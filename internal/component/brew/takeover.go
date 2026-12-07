@@ -164,6 +164,7 @@ func (c *Component) settleCask(cs *census, name string, item *component.Item) {
 		c.keptOut[item.Key] = keepOutCask(name)
 		return
 	}
+	c.changesApps[item.Key] = pathsOf(apps)
 	if cs.ownersUnknown != "" {
 		c.ownersUnknown = cs.ownersUnknown
 		return
@@ -302,7 +303,8 @@ const differentApp = "is different from the one being installed"
 // TakeOver installs the casks among items whose apps this Mac has: it
 // replaces the app of an item that asked to, and has Homebrew adopt any
 // other's. It returns those Homebrew found to be different from its own,
-// each asking whether to replace its app.
+// each asking whether to replace its app or ignore it: removing it from the
+// state repo would be another commit.
 func (c *Component) TakeOver(x component.Executor, items []component.Item) (refused []component.Item) {
 	for _, item := range items {
 		t, ok := c.takeOvers[item.Key]
@@ -313,6 +315,7 @@ func (c *Component) TakeOver(x component.Executor, items []component.Item) (refu
 			argv := []string{"brew", "install", "--cask", "--adopt", t.cask}
 			if _, differs := x.Attempt(strings.Join(argv, " "), differentApp, argv...); differs {
 				askToReplace(&item, t.apps[0], "", "", false)
+				item.Resolutions = slices.DeleteFunc(item.Resolutions, func(r component.Resolution) bool { return r == component.AdoptAll })
 				refused = append(refused, item)
 			}
 			continue

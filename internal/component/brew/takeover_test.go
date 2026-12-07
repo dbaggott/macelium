@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 )
 
@@ -46,8 +47,8 @@ func TestAppsElsewhere(t *testing.T) {
 	}
 }
 
-// Setup asks for leave to change only the apps Homebrew would take over.
-func TestAppsToAdoptLeavesOutAppsHomebrewDoesNotTakeOver(t *testing.T) {
+// apply checks App Management only for the apps Homebrew would take over.
+func TestChangesAppsLeavesOutAppsHomebrewDoesNotTakeOver(t *testing.T) {
 	was := Applications
 	t.Cleanup(func() { Applications = was })
 	Applications = t.TempDir()
@@ -60,9 +61,16 @@ func TestAppsToAdoptLeavesOutAppsHomebrewDoesNotTakeOver(t *testing.T) {
 *--installed) echo '{"casks": [{"token": "two@beta", "installed": "1", "artifacts": [{"app": ["Two.app"]}]}]}' ;;
 *) echo '{"casks": [{"token": "one", "artifacts": [{"app": ["One.app"]}]}, {"token": "two", "artifacts": [{"app": ["Two.app"]}]}, {"token": "store", "artifacts": [{"app": ["Store.app"]}]}]}' ;;
 esac`)
-	apps, why := AppsToAdopt([]string{"one", "two", "store"})
-	if why != "" || !slices.Equal(apps, []string{filepath.Join(Applications, "One.app")}) {
-		t.Errorf("%v, %q", apps, why)
+	cs := takeCensus(&component.Env{Home: t.TempDir()}, "cask \"one\"\ncask \"two\"\ncask \"store\"\n")
+	c := &Component{takeOvers: map[string]takeOver{}, keptOut: map[string]keptOut{}, changesApps: map[string][]string{}}
+	var apps []string
+	for _, name := range []string{"one", "two", "store"} {
+		item := component.Item{Key: "brew:cask:" + name}
+		c.settleCask(cs, name, &item)
+		apps = append(apps, c.ChangesApps(item)...)
+	}
+	if !slices.Equal(apps, []string{filepath.Join(Applications, "One.app")}) {
+		t.Errorf("%v", apps)
 	}
 }
 

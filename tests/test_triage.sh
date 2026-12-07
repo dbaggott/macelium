@@ -281,7 +281,7 @@ test_triage_commits_nothing_on_a_secret_and_keeps_the_overlay_writes() {
   run_tty e l m y y "$down" -- "$tool" apply
   assert_status 1
   assert_contains "$out" "Finding:     export API_TOKEN=REDACTED"
-  assert_order "$out" "Kept on this Mac, as chosen: $(overlay Brewfile.local)" "macelium apply: stopped: nothing was committed"
+  assert_order "$out" "Kept on this Mac, as chosen: $(overlay Brewfile.local)" "stopped: nothing was committed"
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(remote_commits) == "$remote" ]] || fail "it committed or pushed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the Brewfile edit stayed: $(git -C "$state" status --porcelain)"
   [[ $(cat "$(overlay Brewfile.local)") == 'cask "firefox"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
@@ -459,7 +459,7 @@ test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
   assert_status 1
   assert_order "$out" "A restore would still change these, which were skipped, or adopted with no edit that can stop it:" \
     'Formula wget needs to be installed — brew "wget" is not on a single line of its own in the Brewfile or Brewfile.local' \
-    "macelium apply: stopped: no changes made"
+    "stopped: no changes made"
   assert_not_contains "$out" "Go ahead?"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
@@ -514,7 +514,7 @@ test_triage_stops_with_no_restore_when_the_editor_is_declined_for_an_adopted_ent
   run_tty r e m y n -- "$tool" apply
   assert_status 1
   assert_order "$out" "brew bundle would still install these, which were adopted, so nothing is restored and this Mac's files are as they were:" \
-    'installed — brew "wget" is not on a single line of its own' "macelium apply: stopped: no changes restored"
+    'installed — brew "wget" is not on a single line of its own' "stopped: no changes restored"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
@@ -570,7 +570,7 @@ test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_onl
   run_tty e i -- "$tool" apply
   assert_status 1
   assert_order "$out" "which were skipped, or adopted with no edit that can stop it:" \
-    'installed — brew "wget" is not on a single line of its own' "macelium apply: stopped: no changes made"
+    'installed — brew "wget" is not on a single line of its own' "stopped: no changes made"
   assert_not_contains "$out" "Go ahead?"
   assert_not_contains "$out" "in your editor"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
@@ -652,7 +652,7 @@ test_apply_stops_before_anything_when_github_would_refuse_the_push() {
   run_tty m y '' -- "$tool" apply
   assert_status 1
   assert_order "$out" \
-    "macelium apply: stopped: github.com/example/state won't accept macelium's pushes to $branch" \
+    "stopped: github.com/example/state won't accept macelium's pushes to $branch" \
     "  • $branch requires a pull request (branch protection)." \
     "    Fix: in the repo's Settings → Branches, edit $branch's rule and clear \"Require a pull request before merging\"." \
     "  • $branch requires status checks to pass (branch protection)." \

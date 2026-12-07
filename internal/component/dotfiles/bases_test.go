@@ -51,33 +51,57 @@ func mergeSetup(t *testing.T, mac, repo string) (*Component, *component.Env, com
 	return c, env, component.Item{Key: "dotfile:~/.plain", Target: target, Source: source}
 }
 
-func TestMergeWritesBothSidesEditsAndUndoPutsTheTargetBack(t *testing.T) {
-	mac := "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n"
+// editor is a component.StateWriter that edits the checkout in place.
+type editor struct {
+	component.StateWriter
+	root  string
+	wrote []string
+}
+
+func (e *editor) Edit(write func(root string) ([]string, error)) error {
+	paths, err := write(e.root)
+	e.wrote = append(e.wrote, paths...)
+	return err
+}
+
+func TestMergeWritesTheStateRepoThenFinishAdoptingWritesTheTarget(t *testing.T) {
+	const mac, both = "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n", "one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n"
 	c, env, item := mergeSetup(t, mac, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
-	merged, refused, undo, err := c.Merge(env, []component.Item{item})
+	componenttest.Stub(t, "chezmoi", `cp "`+item.Source+`" "$3"`)
+	w := &editor{root: env.Repo}
+	merged, refused, err := c.Merge(w, env, []component.Item{item})
 	if err != nil || len(merged) != 1 || len(refused) != 0 {
 		t.Fatalf("merged %v, refused %v, err %v", merged, refused, err)
 	}
-	if got, _ := os.ReadFile(item.Target); string(got) != "one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n" {
-		t.Errorf("the target: %q", got)
-	}
-	if err := undo(); err != nil {
-		t.Fatal(err)
+	if got, _ := os.ReadFile(item.Source); string(got) != both || len(w.wrote) != 1 {
+		t.Errorf("the source: %q, wrote %q", got, w.wrote)
 	}
 	if got, _ := os.ReadFile(item.Target); string(got) != mac {
-		t.Errorf("the target after undo: %q", got)
+		t.Errorf("the target before the push: %q", got)
+	}
+	// Edited meanwhile, it is left as it is.
+	componenttest.Write(t, item.Target, mac+"nine\n")
+	x := &componenttest.Executor{}
+	c.FinishAdopting(x, env, merged)
+	if got, _ := os.ReadFile(item.Target); string(got) != mac+"nine\n" || len(x.Failure) != 1 {
+		t.Errorf("the edited target: %q, failed %q", got, x.Failure)
+	}
+	componenttest.Write(t, item.Target, mac)
+	c.FinishAdopting(&componenttest.Executor{}, env, merged)
+	if got, _ := os.ReadFile(item.Target); string(got) != both {
+		t.Errorf("the target: %q", got)
 	}
 }
 
 func TestMergeRefusesOverlappingEditsAndAMissingBase(t *testing.T) {
 	mac := "one\nmine\nthree\nfour\nfive\nsix\nseven\neight\n"
 	c, env, item := mergeSetup(t, mac, "one\ntheirs\nthree\nfour\nfive\nsix\nseven\neight\n")
-	if merged, refused, _, err := c.Merge(env, []component.Item{item}); err != nil || len(merged) != 0 || len(refused) != 1 {
+	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Item{item}); err != nil || len(merged) != 0 || len(refused) != 1 {
 		t.Errorf("overlapping: merged %v, refused %v, err %v", merged, refused, err)
 	}
 	c, env, item = mergeSetup(t, mac, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
 	c.written[item.Target] = "0000"
-	if merged, refused, _, err := c.Merge(env, []component.Item{item}); err != nil || len(merged) != 0 || len(refused) != 1 {
+	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Item{item}); err != nil || len(merged) != 0 || len(refused) != 1 {
 		t.Errorf("no base: merged %v, refused %v, err %v", merged, refused, err)
 	}
 	if got, _ := os.ReadFile(item.Target); string(got) != mac {
@@ -85,20 +109,13 @@ func TestMergeRefusesOverlappingEditsAndAMissingBase(t *testing.T) {
 	}
 }
 
-// A merge that is the source as it is stays on this Mac on undo: it holds
-// both sides' edits, and adopting it changes nothing.
-func TestMergeUndoKeepsAMergeThatIsTheSource(t *testing.T) {
-	repo := "one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n"
-	c, env, item := mergeSetup(t, "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n", repo)
-	_, _, undo, err := c.Merge(env, []component.Item{item})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := undo(); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := os.ReadFile(item.Target); string(got) != repo {
-		t.Errorf("the target after undo: %q", got)
+// A merge that is the source as it is commits nothing, and still goes to
+// this Mac.
+func TestAMergeThatIsTheSourceChangesNoFileOfTheStateRepo(t *testing.T) {
+	c, env, item := mergeSetup(t, "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n", "one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
+	w := &editor{root: env.Repo}
+	if merged, _, err := c.Merge(w, env, []component.Item{item}); err != nil || len(merged) != 1 || len(w.wrote) != 0 {
+		t.Errorf("merged %v, wrote %q, err %v", merged, w.wrote, err)
 	}
 }
 

@@ -299,15 +299,14 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 			chosen = append(chosen, item)
 		}
 	}
+	var err error
 	if len(chosen) > 0 {
-		if err := c.writeChosen(x, env, chosen); err != nil {
-			return err
-		}
+		err = c.writeChosen(x, env, chosen)
 	}
 	if touchID {
 		c.enableTouchID(x)
 	}
-	return nil
+	return err
 }
 
 // writeChosen writes the settings chosen, which are every one found when
@@ -370,12 +369,17 @@ func (c *Component) enableTouchID(x component.Executor) {
 	cmd.Stdin = strings.NewReader(line)
 	cmd.Stderr = x.Err()
 	if cmd.Run() != nil {
-		x.Warn("could not write " + c.SudoLocal + ", so Touch ID for sudo was skipped")
+		x.FailedStep("Touch ID for sudo", "could not write "+c.SudoLocal)
 	}
 }
 
+// writeSetting writes a setting, recording a failure.
 func (c *Component) writeSetting(x component.Executor, i int) bool {
-	return x.Interactive("defaults", c.list.Settings[i].WriteArgs()...) == 0
+	if x.Interactive("defaults", c.list.Settings[i].WriteArgs()...) != 0 {
+		x.Failed("setting "+c.list.Settings[i].Name(), "could not write it")
+		return false
+	}
+	return true
 }
 
 func running(app string) bool {
@@ -383,8 +387,7 @@ func running(app string) bool {
 }
 
 // writeSandboxed writes those of a sandboxed app's settings that differ,
-// leaving the app alone when none does. A failed write warns, and the rest
-// still run.
+// leaving the app alone when none does.
 func (c *Component) writeSandboxed(x component.Executor, sb int) {
 	box := c.list.Sandboxes[sb]
 	var keys []int
@@ -408,10 +411,7 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 	}
 	failed := false
 	for _, i := range keys {
-		if !c.writeSetting(x, i) {
-			x.Warn("could not write " + c.list.Settings[i].Name() + ", skipped it")
-			failed = true
-		}
+		failed = !c.writeSetting(x, i) || failed
 	}
 	if failed {
 		x.Warn("to write " + box.App + "'s settings, give the terminal Full Disk Access (System Settings → Privacy & Security → Full Disk Access), quit and reopen it, then run `macelium apply`")
@@ -423,7 +423,7 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 
 // Write compares the settings again, writes those that differ, then
 // restarts the apps that read them. A failed write
-// stops it, but for a sandboxed app's, which warns.
+// stops none of the rest.
 func (c *Component) Write(x component.Executor, env *component.Env) error {
 	c.check(env, nil)
 	if c.macos.Result == component.Error {
@@ -451,27 +451,22 @@ func (c *Component) Write(x component.Executor, env *component.Env) error {
 	fmt.Fprintln(x.Out(), component.Indent(strings.Join(summaries, "\n")))
 	var apps []string
 	hotkeys := false
-	failed := ""
 	for _, i := range c.differing {
 		setting := c.list.Settings[i]
 		if c.list.SandboxOf(setting.Domain) >= 0 {
 			continue
 		}
 		if !c.writeSetting(x, i) {
-			failed = setting.Name()
-			break
+			continue
 		}
 		if setting.Type == "hotkey" {
 			hotkeys = true
 		}
 		apps = append(apps, c.list.RestartsFor(setting.Domain)...)
 	}
-	if failed == "" {
-		for sb := range c.list.Sandboxes {
-			c.writeSandboxed(x, sb)
-		}
+	for sb := range c.list.Sandboxes {
+		c.writeSandboxed(x, sb)
 	}
-	// The keys written before a failed write still take effect.
 	// activateSettings, a private tool, applies the keyboard shortcut
 	// changes without a logout.
 	if hotkeys && x.Interactive(activateSettings, "-u") != 0 {
@@ -491,9 +486,6 @@ func (c *Component) Write(x component.Executor, env *component.Env) error {
 	}
 	if len(restarted) > 0 {
 		fmt.Fprintln(x.Out(), "Restarted: "+strings.Join(restarted, " "))
-	}
-	if failed != "" {
-		return errors.New("could not write " + failed)
 	}
 	return nil
 }

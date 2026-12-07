@@ -54,8 +54,9 @@ type Session struct {
 	components []component.Component
 	// Set on plan --notify's run, which no one watches.
 	unattended bool
-	// setup is set on setup's run of apply's flow, and nil on any other.
-	setup *setupRun
+	// connected is set once this run has connected this Mac to the state repo,
+	// and selfOffered once it has settled whether to upgrade macelium.
+	connected, selfOffered bool
 	// capturedFiles is each file setup's capture took into the state repo on this
 	// run, by its path under the home directory, with its content then, less
 	// those syncCaptured has made match it.
@@ -68,17 +69,15 @@ type Session struct {
 	// read, for plan --notify's log line.
 	configError string
 
-	// The log a logged step's output goes to, and each step and how it
-	// ended.
+	// The log a logged step's output goes to, each step and how it ended, and
+	// the steps not run because one they need failed.
 	stepLog     string
 	stepResults []stepResult
+	notRun      []string
 	// The header of the run that records to the step log (record), and
 	// whether it has been written.
 	runHeader      string
 	headerRecorded bool
-	// What was chosen at the question of each item's Added, by the item's
-	// key.
-	afterAdding map[string]component.Resolution
 	// How long a logged step's status waits between updates.
 	tick time.Duration
 
@@ -91,7 +90,8 @@ type Session struct {
 	hasTerminal func() bool
 }
 
-type stepResult struct{ name, result string }
+// stepResult is a step and how it ended, with why it failed.
+type stepResult struct{ name, result, why string }
 
 // NewSession returns a session for the command sub, writing to stdout and
 // stderr.
@@ -188,7 +188,7 @@ func (s *Session) printStopped(why string, details ...string) {
 	s.recordEnd("Stopped: "+why, details...)
 	s.printWarnings()
 	fmt.Fprint(s.Err, "\n")
-	s.printError("stopped: " + why)
+	fmt.Fprintln(s.Err, "stopped: "+why)
 	for _, line := range details {
 		fmt.Fprintln(s.Err, line)
 	}
