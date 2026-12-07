@@ -1,0 +1,457 @@
+# shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, harness, sandbox, state, out, err and status
+# Apps installed by hand that Homebrew has a cask for, with a Homebrew that
+# keeps state (tests/fixtures/homebrew), and the project's end-to-end tests,
+# from setup on one Mac to setup on a second.
+
+local_brewfile() { echo "$HOME/.config/macelium/Brewfile.local"; }
+exclusions() { echo "$HOME/.config/macelium/Brewfile.exclude"; }
+record() { echo "$HOME/.config/macelium/ignored"; }
+
+# Puts the Homebrew with state in place of the stub, with Homebrew's casks,
+# and the cask list that curl gives of them.
+use_homebrew() {
+  cp "$root/tests/fixtures/homebrew" "$sandbox/bin/brew"
+  # A developer's mas and editors would be found past the sandbox's.
+  export PATH=$sandbox/bin:/usr/bin:/bin:/usr/sbin:/sbin
+  export HOMEBREW_MAC=$sandbox/homebrew HOMEBREW_CASKS=$sandbox/casks STUB_CASK_LIST=$sandbox/cask.json
+  export STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
+  unset HOMEBREW_REFUSES
+  mkdir -p "$HOMEBREW_MAC"
+  casks 'example-app|Example App|2.0||An example|com.example.app|' \
+    'example-app@beta|Example App|3.0||An example|com.example.app|' \
+    'second|Second|1.0||Another example|com.example.second|' \
+    'updates|Updates|9.0|auto|It updates itself|com.example.updates|'
+}
+
+# Takes Homebrew's casks, as tests/fixtures/homebrew reads them.
+casks() {
+  printf '%s\n' "$@" >"$HOMEBREW_CASKS"
+  awk -F '|' '{ printf "%s{\"token\": \"%s\", \"artifacts\": [{\"app\": [\"%s.app\"], \"target\": \"/Applications/%s.app\"}]}", (NR > 1 ? "," : "["), $1, $2, $2 } END { print "]" }' \
+    "$HOMEBREW_CASKS" >"$STUB_CASK_LIST"
+}
+
+# Takes an app's name, bundle ID and version, and puts it in the applications
+# folder, as by hand.
+hand_app() {
+  local contents="$MACELIUM_HARNESS_APPLICATIONS/$1.app/Contents"
+  mkdir -p "$contents"
+  printf '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>%s</string><key>CFBundleShortVersionString</key><string>%s</string></dict></plist>\n' \
+    "$2" "$3" >"$contents/Info.plist"
+}
+
+# Takes an app's name, bundle ID and App Store ID, and puts it there as the
+# App Store does.
+store_app() {
+  hand_app "$1" "$2" 1.0
+  mkdir -p "$MACELIUM_HARNESS_APPLICATIONS/$1.app/Contents/_MASReceipt"
+  printf '%s' "$3" >"$MACELIUM_HARNESS_APPLICATIONS/$1.app/Contents/adam-id"
+}
+
+# Takes the Brewfile, and makes a state repo with it, on a Mac with that
+# Homebrew.
+hand_state() {
+  use_homebrew
+  make_state macelium.conf $'contract 1\n' Brewfile "$1"
+  echo hello >"$HOMEBREW_MAC/formulae"
+}
+
+# Fails the test unless the next plan finds nothing.
+assert_plan_clean() {
+  run plan
+  assert_status 0
+}
+
+requests() { grep -c '^curl ' "$STUB_LOG"; }
+
+test_hand_apps_are_reported_and_asked_about_with_their_casks_description() {
+  hand_state $'brew "hello"\n'
+  hand_app "Example App" com.example.app 2.0
+  run plan
+  assert_status 2
+  assert_order "$out" "── Homebrew (1)" "1.   app Example App (cask example-app)" "0 to change, 0 to upgrade, 1 undecided."
+  run_tty e s -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "── 1 of 1 · Homebrew" "app Example App (cask example-app)" "An example" "Add this app to state  m" \
+    "Add this app to Brewfile.local (this Mac only)  l" "Ignore this app on this Mac  i" "Skip for now  s"
+  assert_not_contains "$out" "(removes it)"
+  run_due_notify
+  assert_status 2
+  assert_contains "$STUB_LOG" "1 Homebrew item differs."
+}
+
+test_hand_apps_leaves_out_what_is_no_hand_installed_app_homebrew_can_install() {
+  hand_state $'brew "hello"\ncask "excluded"\n%w[looped].each { |c| cask c }\n'
+  mkdir -p "$HOME/.config/macelium"
+  echo 'cask "excluded"' >"$(exclusions)"
+  casks 'apple|Apple|1.0||x|x|' 'store|Store|1.0||x|x|' 'installed|Installed|1.0||x|x|' 'excluded|Excluded|1.0||x|x|' \
+    'looped|Looped|1.0||x|x|' 'disabled|Disabled|1.0||x|x|"disabled": true' 'deprecated|Deprecated|1.0||x|x|"deprecated": true' \
+    'newer|Newer|1.0||x|x|"depends_on": {"macos": {">=": ["99"]}}' 'arch|Arch|1.0||x|x|"depends_on": {"arch": [{"type": "vax"}]}'
+  echo installed >"$HOMEBREW_MAC/casks"
+  printf 'cask "installed"\n' >"$(local_brewfile)"
+  hand_app Apple com.apple.example 1.0
+  hand_app "No Cask" com.example.none 1.0
+  local name
+  for name in Installed Excluded Looped Disabled Deprecated Newer Arch; do hand_app "$name" "com.example.$name" 1.0; done
+  store_app Store com.example.store 77
+  printf 'app:com.example.store\tStore\n' >"$(record)"
+  assert_plan_clean
+}
+
+test_hand_apps_added_to_all_macs_are_taken_over_once_published() {
+  hand_state $'brew "hello"\n'
+  hand_app "Example App" com.example.app 2.0
+  hand_app Updates com.example.updates 1.0
+  run_tty m y n -- "$tool" apply
+  assert_status 1
+  assert_not_contains "$STUB_LOG" "brew install"
+  run_tty m y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Add all 2 Homebrew items to state  m" "Ignore all 2 Homebrew items on this Mac  i" "Add to state" \
+    "==> brew install --cask --adopt example-app" "==> brew install --cask --adopt updates" "Apply complete"
+  [[ $(git -C "$sandbox/state.git" show HEAD:Brewfile) == $'brew "hello"\ncask "example-app"\ncask "updates"' ]] || fail "not published"
+  assert_plan_clean
+}
+
+test_hand_apps_added_to_this_mac_are_taken_over_and_stay_out_of_the_state_repo() {
+  hand_state $'brew "hello"\n'
+  hand_app "Example App" com.example.app 2.0
+  run_tty e l y -- "$tool" apply
+  assert_status 0
+  assert_order "$STUB_LOG" "brew install --cask --adopt example-app" "skips casks: example-app"
+  [[ $(cat "$(local_brewfile)") == 'cask "example-app"' && $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "listed elsewhere"
+  assert_plan_clean
+}
+
+test_hand_apps_that_homebrew_refuses_after_all_are_asked_about_and_kept() {
+  hand_state $'brew "hello"\n'
+  hand_app "Example App" com.example.app 2.0
+  export HOMEBREW_REFUSES=--adopt
+  run_tty m y y --after "it may be a different version." i -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "==> Pushing" "Homebrew can't take over your copy of Example App: it may be a different version." "Replace it with Homebrew's version  r"
+  assert_not_contains "$out" "Remove this app"
+  [[ $(cat "$(exclusions)") == 'cask "example-app"' ]] || fail "not excluded"
+  assert_plan_clean
+}
+
+# An app of another version, beside one that bulk choices cover.
+
+different_version() {
+  hand_state $'brew "hello"\n'
+  hand_app "Example App" com.example.app 1.0
+  hand_app Second com.example.second 1.0
+}
+
+test_hand_apps_of_another_version_are_in_no_bulk_choice_and_ask_whether_to_replace() {
+  different_version
+  run_tty m m r y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "app Example App (cask example-app) (asked on its own)" "Add 1 Homebrew item to state, and go through the other 1  m" \
+    "Add this app to state  m" "you have 1.0, Homebrew has 2.0." "Replace it with Homebrew's 2.0  r" \
+    "Keep your copy, and ignore this app on this Mac  i" "Skip for now  s" "── Ready to apply" "Replace with Homebrew's version" "Add to state"
+  assert_not_contains "$out" "Ignore all"
+  assert_not_contains "$out" "Remove this app"
+  assert_contains "$STUB_LOG" "brew install --cask --force example-app"
+  assert_plan_clean
+}
+
+test_hand_apps_kept_after_adding_to_all_macs_are_excluded_once_published() {
+  different_version
+  run_tty m m i y n -- "$tool" apply
+  assert_status 1
+  [[ ! -e $(exclusions) && $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "excluded with nothing published"
+  run plan
+  assert_status 2
+  run_tty m m i y y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$(exclusions)") == 'cask "example-app"' ]] || fail "not excluded"
+  assert_contains "$state/Brewfile" 'cask "example-app"'
+  assert_not_contains "$STUB_LOG" "--force"
+  assert_plan_clean
+}
+
+test_hand_apps_kept_after_adding_to_this_mac_are_ignored() {
+  different_version
+  run_tty e l i s y -- "$tool" apply
+  assert_status 0
+  assert_not_contains "$(local_brewfile)" example-app
+  [[ $(cat "$(record)") == $'app:com.example.app\tExample App' ]] || fail "not ignored"
+}
+
+test_hand_apps_skipped_after_adding_are_asked_about_by_the_next_apply() {
+  different_version
+  run_tty e l s s y -- "$tool" apply
+  assert_status 0
+  assert_not_contains "$STUB_LOG" "brew install"
+  run plan
+  assert_status 2
+  assert_contains "$out" "Cask example-app needs to be installed."
+}
+
+test_hand_apps_stay_ignored_when_the_cask_is_renamed_or_the_app_comes_from_the_store() {
+  hand_state $'brew "hello"\n'
+  hand_app "Example App" com.example.app 2.0
+  run_tty e i y -- "$tool" apply
+  assert_status 0
+  [[ $(cat "$(record)") == $'app:com.example.app\tExample App' ]] || fail "ignored: $(cat "$(record)")"
+  casks 'renamed|Example App|2.0||An example|com.example.app|'
+  rm "$HOME/.local/state/macelium/casks.json"
+  assert_plan_clean
+  store_app "Example App" com.example.app 1234
+  assert_plan_clean
+}
+
+test_hand_apps_a_store_app_ignored_then_installed_by_hand_is_not_reported() {
+  hand_state $'brew "hello"\n'
+  store_app "Example App" com.example.app 1234
+  run_tty e i y -- "$tool" apply
+  assert_status 0
+  assert_contains "$(record)" "app:com.example.app"
+  rm -r "$MACELIUM_HARNESS_APPLICATIONS/Example App.app"
+  hand_app "Example App" com.example.app 2.0
+  assert_plan_clean
+}
+
+# Homebrew's cask list.
+
+test_hand_apps_offline_with_no_copy_of_the_list_reports_nothing() {
+  hand_state $'brew "hello"\n'
+  unset STUB_CASK_LIST
+  hand_app "Example App" com.example.app 2.0
+  assert_plan_clean
+  run_due_notify
+  assert_status 0
+  assert_not_contains "$STUB_LOG" "osascript"
+  [[ $(requests) == 2 ]] || fail "$(requests) requests"
+  cat "$err" >>"$out"
+  assert_not_contains "$out" "Warning"
+}
+
+test_hand_apps_offline_with_an_old_copy_of_the_list_uses_it() {
+  hand_state $'brew "hello"\n'
+  hand_app "Example App" com.example.app 2.0
+  hand_app "No Cask" com.example.none 1.0
+  run plan
+  assert_status 2
+  sed -i '' 's/"checked":"20[0-9][0-9]/"checked":"2001/' "$HOME/.local/state/macelium/casks.json"
+  unset STUB_CASK_LIST
+  run plan
+  assert_status 2
+  assert_contains "$out" "app Example App (cask example-app)"
+  [[ $(requests) == 2 ]] || fail "$(requests) requests"
+  mkdir -p "$HOME/.config/macelium"
+  printf 'app:com.example.app\tExample App\n' >"$(record)"
+  run_due_notify
+  assert_status 0
+  assert_not_contains "$STUB_LOG" "osascript"
+}
+
+test_hand_apps_fetch_the_list_at_most_daily_and_only_for_an_app_with_no_cask() {
+  hand_state $'brew "hello"\n'
+  hand_app "Example App" com.example.app 2.0
+  hand_app "No Cask" com.example.none 1.0
+  run plan
+  run plan
+  [[ $(requests) == 1 ]] || fail "$(requests) requests in a day"
+  local copy=$HOME/.local/state/macelium/casks.json
+  sed -i '' 's/"checked":"20[0-9][0-9]/"checked":"2001/' "$copy"
+  run plan
+  assert_contains "$STUB_LOG" "If-None-Match: W/"
+  assert_not_contains "$copy" 2001-
+  assert_contains "$out" "app Example App (cask example-app)"
+  # With each app matched or ignored, a copy out of date stays so.
+  sed -i '' 's/"checked":"20[0-9][0-9]/"checked":"2001/' "$copy"
+  mkdir -p "$HOME/.config/macelium"
+  printf 'app:com.example.none\tNo Cask\n' >"$(record)"
+  run plan
+  [[ $(requests) == 2 ]] || fail "$(requests) requests"
+}
+
+# A Brewfile entry whose app this Mac has in another form.
+
+test_hand_apps_never_install_a_store_entry_over_another_copy() {
+  hand_state $'brew "hello"\nmas "Example App", id: 1234\nmas "Other", id: 99\n'
+  hand_app "Example App" com.example.app 2.0
+  run_tty e s r y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Example App can't be installed from the App Store: this Mac already has a copy." "Ignore this app on this Mac  i" \
+    "Remove this app from state  m" "Skip for now  s"
+  assert_contains "$STUB_LOG" "App Store apps: 1234"
+  assert_not_contains "$STUB_LOG" "bundle mas Example App"
+  assert_contains "$STUB_LOG" "bundle mas Other"
+}
+
+test_hand_apps_an_ignored_app_is_no_upgrade_and_no_brew_bundles() {
+  hand_state $'brew "hello"\nbrew "jq"\ncask "updates"\n'
+  hand_app Updates com.example.updates 1.0
+  mkdir -p "$HOME/.config/macelium"
+  printf 'app:com.example.updates\tUpdates\n' >"$(record)"
+  run_tty r y -- "$tool" apply
+  assert_status 0
+  assert_not_contains "$out" "upgrade"
+  assert_contains "$STUB_LOG" "skips casks: updates"
+  assert_not_contains "$STUB_LOG" "bundle cask updates"
+  assert_plan_clean
+  # Unchecking it brings the entry back.
+  run_tty " " -- "$tool" config ignored
+  assert_contains "$out" "No longer ignored: Updates."
+  run plan
+  assert_status 2
+  assert_contains "$out" "Cask updates needs to be installed."
+}
+
+test_hand_apps_a_pkg_cask_goes_through_brew_bundle() {
+  hand_state $'brew "hello"\ncask "word"\n'
+  casks 'word|Not Word|1.0||x|x|"artifacts": [{"pkg": ["word.pkg"]}]'
+  hand_app Word com.example.word 0.5
+  run_tty r y -- "$tool" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "bundle cask word"
+  assert_contains "$STUB_LOG" "skips casks: ;"
+}
+
+test_hand_apps_a_store_entry_of_another_name_goes_through_brew_bundle() {
+  hand_state $'brew "hello"\nmas "Example App: Notes", id: 1234\n'
+  casks 'none|None|1.0||x|x|'
+  hand_app "Example App" com.example.app 2.0
+  run_tty r y -- "$tool" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "bundle mas Example App: Notes"
+}
+
+# One failure never stops the rest.
+
+test_hand_apps_a_failed_uninstall_untap_or_pin_leaves_the_rest_to_run() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello", pin: true\nbrew "node", pin: true\n'
+  export STUB_BREW_UNLISTED=$'jq\nwget' STUB_BREW_UNLISTED_TAPS=$'a/tap\nb/tap'
+  # shellcheck disable=SC2016 # expanded when the stub runs
+  sed -i '' '2i\
+case "$*" in "uninstall jq" | "untap a/tap" | "pin --formula hello") echo "brew $*" >>"$STUB_LOG"; echo "Error: no" >\&2; exit 1 ;; esac
+' "$sandbox/bin/brew"
+  run_tty e r r r r r r y -- "$tool" apply
+  assert_status 1
+  assert_order "$STUB_LOG" "brew pin --formula hello" "brew pin --formula node" "brew uninstall jq" "brew uninstall wget" \
+    "brew untap a/tap" "brew untap b/tap" "mise -C"
+  assert_order "$out" "==> brew pin --formula hello" "Failed, exit status 1:" "==> brew uninstall jq" "Failed, exit status 1:" \
+    "==> brew untap a/tap" "Failed, exit status 1:" "Apply finished with 3 failed"
+}
+
+test_hand_apps_a_failed_take_over_leaves_the_rest_to_run() {
+  different_version
+  export HOMEBREW_REFUSES="--force"
+  run_tty e l r l y -- "$tool" apply
+  assert_status 1
+  assert_order "$STUB_LOG" "brew install --cask --force example-app" "brew install --cask --adopt second" "brew bundle --file=-" "mise -C"
+  assert_contains "$out" "Apply finished with 1 failed"
+}
+
+test_hand_apps_are_not_asked_about_by_setups_install_everything() {
+  hand_state $'brew "hello"\nbrew "jq"\n'
+  hand_app "Example App" com.example.app 1.0
+  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "Skip for now" "brew: app Example App (cask example-app)" "Setup complete"
+  assert_not_contains "$out" "can't take over"
+}
+
+# A1 and A2 of https://github.com/dbaggott/macelium/issues/141.
+
+# Captures a first Mac with setup into a new state repo at $state, keeping jq
+# on that Mac only, then has apply add Example App, an App Store app and a
+# changed setting to all Macs, keep the app Second on that Mac only, and
+# ignore an extension and the app Updates.
+first_mac() {
+  use_homebrew
+  printf 'hello\njq\n' >"$HOMEBREW_MAC/formulae"
+  echo me.extension >"$HOMEBREW_MAC/extensions"
+  hand_app "Example App" com.example.app 2.0
+  hand_app Second com.example.second 1.0
+  hand_app Updates com.example.updates 1.0
+  store_app "From Store" com.example.store 1234
+  export STUB_DEFAULTS_DIR=$sandbox/defaults
+  mkdir -p "$STUB_DEFAULTS_DIR"
+  printf '<plist version="1.0"><dict><key>ShowPathbar</key><true/></dict></plist>\n' >"$STUB_DEFAULTS_DIR/com.apple.finder.plist"
+  git config --global user.name Test
+  git config --global user.email test@example.com
+  git init -q --bare "$sandbox/new.git"
+  git config --global url."file://$sandbox/new.git".insteadOf https://git.example.org/me/new
+  state=$HOME/.local/share/macelium/new
+  export STUB_SOURCE_PATH=$state MACELIUM_SKIP_SELF_UPGRADE=1
+  run_tty "$down" https://git.example.org/me/new '' '' '' e "$down " n y -- "$harness" setup
+  assert_status 0
+  assert_order "$out" "✔ This Mac is captured in" "Next, run \`macelium apply\`. It goes through what still differs on this Mac,"
+  run_tty e m l i m i e m y y -- "$tool" apply
+  assert_status 0
+}
+
+test_a1_a_captured_mac_is_clean_once_apply_has_gone_through_it() {
+  first_mac
+  assert_plan_clean
+  [[ $(git -C "$sandbox/new.git" show HEAD:Brewfile) == 'brew "hello"
+brew "dbaggott/tap/macelium", trusted: true, restart_service: :always
+brew "mas"
+cask "example-app"
+mas "From Store", id: 1234' ]] || fail "Brewfile: $(git -C "$sandbox/new.git" show HEAD:Brewfile)"
+  assert_contains <(git -C "$sandbox/new.git" show HEAD:macos.sh) "setting com.apple.finder ShowPathbar bool true"
+  [[ $(cat "$(local_brewfile)") == $'brew "jq"\ncask "second"' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
+  [[ $(cat "$(record)") == $'app:com.example.updates\tUpdates\nvscode:me.extension\tme.extension' ]] || fail "ignored: $(cat "$(record)")"
+  local name
+  for name in jq second updates extension; do
+    if git -C "$sandbox/new.git" grep -iwq "$name" HEAD; then fail "the state repo names $name"; fi
+  done
+}
+
+# Takes the answers to setup's questions on a second Mac, after "Install
+# everything", which has its own, older Example App, and sets that Mac up
+# from the first one's state repo.
+second_mac() {
+  first_mac
+  cp "$HOME/.gitconfig" "$sandbox/gitconfig"
+  export HOME=$sandbox/home2 HOMEBREW_MAC=$sandbox/homebrew2 MACELIUM_HARNESS_APPLICATIONS=$sandbox/Applications2 STUB_DEFAULTS_DIR=$sandbox/defaults2
+  mkdir -p "$HOME" "$HOMEBREW_MAC" "$MACELIUM_HARNESS_APPLICATIONS"
+  mv "$sandbox/gitconfig" "$HOME/.gitconfig"
+  rm "$sandbox/bin/mas"
+  state=$HOME/.local/share/macelium/new
+  export STUB_SOURCE_PATH=$state
+  : >"$STUB_LOG"
+  hand_app "Example App" com.example.app 1.0
+  [[ -z ${own_copy:-} ]] || hand_app "$own_copy" com.example.store 1.0
+  run_tty --after "How do you want to set up this Mac?" i "$@" -- "$harness" setup https://git.example.org/me/new
+  assert_status 0
+  assert_order "$out" "Homebrew can't take over your copy of Example App: you have 1.0, Homebrew has 2.0." "── Ready to apply" "Setup complete"
+  [[ $(sort "$HOMEBREW_MAC/formulae") == $'dbaggott/tap/macelium\nhello\nmas' ]] || fail "formulae: $(cat "$HOMEBREW_MAC/formulae")"
+  [[ ! -s $HOMEBREW_MAC/extensions && ! -e $MACELIUM_HARNESS_APPLICATIONS/Second.app && ! -e $MACELIUM_HARNESS_APPLICATIONS/Updates.app ]] ||
+    fail "it has what the first Mac kept to itself"
+  assert_contains "$STUB_LOG" "defaults write com.apple.finder ShowPathbar -bool true"
+}
+
+assert_got_the_store_app() {
+  [[ -e "$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents/_MASReceipt" ]] || fail "no App Store app"
+}
+
+test_a2_a_second_mac_replaces_its_own_copy() {
+  second_mac r y
+  assert_got_the_store_app
+  [[ $(cat "$HOMEBREW_MAC/casks") == example-app ]] || fail "casks: $(cat "$HOMEBREW_MAC/casks")"
+}
+
+# With its own copy of the App Store app too.
+test_a2_a_second_mac_keeps_its_own_copies() {
+  own_copy="From Store" second_mac i i y
+  assert_contains "$out" "From Store can't be installed from the App Store: this Mac already has a copy."
+  [[ ! -s $HOMEBREW_MAC/casks && ! -e "$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents/_MASReceipt" ]] || fail "a copy was replaced"
+  [[ $(sort "$(exclusions)") == $'cask "example-app"\nmas "From Store"' ]] || fail "excluded: $(cat "$(exclusions)")"
+}
+
+test_a2_a_second_mac_removes_the_app_from_the_state_repo() {
+  second_mac m y y
+  assert_got_the_store_app
+  assert_not_contains <(git -C "$sandbox/new.git" show HEAD:Brewfile) example-app
+  assert_contains "$(record)" "app:com.example.app"
+}
+
+test_a2_a_second_mac_skips_its_own_copy() {
+  second_mac s y
+  assert_got_the_store_app
+  [[ ! -s $HOMEBREW_MAC/casks ]] || fail "casks: $(cat "$HOMEBREW_MAC/casks")"
+}

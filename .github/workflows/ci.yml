@@ -117,7 +117,7 @@ jobs:
       # A1 and A2 of https://github.com/dbaggott/macelium/issues/50, on the
       # runner the step above bootstrapped from the example, with its bare
       # repo as the remote. The runner's own Homebrew packages are listed for
-      # this Mac only first, in Brewfile.local, and its App Store apps,
+      # this Mac only first, in Brewfile.local, and its other apps,
       # VS Code extensions and changed macOS settings ignored, so plan finds
       # nothing before the drift is made, and nothing after it is resolved. Each apply runs
       # under expect, which answers each item by the label of the choice

@@ -13,6 +13,26 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.50.0
+
+- `plan`, `plan --notify` and `apply` notice apps in `/Applications` that you
+  installed by hand and Homebrew has a cask for. `apply` offers to add each to
+  `<repo>` or to `Brewfile.local`, and Homebrew then takes the app over, or to
+  ignore it on this Mac. For this, macelium fetches Homebrew's public cask list
+  at most once a day, and sends nothing about this Mac.
+- One app is one question, whether it came from a cask, the App Store or by
+  hand. An app a `Brewfile` lists or `Brewfile.exclude` names in one form is
+  not offered as new in another, and an app you ignore stays ignored however
+  you get it, even when another Mac lists it.
+- Homebrew no longer takes over an app that came from the App Store, and no App
+  Store app is installed over another copy: `apply` and `setup` ask whether to
+  ignore or remove the entry.
+- Removing an App Store app's line from a `Brewfile` ignores the app on this Mac
+  if it has it, as for a cask.
+- In `apply`, a package, tap or extension that won't uninstall, a package that
+  can't be pinned, or a `mas` that won't install no longer stops the rest. It
+  ends by saying how many failed, and exits 1.
+
 ## 0.49.0
 
 - `plan` and `apply` notice common macOS settings this Mac has changed from
