@@ -135,6 +135,8 @@ func (w *writer) Edit(write func(string) ([]string, error)) error {
 
 func (w *writer) Run(write func(string) error) error { return write(w.root) }
 
+func (*writer) OnDiscard(func() error) {}
+
 func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
 	checkout, root := t.TempDir(), t.TempDir()
 	env := &component.Env{Home: t.TempDir(), Repo: checkout, Brewfile: filepath.Join(checkout, "Brewfile")}

@@ -54,6 +54,35 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
     fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain)"
 }
 
+# The stub keeps no state, so these check the calls; CI's A2 run checks their
+# effect with the real chezmoi.
+test_triage_dotfiles_puts_chezmois_entry_back_when_a_secret_stops_the_adoption() {
+  dotfile .config/app/plain dot_config/app/plain $'shared\n' $'shared\nmine\n'
+  export_author
+  export STUB_GITLEAKS_FINDS=1 STUB_CHEZMOI_ENTRY_STATE='{"type": "file", "contentsSHA256": "abc"}'
+  local entry="--bucket=entryState --key=$HOME/.config/app/plain"
+  run_tty e m y "$down" -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "macelium apply: stopped: nothing was committed"
+  assert_order "$STUB_LOG" "chezmoi state get $entry" "chezmoi --source $state/home re-add $HOME/.config/app/plain" \
+    "chezmoi state set $entry --value=$STUB_CHEZMOI_ENTRY_STATE"
+  assert_not_contains "$STUB_LOG" "chezmoi state delete"
+}
+
+test_triage_dotfiles_deletes_the_entry_re_add_made_when_a_secret_stops_the_adoption() {
+  dotfile .config/app/plain dot_config/app/plain $'shared\n' $'mine\n'
+  export STUB_CHEZMOI_STATUS=$' M .config/app/plain\n'
+  export_author
+  export STUB_GITLEAKS_FINDS=1
+  local entry="--bucket=entryState --key=$HOME/.config/app/plain"
+  run_tty m y "$down" -- "$tool" apply
+  assert_status 1
+  assert_contains "$out" "macelium apply: stopped: nothing was committed"
+  assert_order "$STUB_LOG" "chezmoi state get $entry" "chezmoi --source $state/home re-add $HOME/.config/app/plain" \
+    "chezmoi state delete $entry"
+  assert_not_contains "$STUB_LOG" "chezmoi state set"
+}
+
 test_triage_dotfiles_adopts_a_template_for_all_macs_by_editing_its_source_then_re_checking() {
   dotfile .config/app/greeting dot_config/app/greeting.tmpl $'{{ .greeting }}\n' $'hi there\n'
   export_author

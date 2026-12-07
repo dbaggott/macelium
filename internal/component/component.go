@@ -366,6 +366,9 @@ type StateWriter interface {
 	// Run runs an external writer: what it changed is every path that was
 	// clean before it ran and is changed after.
 	Run(write func(root string) error) error
+	// OnDiscard registers what undoes a writer's effect outside the root
+	// when the change set is discarded.
+	OnDiscard(undo func() error)
 }
 
 // Adopter is a component whose items can be adopted for every Mac: written

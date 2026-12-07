@@ -61,6 +61,8 @@ type ChangeSet struct {
 	// paths are what the commit takes, relative to the root; edited are
 	// those this change set's writers changed, which Discard reverts.
 	paths, edited []string
+	// undos are what Discard runs, once, unless the change set is committed.
+	undos []func() error
 	// resume says how to go on once a remedy is made, and target names
 	// where the change set publishes to.
 	resume, target string
@@ -207,8 +209,15 @@ func (c *ChangeSet) Run(write func(root string) error) error {
 // Paths returns what the change set commits, relative to the root.
 func (c *ChangeSet) Paths() []string { return append([]string(nil), c.paths...) }
 
+// OnDiscard registers what undoes a writer's effect outside the root, such
+// as on chezmoi's state, for Discard to run.
+func (c *ChangeSet) OnDiscard(undo func() error) {
+	c.undos = append(c.undos, undo)
+}
+
 // Discard reverts what the change set's writers changed to HEAD, in the
-// index and the working tree, leaving the repo as it was before them.
+// index and the working tree, leaving the repo as it was before them, then
+// runs the undos they registered, the last first.
 func (c *ChangeSet) Discard() error {
 	var failed []string
 	for _, p := range c.edited {
@@ -221,6 +230,13 @@ func (c *ChangeSet) Discard() error {
 		_, _ = run.Capture(nil, "git", "-C", c.Root, "rm", "-q", "--cached", "--ignore-unmatch", "--", p)
 		if err := os.Remove(filepath.Join(c.Root, p)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failed = append(failed, p+": "+err.Error())
+		}
+	}
+	undos := c.undos
+	c.undos = nil
+	for _, undo := range slices.Backward(undos) {
+		if err := undo(); err != nil {
+			failed = append(failed, err.Error())
 		}
 	}
 	if len(failed) > 0 {
@@ -382,6 +398,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 		return fmt.Errorf("git commit in %s failed", c.Root)
 	}
 	committed = true
+	c.undos = nil
 	return nil
 }
 

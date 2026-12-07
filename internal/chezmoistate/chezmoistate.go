@@ -1,5 +1,6 @@
-// Package chezmoistate reads what chezmoi recorded of the targets it
-// wrote, which tells a file chezmoi wrote from one it found on this Mac.
+// Package chezmoistate reads, and puts back, what chezmoi recorded of the
+// targets it wrote, which tells a file chezmoi wrote from one it found on
+// this Mac.
 package chezmoistate
 
 import (
@@ -33,6 +34,43 @@ func Read() (map[string]Entry, error) {
 		return nil, errors.New(command + " printed no JSON: " + err.Error())
 	}
 	return state.EntryState, nil
+}
+
+// Snapshot reads chezmoi's entry of each of targets, absolute paths, and
+// returns what puts them back as they were read, deleting the entry of a
+// target that had none.
+func Snapshot(targets []string) (restore func() error, err error) {
+	entries := make([]string, len(targets))
+	for i, target := range targets {
+		// It prints nothing for a target with no entry.
+		if entries[i], err = entryState("get", target); err != nil {
+			return nil, err
+		}
+	}
+	return func() error {
+		var failed []error
+		for i, target := range targets {
+			var err error
+			if entries[i] == "" {
+				_, err = entryState("delete", target)
+			} else {
+				_, err = entryState("set", target, "--value="+entries[i])
+			}
+			failed = append(failed, err)
+		}
+		return errors.Join(failed...)
+	}, nil
+}
+
+// entryState runs a chezmoi state command on target's entry, and returns
+// what it printed.
+func entryState(command, target string, args ...string) (string, error) {
+	args = append([]string{"state", command, "--bucket=entryState", "--key=" + target}, args...)
+	out, errs, status := run.Split("chezmoi", args...)
+	if status != 0 {
+		return "", errors.New(run.Failure("chezmoi state "+command+" of "+target, errs, status))
+	}
+	return out, nil
 }
 
 // NeverWritten reports whether target, which chezmoi status lists under

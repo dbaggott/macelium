@@ -326,15 +326,22 @@ jobs:
           status=$(plan_status "$RUNNER_TEMP/a1-plan.log")
           [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a1-plan.log"; fail "A1: plan exited $status"; }
 
-          # A2: a planted token stops the adoption until its fingerprint is
-          # in .gitleaksignore; one committed by hand is refused by the hook.
+          # A2: a planted token stops the adoption, which the next apply
+          # offers again, until its fingerprint is in .gitleaksignore; one
+          # committed by hand is refused by the hook.
           head=$(git --git-dir="$remote" rev-parse main)
           token >>"$plain"
           line=$(wc -l <"$plain" | tr -d ' ')
           rules='~/\.config/macelium-example/plain  => Update \S+ from this Mac'
           # At the remedy, nothing is committed or pushed.
-          RULES=$rules AT_REMEDY="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]" \
-            REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
+          at_remedy="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]"
+          status=0
+          RULES=$rules AT_REMEDY=$at_remedy REMEDY=1 apply_with "$RUNNER_TEMP/a2-remedy1.log" || status=$?
+          [[ $status == 1 ]] || fail "A2: apply exited $status at the first remedy, expected 1"
+          # expect's own failures exit 1 too.
+          grep -qF "macelium apply: stopped: nothing was committed" "$RUNNER_TEMP/a2-remedy1.log" || fail "A2: the first remedy did not stop apply"
+          [[ $(git --git-dir="$remote" rev-parse main) == "$head" ]] || fail "A2: the first remedy pushed"
+          RULES=$rules AT_REMEDY=$at_remedy REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
           grep -q '^Secret: *REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
           grep -qF "Fingerprint: $plain_source:generic-api-key:$line" "$RUNNER_TEMP/a2.log" || fail "A2: the finding's fingerprint is not shown"
           if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -qF "$(tail -n 1 "$plain" | cut -d'"' -f2)"; then

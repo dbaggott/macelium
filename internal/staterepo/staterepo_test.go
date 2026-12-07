@@ -279,6 +279,58 @@ func TestAFailedReparseLeavesTheRepoAsItWas(t *testing.T) {
 	}
 }
 
+// Discard runs the undos after it reverts the paths, the last first, and
+// reports one that fails; a second Discard, as after a failed re-parse,
+// runs none, and neither does a Discard after the commit.
+func TestDiscardRunsTheUndosOnceUnlessCommitted(t *testing.T) {
+	root, _ := sandbox(t)
+	var ran []string
+	open := func() *ChangeSet {
+		ran = nil
+		c := edited(t, root, &fakeUI{})
+		c.OnDiscard(func() error {
+			ran = append(ran, "first, status "+git(t, root, "status", "--porcelain"))
+			return nil
+		})
+		c.OnDiscard(func() error {
+			ran = append(ran, "second")
+			return errors.New("no undo")
+		})
+		return c
+	}
+	want := []string{"second", "first, status "}
+
+	c := open()
+	if err := c.Discard(); err == nil || err.Error() != "reverting failed: no undo" {
+		t.Errorf("err %v", err)
+	}
+	if err := c.Discard(); err != nil {
+		t.Errorf("the second discard: %v", err)
+	}
+	if !slices.Equal(ran, want) {
+		t.Errorf("discarded twice, ran %q", ran)
+	}
+
+	c = open()
+	err := c.Commit(Commit{Message: "m", Author: author(), Validate: func(string, []string) error { return errors.New("bad") }})
+	if err == nil || err.Error() != "bad, and reverting failed: no undo" {
+		t.Errorf("err %v", err)
+	}
+	_ = c.Discard()
+	if !slices.Equal(ran, want) {
+		t.Errorf("after a failed re-parse, ran %q", ran)
+	}
+
+	c = open()
+	if err := c.Commit(Commit{Message: "m", Author: author()}); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Discard()
+	if len(ran) != 0 {
+		t.Errorf("after the commit, ran %q", ran)
+	}
+}
+
 // An external writer's change set is what was clean before it ran and is
 // changed after.
 func TestRunTakesWhatTheWriterChanged(t *testing.T) {
