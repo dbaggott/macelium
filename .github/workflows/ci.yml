@@ -74,7 +74,7 @@ jobs:
 
       # The steps below run the ./macelium built above.
       # setup needs a terminal and answers to its menus, so it runs under
-      # .github/setup.exp, which installs everything. The example becomes a
+      # .github/setup.exp, which updates it from the state repo. The example becomes a
       # clone of a local bare repo, which git reaches at a URL on a host other
       # than GitHub, so setup takes the checkout as a clone of the repo it
       # names, and the checkout has an upstream.
@@ -224,7 +224,7 @@ jobs:
                     send "y"
                   } elseif {[regexp {^Commit this and push it to .*\?$} $question]} {
                     send "y"
-                  } elseif {[regexp {^Which remedy\?$} $question]} {
+                  } elseif {[regexp {^Include these lines\?$} $question]} {
                     if {![info exists env(REMEDY)]} { puts "\nexpect: gitleaks found a secret where none was planted"; exit 1 }
                     if {[info exists env(AT_REMEDY)] && [catch {exec bash -c $env(AT_REMEDY)}]} {
                       puts "\nexpect: at the remedy, the commit or the push was made"
@@ -339,9 +339,9 @@ jobs:
           RULES=$rules AT_REMEDY=$at_remedy REMEDY=1 apply_with "$RUNNER_TEMP/a2-remedy1.log" || status=$?
           [[ $status == 1 ]] || fail "A2: apply exited $status at the first remedy, expected 1"
           # expect's own failures exit 1 too.
-          grep -qF "macelium apply: stopped: nothing was committed" "$RUNNER_TEMP/a2-remedy1.log" || fail "A2: the first remedy did not stop apply"
+          grep -qF "stopped: nothing was committed" "$RUNNER_TEMP/a2-remedy1.log" || fail "A2: the first remedy did not stop apply"
           [[ $(git --git-dir="$remote" rev-parse main) == "$head" ]] || fail "A2: the first remedy pushed"
-          RULES=$rules AT_REMEDY=$at_remedy REMEDY=3 apply_with "$RUNNER_TEMP/a2.log"
+          RULES=$rules AT_REMEDY=$at_remedy REMEDY=2 apply_with "$RUNNER_TEMP/a2.log"
           grep -q '^Secret: *REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
           grep -qF "Fingerprint: $plain_source:generic-api-key:$line" "$RUNNER_TEMP/a2.log" || fail "A2: the finding's fingerprint is not shown"
           if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -qF "$(tail -n 1 "$plain" | cut -d'"' -f2)"; then
@@ -449,8 +449,7 @@ jobs:
           again="$RUNNER_TEMP/install-again.log"
           run_install | tee "$again"
           for skipped in "Homebrew: already installed" "macelium: already installed" \
-            "GitHub sign-in: not needed, git can read" "Clone: $HOME/.local/share/macelium/example is already a clone" \
-            "GitHub sign-in: skipped"; do
+            "git can read macelium-ci/example" "Clone: $HOME/.local/share/macelium/example is already a clone"; do
             grep -qF "$skipped" "$again" || {
               echo "the second run did not skip: $skipped"
               exit 1

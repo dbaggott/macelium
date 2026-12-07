@@ -202,10 +202,11 @@ test_triage_apps_leaves_the_stdout_of_adopt_local_on_the_terminal_and_lists_none
   assert_not_contains "$out" "Wrote /tmp/one-said"
 }
 
-test_triage_apps_refuses_an_adopt_local_that_fails_and_still_lists_what_it_listed() {
+test_triage_apps_stops_at_an_adopt_local_that_fails_and_still_lists_what_it_listed() {
   local_app $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\nexit 3\n'
   run_tty e l y -- "$tool" apply
-  assert_contains "$out" "exited 3"
+  assert_status 1
+  assert_order "$out" "stopped: couldn't save what this Mac keeps for itself" "exited 3" "── Not run (1)"
   assert_order "$out" "Wrote $HOME/.config/one.local" "Written on this Mac only: $HOME/.config/one.local"
 }
 
@@ -223,26 +224,14 @@ test_triage_apps_leaves_the_output_of_adopt_on_the_terminal_and_gives_it_no_list
   assert_not_contains "$out" "Wrote "
 }
 
-test_triage_apps_says_what_adopting_for_this_mac_only_instead_wrote() {
-  apps_state apps/one/check $'printf \'thing\\tthe thing differs\\n\'\nexit 2\n' \
-    apps/one/adopt $'echo mine >config/one\n' \
-    apps/one/adopt-local $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\n' \
-    config/one $'shared\n'
-  export_author
-  export STUB_GITLEAKS_FINDS=1
-  run_tty e m y y "$down$down" y -- "$tool" apply
-  assert_status 1
-  assert_order "$out" "for this Mac only instead?" "one: adopt-local thing" "Wrote $HOME/.config/one.local" \
-    "Kept on this Mac, as chosen: $HOME/.config/one.local"
-}
-
 test_triage_apps_refuses_to_adopt_for_all_macs_over_an_uncommitted_change() {
   adopting_app
   export_author
   echo edited >"$state/config/one"
-  run_tty m y -- "$tool" apply
+  run_tty m -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "has uncommitted changes to what this change touches"
+  assert_order "$out" "stopped: config/one has uncommitted changes" "Commit or discard them in $state."
+  assert_not_contains "$out" "Go ahead?"
   assert_not_contains "$STUB_LOG" "adopt thing"
 }
 
@@ -408,7 +397,7 @@ test_example_app_keeps_an_overridden_color_on_all_macs_and_drops_the_override_af
     fail "the commit holds: $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)"
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:apps/example/color) == red ]] || fail "the shared color is not red"
   [[ ! -e $(local_color) ]] || fail "color.local stays"
-  assert_order "$out" "Commit this and push it" "Removing this Mac's overrides: apps" "example: drop-local color" \
+  assert_order "$out" "Commit this and push it" "Removing this Mac's own values: apps" "example: drop-local color" \
     "Wrote $(local_color)" "Written on this Mac only: $(local_color)"
   [[ $(cat "$(live_color)") == red ]] || fail "the color is $(cat "$(live_color)")"
 }

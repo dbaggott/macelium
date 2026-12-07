@@ -269,8 +269,8 @@ func TestAnOverriddenItemGetsTheThreeValuesAndRestoreShared(t *testing.T) {
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
-	if status := s.execute(decisions, false); status != 0 {
-		t.Fatalf("status %d\n%s", status, out)
+	if !s.execute(decisions, nil) {
+		t.Fatalf("stopped\n%s", out)
 	}
 	if got := strings.Join(c.calls, ", "); got != "drop override:thing, restore override:thing" {
 		t.Errorf("calls: %s", got)
@@ -298,13 +298,13 @@ func TestAnOverriddenItemAdoptedForAllMacsDropsItsOverrideAfterThePublish(t *tes
 	if !ok || len(decisions) != 1 || decisions[0].choice != component.AdoptAll {
 		t.Fatalf("decisions %+v\n%s", decisions, out)
 	}
-	if status := s.execute(decisions, false); status != 0 {
-		t.Fatalf("status %d\n%s", status, out)
+	if !s.execute(decisions, nil) {
+		t.Fatalf("stopped\n%s", out)
 	}
 	if got := strings.Join(c.calls, ", "); got != "adopt override:thing, drop override:thing" {
 		t.Errorf("calls: %s", got)
 	}
-	if !regexp.MustCompile(`(?s)Commit this and push it.*Removing this Mac's overrides: override`).MatchString(out.String()) {
+	if !regexp.MustCompile(`(?s)Commit this and push it.*Removing this Mac's own values: override`).MatchString(out.String()) {
 		t.Errorf("the override was not dropped after the push:\n%s", out)
 	}
 }

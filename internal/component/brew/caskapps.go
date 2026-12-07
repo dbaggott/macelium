@@ -17,28 +17,11 @@ import (
 // it.
 var Applications = "/Applications"
 
-// AppsToAdopt returns the path of each app in Applications that Homebrew
-// would take over for one of casks, or why brew info could not say: an app
-// the cask installs, installed by hand.
-func AppsToAdopt(casks []string) ([]string, string) {
-	if len(casks) == 0 {
-		return nil, ""
-	}
-	infos, why := caskInfo(casks...)
-	if !slices.ContainsFunc(infos, func(c cask) bool { return len(c.appsHere()) > 0 }) {
-		return nil, why
-	}
-	// When brew info can't say whose an app is, it counts as no cask's.
-	m := findApps()
-	var apps []string
-	for _, c := range infos {
-		here := m.of(c)
-		if !slices.ContainsFunc(here, func(a macApp) bool { return !a.byHand() }) {
-			apps = append(apps, pathsOf(here)...)
-		}
-	}
-	return apps, why
-}
+var _ component.AppChanger = (*Component)(nil)
+
+// ChangesApps returns the apps installed by hand that Homebrew takes over or
+// replaces for item, a missing cask, or one an app found was matched to.
+func (c *Component) ChangesApps(item component.Item) []string { return c.changesApps[item.Key] }
 
 // cask is what brew info says of a cask: its name without its tap, its
 // description, its newest version, whether its app updates itself, whether

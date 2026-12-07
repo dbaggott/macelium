@@ -1,6 +1,7 @@
 package dotfiles
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -131,18 +133,29 @@ func localLines(env *component.Env, item component.Item) ([]string, bool) {
 	return added, true
 }
 
-// AdoptLocal moves the lines a target adds to its source into the target's
-// companion, created with mode 0600, then restores the target with chezmoi
-// apply, leaving the shared source as it is. When the restore fails, it puts
-// the companion back, so the lines stay only in the target.
-func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
+// movedLines is a target whose added lines its companion now has: the target
+// as it was then, and what puts the companion back.
+type movedLines struct {
+	live []byte
+	undo func() error
+}
+
+// AdoptLocal adds the lines a target adds to its source to the target's
+// companion, created with mode 0600, leaving the target, and the shared
+// source, as they are: FinishAdopting takes the lines out of the target.
+func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
 	var written []string
 	var refused []component.Refusal
+	c.moved = map[string]movedLines{}
 	for _, item := range items {
 		target := targetPath(env, item)
 		companion, ok := companions[strings.TrimPrefix(item.Key, "dotfile:~/")]
 		if !ok {
 			continue
+		}
+		live, err := os.ReadFile(target)
+		if err != nil {
+			return written, refused, err
 		}
 		added, ok := localLines(env, item)
 		if !ok {
@@ -154,26 +167,67 @@ func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items [
 		if err != nil {
 			return written, refused, err
 		}
-		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", "apply", "--force", target) != 0 {
-			why := "chezmoi apply failed on " + target + ", so " + path + " is as it was"
-			if err := undo(); err != nil {
-				why = "chezmoi apply failed on " + target + ", and " + path + " could not be put back: " + err.Error()
-			}
-			return written, refused, errors.New(why)
-		}
+		c.moved[target] = movedLines{live, undo}
 		written = append(written, path)
 	}
 	return written, refused, nil
 }
 
+var _ component.AdoptFinisher = (*Component)(nil)
+
+// FinishAdopting writes the targets of items whose lines AdoptLocal moved,
+// or whose sides Merge merged, with chezmoi apply. When it fails for moved
+// lines, it puts the companion back, so they stay only in the target.
+func (c *Component) FinishAdopting(x component.Executor, env *component.Env, items []component.Item) {
+	for _, item := range items {
+		target := targetPath(env, item)
+		if m, ok := c.merged[target]; ok {
+			c.finishMerge(x, target, m)
+		}
+		if m, ok := c.moved[target]; ok {
+			c.finishMove(x, target, m)
+		}
+	}
+}
+
+// finishMove writes a target whose lines its companion now has, unless it
+// was edited since. When it can't, it puts the companion back.
+func (c *Component) finishMove(x component.Executor, target string, m movedLines) {
+	why := "it failed"
+	if live, err := os.ReadFile(target); err != nil {
+		why = err.Error()
+	} else if !bytes.Equal(live, m.live) {
+		why = editedMeanwhile
+	} else {
+		x.UI().Step("chezmoi apply")
+		if x.Interactive("chezmoi", "apply", "--force", target) == 0 {
+			return
+		}
+	}
+	if err := m.undo(); err != nil {
+		why += "; its .local file could not be put back: " + err.Error()
+	} else {
+		why += "; its .local file is as it was"
+	}
+	x.FailedStep(apps.FilesStep+" "+target, why)
+}
+
+// editedMeanwhile is why a target edited since its item was decided is not
+// written over.
+const editedMeanwhile = "it was edited while apply ran, so it is left as it is"
+
 // appendLines appends lines to the file at path, creating it with mode
-// 0600. It returns what puts the file back as it was.
+// 0600. A file already ending with them, as a run that stopped leaves it, is
+// left as it is. It returns what puts the file back as it was.
 func appendLines(path string, added []string) (undo func() error, err error) {
 	text, err := os.ReadFile(path)
 	created := errors.Is(err, os.ErrNotExist)
 	if err != nil && !created {
 		return nil, err
+	}
+	block := strings.Join(added, "\n") + "\n"
+	if strings.HasSuffix("\n"+string(text), "\n"+block) {
+		return func() error { return nil }, nil
 	}
 	undo = func() error { return os.Remove(path) }
 	if !created {
@@ -183,7 +237,6 @@ func appendLines(path string, added []string) (undo func() error, err error) {
 	if err != nil {
 		return nil, err
 	}
-	block := strings.Join(added, "\n") + "\n"
 	if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
 		block = "\n" + block
 	}

@@ -3,7 +3,6 @@
 package dotfiles
 
 import (
-	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -44,8 +43,9 @@ type Component struct {
 	// The targets on this Mac that chezmoi never wrote, which differ from
 	// the state repo's.
 	unwritten map[string]bool
-	// Whether Restore runs each script as a step of its own (ScriptsApart).
-	scriptsApart bool
+	// What AdoptLocal and Merge left FinishAdopting to write, by target.
+	moved  map[string]movedLines
+	merged map[string]mergedFile
 }
 
 var (
@@ -249,62 +249,55 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 
 // Restore regenerates a stale config with chezmoi init, then runs chezmoi
 // apply over the targets items name: over every target when every target
-// item found is chosen and no target is an app's, as
-// before triage, else naming only theirs. With ScriptsApart, the scripts
-// are left out of that, then each runs as a step of its own, and a failure
-// of either stops nothing after it.
+// item found is chosen and no target is an app's, else naming only theirs.
+// The scripts are left out of that, then each runs as a step of its own. A
+// failure stops nothing after it, but for the config's, which the rest reads.
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	var targets, scripts []component.Item
+	stale := false
 	for _, item := range items {
 		switch {
 		case item.Key == staleConfigKey:
-			x.UI().Step("chezmoi init")
-			if x.Interactive("chezmoi", "init") != 0 {
-				return errors.New("chezmoi init failed")
-			}
-		case c.scriptsApart && item.Kind == component.Pending:
+			stale = true
+		case item.Kind == component.Pending:
 			scripts = append(scripts, item)
 		default:
 			targets = append(targets, item)
 		}
 	}
-	var failed []string
+	if stale {
+		x.UI().Step("chezmoi init")
+		if x.Interactive("chezmoi", "init") != 0 {
+			x.Failed(apps.FilesStep, "chezmoi init failed")
+			for _, item := range append(targets, scripts...) {
+				x.NotRun("chezmoi apply " + strings.TrimPrefix(item.Key, "dotfile:"))
+			}
+			return nil
+		}
+	}
 	if len(targets) > 0 {
 		args := []string{"apply", "--force"}
-		switch {
-		case c.appTargets || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)):
+		if c.appTargets || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)) {
 			// A directory's item is the directory alone: what it holds that
 			// differs has items of its own, which may be skipped.
 			args = append(args, "--recursive=false")
 			for _, item := range targets {
 				args = append(args, targetPath(env, item))
 			}
-		case len(scripts) > 0:
+		} else {
+			// Nor any script that the state repo's new commit made pending.
 			args = append(args, "--exclude", "scripts")
 		}
 		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", args...) != 0 {
-			if !c.scriptsApart {
-				return errors.New("chezmoi apply failed")
-			}
-			failed = append(failed, "chezmoi apply")
+		if x.Interactive("chezmoi", append(args, "--keep-going")...) != 0 {
+			x.Failed(apps.FilesStep, "it failed for at least one file")
 		}
 	}
 	for _, item := range scripts {
-		name := strings.TrimPrefix(item.Key, "dotfile:")
-		if x.LoggedStep(name, "chezmoi", "apply", "--force", targetPath(env, item)) != 0 {
-			failed = append(failed, name)
-		}
-	}
-	if len(failed) > 0 {
-		return errors.New(strings.Join(failed, ", ") + " failed")
+		x.LoggedStep(strings.TrimPrefix(item.Key, "dotfile:"), "chezmoi", "apply", "--force", targetPath(env, item))
 	}
 	return nil
 }
-
-// ScriptsApart has Restore run each script as a step of its own: setup's,
-// so that one that fails leaves the rest of a new Mac set up.
-func (c *Component) ScriptsApart() { c.scriptsApart = true }
 
 // targetItems returns the items that are targets, all but a stale config.
 func targetItems(items []component.Item) []component.Item {

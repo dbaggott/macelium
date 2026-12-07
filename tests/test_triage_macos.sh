@@ -117,11 +117,11 @@ test_triage_macos_refuses_a_declaration_spanning_lines_and_offers_the_editor() {
   prefs com.example.mac '<key>speed</key><integer>5</integer>'
   export_author
   run_tty e m y n -- "$tool" apply
-  assert_status 0
+  assert_status 1
   assert_contains "$out" "Not adopted: com.example.mac speed: 5 → 2"
   assert_contains "$out" "macos.sh: line 1 declares com.example.mac speed over more than one line, so macelium won't edit it line by line."
   assert_contains "$out" "Open $state/macos.sh in your editor to make the change yourself?"
-  assert_contains "$out" "Nothing to commit"
+  assert_contains "$out" "stopped: nothing was committed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
 }
 
@@ -165,7 +165,7 @@ test_triage_macos_keeps_an_overridden_keys_value_on_all_macs_and_removes_the_ove
   [[ $(last_diff) == $'-setting com.example.mac speed int 2 # shared\n+setting com.example.mac speed int 5 # shared' ]] ||
     fail "the commit's diff: $(last_diff)"
   [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
-  assert_order "$out" "Commit this and push it" "Removing this Mac's overrides: macos" "Wrote $(local_list)"
+  assert_order "$out" "Commit this and push it" "Removing this Mac's own values: macos" "Wrote $(local_list)"
   run plan
   assert_status 0
 }
@@ -265,13 +265,13 @@ test_triage_macos_reports_an_override_it_cannot_remove_after_the_push() {
   export_author
   local before
   before=$(remote_commits)
-  run_tty m y y -- "$tool" apply
+  run_tty m y y n -- "$tool" apply
   assert_status 0
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac speed int 5\nsetting com.example.mac other int 1' ]] || fail "macos.sh: $(cat "$state/macos.sh")"
-  assert_contains "$out" "adopted for all Macs, but this Mac's override of com.example.mac speed: 5 → 3 stays: $(local_list): line 1 declares com.example.mac speed and more, so it shows again at the next plan"
+  assert_contains "$out" "left undecided: com.example.mac speed: 5 → 3"
   [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
-  assert_contains "$HOME/Library/Logs/macelium-apply.log" "Adopted for all Macs, but this Mac's override stays: macos macos:com.example.mac:speed — $(local_list): line 1 declares com.example.mac speed and more"
+  assert_contains "$HOME/Library/Logs/macelium-apply.log" "Override not removed: macos macos:com.example.mac:speed — $(local_list): line 1 declares com.example.mac speed and more"
   assert_not_contains "$HOME/Library/Logs/macelium-apply.log" "5 → 3"
   run plan
   assert_status 2
@@ -286,9 +286,9 @@ test_triage_macos_restores_nothing_for_an_override_it_cannot_remove_when_the_edi
   run_tty r y n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Override not removed: com.example.mac speed: 5 → 3"
-  assert_contains "$out" "restored nothing for com.example.mac speed: 5 → 3, since this Mac's override of it stays"
+  assert_contains "$out" "left undecided: com.example.mac speed: 5 → 3"
   assert_order "$HOME/Library/Logs/macelium-apply.log" "Override not removed: macos macos:com.example.mac:speed — " \
-    "Restored nothing, since this Mac's override stays: macos macos:com.example.mac:speed"
+    "Left undecided: macos macos:com.example.mac:speed"
   assert_not_contains "$HOME/Library/Logs/macelium-apply.log" "5 → 3"
   assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed"
   [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"

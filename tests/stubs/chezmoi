@@ -110,7 +110,7 @@ case ${1:-} in
   data) if [[ -n ${STUB_CHEZMOI_DATA:-} ]]; then printf "%s\n" "$STUB_CHEZMOI_DATA"; else echo "{}"; fi ;;
   init) echo "STUB chezmoi init" ;;
   apply)
-    if [[ -n ${STUB_CHEZMOI_APPLY_FAILS:-} ]]; then
+    if [[ ${STUB_CHEZMOI_APPLY_FAILS:-} == 1 || -n ${STUB_CHEZMOI_APPLY_FAILS:-} && " $* " == *" $STUB_CHEZMOI_APPLY_FAILS "* ]]; then
       echo "chezmoi: apply failed" >&2
       exit 1
     fi

@@ -7,8 +7,8 @@
 # it names by $STATE_URL, on a host other than GitHub, at the default path
 # or the clone already there. It captures what this Mac has, commits and
 # pushes it, declines the GitHub sign-in, which would open a browser, and
-# installs everything from an existing state repo, skipping the upgrades and
-# any item asked about on its own, then goes ahead.
+# updates this Mac from an existing state repo in each section that offers it,
+# skipping the upgrades and any item asked about on its own, then goes ahead.
 #
 # A menu is answered once its hint line is drawn, by its question: the last
 # line before its choices that starts with no space, which for an item's
@@ -21,6 +21,8 @@ set question ""
 # Set once a menu is answered, until the next opens, so the redraw the
 # answer makes is not answered again.
 set answered 0
+# Whether the menu open offers r, to update this Mac from the state repo.
+set updates 0
 if {![info exists env(SET_UP_AGAIN)]} { set env(SET_UP_AGAIN) 1 }
 spawn {*}$argv
 expect {
@@ -29,9 +31,13 @@ expect {
     regsub -all {\x1b\[[0-9]*A} $text "\n" text
     foreach line [split $text "\n"] {
       # A menu hides the cursor as it opens, before its question.
-      if {[string first "\x1b\[?25l" $line] >= 0} { set answered 0 }
+      if {[string first "\x1b\[?25l" $line] >= 0} {
+        set answered 0
+        set updates 0
+      }
       regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $line {} line
       if {[regexp {^\S} $line]} { set question $line }
+      if {[regexp {^  .*  r$} $line]} { set updates 1 }
     }
     exp_continue
   }
@@ -42,18 +48,19 @@ expect {
       if {$env(SET_UP_AGAIN) == 1} { send "\r" } else { send "\033\[B\r" }
     } elseif {[regexp {^What source control provider do you use\?$} $question]} {
       send "\033\[B\r"
-    } elseif {[regexp {(Set up this Mac from that clone|out of the state repo|Pull them first)\?$} $question] ||
+    } elseif {[regexp {(Set up this Mac from that clone|out of the state repo|Pull them now)\?$} $question] ||
               [regexp {^(Capture ~/|Commit this and push it to )} $question]} {
       send "y"
-    } elseif {[regexp {so you can push changes from this machine\?$} $question]} {
+    } elseif {[regexp {Sign in to GitHub\?$} $question]} {
       send "n"
-    } elseif {[regexp {^How do you want to set up this Mac\?$} $question]} {
-      send "i"
     } elseif {[regexp {^── Homebrew packages \(} $question]} {
       # The capture's, whose first choice shares them all.
       send "m"
+    } elseif {$updates && [regexp {^── } $question] && ![regexp {^── \d+ of \d+ } $question]} {
+      # A section's rule.
+      send "r"
     } elseif {[regexp {^── } $question]} {
-      # A section's rule, an item's heading or the upgrades' rule: each
+      # Any other section's, an item's heading or the upgrades' rule: each
       # menu's "Skip for now".
       send "s"
     } elseif {[regexp {^Go ahead\?$} $question]} {

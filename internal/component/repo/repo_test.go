@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"errors"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -27,7 +28,7 @@ func TestBehindItemsCarryEveryFieldAndUpdatePullsThem(t *testing.T) {
 	git(t, upstream, "commit", "-q", "--allow-empty", "-m", "first")
 	git(t, dir, "clone", "-q", upstream, clone)
 	git(t, upstream, "commit", "-q", "--allow-empty", "-m", "second")
-	env := &component.Env{Repo: clone}
+	env := &component.Env{Repo: clone, RepoName: "state"}
 	c := New().(*Component)
 	c.Check(env, false)
 	items := componenttest.Items(c)
@@ -41,12 +42,15 @@ func TestBehindItemsCarryEveryFieldAndUpdatePullsThem(t *testing.T) {
 	if got := c.Summary(); got != " Behind origin/main by 1 commit." {
 		t.Errorf("summary %q", got)
 	}
-	x := &componenttest.Executor{Answer: true}
-	changed, ok := c.Update(x, env)
-	if !changed || !ok || c.Behind() {
-		t.Errorf("update: changed %v, ok %v, still behind %v\n%s", changed, ok, c.Behind(), x.Output.String())
+	if changed, err := c.Update(&componenttest.Executor{}, env); changed || !errors.Is(err, component.ErrDeclined) {
+		t.Errorf("declined: changed %v, err %v", changed, err)
 	}
-	if len(x.Asked) != 1 || x.Asked[0] != "Pull them first?" {
+	x := &componenttest.Executor{Answer: true}
+	changed, err := c.Update(x, env)
+	if !changed || err != nil || c.Behind() {
+		t.Errorf("update: changed %v, err %v, still behind %v\n%s", changed, err, c.Behind(), x.Output.String())
+	}
+	if len(x.Asked) != 1 || x.Asked[0] != "Pull them now?" {
 		t.Errorf("asked %q", x.Asked)
 	}
 }

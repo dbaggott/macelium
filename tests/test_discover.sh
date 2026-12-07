@@ -126,7 +126,7 @@ test_apply_goes_on_past_an_extension_that_will_not_uninstall() {
   export STUB_CODE_FAILS=1 STUB_BREW_UNLISTED=jq
   run_tty e r r y -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "Apply finished with 1 failed"
+  assert_contains "$out" "── Failed (1)"
   assert_order "$STUB_LOG" "code --uninstall-extension me.extension" "brew uninstall jq"
   assert_contains "$out" "VS Code extension me.extension was not uninstalled, so the next plan shows it again"
 }
@@ -204,8 +204,8 @@ test_adding_an_app_goes_on_and_exits_1_when_mas_cannot_be_installed() {
   export STUB_BREW_INSTALL_FAILS=mas
   run_tty e l s y -- "$tool" apply
   assert_status 1
-  assert_order "$out" "==> brew install mas" "==> brew bundle, the state repo's Brewfile" "==> mise install" "Apply finished with 1 failed"
-  assert_contains "$out" "brew install mas failed, so the next plan reports the App Store apps as missing"
+  assert_order "$out" "==> brew bundle, the state repo's Brewfile" "==> brew install mas" "==> mise install" "── Failed (1)"
+  assert_contains "$out" "without mas, the next plan reports the App Store apps as missing"
 }
 
 # Takes the answers for a missing app and a missing extension, listed in the
@@ -251,13 +251,3 @@ test_a_missing_app_is_restored_and_a_skipped_extension_left_out() {
   [[ $(brew_bundle_stdin 1) == $'brew "hello"\nmas "Example App", id: 1234567' ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
 }
 
-test_installing_everything_does_not_ask_about_an_unlisted_app_or_extension() {
-  one_of_each
-  export STUB_BREW_MISSING='Formula hello'
-  run_tty --after "How do you want to set up this Mac?" i y -- "$harness" __bootstrap "$state"
-  assert_status 0
-  assert_order "$out" "── Ready to apply" "Formula hello needs to be installed." "Skip for now" "App Store app Example App" \
-    "VS Code extension me.extension" "Go ahead?" "Setup complete"
-  assert_not_contains "$out" " of 2 · "
-  assert_not_contains "$STUB_LOG" "uninstall"
-}

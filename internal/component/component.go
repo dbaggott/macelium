@@ -5,6 +5,7 @@
 package component
 
 import (
+	"errors"
 	"io"
 	"strings"
 
@@ -277,14 +278,20 @@ type Executor interface {
 	// LoggedStep runs a command as a step with its output in the step log,
 	// records the step, and returns its exit status.
 	LoggedStep(name string, argv ...string) int
-	// Attempt is LoggedStep for a step the operator is asked about when it
-	// fails with refusal in its output. It reports whether it did, and
-	// records the step as refused then rather than failed.
-	Attempt(name, refusal string, argv ...string) (status int, refused bool)
 	// LoggedStepInput is LoggedStep with input on the command's stdin.
 	LoggedStepInput(name, input string, argv ...string) int
-	// FailedStep records a step that could not start, for why.
+	// LoggedStepOutput is LoggedStep, with stdin on the command's stdin unless
+	// it is nil, for a step whose failures the caller records itself, by what
+	// the output it returns names.
+	LoggedStepOutput(name string, stdin io.Reader, argv ...string) (status int, output string)
+	// FailedStep says that a step failed, for why, and records it.
 	FailedStep(name, why string)
+	// Failed records a failure already shown.
+	Failed(name, why string)
+	// NotRun records a step not run because one it needs failed.
+	NotRun(name string)
+	// Failures returns the names of the failures recorded.
+	Failures() []string
 }
 
 // Component is one kind of state macelium manages. A session has its own
@@ -324,8 +331,9 @@ func Indent(s string) string {
 }
 
 // Restorer is a component that brings this Mac in line with the state repo
-// for the items chosen Restore. apply runs each restorer in registry order,
-// stopping at the first that fails, with the error saying why.
+// for the items chosen Restore. apply runs each restorer in registry order.
+// A restore goes on past what fails, recording each failure and what it did
+// not run for one, or returning an error for apply to record.
 type Restorer interface {
 	Restore(x Executor, env *Env, items []Item) error
 }
@@ -334,26 +342,36 @@ type Restorer interface {
 // this Mac already has. apply runs TakeOver with the items chosen Restore
 // or RestoreShared before the component's Restore, which leaves those items
 // alone, and with the Added of an item once it is listed. It returns the
-// items refused, each as the question to ask about it
+// items installed, and those refused, each as the question to ask about it
 // now, which TakeOver takes again when Restore is chosen. A step that fails
 // stops nothing.
 type TakerOver interface {
-	TakeOver(x Executor, items []Item) (refused []Item)
+	TakeOver(x Executor, items []Item) (installed, refused []Item)
+}
+
+// AppChanger is a component that can have Homebrew take over or replace
+// apps already on this Mac, which macOS's App Management can refuse.
+// ChangesApps returns the path of each such app for item, restored, or added
+// then taken over.
+type AppChanger interface {
+	ChangesApps(item Item) []string
 }
 
 // LocalAdopter is a component whose items can be adopted for this Mac
 // only: written into its local overlay, with mode 0600. It returns the
-// files it wrote, and the items it would not write line by line.
+// files it wrote, and the items it would not write line by line. Its error
+// is a file that could not be written, which stops apply.
 type LocalAdopter interface {
 	AdoptLocal(x Executor, env *Env, items []Item) (written []string, refused []Refusal, err error)
 }
 
 // Merger is a component whose items edited on both sides can be resolved
 // by merging the two sides' edits (MergeBoth). Merge writes each item's
-// merge to this Mac, for its Adopter to adopt, returning those it wrote,
-// those it refused, and what puts the files it wrote back as they were.
+// merge into the state repo through w, leaving this Mac's file for
+// FinishAdopting to write once that is published, and returns those it
+// merged and those it refused.
 type Merger interface {
-	Merge(env *Env, items []Item) (merged []Item, refused []Refusal, undo func() error, err error)
+	Merge(w StateWriter, env *Env, items []Item) (merged []Item, refused []Refusal, err error)
 }
 
 // StateWriter is the change set to the state repo that an adoption for
@@ -372,7 +390,7 @@ type StateWriter interface {
 	// every other item's edits to them too.
 	Revert(paths ...string) (reverted []string, err error)
 	// OnDiscard registers what undoes a writer's effect outside the root
-	// when the change set is discarded.
+	// when the change set is discarded, or is not pushed.
 	OnDiscard(undo func() error)
 }
 
@@ -425,11 +443,11 @@ type IgnoredProtector interface {
 
 // AdoptFinisher is a component whose adopted items may need something more
 // on this Mac for the next check to find them as declared, such as the tool
-// that check reads them with. FinishAdopting does it, for items written into
-// this Mac's overlay, or into the state repo and published. Its error says
-// what a step that failed, which stops nothing, leaves undone.
+// that check reads them with, or a merged file. FinishAdopting does it, among
+// the changes to this Mac, for items written into this Mac's overlay, or into
+// the state repo and published. It records a step that fails.
 type AdoptFinisher interface {
-	FinishAdopting(x Executor, items []Item) error
+	FinishAdopting(x Executor, env *Env, items []Item)
 }
 
 // Refusal is an item a writer would not edit line by line, since its
@@ -448,6 +466,13 @@ type Refusal struct {
 // and absolute for this Mac's own, or "" when no edit can.
 type SkipChecker interface {
 	CannotSkip(env *Env, items []Item) []Refusal
+}
+
+// Withholder is a component whose restore could change items left undecided
+// once the go-ahead is given, as when their file's edit by hand is declined.
+// Withhold keeps its restore, and a state repo's script, from changing them.
+type Withholder interface {
+	Withhold(items []Item)
 }
 
 // Preparer is a component with something to set before any restore runs:
@@ -485,11 +510,14 @@ type RestoreNamer interface {
 	RestoreName(item Item) (choice, group string)
 }
 
+// ErrDeclined is an Updater's update that was offered and declined.
+var ErrDeclined = errors.New("declined")
+
 // Updater is a checkout-stage component that offers to bring the checkout
 // up to date before this Mac is compared with it. It reports whether the
-// checkout changed, and fails when the update did.
+// checkout changed. Its error is ErrDeclined, or what git printed.
 type Updater interface {
-	Update(x Executor, env *Env) (changed, ok bool)
+	Update(x Executor, env *Env) (changed bool, err error)
 }
 
 // SelfUpgrader is the component through which macelium upgrades itself,

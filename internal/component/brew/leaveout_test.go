@@ -133,7 +133,7 @@ func TestInstallSendsEachBrewfileLessWhatIsIgnored(t *testing.T) {
 	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+read+`"; cat >>"`+read+`"`)
 	env := ignoringEnv(t, "brew \"hello\"\nbrew \"wget\"\n", "brew:wget\n")
 	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"wget\"\nbrew \"tree\"\n")
-	if failed := install(&componenttest.Executor{}, env, true, nil, nil); len(failed) > 0 {
+	if failed, ok := new(Component).install(&componenttest.Executor{}, env, nil, nil, nil); !ok {
 		t.Fatalf("failed %q", failed)
 	}
 	data, err := os.ReadFile(read)
@@ -164,34 +164,91 @@ func TestInstallFailsTheSharedStepWhenAnIgnoredEntryCannotBeLeftOut(t *testing.T
 	componenttest.Stub(t, "brew", "exit 0")
 	env := ignoringEnv(t, "brew(\"wget\")\n", "brew:wget\n")
 	x := &componenttest.Executor{}
-	if failed := install(x, env, true, nil, nil); !slices.Equal(failed, []string{"brew bundle, the state repo's Brewfile"}) {
-		t.Errorf("failed %q", failed)
+	if _, ok := new(Component).install(x, env, nil, nil, nil); ok || !slices.Equal(x.Failures(), []string{"brew bundle, the state repo's Brewfile"}) {
+		t.Errorf("failed %q", x.Failures())
 	}
 	if !strings.Contains(x.Output.String(), "Failed: macelium can't leave out") {
 		t.Errorf("output %q", x.Output.String())
 	}
 }
 
-func TestGoingOnPastAFailedBundleStillPinsAndUninstallsNothing(t *testing.T) {
+func TestRestoreGoesOnPastAFailedBundleToThePinsAndUninstallsNothing(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
-	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+ran+`"; [ "$1" != bundle ]`)
-	for _, goOn := range []bool{false, true} {
-		componenttest.Write(t, ran, "")
-		env := ignoringEnv(t, "brew \"hello\", pin: true\n", "")
-		c := &Component{}
-		if goOn {
-			c.GoOnPastFailures()
+	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+ran+`"; [ "$1" = bundle ] || exit 0; echo "Installing gone has failed!"; exit 1`)
+	env := ignoringEnv(t, "brew \"hello\", pin: true\nbrew \"gone\", pin: true\n", "")
+	x := &componenttest.Executor{}
+	err := new(Component).Restore(x, env, []component.Item{
+		{Key: "brew:formula-pin:hello", Kind: component.Modified},
+		{Key: "brew:formula-pin:gone", Kind: component.Modified},
+		{Key: "brew:formula:extra", Kind: component.Unlisted, Summary: "formula extra"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(ran)
+	if got := string(data); !strings.Contains(got, "brew pin --formula hello") || strings.Contains(got, "pin --formula gone") || strings.Contains(got, "uninstall") {
+		t.Errorf("ran %q", got)
+	}
+	if want := []string{"brew pin --formula gone", "uninstall formula extra"}; !slices.Equal(x.Unrun, want) {
+		t.Errorf("not run %q, want %q", x.Unrun, want)
+	}
+}
+
+// What Homebrew 7.0.20 prints, its errors after its own lines.
+func TestRunBundleNamesTheEntryThatFailedAndWhy(t *testing.T) {
+	componenttest.Stub(t, "brew", `cat <<'EOF'
+Installing hello
+Installing no-such-cask
+Installing no-such-cask has failed!
+`+"`brew bundle`"+` failed! 1 Brewfile dependency failed to install
+Warning: Cask 'no-such-cask' is unavailable: No Cask with this name exists.
+Error: No casks found for no-such-cask.
+EOF
+exit 1`)
+	x := &componenttest.Executor{}
+	new(Component).runBundle(x, "step", "cask \"no-such-cask\"\nbrew \"hello\"\n")
+	if want := []string{"cask no-such-cask: Cask 'no-such-cask' is unavailable: No Cask with this name exists."}; !slices.Equal(x.Failure, want) {
+		t.Errorf("failed %q, want %q", x.Failure, want)
+	}
+}
+
+// brew bundle installs nothing when it can't clone a tap no Brewfile lists.
+func TestRunBundleRunsAgainWithoutATapItCannotClone(t *testing.T) {
+	t.Setenv(formulaSkip, "")
+	ran := filepath.Join(t.TempDir(), "ran")
+	componenttest.Stub(t, "brew", `echo "$`+formulaSkip+`" >>"`+ran+`"
+case "$`+formulaSkip+`" in *me/nope/thing*) exit 0 ;; esac
+echo "Error: Failure while executing; '/usr/bin/env git -c core.hooksPath=/dev/null clone --origin=origin https://github.com/me/homebrew-nope /opt/homebrew/Library/Taps/me/homebrew-nope' exited with 128."
+exit 1`)
+	x := &componenttest.Executor{}
+	failed, ok := new(Component).runBundle(x, "step", "brew \"me/nope/thing\"\nbrew \"tree\"\n")
+	if want := []string{"formula me/nope/thing: Homebrew couldn't add its tap, me/nope"}; ok || len(failed) != 1 || !slices.Equal(x.Failure, want) {
+		t.Errorf("ok %v, failed %q, want %q", ok, x.Failure, want)
+	}
+	if data, _ := os.ReadFile(ran); strings.Count(string(data), "\n") != 2 {
+		t.Errorf("brew bundle ran with the skip lists %q", data)
+	}
+}
+
+func TestLeaveWithheldLeavesOutOnlyAWholeStatement(t *testing.T) {
+	for text, want := range map[string]string{
+		"brew \"jq\"\nvscode \"me.ext\" if OS.mac?\n":                         "brew \"jq\"\n",
+		"brew \"jq\"\nvscode \"Me.Ext\" unless ENV[\"CI\"] # mine\n":          "brew \"jq\"\n",
+		"brew \"jq\"\nvscode \"me.ext\"\n":                                    "brew \"jq\"\n",
+		"brew \"jq\"\n":                                                       "brew \"jq\"\n",
+		"vscode \"me.ext\" if OS.mac? &&\n  true\n":                           "stuck",
+		"vscode \"me.ext\" if OS.mac? and\n  true\n":                          "stuck",
+		"vscode \"me.ext\" if [1,\n  2].any?\n":                               "stuck",
+		"%w[me.ext].each { |x| vscode x }\n":                                  "stuck",
+		"vscode \"me.ext\" if OS.mac?\n%w[me.ext].each { |x| vscode x }\n":    "stuck",
+		"vscode \"me.ext\" if OS.mac?\ninstance_eval(File.read(\"other\"))\n": "stuck",
+	} {
+		got, stuck := leaveWithheld(text, []entryRef{{"vscode", "me.ext"}})
+		if stuck != nil {
+			got = "stuck"
 		}
-		err := c.Restore(&componenttest.Executor{}, env, []component.Item{
-			{Key: "brew:formula-pin:hello", Kind: component.Modified},
-			{Key: "brew:formula:extra", Kind: component.Unlisted},
-		})
-		if err == nil || !strings.Contains(err.Error(), "nothing was uninstalled") {
-			t.Errorf("goOn %v: err %v", goOn, err)
-		}
-		data, _ := os.ReadFile(ran)
-		if got := strings.Contains(string(data), "brew pin"); got != goOn || strings.Contains(string(data), "uninstall") {
-			t.Errorf("goOn %v: ran %q", goOn, data)
+		if got != want {
+			t.Errorf("%q: got %q, want %q", text, got, want)
 		}
 	}
 }

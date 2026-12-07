@@ -64,7 +64,7 @@ test_triage_dotfiles_puts_chezmois_entry_back_when_a_secret_stops_the_adoption()
   local entry="--bucket=entryState --key=$HOME/.config/app/plain"
   run_tty e m y "$down" -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "macelium apply: stopped: nothing was committed"
+  assert_contains "$out" "stopped: nothing was committed"
   assert_order "$STUB_LOG" "chezmoi state get $entry" "chezmoi --source $state/home re-add $HOME/.config/app/plain" \
     "chezmoi state set $entry --value=$STUB_CHEZMOI_ENTRY_STATE"
   assert_not_contains "$STUB_LOG" "chezmoi state delete"
@@ -78,7 +78,7 @@ test_triage_dotfiles_deletes_the_entry_re_add_made_when_a_secret_stops_the_adopt
   local entry="--bucket=entryState --key=$HOME/.config/app/plain"
   run_tty m y "$down" -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "macelium apply: stopped: nothing was committed"
+  assert_contains "$out" "stopped: nothing was committed"
   assert_order "$STUB_LOG" "chezmoi state get $entry" "chezmoi --source $state/home re-add $HOME/.config/app/plain" \
     "chezmoi state delete $entry"
   assert_not_contains "$STUB_LOG" "chezmoi state set"
@@ -106,15 +106,15 @@ test_triage_dotfiles_offers_to_edit_a_modify_script_again_while_its_target_still
   local before
   before=$(remote_commits)
   run_tty e m y y n -- "$tool" apply
-  assert_status 0
+  assert_status 1
   [[ $(grep -c . "$sandbox/edited") == 2 ]] || fail "the editor ran: $(cat "$sandbox/edited")"
   assert_contains "$out" "$HOME/.config/app/merged still differs from its edited source (MM .config/app/merged). Edit it again?"
   assert_order "$out" "Not adopted: MM .config/app/merged" "$HOME/.config/app/merged still differs from its edited source." \
-    "Nothing to commit: no adoption for all Macs was written." "Apply complete"
+    "stopped: nothing was committed"
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
 }
 
-test_triage_dotfiles_leaves_a_declined_template_edit_out_of_the_commit_of_another_adoption() {
+test_triage_dotfiles_commits_nothing_when_one_of_the_edits_is_declined() {
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_config/app/greeting.tmpl $'{{ .greeting }}\n' \
     home/dot_config/app/plain $'shared\n'
   mkdir -p "$HOME/.config/app"
@@ -124,17 +124,15 @@ test_triage_dotfiles_leaves_a_declined_template_edit_out_of_the_commit_of_anothe
     STUB_CHEZMOI_SOURCES=$'.config/app/greeting\tdot_config/app/greeting.tmpl\n.config/app/plain\tdot_config/app/plain'
   export_author
   editor_stub
-  local before files
+  local before
   before=$(remote_commits)
   # Both adopted for all Macs (e, m, m), then, after the go-ahead, the
   # template's edit not made again (n).
-  run_tty e m m y n y -- "$tool" apply
-  assert_status 0
+  run_tty e m m y n -- "$tool" apply
+  assert_status 1
   [[ $(cat "$sandbox/edited") == "$state/home/dot_config/app/greeting.tmpl" ]] || fail "the editor got: $(cat "$sandbox/edited")"
-  assert_order "$out" "Not adopted: MM .config/app/greeting" "The edit was undone." "Apply complete"
-  [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
-  files=$(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)
-  [[ $files == home/dot_config/app/plain ]] || fail "the commit holds: $files"
+  assert_order "$out" "Not adopted: MM .config/app/greeting" "The edit was undone." "stopped: nothing was committed"
+  [[ $(remote_commits) == "$before" ]] || fail "it pushed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "uncommitted: $(git -C "$state" status --porcelain)"
 }
 
@@ -322,6 +320,7 @@ test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {
   repo_edit dot_config/app/plain $'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\nnine\n'
   export STUB_CHEZMOI_DIFF=$'diff --git a/.config/app/plain b/.config/app/plain\n--- a/.config/app/plain\n+++ b/.config/app/plain\n@@ -2 +2 @@\n-TWO\n+two\n'
   export_author
+  export STUB_CHEZMOI_APPLY_COPIES=1
   local before
   before=$(remote_commits)
   run_tty e c b y y -- "$tool" apply
@@ -403,11 +402,12 @@ test_triage_dotfiles_keeps_a_merge_that_is_the_state_repos_version() {
   printf 'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
   repo_edit dot_config/app/plain $'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n'
   export_author
+  export STUB_CHEZMOI_APPLY_COPIES=1
   local before
   before=$(remote_commits)
   run_tty e b y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "✔ Merge both" "Nothing to commit: no adoption for all Macs was written." "Apply complete"
+  assert_order "$out" "✔ Merge both" "Nothing to commit: state already has these changes." "Apply complete"
   [[ $(cat "$HOME/.config/app/plain") == $'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight' ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
 }

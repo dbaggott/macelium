@@ -1,7 +1,6 @@
 package brew
 
 import (
-	"errors"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -140,19 +139,18 @@ var _ component.AdoptFinisher = (*Component)(nil)
 // FinishAdopting installs mas when an App Store app was listed and mas is
 // absent: without it, brew bundle check reports every listed App Store app
 // as missing.
-func (c *Component) FinishAdopting(x component.Executor, items []component.Item) error {
+func (c *Component) FinishAdopting(x component.Executor, _ *component.Env, items []component.Item) {
 	listed := slices.ContainsFunc(items, func(item component.Item) bool {
 		word, _, ok := itemEntry(item)
 		return ok && word == "mas" && item.Kind == component.Unlisted
 	})
 	if !listed || run.LookBrewPath("mas") != "" {
-		return nil
+		return
 	}
 	// With no terminal on stdin, brew install does not ask to go ahead.
 	if x.LoggedStepInput("brew install mas", "", "brew", "install", "mas") != 0 {
-		return errors.New("brew install mas failed, so the next plan reports the App Store apps as missing")
+		x.Warn("without mas, the next plan reports the App Store apps as missing")
 	}
-	return nil
 }
 
 // uninstallExtensions uninstalls the unlisted extensions among items, with

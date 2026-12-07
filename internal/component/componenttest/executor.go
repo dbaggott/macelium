@@ -20,6 +20,8 @@ type Executor struct {
 	Answer   bool
 	Asked    []string
 	Warnings []string
+	// Failed steps, each "<name>: <why>", and the steps not run.
+	Failure, Unrun []string
 }
 
 func (x *Executor) Out() io.Writer { return &x.Output }
@@ -47,14 +49,27 @@ func (x *Executor) Interactive(name string, args ...string) int {
 func (x *Executor) LoggedStep(_ string, argv ...string) int {
 	return x.Interactive(argv[0], argv[1:]...)
 }
-func (x *Executor) Attempt(name, refusal string, argv ...string) (int, bool) {
-	before := x.Output.Len()
-	status := x.LoggedStep(name, argv...)
-	return status, status != 0 && strings.Contains(x.Output.String()[before:], refusal)
-}
 func (x *Executor) FailedStep(name, why string) {
 	x.UI().Step(name)
 	x.Output.WriteString("Failed: " + why + "\n")
+	x.Failed(name, why)
+}
+func (x *Executor) Failed(name, why string) { x.Failure = append(x.Failure, name+": "+why) }
+func (x *Executor) NotRun(name string)      { x.Unrun = append(x.Unrun, name) }
+func (x *Executor) Failures() []string {
+	names := make([]string, len(x.Failure))
+	for i, f := range x.Failure {
+		names[i], _, _ = strings.Cut(f, ": ")
+	}
+	return names
+}
+func (x *Executor) LoggedStepOutput(_ string, stdin io.Reader, argv ...string) (int, string) {
+	before := x.Output.Len()
+	cmd := run.Command(argv[0], argv[1:]...)
+	cmd.Stdin = stdin
+	cmd.Stdout, cmd.Stderr = &x.Output, &x.Output
+	status := run.Status(cmd.Run())
+	return status, x.Output.String()[before:]
 }
 func (x *Executor) LoggedStepInput(_, input string, argv ...string) int {
 	cmd := run.Command(argv[0], argv[1:]...)

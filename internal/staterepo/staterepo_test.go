@@ -232,25 +232,23 @@ func TestOpenRefusesADetachedHead(t *testing.T) {
 	}
 }
 
-// Behind its upstream, the checkout is offered the pull, and refused when
-// the pull is declined.
-func TestOpenOffersThePullWhenBehind(t *testing.T) {
+func TestOpenRefusesACheckoutBehindItsUpstream(t *testing.T) {
 	root, _ := sandbox(t)
-	other := filepath.Join(filepath.Dir(root), "other")
-	git(t, filepath.Dir(root), "clone", "-q", filepath.Join(filepath.Dir(root), "state.git"), other)
-	git(t, other, "commit", "-q", "--allow-empty", "-m", "ahead")
-	git(t, other, "push", "-q")
+	advance(t, root, "more", "x\n")
 	if _, err := Open(&fakeUI{}, root, nil); err == nil || !strings.Contains(err.Error(), "behind its upstream") {
-		t.Errorf("declined: err %v", err)
+		t.Errorf("err %v", err)
 	}
-	u := &fakeUI{}
-	u.Answer = true
-	if _, err := Open(u, root, nil); err != nil {
-		t.Errorf("pulled: err %v\n%s", err, u.Output.String())
-	}
-	if len(u.Asked) != 1 || u.Asked[0] != "Pull them first?" {
-		t.Errorf("asked %q", u.Asked)
-	}
+}
+
+// advance pushes a commit of content to the file name from another clone.
+func advance(t *testing.T, root, name, content string) {
+	t.Helper()
+	other := filepath.Join(t.TempDir(), "other")
+	git(t, filepath.Dir(root), "clone", "-q", filepath.Join(filepath.Dir(root), "state.git"), other)
+	write(t, filepath.Join(other, name), content)
+	git(t, other, "add", name)
+	git(t, other, "commit", "-q", "-m", "from another Mac")
+	git(t, other, "push", "-q")
 }
 
 // A re-parse that fails discards the edits, a changed file and a new one,
@@ -282,7 +280,7 @@ func TestAFailedReparseLeavesTheRepoAsItWas(t *testing.T) {
 // Discard runs the undos after it reverts the paths, the last first, and
 // reports one that fails; a second Discard, as after a failed re-parse,
 // runs none, and neither does a Discard after the commit.
-func TestDiscardRunsTheUndosOnceUnlessCommitted(t *testing.T) {
+func TestDiscardRunsTheUndosOnceUnlessPushed(t *testing.T) {
 	root, _ := sandbox(t)
 	var ran []string
 	open := func() *ChangeSet {
@@ -325,9 +323,12 @@ func TestDiscardRunsTheUndosOnceUnlessCommitted(t *testing.T) {
 	if err := c.Commit(Commit{Message: "m", Author: author()}); err != nil {
 		t.Fatal(err)
 	}
+	if err := c.Publish(nil); err != nil {
+		t.Fatal(err)
+	}
 	_ = c.Discard()
 	if len(ran) != 0 {
-		t.Errorf("after the commit, ran %q", ran)
+		t.Errorf("after the push, ran %q", ran)
 	}
 }
 
@@ -480,7 +481,7 @@ func TestAFindingStopsTheCommitUntilItsFingerprintJoinsIt(t *testing.T) {
 		t.Errorf("status %q", got)
 	}
 
-	u = &fakeUI{choice: 2}
+	u = &fakeUI{choice: 1}
 	c, _ = Open(u, root, nil)
 	c.Include("home/dot_zshrc")
 	if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); err != nil {
@@ -507,7 +508,7 @@ func TestADeclinedFingerprintIsDiscarded(t *testing.T) {
 			git(t, root, "push", "-q")
 		}
 		t.Setenv("STUB_GITLEAKS_FINDS", "1")
-		c := edited(t, root, &fakeUI{choice: 2, no: true})
+		c := edited(t, root, &fakeUI{choice: 1, no: true})
 		if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); !errors.Is(err, ErrDeclined) {
 			t.Fatalf("err %v", err)
 		}

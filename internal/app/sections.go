@@ -87,9 +87,6 @@ func sections(entries []entry) (secs []section, silent []entry) {
 func (s *Session) upgradeItems() []component.Item {
 	var items []component.Item
 	for _, c := range s.components {
-		if s.leavesAlone(c) {
-			continue
-		}
 		for _, check := range c.Checks() {
 			for _, item := range check.Items {
 				if item.Kind == component.Outdated {

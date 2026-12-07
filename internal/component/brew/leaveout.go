@@ -164,6 +164,46 @@ func leaveIgnored(text, file string, entries []entryRef, included bool) (string,
 	return strings.Join(kept, "\n"), nil
 }
 
+// How a condition ends that does not go on to the next line, and the words
+// that end one that does.
+var (
+	conditionEnd = regexp.MustCompile(`[\w?!)\]}"']$`)
+	conditionOp  = regexp.MustCompile(`\b(?:and|or|not|then)$`)
+)
+
+// conditionalEntry returns the kind and name of an entry whose whole
+// statement is on its line with a condition after its name, such as
+// vscode "x" if OS.mac?.
+func conditionalEntry(line string) (e entryRef, ok bool) {
+	m := anyEntryLine.FindStringSubmatch(line)
+	if m == nil {
+		return e, false
+	}
+	rest := codeOf(m[4])
+	if !strings.HasPrefix(rest, "if ") && !strings.HasPrefix(rest, "unless ") || !conditionEnd.MatchString(rest) || conditionOp.MatchString(rest) {
+		return e, false
+	}
+	// The condition has to close on its line as an entry's options do.
+	_, _, ok = simpleAnyEntry(m[1] + ` "x", ` + rest)
+	return entryRef{m[1], m[2] + m[3]}, ok
+}
+
+// leaveWithheld returns text, Brewfile.local's, without entries, or the first
+// of them that it may still bring in.
+func leaveWithheld(text string, entries []entryRef) (kept string, stuck *entryRef) {
+	for _, e := range entries {
+		lines := slices.DeleteFunc(strings.Split(text, "\n"), func(line string) bool {
+			listed, ok := conditionalEntry(line)
+			return ok && e.skippedAs(listed)
+		})
+		var err error
+		if text, err = leaveIgnored(strings.Join(lines, "\n"), localName, []entryRef{e}, true); err != nil {
+			return "", &e
+		}
+	}
+	return text, nil
+}
+
 // cannotLeaveOut is the error for an entry this Mac ignores that the
 // Brewfile called file lists in a form that can't be left out.
 func cannotLeaveOut(e entryRef, file string) error {

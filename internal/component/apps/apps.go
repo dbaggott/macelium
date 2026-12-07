@@ -41,19 +41,12 @@ var (
 	_ component.Overrider    = (*Component)(nil)
 )
 
-func New() component.Component { return NewComponent() }
-
-// NewComponent returns the component as its own type, for bootstrap, which
-// runs the hooks as a step of its own.
-func NewComponent() *Component { return &Component{} }
+func New() component.Component { return &Component{} }
 
 func (*Component) Name() string                 { return name }
 func (*Component) Stage() component.Stage       { return component.Machine }
 func (c *Component) Checks() []*component.Check { return []*component.Check{&c.hooks} }
 func (c *Component) Warnings() []string         { return nil }
-
-// Hooks returns the hooks check as the last Check left it.
-func (c *Component) Hooks() *component.Check { return &c.hooks }
 
 func hashFile(env *component.Env) string {
 	return filepath.Join(env.StateDir, "apps-hooks.sha256")
@@ -70,6 +63,10 @@ func appsHooks(env *component.Env) []string {
 	}
 	return hooks
 }
+
+// FilesStep is the step that writes the dotfiles, as its failure names it,
+// with the file after it for one written on its own.
+const FilesStep = "chezmoi apply"
 
 func hookApp(hook string) string {
 	return filepath.Base(filepath.Dir(hook))
@@ -220,24 +217,6 @@ func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 
-// Run runs every hook, and records the hash when all succeed. One that
-// fails stops none after it.
-func Run(x component.Executor, env *component.Env) bool {
-	hash, ok := Hash(env)
-	if !ok {
-		fmt.Fprintf(x.Err(), "could not hash the apps hooks: %s\n", hash)
-		return false
-	}
-	if !runHooks(x, appsHooks(env)) {
-		return false
-	}
-	if err := record(env, hash); err != nil {
-		fmt.Fprintln(x.Err(), err)
-		return false
-	}
-	return true
-}
-
 func record(env *component.Env, hash string) error {
 	if err := os.MkdirAll(env.StateDir, 0o755); err != nil {
 		return err
@@ -272,18 +251,9 @@ func Converge(x component.Executor, env *component.Env, changed []string) error 
 			return nil
 		}
 	}
-	rel := strings.TrimPrefix(env.Apps, env.Repo+"/")
-	var hooks []string
-	for _, hook := range appsHooks(env) {
-		dir := rel + "/" + hookApp(hook)
-		watches := filepath.Join(filepath.Dir(hook), "watches")
-		files, err := listFiles(env, append([]string{dir + "/after-apply", dir + "/watches"}, watchSpecs(watches)...))
-		if err != nil {
-			return err
-		}
-		if slices.ContainsFunc(files, func(f string) bool { return slices.Contains(changed, f) }) {
-			hooks = append(hooks, hook)
-		}
+	hooks, err := Changed(env, changed)
+	if err != nil {
+		return err
 	}
 	hash, ok := Hash(env)
 	if !ok {
@@ -291,31 +261,81 @@ func Converge(x component.Executor, env *component.Env, changed []string) error 
 	}
 	if len(hooks) > 0 {
 		x.UI().Step("Apps hooks")
-		if !runHooks(x, hooks) {
-			return errors.New("an apps hook failed")
+		if !runHooks(x, env, hooks, nil) {
+			return nil
 		}
 	}
 	return record(env, hash)
 }
 
-// runHooks runs hooks, each with bash, saying which failed. One that fails
-// stops none after it.
-func runHooks(x component.Executor, hooks []string) bool {
-	var failed []string
+// Changed returns the hooks of the apps whose hook, watches list or a file
+// it names is among changed.
+func Changed(env *component.Env, changed []string) ([]string, error) {
+	rel := strings.TrimPrefix(env.Apps, env.Repo+"/")
+	var hooks []string
+	for _, hook := range appsHooks(env) {
+		dir := rel + "/" + hookApp(hook)
+		watches := filepath.Join(filepath.Dir(hook), "watches")
+		files, err := listFiles(env, append([]string{dir + "/after-apply", dir + "/watches"}, watchSpecs(watches)...))
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(files, func(f string) bool { return slices.Contains(changed, f) }) {
+			hooks = append(hooks, hook)
+		}
+	}
+	return hooks, nil
+}
+
+// HookName names a hook among what failed or was not run.
+func HookName(hook string) string { return hookApp(hook) + "'s after-apply hook" }
+
+// runHooks runs hooks, each with bash, recording each that fails, which
+// stops none after it, and reports whether all ran and succeeded. It does not
+// run the hook of an app in blocked, nor one that needs something else that
+// failed (needsFailed).
+func runHooks(x component.Executor, env *component.Env, hooks []string, blocked map[string]bool) bool {
+	ok := true
+	failures := x.Failures()
 	for _, hook := range hooks {
 		app := hookApp(hook)
+		name := HookName(hook)
+		if blocked[app] || needsFailed(env, hook, failures) {
+			x.NotRun(name)
+			ok = false
+			continue
+		}
 		fmt.Fprintln(x.Out(), app)
 		cmd := exec.Command("bash", hook)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, x.Out(), x.Err()
-		if cmd.Run() != nil {
-			failed = append(failed, app)
+		if status := run.Status(cmd.Run()); status != 0 {
+			x.Failed(name, fmt.Sprintf("it exited %d", status))
+			ok = false
 		}
 	}
-	if len(failed) > 0 {
-		fmt.Fprintf(x.Err(), "after-apply failed for %s\n", strings.Join(failed, ", "))
+	return ok
+}
+
+// needsFailed reports whether a hook needs what one of failures was to do:
+// install the package its app is named for, or write the dotfiles, when it
+// watches a file of the state repo's.
+func needsFailed(env *component.Env, hook string, failures []string) bool {
+	for _, f := range failures {
+		kind, pkg, _ := strings.Cut(f, " ")
+		isPackage := slices.Contains([]string{"cask", "formula", "mas"}, kind)
+		if isPackage && strings.EqualFold(pkg[strings.LastIndex(pkg, "/")+1:], hookApp(hook)) {
+			return true
+		}
+	}
+	if !slices.ContainsFunc(failures, func(f string) bool { return strings.HasPrefix(f, FilesStep) }) {
 		return false
 	}
-	return true
+	specs := watchSpecs(filepath.Join(filepath.Dir(hook), "watches"))
+	if len(specs) == 0 {
+		return false
+	}
+	files, err := listFiles(env, specs)
+	return err != nil || len(files) > 0
 }
 
 // Restore restores the items chosen: chezmoi apply for the targets apps
@@ -324,7 +344,8 @@ func runHooks(x component.Executor, hooks []string) bool {
 func (c *Component) Restore(x component.Executor, env *component.Env, items []component.Item) error {
 	var targets []string
 	all := false
-	apps := map[string]bool{}
+	apps, blocked := map[string]bool{}, map[string]bool{}
+	targetApps := map[string]bool{}
 	for _, item := range items {
 		meta := c.items[item.Key]
 		switch {
@@ -332,14 +353,16 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 			all = true
 		case meta.target != "":
 			targets = append(targets, meta.target)
+			targetApps[meta.app] = true
 		default:
 			apps[meta.app] = true
 		}
 	}
 	if len(targets) > 0 {
 		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", append([]string{"apply", "--force", "--recursive=false"}, targets...)...) != 0 {
-			return errors.New("chezmoi apply failed")
+		if x.Interactive("chezmoi", append([]string{"apply", "--force", "--recursive=false"}, append(targets, "--keep-going")...)...) != 0 {
+			x.Failed("chezmoi apply for the apps' files", "it failed for at least one file")
+			blocked = targetApps
 		}
 	}
 	if !all && len(apps) == 0 {
@@ -347,10 +370,14 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 	}
 	x.UI().Step("Apps hooks")
 	if all {
-		if !Run(x, env) {
-			return errors.New("an apps hook failed")
+		hash, ok := Hash(env)
+		if !ok {
+			return errors.New("could not hash the apps hooks: " + hash)
 		}
-		return nil
+		if !runHooks(x, env, appsHooks(env), blocked) {
+			return nil
+		}
+		return record(env, hash)
 	}
 	var hooks []string
 	for _, hook := range appsHooks(env) {
@@ -358,8 +385,6 @@ func (c *Component) Restore(x component.Executor, env *component.Env, items []co
 			hooks = append(hooks, hook)
 		}
 	}
-	if !runHooks(x, hooks) {
-		return errors.New("an apps hook failed")
-	}
+	runHooks(x, env, hooks, blocked)
 	return nil
 }

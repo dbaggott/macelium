@@ -74,7 +74,7 @@ test_triage_adopts_an_unlisted_cask_for_all_macs_in_one_commit() {
   local diff
   diff=$(git --git-dir="$sandbox/state.git" show --format= --unified=0 HEAD | grep '^[-+][^-+]')
   [[ $diff == '+cask "firefox"' ]] || fail "the commit's diff: $diff"
-  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%B HEAD) == "macelium: adopt 1 change from $(hostname -s)"$'\n\nbrew:cask:firefox' ]] ||
+  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%B HEAD) == "macelium: adopt 1 change from $(hostname -s)"$'\n\nbrew:cask:firefox\n\nMacelium-Mac: Test Mac' ]] ||
     fail "message: $(git --git-dir="$sandbox/state.git" log -1 --format=%B HEAD)"
   assert_not_contains "$STUB_LOG" "brew uninstall"
 }
@@ -192,16 +192,16 @@ EOF
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == 'brew "hello"' ]] || fail "pushed: $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile)"
 }
 
-test_triage_leaves_a_refused_entry_alone_when_the_editor_is_declined() {
+test_triage_commits_nothing_when_the_editor_is_declined_for_a_refused_entry() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nif OS.mac?\n  brew "wget"\nend\n'
   export_author
   export STUB_BREW_MISSING='Formula wget'
   local before
   before=$(remote_commits)
   run_tty e m y n -- "$tool" apply
-  assert_status 0
+  assert_status 1
   assert_contains "$out" "Brewfile: its line 3 is inside a Ruby block"
-  assert_contains "$out" "Nothing to commit"
+  assert_contains "$out" "stopped: nothing was committed"
   [[ $(remote_commits) == "$before" ]] || fail "it pushed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
 }
@@ -269,35 +269,22 @@ test_triage_shows_a_skipped_item_at_the_next_plan() {
   assert_contains "$out" "cask firefox"
 }
 
-test_triage_commits_nothing_on_a_secret_and_keeps_the_overlay_writes() {
+test_triage_commits_nothing_on_a_secret_and_changes_nothing_on_this_mac() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export_author
   export STUB_BREW_UNLISTED=extra STUB_BREW_UNLISTED_CASKS=firefox
   export STUB_GITLEAKS_FINDS=1
   local head remote
   head=$(git -C "$state" rev-parse HEAD) remote=$(remote_commits)
-  # firefox for this Mac, extra for all; then the review, then the first
-  # remedy.
-  run_tty e l m y y "$down" -- "$tool" apply
+  # firefox for this Mac, extra for all; then the go-ahead, then stop.
+  run_tty e l m y "$down" -- "$tool" apply
   assert_status 1
   assert_contains "$out" "Finding:     export API_TOKEN=REDACTED"
-  assert_order "$out" "Kept on this Mac, as chosen: $(overlay Brewfile.local)" "macelium apply: stopped: nothing was committed"
+  assert_order "$out" "Include these lines?" "stopped: nothing was committed" "Nothing on this Mac was changed."
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(remote_commits) == "$remote" ]] || fail "it committed or pushed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the Brewfile edit stayed: $(git -C "$state" status --porcelain)"
-  [[ $(cat "$(overlay Brewfile.local)") == 'cask "firefox"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
-}
-
-test_triage_offers_this_mac_only_when_a_secret_is_to_move_to_the_overlay() {
-  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
-  export_author
-  export STUB_BREW_UNLISTED=extra
-  export STUB_GITLEAKS_FINDS=1
-  run_tty m y y "$down$down" y -- "$tool" apply
-  assert_status 1
-  assert_contains "$out" "Adopt brew: formula extra for this Mac only instead?"
-  assert_order "$HOME/Library/Logs/macelium-apply.log" "Adopt for this Mac only instead? brew brew:formula:extra: yes" "Stopped: nothing was committed"
-  [[ $(cat "$(overlay Brewfile.local)") == 'brew "extra"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
-  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the Brewfile edit stayed"
+  [[ ! -e $(overlay Brewfile.local) ]] || fail "it wrote Brewfile.local"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
 # R23: plan --notify writes nothing macelium writes but the remote-tracking
@@ -377,7 +364,7 @@ test_triage_asks_a_sections_question_again_on_an_answer_it_does_not_know_then_as
   assert_order "$out" "1 file differs · 1 Homebrew upgrade" "choose one first: ↑↓ or a letter" "✔ Update this file on this Mac from state" \
     "── Homebrew upgrades (1) " "Formulae:" "    hello" "✔ Upgrade it" \
     "Update this Mac from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Go ahead?" "Apply complete"
-  assert_order "$HOME/Library/Logs/macelium-apply.log" "Decisions:" "Homebrew upgrades (1): Upgrade it" "brew brew:formula:hello" "Go ahead? yes"
+  assert_order "$HOME/Library/Logs/macelium-apply.log" "Homebrew upgrades (1): Upgrade it" "brew brew:formula:hello" "Decisions:" "Go ahead? yes"
   assert_not_contains "$out" "upgrades run with"
 }
 
@@ -459,7 +446,7 @@ test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
   assert_status 1
   assert_order "$out" "A restore would still change these, which were skipped, or adopted with no edit that can stop it:" \
     'Formula wget needs to be installed — brew "wget" is not on a single line of its own in the Brewfile or Brewfile.local' \
-    "macelium apply: stopped: no changes made"
+    "stopped: no changes made"
   assert_not_contains "$out" "Go ahead?"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
@@ -499,7 +486,7 @@ test_triage_offers_the_editor_on_adopting_a_missing_entry_that_spans_lines_befor
   run_tty e m y y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Ready to apply " "Not adopted: Formula wget needs to be installed" \
-    "Open $state/Brewfile in your editor to make the change yourself?" "==> brew bundle" "Ready to push to" "Apply complete"
+    "Open $state/Brewfile in your editor to make the change yourself?" "Ready to push to" "==> brew bundle" "Apply complete"
   assert_order "$STUB_LOG" "edit $state/Brewfile" "brew bundle --file=-"
   [[ $(grep -c "^edit " "$STUB_LOG") == 1 ]] || fail "the editor ran more than once"
   [[ $(brew_bundle_stdin 1) != *wget* ]] || fail "brew bundle read wget: $(brew_bundle_stdin 1)"
@@ -513,8 +500,7 @@ test_triage_stops_with_no_restore_when_the_editor_is_declined_for_an_adopted_ent
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty r e m y n -- "$tool" apply
   assert_status 1
-  assert_order "$out" "brew bundle would still install these, which were adopted, so nothing is restored and this Mac's files are as they were:" \
-    'installed — brew "wget" is not on a single line of its own' "macelium apply: stopped: no changes restored"
+  assert_order "$out" "Not adopted: Formula wget needs to be installed" "stopped: nothing was committed"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
@@ -524,9 +510,9 @@ test_triage_stops_when_the_edit_still_leaves_an_adopted_entry_spanning_lines() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
   editor_writes $'brew "hello"\nbrew "wget",\n  args: ["y"]\n'
-  run_tty e m y y -- "$tool" apply
+  run_tty e m y y y -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "stopped: no changes restored"
+  assert_contains "$out" "stopped: nothing was committed: brew bundle would still install these, which were adopted:"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the edit was not reverted: $(git -C "$state" status --porcelain)"
 }
@@ -545,17 +531,16 @@ test_triage_edits_brewfile_local_directly_for_an_entry_adopted_for_this_mac_only
   assert_contains "$out" "Written on this Mac only: $(overlay Brewfile.local)"
 }
 
-test_triage_puts_back_brewfile_local_when_a_later_edit_is_declined() {
+test_triage_leaves_brewfile_local_alone_when_the_state_repos_edit_is_declined() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "htop",\n  args: ["x"]\n'
   mkdir -p "$HOME/.config/macelium"
   printf 'brew "wget",\n  args: ["x"]\nbrew "jq"\n' >"$(overlay Brewfile.local)"
   export STUB_BREW_MISSING=$'Formula wget\nFormula htop'
   editor_writes $'brew "jq"\n'
-  # wget for this Mac only, edited; htop for all Macs, its editor declined.
-  run_tty e l m y y n -- "$tool" apply
+  # wget for this Mac only; htop for all Macs, its editor declined.
+  run_tty e l m y n -- "$tool" apply
   assert_status 1
-  assert_contains "$out" "so nothing is restored and this Mac's files are as they were"
-  assert_not_contains "$out" "Kept on this Mac"
+  assert_contains "$out" "Nothing on this Mac was changed."
   [[ $(cat "$(overlay Brewfile.local)") == $'brew "wget",\n  args: ["x"]\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
@@ -570,7 +555,7 @@ test_triage_stops_before_the_go_ahead_on_a_shared_entry_adopted_for_this_mac_onl
   run_tty e i -- "$tool" apply
   assert_status 1
   assert_order "$out" "which were skipped, or adopted with no edit that can stop it:" \
-    'installed — brew "wget" is not on a single line of its own' "macelium apply: stopped: no changes made"
+    'installed — brew "wget" is not on a single line of its own' "stopped: no changes made"
   assert_not_contains "$out" "Go ahead?"
   assert_not_contains "$out" "in your editor"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
@@ -652,12 +637,12 @@ test_apply_stops_before_anything_when_github_would_refuse_the_push() {
   run_tty m y '' -- "$tool" apply
   assert_status 1
   assert_order "$out" \
-    "macelium apply: stopped: github.com/example/state won't accept macelium's pushes to $branch" \
+    "stopped: github.com/example/state won't accept macelium's pushes to $branch" \
     "  • $branch requires a pull request (branch protection)." \
     "    Fix: in the repo's Settings → Branches, edit $branch's rule and clear \"Require a pull request before merging\"." \
     "  • $branch requires status checks to pass (branch protection)." \
     "    Fix: in the repo's Settings → Branches, edit $branch's rule and clear \"Require status checks to pass before merging\"." \
-    "Nothing was changed. Fix the repo, then run macelium apply again."
+    "Nothing was changed. Run \`macelium apply\` again once that's fixed."
   assert_not_contains "$out" "Comparing this machine"
   head=$(git -C "$state" rev-list --count HEAD)
   [[ $head == 1 ]] || fail "the checkout has $head commits"

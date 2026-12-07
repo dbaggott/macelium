@@ -34,10 +34,14 @@ var (
 	// whatever the operator answers. The findings and their remedies have
 	// been shown.
 	ErrFound = errors.New("gitleaks found what look like secrets")
-	// ErrMoveToOverlay is ErrFound when the operator chose to move the
-	// secret to this Mac's local overlay, which the caller can offer to do.
-	ErrMoveToOverlay = fmt.Errorf("%w, to move to this Mac's local overlay", ErrFound)
 )
+
+// PushError is a git push that failed, with what git printed.
+type PushError struct{ Target, Output string }
+
+func (e *PushError) Error() string {
+	return strings.TrimSuffix("git push to "+e.Target+" failed:\n"+component.Indent(e.Output), ":\n  ")
+}
 
 // UI is what a change set talks to the operator through.
 type UI interface {
@@ -61,7 +65,7 @@ type ChangeSet struct {
 	// paths are what the commit takes, relative to the root; edited are
 	// those this change set's writers changed, which Discard reverts.
 	paths, edited []string
-	// undos are what Discard runs, once, unless the change set is committed.
+	// undos are what Discard, or a push that fails, runs, once.
 	undos []func() error
 	// resume says how to go on once a remedy is made, and target names
 	// where the change set publishes to.
@@ -70,7 +74,7 @@ type ChangeSet struct {
 
 // Open checks the preconditions for a change set at root that will touch
 // the paths named, relative to root: root is on a branch; a branch with an
-// upstream has been fetched and is not behind it, offering to pull; and
+// upstream has been fetched and is not behind it; and
 // none of the paths has uncommitted changes. A branch with no upstream yet,
 // as init and setup's first push write, skips the upstream checks.
 func Open(ui UI, root string, touches []string) (*ChangeSet, error) {
@@ -84,7 +88,7 @@ func Open(ui UI, root string, touches []string) (*ChangeSet, error) {
 		if remote != "" {
 			c.Remote = remote
 		}
-		if err := upToDate(ui, root); err != nil {
+		if err := upToDate(root); err != nil {
 			return nil, err
 		}
 	}
@@ -98,10 +102,7 @@ func Open(ui UI, root string, touches []string) (*ChangeSet, error) {
 // Touch checks that none of paths, relative to the root, has uncommitted
 // changes the change set did not make, before it touches them.
 func (c *ChangeSet) Touch(paths []string) error {
-	if len(paths) == 0 {
-		return nil
-	}
-	dirty, err := changed(c.Root, paths...)
+	dirty, err := Uncommitted(c.Root, paths)
 	if err != nil {
 		return err
 	}
@@ -112,23 +113,25 @@ func (c *ChangeSet) Touch(paths []string) error {
 	return nil
 }
 
-// upToDate fetches the checkout and, when it is behind its upstream, offers
-// the pull apply offers, failing unless the checkout ends up level.
-func upToDate(ui UI, root string) error {
+// Uncommitted returns which of paths, relative to root, hold uncommitted
+// changes, none with no path named.
+func Uncommitted(root string, paths []string) ([]string, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	return changed(root, paths...)
+}
+
+// upToDate fetches the checkout, failing when it is behind its upstream:
+// what it lacks was not there when the changes were decided.
+func upToDate(root string) error {
 	r := repo.New().(*repo.Component)
-	env := &component.Env{Repo: root}
-	r.Check(env, false)
+	r.Check(&component.Env{Repo: root}, false)
 	if check := r.Checks()[0]; check.Result == component.Error {
 		return errors.New(check.Detail)
 	}
-	if !r.Behind() {
-		return nil
-	}
-	if _, ok := r.Update(ui, env); !ok {
-		return fmt.Errorf("pulling into %s failed", root)
-	}
 	if r.Behind() {
-		return fmt.Errorf("%s is behind its upstream: pull first", root)
+		return fmt.Errorf("%s is behind its upstream", root)
 	}
 	return nil
 }
@@ -225,6 +228,13 @@ func (c *ChangeSet) Discard() error {
 			failed = append(failed, err.Error())
 		}
 	}
+	return revertFailure(append(failed, c.undoOutside()...))
+}
+
+// undoOutside runs the undos the writers registered, the last first, and
+// returns why any failed.
+func (c *ChangeSet) undoOutside() []string {
+	var failed []string
 	undos := c.undos
 	c.undos = nil
 	for _, undo := range slices.Backward(undos) {
@@ -232,7 +242,7 @@ func (c *ChangeSet) Discard() error {
 			failed = append(failed, err.Error())
 		}
 	}
-	return revertFailure(failed)
+	return failed
 }
 
 // Revert reverts those of paths, relative to the root, that the change
@@ -427,12 +437,11 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	if opts.Amend {
 		args = append(args, "--amend", "--reset-author")
 	}
-	args = append(args, "-m", opts.Message)
+	args = append(args, "-m", opts.Message+"\n\n"+macTrailer+": "+computerName())
 	if c.ui.Interactive("git", args...) != 0 {
 		return fmt.Errorf("git commit in %s failed", c.Root)
 	}
 	committed = true
-	c.undos = nil
 	return nil
 }
 
@@ -655,41 +664,32 @@ func (c *ChangeSet) allowlistCommitted() error {
 	return nil
 }
 
-// remedy shows a finding and the three remedies. With offer, it asks which
-// to take, and on the fingerprint remedy adds each finding's fingerprint to
-// the root's .gitleaksignore, joining it to the change set, and reports
-// again; on the overlay remedy it returns ErrMoveToOverlay. Without, it says
-// how to take each.
+// remedy shows a finding. With offer, it asks whether to stop or to include
+// the lines anyway, which adds each finding's fingerprint to the root's
+// .gitleaksignore, joining it to the change set, and reports again. Without,
+// it says how to go on.
 func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	out := c.ui.Out()
 	fmt.Fprintf(out, "%s\n\n", f.Report)
 	fmt.Fprintln(c.ui.Err(), "gitleaks found what look like secrets, shown above redacted. Nothing is committed or pushed while a finding stands.")
-	resume := c.resume
 	ignore := filepath.Join(c.Root, ".gitleaksignore")
-	options := []string{
-		"Remove the secret from its file, then " + resume + ".",
-		"Move it to this Mac's local overlay, such as ~/.zshrc.local or ~/.gitconfig.local, which stay on this Mac, then " + resume + ".",
-		"Mark it a false positive: add its fingerprint to " + ignore + ", which joins this commit, is scanned again, and shows in the review.",
-	}
 	if !offer {
 		fmt.Fprintln(out, "To go on, either:")
-		for i, o := range options[:2] {
-			fmt.Fprintf(out, "  %d) %s\n", i+1, o)
-		}
-		fmt.Fprintf(out, "  3) Mark it a false positive: add these lines to %s, then %s:\n", ignore, resume)
+		fmt.Fprintf(out, "  1) Take the secret out, such as into ~/.zshrc.local or ~/.gitconfig.local, which stay on this Mac, then %s.\n", c.resume)
+		fmt.Fprintf(out, "  2) If it is no secret, add these lines to %s, commit it, then %s:\n", ignore, c.resume)
 		for _, fp := range f.Fingerprints {
 			fmt.Fprintf(out, "       %s\n", fp)
 		}
 		return false, nil
 	}
-	choice, ok := c.ui.Choose("Which remedy?", options)
+	choice, ok := c.ui.Choose("Include these lines?", []string{
+		"Stop here",
+		"Include them anyway, and add their fingerprints to .gitleaksignore",
+	})
 	if !ok {
 		return false, ErrNoAnswer
 	}
-	if choice == 1 {
-		return false, ErrMoveToOverlay
-	}
-	if choice != 2 {
+	if choice != 1 {
 		return false, nil
 	}
 	err = c.Edit(func(string) ([]string, error) {
@@ -757,8 +757,20 @@ func (c *ChangeSet) author() (name, email string, ok bool) {
 // Publish scans the commits the remote lacks and, when they hold no
 // secret, runs before, unless it is nil, such as to create the remote, then
 // pushes the branch to the remote, setting its upstream. An error from
-// before stops it with nothing pushed.
+// before stops it with nothing pushed, and git's is a *PushError. When it
+// fails, it runs the undos the writers registered, keeping the commit.
 func (c *ChangeSet) Publish(before func() error) error {
+	if err := c.publish(before); err != nil {
+		if failed := c.undoOutside(); len(failed) > 0 {
+			return fmt.Errorf("%w; %w", err, revertFailure(failed))
+		}
+		return err
+	}
+	c.undos = nil
+	return nil
+}
+
+func (c *ChangeSet) publish(before func() error) error {
 	if err := c.allowlistCommitted(); err != nil {
 		return err
 	}
@@ -778,8 +790,8 @@ func (c *ChangeSet) Publish(before func() error) error {
 		}
 	}
 	c.ui.UI().Step("Pushing " + c.Root + " to " + c.target)
-	if c.ui.Interactive("git", "-C", c.Root, "push", "-u", c.Remote, "HEAD") != 0 {
-		return errors.New("git push to " + c.target + " failed")
+	if out, status := run.Capture(nil, "git", "-C", c.Root, "push", "-u", c.Remote, "HEAD"); status != 0 {
+		return &PushError{c.target, out}
 	}
 	return nil
 }

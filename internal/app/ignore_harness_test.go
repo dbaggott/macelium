@@ -39,15 +39,6 @@ func newApp(name string) component.Item {
 	}
 }
 
-// newSetting is a changed macOS setting no list declares, which offers no
-// Ignore.
-func newSetting() component.Item {
-	return component.Item{
-		Component: "brew", Kind: component.Unlisted, Key: "macos:com.example:k", Summary: "Example setting", Noun: component.Setting,
-		Resolutions: []component.Resolution{component.AdoptAll, component.AdoptLocal},
-	}
-}
-
 // missingPackage is a package the state repo lists and this Mac lacks.
 func missingPackage(name string) component.Item {
 	return component.Item{
@@ -109,8 +100,8 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	if !strings.Contains(out.String(), "  Ignore on this Mac\n    brew: app One\n") {
 		t.Errorf("summary:\n%s", out)
 	}
-	if status := s.execute(decisions, false); status != 0 {
-		t.Fatalf("status %d\n%s", status, out)
+	if !s.execute(decisions, nil) {
+		t.Fatalf("stopped\n%s", out)
 	}
 	if text := recordText(t, s); text != "app:com.example.One\tOne\n" {
 		t.Errorf("record %q", text)
@@ -202,15 +193,6 @@ func TestASettingIsAddedToMacosLocalSh(t *testing.T) {
 	item.Noun = component.Setting
 	if got := itemChoiceLabel(entry{&ignorableComponent{}, item}, component.AdoptLocal, "state"); got != "Add this setting to macos.local.sh (this Mac only)" {
 		t.Error(got)
-	}
-}
-
-func TestInstallEverythingSkipsANewItemWithoutAsking(t *testing.T) {
-	s, out := ignoreSession(t, newApp("One"), newSetting(), missingPackage("wget"))
-	overrideAnswers(s, out)
-	decisions, _, ok := s.installEverything(sections(s.triageEntries()))
-	if !ok || len(decisions) != 3 || decisions[0].choice != component.Skip || decisions[1].choice != component.Skip || decisions[2].choice != component.Restore {
-		t.Errorf("ok %v, decisions %+v\n%s", ok, decisions, out)
 	}
 }
 

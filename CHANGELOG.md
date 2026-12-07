@@ -13,6 +13,29 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.53.0
+
+- `setup` from an existing state repo now runs what `apply` runs, a section at a
+  time. "Install everything" is gone, and `setup` no longer asks for your
+  password up front.
+- Both commit and push to the state repo before they change this Mac. If you
+  decline the commit, or the push fails, nothing on this Mac changes. A commit
+  that wasn't pushed is kept, and the next run offers to push or undo it.
+- Both need a network connection and a state repo git can push to, and stop
+  before any question at a failed fetch, a declined pull, or a section that
+  can't be checked, an app's `check` script included. On a new Mac, a `check`
+  whose app or tool is missing should report nothing and exit 0.
+- After the go-ahead, one failed install, script or setting no longer stops
+  `apply`. What failed, and what wasn't run because of it, is listed at the end.
+- When what you ignore, or keep on this Mac only, can't be saved, `apply` stops
+  before it installs anything. An app's `adopt-local` or `drop-local` that fails
+  counts.
+- A `Brewfile` entry from a tap that doesn't exist no longer keeps Homebrew from
+  installing the rest.
+- When gitleaks finds what looks like a secret in the commit, the choices are to
+  stop or to include the lines anyway.
+- Every commit macelium makes ends with a `Macelium-Mac:` line naming the Mac.
+
 ## 0.52.0
 
 - What you ignore on a Mac stays ignored, whether another Mac adds it to the

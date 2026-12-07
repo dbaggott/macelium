@@ -90,6 +90,7 @@ func (s *Session) planSelfUpgrade() (int, bool) {
 // MACELIUM_SKIP_SELF_UPGRADE, and so does a Mac with no Homebrew. It reports
 // whether setup stops, with its exit status.
 func (s *Session) setupSelfUpgrade(args []string) (int, bool) {
+	s.selfOffered = true
 	if os.Getenv("MACELIUM_SKIP_SELF_UPGRADE") != "" || !findBrew() {
 		return 0, false
 	}
@@ -105,9 +106,9 @@ func (s *Session) setupSelfUpgrade(args []string) (int, bool) {
 
 // refuseManifest stops apply on the manifest's refusal. A manifest written
 // to a newer contract than this macelium reads is first offered the
-// upgrade that would read it, unless this apply is the upgraded one.
-func (s *Session) refuseManifest(upgradedFrom string) int {
-	if upgradedFrom != "" || !s.newerContract {
+// upgrade that would read it, unless this run has settled that already.
+func (s *Session) refuseManifest() int {
+	if s.selfOffered || !s.newerContract {
 		s.printError(s.repoDetail)
 		return 1
 	}
@@ -128,6 +129,7 @@ func (s *Session) refuseManifest(upgradedFrom string) int {
 //
 // It reports whether apply stops, with its exit status.
 func (s *Session) offerSelfUpgrade(refusal string) (int, bool) {
+	s.selfOffered = true
 	u := s.selfUpgrader()
 	if u == nil {
 		if refusal != "" {
