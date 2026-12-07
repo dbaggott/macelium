@@ -484,3 +484,19 @@ test_declared_value_under_the_home_folder_is_adopted_with_a_tilde() {
   run plan
   assert_status 0
 }
+
+# Its folder stays on this Mac, so "another folder" does too.
+test_catalog_finder_target_is_not_offered_for_all_macs_without_its_folder() {
+  make_state macelium.conf $'contract 1\n' macos.sh ''
+  prefs com.apple.finder "<key>NewWindowTarget</key><string>PfLo</string><key>NewWindowTargetPath</key><string>file://$HOME/Code/</string><key>FXPreferredViewStyle</key><string>Nlsv</string><key>ShowPathbar</key><true/>"
+  export_author
+  run_tty m l s y y -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "Finder view: list (macOS default: icons)" "What new Finder windows show: another folder (macOS default: Recents)" \
+    "Add 2 macOS settings to state, and go through the other" "── 1 of 2 · macOS settings" "What new Finder windows show" "── 2 of 2 · macOS settings"
+  assert_not_contains "$out" "Add this setting to state"
+  [[ $(last_diff) == $'+setting com.apple.finder ShowPathbar bool true # Show the path bar in Finder\n+setting com.apple.finder FXPreferredViewStyle string Nlsv # Finder view' ]] ||
+    fail "the commit: $(last_diff)"
+  [[ $(cat "$(local_list)") == 'setting com.apple.finder NewWindowTarget string PfLo # What new Finder windows show' ]] ||
+    fail "macos.local.sh: $(cat "$(local_list)")"
+}

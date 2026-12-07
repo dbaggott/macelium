@@ -21,7 +21,15 @@ type Entry struct {
 	Default           string
 	Category          string
 	Description       string
+	// Names are the words shown for values that are codes. A value with none
+	// is shown as it is.
+	Names map[string]string
+	Rest  Rest
 }
+
+// Rest is the key of the same domain that holds the rest of a setting at
+// Value, which means little without it, or zero for a setting with none.
+type Rest struct{ Value, Key string }
 
 // Setting returns the entry as a setting no list declares, at its default.
 func (e Entry) Setting() settings.Setting {
@@ -35,6 +43,20 @@ func (e Entry) IgnoreKey() string {
 		host = "current-host:"
 	}
 	return "macos:" + host + e.Domain + ":" + e.Key
+}
+
+// Shareable reports whether current, this Mac's value of the setting in its
+// domain d, can go to every Mac: neither it nor the rest of the setting
+// holds this Mac's home folder where a declaration can't write it as a ~.
+func (e Entry) Shareable(current settings.Setting, d settings.Domain) bool {
+	if current.NamesHome() {
+		return false
+	}
+	if e.Rest.Key == "" || current.Declared() != e.Rest.Value {
+		return true
+	}
+	rest, expressible := settings.Setting{Domain: e.Domain, Key: e.Rest.Key, Type: "string"}.Current(d)
+	return expressible && (rest == nil || !rest.NamesHome())
 }
 
 // Changed reports whether current, this Mac's value of the setting as
@@ -57,6 +79,9 @@ func (e Entry) shown(s settings.Setting) string {
 		case "false":
 			return "off"
 		}
+	}
+	if name, ok := e.Names[e.normal(s)]; ok {
+		return name
 	}
 	if v := s.Declared(); v != "" {
 		return v

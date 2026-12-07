@@ -75,6 +75,8 @@ func TestChangedTakesEachWayToWriteTheDefault(t *testing.T) {
 	off := Entry{Type: "bool", Default: "false", Description: "Show it"}
 	size := Entry{Type: "int", Default: "48", Description: "Size"}
 	folder := Entry{Type: "string", Default: "~/Desktop", Description: "Folder"}
+	view := Entry{Type: "string", Default: "icnv", Description: "View", Names: map[string]string{"icnv": "icons", "Nlsv": "list"}}
+	level := Entry{Type: "int", Default: "1", Description: "Level", Names: map[string]string{"1": "medium", "2": "firm"}}
 	none := Entry{Type: "string", Description: "Path"}
 	for _, tc := range []struct {
 		e          Entry
@@ -95,6 +97,9 @@ func TestChangedTakesEachWayToWriteTheDefault(t *testing.T) {
 		{folder, "string", "/Users/sam/Desktop/", ""},
 		{folder, "string", "~/Desktop", ""},
 		{folder, "string", "/Users/sam/Shots", "Folder: /Users/sam/Shots (macOS default: ~/Desktop)"},
+		{view, "string", "Nlsv", "View: list (macOS default: icons)"},
+		{view, "string", "odd", "View: odd (macOS default: icons)"},
+		{level, "float", "2", "Level: firm (macOS default: medium)"},
 		{none, "string", "", ""},
 		{none, "string", "x", "Path: x (macOS default: none)"},
 	} {
@@ -104,6 +109,27 @@ func TestChangedTakesEachWayToWriteTheDefault(t *testing.T) {
 		}
 		if got := tc.e.Summary(current); tc.summary != "" && got != tc.summary {
 			t.Errorf("summary %q, want %q", got, tc.summary)
+		}
+	}
+}
+
+func TestShareableWithTheRestOfTheSetting(t *testing.T) {
+	t.Setenv("HOME", "/Users/sam")
+	e := Entry{Domain: "d", Key: "target", Type: "string", Rest: Rest{Value: "other", Key: "path"}}
+	for _, tc := range []struct {
+		target string
+		d      settings.Domain
+		want   bool
+	}{
+		{"other", settings.Domain{"path": "file:///Users/sam/Code/"}, false},
+		{"other", settings.Domain{"path": "file:///Users/Shared/"}, true},
+		{"other", settings.Domain{"path": []byte("x")}, false},
+		{"other", settings.Domain{}, true},
+		{"home", settings.Domain{"path": "file:///Users/sam/"}, true},
+		{"file:///Users/sam/", settings.Domain{}, false},
+	} {
+		if got := e.Shareable(at(e, "string", tc.target), tc.d); got != tc.want {
+			t.Errorf("%s with %v: %t", tc.target, tc.d, got)
 		}
 	}
 }

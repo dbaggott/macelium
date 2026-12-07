@@ -220,7 +220,7 @@ func (c *Component) changed() []component.Item {
 			Noun: component.Setting, Ignored: component.Ignored{Key: e.IgnoreKey(), Name: e.Description},
 			Resolutions: []component.Resolution{component.AdoptLocal},
 		}
-		if !current.NamesHome() {
+		if e.Shareable(*current, d) {
 			item.Resolutions = append(item.Resolutions, component.AdoptAll)
 		}
 		c.adoptions[item.Key] = adoption{setting: &setting, current: current, comment: e.Description}
