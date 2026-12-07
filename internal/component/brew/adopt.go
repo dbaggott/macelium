@@ -3,9 +3,11 @@ package brew
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 )
 
 var (
@@ -14,33 +16,27 @@ var (
 )
 
 // AdoptLocal writes items into this Mac's overlay: an unlisted entry is
-// appended to Brewfile.local; a missing entry is excluded in
-// Brewfile.exclude, or, when it comes from Brewfile.local, deleted there,
-// and excluded too when that entry overrides the state repo's. An entry
-// whose option this Mac does not have has the option rewritten to say
-// what it has: in Brewfile.local, which takes a copy of the state repo's
-// entry first when it lists none.
+// appended to Brewfile.local, and no longer ignored; a missing entry is
+// ignored, or, when it comes from Brewfile.local, deleted there, and ignored
+// too when that entry overrides the state repo's. An entry whose option this
+// Mac does not have has the option rewritten to say what it has: in
+// Brewfile.local, which takes a copy of the state repo's entry first when it
+// lists none.
 func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
 	sharedText, err := component.ReadText(env.Brewfile)
 	if err != nil {
 		return nil, nil, err
 	}
-	included, err := SharedBrewfile(env)
-	if err != nil {
-		return nil, nil, err
-	}
-	localPath, excludePath := LocalBrewfile(env.Home), ExcludeFile(env.Home)
+	localPath := LocalBrewfile(env.Home)
 	localText, err := component.ReadText(localPath)
 	if err != nil {
 		return nil, nil, err
 	}
-	excludeText, err := component.ReadText(excludePath)
-	if err != nil {
-		return nil, nil, err
-	}
-	shared, local, exclude := parseBrewfile(sharedText), parseBrewfile(localText), parseBrewfile(excludeText)
+	shared, local := parseBrewfile(sharedText), parseBrewfile(localText)
 	var refused []component.Refusal
-	localChanged, excludeChanged := false, false
+	var ignoring []component.Ignored
+	var added []component.Item
+	localChanged := false
 	for _, item := range items {
 		if edit, ok := c.edits[item.Key]; ok {
 			word, name, _ := leaveEntry(item)
@@ -57,12 +53,13 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 		}
 		switch {
 		case item.Kind == component.Unlisted:
-			// Brewfile.local is read after the state repo's Brewfile, less
-			// its exclusions, so a tap either lists counts.
-			have := parseBrewfile(included + "\n" + local.String())
+			// Brewfile.local is read after the state repo's Brewfile, so a
+			// tap either lists counts.
+			have := parseBrewfile(sharedText + "\n" + local.String())
 			for _, l := range entryLines(c.storeIDs[item.Key], word, name, have) {
 				local.add(l[0], l[1])
 			}
+			added = append(added, item)
 			localChanged = true
 		case item.Local:
 			if why := local.remove(word, name); why != "" {
@@ -72,37 +69,80 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 			localChanged = true
 			// The state repo's entry, which the local one overrode, would
 			// apply once it is gone.
-			if item.Override != nil && !exclude.has(word, name) {
-				exclude.add(word, word+` "`+name+`"`)
-				excludeChanged = true
+			if item.Override != nil {
+				ignoring = append(ignoring, ignored.Entry(word, name))
 			}
 		default:
-			// An exclusion must match a simple single-line entry, or
-			// plan fails on it.
+			// Only a simple single-line entry can be left out, and plan
+			// fails on any other that is ignored.
 			if _, why := shared.find(word, name); why != "" {
-				refused = append(refused, component.Refusal{Item: item, Why: env.Brewfile + ": " + why + ", so it cannot be excluded"})
+				refused = append(refused, component.Refusal{Item: item, Why: env.Brewfile + ": " + why + ", so it cannot be ignored on this Mac"})
 				continue
 			}
-			if !exclude.has(word, name) {
-				exclude.add(word, word+` "`+name+`"`)
-				excludeChanged = true
-			}
+			ignoring = append(ignoring, ignored.Entry(word, name))
 		}
 	}
+	// The record comes first, so a write that fails leaves nothing to install
+	// that was ignored.
 	var written []string
+	if wrote, err := ignored.Add(env.Home, ignoring); err != nil {
+		return nil, refused, err
+	} else if wrote {
+		written = append(written, ignored.File(env.Home))
+	}
+	c.skipIgnored(entriesOf(ignoring))
 	if localChanged {
 		if err := component.WriteOverlay(localPath, local.String()); err != nil {
 			return written, refused, err
 		}
 		written = append(written, localPath)
 	}
-	if excludeChanged {
-		if err := component.WriteOverlay(excludePath, exclude.String()); err != nil {
-			return written, refused, err
+	unignored, err := c.Unignore(env, added)
+	return append(written, unignored...), refused, err
+}
+
+var _ component.Unignorer = (*Component)(nil)
+
+// Unignore deletes the records of the unlisted entries among items, which a
+// Brewfile now lists, of the taps they come from, of mas for an App Store
+// app, and of the apps an unlisted cask provides.
+func (c *Component) Unignore(env *component.Env, items []component.Item) ([]string, error) {
+	var listed []entryRef
+	var keys []string
+	for _, item := range items {
+		word, name, ok := itemEntry(item)
+		if !ok || item.Kind != component.Unlisted {
+			continue
 		}
-		written = append(written, excludePath)
+		e := entryRef{word, name}
+		listed = append(listed, e)
+		if tap := tapOf(e); tap != "" {
+			listed = append(listed, entryRef{"tap", tap})
+		}
+		if word == "mas" {
+			listed = append(listed, entryRef{"brew", "mas"})
+		}
+		keys = append(keys, c.appRecords[item.Key]...)
 	}
-	return written, refused, nil
+	recorded, err := ignored.Read(env.Home)
+	if err != nil {
+		return nil, err
+	}
+	recorded = slices.DeleteFunc(recorded, func(r component.Ignored) bool {
+		word, name, ok := ignored.EntryOf(r)
+		return !slices.Contains(keys, r.Key) && (!ok || !slices.ContainsFunc(listed, entryRef{word, name}.skippedAs))
+	})
+	if len(recorded) == 0 {
+		return nil, nil
+	}
+	keys = nil
+	for _, r := range recorded {
+		keys = append(keys, r.Key)
+	}
+	if err := ignored.Remove(env.Home, keys); err != nil {
+		return nil, err
+	}
+	return []string{ignored.File(env.Home)}, nil
 }
 
 // editLocal rewrites the option edit names in local's line for the entry,

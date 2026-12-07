@@ -54,9 +54,8 @@ func keepOutCask(name string) keptOut {
 }
 
 // settleMissing decides what becomes of those of items, the entries brew
-// bundle check found missing, whose app this Mac has. Whether this Mac
-// ignores the app does not count, since the state repo or Brewfile.local
-// lists it.
+// bundle check found missing, whose app this Mac has. What this Mac ignores
+// is not among them.
 func (c *Component) settleMissing(d declarations, cs *census, items []component.Item) {
 	for i := range items {
 		item := &items[i]

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/component/mise"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/term"
 )
@@ -17,11 +17,10 @@ const ignoredWord = "ignored"
 
 // leaveOutIgnored takes the items this Mac ignores out of what the checks
 // of components found. A check left with none is clean. With a record it
-// can't read, it warns and leaves none out.
+// can't read, it leaves none out: the Homebrew and macOS checks then fail.
 func (s *Session) leaveOutIgnored(components []component.Component) {
 	recorded, err := ignored.Read(s.home)
 	if err != nil {
-		s.warn("could not read what this Mac ignores: " + err.Error())
 		return
 	}
 	keys := map[string]bool{}
@@ -36,6 +35,17 @@ func (s *Session) leaveOutIgnored(components []component.Component) {
 			}
 		}
 	}
+}
+
+// requireIgnored reports whether what this Mac ignores can be read, saying
+// why when not: apply and setup stop, since Homebrew could otherwise take
+// over an ignored app.
+func (s *Session) requireIgnored() bool {
+	if _, err := ignored.Read(s.home); err != nil {
+		s.printError(err.Error())
+		return false
+	}
+	return true
 }
 
 // ignore records items as ignored on this Mac, and returns overlays with
@@ -65,30 +75,46 @@ func (s *Session) ignoreLeftovers(c component.Component, items []component.Item,
 	return overlays
 }
 
-// ignoredEntry is something this Mac ignores, and whether Brewfile.exclude
-// names it, rather than the record.
+// unignore has c stop ignoring what items, added for every Mac and
+// published, need, and returns overlays with the files that wrote. A failure
+// is a warning, since the addition is done.
+func (s *Session) unignore(c component.Component, items []component.Item, overlays []string) []string {
+	u, ok := c.(component.Unignorer)
+	if !ok {
+		return overlays
+	}
+	written, err := u.Unignore(s.env(), items)
+	if err != nil {
+		s.warn("could not stop ignoring what was added to " + s.stateRepoName() + ": " + err.Error())
+	}
+	return s.wrote(overlays, written)
+}
+
+// ignoredEntry is something this Mac ignores: an item of the record, with its
+// label for a name, or a mise tool that disable_tools turns off.
 type ignoredEntry struct {
 	component.Ignored
-	excluded bool
+	tool bool
 }
 
 // ignoredEntries returns what this Mac ignores: what the record holds, then
-// what Brewfile.exclude names.
+// mise's disable_tools.
 func (s *Session) ignoredEntries() ([]ignoredEntry, error) {
 	recorded, err := ignored.Read(s.home)
 	if err != nil {
 		return nil, err
 	}
-	excluded, err := brew.Excluded(s.home)
+	tools, err := mise.Disabled(s.home)
 	if err != nil {
 		return nil, err
 	}
 	var entries []ignoredEntry
 	for _, r := range recorded {
+		r.Name = ignored.Label(r)
 		entries = append(entries, ignoredEntry{r, false})
 	}
-	for _, e := range excluded {
-		entries = append(entries, ignoredEntry{e, true})
+	for _, t := range tools {
+		entries = append(entries, ignoredEntry{component.Ignored{Key: t, Name: "mise tool " + t}, true})
 	}
 	return entries, nil
 }
@@ -118,13 +144,13 @@ func (s *Session) configIgnored() int {
 	if !ok {
 		return 1
 	}
-	var recorded, excluded, shown []string
+	var recorded, tools, shown []string
 	for i, e := range entries {
 		switch {
 		case checked[i]:
 			continue
-		case e.excluded:
-			excluded = append(excluded, e.Key)
+		case e.tool:
+			tools = append(tools, e.Key)
 		default:
 			recorded = append(recorded, e.Key)
 		}
@@ -136,8 +162,8 @@ func (s *Session) configIgnored() int {
 	if len(recorded) > 0 {
 		err = ignored.Remove(s.home, recorded)
 	}
-	if err == nil && len(excluded) > 0 {
-		err = brew.Unexclude(s.home, excluded)
+	if err == nil && len(tools) > 0 {
+		err = mise.Enable(s.home, tools)
 	}
 	if err != nil {
 		s.printError(err.Error())

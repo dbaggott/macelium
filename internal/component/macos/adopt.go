@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
@@ -33,7 +34,7 @@ func resolutions(setting settings.Setting, d settings.Domain, adoptions map[stri
 	resolutions := []component.Resolution{component.Restore}
 	current, expressible := setting.Current(d)
 	if adoptions != nil {
-		adoptions[key(setting)] = adoption{setting: &setting, current: current}
+		adoptions[setting.ItemKey()] = adoption{setting: &setting, current: current}
 	}
 	var override *component.Override
 	atShared := false
@@ -57,8 +58,8 @@ func resolutions(setting settings.Setting, d settings.Domain, adoptions map[stri
 // touchIDResolutions returns the ways Touch ID for sudo, declared at
 // origin, can be resolved, besides Skip, and, when only this Mac's own list
 // declares it, an Override that says the state repo declares nothing.
-// Keeping it off on this Mac leaves it unmanaged there, or deletes the
-// local declaration when that is the only one. Keeping it off for every Mac
+// Keeping it off on this Mac ignores it there, or deletes the local
+// declaration when that is the only one. Keeping it off for every Mac
 // deletes the state repo's declaration, offered only when this Mac's list
 // does not declare it too, which would keep it on here.
 func touchIDResolutions(origin settings.Origin) ([]component.Resolution, *component.Override) {
@@ -74,14 +75,17 @@ func touchIDResolutions(origin settings.Origin) ([]component.Resolution, *compon
 
 // editLocal edits this Mac's own list with edit, which edits its text for
 // an item's adoption and returns why it would not, writing the list when it
-// changed. It returns the files it wrote and the items it refused.
-func (c *Component) editLocal(env *component.Env, items []component.Item, edit func(text string, a adoption) (string, bool, string)) ([]string, []component.Refusal, error) {
+// changed. First it records as ignored each item edited that ignoring gives
+// a record for, so the state repo's value never applies in between. It
+// returns the files it wrote and the items it refused.
+func (c *Component) editLocal(env *component.Env, items []component.Item, ignoring func(a adoption) *component.Ignored, edit func(text string, a adoption) (string, bool, string)) ([]string, []component.Refusal, error) {
 	path := settings.LocalList(env.Home)
 	text, err := component.ReadText(path)
 	if err != nil {
 		return nil, nil, err
 	}
 	var refused []component.Refusal
+	var records []component.Ignored
 	changed := false
 	for _, item := range items {
 		a, ok := c.adoptions[item.Key]
@@ -94,54 +98,65 @@ func (c *Component) editLocal(env *component.Env, items []component.Item, edit f
 			continue
 		}
 		text, changed = edited, changed || did
+		if record := ignoring(a); record != nil {
+			records = append(records, *record)
+		}
+	}
+	var written []string
+	if wrote, err := ignored.Add(env.Home, records); err != nil {
+		return nil, refused, err
+	} else if wrote {
+		written = append(written, ignored.File(env.Home))
 	}
 	if !changed {
-		return nil, refused, nil
+		return written, refused, nil
 	}
 	if err := component.WriteOverlay(path, text); err != nil {
-		return nil, refused, err
+		return written, refused, err
 	}
-	return []string{path}, refused, nil
+	return append(written, path), refused, nil
 }
 
 // AdoptLocal writes each item's value on this Mac into this Mac's own
 // list, in place of a declaration of it there, else after the last
-// declaration of its domain. A value no declaration says, or Touch ID for
-// sudo kept off, is an unmanaged line, or, when only this Mac's list
-// declares it, no line.
+// declaration of its domain. For a value no declaration says, or Touch ID
+// for sudo kept off, it deletes this Mac's own declaration, and ignores what
+// the state repo declares.
 func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	return c.editLocal(env, items, func(text string, a adoption) (string, bool, string) {
-		path := settings.LocalList(env.Home)
+	ignoring := func(a adoption) *component.Ignored {
+		var record component.Ignored
 		switch {
-		case a.touchID != nil && a.touchID.Local:
-			return dropAllTouchID(path, text)
-		case a.touchID != nil:
-			// A local touch_id_sudo left beside the unmanaged line would
-			// contradict it.
-			text, dropped, why := dropAllTouchID(path, text)
-			if why != "" {
-				return text, false, why
-			}
-			edited, added, why := settings.EditTouchID(path, text, settings.UnmanagedTouchID, true)
-			return edited, dropped || added, why
-		case a.current != nil:
-			return settings.Edit(path, text, *a.setting, a.declaration(), true)
-		case a.setting.Local && a.setting.Shared == nil:
-			return dropAll(path, text, *a.setting)
+		case a.touchID != nil && !a.touchID.Local:
+			record = ignored.TouchID()
+		case a.touchID == nil && a.current == nil && (!a.setting.Local || a.setting.Shared != nil):
+			record = ignored.Setting(*a.setting)
+		default:
+			return nil
 		}
-		return settings.Edit(path, text, *a.setting, a.setting.Unmanaged(), true)
+		return &record
+	}
+	return c.editLocal(env, items, ignoring, func(text string, a adoption) (string, bool, string) {
+		if a.current != nil {
+			return settings.Edit(settings.LocalList(env.Home), text, *a.setting, a.declaration(), true)
+		}
+		return dropLocal(env, text, a)
 	})
 }
 
 // DropOverrides deletes every declaration of each item in this Mac's own
 // list, so the state repo's applies.
 func (c *Component) DropOverrides(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	return c.editLocal(env, items, func(text string, a adoption) (string, bool, string) {
-		if a.touchID != nil {
-			return dropAllTouchID(settings.LocalList(env.Home), text)
-		}
-		return dropAll(settings.LocalList(env.Home), text, *a.setting)
-	})
+	ignoring := func(adoption) *component.Ignored { return nil }
+	return c.editLocal(env, items, ignoring, func(text string, a adoption) (string, bool, string) { return dropLocal(env, text, a) })
+}
+
+// dropLocal deletes every declaration of an adoption's item from text, this
+// Mac's own list.
+func dropLocal(env *component.Env, text string, a adoption) (string, bool, string) {
+	if a.touchID != nil {
+		return dropAllTouchID(settings.LocalList(env.Home), text)
+	}
+	return dropAll(settings.LocalList(env.Home), text, *a.setting)
 }
 
 // dropAll deletes every line of the list text, the file at path, that
@@ -156,7 +171,7 @@ func dropAll(path, text string, s settings.Setting) (string, bool, string) {
 // file at path, since any one turns it on.
 func dropAllTouchID(path, text string) (string, bool, string) {
 	return dropEvery(text, func(text string) (string, bool, string) {
-		return settings.EditTouchID(path, text, "", false)
+		return settings.DropTouchID(path, text)
 	})
 }
 

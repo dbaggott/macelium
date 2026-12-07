@@ -81,7 +81,7 @@ func validateStateFiles(root string, paths []string) error {
 				return err
 			}
 		case filepath.Clean(parts["settings"]):
-			if _, why := settings.Load(abs, ""); why != "" {
+			if _, why := settings.Load(abs, "", nil); why != "" {
 				return errors.New(why)
 			}
 		}

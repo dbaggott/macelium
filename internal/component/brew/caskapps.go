@@ -172,15 +172,14 @@ func caskInfo(args ...string) ([]cask, string) {
 var _ component.LeftoverFinder = (*Component)(nil)
 
 // Leftovers returns the apps this Mac has of the missing casks and App Store
-// entries among items, less an app that a Brewfile still names, that an
-// installed cask provides, as a cask's beta may, or that has no bundle ID to
-// record it by.
+// entries among items, less an app that a Brewfile still names, or an
+// entry this Mac ignores, that an installed cask provides, as a cask's beta
+// may, or that has no bundle ID to record it by.
 func (c *Component) Leftovers(env *component.Env, items []component.Item) ([]component.Ignored, error) {
-	shared, err := component.ReadText(env.Brewfile)
+	listed, err := listedText(env)
 	if err != nil {
 		return nil, err
 	}
-	listed := withLocal(env, shared)
 	var casks []cask
 	var apps []macApp
 	var failed []error
@@ -211,7 +210,7 @@ func (c *Component) Leftovers(env *component.Env, items []component.Item) ([]com
 	if len(casks)+len(apps) == 0 {
 		return nil, errors.Join(failed...)
 	}
-	cs := takeCensus(env, listed, nil)
+	cs := takeCensus(env, listed)
 	if cs.ownersUnknown != "" {
 		return nil, errors.Join(append(failed, errors.New(cs.ownersUnknown))...)
 	}
