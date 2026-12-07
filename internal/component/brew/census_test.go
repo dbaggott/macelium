@@ -1,6 +1,7 @@
 package brew
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -121,6 +122,73 @@ func checkAll(t *testing.T, env *component.Env) (*Component, []component.Item) {
 	return c, componenttest.Items(c)
 }
 
+const toSwitch = " To switch, uninstall example-app@beta and skip this, then run `macelium apply` again."
+
+func TestSaysHowToSwitchFromACaskNoBrewfileLists(t *testing.T) {
+	fakeMac(t)
+	for _, tt := range []struct{ name, shared, local, want string }{
+		{"unlisted", "", "", toSwitch},
+		{"shared", "cask \"example-app@beta\"\n", "", ""},
+		{"shared, by its tapped name", "cask \"me/tap/example-app@beta\"\n", "", ""},
+		{"shared, by its tapped name in a Ruby list", "%w[me/tap/example-app@beta].each { |c| cask c }\n", "", ""},
+		{"local", "", "cask \"example-app@beta\"\n", ""},
+		{"local, by its tapped name", "", "cask \"me/tap/example-app@beta\"\n", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env, _ := oneApp(t, "cask", "", "another cask's")
+			componenttest.Write(t, env.Brewfile, "cask \"example-app\"\n"+tt.shared)
+			componenttest.Write(t, LocalBrewfile(env.Home), tt.local)
+			_, items := checkAll(t, env)
+			i := slices.IndexFunc(items, func(item component.Item) bool { return item.Key == "brew:cask:example-app" })
+			if i < 0 {
+				t.Fatalf("example-app is not asked about: %v", items)
+			}
+			want := "example-app can't be installed: example-app@beta already provides Example App." + tt.want
+			if items[i].Question != want {
+				t.Errorf("got %q\nwant %q", items[i].Question, want)
+			}
+		})
+	}
+}
+
+func TestSaysHowToSwitchOnlyWhenEachOfACasksAppsCanGo(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		second macApp
+		want   bool
+	}{
+		{"same cask's", macApp{cask: "one@beta"}, true},
+		{"by hand", macApp{}, true},
+		{"another unlisted cask's", macApp{cask: "two@beta"}, true},
+		{"a listed cask's", macApp{cask: "two"}, false},
+		{"the App Store's", macApp{receipt: true}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			Applications = t.TempDir()
+			first := macApp{path: filepath.Join(Applications, "One.app"), cask: "one@beta"}
+			tt.second.path = filepath.Join(Applications, "Two.app")
+			for _, a := range []macApp{first, tt.second} {
+				if err := os.Mkdir(a.path, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			suite := cask{Token: "suite", Artifacts: []map[string]json.RawMessage{
+				{"app": json.RawMessage(`["One.app"]`)}, {"app": json.RawMessage(`["Two.app"]`)},
+			}}
+			cs := &census{macApps: macApps{apps: []macApp{first, tt.second}}, casks: []string{"suite", "two"}, infos: map[string]cask{"suite": suite}}
+			var item component.Item
+			c := &Component{keptOut: map[string]keptOut{}}
+			c.settleCask(cs, "suite", &item)
+			if !strings.HasPrefix(item.Question, "suite can't be installed: one@beta already provides One.") {
+				t.Fatalf("asks %q", item.Question)
+			}
+			if got := strings.Contains(item.Question, "To switch, uninstall one@beta"); got != tt.want {
+				t.Errorf("asks %q", item.Question)
+			}
+		})
+	}
+}
+
 // R30 to R32 of https://github.com/dbaggott/macelium/issues/141.
 func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 	const (
@@ -162,7 +230,7 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 						case "by hand":
 							want = append(want, missingCask+replace)
 						case "another cask's":
-							want = append(want, missingCask+": example-app can't be installed: example-app@beta already provides Example App.")
+							want = append(want, missingCask+": example-app can't be installed: example-app@beta already provides Example App."+toSwitch)
 							never = append(never, "example-app")
 						default:
 							want = append(want, missingCask+": example-app can't be installed: the App Store already provides Example App.")

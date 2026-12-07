@@ -357,6 +357,31 @@ test_takeover_provided_both() {
   assert_not_contains "$(local_brewfile)" example-app
 }
 
+test_takeover_switches_casks_in_two_runs() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "example-app"\n'
+  example_app 5.3.0 5.4.0
+  local apps=$STUB_BREW_CASK_APPS
+  STUB_BREW_CASK_APPS+=$'\n--installed=example-app@beta Example App.app'
+  export STUB_BREW_UNLISTED_CASKS=example-app@beta
+  # The installed cask is asked about first.
+  run_tty e r s y -- "$harness" apply
+  assert_status 0
+  # shellcheck disable=SC2016 # literal backticks
+  assert_contains "$out" 'To switch, uninstall example-app@beta and skip this, then run `macelium apply` again.'
+  assert_contains "$STUB_LOG" "brew uninstall --cask example-app@beta"
+  assert_not_contains "$out" "Warning:"
+  assert_not_installed
+  # What that uninstall leaves.
+  rm -r "$MACELIUM_HARNESS_APPLICATIONS/Example App.app"
+  STUB_BREW_CASK_APPS=$apps
+  unset STUB_BREW_UNLISTED_CASKS
+  : >"$STUB_BREW_STDIN"
+  run_tty r y -- "$harness" apply
+  assert_status 0
+  assert_not_contains "$out" "can't be installed"
+  [[ $(brew_bundle_stdin 1) == 'cask "example-app"' ]] || fail "shared bundle: $(brew_bundle_stdin 1)"
+}
+
 # Takes the cask's version as example_app has it, its app being the App
 # Store's and brew unable to list the installed casks.
 takeover_store_app_owners_unknown() {
@@ -367,6 +392,7 @@ takeover_store_app_owners_unknown() {
   run_tty e r s y -- "$harness" apply
   assert_status 0
   assert_contains "$out" "example-app can't be installed: the App Store already provides Example App."
+  assert_not_contains "$out" "To switch"
   assert_not_contains "$out" "Replace it"
   assert_not_installed
   assert_rest_ran
