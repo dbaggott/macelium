@@ -13,6 +13,13 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.51.2
+
+- When `apply` stops before committing a dotfile edit you chose to send to all
+  your Macs, such as at a secret it found, the next `apply` offers to send it
+  again. Before, it offered only to overwrite the edit with the state repo's
+  version.
+
 ## 0.51.1
 
 - `setup`'s "Set it up again from there" now offers the GitHub sign-in when the

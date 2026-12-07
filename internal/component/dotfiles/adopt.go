@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -265,8 +266,15 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 
 // reAdd writes targets, each a file on this Mac whose source is a plain
 // file in the checkout, into their sources under w's root with chezmoi
-// re-add.
+// re-add. That also records each target in chezmoi's state as chezmoi last
+// wrote it, which a discard undoes, so that the target still shows as edited
+// on this Mac.
 func reAdd(w component.StateWriter, targets []string) error {
+	restore, err := chezmoistate.Snapshot(targets)
+	if err != nil {
+		return err
+	}
+	w.OnDiscard(restore)
 	return w.Run(func(root string) error {
 		args := append([]string{"--source", sourceDir(root), "re-add"}, targets...)
 		if out, status := run.Capture(nil, "chezmoi", args...); status != 0 {
