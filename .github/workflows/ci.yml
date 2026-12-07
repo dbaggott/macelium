@@ -80,6 +80,11 @@ jobs:
       # names, and the checkout has an upstream.
       - name: Set this Mac up from the example, then plan it
         timeout-minutes: 15
+        env:
+          # No upgrade happened. Set, it keeps setup, apply and plan from
+          # asking about a macelium released during the run, which nothing
+          # here answers.
+          MACELIUM_UPGRADED_FROM: ci
         run: |
           set -euo pipefail
           state="$RUNNER_TEMP/state" url=https://git.example.com/ci/state.git
@@ -134,6 +139,8 @@ jobs:
           # The runner's packages are listed, so brew bundle would otherwise
           # upgrade each one that is outdated.
           HOMEBREW_BUNDLE_NO_UPGRADE: 1
+          # As in the step above.
+          MACELIUM_UPGRADED_FROM: ci
         run: |
           set -euo pipefail
           state="$RUNNER_TEMP/state" remote="$RUNNER_TEMP/state.git"
