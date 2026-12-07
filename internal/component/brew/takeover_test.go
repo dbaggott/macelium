@@ -68,6 +68,17 @@ esac`)
 	}
 }
 
+func TestCaskInfosGoesOnPastACaskBrewCannotLoad(t *testing.T) {
+	componenttest.Stub(t, "brew", `case "$*" in
+*bad*) echo "Error: Cask bad exists in multiple taps" >&2; exit 1 ;;
+*) echo '{"casks": [{"token": "one", "version": "1"}]}' ;;
+esac`)
+	infos := caskInfos([]string{"bad", "one"})
+	if len(infos) != 1 || infos["one"].Version != "1" {
+		t.Errorf("%+v", infos)
+	}
+}
+
 func TestCaskInfosLeavesOutNamesBrewDoesNotKnow(t *testing.T) {
 	componenttest.Stub(t, "brew", `case "$*" in
 *gone*) echo "Error: Cask 'gone' is unavailable: No Cask with this name exists." >&2; exit 1 ;;

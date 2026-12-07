@@ -85,13 +85,14 @@ test_hand_apps_leaves_out_what_is_no_hand_installed_app_homebrew_can_install() {
   echo 'cask "excluded"' >"$(exclusions)"
   casks 'apple|Apple|1.0||x|x|' 'store|Store|1.0||x|x|' 'installed|Installed|1.0||x|x|' 'excluded|Excluded|1.0||x|x|' \
     'looped|Looped|1.0||x|x|' 'disabled|Disabled|1.0||x|x|"disabled": true' 'deprecated|Deprecated|1.0||x|x|"deprecated": true' \
-    'newer|Newer|1.0||x|x|"depends_on": {"macos": {">=": ["99"]}}' 'arch|Arch|1.0||x|x|"depends_on": {"arch": [{"type": "vax"}]}'
+    'newer|Newer|1.0||x|x|"depends_on": {"macos": {">=": ["99"]}}' 'arch|Arch|1.0||x|x|"depends_on": {"arch": [{"type": "vax"}]}' \
+    'conflicts|Conflicts|1.0||x|x|"conflicts_with": {"cask": ["installed"]}'
   echo installed >"$HOMEBREW_MAC/casks"
   printf 'cask "installed"\n' >"$(local_brewfile)"
   hand_app Apple com.apple.example 1.0
   hand_app "No Cask" com.example.none 1.0
   local name
-  for name in Installed Excluded Looped Disabled Deprecated Newer Arch; do hand_app "$name" "com.example.$name" 1.0; done
+  for name in Installed Excluded Looped Disabled Deprecated Newer Arch Conflicts; do hand_app "$name" "com.example.$name" 1.0; done
   store_app Store com.example.store 77
   printf 'app:com.example.store\tStore\n' >"$(record)"
   assert_plan_clean

@@ -105,7 +105,8 @@ func (cs *census) match(apps []macApp, list caskList) (found []handMatch, none [
 		var usable []cask
 		for _, token := range casks {
 			info, known := infos[token]
-			if known && !info.Deprecated && !info.Disabled && runsHere(info.DependsOn) && cs.installsOver(info, a) {
+			if known && !info.Deprecated && !info.Disabled && runsHere(info.DependsOn) &&
+				!slices.ContainsFunc(info.Conflicts.Cask, cs.isInstalled) && cs.installsOver(info, a) {
 				usable = append(usable, info)
 			}
 		}

@@ -42,18 +42,21 @@ func AppsToAdopt(home string, casks []string) ([]string, string) {
 
 // cask is what brew info says of a cask: its name without its tap, its
 // description, its newest version, whether its app updates itself, whether
-// Homebrew is dropping it, what it needs of this Mac, the version installed,
-// or nil, and its artifacts.
+// Homebrew is dropping it, what it needs of this Mac, the casks it can't be
+// installed beside, the version installed, or nil, and its artifacts.
 type cask struct {
-	Token       string                       `json:"token"`
-	Desc        string                       `json:"desc"`
-	Version     string                       `json:"version"`
-	AutoUpdates bool                         `json:"auto_updates"`
-	Deprecated  bool                         `json:"deprecated"`
-	Disabled    bool                         `json:"disabled"`
-	DependsOn   json.RawMessage              `json:"depends_on"`
-	Installed   *string                      `json:"installed"`
-	Artifacts   []map[string]json.RawMessage `json:"artifacts"`
+	Token       string          `json:"token"`
+	Desc        string          `json:"desc"`
+	Version     string          `json:"version"`
+	AutoUpdates bool            `json:"auto_updates"`
+	Deprecated  bool            `json:"deprecated"`
+	Disabled    bool            `json:"disabled"`
+	DependsOn   json.RawMessage `json:"depends_on"`
+	Conflicts   struct {
+		Cask []string `json:"cask"`
+	} `json:"conflicts_with"`
+	Installed *string                      `json:"installed"`
+	Artifacts []map[string]json.RawMessage `json:"artifacts"`
 }
 
 // bundles returns the names of the app bundles the cask installs.
@@ -135,6 +138,11 @@ func caskInfos(names []string) map[string]cask {
 		}
 		m := unavailableCask.FindStringSubmatch(why)
 		if m == nil || !slices.Contains(together, m[1]) {
+			// One that fails the call for another reason leaves the others to
+			// be answered.
+			for _, name := range together {
+				alone(name)
+			}
 			break
 		}
 		together = slices.DeleteFunc(together, func(name string) bool { return name == m[1] })
