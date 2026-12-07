@@ -169,13 +169,24 @@ func (cs *census) caskCopies(name string) copies {
 		if !slices.ContainsFunc(apps, func(a macApp) bool { return !a.byHand() && (a.cask == "" || cs.namesCask(a.cask)) }) {
 			toSwitch = " To switch, uninstall " + by + " and skip this, then run `macelium apply` again."
 		}
-		return copies{apps: apps, cannot: name + " can't be installed: " + by + " already provides " + appName(apps[i].path) + "." + toSwitch}
+		found := copies{apps: apps, cannot: name + " can't be installed: " + by + " already provides " + appName(apps[i].path) + "." + toSwitch}
+		found.keep()
+		return found
 	}
 	found := copies{apps: apps, byHand: true}
-	if apps[0].id != "" {
-		found.record = apps[0].asIgnored()
-	}
+	found.keep()
 	return found
+}
+
+// keep sets how the first of the copies that no installed cask provides is
+// recorded once nothing lists it.
+func (c *copies) keep() {
+	for _, a := range c.apps {
+		if a.id != "" && a.cask == "" {
+			c.record = a.asIgnored()
+			return
+		}
+	}
 }
 
 // settleByHand settles item, the missing cask named, whose apps were installed
@@ -212,6 +223,7 @@ func (cs *census) storeCopies(name string) copies {
 			why = a.cask + " already provides it."
 		}
 		found.cannot = name + " can't be installed from the App Store: " + why
+		found.keep()
 	}
 	return found
 }
@@ -259,11 +271,6 @@ func askToReplace(item *component.Item, app, yours, theirs string, newer bool) {
 			item.Replace = "Replace it with Homebrew's older " + theirs
 		}
 	}
-	// Replacing the app leaves both Brewfiles as they are, so there is no
-	// choice of which one to restore.
-	item.Resolutions = slices.DeleteFunc(slices.Clone(item.Resolutions), func(r component.Resolution) bool {
-		return r == component.RestoreShared
-	})
 }
 
 // shownVersion is a cask's version up to its first comma, after which comes
@@ -314,8 +321,7 @@ const differentApp = "is different from the one being installed"
 // TakeOver installs the casks among items whose apps this Mac has: it
 // replaces the app of an item that asked to, and has Homebrew adopt any
 // other's. It returns those it installed, and those Homebrew found to be
-// different from its own, each asking whether to replace its app or ignore it: removing it from the
-// state repo would be another commit.
+// different from its own, each asking whether to replace its app or ignore it.
 func (c *Component) TakeOver(x component.Executor, items []component.Item) (installed, refused []component.Item) {
 	for _, item := range items {
 		t, ok := c.takeOvers[item.Key]
@@ -329,7 +335,6 @@ func (c *Component) TakeOver(x component.Executor, items []component.Item) (inst
 			}
 			if differs {
 				askToReplace(&item, t.apps[0], "", "", false)
-				item.Resolutions = slices.DeleteFunc(item.Resolutions, func(r component.Resolution) bool { return r == component.AdoptAll })
 				refused = append(refused, item)
 			}
 			continue

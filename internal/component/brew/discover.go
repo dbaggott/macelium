@@ -136,10 +136,10 @@ var _ component.AdoptFinisher = (*Component)(nil)
 // FinishAdopting installs mas when an App Store app was listed and mas is
 // absent: without it, brew bundle check reports every listed App Store app
 // as missing.
-func (c *Component) FinishAdopting(x component.Executor, _ *component.Env, items []component.Item) {
-	listed := slices.ContainsFunc(items, func(item component.Item) bool {
-		word, _, ok := itemEntry(item)
-		return ok && word == "mas" && item.Kind == component.Unlisted
+func (c *Component) FinishAdopting(x component.Executor, _ *component.Env, decisions []component.Decision) {
+	listed := slices.ContainsFunc(decisions, func(d component.Decision) bool {
+		word, _, ok := itemEntry(d.Item)
+		return ok && word == "mas" && d.Kind == component.Unlisted
 	})
 	if !listed || run.LookBrewPath("mas") != "" {
 		return
@@ -150,14 +150,14 @@ func (c *Component) FinishAdopting(x component.Executor, _ *component.Env, items
 	}
 }
 
-// uninstallExtensions uninstalls the unlisted extensions among items, with
+// uninstallExtensions uninstalls the extensions among items, with
 // the editor they were listed from. Uninstalling an extension pack also
 // uninstalls the extensions in it, so one already gone is passed over. One
 // that fails, as one another extension depends on does, is a warning.
 func (c *Component) uninstallExtensions(x component.Executor, items []component.Item) {
 	for _, item := range items {
 		word, id, ok := itemEntry(item)
-		if item.Kind != component.Unlisted || !ok || word != "vscode" {
+		if !ok || word != "vscode" {
 			continue
 		}
 		have, status := run.Output(c.editor, "--list-extensions")

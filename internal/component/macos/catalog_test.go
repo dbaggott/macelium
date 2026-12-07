@@ -3,13 +3,13 @@ package macos
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/catalog"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
@@ -71,8 +71,7 @@ func TestACatalogSettingIsAnItemOnlyWhenChangedAndNamedByNoList(t *testing.T) {
 		}
 		item := c.macos.Items[0]
 		if item.Kind != component.Unlisted || item.Noun != component.Setting || item.Summary != "Show the bar: on (macOS default: off)" ||
-			item.Offers(component.Ignore) ||
-			!slices.Equal(item.Resolutions, []component.Resolution{component.AdoptAll, component.AdoptLocal}) {
+			item.Title != "Show the bar" || item.Current != "on" || componenttest.Offers(item) != "lm" {
 			t.Errorf("%s: item %+v", tc.name, item)
 		}
 	}
@@ -84,7 +83,7 @@ func TestAPerHostCatalogSettingIsReadAndWrittenAsPerHost(t *testing.T) {
 	if len(c.macos.Items) != 1 {
 		t.Fatalf("check %+v", c.macos)
 	}
-	if _, refused, err := c.AdoptLocal(&componenttest.Executor{}, env, c.macos.Items); err != nil || len(refused) != 0 {
+	if _, refused, err := c.Record(&componenttest.Executor{}, env, componenttest.Decide(reconcile.Local, c.macos.Items...)); err != nil || len(refused) != 0 {
 		t.Fatalf("refused %+v, %v", refused, err)
 	}
 	if got, _ := os.ReadFile(settings.LocalList(env.Home)); string(got) != "setting --current-host com.example.d bar bool true # Show the bar here\n" {
@@ -106,7 +105,7 @@ func TestACatalogSettingIsNoPartOfARestore(t *testing.T) {
 		t.Fatalf("check %+v", c.macos)
 	}
 	x := &componenttest.Executor{}
-	if err := c.Restore(x, env, c.macos.Items[:1]); err != nil {
+	if err := c.Restore(x, env, componenttest.Decide(reconcile.Follow, c.macos.Items[0])); err != nil {
 		t.Fatal(err)
 	}
 	if !c.written || len(c.differing) != 1 {

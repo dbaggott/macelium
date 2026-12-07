@@ -88,7 +88,7 @@ takeover_replace() {
   listed_in "$1"
   example_app 5.2.0 5.3.0
   # The unlisted package is asked about first.
-  run_tty e r r y -- "$harness" apply
+  run_tty e u r y -- "$harness" apply
   assert_status 0
   assert_order "$out" "Replace it with Homebrew's 5.3.0  r" "── Ready to apply" "Replace with Homebrew's version" "brew: Cask example-app" "Apply complete."
   assert_contains "$STUB_LOG" "brew install --cask --force example-app"
@@ -106,7 +106,7 @@ test_takeover_replace_both() { takeover_replace both; }
 takeover_keep() {
   listed_in "$1"
   example_app 5.2.0 5.3.0
-  run_tty e r i y -- "$harness" apply
+  run_tty e u i y -- "$harness" apply
   assert_status 0
   assert_order "$out" "── Ready to apply" "Ignore on this Mac" "brew: Cask example-app"
   assert_not_installed
@@ -129,7 +129,7 @@ test_takeover_keep_both() {
 takeover_remove() {
   listed_in "$1"
   example_app 5.2.0 5.3.0
-  run_tty e r m y y -- "$harness" apply
+  run_tty e u m y y -- "$harness" apply
   assert_status 0
   assert_order "$out" "── Ready to apply" "Remove from state" "brew: Cask example-app"
   assert_not_installed
@@ -144,7 +144,7 @@ test_takeover_remove_both() { takeover_remove both; }
 test_takeover_skip_leaves_the_rest_to_run() {
   listed_in shared
   example_app 5.2.0 5.3.0
-  run_tty e r s y -- "$harness" apply
+  run_tty e u s y -- "$harness" apply
   assert_status 0
   assert_not_installed
   assert_rest_ran
@@ -155,7 +155,7 @@ test_takeover_skip_of_a_line_in_a_ruby_list_leaves_the_rest_to_run() {
   make_state macelium.conf $'contract 1\n' Brewfile $'%w[example-app].each { |c| cask c }\n'
   example_app 5.2.0 5.3.0
   export STUB_BREW_UNLISTED=wget
-  run_tty e r s y -- "$harness" apply
+  run_tty e u s y -- "$harness" apply
   assert_status 0
   assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_CASK_SKIP=example-app" "brew uninstall wget"
   assert_not_contains "$out" "Warning:"
@@ -165,7 +165,7 @@ test_takeover_replacement_that_fails_leaves_the_rest_to_run_and_exits_1() {
   listed_in shared
   example_app 5.2.0 5.3.0
   export STUB_BREW_INSTALL_FAILS=--force
-  run_tty e r r y -- "$harness" apply
+  run_tty e u r y -- "$harness" apply
   assert_status 1
   assert_order "$out" "==> brew install --cask --force example-app" "Failed, exit status 1:" "==> brew uninstall wget" \
     "── Failed (1)"
@@ -184,7 +184,7 @@ test_takeover_asks_to_quit_a_running_app_until_it_has() {
   listed_in shared
   example_app 5.2.0 5.3.0
   running_for 2
-  run_tty e r r y r r -- "$harness" apply
+  run_tty e u r y r r -- "$harness" apply
   assert_status 0
   assert_order "$out" "Quit Example App to replace it." "Replace it now  r" "Skip for now  s" \
     "Quit Example App to replace it." "==> brew install --cask --force example-app"
@@ -195,7 +195,7 @@ test_takeover_skips_a_running_app() {
   listed_in shared
   example_app 5.2.0 5.3.0
   running_for 9
-  run_tty e r r y r s -- "$harness" apply
+  run_tty e u r y r s -- "$harness" apply
   assert_status 0
   assert_not_installed
   assert_rest_ran
@@ -220,7 +220,9 @@ takeover_refused() {
   example_app 5.3.0 5.3.0
   STUB_BREW_INSTALL_FAILS="--adopt ${STUB_BREW_INSTALL_FAILS:-}"
   export STUB_BREW_INSTALL_FAILS
-  run_tty e r r y --after "it may be a different version." "$@" -- "$harness" apply
+  local install=r
+  [[ ${listed:-} != local ]] || install=o
+  run_tty e u "$install" y --after "it may be a different version." "$@" -- "$harness" apply
   assert_order "$out" "Go ahead" "==> brew install --cask --adopt example-app" "Failed, exit status 1:" \
     "Homebrew can't take over your copy of Example App: it may be a different version." "Replace it with Homebrew's version  r"
   assert_rest_ran
@@ -257,7 +259,7 @@ test_takeover_adoption_that_fails_otherwise_asks_nothing_and_exits_1() {
   listed_in shared
   example_app 5.3.0 5.3.0
   export STUB_BREW_INSTALL_FAILS=--adopt STUB_BREW_INSTALL_ERROR='Download failed'
-  run_tty e r r y -- "$harness" apply
+  run_tty e u r y -- "$harness" apply
   assert_status 1
   assert_order "$out" "==> brew install --cask --adopt example-app" "Error: Download failed" "── Failed (1)"
   assert_not_contains "$out" "can't take over"
@@ -302,7 +304,7 @@ takeover_provided() {
   listed_in "$1"
   example_app 5.3.0 "$2"
   STUB_BREW_CASK_APPS+=$'\n--installed=example-app@beta Example App.app'
-  run_tty e r "${@:3}" -- "$harness" apply
+  run_tty e u "${@:3}" -- "$harness" apply
   assert_status 0
   assert_contains "$out" "example-app can't be installed: example-app@beta already provides Example App."
   assert_not_contains "$out" "Replace it"
@@ -331,8 +333,8 @@ test_takeover_provided_local() {
 }
 
 test_takeover_provided_both() {
-  takeover_provided both 5.4.0 l y
-  assert_contains "$out" "Keep this Mac's value on this Mac only (replaces its override)  l"
+  takeover_provided both 5.4.0 i y
+  assert_contains "$out" "Ignore this package on this Mac  i"
   assert_cask_ignored
   assert_not_contains "$(local_brewfile)" example-app
 }
@@ -344,7 +346,7 @@ test_takeover_switches_casks_in_two_runs() {
   STUB_BREW_CASK_APPS+=$'\n--installed=example-app@beta Example App.app'
   export STUB_BREW_UNLISTED_CASKS=example-app@beta
   # The installed cask is asked about first.
-  run_tty e r s y -- "$harness" apply
+  run_tty e u s y -- "$harness" apply
   assert_status 0
   # shellcheck disable=SC2016 # literal backticks
   assert_contains "$out" 'To switch, uninstall example-app@beta and skip this, then run `macelium apply` again.'
@@ -369,7 +371,7 @@ takeover_store_app_owners_unknown() {
   example_app 5.3.0 "$1"
   mkdir "$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents/_MASReceipt"
   export STUB_BREW_INFO_INSTALLED_ERROR='no list'
-  run_tty e r s y -- "$harness" apply
+  run_tty e u s y -- "$harness" apply
   assert_status 0
   assert_contains "$out" "example-app can't be installed: the App Store already provides Example App."
   assert_not_contains "$out" "To switch"
@@ -473,7 +475,7 @@ test_takeover_refused_offers_no_removal_and_stops_when_the_ignore_cannot_be_reco
   for run in apply "__bootstrap $state"; do
     : >"$STUB_LOG"
     # shellcheck disable=SC2086 # the command and its argument
-    run_tty e r r r y --after "it may be a different version." i -- "$harness" $run
+    run_tty e u r r y --after "it may be a different version." i -- "$harness" $run
     assert_status 1
     assert_order "$out" "it may be a different version." "Replace it with Homebrew's version  r" "Keep your copy, and ignore this app on this Mac  i" \
       "Skip for now  s" "stopped: couldn't write ~/.config/macelium/ignored" "permission denied" "── Not run (2)" \
@@ -498,7 +500,7 @@ test_takeover_without_app_management_skips_the_app_and_does_the_rest() {
   for run in apply "__bootstrap $state"; do
     : >"$STUB_LOG"
     # shellcheck disable=SC2086 # the command and its argument
-    run_tty e r r --after "Skip these apps for now" c s y -- "$harness" $run
+    run_tty e u r --after "Skip these apps for now" c s y -- "$harness" $run
     assert_status 0
     assert_order "$out" "macOS won't let your terminal app change these apps, so Homebrew can't take them over:" "  Example App" \
       "Allow your terminal app in System Settings → Privacy & Security → App Management." "Check again  c" "Skip these apps for now  s" \

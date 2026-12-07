@@ -12,6 +12,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 )
@@ -21,12 +22,13 @@ import (
 // changes to this Mac (changeMac).
 type execution struct {
 	*Session
-	decisions []decision
+	decisions []component.Decision
 	upgrades  []component.Item
 	// cs is the change set pushed, or nil when there was nothing to push, and
-	// adopted are the items the state repo now has as they were decided.
-	cs      *staterepo.ChangeSet
-	adopted []component.Item
+	// published are the keys of the items the state repo now has as they were
+	// decided.
+	cs        *staterepo.ChangeSet
+	published map[string]bool
 	// Which deployed files differed from their sources, and whether no apps
 	// hook was pending, before the change set was written, which decides what
 	// is brought in line after the push (converge).
@@ -45,14 +47,16 @@ type execution struct {
 	changing          bool
 }
 
-// execute carries out the decisions, upgrades being those brew bundle may
-// make. It returns false when it stopped, having said why: for the state
-// repo's changes not being pushed, with nothing on this Mac changed, or for
-// one of this Mac's records that can't be written. Any later failure is
-// recorded, and stops nothing but what needs it.
-func (s *Session) execute(decisions []decision, upgrades []component.Item) bool {
-	e := &execution{Session: s, decisions: decisions, upgrades: upgrades,
-		saved: map[string]bool{}, undecided: map[string]bool{}, settled: map[string]bool{},
+// execute is Apply: it works out the steps of decisions, which is all it takes
+// of how they were made, and carries them out. It returns false when it
+// stopped, having said why: for the state repo's changes not being pushed, with
+// nothing on this Mac changed, or for one of this Mac's records that can't be
+// written. Any later failure is recorded, and stops nothing but what needs it.
+func (s *Session) execute(decisions []component.Decision) bool {
+	decisions, upgrades, held := splitUpgrades(decisions)
+	s.holdBack(held)
+	e := &execution{Session: s, decisions: only(decisions, func(d component.Decision) bool { return !d.Undecided() }), upgrades: upgrades,
+		published: map[string]bool{}, saved: map[string]bool{}, undecided: map[string]bool{}, settled: map[string]bool{},
 		restored: map[component.Component]bool{}, changed: map[component.Component]bool{}}
 	if !e.publish() {
 		return false
@@ -94,7 +98,7 @@ func (e *execution) publish() bool {
 	}
 	e.differing, e.differingErr = dotfiles.Differing(env)
 	e.hooksCurrent, e.hooksErr = apps.Current(env)
-	var merged []component.Item
+	var merged []component.Decision
 	for _, c := range adopting {
 		e.ui().Step("Adopting for all Macs: " + c.Name())
 		m, err := e.writeShared(c, cs)
@@ -110,7 +114,7 @@ func (e *execution) publish() bool {
 	}
 	if len(cs.Paths()) == 0 {
 		// A merge that is the state repo's file as it is still goes to this Mac.
-		e.adopted = merged
+		e.markPublished(merged)
 		if err := cs.Discard(); err != nil {
 			e.warn(err.Error())
 		}
@@ -118,11 +122,9 @@ func (e *execution) publish() bool {
 		e.record("Nothing to commit.")
 		return true
 	}
-	for _, c := range adopting {
-		e.adopted = append(e.adopted, forAllMacs(e.decisions, c)...)
-	}
+	writing := only(e.decisions, component.Decision.WritesRepo)
 	err = cs.Commit(staterepo.Commit{
-		Message:  adoptMessage(e.adopted),
+		Message:  adoptMessage(writing),
 		Validate: validateStateFiles,
 		Review:   adoptReview(cs),
 		Resume:   "run macelium apply again",
@@ -139,22 +141,31 @@ func (e *execution) publish() bool {
 		return false
 	}
 	e.cs = cs
+	e.markPublished(writing)
 	e.recordPublished(cs)
 	return true
+}
+
+func (e *execution) markPublished(decisions []component.Decision) {
+	for _, d := range decisions {
+		e.published[d.Key] = true
+	}
 }
 
 // writeShared writes c's items for every Mac through cs, with an edit by hand
 // for each it won't write line by line, and returns those it merged. An item
 // that can't be written, or whose edit is declined, is an error.
-func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) (merged []component.Item, err error) {
+func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) (merged []component.Decision, err error) {
+	merges := func(d component.Decision) bool { return d.Outcome.Repo == component.RepoMerged }
+	writing := only(of(c, e.decisions), component.Decision.WritesRepo)
 	var refused []component.Refusal
-	if merging := chosen(e.decisions, c, component.MergeBoth); len(merging) > 0 {
+	if merging := only(writing, merges); len(merging) > 0 {
 		if merged, refused, err = c.(component.Merger).Merge(cs, e.env(), merging); err != nil {
 			return nil, err
 		}
 	}
-	if items := chosen(e.decisions, c, component.AdoptAll); len(items) > 0 {
-		r, err := c.(component.Adopter).Adopt(e.executor(), cs, e.env(), items)
+	if adopting := slices.DeleteFunc(writing, merges); len(adopting) > 0 {
+		r, err := c.(component.Adopter).Adopt(e.executor(), cs, e.env(), adopting)
 		if err != nil {
 			return nil, err
 		}
@@ -174,8 +185,11 @@ func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) 
 // have brew bundle change an item adopted for every Mac, and fails when one
 // still does.
 func (e *execution) editShared(cs *staterepo.ChangeSet) error {
-	still := func() []decided {
-		return slices.DeleteFunc(e.cannotSkip(e.decisions, component.AdoptAll), func(r decided) bool { return filepath.IsAbs(r.Path) })
+	adopted := func(d component.Decision) bool {
+		return keeps(d) && d.WritesRepo() && d.Outcome.Repo != component.RepoMerged
+	}
+	still := func() []refusedDecision {
+		return slices.DeleteFunc(e.cannotSkip(e.decisions, adopted), func(r refusedDecision) bool { return filepath.IsAbs(r.Path) })
 	}
 	for _, r := range still() {
 		if _, err := e.offerEditor(notAdopted, r.Refusal, cs.Root, cs); err != nil {
@@ -209,64 +223,92 @@ func (e *execution) stopUnpublished(err error, cs *staterepo.ChangeSet) {
 	e.printStop(first, detail, "Nothing on this Mac was changed. Run `macelium apply` to start again.")
 }
 
-// itemsOf returns c's among items.
-func itemsOf(c component.Component, items []component.Item) []component.Item {
-	return slices.DeleteFunc(slices.Clone(items), func(item component.Item) bool { return item.Component != c.Name() })
+// written returns c's decisions that can go on to this Mac: those the state
+// repo has as they were decided, or that leave it as it is, less those left
+// undecided since.
+func (e *execution) written(c component.Component) []component.Decision {
+	return only(of(c, e.decisions), func(d component.Decision) bool {
+		return (e.published[d.Key] || !d.WritesRepo()) && !e.undecided[d.Key]
+	})
 }
 
-// saveRecords writes this Mac's own records: what it ignores, and the values
-// it keeps for itself. A value the state repo's replaces goes now that the
-// push is done. Its error is a file that could not be written.
+// saveRecords writes this Mac's own records: none for what follows the state
+// repo, now that the push is done, and those of what is kept on this Mac only
+// and of what is ignored. Its error is a file that could not be written.
 func (e *execution) saveRecords() error {
-	var ignoring []component.Ignored
-	for _, d := range e.decisions {
-		if d.choice == component.Ignore {
-			ignoring = append(ignoring, d.item.Ignored)
-		}
-	}
-	if len(ignoring) > 0 {
-		e.ui().Step("Ignoring on this Mac")
-		var err error
-		if e.overlays, err = e.ignore(ignoring, e.overlays); err != nil {
-			return err
-		}
-	}
-	for _, d := range e.decisions {
-		e.saved[d.item.Key] = e.saved[d.item.Key] || d.choice == component.Ignore
-	}
 	for _, c := range e.components {
-		published := itemsOf(c, e.adopted)
-		// First, since what follows can ignore an app again.
-		if u, ok := c.(component.Unignorer); ok && len(published) > 0 {
-			written, err := u.Unignore(e.env(), published)
-			e.overlays = e.wrote(e.overlays, written)
-			if err != nil {
+		for _, answer := range []component.MacAnswer{component.MacFollow, component.MacLocal, component.MacIgnore} {
+			if err := e.saveRecordsOf(c, answer, e.written(c)); err != nil {
 				return err
 			}
 		}
-		dropping := slices.DeleteFunc(slices.Clone(published), func(item component.Item) bool { return item.Override == nil })
-		if err := e.dropOverrides(c, append(dropping, chosen(e.decisions, c, component.RestoreShared)...)); err != nil {
-			return err
-		}
-		if err := e.adoptLocal(c, chosen(e.decisions, c, component.AdoptLocal)); err != nil {
-			return err
-		}
-		// An app added, whose copy here is kept.
-		var keeping []component.Item
-		for _, d := range e.decisions {
-			if d.c == c && d.added() != nil && d.afterAdding == component.AdoptLocal {
-				keeping = append(keeping, *d.added())
-			}
-		}
-		if err := e.adoptLocal(c, keeping); err != nil {
-			return err
-		}
-		var err error
-		if e.overlays, err = e.ignoreLeftovers(c, published, e.overlays); err != nil {
+	}
+	if err := e.protectIgnored(); err != nil {
+		return err
+	}
+	return e.editLocal()
+}
+
+// recordSteps are the steps that write each answer's records.
+var recordSteps = map[component.MacAnswer]string{
+	component.MacFollow: "Removing this Mac's own values: ",
+	component.MacLocal:  "Saving for this Mac only: ",
+	component.MacIgnore: "Ignoring on this Mac: ",
+}
+
+// saveRecordsOf writes the records of those of decisions, c's, with answer.
+func (e *execution) saveRecordsOf(c component.Component, answer component.MacAnswer, decisions []component.Decision) error {
+	decisions = only(decisions, func(d component.Decision) bool { return d.Outcome.Mac == answer })
+	r, ok := c.(component.Recorder)
+	if !ok || len(decisions) == 0 {
+		return nil
+	}
+	// Most of what follows the state repo has no record to remove.
+	if answer != component.MacFollow || slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Compared.Exception() != nil }) {
+		e.ui().Step(recordSteps[answer] + c.Name())
+	}
+	record := func(decisions []component.Decision) ([]component.Refusal, error) {
+		written, refused, err := r.Record(e.executor(), e.env(), decisions)
+		e.overlays = e.wrote(e.overlays, written)
+		return refused, err
+	}
+	refused, err := record(decisions)
+	if err != nil {
+		return err
+	}
+	lead := notSaved
+	if answer == component.MacFollow {
+		lead = notRemoved
+	}
+	for _, r := range refused {
+		one := only(decisions, func(d component.Decision) bool { return d.Key == r.Item.Key })
+		err := e.editByHand(lead, r, func() (bool, error) {
+			refused, err := record(one)
+			// The writer may not read a value's line edited by hand either, so
+			// that edit counts whatever it says.
+			return answer == component.MacFollow && len(refused) > 0, err
+		})
+		if err != nil {
 			return err
 		}
 	}
-	return e.editLocal()
+	for _, d := range decisions {
+		e.saved[d.Key] = !e.undecided[d.Key]
+	}
+	return nil
+}
+
+// protectIgnored has every component keep what it installs from here on off
+// what this Mac ignores.
+func (e *execution) protectIgnored() error {
+	for _, c := range e.components {
+		if p, ok := c.(component.IgnoredProtector); ok {
+			if err := p.ProtectIgnored(e.env()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // editByHand offers to edit by hand this Mac's file that r names, then runs
@@ -304,85 +346,18 @@ func (e *execution) leaveUndecided(item component.Item) {
 	e.warn("left undecided: " + item.Summary)
 }
 
-// dropOverrides removes this Mac's own values of c's items, so that the
-// state repo's apply.
-func (e *execution) dropOverrides(c component.Component, items []component.Item) error {
-	o, ok := c.(component.Overrider)
-	if !ok || len(items) == 0 {
-		return nil
-	}
-	e.ui().Step("Removing this Mac's own values: " + c.Name())
-	drop := func(items []component.Item) ([]component.Refusal, error) {
-		written, refused, err := o.DropOverrides(e.executor(), e.env(), items)
-		e.overlays = e.wrote(e.overlays, written)
-		return refused, err
-	}
-	refused, err := drop(items)
-	if err != nil {
-		return err
-	}
-	for _, r := range refused {
-		err := e.editByHand(overrideStays, r, func() (bool, error) {
-			refused, err := drop([]component.Item{r.Item})
-			return len(refused) > 0, err
-		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// adoptLocal adopts c's items for this Mac only, and ignores what those that
-// removed an app's entry leave on this Mac.
-func (e *execution) adoptLocal(c component.Component, items []component.Item) error {
-	a, ok := c.(component.LocalAdopter)
-	if !ok || len(items) == 0 {
-		return nil
-	}
-	e.ui().Step("Adopting for this Mac only: " + c.Name())
-	adopt := func(items []component.Item) ([]component.Refusal, error) {
-		written, refused, err := a.AdoptLocal(e.executor(), e.env(), items)
-		e.overlays = e.wrote(e.overlays, written)
-		return refused, err
-	}
-	refused, err := adopt(items)
-	if err != nil {
-		return err
-	}
-	for _, r := range refused {
-		// The writer may not read the line edited by hand either, so the edit
-		// counts whatever it says.
-		err := e.editByHand(notAdopted, r, func() (bool, error) {
-			_, err := adopt([]component.Item{r.Item})
-			return false, err
-		})
-		if err != nil {
-			return err
-		}
-	}
-	items = slices.DeleteFunc(slices.Clone(items), func(item component.Item) bool { return e.undecided[item.Key] })
-	if e.overlays, err = e.ignoreLeftovers(c, items, e.overlays); err != nil {
-		return err
-	}
-	for _, item := range items {
-		e.saved[item.Key] = true
-	}
-	return nil
-}
-
 // editLocal offers to edit by hand each of this Mac's own files that would
-// still have brew bundle change an adopted item, and leaves one it still
+// still have brew bundle change an item kept as this Mac has it, and leaves one it still
 // would undecided.
 func (e *execution) editLocal() error {
-	still := func() []decided {
-		return slices.DeleteFunc(e.cannotSkip(e.decisions, component.AdoptAll, component.AdoptLocal), func(r decided) bool { return e.undecided[r.Item.Key] })
+	still := func() []refusedDecision {
+		return slices.DeleteFunc(e.cannotSkip(e.decisions, keeps), func(r refusedDecision) bool { return e.undecided[r.Item.Key] })
 	}
 	for _, r := range still() {
 		if !filepath.IsAbs(r.Path) {
 			continue
 		}
-		if err := e.editByHand(notAdopted, r.Refusal, func() (bool, error) { return false, nil }); err != nil {
+		if err := e.editByHand(notSaved, r.Refusal, func() (bool, error) { return false, nil }); err != nil {
 			return err
 		}
 	}
@@ -413,100 +388,91 @@ func (e *execution) changeMac() error {
 	return nil
 }
 
-// restore restores c's items chosen Restore or RestoreShared.
+// restore makes c's decisions that change what this Mac has.
 func (e *execution) restore(c component.Component) error {
 	r, ok := c.(component.Restorer)
 	if !ok {
 		return nil
 	}
-	items := append(chosen(e.decisions, c, component.Restore), chosen(e.decisions, c, component.RestoreShared)...)
-	items = slices.DeleteFunc(items, func(item component.Item) bool { return e.undecided[item.Key] })
+	restoring := only(e.written(c), component.Decision.Restores)
 	if t, ok := c.(component.TakerOver); ok {
-		asked, err := e.takeOver(c, t, items)
+		asked, err := e.takeOver(c, t, restoring)
 		if err != nil {
 			return err
 		}
-		items = slices.DeleteFunc(items, func(item component.Item) bool {
-			return slices.ContainsFunc(asked, func(d decision) bool { return d.item.Key == item.Key })
-		})
+		restoring = slices.DeleteFunc(restoring, func(d component.Decision) bool { return asked[d.Key] })
 	}
 	failedBefore := e.failedSteps()
-	if err := r.Restore(e.executor(), e.env(), items); err != nil {
+	if err := r.Restore(e.executor(), e.env(), restoring); err != nil {
 		e.println("Failed: " + err.Error())
 		// A restore whose own steps list the failure is not listed again.
 		if e.failedSteps() == failedBefore {
-			e.recordFailure(sectionTitle(c), err.Error())
+			e.recordFailure(sectionTitle(c.Name()), err.Error())
 		}
 	}
 	return nil
 }
 
 // finishAdopting has c do what its adopted items need on this Mac
-// (component.AdoptFinisher), and take over those to be taken over once they
-// are listed, as was chosen at their question (component.Item's Added).
+// (component.AdoptFinisher), and take over the apps installed by hand that are
+// now listed.
 func (e *execution) finishAdopting(c component.Component) error {
-	items := itemsOf(c, e.adopted)
-	for _, item := range chosen(e.decisions, c, component.AdoptLocal) {
-		if !e.undecided[item.Key] {
-			items = append(items, item)
-		}
-	}
-	if f, ok := c.(component.AdoptFinisher); ok && len(items) > 0 {
-		f.FinishAdopting(e.executor(), e.env(), items)
+	adopted := only(e.written(c), func(d component.Decision) bool { return d.WritesRepo() || d.Outcome.Mac == component.MacLocal })
+	if f, ok := c.(component.AdoptFinisher); ok && len(adopted) > 0 {
+		f.FinishAdopting(e.executor(), e.env(), adopted)
 	}
 	t, ok := c.(component.TakerOver)
 	if !ok {
 		return nil
 	}
-	var replacing, unasked []component.Item
-	for _, d := range e.decisions {
-		added := d.added()
-		if d.c != c || added == nil || !slices.ContainsFunc(items, func(item component.Item) bool { return item.Key == d.item.Key }) {
-			continue
-		}
-		if added.Question == "" {
-			unasked = append(unasked, *added)
-		} else if d.afterAdding == component.Restore {
-			replacing = append(replacing, *added)
-		}
-	}
-	e.runTakeOver(t, replacing)
-	_, err := e.takeOver(c, t, unasked)
+	_, err := e.takeOver(c, t, only(adopted, component.Decision.TakesOver))
 	return err
 }
 
-// runTakeOver runs t over items, and returns those it refused.
-func (e *execution) runTakeOver(t component.TakerOver, items []component.Item) (refused []component.Item) {
-	installed, refused := t.TakeOver(e.executor(), items)
-	for _, item := range installed {
-		e.settled[item.Key] = true
-	}
-	return refused
-}
-
-// takeOver runs t, which is c, over items, and asks about each item it
-// refused, then replaces those chosen Restore and ignores those chosen
-// AdoptLocal. It returns what was chosen for each item asked about, one with
-// no answer being skipped. Its error is an ignore that could not be recorded.
-func (e *execution) takeOver(c component.Component, t component.TakerOver, items []component.Item) ([]decision, error) {
-	refused := e.runTakeOver(t, items)
-	var asked []decision
-	for i, item := range refused {
-		choice, ok := e.pickItem(entry{c, item}, i+1, len(refused))
-		if !ok {
-			choice = component.Skip
+// takeOver runs t, which is c, over decisions' items, and asks about each that
+// Homebrew refused to take over whether to replace it, ignore it, or leave it
+// undecided, as with no answer. It returns the keys of those it asked about.
+// Its error is an ignore that could not be recorded.
+func (e *execution) takeOver(c component.Component, t component.TakerOver, decisions []component.Decision) (asked map[string]bool, err error) {
+	run := func(decisions []component.Decision) (refused []component.Item) {
+		items := make([]component.Item, len(decisions))
+		for i, d := range decisions {
+			items[i] = d.Item
 		}
-		if choice == component.Skip {
+		installed, refused := t.TakeOver(e.executor(), items)
+		for _, item := range installed {
 			e.settled[item.Key] = true
 		}
-		asked = append(asked, decision{entry: entry{c, item}, choice: choice})
+		return refused
 	}
-	e.recordDecisions(asked)
+	refused := run(decisions)
+	asked = map[string]bool{}
+	var answers []component.Decision
+	for i, item := range refused {
+		d := only(decisions, func(d component.Decision) bool { return d.Key == item.Key })[0]
+		answer, ok := e.pickItem(item, reconcile.ToReplace(d, item), i+1, len(refused))
+		if !ok {
+			answer = component.Decision{Item: item}
+		}
+		if answer.Undecided() {
+			e.settled[item.Key] = true
+		}
+		asked[item.Key] = true
+		answers = append(answers, answer)
+	}
+	e.recordDecisions(answers)
 	// The ignores first, so that one that can't be recorded stops the rest.
-	if err := e.adoptLocal(c, chosen(asked, c, component.AdoptLocal)); err != nil {
+	if err := e.saveRecordsOf(c, component.MacIgnore, answers); err != nil {
 		return nil, err
 	}
-	e.runTakeOver(t, chosen(asked, c, component.Restore))
+	ignores := func(d component.Decision) bool { return d.Outcome.Mac == component.MacIgnore }
+	for _, d := range only(answers, ignores) {
+		e.settled[d.Key] = true
+		if err := e.protectIgnored(); err != nil {
+			return nil, err
+		}
+	}
+	run(only(answers, func(d component.Decision) bool { return !d.Undecided() && d.Outcome.Mac != component.MacIgnore }))
 	return asked, nil
 }
 
@@ -536,25 +502,31 @@ func (e *execution) stopUnsaved(err error) {
 func (e *execution) left() []string {
 	var names []string
 	for _, d := range e.decisions {
-		if d.choice == component.Skip || e.undecided[d.item.Key] || e.changed[d.c] {
+		c := e.componentOf(d.Item)
+		if e.undecided[d.Key] || e.changed[c] {
 			continue
 		}
-		// What is left of an item once it is adopted or ignored: an app to take
-		// over, or a dotfile to write.
-		_, isFile := d.c.(*dotfiles.Component)
-		added := d.added()
-		more := added != nil && d.afterAdding != component.Skip && !e.settled[added.Key] || isFile && d.choice != component.AdoptAll
-		restored := e.restored[d.c] && (d.choice == component.Restore || d.choice == component.RestoreShared)
-		done := d.choice == component.AdoptAll || e.saved[d.item.Key] || e.settled[d.item.Key] || restored
+		done := e.saved[d.Key]
+		switch {
+		case d.Restores():
+			done = e.restored[c] || e.settled[d.Key]
+		case d.Outcome.Mac == component.MacFollow:
+			done = done || e.published[d.Key]
+		}
+		// What is left once an item is adopted: an app to take over, or a
+		// dotfile to write.
+		_, isFile := c.(*dotfiles.Component)
+		more := d.TakesOver() && !e.settled[d.Key] ||
+			isFile && (d.Outcome.Mac == component.MacLocal || d.Outcome.Repo == component.RepoMerged)
 		if !done || more {
-			names = append(names, e.displayName(d.entry))
+			names = append(names, e.displayName(d.Item))
 		}
 	}
 	for _, c := range e.components {
 		if e.restored[c] {
 			continue
 		}
-		for _, name := range upgradeNames(itemsOf(c, e.upgrades)) {
+		for _, name := range upgradeNames(slices.DeleteFunc(slices.Clone(e.upgrades), func(item component.Item) bool { return item.Component != c.Name() })) {
 			names = append(names, "Upgrade "+name)
 		}
 	}
@@ -672,11 +644,12 @@ func pushURL(root, remote string) string {
 	return url
 }
 
-// The lead-ins of offerEditor: an adoption not written, and an override
-// that stays.
+// The lead-ins of offerEditor: what was not written in the state repo, not
+// saved for this Mac only, and not removed from this Mac's own files.
 const (
-	notAdopted    = "Not adopted"
-	overrideStays = "Override not removed"
+	notAdopted = "Not adopted"
+	notSaved   = "Not saved"
+	notRemoved = "Not removed"
 )
 
 // offerEditor says what was not done, as lead, and why a writer refused an
@@ -730,16 +703,16 @@ func (s *Session) recordPublished(cs *staterepo.ChangeSet) {
 
 // adoptMessage is the commit message of an adoption: how many items, from
 // which Mac, then each item's key on a line of its own.
-func adoptMessage(items []component.Item) string {
+func adoptMessage(decisions []component.Decision) string {
 	host, _ := os.Hostname()
 	host, _, _ = strings.Cut(host, ".")
 	changes := "1 change"
-	if len(items) != 1 {
-		changes = strconv.Itoa(len(items)) + " changes"
+	if len(decisions) != 1 {
+		changes = strconv.Itoa(len(decisions)) + " changes"
 	}
-	keys := make([]string, len(items))
-	for i, item := range items {
-		keys[i] = item.Key
+	keys := make([]string, len(decisions))
+	for i, d := range decisions {
+		keys[i] = d.Key
 	}
 	return "macelium: adopt " + changes + " from " + host + "\n\n" + strings.Join(keys, "\n")
 }

@@ -230,8 +230,10 @@ func (s *Session) failedSteps() int {
 
 // finishSetup starts macelium's drift check, unless decisions skipped its
 // entry, then lists the manual steps and says how setup ended.
-func (s *Session) finishSetup(decisions []decision) int {
-	skipped := slices.ContainsFunc(decisions, func(d decision) bool { return d.choice == component.Skip && brew.ListsSelf(d.item) })
+func (s *Session) finishSetup(decisions []component.Decision) int {
+	skipped := slices.ContainsFunc(decisions, func(d component.Decision) bool {
+		return d.Undecided() && d.Kind != component.Outdated && brew.ListsSelf(d.Item)
+	})
 	started := false
 	if !skipped && paths.Exists(s.stateBrewfile) {
 		failed := s.failedSteps()

@@ -9,6 +9,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 const synced = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n"
@@ -69,7 +70,7 @@ func TestMergeWritesTheStateRepoThenFinishAdoptingWritesTheTarget(t *testing.T) 
 	c, env, item := mergeSetup(t, mac, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
 	componenttest.Stub(t, "chezmoi", `cp "`+item.Source+`" "$3"`)
 	w := &editor{root: env.Repo}
-	merged, refused, err := c.Merge(w, env, []component.Item{item})
+	merged, refused, err := c.Merge(w, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}})
 	if err != nil || len(merged) != 1 || len(refused) != 0 {
 		t.Fatalf("merged %v, refused %v, err %v", merged, refused, err)
 	}
@@ -96,12 +97,12 @@ func TestMergeWritesTheStateRepoThenFinishAdoptingWritesTheTarget(t *testing.T) 
 func TestMergeRefusesOverlappingEditsAndAMissingBase(t *testing.T) {
 	mac := "one\nmine\nthree\nfour\nfive\nsix\nseven\neight\n"
 	c, env, item := mergeSetup(t, mac, "one\ntheirs\nthree\nfour\nfive\nsix\nseven\neight\n")
-	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Item{item}); err != nil || len(merged) != 0 || len(refused) != 1 {
+	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}}); err != nil || len(merged) != 0 || len(refused) != 1 {
 		t.Errorf("overlapping: merged %v, refused %v, err %v", merged, refused, err)
 	}
 	c, env, item = mergeSetup(t, mac, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
 	c.written[item.Target] = "0000"
-	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Item{item}); err != nil || len(merged) != 0 || len(refused) != 1 {
+	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}}); err != nil || len(merged) != 0 || len(refused) != 1 {
 		t.Errorf("no base: merged %v, refused %v, err %v", merged, refused, err)
 	}
 	if got, _ := os.ReadFile(item.Target); string(got) != mac {
@@ -114,7 +115,7 @@ func TestMergeRefusesOverlappingEditsAndAMissingBase(t *testing.T) {
 func TestAMergeThatIsTheSourceChangesNoFileOfTheStateRepo(t *testing.T) {
 	c, env, item := mergeSetup(t, "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n", "one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
 	w := &editor{root: env.Repo}
-	if merged, _, err := c.Merge(w, env, []component.Item{item}); err != nil || len(merged) != 1 || len(w.wrote) != 0 {
+	if merged, _, err := c.Merge(w, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}}); err != nil || len(merged) != 1 || len(w.wrote) != 0 {
 		t.Errorf("merged %v, wrote %q, err %v", merged, w.wrote, err)
 	}
 }

@@ -88,7 +88,7 @@ func (s *Session) choosePackages(dump *brew.Dump) (shared []bool, ok bool) {
 	}
 	s.printByKind(rows)
 	i, ok := s.pick(term.Menu{Choices: []term.Choice{
-		s.choice(fmt.Sprintf("Capture all %d into %s", n, s.stateRepoName()), component.AdoptAll, false),
+		s.choice(fmt.Sprintf("Capture all %d into %s", n, s.stateRepoName()), 'm'),
 		decideEach,
 	}})
 	if !ok || i == 0 {

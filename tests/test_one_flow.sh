@@ -346,7 +346,7 @@ test_one_flow_stops_at_an_unwritable_macos_local_sh() { each_command stops_at_an
 stops_at_an_unwritable_mise_config() {
   make_state macelium.conf $'contract 1\n'
   export STUB_MISE_MISSING=$'go  1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n' STUB_CHEZMOI_STATUS=$' M .zshrc\n'
-  assert_stops_at_unwritable "$HOME/.config/mise/config.local.toml" r e l y
+  assert_stops_at_unwritable "$HOME/.config/mise/config.local.toml" r e i y
 }
 test_one_flow_stops_at_an_unwritable_mise_config() { each_command stops_at_an_unwritable_mise_config; }
 
@@ -371,7 +371,7 @@ leaves_out_an_undecided_extension() {
   mkdir -p "$(own)"
   printf 'brew "jq"\nvscode "me.ext" if OS.mac?\n' >"$(own)/Brewfile.local"
   export STUB_BREW_MISSING=$'Formula jq\nVSCode Extension me.ext'
-  run_as e r l y n
+  run_as e o l y n
   assert_status 0
   assert_contains "$out" "left undecided: VSCode Extension me.ext needs to be installed."
   assert_not_contains "$out" "was not kept from installing it"
@@ -384,7 +384,7 @@ lists_what_an_undecided_extension_holds_up() {
   mkdir -p "$(own)"
   printf 'brew "jq"\nbrew "tree"\nvscode "me.ext" if OS.mac? &&\n  true\n' >"$(own)/Brewfile.local"
   export STUB_BREW_MISSING=$'Formula jq\nVSCode Extension me.ext' STUB_BREW_OUTDATED='Formula tree'
-  run_as e r l u y n
+  run_as e o l u y n
   assert_status 1
   assert_order "$out" "── Failed (1)" "brew bundle, this machine's Brewfile.local: it can't be run without vscode \"me.ext\", which was left undecided" \
     "── Not run, because something they need failed (2)" "  Formula jq needs to be installed" "  Upgrade Formula tree"

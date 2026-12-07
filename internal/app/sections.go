@@ -12,6 +12,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/gitdiff"
+	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
@@ -27,8 +28,8 @@ import (
 
 // section is a component's items that apply asks about together.
 type section struct {
-	title   string
-	entries []entry
+	component string
+	items     []component.Item
 }
 
 // sectionNames are each built-in component's section title, and the
@@ -43,17 +44,17 @@ var sectionNames = map[string]struct{ title, one, many string }{
 	"guard":    {"Guard hooks", "guard hook", "guard hooks"},
 }
 
-func sectionTitle(c component.Component) string {
-	if n, ok := sectionNames[c.Name()]; ok {
+func sectionTitle(component string) string {
+	if n, ok := sectionNames[component]; ok {
 		return n.title
 	}
-	return c.Name()
+	return component
 }
 
 // itemsPhrase counts n of a component's items, as the overview line does.
-func itemsPhrase(c component.Component, n int) string {
-	one, many := c.Name()+" item", c.Name()+" items"
-	if names, ok := sectionNames[c.Name()]; ok {
+func itemsPhrase(component string, n int) string {
+	one, many := component+" item", component+" items"
+	if names, ok := sectionNames[component]; ok {
 		one, many = names.one, names.many
 	}
 	if n == 1 {
@@ -62,22 +63,22 @@ func itemsPhrase(c component.Component, n int) string {
 	return strconv.Itoa(n) + " " + many
 }
 
-// sections returns the entries apply asks about, a section per component in
+// sections returns the items apply asks about, a section per component in
 // registry order, and the silent ones, which it does not.
-func sections(entries []entry) (secs []section, silent []entry) {
-	byComponent := map[component.Component]int{}
-	for _, e := range entries {
-		if e.item.Silent && slices.Contains(e.choices(), component.Restore) {
-			silent = append(silent, e)
+func sections(items []component.Item) (secs []section, silent []component.Item) {
+	byComponent := map[string]int{}
+	for _, item := range items {
+		if item.Silent {
+			silent = append(silent, item)
 			continue
 		}
-		i, ok := byComponent[e.c]
+		i, ok := byComponent[item.Component]
 		if !ok {
 			i = len(secs)
-			byComponent[e.c] = i
-			secs = append(secs, section{title: sectionTitle(e.c)})
+			byComponent[item.Component] = i
+			secs = append(secs, section{component: item.Component})
 		}
-		secs[i].entries = append(secs[i].entries, e)
+		secs[i].items = append(secs[i].items, item)
 	}
 	return secs, silent
 }
@@ -100,23 +101,22 @@ func (s *Session) upgradeItems() []component.Item {
 
 // overview returns apply's one line of what differs: each section's count,
 // the silent installs and the upgrades, then each Summarizer's sentence.
-func (s *Session) overview(secs []section, silent []entry, upgrades int) string {
+func (s *Session) overview(secs []section, silent []component.Item, upgrades int) string {
 	var parts []string
 	for _, sec := range secs {
-		c := sec.entries[0].c
 		verb := " differ"
-		if len(sec.entries) == 1 {
+		if len(sec.items) == 1 {
 			verb = " differs"
 		}
-		parts = append(parts, itemsPhrase(c, len(sec.entries))+verb)
+		parts = append(parts, itemsPhrase(sec.component, len(sec.items))+verb)
 	}
-	installs := map[component.Component]int{}
-	var order []component.Component
-	for _, e := range silent {
-		if installs[e.c] == 0 {
-			order = append(order, e.c)
+	installs := map[string]int{}
+	var order []string
+	for _, item := range silent {
+		if installs[item.Component] == 0 {
+			order = append(order, item.Component)
 		}
-		installs[e.c]++
+		installs[item.Component]++
 	}
 	for _, c := range order {
 		if installs[c] == 1 {
@@ -177,30 +177,30 @@ func (s *Session) paintRepo(text, outer string) string {
 	return text
 }
 
-// bothSides reports whether an entry is a file edited on both sides.
-func (s *Session) bothSides(e entry) bool {
-	_, status, ok := s.describe(e)
+// bothSides reports whether an item is a file edited on both sides.
+func (s *Session) bothSides(item component.Item) bool {
+	_, status, ok := s.describe(item)
 	return ok && status == dotfiles.BothSides
 }
 
 // describe returns an item's short name and how it differs, from its
 // component's Describer, or false when it has none.
-func (s *Session) describe(e entry) (name, status string, ok bool) {
-	if d, isD := e.c.(component.Describer); isD {
+func (s *Session) describe(item component.Item) (name, status string, ok bool) {
+	if d, isD := s.componentOf(item).(component.Describer); isD {
 		env := s.env()
 		env.RepoName = s.shownRepoName()
-		return d.Describe(env, e.item)
+		return d.Describe(env, item)
 	}
 	return "", "", false
 }
 
 // displayName names an item on one line: its short name, else its
 // component and summary.
-func (s *Session) displayName(e entry) string {
-	if name, _, ok := s.describe(e); ok {
+func (s *Session) displayName(item component.Item) string {
+	if name, _, ok := s.describe(item); ok {
 		return name
 	}
-	return e.c.Name() + ": " + e.item.Summary
+	return item.Component + ": " + item.Summary
 }
 
 // diffs returns each dotfile target's diff, read once per run, by the
@@ -231,8 +231,8 @@ func (s *Session) diffs() map[string]gitdiff.File {
 // the warnings print, so that a chezmoi diff that fails is one of them.
 func (s *Session) readDiffs(secs []section) {
 	for _, sec := range secs {
-		for _, e := range sec.entries {
-			if e.item.Target != "" {
+		for _, item := range sec.items {
+			if item.Target != "" {
 				s.diffs()
 				return
 			}
@@ -241,22 +241,22 @@ func (s *Session) readDiffs(secs []section) {
 }
 
 // diffOf returns an item's diff, when it is for a dotfile target with one.
-func (s *Session) diffOf(e entry) (gitdiff.File, bool) {
-	if e.item.Target == "" {
+func (s *Session) diffOf(item component.Item) (gitdiff.File, bool) {
+	if item.Target == "" {
 		return gitdiff.File{}, false
 	}
-	d, ok := s.diffs()[e.item.Target]
+	d, ok := s.diffs()[item.Target]
 	return d, ok && len(d.Header)+len(d.Lines) > 0
 }
 
 // sidesOf returns what each side of a file edited on both sides changed
 // since the last sync, when its component could compare them.
-func (s *Session) sidesOf(e entry) (dotfiles.Sides, bool) {
-	d, ok := e.c.(*dotfiles.Component)
-	if !ok || e.item.Target == "" {
+func (s *Session) sidesOf(item component.Item) (dotfiles.Sides, bool) {
+	d, ok := s.componentOf(item).(*dotfiles.Component)
+	if !ok || item.Target == "" {
 		return dotfiles.Sides{}, false
 	}
-	return d.Sides(e.item.Target)
+	return d.Sides(item.Target)
 }
 
 // sidesPhrase counts each side's changes since the last sync, each in its
@@ -280,29 +280,29 @@ func (s *Session) sidePhrase(mac bool, d gitdiff.File) string {
 // one side's its status names, from its diff; "no last-synced copy",
 // dim, for a file edited on both sides without a base; and "" for a status
 // that names no single side, or no diff to count.
-func (s *Session) countsPhrase(e entry, status string) string {
-	if sides, ok := s.sidesOf(e); ok {
+func (s *Session) countsPhrase(item component.Item, status string) string {
+	if sides, ok := s.sidesOf(item); ok {
 		return s.sidesPhrase(sides)
 	}
 	if status == dotfiles.BothSides {
 		return s.ui().Paint("no last-synced copy", ui.Dim)
 	}
-	d, has := s.diffOf(e)
-	dc, isDotfiles := e.c.(*dotfiles.Component)
+	d, has := s.diffOf(item)
+	dc, isDotfiles := s.componentOf(item).(*dotfiles.Component)
 	if !has || !isDotfiles {
 		return ""
 	}
-	if mac, change, ok := dc.SideChange(e.item, d); ok {
+	if mac, change, ok := dc.SideChange(item, d); ok {
 		return s.sidePhrase(mac, change)
 	}
 	return ""
 }
 
-// listLine is an entry's line in its section's list: its name, its status,
+// listLine is an item's line in its section's list: its name, its status,
 // a file edited on both sides marked as a warning, and its counts.
-func (s *Session) listLine(e entry) []string {
-	if name, status, ok := s.describe(e); ok {
-		counts := s.countsPhrase(e, status)
+func (s *Session) listLine(item component.Item) []string {
+	if name, status, ok := s.describe(item); ok {
+		counts := s.countsPhrase(item, status)
 		if status == dotfiles.BothSides {
 			status = s.ui().Warning(status)
 		} else {
@@ -314,13 +314,12 @@ func (s *Session) listLine(e entry) []string {
 		}
 		return cols
 	}
-	return []string{e.item.Summary}
+	return []string{item.Summary}
 }
 
-// decide goes through each section, then decides the silent entries
-// Restore without asking. ok is false when apply is to stop, with status
-// its exit status.
-func (s *Session) decide(secs []section, silent []entry) (decisions []decision, status int, ok bool) {
+// decide goes through each section, then decides the silent items without
+// asking. ok is false when apply is to stop, with status its exit status.
+func (s *Session) decide(secs []section, silent []component.Item) (decisions []component.Decision, status int, ok bool) {
 	for _, sec := range secs {
 		d, ok := s.decideSection(sec)
 		if !ok {
@@ -328,8 +327,10 @@ func (s *Session) decide(secs []section, silent []entry) (decisions []decision, 
 		}
 		decisions = append(decisions, d...)
 	}
-	for _, e := range silent {
-		decisions = append(decisions, decision{entry: e, choice: component.Restore})
+	for _, item := range silent {
+		d, _ := reconcile.Update(item)
+		d.Item = item
+		decisions = append(decisions, d)
 	}
 	return decisions, 0, true
 }
@@ -342,43 +343,22 @@ func (s *Session) decide(secs []section, silent []entry) (decisions []decision, 
 // asked about on its own unless the section is skipped, and one with
 // nothing to choose is skipped without asking. With no set, it goes
 // straight through the items.
-func (s *Session) decideSection(sec section) ([]decision, bool) {
-	sets := sec.sets()
-	askable := sets.askable
+func (s *Session) decideSection(sec section) ([]component.Decision, bool) {
 	s.printSection(sec)
-	var decisions []decision
-	for _, e := range sec.entries {
-		if len(e.choices()) == 1 {
-			decisions = append(decisions, decision{entry: e, choice: component.Skip})
+	askable := sec.askable()
+	bulk := s.bulkChoices(sec)
+	var decisions []component.Decision
+	for _, item := range sec.items {
+		if len(reconcile.Offers(item)) == 1 {
+			decisions = append(decisions, component.Decision{Item: item})
 		}
 	}
 	ask := askable
-	if sets.bulk() {
+	if len(bulk) > 0 {
 		// Each bulk choice decides its set, and goes through the rest.
-		type option struct {
-			choice term.Choice
-			in     func(entry) bool
-			as     component.Resolution
-		}
-		var options []option
-		repo := s.stateRepoName()
-		noun := itemNoun(sec.entries[0].c)
-		if n := len(sets.restorable); n > 0 {
-			label := bulkLabel(component.Restore, repo, noun, n, len(askable), false, s.anyBothSides(sets.restorable))
-			options = append(options, option{s.choice(label, component.Restore, false), entry.restorable, component.Restore})
-		}
-		if n := len(sets.adoptable); n > 0 {
-			adds := !slices.ContainsFunc(sets.adoptable, func(e entry) bool { return !isNew(e.item) })
-			label := bulkLabel(component.AdoptAll, repo, noun, n, len(askable), adds, s.anyBothSides(sets.adoptable))
-			options = append(options, option{s.choice(label, component.AdoptAll, false), entry.adoptable, component.AdoptAll})
-		}
-		if n := len(sets.ignorable); n > 0 {
-			label := bulkLabel(component.Ignore, repo, noun, n, len(askable), false, false)
-			options = append(options, option{s.choice(label, component.Ignore, false), entry.ignorable, component.Ignore})
-		}
-		options = append(options,
-			option{choice: term.Choice{Label: "Decide each separately", Key: 'e'}, in: func(entry) bool { return false }},
-			option{choice: term.Choice{Label: "Skip for now", Key: 's'}, in: func(entry) bool { return true }, as: component.Skip})
+		options := append(bulk,
+			bulkChoice{decideEach, func(component.Item) (d component.Decision, ok bool) { return d, false }},
+			bulkChoice{term.Choice{Label: "Skip for now", Key: 's'}, func(item component.Item) (component.Decision, bool) { return component.Decision{Item: item}, true }})
 		menu := term.Menu{Default: term.NoDefault}
 		for _, o := range options {
 			menu.Choices = append(menu.Choices, o.choice)
@@ -388,22 +368,21 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 			return nil, false
 		}
 		ask = nil
-		for _, e := range askable {
-			if options[i].in(e) {
-				decisions = append(decisions, decision{entry: e, choice: options[i].as})
+		for _, item := range askable {
+			if d, ok := options[i].decide(item); ok {
+				decisions = append(decisions, d)
 			} else {
-				ask = append(ask, e)
+				ask = append(ask, item)
 			}
 		}
 	}
-	for i, e := range ask {
-		d := decision{entry: e}
-		var ok bool
-		if d.choice, ok = s.askItem(e, i+1, len(ask)); !ok {
+	for i, item := range ask {
+		d, ok := s.askItem(item, reconcile.Offers(item), i+1, len(ask))
+		if !ok {
 			return nil, false
 		}
-		if added := d.added(); added != nil && added.Question != "" {
-			if d.afterAdding, ok = s.askItem(entry{e.c, *added}, i+1, len(ask)); !ok {
+		if item, choices, asks := reconcile.OnceAdded(d); asks {
+			if d, ok = s.askItem(item, choices, i+1, len(ask)); !ok {
 				return nil, false
 			}
 		}
@@ -412,43 +391,42 @@ func (s *Session) decideSection(sec section) ([]decision, bool) {
 	return decisions, true
 }
 
-// bulkSets are a section's entries that its bulk choices can decide: those
-// "update this Mac from the state repo" chooses, those "update the state
-// repo from this Mac" chooses, and, when there are two or more, those
-// "ignore on this Mac" chooses; and every one with a choice to make.
-type bulkSets struct{ restorable, adoptable, ignorable, askable []entry }
-
-// bulk reports whether the section has a bulk choice.
-func (b bulkSets) bulk() bool {
-	return len(b.restorable)+len(b.adoptable)+len(b.ignorable) > 0
+// askable returns the section's items with a choice to make.
+func (sec section) askable() []component.Item {
+	return slices.DeleteFunc(slices.Clone(sec.items), func(item component.Item) bool { return len(reconcile.Offers(item)) == 1 })
 }
 
-// decides reports whether one of the bulk choices decides e.
-func (b bulkSets) decides(e entry) bool {
-	return e.restorable() || e.adoptable() || len(b.ignorable) > 0 && e.ignorable()
+// bulkChoice is a section's choice for several of its items: decide returns
+// its decision for one, or false for one it leaves to be asked about.
+type bulkChoice struct {
+	choice term.Choice
+	decide func(component.Item) (component.Decision, bool)
 }
 
-func (sec section) sets() bulkSets {
-	var b bulkSets
-	for _, e := range sec.entries {
-		if len(e.choices()) == 1 {
+// bulkChoices returns the section's bulk choices that decide any item, and,
+// for ignoring, two or more.
+func (s *Session) bulkChoices(sec section) []bulkChoice {
+	askable, repo := sec.askable(), s.stateRepoName()
+	var out []bulkChoice
+	for _, b := range []struct {
+		decide func(component.Item) (component.Decision, bool)
+		as     component.Outcome
+		least  int
+	}{{reconcile.BulkUpdate, reconcile.Follow, 1}, {reconcile.BulkShare, reconcile.Share, 1}, {reconcile.BulkIgnore, reconcile.Ignore, 2}} {
+		var items []component.Item
+		for _, item := range askable {
+			if _, ok := b.decide(item); ok {
+				items = append(items, item)
+			}
+		}
+		if len(items) < b.least {
 			continue
 		}
-		b.askable = append(b.askable, e)
-		if e.restorable() {
-			b.restorable = append(b.restorable, e)
-		}
-		if e.adoptable() {
-			b.adoptable = append(b.adoptable, e)
-		}
-		if e.ignorable() {
-			b.ignorable = append(b.ignorable, e)
-		}
+		adds := !slices.ContainsFunc(items, func(item component.Item) bool { return !reconcile.IsNew(item) })
+		label := bulkLabel(b.as, repo, itemNoun(sec.component), len(items), len(askable), adds, slices.ContainsFunc(items, s.bothSides))
+		out = append(out, bulkChoice{s.choice(label, map[component.Outcome]byte{reconcile.Follow: 'r', reconcile.Share: 'm', reconcile.Ignore: 'i'}[b.as]), b.decide})
 	}
-	if len(b.ignorable) < 2 {
-		b.ignorable = nil
-	}
-	return b
+	return out
 }
 
 // printSection prints a section's rule and its list, a numbered row per
@@ -456,17 +434,18 @@ func (sec section) sets() bulkSets {
 // has a bulk choice, one it does not decide marked as asked on its own.
 // apply asks about the section after it; plan prints only it.
 func (s *Session) printSection(sec section) {
-	sets := sec.sets()
-	s.ui().Rule(fmt.Sprintf("%s (%d)", sec.title, len(sec.entries)))
-	rows := make([][]string, len(sec.entries))
-	for i, e := range sec.entries {
-		cols := s.listLine(e)
+	bulk := s.bulkChoices(sec)
+	s.ui().Rule(fmt.Sprintf("%s (%d)", sectionTitle(sec.component), len(sec.items)))
+	rows := make([][]string, len(sec.items))
+	for i, item := range sec.items {
+		cols := s.listLine(item)
+		decides := func(b bulkChoice) bool { _, ok := b.decide(item); return ok }
 		switch {
-		case len(e.choices()) == 1:
+		case len(reconcile.Offers(item)) == 1:
 			// Its summary says why there is nothing to choose, and what to
 			// do instead.
-			cols = []string{e.item.Summary + " (skipped)"}
-		case sets.bulk() && !sets.decides(e):
+			cols = []string{item.Summary + " (skipped)"}
+		case len(bulk) > 0 && !slices.ContainsFunc(bulk, decides):
 			cols[len(cols)-1] += " (asked on its own)"
 		}
 		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, cols...)
@@ -474,13 +453,13 @@ func (s *Session) printSection(sec section) {
 	s.ui().Rows(rows)
 }
 
-// printSilent prints the silent entries, which apply installs without
+// printSilent prints the silent items, which apply installs without
 // asking, under a rule of their own, in a section's row style.
-func (s *Session) printSilent(silent []entry) {
+func (s *Session) printSilent(silent []component.Item) {
 	s.ui().Rule(fmt.Sprintf("Installed without asking (%d)", len(silent)))
 	rows := make([][]string, len(silent))
-	for i, e := range silent {
-		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, s.listLine(e)...)
+	for i, item := range silent {
+		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, s.listLine(item)...)
 	}
 	s.ui().Rows(rows)
 }
@@ -488,27 +467,26 @@ func (s *Session) printSilent(silent []entry) {
 // noun is the singular and plural of what a section's items are.
 type noun struct{ one, many string }
 
-// itemNoun is what c's items are, as its section's choices name them.
-func itemNoun(c component.Component) noun {
-	if names, ok := sectionNames[c.Name()]; ok {
+// itemNoun is what a component's items are, as its section's choices name them.
+func itemNoun(component string) noun {
+	if names, ok := sectionNames[component]; ok {
 		return noun{names.one, names.many}
 	}
 	return noun{"item", "items"}
 }
 
-// bulkLabel is a section's choice to make r, Restore, AdoptAll or Ignore,
-// for n of its askable items: all of them, the only one, or n of them with
+// bulkLabel is a section's choice of o, Follow, Share or Ignore, for n of its askable items: all of them, the only one, or n of them with
 // the others one at a time, naming where they land and, when bothSides, that
 // some is a file edited on both sides whose edits it loses. adds is whether
-// an AdoptAll's items are all new. repo is the state repo's name.
-func bulkLabel(r component.Resolution, repo string, items noun, n, askable int, adds, bothSides bool) string {
+// a Share's items are all new. repo is the state repo's name.
+func bulkLabel(o component.Outcome, repo string, items noun, n, askable int, adds, bothSides bool) string {
 	verb, where := "Update ", "on this Mac from "+repo
 	switch {
-	case r == component.Ignore:
+	case o == reconcile.Ignore:
 		verb, where = "Ignore ", "on this Mac"
-	case r == component.AdoptAll && adds:
+	case o == reconcile.Share && adds:
 		verb, where = "Add ", "to "+repo
-	case r == component.AdoptAll:
+	case o == reconcile.Share:
 		where = "in " + repo + " from this Mac"
 	}
 	what := "all " + strconv.Itoa(n) + " " + items.many
@@ -525,33 +503,30 @@ func bulkLabel(r component.Resolution, repo string, items noun, n, askable int, 
 		label += ", and go through the other " + strconv.Itoa(askable-n)
 	}
 	if bothSides {
-		label += " (" + ui.WarnSign + " " + losesEdits(r, repo) + ")"
+		label += " (" + ui.WarnSign + " " + losesEdits(o, repo) + ")"
 	}
 	return label
 }
 
-// anyBothSides reports whether any of entries is a file edited on both
-// sides.
-func (s *Session) anyBothSides(entries []entry) bool {
-	return slices.ContainsFunc(entries, s.bothSides)
-}
-
-// choice is r's choice, labelled label: under r's key, in the color of the
-// side it keeps, with where it lands in bold and a warning's sign in
-// color. overridden says whether its item is one this Mac's overlay
-// overrides, whose Restore keeps the override's value.
-func (s *Session) choice(label string, r component.Resolution, overridden bool) term.Choice {
-	var marks []term.Mark
-	switch r {
-	case component.Restore, component.RestoreShared, component.Ignore:
-		marks = append(marks, term.Mark{Text: "this Mac", Bold: true})
-	case component.AdoptAll:
-		marks = append(marks, term.Mark{Text: s.stateRepoName(), Bold: true})
-	case component.AdoptLocal:
-		marks = append(marks, term.Mark{Text: "Brewfile.local", Bold: true}, term.Mark{Text: "macos.local.sh", Bold: true}, term.Mark{Text: "this Mac only", Bold: true})
+// choice is a choice labelled label under key, in the color of the side it
+// keeps, with where it lands in bold and a warning's sign in color.
+func (s *Session) choice(label string, key byte) term.Choice {
+	c := term.Choice{Label: label, Key: key, Color: sideColor(key)}
+	bold := func(texts ...string) {
+		for _, text := range texts {
+			c.Marks = append(c.Marks, term.Mark{Text: text, Bold: true})
+		}
 	}
-	marks = append(marks, term.Mark{Text: ui.WarnSign, Bold: true, Color: ui.Mac})
-	return term.Choice{Label: label, Key: choiceKey(r, overridden)[0], Color: sideColor(r, overridden), Marks: marks}
+	switch key {
+	case 'r', 'i':
+		bold("this Mac")
+	case 'm':
+		bold(s.stateRepoName())
+	case 'l':
+		bold("Brewfile.local", "macos.local.sh", "config.local.toml", "this Mac only")
+	}
+	c.Marks = append(c.Marks, term.Mark{Text: ui.WarnSign, Bold: true, Color: ui.Mac})
+	return c
 }
 
 // pickOrStop asks a menu's question, and with no answer says the run
@@ -580,29 +555,30 @@ func (s *Session) printSides(sides dotfiles.Sides, limit int) bool {
 // above it was cut short.
 var wholeDiffChoice = term.Choice{Label: "Show the whole diff", Key: 'd', Color: ui.Dim}
 
-// askItem shows an entry, the nth of total, with its diff when it has one,
-// and asks which of its choices to make, returning the one chosen. ok is
+// askItem shows an item, the nth of total, with its diff when it has one,
+// and asks which of choices to make, returning the one chosen. ok is
 // false at end-of-file, having said the run stopped.
-func (s *Session) askItem(e entry, n, total int) (choice component.Resolution, ok bool) {
-	choice, ok = s.pickItem(e, n, total)
+func (s *Session) askItem(item component.Item, choices []component.Decision, n, total int) (d component.Decision, ok bool) {
+	d, ok = s.pickItem(item, choices, n, total)
 	if !ok {
 		s.printStopped("no answer")
 	}
-	return choice, ok
+	return d, ok
 }
 
 // pickItem is askItem, saying nothing at end-of-file.
-func (s *Session) pickItem(e entry, n, total int) (choice component.Resolution, ok bool) {
-	item := e.item
+func (s *Session) pickItem(item component.Item, choices []component.Decision, n, total int) (chosen component.Decision, ok bool) {
 	heading := fmt.Sprintf("%d of %d · ", n, total)
-	name, status, described := s.describe(e)
+	name, status, described := s.describe(item)
 	switch {
 	case status == dotfiles.BothSides:
 		heading += name + " · " + ui.WarnSign + " " + status
 	case described:
 		heading += name + " · " + status
+	case item.Title != "":
+		heading += item.Title
 	default:
-		heading += sectionTitle(e.c)
+		heading += sectionTitle(item.Component)
 	}
 	// A second blank line sets an item apart from the long diff that may
 	// end the one before it.
@@ -610,15 +586,17 @@ func (s *Session) pickItem(e entry, n, total int) (choice component.Resolution, 
 	s.printItemRule(heading)
 	// A described dotfile's heading says what its summary, chezmoi's status
 	// line, would.
-	d, hasDiff := s.diffOf(e)
+	d, hasDiff := s.diffOf(item)
 	switch {
 	case item.Question != "":
 		s.println("  " + item.Question)
-		if overrideWords(item) {
+		if item.Replace == "" && item.Override != nil {
 			s.printValues(item)
 		}
 	case !described:
-		s.println("  " + item.Summary)
+		if item.Title == "" {
+			s.println("  " + item.Summary)
+		}
 		if item.Description != "" {
 			s.println("  " + item.Description)
 		}
@@ -632,7 +610,7 @@ func (s *Session) pickItem(e entry, n, total int) (choice component.Resolution, 
 	}
 	// A file edited on both sides whose sides can be compared shows what
 	// each changed since the last sync, and the two copies on request.
-	sides, hasSides := s.sidesOf(e)
+	sides, hasSides := s.sidesOf(item)
 	truncated := false
 	switch {
 	case hasSides:
@@ -644,22 +622,16 @@ func (s *Session) pickItem(e entry, n, total int) (choice component.Resolution, 
 	case hasDiff:
 		truncated = s.ui().SidesDiff(d, s.stateRepoName(), ui.DiffLimit)
 	}
-	choices := e.choices()
+	// A choice's line has four spaces before its label, and two and its letter
+	// after it.
+	_, cols := term.Size()
 	menu := term.Menu{Default: term.NoDefault}
-	for i, r := range choices {
-		label := itemChoiceLabel(e, r, s.stateRepoName())
-		if r == component.Restore && item.Destructive {
-			label += " (removes it)"
-		}
-		if r == component.Restore && item.RestoreByDefault {
+	for i, choice := range choices {
+		if item.RestoreByDefault && choice.Outcome == reconcile.Follow {
 			menu.Default = i
 		}
-		as := r
-		if ignores(item, r) {
-			as = component.Ignore
-		}
-		c := s.choice(label, as, overrideWords(item))
-		if !e.labels(r) {
+		c := s.choice(reconcile.Label(choice, s.stateRepoName(), cols-8), reconcile.Key(choice))
+		if item.FollowLabel != "" {
 			c.Marks = nil
 		}
 		menu.Choices = append(menu.Choices, c)
@@ -681,7 +653,7 @@ func (s *Session) pickItem(e entry, n, total int) (choice component.Resolution, 
 		}
 		i, ok := s.pick(m)
 		if !ok {
-			return "", false
+			return chosen, false
 		}
 		if i < len(choices) {
 			return choices[i], true
@@ -700,17 +672,14 @@ func (s *Session) pickItem(e entry, n, total int) (choice component.Resolution, 
 	}
 }
 
-// sideColor is the color of the side whose version a choice keeps: the
-// repo's for a restore, this Mac's for an adoption, an ignore or for
-// restoring an overridden item to its override's value, and none for a skip
-// or a merge, which keeps both. overridden is as for choiceKey.
-func sideColor(r component.Resolution, overridden bool) string {
-	switch {
-	case r == component.Restore && overridden:
-		return ui.Mac
-	case r == component.Restore, r == component.RestoreShared:
+// sideColor is the color of the side whose version the choice under key keeps
+// (reconcile.Key): the repo's for r and u, this Mac's for what it has or has
+// saved, and none for a skip or a merge, which keeps both.
+func sideColor(key byte) string {
+	switch key {
+	case 'r', 'u':
 		return ui.Repo
-	case r == component.AdoptAll, r == component.AdoptLocal, r == component.Ignore:
+	case 'o', 'm', 'l', 'i':
 		return ui.Mac
 	}
 	return ""
@@ -739,25 +708,40 @@ func (s *Session) stateRepoName() string {
 	return s.repoName
 }
 
-// printValues prints an item's values: this Mac's and the declared one,
-// or, for an overridden item, this Mac's, the local and the shared ones.
+// printValues prints an item's values: for something with a value, this Mac's,
+// then each saved one with its file, and for any other this Mac's and the
+// declared one.
 func (s *Session) printValues(item component.Item) {
-	switch {
-	case item.Override != nil:
-		s.println("  This Mac: " + item.Current)
-		s.println("  Local:    " + item.Declared + sourceSuffix(item.Source))
-		if item.Override.Source != "" {
-			s.println("  Shared:   " + item.Override.Shared + " (" + item.Override.Source + ")")
-		} else {
-			s.println("  Shared:   not declared")
+	if values := reconcile.Values(item, s.shownRepoName()); len(values) > 0 {
+		rows := make([][]string, len(values))
+		for i, v := range values {
+			rows[i] = []string{v.Where, v.Value}
+			if v.Source != "" {
+				rows[i] = append(rows[i], "("+s.fileName(v.Source)+")")
+			}
 		}
-	case item.Current != "" || item.Declared != "":
-		line := "  " + item.Current + " → " + item.Declared
-		if item.Source != "" {
-			line += " (" + item.Source + ")"
+		for _, line := range ui.Columns(rows) {
+			s.println("  " + line)
 		}
-		s.println(line)
+		return
 	}
+	if item.Current == "" && item.Declared == "" {
+		return
+	}
+	line := "  " + item.Current + " → " + item.Declared
+	if item.Source != "" {
+		line += " (" + item.Source + ")"
+	}
+	s.println(line)
+}
+
+// fileName names a file: from the state repo's root for one in it, and else
+// without its directory.
+func (s *Session) fileName(path string) string {
+	if rel, ok := strings.CutPrefix(path, s.repo+"/"); ok && s.repo != "" {
+		return rel
+	}
+	return filepath.Base(path)
 }
 
 // decideEach is the choice that opens a checklist.
@@ -765,9 +749,8 @@ var decideEach = term.Choice{Label: "Decide each separately", Key: 'e'}
 
 // askUpgrades lists the upgrades (printUpgrades) and asks whether to run them, defaulting
 // to upgrading them all, or which of them to run, in a checklist. It
-// returns the upgrades to run and those unchecked in the checklist, and the
-// label of the choice made. ok is false at end-of-file, having said the run stopped.
-func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.Item, answer string, ok bool) {
+// returns whether to run each, and the label of the choice made. ok is false at end-of-file, having said the run stopped.
+func (s *Session) askUpgrades(items []component.Item) (decisions []component.Decision, answer string, ok bool) {
 	s.printUpgrades(items)
 	upgrade := "Upgrade all " + strconv.Itoa(len(items))
 	if len(items) == 1 {
@@ -781,28 +764,20 @@ func (s *Session) askUpgrades(items []component.Item) (chosen, held []component.
 	menu := term.Menu{Default: 0, Choices: choices}
 	i, ok := s.pickOrStop(menu)
 	if !ok {
-		return nil, nil, "", false
+		return nil, "", false
 	}
 	answer = menu.Choices[i].Label
-	switch answer {
-	case upgrade:
-		return items, nil, answer, true
-	case "Skip for now":
-		return nil, nil, answer, true
-	}
-	labels, locked := s.checklistRows(items)
-	checked, ok := s.checkOrStop(term.Checklist{Items: labels, Locked: locked})
-	if !ok {
-		return nil, nil, "", false
-	}
-	for j, item := range items {
-		if checked[j] {
-			chosen = append(chosen, item)
-		} else {
-			held = append(held, item)
+	run := slices.Repeat([]bool{answer == upgrade}, len(items))
+	if answer == decideEach.Label {
+		labels, locked := s.checklistRows(items)
+		if run, ok = s.checkOrStop(term.Checklist{Items: labels, Locked: locked}); !ok {
+			return nil, "", false
 		}
 	}
-	return chosen, held, answer, true
+	for j, item := range items {
+		decisions = append(decisions, component.Decision{Item: item, Run: run[j]})
+	}
+	return decisions, answer, true
 }
 
 // printUpgrades prints the upgrades' rule and their list, a line each with
@@ -913,12 +888,8 @@ func checklistColumns(cells [][]string) []string {
 // canHoldBack reports whether the component that found an upgrade can hold
 // it back while the rest run.
 func (s *Session) canHoldBack(item component.Item) bool {
-	for _, c := range s.components {
-		if h, ok := c.(component.UpgradeHolder); ok && c.Name() == item.Component {
-			return h.CanHoldBack(item)
-		}
-	}
-	return false
+	h, ok := s.componentOf(item).(component.UpgradeHolder)
+	return ok && h.CanHoldBack(item)
 }
 
 // checkOrStop asks a checklist's question, saying the run stopped when it
@@ -952,84 +923,9 @@ func packageKindLabel(kind string) string {
 	return kind
 }
 
-// The go-ahead summary's groups, in order, in the menus' words, {repo}
-// standing for the state repo's name (groupLabel).
-const (
-	groupRestore       = "Update this Mac from {repo}"
-	groupRestoreLocal  = "Update this Mac from its override"
-	groupRestoreShared = "Update this Mac from {repo} (removes the override)"
-	groupReplace       = "Replace with Homebrew's version"
-	groupAdoptAll      = "Update {repo} from this Mac"
-	groupAdoptAllOver  = "Update {repo} from this Mac (removes the override)"
-	groupMergeBoth     = "Merge both"
-	groupAdoptLocal    = "Keep this Mac's version on this Mac only"
-	groupAdoptOverride = "Keep on this Mac only (replaces the override)"
-	groupAdd           = "Add to {repo}"
-	groupAddLocal      = "Add to this Mac only"
-	groupIgnore        = "Ignore on this Mac"
-	groupRemove        = "Remove from {repo}"
-	groupRemoveLocal   = "Remove from Brewfile.local"
-	groupInstall       = "Install"
-	groupUpgrade       = "Upgrade"
-	groupHoldBack      = "Hold back"
-	groupSkip          = "Skip for now"
-)
-
-// groupLabel is a group as the summary and the log name it.
+// groupLabel is a heading of the go-ahead summary as it and the log name it.
 func (s *Session) groupLabel(g string) string {
 	return strings.ReplaceAll(g, "{repo}", s.shownRepoName())
-}
-
-var groupOrder = []string{groupRestore, groupRestoreLocal, groupRestoreShared, groupReplace, groupAdoptAll, groupAdoptAllOver, groupMergeBoth, groupAdoptLocal, groupAdoptOverride, groupAdd, groupAddLocal, groupIgnore, groupRemove, groupRemoveLocal, groupInstall, groupUpgrade, groupHoldBack, groupSkip}
-
-// groupOf names the go-ahead summary's group of a decision, a restore its
-// component names under the group it names.
-func groupOf(d decision) string {
-	overridden := overrideWords(d.item)
-	if ignores(d.item, d.choice) {
-		return groupIgnore
-	}
-	switch d.choice {
-	case component.Restore:
-		if n, ok := d.c.(component.RestoreNamer); ok {
-			_, group := n.RestoreName(d.item)
-			return group
-		}
-		switch {
-		case d.item.Replace != "":
-			return groupReplace
-		case d.item.Silent:
-			return groupInstall
-		case overridden:
-			return groupRestoreLocal
-		}
-		return groupRestore
-	case component.RestoreShared:
-		return groupRestoreShared
-	case component.MergeBoth:
-		return groupMergeBoth
-	case component.AdoptAll:
-		switch {
-		case overridden:
-			return groupAdoptAllOver
-		case isNew(d.item):
-			return groupAdd
-		case removes(d.item):
-			return groupRemove
-		}
-		return groupAdoptAll
-	case component.AdoptLocal:
-		switch {
-		case overridden:
-			return groupAdoptOverride
-		case isNew(d.item):
-			return groupAddLocal
-		case removes(d.item):
-			return groupRemoveLocal
-		}
-		return groupAdoptLocal
-	}
-	return groupSkip
 }
 
 // printReady prints the go-ahead summary: each group as a heading, with
@@ -1038,13 +934,13 @@ func groupOf(d decision) string {
 // run: when some are held back, their names wrapped under Upgrade and Hold
 // back, and otherwise their count, on Upgrade's line. A heading says where
 // its group's commits go when its label does not.
-func (s *Session) printReady(decisions []decision, upgrades, held []component.Item) {
-	order, byGroup := grouped(decisions)
+func (s *Session) printReady(decisions []component.Decision) {
+	decisions, upgrades, held := splitUpgrades(decisions)
 	headings := map[string]string{}
 	groups := map[string][]string{}
-	for g, ds := range byGroup {
+	for g, ds := range grouped(decisions) {
 		for _, d := range ds {
-			name := s.displayName(d.entry)
+			name := s.displayName(d.Item)
 			if loses := s.loses(d); loses != "" {
 				name += " " + s.ui().Warning(loses)
 			}
@@ -1054,19 +950,19 @@ func (s *Session) printReady(decisions []decision, upgrades, held []component.It
 	_, cols := term.Size()
 	switch {
 	case len(upgrades) > 0 && len(held) > 0:
-		headings[groupUpgrade] = groupUpgrade + " " + strconv.Itoa(len(upgrades))
-		headings[groupHoldBack] = groupHoldBack + " " + strconv.Itoa(len(held))
+		headings[reconcile.Upgrades] = reconcile.Upgrades + " " + strconv.Itoa(len(upgrades))
+		headings[reconcile.HoldsBack] = reconcile.HoldsBack + " " + strconv.Itoa(len(held))
 		// A spare column, since some terminals wrap a line that fills them.
 		names := upgradeNames(append(slices.Clone(upgrades), held...))
-		groups[groupUpgrade] = wrapNames(names[:len(upgrades)], cols-5)
-		groups[groupHoldBack] = wrapNames(names[len(upgrades):], cols-5)
+		groups[reconcile.Upgrades] = wrapNames(names[:len(upgrades)], cols-5)
+		groups[reconcile.HoldsBack] = wrapNames(names[len(upgrades):], cols-5)
 	case len(upgrades) == 1:
-		headings[groupUpgrade] = groupUpgrade + " 1 Homebrew package"
+		headings[reconcile.Upgrades] = reconcile.Upgrades + " 1 Homebrew package"
 	case len(upgrades) > 1:
-		headings[groupUpgrade] = groupUpgrade + " " + strconv.Itoa(len(upgrades)) + " Homebrew packages"
+		headings[reconcile.Upgrades] = reconcile.Upgrades + " " + strconv.Itoa(len(upgrades)) + " Homebrew packages"
 	}
 	s.ui().Rule("Ready to apply")
-	for _, g := range order {
+	for _, g := range reconcile.HeadingOrder {
 		heading := headings[g]
 		if heading == "" && len(groups[g]) == 0 {
 			continue
@@ -1074,7 +970,7 @@ func (s *Session) printReady(decisions []decision, upgrades, held []component.It
 		if heading == "" {
 			heading = s.paintRepo(s.groupLabel(g), "")
 		}
-		if g == groupMergeBoth {
+		if g == reconcile.MergesBoth {
 			heading += " " + s.commitsTo()
 		}
 		s.println("  " + heading)
@@ -1146,64 +1042,48 @@ func (s *Session) holdBack(held []component.Item) {
 // loses says whose edits a decision overwrites, for a file edited on both
 // sides, or "" for none. Edits in the state repo go unmentioned: its history
 // keeps them, and the choice that overwrites them already warned.
-func (s *Session) loses(d decision) string {
-	if !s.bothSides(d.entry) || d.choice == component.AdoptAll {
+func (s *Session) loses(d component.Decision) string {
+	if d.Outcome != reconcile.Follow || !s.bothSides(d.Item) {
 		return ""
 	}
-	return losesEdits(d.choice, s.shownRepoName())
+	return losesEdits(d.Outcome, s.shownRepoName())
 }
 
-// losesEdits says whose edits r overwrites in a file edited on both sides,
-// with repo the state repo's name, or "" for a choice that keeps both.
-func losesEdits(r component.Resolution, repo string) string {
-	switch r {
-	case component.Restore:
-		return "loses edits on this Mac"
-	case component.AdoptAll:
+// losesEdits says whose edits o, Follow or Share, overwrites in a file edited
+// on both sides, with repo the state repo's name.
+func losesEdits(o component.Outcome, repo string) string {
+	if o == reconcile.Share {
 		return "loses edits in " + repo
 	}
-	return ""
+	return "loses edits on this Mac"
 }
 
-// grouped returns the go-ahead summary's groups in order, and each one's
-// decisions, with what was chosen for an item once it is added as a decision
-// of its own. A group a component names goes before Skip, in the order the
-// decisions first name it.
-func grouped(decisions []decision) (order []string, groups map[string][]decision) {
-	groups = map[string][]decision{}
-	order = slices.Clone(groupOrder[:len(groupOrder)-1])
-	var all []decision
+// grouped returns each of the go-ahead summary's headings with its decisions.
+func grouped(decisions []component.Decision) map[string][]component.Decision {
+	groups := map[string][]component.Decision{}
 	for _, d := range decisions {
-		all = append(all, d)
-		if d.afterAdding != "" {
-			all = append(all, decision{entry: entry{d.c, *d.added()}, choice: d.afterAdding})
+		for _, h := range reconcile.Headings(d) {
+			groups[h] = append(groups[h], d)
 		}
 	}
-	for _, d := range all {
-		g := groupOf(d)
-		if !slices.Contains(groupOrder, g) && !slices.Contains(order, g) {
-			order = append(order, g)
-		}
-		groups[g] = append(groups[g], d)
-	}
-	return append(order, groupSkip), groups
+	return groups
 }
 
 // recordDecisions records the decisions as the go-ahead summary groups
-// them, each as its choice, then its item's component and key.
-func (s *Session) recordDecisions(decisions []decision) {
+// them.
+func (s *Session) recordDecisions(decisions []component.Decision) {
 	if len(decisions) == 0 {
 		return
 	}
-	order, groups := grouped(decisions)
+	groups := grouped(decisions)
 	lines := []string{"Decisions:"}
-	for _, g := range order {
+	for _, g := range reconcile.HeadingOrder {
 		if len(groups[g]) == 0 {
 			continue
 		}
 		lines = append(lines, s.groupLabel(g)+":")
 		for _, d := range groups[g] {
-			lines = append(lines, "  "+string(d.choice)+": "+itemRef(d.item))
+			lines = append(lines, "  "+decisionRef(d))
 		}
 	}
 	s.record(lines...)
@@ -1212,19 +1092,28 @@ func (s *Session) recordDecisions(decisions []decision) {
 // recordUpgrades records the choice made at the upgrades' question, with
 // each upgrade's component and key, and, when some were unchecked in the
 // checklist, the upgrades run and those held back.
-func (s *Session) recordUpgrades(items []component.Item, answer string, run, held []component.Item) {
-	lines := []string{fmt.Sprintf("Homebrew upgrades (%d): %s", len(items), answer)}
-	for _, item := range items {
-		lines = append(lines, itemRef(item))
+func (s *Session) recordUpgrades(decisions []component.Decision, answer string) {
+	var run, held []component.Item
+	for _, d := range decisions {
+		switch {
+		case d.Run:
+			run = append(run, d.Item)
+		case answer == decideEach.Label:
+			held = append(held, d.Item)
+		}
+	}
+	lines := []string{fmt.Sprintf("Homebrew upgrades (%d): %s", len(decisions), answer)}
+	for _, d := range decisions {
+		lines = append(lines, itemRef(d.Item))
 	}
 	if len(held) > 0 {
 		if len(run) > 0 {
-			lines = append(lines, s.groupLabel(groupUpgrade)+":")
+			lines = append(lines, s.groupLabel(reconcile.Upgrades)+":")
 		}
 		for _, item := range run {
 			lines = append(lines, "  "+itemRef(item))
 		}
-		lines = append(lines, s.groupLabel(groupHoldBack)+":")
+		lines = append(lines, s.groupLabel(reconcile.HoldsBack)+":")
 		for _, item := range held {
 			lines = append(lines, "  "+itemRef(item))
 		}

@@ -154,13 +154,11 @@ func caskInfo(args ...string) ([]cask, string) {
 	return parsed.Casks, ""
 }
 
-var _ component.LeftoverFinder = (*Component)(nil)
-
-// Leftovers returns the apps this Mac has of the missing casks and App Store
-// entries among items, less an app that a Brewfile still names, or an
+// leftovers returns the apps this Mac has of the casks and App Store entries
+// that items, missing ones, no longer declare, less an app that a Brewfile still names, or an
 // entry this Mac ignores, that an installed cask provides, as a cask's beta
 // may, or that has no bundle ID to record it by.
-func (c *Component) Leftovers(env *component.Env, items []component.Item) ([]component.Ignored, error) {
+func (c *Component) leftovers(env *component.Env, items []component.Item) ([]component.Ignored, error) {
 	listed, err := listedText(env)
 	if err != nil {
 		return nil, err
@@ -170,7 +168,7 @@ func (c *Component) Leftovers(env *component.Env, items []component.Item) ([]com
 	var failed []error
 	for _, item := range items {
 		word, name, ok := itemEntry(item)
-		if !ok || item.Kind != component.Missing || mentions(listed, entryRef{word, name}) {
+		if !ok || mentions(listed, entryRef{word, name}) {
 			continue
 		}
 		if a, found := c.entryApps[item.Key]; found {

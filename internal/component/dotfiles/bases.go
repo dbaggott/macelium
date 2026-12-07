@@ -212,9 +212,10 @@ type mergedFile struct{ live, result []byte }
 // edits it and its target made since the last sync, refusing an item Adopt
 // would refuse, or whose sides no longer merge or whose base is no longer
 // found.
-func (c *Component) Merge(w component.StateWriter, env *component.Env, items []component.Item) (merged []component.Item, refused []component.Refusal, err error) {
+func (c *Component) Merge(w component.StateWriter, env *component.Env, decisions []component.Decision) (merged []component.Decision, refused []component.Refusal, err error) {
 	c.merged = map[string]mergedFile{}
-	for _, item := range items {
+	for _, d := range decisions {
+		item := d.Item
 		target := item.Target
 		if !inCheckout(env, item.Source) || sourceKind(item.Source) != plainFile {
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is no longer a plain file in the checkout"})
@@ -252,7 +253,7 @@ func (c *Component) Merge(w component.StateWriter, env *component.Env, items []c
 			return merged, refused, err
 		}
 		c.merged[target] = mergedFile{live, result}
-		merged = append(merged, item)
+		merged = append(merged, d)
 	}
 	return merged, refused, nil
 }

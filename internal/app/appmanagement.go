@@ -40,37 +40,28 @@ func (s *Session) mayChangeApp(app string) bool {
 
 // changedApps returns the apps on this Mac that carrying out d has Homebrew
 // take over or replace.
-func changedApps(d decision) []string {
-	c, ok := d.c.(component.AppChanger)
-	if !ok {
+func (s *Session) changedApps(d component.Decision) []string {
+	c, ok := s.componentOf(d.Item).(component.AppChanger)
+	if !ok || !d.TakesOver() && (!d.Restores() || d.Removes()) {
 		return nil
 	}
-	switch {
-	case d.choice == component.Restore, d.choice == component.RestoreShared:
-	case d.added() != nil && (d.afterAdding == "" || d.afterAdding == component.Restore):
-	default:
-		return nil
-	}
-	if d.choice == component.Restore && d.item.Kind == component.Unlisted {
-		return nil
-	}
-	return c.ChangesApps(d.item)
+	return c.ChangesApps(d.Item)
 }
 
 // checkAppManagement checks that macOS lets this process change the apps
 // decisions have Homebrew take over. While it doesn't, it asks whether to
 // check again or leave those apps undecided, and returns the decisions with
 // that. ok is false with no answer.
-func (s *Session) checkAppManagement(decisions []decision) (_ []decision, ok bool) {
+func (s *Session) checkAppManagement(decisions []component.Decision) (_ []component.Decision, ok bool) {
 	for {
 		var names []string
-		checked := make([]decision, len(decisions))
+		checked := make([]component.Decision, len(decisions))
 		for i, d := range decisions {
 			checked[i] = d
-			for _, app := range changedApps(d) {
+			for _, app := range s.changedApps(d) {
 				if !s.mayChangeApp(app) {
 					names = append(names, strings.TrimSuffix(filepath.Base(app), ".app"))
-					checked[i] = decision{entry: d.entry, choice: component.Skip}
+					checked[i] = component.Decision{Item: d.Item}
 				}
 			}
 		}

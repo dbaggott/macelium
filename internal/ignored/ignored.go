@@ -198,3 +198,24 @@ func write(home string, items []component.Ignored) error {
 	}
 	return component.WriteOverlay(File(home), b.String())
 }
+
+// Settle brings the record in line with decisions, adding what they ignore and
+// deleting what they ignore no more, and reports whether it wrote it.
+func Settle(home string, decisions []component.Decision) (wrote bool, err error) {
+	var add []component.Ignored
+	var remove []string
+	for _, d := range decisions {
+		if d.Outcome.Mac == component.MacIgnore {
+			add = append(add, d.IgnoreRecord())
+		} else if d.Compared.Treatment() == component.AsIgnored {
+			remove = append(remove, d.Compared.Mac.Ignore.Key)
+		}
+	}
+	if len(remove) > 0 {
+		if err := Remove(home, remove); err != nil {
+			return false, err
+		}
+	}
+	added, err := Add(home, add)
+	return added || len(remove) > 0, err
+}

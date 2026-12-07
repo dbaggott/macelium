@@ -286,8 +286,8 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 
 // inspect returns an app's item, the line its check printed, or chezmoi's
 // status line for a target it lists, or both, and both sides' entries for it,
-// the state repo's nil when only this Mac's override declares it. What can be
-// done is what the app has a script for. Its adopt writes the state repo, for
+// the state repo's nil when it declares no value. What can be done is what
+// the app has a script for. Its adopt writes the state repo, for
 // a target only when it is a file edited on this Mac; adopt-local records
 // this Mac's value, for a target only when the check reports it; after-apply,
 // or for a target chezmoi apply, gives this Mac the declared one; and
@@ -336,17 +336,18 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *Tar
 		repo.Ignore = mac.Ignore
 	}
 	if l != nil && l.values {
-		it.Current = valueOr(l.current, "not set")
-		it.Declared = valueOr(l.shared, "not declared")
+		it.Current = valueOr(l.current, component.NotSet)
+		it.Declared = valueOr(l.shared, component.NotDeclared)
 		mac.Value, repo.Value = it.Current, it.Declared
+		if l.shared == "" && (target == nil || l.local != "") {
+			repo = nil
+		}
 		if l.local != "" {
-			// The declared value is this Mac's own, which Restore restores.
+			// The declared value is this Mac's own.
 			it.Declared, it.Source, it.Local = l.local, "", true
 			it.Override = &component.Override{Shared: l.shared}
 			mac.Exception = &component.Exception{As: component.AsLocal, Value: l.local, Stuck: !has("drop-local")}
-			if l.shared == "" {
-				repo = nil
-			} else {
+			if l.shared != "" {
 				it.Override.Source = dir
 			}
 		}
@@ -385,17 +386,17 @@ func runScript(x component.Executor, path, dir, key string, env ...string) error
 
 // Touches returns the whole checkout: an app's adopt can write any path,
 // and one already changed before it ran would be left out of the commit.
-func (c *Component) Touches(*component.Env, []component.Item) []string { return []string{"."} }
+func (c *Component) Touches(*component.Env, []component.Decision) []string { return []string{"."} }
 
 // Adopt runs each item's app's adopt <key> from w's root, with
 // MACELIUM_REPO naming the root. One that fails stops the adoption, since
 // what it wrote before failing would otherwise be committed.
-func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
+func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	rel, err := filepath.Rel(env.Repo, env.Apps)
 	if err != nil {
 		return nil, err
 	}
-	for _, item := range items {
+	for _, item := range decisions {
 		meta := c.items[item.Key]
 		fmt.Fprintf(x.Out(), "%s: adopt %s\n", meta.app, meta.key)
 		err := w.Run(func(root string) error {
@@ -409,28 +410,41 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 	return nil, nil
 }
 
-// AdoptLocal runs each item's app's adopt-local <key> from the checkout,
-// and returns the files the scripts listed as written. One that fails
-// is an error naming it, since its value was not saved.
-func (c *Component) AdoptLocal(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	written, err := c.runEach(x, env, items, "adopt-local")
-	return written, nil, err
+// Record runs adopt-local <key>, from the checkout, for each value to keep on
+// this Mac only, and drop-local <key> for each saved value that the state
+// repo's replaces, and records what is ignored. It returns the files the
+// scripts listed as written. A script that fails is an error naming it, since
+// its value was not saved.
+func (c *Component) Record(x component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+	var written []string
+	if wrote, err := ignored.Settle(env.Home, decisions); err != nil {
+		return nil, nil, err
+	} else if wrote {
+		written = append(written, ignored.File(env.Home))
+	}
+	var keep, drop []component.Decision
+	for _, d := range decisions {
+		if d.Outcome.Mac == component.MacLocal {
+			keep = append(keep, d)
+		} else if d.Outcome.Mac == component.MacFollow && d.Compared.Treatment() == component.AsLocal {
+			drop = append(drop, d)
+		}
+	}
+	kept, err := c.runEach(x, env, keep, "adopt-local")
+	written = append(written, kept...)
+	if err != nil {
+		return written, nil, err
+	}
+	dropped, err := c.runEach(x, env, drop, "drop-local")
+	return append(written, dropped...), nil, err
 }
 
-// DropOverrides runs each item's app's drop-local <key> from the checkout,
-// and returns the files the scripts listed as written. One that fails
-// is an error naming it, since its value was not saved.
-func (c *Component) DropOverrides(x component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	written, err := c.runEach(x, env, items, "drop-local")
-	return written, nil, err
-}
-
-// runEach runs each item's app's script name with its key, from the
+// runEach runs each decision's app's script name with its key, from the
 // checkout, and returns the files they listed as written, a failing
 // script's included, since what it wrote stays. It stops at one that fails.
-func (c *Component) runEach(x component.Executor, env *component.Env, items []component.Item, name string) ([]string, error) {
+func (c *Component) runEach(x component.Executor, env *component.Env, decisions []component.Decision, name string) ([]string, error) {
 	var written []string
-	for _, item := range items {
+	for _, item := range decisions {
 		meta := c.items[item.Key]
 		fmt.Fprintf(x.Out(), "%s: %s %s\n", meta.app, name, meta.key)
 		path, _ := script(env.Apps, meta.app, name)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 // readsBrewfile starts a brew stub that has nothing installed, and whose brew
@@ -99,8 +100,8 @@ func TestADependencyIsNeverReportedAndWhatIsNeededIsNotUninstalled(t *testing.T)
 		if !slices.Equal(keysOf(items), []string{"brew:formula:dep"}) {
 			t.Fatalf("%q", keysOf(items))
 		}
-		if want := []component.Resolution{component.AdoptAll, component.AdoptLocal}; !slices.Equal(items[0].Resolutions, want) || items[0].Destructive {
-			t.Errorf("offers %v", items[0].Resolutions)
+		if offers := componenttest.Offers(items[0]); offers != "ml" {
+			t.Errorf("offers %q", offers)
 		}
 	}
 }
@@ -195,14 +196,14 @@ func TestANewLineKeepsItsOptionsAndASharedTapTrustsNothingLocal(t *testing.T) {
 	if !slices.Equal(keysOf(items), []string{"brew:formula:me/tap/tool", "brew:tap:me/tap"}) {
 		t.Fatalf("%q", keysOf(items))
 	}
-	if _, _, err := c.AdoptLocal(nil, env, items[:1]); err != nil {
+	if _, _, err := c.Record(nil, env, componenttest.Decide(reconcile.Local, items[0])); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(LocalBrewfile(env.Home)); string(data) != "tap \"me/tap\", trusted: { formulae: [\"tool\", \"other\"] }\n"+tool {
 		t.Errorf("Brewfile.local %q", data)
 	}
 	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"me/tap/other\"\n")
-	if _, err := c.Adopt(nil, &writer{root: env.Repo}, env, items); err != nil {
+	if _, err := c.Adopt(nil, &writer{root: env.Repo}, env, componenttest.Decide(reconcile.Share, items...)); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(env.Brewfile); string(data) != listed+tool+"tap \"me/tap\", trusted: { formulae: [\"tool\"] }\n" {
@@ -210,13 +211,13 @@ func TestANewLineKeepsItsOptionsAndASharedTapTrustsNothingLocal(t *testing.T) {
 	}
 }
 
-func TestAnEntryBothBrewfilesListWithNoSimpleOverrideIsRemovedLocally(t *testing.T) {
+func TestAnEntryBothBrewfilesListWithNoSimpleOverrideOffersEitherOne(t *testing.T) {
 	componenttest.Stub(t, "brew", installedStub)
 	t.Setenv("MISSING", "Formula wget")
 	env := ignoringEnv(t, allInstalled+"brew \"wget\",\n  link: true\n", "")
 	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"wget\"\n")
 	_, items := checkAll(t, env)
-	if want := []component.Resolution{component.AdoptLocal, component.Restore}; len(items) != 1 || !slices.Equal(items[0].Resolutions, want) {
+	if len(items) != 1 || componenttest.Offers(items[0]) != "orm" {
 		t.Errorf("%+v", items)
 	}
 }
@@ -226,7 +227,7 @@ func TestAListedAppInstalledByHandCanBeRemovedWhateverItsLine(t *testing.T) {
 	env, _ := oneApp(t, "", "", "by hand")
 	componenttest.Write(t, env.Brewfile, "cask \"example-app\",\n  greedy: true\n")
 	_, items := checkAll(t, env)
-	if want := []component.Resolution{component.AdoptAll, component.Restore}; len(items) != 1 || !slices.Equal(items[0].Resolutions, want) {
+	if len(items) != 1 || componenttest.Offers(items[0]) != "rm" {
 		t.Errorf("%+v", items)
 	}
 }

@@ -88,15 +88,15 @@ test_plan_warns_when_brew_cannot_list_the_extensions() {
 
 test_apply_offers_to_uninstall_only_the_extension() {
   one_of_each
-  run_tty e s r y -- "$tool" apply
+  run_tty e s u y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Add all 2 Homebrew items to state  m" \
-    "1 of 2 · Homebrew" "App Store app Example App" "Add this app to state  m" "Add this app to Brewfile.local (this Mac only)  l" \
+    "1 of 2 · Homebrew" "App Store app Example App" "Add this app to state  m" "Keep this app on this Mac only  l" \
     "Skip for now  s" \
-    "2 of 2 · Homebrew" "VS Code extension me.extension" "Update this Mac from state (removes it)  r" "Add this extension to state  m" \
-    "Add this extension to Brewfile.local (this Mac only)  l" "Skip for now  s" "── Ready to apply"
+    "2 of 2 · Homebrew" "VS Code extension me.extension" "Uninstall this extension  u" "Add this extension to state  m" \
+    "Keep this extension on this Mac only  l" "Skip for now  s" "── Ready to apply"
   assert_not_contains "$out" "Ignore"
-  [[ $(grep -c "(removes it)  r" <(sed '/── Ready/,$d' "$out" | sed -n '/1 of 2/,/2 of 2/p')) == 0 ]] || fail "the app offers uninstalling"
+  [[ $(grep -c "Uninstall" <(sed '/── Ready/,$d' "$out" | sed -n '/1 of 2/,/2 of 2/p')) == 0 ]] || fail "the app offers uninstalling"
   assert_contains "$STUB_LOG" "code --uninstall-extension me.extension"
 }
 
@@ -104,7 +104,7 @@ test_apply_uninstalls_an_extension_before_the_cask_of_its_editor() {
   one_of_each
   rm -r "$MACELIUM_HARNESS_APPLICATIONS"
   export STUB_BREW_UNLISTED_CASKS=visual-studio-code
-  run_tty e r r y -- "$tool" apply
+  run_tty e u u y -- "$tool" apply
   assert_status 0
   assert_order "$STUB_LOG" "code --uninstall-extension me.extension" "brew uninstall --cask visual-studio-code"
 }
@@ -113,7 +113,7 @@ test_apply_passes_over_an_extension_its_pack_took_with_it() {
   one_of_each
   rm -r "$MACELIUM_HARNESS_APPLICATIONS"
   export STUB_BREW_EXTENSIONS=$'me.a-pack\nme.member' STUB_CODE_PACK=me.a-pack
-  run_tty e r r y -- "$tool" apply
+  run_tty e u u y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "code --uninstall-extension me.a-pack"
   assert_not_contains "$STUB_LOG" "code --uninstall-extension me.member"
@@ -124,7 +124,7 @@ test_apply_goes_on_past_an_extension_that_will_not_uninstall() {
   one_of_each
   rm -r "$MACELIUM_HARNESS_APPLICATIONS"
   export STUB_CODE_FAILS=1 STUB_BREW_UNLISTED=jq
-  run_tty e r r y -- "$tool" apply
+  run_tty e u u y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "── Failed (1)"
   assert_order "$STUB_LOG" "code --uninstall-extension me.extension" "brew uninstall jq"
@@ -142,7 +142,7 @@ test_apply_uninstalls_an_extension_with_the_editor_it_was_listed_from() {
   mv "$sandbox/bin/code" "$sandbox/new-code"
   # The stub's brew bundle runs it from here on.
   sed -i '' "s|^echo \"brew |[[ \"\$*\" != \"bundle --file=-\" ]] \|\| cp \"$sandbox/new-code\" \"$sandbox/bin/code\"; &|" "$sandbox/bin/brew"
-  run_tty e r y -- "$tool" apply
+  run_tty e u y -- "$tool" apply
   assert_status 0
   [[ -x $sandbox/bin/code ]] || fail "brew bundle put no code on PATH"
   assert_contains "$STUB_LOG" "cursor --uninstall-extension me.extension"
@@ -227,7 +227,7 @@ resolve_missing() {
 
 test_a_missing_app_and_extension_are_recorded_as_ignored() {
   resolve_missing e i i y
-  assert_order "$out" "Update this Mac from state  r" "Remove this app from state  m" "Ignore this app on this Mac  i" "Skip for now  s" \
+  assert_order "$out" "Install this app  r" "Remove this app from state  m" "Ignore this app on this Mac  i" "Skip for now  s" \
     "Remove this extension from state  m" "Ignore this extension on this Mac  i" "── Ready to apply" "Ignore on this Mac"
   [[ $(cat "$HOME/.config/macelium/ignored") == $'mas:Example App\tApp Store app Example App\nvscode:Me.Extension\tVS Code extension Me.Extension' ]] ||
     fail "ignored: $(cat "$HOME/.config/macelium/ignored")"

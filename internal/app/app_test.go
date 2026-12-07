@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
@@ -16,77 +17,58 @@ import (
 // and where, and warn when some is a file edited on both sides.
 func TestBulkLabelNamesTheItemsAndWarnsOfLostEdits(t *testing.T) {
 	files := noun{"file", "files"}
-	restore, adopt := component.Restore, component.AdoptAll
+	update, share := reconcile.Follow, reconcile.Share
 	for _, c := range []struct {
-		r          component.Resolution
+		o          component.Outcome
 		n, askable int
 		bothSides  bool
 		want       string
 	}{
-		{restore, 3, 3, false, "Update all 3 files on this Mac from macelium-state"},
-		{adopt, 3, 3, false, "Update all 3 files in macelium-state from this Mac"},
-		{restore, 1, 1, false, "Update this file on this Mac from macelium-state"},
-		{adopt, 1, 1, false, "Update this file in macelium-state from this Mac"},
-		{restore, 2, 3, false, "Update 2 files on this Mac from macelium-state, and go through the other 1"},
-		{adopt, 2, 3, false, "Update 2 files in macelium-state from this Mac, and go through the other 1"},
-		{restore, 1, 3, false, "Update 1 file on this Mac from macelium-state, and go through the other 2"},
-		{adopt, 1, 3, false, "Update 1 file in macelium-state from this Mac, and go through the other 2"},
-		{restore, 3, 3, true, "Update all 3 files on this Mac from macelium-state (⚠ loses edits on this Mac)"},
-		{adopt, 3, 3, true, "Update all 3 files in macelium-state from this Mac (⚠ loses edits in macelium-state)"},
-		{restore, 1, 1, true, "Update this file on this Mac from macelium-state (⚠ loses edits on this Mac)"},
-		{adopt, 2, 3, true, "Update 2 files in macelium-state from this Mac, and go through the other 1 (⚠ loses edits in macelium-state)"},
+		{update, 3, 3, false, "Update all 3 files on this Mac from macelium-state"},
+		{share, 3, 3, false, "Update all 3 files in macelium-state from this Mac"},
+		{update, 1, 1, false, "Update this file on this Mac from macelium-state"},
+		{share, 1, 1, false, "Update this file in macelium-state from this Mac"},
+		{update, 2, 3, false, "Update 2 files on this Mac from macelium-state, and go through the other 1"},
+		{share, 2, 3, false, "Update 2 files in macelium-state from this Mac, and go through the other 1"},
+		{update, 1, 3, false, "Update 1 file on this Mac from macelium-state, and go through the other 2"},
+		{share, 1, 3, false, "Update 1 file in macelium-state from this Mac, and go through the other 2"},
+		{update, 3, 3, true, "Update all 3 files on this Mac from macelium-state (⚠ loses edits on this Mac)"},
+		{share, 3, 3, true, "Update all 3 files in macelium-state from this Mac (⚠ loses edits in macelium-state)"},
+		{update, 1, 1, true, "Update this file on this Mac from macelium-state (⚠ loses edits on this Mac)"},
+		{share, 2, 3, true, "Update 2 files in macelium-state from this Mac, and go through the other 1 (⚠ loses edits in macelium-state)"},
 	} {
-		if got := bulkLabel(c.r, "macelium-state", files, c.n, c.askable, false, c.bothSides); got != c.want {
-			t.Errorf("bulkLabel(%s, %d of %d, %v) = %q, want %q", c.r, c.n, c.askable, c.bothSides, got, c.want)
+		if got := bulkLabel(c.o, "macelium-state", files, c.n, c.askable, false, c.bothSides); got != c.want {
+			t.Errorf("bulkLabel(%v, %d of %d, %v) = %q, want %q", c.o, c.n, c.askable, c.bothSides, got, c.want)
 		}
 	}
-	if got := bulkLabel(restore, "s", itemNoun(&unnamedComponent{}), 1, 1, false, false); got != "Update this item on this Mac from s" {
+	if got := bulkLabel(update, "s", itemNoun("other"), 1, 1, false, false); got != "Update this item on this Mac from s" {
 		t.Errorf("a component outside sectionNames: %q", got)
 	}
 	for _, c := range []struct {
-		r          component.Resolution
+		o          component.Outcome
 		n, askable int
 		want       string
 	}{
-		{adopt, 9, 9, "Add all 9 files to macelium-state"},
-		{adopt, 1, 1, "Add this file to macelium-state"},
-		{adopt, 4, 9, "Add 4 files to macelium-state, and go through the other 5"},
-		{component.Ignore, 9, 9, "Ignore all 9 files on this Mac"},
-		{component.Ignore, 4, 9, "Ignore 4 files on this Mac, and go through the other 5"},
+		{share, 9, 9, "Add all 9 files to macelium-state"},
+		{share, 1, 1, "Add this file to macelium-state"},
+		{share, 4, 9, "Add 4 files to macelium-state, and go through the other 5"},
+		{reconcile.Ignore, 9, 9, "Ignore all 9 files on this Mac"},
+		{reconcile.Ignore, 4, 9, "Ignore 4 files on this Mac, and go through the other 5"},
 	} {
-		if got := bulkLabel(c.r, "macelium-state", files, c.n, c.askable, c.r == adopt, false); got != c.want {
-			t.Errorf("bulkLabel(%s, %d of %d) of new items = %q, want %q", c.r, c.n, c.askable, got, c.want)
+		if got := bulkLabel(c.o, "macelium-state", files, c.n, c.askable, c.o == share, false); got != c.want {
+			t.Errorf("bulkLabel(%v, %d of %d) of new items = %q, want %q", c.o, c.n, c.askable, got, c.want)
 		}
 	}
 }
 
-// unnamedComponent is a component outside sectionNames.
-type unnamedComponent struct{ component.Component }
-
-func (*unnamedComponent) Name() string { return "other" }
-
-// A choice's key and color name the version it keeps: r and blue for the
-// state repo's, o and yellow for an override's, m and l and yellow for
-// this Mac's.
-func TestChoiceKeysAndColorsNameTheVersionKept(t *testing.T) {
-	for _, c := range []struct {
-		r          component.Resolution
-		overridden bool
-		key, color string
-	}{
-		{component.Restore, false, "r", ui.Repo},
-		{component.Restore, true, "o", ui.Mac},
-		{component.RestoreShared, true, "r", ui.Repo},
-		{component.AdoptAll, false, "m", ui.Mac},
-		{component.AdoptAll, true, "m", ui.Mac},
-		{component.AdoptLocal, false, "l", ui.Mac},
-		{component.AdoptLocal, true, "l", ui.Mac},
-		{component.Ignore, false, "i", ui.Mac},
-		{component.MergeBoth, false, "b", ""},
-		{component.Skip, true, "s", ""},
-	} {
-		if key, color := choiceKey(c.r, c.overridden), sideColor(c.r, c.overridden); key != c.key || color != c.color {
-			t.Errorf("%s (overridden %v): key %q color %q, want %q %q", c.r, c.overridden, key, color, c.key, c.color)
+// A choice's color is that of the version it keeps: blue for the state
+// repo's, and yellow for this Mac's and for one saved for this Mac only.
+func TestChoiceColorsNameTheVersionKept(t *testing.T) {
+	for keys, want := range map[string]string{"ru": ui.Repo, "omli": ui.Mac, "bs": ""} {
+		for _, key := range []byte(keys) {
+			if got := sideColor(key); got != want {
+				t.Errorf("%c: color %q, want %q", key, got, want)
+			}
 		}
 	}
 }

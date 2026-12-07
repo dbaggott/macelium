@@ -11,18 +11,18 @@ import (
 )
 
 var (
-	_ component.Adopter      = (*Component)(nil)
-	_ component.LocalAdopter = (*Component)(nil)
+	_ component.Adopter  = (*Component)(nil)
+	_ component.Recorder = (*Component)(nil)
 )
 
-// AdoptLocal writes items into this Mac's overlay: an unlisted entry is
-// appended to Brewfile.local, and no longer ignored; a missing entry is
-// ignored, or, when it comes from Brewfile.local, deleted there, and ignored
-// too when that entry overrides the state repo's. An entry whose option this
-// Mac does not have has the option rewritten to say what it has: in
-// Brewfile.local, which takes a copy of the state repo's entry first when it
-// lists none.
-func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
+// Record writes what decisions keep on this Mac only into Brewfile.local: an
+// entry it adds is no longer ignored, and one whose option this Mac does not
+// have has the option rewritten to say what it has, in a copy of the state
+// repo's entry when Brewfile.local lists none. It deletes from Brewfile.local
+// the entry of an item that follows the state repo or is ignored, and records
+// what is ignored. When an entry is in neither Brewfile any more, what is
+// ignored is the copy of its app that this Mac still has (leftovers).
+func (c *Component) Record(x component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
 	sharedText, err := component.ReadText(env.Brewfile)
 	if err != nil {
 		return nil, nil, err
@@ -35,86 +35,143 @@ func (c *Component) AdoptLocal(_ component.Executor, env *component.Env, items [
 	shared, local := parseBrewfile(sharedText), parseBrewfile(localText)
 	var refused []component.Refusal
 	var ignoring []component.Ignored
-	var added []component.Item
-	localChanged := false
-	for _, item := range items {
-		if edit, ok := c.edits[item.Key]; ok {
-			word, name, _ := leaveEntry(item)
-			if r := editLocal(local, shared, env, word, name, edit); r != "" {
-				refused = append(refused, component.Refusal{Item: item, Path: localPath, Why: r})
-				continue
-			}
-			localChanged = true
-			continue
-		}
-		word, name, ok := itemEntry(item)
+	var unignoring []component.Decision
+	var dropped []component.Item
+	for _, d := range decisions {
+		word, name, ok := leaveEntry(d.Item)
 		if !ok {
 			continue
 		}
+		e := entryRef{word, name}
+		_, edits := c.edits[d.Key]
 		switch {
-		case item.Kind == component.Unlisted:
+		case d.Outcome.Mac == component.MacLocal && edits:
+			if why := editLocal(local, shared, env, word, name, c.edits[d.Key]); why != "" {
+				refused = append(refused, component.Refusal{Item: d.Item, Path: localPath, Why: why})
+			}
+			continue
+		case d.Outcome.Mac == component.MacLocal:
 			// Brewfile.local is read after the state repo's Brewfile, so a
 			// tap either lists counts.
 			have := parseBrewfile(sharedText + "\n" + local.String())
-			for _, l := range entryLines(c.onMac, nil, c.storeIDs[item.Key], word, name, have) {
+			for _, l := range entryLines(c.onMac, nil, c.storeIDs[d.Key], word, name, have) {
 				local.add(l[0], l[1])
 			}
-			added = append(added, item)
-			localChanged = true
-		case item.Local:
-			// A hand edit may have deleted it already.
-			if mentions(local.String(), entryRef{word, name}) {
-				if why := local.remove(word, name); why != "" {
-					refused = append(refused, component.Refusal{Item: item, Path: localPath, Why: localPath + ": " + why})
-					continue
-				}
-				localChanged = true
-			}
-			// The state repo's entry, which the local one overrode, would
-			// apply once it is gone.
-			if item.Override != nil {
-				ignoring = append(ignoring, ignored.Entry(word, name))
-			}
-		default:
-			// Only a simple single-line entry can be left out, and plan
-			// fails on any other that is ignored.
-			if _, why := shared.find(word, name); why != "" {
-				refused = append(refused, component.Refusal{Item: item, Why: env.Brewfile + ": " + why + ", so it cannot be ignored on this Mac"})
+			unignoring = append(unignoring, d)
+			continue
+		}
+		if d.Outcome.Mac == component.MacIgnore && !d.Drops() {
+			// plan fails on an ignored entry that can't be left out.
+			if _, err := leaveIgnored(sharedText, env.Brewfile, []entryRef{e}, true); err != nil {
+				refused = append(refused, component.Refusal{Item: d.Item, Why: err.Error()})
 				continue
 			}
-			ignoring = append(ignoring, ignored.Entry(word, name))
+		}
+		if d.Outcome.Mac == component.MacIgnore || d.Compared.Treatment() == component.AsLocal {
+			if why := dropEntry(local, local.spelled(e, c.spellings[d.Compared.ID])); why != "" {
+				refused = append(refused, component.Refusal{Item: d.Item, Path: localPath, Why: localPath + ": " + why})
+				continue
+			}
+		}
+		if d.Outcome.Repo == component.RepoMacVersion || d.Compared.Treatment() == component.AsIgnored {
+			unignoring = append(unignoring, d)
+		}
+		if d.Drops() && d.Kind == component.Missing {
+			dropped = append(dropped, d.Item)
+		}
+		if d.Outcome.Mac != component.MacIgnore {
+			continue
+		}
+		record := d.IgnoreRecord()
+		if d.Outcome.Repo == component.RepoMacVersion {
+			record = ignored.Entry(word, name)
+		}
+		// Which copy of an app is left to ignore is for leftovers to say.
+		_, isApp := ignored.BundleID(record)
+		if !d.Drops() || d.Kind != component.Missing || !isApp && !d.Compared.Mac.ByHand {
+			ignoring = append(ignoring, record)
 		}
 	}
-	// The record comes first, so a write that fails leaves nothing to install
+	// First, since an app just added can be ignored.
+	written, err := c.unignore(env, unignoring)
+	if err != nil {
+		return written, refused, err
+	}
+	// Before Brewfile.local, so a write that fails leaves nothing to install
 	// that was ignored.
-	var written []string
-	if wrote, err := ignored.Add(env.Home, ignoring); err != nil {
-		return nil, refused, err
-	} else if wrote {
-		written = append(written, ignored.File(env.Home))
+	ignore := func(records []component.Ignored) error {
+		wrote, err := ignored.Add(env.Home, records)
+		if err == nil && wrote && !slices.Contains(written, ignored.File(env.Home)) {
+			written = append(written, ignored.File(env.Home))
+		}
+		return err
+	}
+	if err := ignore(ignoring); err != nil {
+		return written, refused, err
 	}
 	c.skipIgnored(entriesOf(ignoring))
-	if localChanged {
-		if err := component.WriteOverlay(localPath, local.String()); err != nil {
+	if text := local.String(); text != parseBrewfile(localText).String() {
+		if err := component.WriteOverlay(localPath, text); err != nil {
 			return written, refused, err
 		}
 		written = append(written, localPath)
 	}
-	unignored, err := c.Unignore(env, added)
-	return append(written, unignored...), refused, err
+	if len(dropped) == 0 {
+		return written, refused, nil
+	}
+	left, err := c.leftovers(env, dropped)
+	if err != nil {
+		x.Warn("could not tell which of the removed packages' apps to ignore on this Mac: " + err.Error())
+	}
+	err = ignore(left)
+	return written, refused, err
 }
 
-var _ component.Unignorer = (*Component)(nil)
+// spelled returns e as b names it: as it is when b has a line for that, and
+// else as the first of b's lines for one of others, its other names.
+func (b *brewfile) spelled(e entryRef, others []entryRef) entryRef {
+	if mentions(b.String(), e) {
+		return e
+	}
+	for _, line := range b.lines {
+		if m := anyEntryLine.FindStringSubmatch(line); m != nil {
+			if listed := (entryRef{m[1], m[2] + m[3]}); slices.ContainsFunc(others, listed.skippedAs) {
+				return listed
+			}
+		}
+	}
+	return e
+}
 
-// Unignore deletes the records of the unlisted entries among items, which a
-// Brewfile now lists, of the taps they come from, of mas for an App Store
-// app, and of the apps an unlisted cask provides.
-func (c *Component) Unignore(env *component.Env, items []component.Item) ([]string, error) {
+// dropEntry deletes e's line from local, or returns why it cannot. A hand edit
+// may have deleted it already.
+func dropEntry(local *brewfile, e entryRef) string {
+	if mentions(local.String(), e) {
+		return local.remove(e.word, e.name)
+	}
+	if _, err := leaveIgnored(local.String(), localName, []entryRef{e}, false); err != nil {
+		_, why := local.find(e.word, e.name)
+		return why
+	}
+	return ""
+}
+
+// unignore deletes the records of decisions' items that this Mac ignores no
+// more, and, for those a Brewfile now lists, of their entries, of the taps they
+// come from, of mas for an App Store app, and of the apps an unlisted cask
+// provides.
+func (c *Component) unignore(env *component.Env, decisions []component.Decision) ([]string, error) {
 	var listed []entryRef
 	var keys []string
-	for _, item := range items {
+	for _, d := range decisions {
+		item := d.Item
 		word, name, ok := itemEntry(item)
-		if !ok || item.Kind != component.Unlisted {
+		if d.Compared.Treatment() == component.AsIgnored {
+			keys = append(keys, d.Compared.Mac.Ignore.Key)
+		} else if item.Kind != component.Unlisted {
+			continue
+		}
+		if !ok {
 			continue
 		}
 		e := entryRef{word, name}
@@ -145,6 +202,10 @@ func (c *Component) Unignore(env *component.Env, items []component.Item) ([]stri
 	if err := ignored.Remove(env.Home, keys); err != nil {
 		return nil, err
 	}
+	// Any other entry now listed is skipped for another reason, such as an
+	// upgrade that was not offered (PrepareRestore).
+	covered := slices.DeleteFunc(listed, func(e entryRef) bool { return !slices.ContainsFunc(c.covered, e.skippedAs) })
+	c.unskip(append(entriesOf(recorded), covered...))
 	return []string{ignored.File(env.Home)}, nil
 }
 
@@ -176,37 +237,6 @@ func editLocal(local, shared *brewfile, env *component.Env, word, name string, e
 	return ""
 }
 
-// DropOverrides deletes the entry of each item from Brewfile.local, so the
-// state repo's applies.
-func (c *Component) DropOverrides(_ component.Executor, env *component.Env, items []component.Item) ([]string, []component.Refusal, error) {
-	path := LocalBrewfile(env.Home)
-	text, err := component.ReadText(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	local := parseBrewfile(text)
-	var refused []component.Refusal
-	changed := false
-	for _, item := range items {
-		word, name, ok := leaveEntry(item)
-		if !ok {
-			continue
-		}
-		if why := local.remove(word, name); why != "" {
-			refused = append(refused, component.Refusal{Item: item, Path: path, Why: path + ": " + why})
-			continue
-		}
-		changed = true
-	}
-	if !changed {
-		return nil, refused, nil
-	}
-	if err := component.WriteOverlay(path, local.String()); err != nil {
-		return nil, refused, err
-	}
-	return []string{path}, refused, nil
-}
-
 // brewfilePath returns the state repo's Brewfile relative to the checkout.
 func brewfilePath(env *component.Env) (string, error) {
 	return filepath.Rel(env.Repo, env.Brewfile)
@@ -214,25 +244,25 @@ func brewfilePath(env *component.Env) (string, error) {
 
 // Touches returns the state repo's Brewfile, which every adoption of a
 // brew item writes.
-func (c *Component) Touches(env *component.Env, items []component.Item) []string {
+func (c *Component) Touches(env *component.Env, decisions []component.Decision) []string {
 	rel, err := brewfilePath(env)
-	if err != nil || len(items) == 0 {
+	if err != nil || len(decisions) == 0 {
 		return nil
 	}
 	return []string{rel}
 }
 
 // notShared returns the packages that the state repo's Brewfile, whose text is
-// shared, does not list once items are added to it: those installed, and those
+// shared, does not list once decisions are written to it: those installed, and those
 // in Brewfile.local.
-func (c *Component) notShared(env *component.Env, shared string, items []component.Item) ([]entryRef, error) {
+func (c *Component) notShared(env *component.Env, shared string, decisions []component.Decision) ([]entryRef, error) {
 	local, err := component.ReadText(LocalBrewfile(env.Home))
 	if err != nil {
 		return nil, err
 	}
 	listed := listedEntries(shared)
-	for _, item := range items {
-		if word, name, ok := itemEntry(item); ok && item.Kind == component.Unlisted {
+	for _, d := range decisions {
+		if word, name, ok := itemEntry(d.Item); ok && d.Outcome.Repo == component.RepoMacVersion {
 			listed = append(listed, entryRef{word, name})
 		}
 	}
@@ -245,11 +275,10 @@ func (c *Component) notShared(env *component.Env, shared string, items []compone
 	return slices.DeleteFunc(have, func(e entryRef) bool { return slices.ContainsFunc(listed, e.same) }), nil
 }
 
-// Adopt writes items into the state repo's Brewfile under w's root: an
-// unlisted entry is appended, a missing entry's line deleted, and an entry
-// whose option this Mac does not have has the option rewritten to say
-// what it has.
-func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
+// Adopt writes the state repo's Brewfile under w's root: it deletes the line
+// of an item to remove, appends one for an item to add, and rewrites the
+// option of an entry this Mac does not have as declared to say what it has.
+func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	rel, err := brewfilePath(env)
 	if err != nil {
 		return nil, err
@@ -262,38 +291,32 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 			return nil, err
 		}
 		b := parseBrewfile(text)
-		notShared, err := c.notShared(env, text, items)
+		notShared, err := c.notShared(env, text, decisions)
 		if err != nil {
 			return nil, err
 		}
 		changed := false
-		for _, item := range items {
-			if edit, ok := c.edits[item.Key]; ok {
-				word, name, _ := leaveEntry(item)
-				did, why := b.edit(word, name, edit)
-				if why != "" {
-					refused = append(refused, component.Refusal{Item: item, Path: rel, Why: rel + ": " + why})
-					continue
-				}
-				changed = changed || did
-				continue
-			}
-			word, name, ok := itemEntry(item)
+		for _, d := range decisions {
+			word, name, ok := leaveEntry(d.Item)
 			if !ok {
 				continue
 			}
-			if item.Kind == component.Unlisted {
-				for _, l := range entryLines(c.onMac, notShared, c.storeIDs[item.Key], word, name, b) {
+			did, why := true, ""
+			if edit, edits := c.edits[d.Key]; d.Outcome.Repo == component.RepoRemove {
+				e := b.spelled(entryRef{word, name}, c.spellings[d.Compared.ID])
+				why = b.remove(e.word, e.name)
+			} else if edits {
+				did, why = b.edit(word, name, edit)
+			} else {
+				for _, l := range entryLines(c.onMac, notShared, c.storeIDs[d.Key], word, name, b) {
 					b.add(l[0], l[1])
 				}
-				changed = true
+			}
+			if why != "" {
+				refused = append(refused, component.Refusal{Item: d.Item, Path: rel, Why: rel + ": " + why})
 				continue
 			}
-			if why := b.remove(word, name); why != "" {
-				refused = append(refused, component.Refusal{Item: item, Path: rel, Why: rel + ": " + why})
-				continue
-			}
-			changed = true
+			changed = changed || did
 		}
 		if !changed {
 			return nil, nil

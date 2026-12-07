@@ -8,6 +8,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 func TestAddGoesAfterTheLastEntryOfItsKindKeepingComments(t *testing.T) {
@@ -146,10 +147,10 @@ func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
 	componenttest.Write(t, filepath.Join(root, "Brewfile"), "brew \"jq\"\nbrew \"wget\"\n")
 	c := New().(*Component)
 	w := &writer{root: root}
-	refused, err := c.Adopt(nil, w, env, []component.Item{
-		{Kind: component.Unlisted, Key: "brew:cask:firefox"},
-		{Kind: component.Missing, Key: "brew:formula:wget"},
-		{Kind: component.Missing, Key: "brew:formula:absent"},
+	refused, err := c.Adopt(nil, w, env, []component.Decision{
+		{Item: component.Item{Kind: component.Unlisted, Key: "brew:cask:firefox"}, Outcome: reconcile.Share},
+		componenttest.Decided(reconcile.Remove, component.Item{Kind: component.Missing, Key: "brew:formula:wget"}, nil, &component.Entry{}),
+		componenttest.Decided(reconcile.Remove, component.Item{Kind: component.Missing, Key: "brew:formula:absent"}, nil, &component.Entry{}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -167,8 +168,34 @@ func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
 	if strings.Join(w.paths, ",") != "Brewfile" {
 		t.Errorf("paths %v", w.paths)
 	}
-	if got := c.Touches(env, []component.Item{{}}); len(got) != 1 || got[0] != "Brewfile" {
+	if got := c.Touches(env, []component.Decision{{}}); len(got) != 1 || got[0] != "Brewfile" {
 		t.Errorf("touches %v", got)
+	}
+}
+
+func TestEachBrewfilesOwnNameOfAnEntryIsEdited(t *testing.T) {
+	home := t.TempDir()
+	env := &component.Env{Home: home, Repo: home, Brewfile: filepath.Join(home, "Brewfile")}
+	componenttest.Write(t, env.Brewfile, "brew \"jq\"\nbrew \"python\"\n")
+	componenttest.Write(t, LocalBrewfile(home), "brew \"python@3.13\"\nbrew \"tree\"\n")
+	c := New().(*Component)
+	c.spellings = map[string][]entryRef{"": {{"brew", "python"}, {"brew", "python@3.13"}}}
+	for _, name := range []string{"python", "python@3.13"} {
+		d := []component.Decision{componenttest.Decided(reconcile.Remove, component.Item{Key: "brew:formula:" + name}, componenttest.LocalEntry(), &component.Entry{})}
+		root := t.TempDir()
+		componenttest.Write(t, filepath.Join(root, "Brewfile"), "brew \"jq\"\nbrew \"python\"\n")
+		if refused, err := c.Adopt(nil, &writer{root: root}, env, d); err != nil || len(refused) > 0 {
+			t.Errorf("%s: refused %+v, %v", name, refused, err)
+		}
+		componenttest.Write(t, LocalBrewfile(home), "brew \"python@3.13\"\nbrew \"tree\"\n")
+		if _, refused, err := c.Record(nil, env, d); err != nil || len(refused) > 0 {
+			t.Errorf("%s: refused %+v, %v", name, refused, err)
+		}
+		shared, _ := os.ReadFile(filepath.Join(root, "Brewfile"))
+		local, _ := os.ReadFile(LocalBrewfile(home))
+		if string(shared) != "brew \"jq\"\n" || string(local) != "brew \"tree\"\n" {
+			t.Errorf("%s: Brewfile %q, Brewfile.local %q", name, shared, local)
+		}
 	}
 }
 

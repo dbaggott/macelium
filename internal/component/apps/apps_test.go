@@ -11,6 +11,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 func git(t *testing.T, dir string, args ...string) {
@@ -82,11 +83,11 @@ func TestItemsCarryEveryField(t *testing.T) {
 			t.Fatalf("items %+v, want 1", items)
 		}
 		componenttest.AssertItem(t, items[0], "apps", component.Pending)
-		if !items[0].Offers(component.Restore) || items[0].Source != env.Apps {
+		if componenttest.Offers(items[0]) != "r" || items[0].Source != env.Apps {
 			t.Errorf("%+v: want a restore, from %s", items[0], env.Apps)
 		}
 	}
-	if err := c.(component.Restorer).Restore(&componenttest.Executor{}, env, componenttest.Items(c)); err != nil {
+	if err := c.(component.Restorer).Restore(&componenttest.Executor{}, env, componenttest.Decide(reconcile.Follow, componenttest.Items(c)...)); err != nil {
 		t.Fatal(err)
 	}
 	if c.Check(env, false); c.Checks()[0].Result != component.Clean {
@@ -108,7 +109,7 @@ func TestAHookThatNeedsAFailedStepIsNotRun(t *testing.T) {
 	c := New()
 	c.Check(env, false)
 	x := &componenttest.Executor{Failure: []string{"cask me/tap/Figma: download failed", FilesStep + " /home/.zshrc: it failed"}}
-	if err := c.(component.Restorer).Restore(x, env, componenttest.Items(c)); err != nil {
+	if err := c.(component.Restorer).Restore(x, env, componenttest.Decide(reconcile.Follow, componenttest.Items(c)...)); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"figma's after-apply hook", "two's after-apply hook"}; !slices.Equal(x.Unrun, want) {
@@ -140,7 +141,7 @@ func TestEachRunOfAHookNamesTheAppsIgnoredItems(t *testing.T) {
 			if len(items) != 1 {
 				t.Fatalf("no %s", key)
 			}
-			return c.(component.Restorer).Restore(x, env, items)
+			return c.(component.Restorer).Restore(x, env, componenttest.Decide(reconcile.Follow, items...))
 		}
 	}
 	const one, two = "one=a\nb:c\n", "two=\n"

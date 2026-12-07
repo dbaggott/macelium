@@ -60,8 +60,8 @@ func TestDiscoveryCountsWhatABrewfilesRubyNamesAsListed(t *testing.T) {
 	for _, s := range inv.shown {
 		item := s.Item
 		componenttest.AssertItem(t, item, "brew", component.Unlisted)
-		if item.Offers(component.Ignore) {
-			t.Errorf("%s offers Ignore", item.Key)
+		if inv.mac[s.ID].ByHand {
+			t.Errorf("%s is one to ignore", item.Key)
 		}
 		keys = append(keys, item.Key)
 	}

@@ -42,7 +42,7 @@ test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit(
   run_tty e m y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Update state from this Mac  m" \
-    "── Ready to apply" "Update state from this Mac" "    ~/.config/app/plain" "Apply complete"
+    "── Ready to apply" "Save in state" "    ~/.config/app/plain" "Apply complete"
   assert_not_contains "$out" "on this Mac only"
   assert_contains "$STUB_LOG" "chezmoi --source $state/home re-add $HOME/.config/app/plain"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
@@ -200,7 +200,7 @@ test_triage_dotfiles_asks_about_a_stale_config_on_its_own_and_restores_it_with_c
   assert_status 0
   assert_order "$out" "1.   ~/.zshrc           changed in state" "2.   chezmoi's config   from an older config template (asked on its own)" "Update 1 file on this Mac from state, and go through the other 1  r" \
     "1 of 1 · chezmoi's config · from an older config template" "rendered from an older config template → the config template as it is" \
-    "Skip for now  s" "Ready to apply" "Update this Mac from state" "    ~/.zshrc" "    chezmoi's config" \
+    "Skip for now  s" "Ready to apply" "Use what's saved in state" "    ~/.zshrc" "    chezmoi's config" \
     "Go ahead?" "Apply complete"
   assert_order "$STUB_LOG" "chezmoi init" "chezmoi apply --force"
 }
@@ -247,7 +247,7 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   assert_order "$out" "── Files (1)" "1.   ~/.config/app/plain   ⚠ edited on both sides" \
     "Update this file on this Mac from state (⚠ loses edits on this Mac)  r" \
     "Update this file in state from this Mac (⚠ loses edits in state)  m" \
-    "── Ready to apply" "Update state from this Mac" "    ~/.config/app/plain" \
+    "── Ready to apply" "Save in state" "    ~/.config/app/plain" \
     "✔ Stop, change nothing"
   assert_contains "$sandbox/typescript" $'~/.config/app/plain   \033[1m\033[33m⚠\033[0m edited on both sides'
   # The summary leaves out edits lost in state, whose history keeps them.
@@ -258,7 +258,7 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   run_tty e r n -- "$tool" apply
   assert_status 0
   assert_order "$out" "── 1 of 1 · ~/.config/app/plain · ⚠ edited on both sides" "✔ Update this Mac from state" \
-    "Update this Mac from state" "    ~/.config/app/plain ⚠ loses edits on this Mac" "✔ Stop, change nothing"
+    "Use what's saved in state" "    ~/.config/app/plain ⚠ loses edits on this Mac" "✔ Stop, change nothing"
   assert_contains "$sandbox/typescript" $'~/.config/app/plain \033[1m\033[33m⚠\033[0m loses edits on this Mac'
   assert_contains "$sandbox/typescript" $'\033[1m── 1 of 1 · ~/.config/app/plain · \033[1m\033[33m⚠\033[0m\033[1m edited on both sides'
 
@@ -420,7 +420,7 @@ test_triage_dotfiles_asks_about_a_file_chezmoi_never_wrote_on_its_own_and_keeps_
   assert_status 0
   assert_order "$out" "── Files (1)" "1.   ~/.zshrc   already on this Mac, differs from state" \
     "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "Update this Mac from state  r" "Update state from this Mac  m" \
-    "── Ready to apply" "Update state from this Mac" "    ~/.zshrc" "Apply complete"
+    "── Ready to apply" "Save in state" "    ~/.zshrc" "Apply complete"
   assert_not_contains "$out" "changed in state"
   assert_contains "$STUB_LOG" "re-add $HOME/.zshrc"
   assert_not_contains "$STUB_LOG" "chezmoi apply"

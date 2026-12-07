@@ -39,10 +39,10 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
   assert_order "$out" "1 file differs · 1 Homebrew item differs" "── Files (1) " "1.   ~/.zshrc   changed in state" \
     "Update this file on this Mac from state  r" "Decide each separately  e" "Skip for now  s" "↑↓ move · enter or letter to choose · esc quit" \
     "── Homebrew (1) " "1.   formula extra" "Add this Homebrew item to state  m" \
-    "1 of 1 · Homebrew" "installed → not listed" "Update this Mac from state (removes it)  r" \
-    "Add this package to state  m" "Add this package to Brewfile.local (this Mac only)  l" \
+    "1 of 1 · Homebrew" "installed → not listed" "Uninstall this package  u" \
+    "Add this package to state  m" "Keep this package on this Mac only  l" \
     "Skip for now  s" "choose one first: ↑↓ or a letter" "✔ Skip for now" \
-    "── Ready to apply " "Update this Mac from state" "    ~/.zshrc" "Skip for now" "brew: formula extra" "Go ahead?" "Apply complete"
+    "── Ready to apply " "Use what's saved in state" "    ~/.zshrc" "Skip for now" "brew: formula extra" "Go ahead?" "Apply complete"
   assert_not_contains "$out" "Ignore"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_not_contains "$STUB_LOG" "brew uninstall"
@@ -51,7 +51,7 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
 test_triage_restores_an_unlisted_entry_only_when_chosen_on_its_own() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED=extra STUB_BREW_UNLISTED_CASKS=firefox
-  run_tty e r r y -- "$tool" apply
+  run_tty e u u y -- "$tool" apply
   assert_status 0
   assert_order "$STUB_LOG" "brew bundle --file=-" "brew uninstall --cask firefox"
   assert_contains "$STUB_LOG" "brew uninstall extra"
@@ -100,7 +100,7 @@ test_triage_adopts_an_unlisted_entry_for_this_mac_only_with_no_commit() {
   [[ $(stat -f %Lp "$(overlay Brewfile.local)") == 600 ]] || fail "mode $(stat -f %Lp "$(overlay Brewfile.local)")"
   [[ $(git -C "$state" rev-parse HEAD) == "$before" ]] || fail "it committed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
-  assert_order "$out" "── Ready to apply" "Add to this Mac only" "brew: cask firefox" "Written on this Mac only: $(overlay Brewfile.local)"
+  assert_order "$out" "── Ready to apply" "Keep on this Mac only" "brew: cask firefox" "Written on this Mac only: $(overlay Brewfile.local)"
 }
 
 # A missing entry is never in the section's adoption, which would remove
@@ -148,7 +148,7 @@ test_triage_adopts_a_missing_entry_for_this_mac_only_by_ignoring_it() {
   export STUB_BREW_MISSING='Formula wget'
   run_tty e i y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Update this Mac from state  r" "Remove this package from state  m" "Ignore this package on this Mac  i" "Skip for now  s" \
+  assert_order "$out" "Install this package  r" "Remove this package from state  m" "Ignore this package on this Mac  i" "Skip for now  s" \
     "── Ready to apply" "Ignore on this Mac" "brew: Formula wget"
   assert_not_contains "$out" "Warning:"
   [[ $(cat "$(overlay ignored)") == $'brew:wget\tformula wget' ]] || fail "ignored: $(cat "$(overlay ignored)")"
@@ -165,8 +165,8 @@ test_triage_adopts_a_missing_entry_from_brewfile_local_for_this_mac_only_by_dele
   export STUB_BREW_MISSING='Formula tree'
   run_tty e l y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "Update this Mac from state  r" "Remove this package from Brewfile.local  l" "Skip for now  s" \
-    "── Ready to apply" "Remove from Brewfile.local" "brew: Formula tree"
+  assert_order "$out" "Install this package  o" "Remove this package from Brewfile.local  l" "Skip for now  s" \
+    "── Ready to apply" "Remove what's saved for this Mac only" "brew: Formula tree"
   assert_not_contains "$out" "Ignore"
   [[ $(cat "$(overlay Brewfile.local)") == $'# mine\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
   [[ ! -e $(overlay ignored) ]] || fail "it ignored it"
@@ -363,7 +363,7 @@ test_triage_asks_a_sections_question_again_on_an_answer_it_does_not_know_then_as
   assert_status 0
   assert_order "$out" "1 file differs · 1 Homebrew upgrade" "choose one first: ↑↓ or a letter" "✔ Update this file on this Mac from state" \
     "── Homebrew upgrades (1) " "Formulae:" "    hello" "✔ Upgrade it" \
-    "Update this Mac from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Go ahead?" "Apply complete"
+    "Use what's saved in state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Go ahead?" "Apply complete"
   assert_order "$HOME/Library/Logs/macelium-apply.log" "Homebrew upgrades (1): Upgrade it" "brew brew:formula:hello" "Decisions:" "Go ahead? yes"
   assert_not_contains "$out" "upgrades run with"
 }
@@ -375,7 +375,7 @@ test_triage_lists_items_with_nothing_to_choose_without_asking_and_still_asks_the
   run_tty r y -- "$tool" apply
   assert_status 0
   assert_order "$out" "── Guard hooks (2) " "(skipped)" "── Ready to apply " \
-    "Update this Mac from state" "    ~/.zshrc" "Skip for now" "Go ahead?" "Apply complete"
+    "Use what's saved in state" "    ~/.zshrc" "Skip for now" "Go ahead?" "Apply complete"
   [[ $(grep -c "✔" "$out") == 2 ]] || fail "asked about the guard hooks"
 }
 

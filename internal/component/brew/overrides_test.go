@@ -3,12 +3,12 @@ package brew
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 func TestEditOptionsKeepsTheRestOfTheLine(t *testing.T) {
@@ -70,20 +70,17 @@ esac`)
 	componenttest.Write(t, LocalBrewfile(home), "brew \"node\", link: false, pin: true\nbrew \"pg\", restart_service: :changed\ncask \"mine\", pin: true\n")
 	c := New().(*Component)
 	c.Check(env, false)
-	all, local, restore, shared := component.AdoptAll, component.AdoptLocal, component.Restore, component.RestoreShared
 	want := map[string]struct {
-		current     string
-		resolutions []component.Resolution
-		override    string
+		current, offers, override string
 	}{
 		// Keeping the link for every Mac would drop the local pin with
 		// the override.
-		"brew:formula:node":       {"linked", []component.Resolution{local, restore, shared}, `brew "node"`},
-		"brew:service:pg":         {"not started", []component.Resolution{all, local, restore, shared}, `brew "pg", restart_service: true`},
-		"brew:formula:gone":       {"not installed", []component.Resolution{all, local, restore}, ""},
-		"brew:formula-pin:node":   {"not pinned", []component.Resolution{local, restore, shared}, `brew "node"`},
-		"brew:formula-pin:shared": {"not pinned", []component.Resolution{all, local, restore}, ""},
-		"brew:cask-pin:mine":      {"not pinned", []component.Resolution{local, restore}, ""},
+		"brew:formula:node":       {"linked", "orl", `brew "node"`},
+		"brew:service:pg":         {"not started", "orlm", `brew "pg", restart_service: true`},
+		"brew:formula:gone":       {"not installed", "rmi", ""},
+		"brew:formula-pin:node":   {"not pinned", "orl", `brew "node"`},
+		"brew:formula-pin:shared": {"not pinned", "rlm", ""},
+		"brew:cask-pin:mine":      {"not pinned", "ol", ""},
 	}
 	items := componenttest.Items(c)
 	if len(items) != len(want) {
@@ -95,8 +92,8 @@ esac`)
 			t.Errorf("unexpected %+v", item)
 			continue
 		}
-		if item.Current != w.current || !slices.Equal(item.Resolutions, w.resolutions) {
-			t.Errorf("%s: current %q, resolutions %v", item.Key, item.Current, item.Resolutions)
+		if item.Current != w.current || componenttest.Offers(item) != w.offers {
+			t.Errorf("%s: current %q, offers %q", item.Key, item.Current, componenttest.Offers(item))
 		}
 		switch {
 		case w.override == "" && item.Override != nil:
@@ -107,12 +104,13 @@ esac`)
 	}
 }
 
-func TestDropOverridesDeletesTheLocalEntry(t *testing.T) {
+func TestFollowingTheStateRepoDeletesTheLocalEntry(t *testing.T) {
 	home := t.TempDir()
 	env := &component.Env{Home: home}
 	componenttest.Write(t, LocalBrewfile(home), "# mine\nbrew \"node\", pin: true\nif OS.mac?\n  brew \"pg\"\nend\n")
-	written, refused, err := New().(*Component).DropOverrides(nil, env, []component.Item{
-		{Key: "brew:formula-pin:node"}, {Key: "brew:service:pg"},
+	written, refused, err := New().(*Component).Record(nil, env, []component.Decision{
+		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:formula-pin:node"}, componenttest.LocalEntry(), &component.Entry{}),
+		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:service:pg"}, componenttest.LocalEntry(), &component.Entry{}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -129,14 +127,13 @@ func TestDropOverridesDeletesTheLocalEntry(t *testing.T) {
 	}
 }
 
-func TestAdoptingAnOverriddenEntryNotInstalledForThisMacIgnoresTheSharedOne(t *testing.T) {
+func TestIgnoringAnOverriddenEntryNotInstalledIgnoresTheSharedOne(t *testing.T) {
 	home := t.TempDir()
 	env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
 	componenttest.Write(t, env.Brewfile, "brew \"node\"\n")
 	componenttest.Write(t, LocalBrewfile(home), "brew \"node\", link: false\n")
-	_, refused, err := New().(*Component).AdoptLocal(nil, env, []component.Item{{
-		Kind: component.Missing, Key: "brew:formula:node", Local: true, Override: &component.Override{Shared: `brew "node"`},
-	}})
+	_, refused, err := New().(*Component).Record(nil, env, []component.Decision{componenttest.Decided(reconcile.Ignore, component.Item{Kind: component.Missing, Key: "brew:formula:node"},
+		componenttest.LocalEntry(), &component.Entry{Ignore: ignored.Entry("brew", "node")})})
 	if err != nil || len(refused) != 0 {
 		t.Fatal(err, refused)
 	}
@@ -148,6 +145,23 @@ func TestAdoptingAnOverriddenEntryNotInstalledForThisMacIgnoresTheSharedOne(t *t
 	}
 }
 
+func TestIgnoringAnEntryInARubyBlockDropsTheLocalOneAndRecordsIt(t *testing.T) {
+	for shared, refuses := range map[string]bool{"if OS.mac?\n  brew \"node\"\nend\n": false, "brew \"node\",\n  link: true\n": true} {
+		home := t.TempDir()
+		env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
+		componenttest.Write(t, env.Brewfile, shared)
+		componenttest.Write(t, LocalBrewfile(home), "brew \"node\", link: false\n")
+		_, refused, err := New().(*Component).Record(nil, env, []component.Decision{componenttest.Decided(reconcile.Ignore, component.Item{Kind: component.Missing, Key: "brew:formula:node"},
+			componenttest.LocalEntry(), &component.Entry{Ignore: ignored.Entry("brew", "node")})})
+		local, _ := os.ReadFile(LocalBrewfile(home))
+		keys, _ := ignored.Keys(home)
+		// Refused, neither file changes.
+		if err != nil || (len(refused) > 0) != refuses || (len(local) > 0) != refuses || (len(keys) == 0) != refuses {
+			t.Errorf("%q: refused %+v, Brewfile.local %q, ignored %q, %v", shared, refused, local, keys, err)
+		}
+	}
+}
+
 func TestAdoptingForThisMacRefusesBesideALocalEntryItCannotEdit(t *testing.T) {
 	home := t.TempDir()
 	env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
@@ -155,7 +169,7 @@ func TestAdoptingForThisMacRefusesBesideALocalEntryItCannotEdit(t *testing.T) {
 	componenttest.Write(t, LocalBrewfile(home), "if OS.mac?\n  brew \"node\"\nend\n")
 	c := New().(*Component)
 	c.edits = map[string]optionEdit{"brew:formula-pin:node": unpinEdit}
-	_, refused, err := c.AdoptLocal(nil, env, []component.Item{{Kind: component.Modified, Key: "brew:formula-pin:node"}})
+	_, refused, err := c.Record(nil, env, []component.Decision{componenttest.Decided(reconcile.Local, component.Item{Kind: component.Modified, Key: "brew:formula-pin:node"}, &component.Entry{}, &component.Entry{})})
 	if err != nil {
 		t.Fatal(err)
 	}

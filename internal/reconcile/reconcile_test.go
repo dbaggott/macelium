@@ -1,0 +1,159 @@
+package reconcile
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/macelium/internal/component"
+)
+
+// compared returns the item as comparing the two entries finds it.
+func compared(item component.Item, mac, repo *component.Entry) component.Item {
+	var m, r component.Inventory
+	if mac != nil {
+		m = component.Inventory{*mac}
+	}
+	if repo != nil {
+		r = component.Inventory{*repo}
+	}
+	item.Compared = &component.Compare(m, r)[0]
+	return item
+}
+
+// Every mix of what Compare can say of an item.
+func TestOnlyWhatCompareAllowsIsOffered(t *testing.T) {
+	bits := func(n, bit int) bool { return n&(1<<bit) != 0 }
+	ignore := component.Ignored{Key: "brew:x"}
+	offered := 0
+	for n := range 1 << 12 {
+		mac := &component.Entry{Value: "1", Absent: bits(n, 0), CanShare: bits(n, 1), CanKeep: bits(n, 2), CanMerge: bits(n, 3), ByHand: bits(n, 4), Stays: bits(n, 5)}
+		if bits(n, 6) {
+			mac.Exception = &component.Exception{As: component.AsLocal, Value: "3", Stuck: bits(n, 7)}
+		}
+		if bits(n, 8) {
+			mac.Ignore = ignore
+		}
+		if bits(n, 9) {
+			mac.CannotFollow = "it can't be"
+		}
+		var repo *component.Entry
+		if bits(n, 10) {
+			repo = &component.Entry{Value: "2", CanRemove: bits(n, 11), Ignore: mac.Ignore}
+		}
+		for _, item := range []component.Item{
+			{Kind: component.Missing, Noun: component.Package}, {Kind: component.Modified, Noun: component.Setting, Current: "1"},
+			{Kind: component.Unlisted, Noun: component.App, Replace: "Replace it", AddedQuestion: "Replace?"}, {Kind: component.Missing, Question: "Replace?", Replace: "Replace it"},
+		} {
+			item = compared(item, mac, repo)
+			choices := Offers(item)
+			keys := map[byte]bool{}
+			for i, d := range choices {
+				if d.Undecided() != (i == len(choices)-1) {
+					t.Fatalf("%+v: undecided is choice %d of %d", item, i, len(choices))
+				}
+				if key := Key(d); keys[key] {
+					t.Fatalf("%+v %+v: two choices under %c", item, item.Compared, key)
+				} else {
+					keys[key] = true
+				}
+				_, more, _ := OnceAdded(d)
+				for _, d := range append(more, d) {
+					if !d.Undecided() && !item.Compared.Allows(d.Outcome.Repo, d.Outcome.Mac) {
+						t.Fatalf("%+v offers %+v", item.Compared, d.Outcome)
+					}
+					if !d.Undecided() {
+						offered++
+					}
+				}
+			}
+		}
+	}
+	if offered == 0 {
+		t.Error("nothing was offered")
+	}
+}
+
+// The wording of https://github.com/dbaggott/macelium/issues/180: each
+// choice's letter and words, and the summary's headings for it.
+func TestEachOutcomesWordsAndHeadings(t *testing.T) {
+	ignore := component.Ignored{Key: "x"}
+	here := component.Entry{Value: "installed", CanShare: true, CanKeep: true, Ignore: ignore}
+	byHand := component.Entry{Value: "installed", CanShare: true, CanKeep: true, Ignore: ignore, ByHand: true, Stays: true}
+	listed := &component.Entry{Value: "installed", CanRemove: true, Ignore: ignore}
+	local := &component.Entry{Absent: true, Exception: &component.Exception{As: component.AsLocal, Value: "installed"}}
+	pkg := component.Item{Noun: component.Package, Source: "/home/Brewfile.local"}
+	unlisted, app := pkg, component.Item{Kind: component.Unlisted, Noun: component.App}
+	unlisted.Kind = component.Unlisted
+	replacing := component.Item{Noun: component.App, Question: "Replace it?", Replace: "Replace it with Homebrew's 2.0"}
+	setting := component.Item{Noun: component.Setting, Current: "64", Declared: "48", Source: "/home/macos.local.sh", Override: &component.Override{Shared: "36", Source: "/state/macos.sh"}}
+	speed := &component.Entry{Value: "64", CanShare: true, CanKeep: true, Stays: true, Exception: &component.Exception{As: component.AsLocal, Value: "48"}}
+	long := setting
+	long.Current, long.Declared, long.Override = strings.Repeat("6", 60), strings.Repeat("4", 60), &component.Override{Shared: strings.Repeat("3", 60)}
+	file := component.Item{Target: "/home/.zshrc"}
+	edited := &component.Entry{Value: "mine", CanShare: true, CanKeep: true, CanMerge: true}
+	for _, tt := range []struct {
+		name string
+		item component.Item
+		want []string
+	}{
+		{"a listed package", compared(pkg, nil, listed), []string{
+			"r Install this package: Install", "m Remove this package from state: Remove from {repo}", "i Ignore this package on this Mac: Ignore on this Mac",
+		}},
+		{"a package no one lists", compared(unlisted, &here, nil), []string{
+			"u Uninstall this package: Uninstall", "m Add this package to state: Add to {repo}", "l Keep this package on this Mac only: Keep on this Mac only",
+		}},
+		{"a package saved for this Mac only", compared(pkg, local, nil), []string{
+			"o Install this package: Install", "l Remove this package from Brewfile.local: Remove what's saved for this Mac only",
+		}},
+		{"an app installed by hand", compared(app, &byHand, nil), []string{
+			"m Add this app to state, and let Homebrew manage it: Add to {repo}", "l Let Homebrew manage this app, on this Mac only: Keep on this Mac only",
+			"i Ignore this app on this Mac: Ignore on this Mac",
+		}},
+		{"a listed app Homebrew can't take over", compared(replacing, &component.Entry{ByHand: true, Stays: true, Drifted: true, Ignore: ignore}, listed), []string{
+			"r Replace it with Homebrew's 2.0: Replace with Homebrew's version", "i Keep your copy, and ignore this app on this Mac: Ignore on this Mac",
+			"m Remove this app from state: Remove from {repo}, Ignore on this Mac",
+		}},
+		{"a setting", compared(setting, speed, &component.Entry{Value: "36"}), []string{
+			"o Use 48, saved for this Mac only: Use what's saved for this Mac only", "r Use 36, saved in state: Use what's saved in {repo}",
+			"l Use 64, and save it for this Mac only: Save for this Mac only", "m Use 64, and save it in state: Save in {repo}",
+		}},
+		{"a setting with long values", compared(long, speed, &component.Entry{Value: "36"}), []string{
+			"o Use the value, saved for this Mac only: Use what's saved for this Mac only", "r Use the value, saved in state: Use what's saved in {repo}",
+			"l Use the current value, and save it for this Mac only: Save for this Mac only", "m Use the current value, and save it in state: Save in {repo}",
+		}},
+		{"a file", compared(file, edited, &component.Entry{Value: "theirs"}), []string{
+			"b Merge both: Merge both", "r Update this Mac from state: Use what's saved in {repo}",
+			"m Update state from this Mac: Save in {repo}", "l Keep this Mac's version on this Mac only: Save for this Mac only",
+		}},
+		{"a job", component.Item{Kind: component.Pending}, []string{"r Update this Mac from state: Use what's saved in {repo}"}},
+	} {
+		var got []string
+		for _, d := range Offers(tt.item) {
+			got = append(got, string(Key(d))+" "+Label(d, "state", 72)+": "+strings.Join(Headings(d), ", "))
+		}
+		if want := append(tt.want, "s Skip for now: Skip for now"); !slices.Equal(got, want) {
+			t.Errorf("%s:\ngot  %q\nwant %q", tt.name, got, want)
+		}
+	}
+}
+
+// Every heading is in the order the summary prints them by.
+func TestNothingIsUnderAHeadingTheSummaryLeavesOut(t *testing.T) {
+	replaced := compared(component.Item{Kind: component.Unlisted, Noun: component.App, Replace: "Replace it", AddedQuestion: "Replace?"},
+		&component.Entry{ByHand: true, Stays: true, CanShare: true, CanKeep: true, Ignore: component.Ignored{Key: "x"}}, nil)
+	for outcome, want := range map[component.Outcome]string{
+		Share: "Add to {repo}, Replace with Homebrew's version", ShareIgnored: "Add to {repo}, Ignore on this Mac",
+		Local: "Keep on this Mac only, Replace with Homebrew's version",
+	} {
+		got := Headings(component.Decision{Item: replaced, Outcome: outcome})
+		if strings.Join(got, ", ") != want {
+			t.Errorf("%v: %q, want %q", outcome, got, want)
+		}
+		for _, h := range got {
+			if !slices.Contains(HeadingOrder, h) {
+				t.Errorf("%q is in no order", h)
+			}
+		}
+	}
+}

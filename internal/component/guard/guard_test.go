@@ -10,6 +10,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 // newRepo returns a new repo's work tree, with git's global config empty.
@@ -49,12 +50,12 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 	}
 	for _, item := range items {
 		componenttest.AssertItem(t, item, "guard", component.Missing)
-		if !item.Offers(component.Restore) {
+		if componenttest.Offers(item) != "r" {
 			t.Errorf("%+v offers no restore", item)
 		}
 	}
 	x := &componenttest.Executor{}
-	if err := c.Restore(x, &component.Env{Repo: repo}, items); err != nil {
+	if err := c.Restore(x, &component.Env{Repo: repo}, componenttest.Decide(reconcile.Follow, items...)); err != nil {
 		t.Fatal(err)
 	}
 	if _, items := check(t, repo); len(items) != 0 {
@@ -93,7 +94,7 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 			t.Fatalf("%s: items %+v", change, items)
 		}
 		componenttest.AssertItem(t, items[0], "guard", component.Modified)
-		if err := c.Restore(x, &component.Env{Repo: repo}, items); err != nil {
+		if err := c.Restore(x, &component.Env{Repo: repo}, componenttest.Decide(reconcile.Follow, items...)); err != nil {
 			t.Fatalf("%s: %v", change, err)
 		}
 		// Only a hook without the marker is the operator's, to keep.
@@ -185,7 +186,7 @@ func TestHooksDir(t *testing.T) {
 			}
 			_, items := check(t, repo)
 			for _, item := range items {
-				if item.Offers(component.Restore) == (tc.foreign != "") {
+				if (componenttest.Offers(item) == "r") == (tc.foreign != "") {
 					t.Errorf("%+v", item)
 				}
 			}
@@ -213,7 +214,7 @@ func TestOnlyAReinstallThatLosesNothingIsSilent(t *testing.T) {
 			t.Errorf("missing: %+v", item)
 		}
 	}
-	if err := c.Restore(&componenttest.Executor{}, &component.Env{Repo: repo}, items); err != nil {
+	if err := c.Restore(&componenttest.Executor{}, &component.Env{Repo: repo}, componenttest.Decide(reconcile.Follow, items...)); err != nil {
 		t.Fatal(err)
 	}
 	pre, push := filepath.Join(hooks, "pre-commit"), filepath.Join(hooks, "pre-push")

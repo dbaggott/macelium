@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 // Stub puts a command named name, running the shell script body, first on
@@ -57,4 +58,40 @@ func Items(c component.Component) []component.Item {
 		items = append(items, check.Items...)
 	}
 	return items
+}
+
+// Offers returns the letters of the choices an item's question offers, in
+// order, but the one to skip it.
+func Offers(item component.Item) string {
+	var keys []byte
+	for _, d := range reconcile.Offers(item) {
+		if !d.Undecided() {
+			keys = append(keys, reconcile.Key(d))
+		}
+	}
+	return string(keys)
+}
+
+// Decide returns items each decided o, or, for a job, to run.
+func Decide(o component.Outcome, items ...component.Item) []component.Decision {
+	decisions := make([]component.Decision, len(items))
+	for i, item := range items {
+		decisions[i] = component.Decision{Item: item, Outcome: o}
+		if item.Compared == nil {
+			decisions[i] = component.Decision{Item: item, Run: true}
+		}
+	}
+	return decisions
+}
+
+// Decided is Decide for an item that only a test has, with this Mac's entry
+// and the state repo's.
+func Decided(o component.Outcome, item component.Item, mac, repo *component.Entry) component.Decision {
+	item.Compared = &component.Compared{Mac: mac, Repo: repo}
+	return component.Decision{Item: item, Outcome: o}
+}
+
+// LocalEntry is this Mac's entry for an item saved for this Mac only.
+func LocalEntry() *component.Entry {
+	return &component.Entry{Exception: &component.Exception{As: component.AsLocal}}
 }

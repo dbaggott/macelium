@@ -81,7 +81,7 @@ func (s *Session) failedCheck(components []component.Component) error {
 				continue
 			}
 			if len(shown) == 0 {
-				titles = append(titles, sectionTitle(c))
+				titles = append(titles, sectionTitle(c.Name()))
 			}
 			shown[check.Detail] = true
 			details = append(details, check.Detail)
