@@ -121,9 +121,10 @@ func (c *Component) Checks() []*component.Check {
 }
 
 // Warnings warns that the outdated check read the metadata the last
-// update left, when brew update failed, that the missing casks were not
-// checked for apps this Mac has, when brew info failed, and that the VS Code
-// extensions were not checked, when brew could not list them.
+// update left, when brew update failed, that brew info could not say whose a
+// missing cask's app is, when this Mac has the app without an App Store
+// receipt, and that the VS Code extensions were not checked, when brew could
+// not list them.
 func (c *Component) Warnings() []string {
 	var warnings []string
 	if c.updateFailed != "" && c.full {
