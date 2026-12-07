@@ -19,7 +19,8 @@
 # for the installed casks', one of which can be named as "--installed=<cask>". $STUB_BREW_CASK_VERSIONS gives a
 # cask's version, and that it updates itself, a line each, "<cask> <version> [auto_updates]". `install` fails
 # when $STUB_BREW_INSTALL_FAILS holds one of its arguments, with $STUB_BREW_INSTALL_ERROR when that is set. `info` fails, calling the cask unavailable, when $STUB_BREW_INFO_FAILS is set, and
-# with $STUB_BREW_INFO_ERROR when that is. `bundle dump --vscode` lists $STUB_BREW_EXTENSIONS, an extension a
+# with $STUB_BREW_INFO_ERROR when that is; only `info --installed` fails, with $STUB_BREW_INFO_INSTALLED_ERROR,
+# when that is. `bundle dump --vscode` lists $STUB_BREW_EXTENSIONS, an extension a
 # line, when /usr/local/bin is on PATH, as if the editor were there, and fails when $STUB_BREW_EXTENSIONS_FAIL
 # is set. `install mas` puts a mas beside this stub.
 echo "brew $*" >>"$STUB_LOG"
@@ -70,6 +71,10 @@ case ${1:-} in
     fi
     if [[ -n ${STUB_BREW_INFO_ERROR:-} ]]; then
       echo "Error: $STUB_BREW_INFO_ERROR" >&2
+      exit 1
+    fi
+    if [[ -n ${STUB_BREW_INFO_INSTALLED_ERROR:-} && ${!#} == --installed ]]; then
+      echo "Error: $STUB_BREW_INFO_INSTALLED_ERROR" >&2
       exit 1
     fi
     casks=''

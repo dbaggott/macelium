@@ -84,15 +84,12 @@ func (c *Component) settleMissing(d declarations, cs *census, items []component.
 // version, or of one it can't compare, the question whether to replace it.
 // One of the same version stays as it is, for TakeOver to adopt, and one
 // that updates itself is left to brew bundle, which adopts any version of
-// it.
+// it. So is one whose app has no App Store receipt when brew info can't say
+// whose it is.
 func (c *Component) settleCask(cs *census, name string, item *component.Item) {
 	info := cs.infos[name]
 	apps := cs.of(info)
 	if len(apps) == 0 {
-		return
-	}
-	if cs.ownersUnknown != "" {
-		c.ownersUnknown = cs.ownersUnknown
 		return
 	}
 	if i := slices.IndexFunc(apps, func(a macApp) bool { return !a.byHand() }); i >= 0 {
@@ -102,6 +99,10 @@ func (c *Component) settleCask(cs *census, name string, item *component.Item) {
 		}
 		cannotInstall(item, name+" can't be installed: "+by+" already provides "+appName(apps[i].path)+".")
 		c.keptOut[item.Key] = keepOutCask(name)
+		return
+	}
+	if cs.ownersUnknown != "" {
+		c.ownersUnknown = cs.ownersUnknown
 		return
 	}
 	if !info.AutoUpdates {

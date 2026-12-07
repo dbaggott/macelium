@@ -357,6 +357,36 @@ test_takeover_provided_both() {
   assert_not_contains "$(local_brewfile)" example-app
 }
 
+# Takes the cask's version as example_app has it, its app being the App
+# Store's and brew unable to list the installed casks.
+takeover_store_app_owners_unknown() {
+  listed_in shared
+  example_app 5.3.0 "$1"
+  mkdir "$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents/_MASReceipt"
+  export STUB_BREW_INFO_INSTALLED_ERROR='no list'
+  run_tty e r s y -- "$harness" apply
+  assert_status 0
+  assert_contains "$out" "example-app can't be installed: the App Store already provides Example App."
+  assert_not_contains "$out" "Replace it"
+  assert_not_installed
+  assert_rest_ran
+}
+test_takeover_store_app_owners_unknown() { takeover_store_app_owners_unknown 5.4.0; }
+test_takeover_store_app_owners_unknown_auto_updates() { takeover_store_app_owners_unknown '5.4.0 auto_updates'; }
+
+test_takeover_leaves_an_app_without_a_receipt_to_brew_bundle_when_owners_are_unknown() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "example-app"\n'
+  example_app 5.2.0 5.3.0
+  export STUB_BREW_INFO_INSTALLED_ERROR='no list'
+  run_tty r y -- "$harness" apply
+  assert_status 0
+  assert_contains "$out" "could not tell which apps the installed casks provide"
+  assert_contains "$out" "Error: no list"
+  assert_not_contains "$out" "can't"
+  [[ $(brew_bundle_stdin 1) == 'cask "example-app"' ]] || fail "shared bundle: $(brew_bundle_stdin 1)"
+  assert_not_installed
+}
+
 test_takeover_is_asked_by_setups_install_everything() {
   listed_in shared
   example_app 5.2.0 5.3.0
