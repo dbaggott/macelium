@@ -124,7 +124,7 @@ func TestShareableWithTheRestOfTheSetting(t *testing.T) {
 		{"other", settings.Domain{"path": "file:///Users/sam/Code/"}, false},
 		{"other", settings.Domain{"path": "file:///Users/Shared/"}, true},
 		{"other", settings.Domain{"path": []byte("x")}, false},
-		{"other", settings.Domain{}, true},
+		{"other", settings.Domain{}, false},
 		{"home", settings.Domain{"path": "file:///Users/sam/"}, true},
 		{"file:///Users/sam/", settings.Domain{}, false},
 	} {

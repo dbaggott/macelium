@@ -46,7 +46,7 @@ func (e Entry) IgnoreKey() string {
 }
 
 // Shareable reports whether current, this Mac's value of the setting in its
-// domain d, can go to every Mac: neither it nor the rest of the setting
+// domain d, can go to every Mac: it has the rest of the setting, and neither
 // holds this Mac's home folder where a declaration can't write it as a ~.
 func (e Entry) Shareable(current settings.Setting, d settings.Domain) bool {
 	if current.NamesHome() {
@@ -56,7 +56,7 @@ func (e Entry) Shareable(current settings.Setting, d settings.Domain) bool {
 		return true
 	}
 	rest, expressible := settings.Setting{Domain: e.Domain, Key: e.Rest.Key, Type: "string"}.Current(d)
-	return expressible && (rest == nil || !rest.NamesHome())
+	return expressible && rest != nil && !rest.NamesHome()
 }
 
 // Changed reports whether current, this Mac's value of the setting as
