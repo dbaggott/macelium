@@ -4,8 +4,25 @@
 # failed. Each test's output is printed whole, above its result, in the order
 # the tests are found, once it and every test before it have ended.
 #
-# Usage: tests/run.sh [<name pattern>]
+# --shard=<k>/<n> runs the kth of n shares of those tests, dealt out in turn,
+# so a file's slow tests are spread over the shares.
+#
+# Usage: tests/run.sh [--shard=<k>/<n>] [<name pattern>]
 set -uo pipefail
+
+shard=1 shards=1
+if [[ ${1:-} == --shard=* ]]; then
+  if [[ ! $1 =~ ^--shard=([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+    echo "tests/run.sh: $1 is not --shard=<k>/<n>, with k from 1 to n" >&2
+    exit 2
+  fi
+  shard=${BASH_REMATCH[1]} shards=${BASH_REMATCH[2]}
+  shift
+fi
+if (($# > 1)) || [[ ${1:-} == -* ]]; then
+  echo "usage: tests/run.sh [--shard=<k>/<n>] [<name pattern>]" >&2
+  exit 2
+fi
 
 tests_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # The tests run macelium and its test build as this checkout builds them.
@@ -37,10 +54,11 @@ run_test() {
   echo $? >"$2/$3.status.part" && mv "$2/$3.status.part" "$2/$3.status"
 }
 
-files=() names=()
+files=() names=() found=0
 for file in "$tests_dir"/test_*.sh; do
   for name in $(bash -c 'source "$1"; declare -F' _ "$file" | awk '$3 ~ /^test_/ { print $3 }'); do
     [[ -z $pattern || $name == *$pattern* ]] || continue
+    ((found++ % shards == shard - 1)) || continue
     files+=("$file") names+=("$name")
   done
 done

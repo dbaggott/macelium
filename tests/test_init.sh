@@ -527,9 +527,12 @@ test_init_end_of_file_after_a_partly_typed_name_stops_with_nothing_written() {
   [[ ! -e $repo ]] || fail "it wrote $repo"
 }
 
-test_ci_checks_step_has_a_timeout() {
-  awk '/- name: Run the checks/ { step = 1; next } step && /- name:/ { exit } step && /timeout-minutes:/ { found = 1 } END { exit !found }' \
-    "$root/.github/workflows/ci.yml" || fail "Run the checks has no timeout-minutes"
+test_ci_checks_steps_have_a_timeout() {
+  local step
+  for step in "Run the static checks" "Run the Go tests" "Run the shell tests"; do
+    awk -v name="- name: $step" 'index($0, name) { step = 1; next } step && /^ *- / { exit } step && /timeout-minutes:/ { found = 1 } END { exit !found }' \
+      "$root/.github/workflows/ci.yml" || fail "$step has no timeout-minutes"
+  done
 }
 
 # A chezmoi setup that is not macelium's is refused before any prompt or
