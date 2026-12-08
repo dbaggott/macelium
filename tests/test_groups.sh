@@ -130,6 +130,31 @@ installs_every_file() {
 }
 test_groups_one_answer_installs_every_file_this_mac_lacks() { in_both installs_every_file; }
 
+# One target is chezmoi's alone to report, and the app's check reports the other.
+installs_an_apps_files() {
+  make_state macelium.conf $'contract 1\n' apps/one/targets $'~/.a\n~/.b\n' apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' \
+    apps/one/check $'[[ -e $HOME/.b ]] && exit 0\nprintf \'~/.b\\tb is missing\\n\'\nexit 2\n'
+  export STUB_CHEZMOI_STATUS=$' A .a\nDA .b\n'
+  run plan
+  assert_order "$out" "── Apps ─" "In state, not on this Mac (2)"
+  assert_not_contains "$out" "Different on this Mac"
+  run_as r y
+  assert_status 0
+  assert_order "$out" "In state, not on this Mac (2)" "one: b is missing" "one:  A .a" "Install both  r" "Ignore both on this Mac  i" "── Ready to apply"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.b $HOME/.a"
+}
+test_groups_one_answer_installs_every_file_this_mac_lacks_that_an_app_lists() { in_both installs_an_apps_files; }
+
+test_groups_a_missing_file_with_a_value_saved_for_this_mac_only_is_asked_about_alone() {
+  make_state macelium.conf $'contract 1\n' apps/one/targets $'~/.a\n' apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' \
+    apps/one/drop-local $'true\n' apps/one/check $'printf \'~/.a\\ta differs\\tred\\t\\tgreen\\n\'\nexit 2\n'
+  export STUB_CHEZMOI_STATUS=$' A .a\n'
+  run_tty s -- "$tool" apply
+  assert_status 0
+  assert_order "$out" "one: a differs (asked on its own)" "Use green, saved for this Mac only  o" "Use red, and save it for this Mac only  l"
+  assert_not_contains "$out" "Remove this file"
+}
+
 runs_the_jobs() {
   # shellcheck disable=SC2016 # expanded when the hook runs
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' apps/one/after-apply $'echo "hook one ran" >>"$STUB_LOG"\n'
