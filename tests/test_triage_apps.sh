@@ -80,12 +80,10 @@ test_triage_apps_adopts_for_all_macs_with_adopt_in_one_commit_of_what_it_changed
   export_author
   local before
   before=$(remote_commits)
-  run_tty e m y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" apply
   assert_status 0
   # A two-field line shows its summary only, as before values were added.
-  assert_order "$out" "1.   one: the thing differs" "1 of 1 · Apps" "Use the current value, and save it for this Mac only  l" \
-    "Use the current value, and save it in state  m" "Skip for now  s"
-  assert_not_contains "$out" "Current value"
+  assert_order "$out" "1.   one: the thing differs" "❯ one: the thing differs   save in state" "✔ 1 save in state"
   assert_not_contains "$out" "→"
   assert_contains "$STUB_LOG" "adopt thing in $state with $state"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -116,7 +114,7 @@ test_triage_apps_runs_the_hooks_watching_what_an_adoption_for_all_macs_changed_a
   assert_status 0
   echo mine >"$HOME/one"
   : >"$STUB_LOG"
-  run_tty e m y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Pushing" "==> Apps hooks" "Apply complete"
   assert_contains "$STUB_LOG" "hook one ran"
@@ -138,7 +136,7 @@ test_triage_apps_runs_no_hook_and_leaves_them_pending_when_an_adoption_deletes_a
   assert_status 0
   echo mine >"$HOME/one"
   : >"$STUB_LOG"
-  run_tty e m y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" apply
   assert_status 0
   [[ -z $(git --git-dir="$sandbox/state.git" show HEAD:config/two 2>/dev/null) ]] || fail "config/two was not deleted"
   assert_not_contains "$STUB_LOG" "hook one ran"
@@ -152,9 +150,9 @@ test_triage_apps_leaves_hooks_pending_before_an_adoption_pending_after_it() {
   watching_apps
   export_author
   echo mine >"$HOME/one"
-  run_tty e s m y y -- "$tool" apply
+  run_tty m s y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "1.   run one, two (not run on this machine yet)" "2.   one: the thing differs" "1 of 2 · Apps" "2 of 2 · Apps"
+  assert_order "$out" "1.   one: the thing differs" "── To run on this Mac (1)" "1.   run one, two (not run on this machine yet)" "Run it  r" "✔ Skip for now"
   assert_not_contains "$STUB_LOG" "hook one ran"
   assert_not_contains "$STUB_LOG" "hook two ran"
   run plan
@@ -166,7 +164,7 @@ test_triage_apps_adopts_for_this_mac_only_with_adopt_local_and_commits_nothing()
   adopting_app
   local before
   before=$(remote_commits)
-  run_tty e l y -- "$tool" apply
+  run_tty e l '' y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "adopt-local thing in $state"
   assert_not_contains "$STUB_LOG" "adopt thing"
@@ -185,7 +183,7 @@ local_app() {
 
 test_triage_apps_lists_the_files_adopt_local_lists_as_written_on_this_mac_only() {
   local_app $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\necho /tmp/one-elsewhere >>"$MACELIUM_WRITTEN"\n'
-  run_tty e l y -- "$tool" apply
+  run_tty e l '' y -- "$tool" apply
   assert_status 0
   assert_order "$out" "one: adopt-local thing" "Wrote $HOME/.config/one.local" "Wrote /tmp/one-elsewhere" \
     "Written on this Mac only: $HOME/.config/one.local, /tmp/one-elsewhere"
@@ -193,7 +191,7 @@ test_triage_apps_lists_the_files_adopt_local_lists_as_written_on_this_mac_only()
 
 test_triage_apps_leaves_the_stdout_of_adopt_local_on_the_terminal_and_lists_none_of_it() {
   local_app $'echo "kept the thing"\necho "~/.config/one-said"\necho /tmp/one-said\necho "~/.config/one.local" >>"$MACELIUM_WRITTEN"\n'
-  run_tty e l y -- "$tool" apply
+  run_tty e l '' y -- "$tool" apply
   assert_status 0
   # shellcheck disable=SC2088 # the line as the script printed it
   assert_order "$out" "one: adopt-local thing" "kept the thing" "~/.config/one-said" "/tmp/one-said" \
@@ -204,7 +202,7 @@ test_triage_apps_leaves_the_stdout_of_adopt_local_on_the_terminal_and_lists_none
 
 test_triage_apps_stops_at_an_adopt_local_that_fails_and_still_lists_what_it_listed() {
   local_app $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\nexit 3\n'
-  run_tty e l y -- "$tool" apply
+  run_tty e l '' y -- "$tool" apply
   assert_status 1
   assert_order "$out" "stopped: couldn't save what this Mac keeps for itself" "exited 3" "── Not run (1)"
   assert_order "$out" "Wrote $HOME/.config/one.local" "Written on this Mac only: $HOME/.config/one.local"
@@ -217,7 +215,7 @@ test_triage_apps_leaves_the_output_of_adopt_on_the_terminal_and_gives_it_no_list
   export_author
   # Not even one from the environment macelium runs in.
   export MACELIUM_WRITTEN=$sandbox/elsewhere
-  run_tty e m y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" apply
   assert_status 0
   # shellcheck disable=SC2088 # the line as the script printed it
   assert_order "$out" "one: adopt thing" "~/.config/one-adopted" "adopted the thing" "MACELIUM_WRITTEN=unset"
@@ -290,7 +288,7 @@ test_triage_apps_a_target_listed_by_an_app_with_no_adopt_stays_a_dotfile() {
   git -C "$state" push -q
   run plan
   assert_status 2
-  assert_order "$out" "── Files (1)" "1.   ~/.config/app/greeting   edited on this Mac"
+  assert_order "$out" "── Files ─" "1.   ~/.config/app/greeting   edited on this Mac"
   assert_not_contains "$out" "  one: MM"
 }
 
@@ -332,7 +330,7 @@ example_overridden() {
   make_state
   mkdir -p "$HOME/.config/macelium-example"
   echo hello >"$HOME/.config/macelium-example/greeting"
-  run_tty r y -- "$tool" apply
+  run_tty r r y -- "$tool" apply
   [[ $(cat "$(live_color)") == blue ]] || fail "after the hooks ran, the color is $(cat "$(live_color)")"
   echo red >"$(live_color)"
   echo green >"$(local_color)"
@@ -353,7 +351,7 @@ test_example_app_reports_no_item_once_its_hooks_ran() {
   make_state
   mkdir -p "$HOME/.config/macelium-example"
   echo hello >"$HOME/.config/macelium-example/greeting"
-  run_tty r y -- "$tool" apply
+  run_tty r r y -- "$tool" apply
   assert_status 0
   run plan
   assert_status 0
@@ -439,7 +437,7 @@ test_example_app_adopts_the_greeting_into_the_chezmoi_data() {
   make_state
   mkdir -p "$HOME/.config/macelium-example"
   echo hello >"$HOME/.config/macelium-example/greeting"
-  run_tty r y -- "$tool" apply
+  run_tty r r y -- "$tool" apply
   echo "hi there" >"$HOME/.config/macelium-example/greeting"
   export STUB_CHEZMOI_STATUS=$'MM .config/macelium-example/greeting\n'
   export_author
@@ -454,23 +452,21 @@ test_example_app_adopts_the_greeting_into_the_chezmoi_data() {
 test_triage_apps_offers_no_adoption_for_all_macs_of_an_overridden_value_without_drop_local() {
   apps_state apps/one/check $'printf \'k\\tk differs\\tred\\tblue\\tgreen\\n\'\nexit 2\n' \
     apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' apps/one/after-apply $'true\n'
-  run_tty e s s -- "$tool" apply
+  run_tty s s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "2 of 2 · Apps" "  Saved in state            blue   (apps/one)" \
+  assert_order "$out" "1 of 1 · Apps" "  Saved in state            blue   (apps/one)" \
     "Use green, saved for this Mac only  o" "Use red, and save it for this Mac only  l"
   assert_not_contains "$out" "save it in state"
 }
 
-# The hooks, pending, are item 1.
 test_triage_apps_a_value_only_this_mac_has_is_saved_or_skipped() {
   apps_state apps/one/check $'printf \'color\\tthe color is red\\tred\\t\\t\\n\'\nexit 2\n' \
     apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' apps/one/after-apply $'true\n'
-  run_tty e s s -- "$tool" apply
+  run_tty e s '' s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "2 of 2 · Apps" "  Current value   red" "Use red, and save it for this Mac only  l" \
-    "Use red, and save it in state  m" "Skip for now  s"
-  assert_not_contains "$out" "Saved in state"
-  assert_not_contains "$out" ", saved in state"
+  assert_order "$out" "On this Mac, not in state (1)" "one: the color is red" "Add it to state  m" "Keep it on this Mac only  l" "Decide each  e" \
+    "❯ one: the color is red   skip for now"
+  assert_not_contains "$out" "from state"
 }
 
 test_triage_apps_an_item_a_check_reports_can_be_ignored() {

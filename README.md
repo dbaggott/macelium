@@ -41,7 +41,7 @@ brew install dbaggott/tap/macelium && macelium setup
 | :--- | :--- |
 | `macelium setup` | Captures this Mac into a new state repo or sets it up from an existing one, scanning files for secrets with gitleaks before committing or pushing. Pass `<owner>/<repo>` or a git URL to skip the questions about where the state repo is, and a `<path>` after it for where its clone is or goes. |
 | `macelium plan [--notify]` | Shows how this Mac differs from your state repo without changing anything. With `--notify`, checks only when due on this Mac's schedule and posts a macOS notification if drift is found. |
-| `macelium apply` | Walks through drift one section at a time so you can update this Mac, adopt changes into the state repo for all Macs, keep a local overlay on this Mac alone, ignore, or skip (see [Triage in `apply`](#triage-in-apply)). |
+| `macelium apply` | Walks through drift one section at a time, one group at a time, so you can update this Mac, adopt changes into the state repo for all Macs, keep a local overlay on this Mac alone, ignore, or skip (see [Triage in `apply`](#triage-in-apply)). |
 | `macelium config [<setting> [<value>]]` | Shows or sets local settings for this Mac alone in `~/.config/macelium/config` (currently `schedule`). `macelium config ignored` shows what this Mac ignores, and undoes it. Shared settings for all Macs live in your state repo's `macelium.conf`. |
 
 > **Tip:** Run `chezmoi cd` from anywhere to open a shell directly inside your local state repo clone (stored in `~/.local/share/macelium/<repo>` by default).
@@ -75,6 +75,33 @@ If a push still fails, your commit is kept. The next `apply` or `setup` offers t
 
 `macelium apply` walks through each section with drift (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`), and asks what you want for each item: what the state repo should say, and what this Mac should do. Below, `macelium-state` stands for your state repo's name.
 
+A section starts with how many of its items are already settled, then asks about each group of the rest apart, so one answer never decides another group:
+
+```
+── Homebrew ────────────────────────────────────────────────
+  71 shared · 3 on this Mac only · 2 ignored
+
+On this Mac, not in macelium-state (12)
+  …
+    Add all 12 to macelium-state  m
+    Keep all 12 on this Mac only  l
+    Decide each  e
+    Skip for now  s
+```
+
+| Group | One answer for all of it | Each item's, in `Decide each` |
+| :--- | :--- | :--- |
+| On this Mac, not in `macelium-state` | Add, or keep on this Mac only | The same, or uninstall |
+| Apps you installed yourself | Add, keep on this Mac only (both let Homebrew manage them), or ignore | The same |
+| In `macelium-state`, not on this Mac | Install, or ignore | The same, or remove from `macelium-state` |
+| Different on this Mac | Update this Mac, or update `macelium-state` | The same, or save for this Mac only |
+
+* **Decide each** is one list: `↑` / `↓` move, a letter sets the row's answer, and `Enter` confirms them all. A letter the item can't have does nothing: an App Store app, or a formula that another package needs, can't be uninstalled, and macelium itself is always shared. Files are shown one at a time instead, with their diffs.
+* **An answer that some items can't have** says how many it covers, and goes through the others one at a time. Updating `macelium-state` never includes something whose saving would remove a line there for all your Macs.
+* **Asked on its own:** a file `macelium-state` doesn't have, or one this Mac had before macelium wrote it; chezmoi's config, when it is out of date; a guard hook you changed; something that has drifted from what you saved for this Mac only; and an app that Homebrew can't simply take over, or that matches its cask by file name alone.
+
+After the sections, one question covers what is waiting to run on this Mac, such as app hooks and chezmoi scripts, and another the Homebrew upgrades. The choices below are those of an item asked about on its own.
+
 **Something with a value**, such as a macOS setting, a `mise` version or a package's options, shows the current value and each saved one, with the file it is saved in:
 
 ```
@@ -95,7 +122,7 @@ Using the value in `macelium-state`, or saving one there, deletes the one saved 
 **A package, tap, app or VS Code extension** is named in its choices, as in "Install this app":
 
 * **Install this package:** Installs what your `Brewfile` or `Brewfile.local` lists and this Mac doesn't have.
-* **Uninstall this package:** Removes a package, tap or VS Code extension that neither lists. The choice that updates a whole section at once never does.
+* **Uninstall this package:** Removes a package, tap or VS Code extension that neither lists. Only `Decide each` offers it for a package in a group.
 * **Add this package to `macelium-state`**, or **Keep this package on this Mac only:** Lists it in your shared `Brewfile`, or in `Brewfile.local`.
 * **Add this app to `macelium-state`, and let Homebrew manage it**, or **Let Homebrew manage this app, on this Mac only:** The same for an app you installed by hand. Homebrew takes it over once it's listed, leaving your copy in place. If your copy is a different version that doesn't update itself, `apply` asks right away whether to replace it or keep it, and skipping that question leaves the app unlisted.
 * **Ignore this package on this Mac:** For something in your shared `Brewfile` that this Mac doesn't have, leaves it out on this Mac. Your other Macs still get it. For an app you installed by hand, stops suggesting it. That is for an app Homebrew shouldn't take over: the cask is a different app of the same name, you keep a version Homebrew doesn't have, or someone else manages the app, such as your employer. What you ignore is recorded in `~/.config/macelium/ignored`, or for a `mise` tool in `disable_tools` in `~/.config/mise/config.local.toml`, and stays ignored when another Mac adds it to `macelium-state` or removes it, until you undo it. An app you installed by hand stays ignored however you get it later, unless Homebrew installs it, and its entries are left out of what Homebrew installs, so Homebrew doesn't take it over.
@@ -135,7 +162,7 @@ Use `↑` / `↓` and `Enter` (or press a choice's shortcut letter) to navigate 
 
 ### What `plan` shows
 
-`macelium plan` previews everything `apply` will ask about — grouped by section (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`), followed by available Homebrew upgrades and a summary tally (`Plan: 2 to change, 1 to upgrade, 0 undecided.`). Run `macelium apply` to inspect diffs and resolve each item.
+`macelium plan` previews everything `apply` will ask about — by section (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`) and by the same groups, followed by what is waiting to run, available Homebrew upgrades and a summary tally (`Plan: 2 to change, 1 to upgrade, 0 undecided.`). Run `macelium apply` to inspect diffs and resolve each item.
 
 * **Apps you installed by hand:** The `Homebrew` section lists each app in `/Applications` that you downloaded yourself and Homebrew has a cask for, as `app Example App (cask example-app)`. macelium never deletes one unless you choose to replace it. To match them, macelium fetches Homebrew's [public cask list](https://formulae.brew.sh/api/cask.json), at most once a day, and sends nothing about this Mac. Offline, it uses its last copy, and tries again after an hour.
 * **Homebrew packages:** The `Homebrew` section lists each cask, tap and formula that isn't in your `Brewfile` or `Brewfile.local`, however those name it: by an alias, an old name or with its tap. A formula you installed yourself is listed even when another package needs it, and then can't be uninstalled from `apply`. One that Homebrew installed only as a dependency never is. A line added for a package keeps the options it is installed with, such as `args:`, `link:` and `restart_service:`.

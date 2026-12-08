@@ -324,7 +324,8 @@ func dotfileOf(env *component.Env, path string) component.Ignored {
 // the state repo's nil when it declares no value. What can be done is what
 // the app has a script for. Its adopt writes the state repo, for
 // a target only when it is a file edited on this Mac; adopt-local records
-// this Mac's value, for a target only when the check reports it; after-apply,
+// this Mac's value, for a target only when the check reports it and this Mac
+// has the file, or a value saved for it; after-apply,
 // or for a target chezmoi apply, gives this Mac the declared one; and
 // drop-local deletes its override. What a check reports is ignored as the
 // app's item, and any other target as a file.
@@ -391,6 +392,8 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *Tar
 			}
 		}
 	}
+	// With a value saved for this Mac only, the item is that value, not the file.
+	mac.Absent = target != nil && status[1] == 'A' && mac.Exception == nil
 	if c.items == nil {
 		c.items = map[string]appItem{}
 	}

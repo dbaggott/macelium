@@ -19,13 +19,12 @@ import (
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
-// apply goes through what differs a section at a time: one per component
-// with items to decide, each with its own choice to update this Mac from
-// the state repo for all of them, decide each separately, or skip them. An item with no
-// safe restore is asked about on its own either way, and a silent one, such
-// as a missing guard hook, is never asked about. An item's question has no
-// default unless its item restores by default. The upgrades are a question
-// of their own, and nothing runs until the go-ahead.
+// apply goes through what differs a section at a time, one per component with
+// items to decide. Each group of a section (reconcile.Group) has a question of
+// its own, with one answer for the whole group, or a list to decide each, and
+// an item in no group is asked about on its own. The jobs, then the upgrades,
+// are a question each. A silent item, such as a missing guard hook, is never
+// asked about. Nothing runs until the go-ahead.
 
 // section is a component's items that apply asks about together.
 type section struct {
@@ -65,12 +64,16 @@ func itemsPhrase(component string, n int) string {
 }
 
 // sections returns the items apply asks about, a section per component in
-// registry order, and the silent ones, which it does not.
-func sections(items []component.Item) (secs []section, silent []component.Item) {
+// registry order, the jobs, and the silent items, which it does not ask about.
+func sections(items []component.Item) (secs []section, jobs, silent []component.Item) {
 	byComponent := map[string]int{}
 	for _, item := range items {
 		if item.Silent {
 			silent = append(silent, item)
+			continue
+		}
+		if reconcile.GroupOf(item) == reconcile.Jobs {
+			jobs = append(jobs, item)
 			continue
 		}
 		i, ok := byComponent[item.Component]
@@ -81,7 +84,7 @@ func sections(items []component.Item) (secs []section, silent []component.Item) 
 		}
 		secs[i].items = append(secs[i].items, item)
 	}
-	return secs, silent
+	return secs, jobs, silent
 }
 
 // upgradeItems returns the upgrades the checks found, which run as part of
@@ -101,8 +104,9 @@ func (s *Session) upgradeItems() []component.Item {
 }
 
 // overview returns apply's one line of what differs: each section's count,
-// the silent installs and the upgrades, then each Summarizer's sentence.
-func (s *Session) overview(secs []section, silent []component.Item, upgrades int) string {
+// the silent installs, the jobs and the upgrades, then each Summarizer's
+// sentence.
+func (s *Session) overview(secs []section, jobs, silent []component.Item, upgrades int) string {
 	var parts []string
 	for _, sec := range secs {
 		verb := " differ"
@@ -125,6 +129,12 @@ func (s *Session) overview(secs []section, silent []component.Item, upgrades int
 		} else {
 			parts = append(parts, itemsPhrase(c, installs[c])+" need installing")
 		}
+	}
+	switch n := len(jobs); {
+	case n == 1:
+		parts = append(parts, "1 job to run")
+	case n > 1:
+		parts = append(parts, strconv.Itoa(n)+" jobs to run")
 	}
 	switch {
 	case upgrades == 1:
@@ -318,11 +328,20 @@ func (s *Session) listLine(item component.Item) []string {
 	return []string{item.Summary}
 }
 
-// decide goes through each section, then decides the silent items without
-// asking. ok is false when apply is to stop, with status its exit status.
-func (s *Session) decide(secs []section, silent []component.Item) (decisions []component.Decision, status int, ok bool) {
+// decide goes through each section, then the jobs, then decides the silent
+// items without asking. ok is false when apply is to stop, with status its exit
+// status.
+func (s *Session) decide(secs []section, jobs, silent []component.Item) (decisions []component.Decision, status int, ok bool) {
 	for _, sec := range secs {
 		d, ok := s.decideSection(sec)
+		if !ok {
+			return nil, 1, false
+		}
+		decisions = append(decisions, d...)
+	}
+	if len(jobs) > 0 {
+		s.printJobs(jobs)
+		d, ok := s.askGroup(reconcile.Jobs, jobs)
 		if !ok {
 			return nil, 1, false
 		}
@@ -336,54 +355,134 @@ func (s *Session) decide(secs []section, silent []component.Item) (decisions []c
 	return decisions, 0, true
 }
 
-// decideSection lists a section's items, then asks whether to update this
-// Mac from the state repo for each that has a safe restore, update the
-// state repo from this Mac for each that can be adopted for all Macs
-// without removing anything shared, ignore each new one that can be, decide
-// each separately, or skip them all. An item in no set offered is
-// asked about on its own unless the section is skipped, and one with
-// nothing to choose is skipped without asking. With no set, it goes
-// straight through the items.
+// decideSection lists and asks about each of a section's groups in turn, then
+// about the items asked about on their own.
 func (s *Session) decideSection(sec section) ([]component.Decision, bool) {
-	s.printSection(sec)
-	askable := sec.askable()
-	bulk := s.bulkChoices(sec)
+	s.printSectionHead(sec)
 	var decisions []component.Decision
-	for _, item := range sec.items {
+	for _, g := range reconcile.SectionGroups {
+		if items := sec.in(g); len(items) > 0 {
+			s.printGroup(g, items)
+			d, ok := s.askGroup(g, items)
+			if !ok {
+				return nil, false
+			}
+			decisions = append(decisions, d...)
+		}
+	}
+	s.printAlone(sec)
+	var ask []component.Item
+	for _, item := range sec.in(reconcile.Alone) {
 		if len(reconcile.Offers(item)) == 1 {
 			decisions = append(decisions, component.Decision{Item: item})
+		} else {
+			ask = append(ask, item)
 		}
 	}
-	ask := askable
-	if len(bulk) > 0 {
-		// Each bulk choice decides its set, and goes through the rest.
-		options := append(bulk,
-			bulkChoice{decideEach, func(component.Item) (d component.Decision, ok bool) { return d, false }},
-			bulkChoice{term.Choice{Label: "Skip for now", Key: 's'}, func(item component.Item) (component.Decision, bool) { return component.Decision{Item: item}, true }})
-		menu := term.Menu{Default: term.NoDefault}
-		for _, o := range options {
-			menu.Choices = append(menu.Choices, o.choice)
-		}
-		i, ok := s.pickOrStop(menu)
-		if !ok {
-			return nil, false
-		}
-		ask = nil
-		for _, item := range askable {
-			if d, ok := options[i].decide(item); ok {
-				decisions = append(decisions, d)
-			} else {
-				ask = append(ask, item)
+	d, ok := s.askEach(ask)
+	return append(decisions, d...), ok
+}
+
+// in returns the section's items in a group.
+func (sec section) in(g reconcile.Group) []component.Item {
+	return slices.DeleteFunc(slices.Clone(sec.items), func(item component.Item) bool { return reconcile.GroupOf(item) != g })
+}
+
+// areSettings reports whether a group's items are macOS settings.
+func areSettings(items []component.Item) bool { return items[0].Noun == component.Setting }
+
+// askGroup asks for one answer for a group's items, or to decide each, or skip
+// them all. An answer decides the items it covers, and the rest are asked
+// about one at a time.
+func (s *Session) askGroup(g reconcile.Group, items []component.Item) ([]component.Decision, bool) {
+	keys := g.GroupAnswers(items)
+	menu := term.Menu{Default: term.NoDefault}
+	for _, key := range keys {
+		n, bothSides := 0, false
+		for _, item := range items {
+			if _, ok := reconcile.Covers(item, key); ok {
+				n++
+				bothSides = bothSides || s.bothSides(item)
 			}
 		}
+		label := g.GroupLabel(key, s.stateRepoName(), n, len(items), areSettings(items))
+		if bothSides && key == 'r' {
+			label += " (" + ui.WarnSign + " " + losesEdits(reconcile.Follow, s.stateRepoName()) + ")"
+		} else if bothSides && key == 'm' {
+			label += " (" + ui.WarnSign + " " + losesEdits(reconcile.Share, s.stateRepoName()) + ")"
+		}
+		menu.Choices = append(menu.Choices, s.choice(label, key))
 	}
-	for i, item := range ask {
-		d, ok := s.askItem(item, reconcile.Offers(item), i+1, len(ask))
+	menu.Choices = append(menu.Choices, decideEach, term.Choice{Label: "Skip for now", Key: 's'})
+	i, ok := s.pickOrStop(menu)
+	if !ok {
+		return nil, false
+	}
+	if menu.Choices[i].Key == decideEach.Key {
+		return s.decideRows(g, items)
+	}
+	var decisions []component.Decision
+	var rest []component.Item
+	for _, item := range items {
+		if d, ok := reconcile.Covers(item, menu.Choices[i].Key); ok {
+			decisions = append(decisions, d)
+		} else {
+			rest = append(rest, item)
+		}
+	}
+	d, ok := s.askEach(rest)
+	return append(decisions, d...), ok
+}
+
+// decideRows asks for an answer for each of a group's items, in one list, but
+// for a file or a script, which has a screen of its own, with its diff.
+func (s *Session) decideRows(g reconcile.Group, items []component.Item) ([]component.Decision, bool) {
+	var rows, screens []component.Item
+	for _, item := range items {
+		if item.Target != "" {
+			screens = append(screens, item)
+		} else {
+			rows = append(rows, item)
+		}
+	}
+	var decisions []component.Decision
+	if len(rows) > 0 {
+		var list term.AnswerList
+		offered := ""
+		for _, item := range rows {
+			allowed, start := g.Row(item)
+			offered += allowed
+			list.Rows = append(list.Rows, term.AnswerRow{Item: g.Name(item), Allowed: allowed, Start: start})
+		}
+		for _, a := range g.RowAnswers(s.shownRepoName(), areSettings(rows)) {
+			if strings.IndexByte(offered, a.Key) >= 0 {
+				list.Answers = append(list.Answers, term.Answer{Key: a.Key, Hint: a.Hint, Label: a.Label, Color: sideColor(a.Key)})
+			}
+		}
+		answers, ok := s.each(list)
+		if !ok {
+			s.printStopped("no answer")
+			return nil, false
+		}
+		for i, item := range rows {
+			d, _ := reconcile.Pick(item, answers[i])
+			decisions = append(decisions, d)
+		}
+	}
+	d, ok := s.askEach(screens)
+	return append(decisions, d...), ok
+}
+
+// askEach asks about items one at a time.
+func (s *Session) askEach(items []component.Item) ([]component.Decision, bool) {
+	var decisions []component.Decision
+	for i, item := range items {
+		d, ok := s.askItem(item, reconcile.Offers(item), i+1, len(items))
 		if !ok {
 			return nil, false
 		}
 		if item, choices, asks := reconcile.OnceAdded(d); asks {
-			if d, ok = s.askItem(item, choices, i+1, len(ask)); !ok {
+			if d, ok = s.askItem(item, choices, i+1, len(items)); !ok {
 				return nil, false
 			}
 		}
@@ -392,121 +491,103 @@ func (s *Session) decideSection(sec section) ([]component.Decision, bool) {
 	return decisions, true
 }
 
-// askable returns the section's items with a choice to make.
-func (sec section) askable() []component.Item {
-	return slices.DeleteFunc(slices.Clone(sec.items), func(item component.Item) bool { return len(reconcile.Offers(item)) == 1 })
-}
-
-// bulkChoice is a section's choice for several of its items: decide returns
-// its decision for one, or false for one it leaves to be asked about.
-type bulkChoice struct {
-	choice term.Choice
-	decide func(component.Item) (component.Decision, bool)
-}
-
-// bulkChoices returns the section's bulk choices that decide any item, and,
-// for ignoring, two or more.
-func (s *Session) bulkChoices(sec section) []bulkChoice {
-	askable, repo := sec.askable(), s.stateRepoName()
-	var out []bulkChoice
-	for _, b := range []struct {
-		decide func(component.Item) (component.Decision, bool)
-		as     component.Outcome
-		least  int
-	}{{reconcile.BulkUpdate, reconcile.Follow, 1}, {reconcile.BulkShare, reconcile.Share, 1}, {reconcile.BulkIgnore, reconcile.Ignore, 2}} {
-		var items []component.Item
-		for _, item := range askable {
-			if _, ok := b.decide(item); ok {
-				items = append(items, item)
-			}
+// printSection prints a section as apply lists it: its heading, its groups,
+// and the items in none.
+func (s *Session) printSection(sec section) {
+	s.printSectionHead(sec)
+	for _, g := range reconcile.SectionGroups {
+		if items := sec.in(g); len(items) > 0 {
+			s.printGroup(g, items)
 		}
-		if len(items) < b.least {
+	}
+	s.printAlone(sec)
+}
+
+// printSectionHead prints a section's rule, and how many of its items need no
+// decision, by how this Mac treats them. The guard hooks, which are no shared
+// state, have no counts.
+func (s *Session) printSectionHead(sec section) {
+	s.ui().Rule(sectionTitle(sec.component))
+	counts := map[component.Treatment]int{}
+	for _, c := range s.components {
+		if c.Name() != sec.component || c.Name() == "guard" {
 			continue
 		}
-		adds := !slices.ContainsFunc(items, func(item component.Item) bool { return !reconcile.IsNew(item) })
-		label := bulkLabel(b.as, repo, itemNoun(sec.component), len(items), len(askable), adds, slices.ContainsFunc(items, s.bothSides))
-		out = append(out, bulkChoice{s.choice(label, map[component.Outcome]byte{reconcile.Follow: 'r', reconcile.Share: 'm', reconcile.Ignore: 'i'}[b.as]), b.decide})
+		for _, check := range c.Checks() {
+			for _, item := range check.Compared {
+				if item.Reconciled {
+					counts[item.Treatment()]++
+				}
+			}
+		}
 	}
-	return out
+	var parts []string
+	for _, t := range []struct {
+		as    component.Treatment
+		words string
+	}{{component.AsShared, "shared"}, {component.AsLocal, "on this Mac only"}, {component.AsIgnored, "ignored"}} {
+		if n := counts[t.as]; n > 0 {
+			parts = append(parts, strconv.Itoa(n)+" "+t.words)
+		}
+	}
+	if len(parts) > 0 {
+		s.println("  " + strings.Join(parts, " · "))
+	}
 }
 
-// printSection prints a section's rule and its list, a numbered row per
-// item: one with nothing to choose marked skipped, and, when the section
-// has a bulk choice, one it does not decide marked as asked on its own.
-// apply asks about the section after it; plan prints only it.
-func (s *Session) printSection(sec section) {
-	bulk := s.bulkChoices(sec)
-	s.ui().Rule(fmt.Sprintf("%s (%d)", sectionTitle(sec.component), len(sec.items)))
-	rows := make([][]string, len(sec.items))
-	for i, item := range sec.items {
-		cols := s.listLine(item)
-		decides := func(b bulkChoice) bool { _, ok := b.decide(item); return ok }
-		switch {
-		case len(reconcile.Offers(item)) == 1:
+// printGroup prints a group's heading, after a blank line, and its items.
+func (s *Session) printGroup(g reconcile.Group, items []component.Item) {
+	heading := fmt.Sprintf("%s (%d)", g.Heading(s.stateRepoName()), len(items))
+	s.println("\n" + s.ui().Strong(heading))
+	s.printNumbered(items, func(item component.Item) []string {
+		if _, _, described := s.describe(item); described {
+			return s.listLine(item)
+		}
+		return []string{g.Name(item)}
+	})
+}
+
+// printAlone prints a section's items in no group, after a blank line: each
+// marked as asked on its own, or as skipped when it has nothing to choose.
+func (s *Session) printAlone(sec section) {
+	items := sec.in(reconcile.Alone)
+	if len(items) == 0 {
+		return
+	}
+	s.println()
+	s.printNumbered(items, func(item component.Item) []string {
+		if len(reconcile.Offers(item)) == 1 {
 			// Its summary says why there is nothing to choose, and what to
 			// do instead.
-			cols = []string{item.Summary + " (skipped)"}
-		case len(bulk) > 0 && !slices.ContainsFunc(bulk, decides):
-			cols[len(cols)-1] += " (asked on its own)"
+			return []string{item.Summary + " (skipped)"}
 		}
-		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, cols...)
+		cols := s.listLine(item)
+		cols[len(cols)-1] += " (asked on its own)"
+		return cols
+	})
+}
+
+// printNumbered prints a numbered row of columns for each item.
+func (s *Session) printNumbered(items []component.Item, cols func(component.Item) []string) {
+	rows := make([][]string, len(items))
+	for i, item := range items {
+		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, cols(item)...)
 	}
 	s.ui().Rows(rows)
+}
+
+// printJobs prints the jobs' rule and their list. apply asks about them after
+// it; plan prints only it.
+func (s *Session) printJobs(jobs []component.Item) {
+	s.ui().Rule(fmt.Sprintf("%s (%d)", reconcile.Jobs.Heading(s.stateRepoName()), len(jobs)))
+	s.printNumbered(jobs, s.listLine)
 }
 
 // printSilent prints the silent items, which apply installs without
 // asking, under a rule of their own, in a section's row style.
 func (s *Session) printSilent(silent []component.Item) {
 	s.ui().Rule(fmt.Sprintf("Installed without asking (%d)", len(silent)))
-	rows := make([][]string, len(silent))
-	for i, item := range silent {
-		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, s.listLine(item)...)
-	}
-	s.ui().Rows(rows)
-}
-
-// noun is the singular and plural of what a section's items are.
-type noun struct{ one, many string }
-
-// itemNoun is what a component's items are, as its section's choices name them.
-func itemNoun(component string) noun {
-	if names, ok := sectionNames[component]; ok {
-		return noun{names.one, names.many}
-	}
-	return noun{"item", "items"}
-}
-
-// bulkLabel is a section's choice of o, Follow, Share or Ignore, for n of its askable items: all of them, the only one, or n of them with
-// the others one at a time, naming where they land and, when bothSides, that
-// some is a file edited on both sides whose edits it loses. adds is whether
-// a Share's items are all new. repo is the state repo's name.
-func bulkLabel(o component.Outcome, repo string, items noun, n, askable int, adds, bothSides bool) string {
-	verb, where := "Update ", "on this Mac from "+repo
-	switch {
-	case o == reconcile.Ignore:
-		verb, where = "Ignore ", "on this Mac"
-	case o == reconcile.Share && adds:
-		verb, where = "Add ", "to "+repo
-	case o == reconcile.Share:
-		where = "in " + repo + " from this Mac"
-	}
-	what := "all " + strconv.Itoa(n) + " " + items.many
-	switch {
-	case n < askable && n == 1:
-		what = "1 " + items.one
-	case n < askable:
-		what = strconv.Itoa(n) + " " + items.many
-	case n == 1:
-		what = "this " + items.one
-	}
-	label := verb + what + " " + where
-	if n < askable {
-		label += ", and go through the other " + strconv.Itoa(askable-n)
-	}
-	if bothSides {
-		label += " (" + ui.WarnSign + " " + losesEdits(o, repo) + ")"
-	}
-	return label
+	s.printNumbered(silent, s.listLine)
 }
 
 // choice is a choice labelled label under key, in the color of the side it
@@ -747,8 +828,8 @@ func (s *Session) fileName(path string) string {
 	return filepath.Base(path)
 }
 
-// decideEach is the choice that opens a checklist.
-var decideEach = term.Choice{Label: "Decide each separately", Key: 'e'}
+// decideEach is the choice to answer for each item.
+var decideEach = term.Choice{Label: "Decide each", Key: 'e'}
 
 // askUpgrades lists the upgrades (printUpgrades) and asks whether to run them, defaulting
 // to upgrading them all, or which of them to run, in a checklist. It

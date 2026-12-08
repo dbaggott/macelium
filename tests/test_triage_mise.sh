@@ -53,11 +53,10 @@ test_triage_mise_adopts_a_missing_runtime_for_all_macs_in_its_source_then_conver
   export_author
   local before
   before=$(remote_commits)
-  run_tty e m y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── mise (1)" "go  1.23.0 (missing)" "1 of 1 · mise tool go" \
-    "Use 1.23, saved in state  r" "Remove this tool from state  m" "Ignore this tool on this Mac  i" \
-    "Skip for now  s" "Remove from state" "mise: go" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Apply complete"
+  assert_order "$out" "── mise ─" "go  1.23.0 (missing)" "Install it  r" "Ignore it on this Mac  i" \
+    "r install · i ignore · m remove · s skip" "remove from state" "Remove from state" "mise: go" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Apply complete"
   assert_order "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23" \
     "chezmoi apply --force $(shared_config)"
   assert_not_contains "$STUB_LOG" "re-add"
@@ -76,7 +75,7 @@ test_triage_mise_refuses_all_macs_when_the_global_configs_source_is_a_template()
     $'go  1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n'
   local head
   head=$(git -C "$state" rev-parse HEAD)
-  run_tty e m y -- "$tool" apply
+  run_tty e m '' y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "Not adopted: go  1.23.0 (missing)"
   assert_contains "$out" "$(shared_config)'s source $state/home/dot_config/mise/config.toml.tmpl is a template or a modify_ script, not a plain file."
@@ -95,7 +94,7 @@ test_triage_mise_adopts_for_all_macs_but_leaves_a_global_config_differing_from_i
   export STUB_CHEZMOI_STATUS=$'MM .config/mise/config.toml\n'
   # The Files section is skipped (s), then the runtime adopted for all Macs
   # (e, m).
-  run_tty s e m y y -- "$tool" apply
+  run_tty s e m '' y y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23"
   [[ $(published_source) == $'[tools]\nzig = "0.9"' ]] || fail "the source: $(published_source)"
@@ -103,13 +102,13 @@ test_triage_mise_adopts_for_all_macs_but_leaves_a_global_config_differing_from_i
   [[ $(cat "$(shared_config)") == "$edited" ]] || fail "config.toml: $(cat "$(shared_config)")"
   run plan
   assert_status 2
-  assert_order "$out" "── Files (1)" "1.   ~/.config/mise/config.toml   edited on this Mac"
+  assert_order "$out" "── Files ─" "1.   ~/.config/mise/config.toml   edited on this Mac"
 }
 
 test_triage_mise_refuses_a_runtime_whose_unuse_removes_nothing() {
   missing_go
   export STUB_MISE_UNUSE_NOOP=1
-  run_tty e m y -- "$tool" apply
+  run_tty e m '' y -- "$tool" apply
   assert_status 1
   assert_contains "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23"
   assert_contains "$out" "mise unuse found no request go@1.23 in home/dot_config/mise/config.toml."
@@ -120,7 +119,7 @@ test_triage_mise_refuses_a_runtime_whose_unuse_removes_nothing() {
 test_triage_mise_refuses_a_runtime_whose_shared_request_is_a_table() {
   runtimes dot_config/mise/config.toml $'[tools]\njq = { version = "1.6", os = ["macos"] }\n' \
     $'jq  1.6 (missing)  ~/.config/mise/config.toml  1.6\n'
-  run_tty e m y -- "$tool" apply
+  run_tty e m '' y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "home/dot_config/mise/config.toml requests jq as something other than one version."
   assert_not_contains "$STUB_LOG" "unuse"
@@ -133,7 +132,7 @@ test_triage_mise_leaves_both_configs_and_every_install_when_the_push_fails() {
   printf '# mine\n[tools]\nlua = "5.1"\n' >"$(local_config)"
   printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
   chmod +x "$sandbox/state.git/hooks/pre-receive"
-  run_tty e m y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "but not pushed"
   [[ $(cat "$(shared_config)") == $'[tools]\ngo = "1.23" # build\nzig = "0.9"' ]] || fail "config.toml: $(cat "$(shared_config)")"
@@ -148,7 +147,7 @@ test_triage_mise_reports_a_convergence_that_fails_and_shows_the_runtime_again() 
   missing_go
   export_author
   export STUB_CHEZMOI_APPLY_FAILS=1
-  run_tty e m y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" apply
   assert_status 1
   assert_contains "$out" "chezmoi apply: it failed on at least one of $(shared_config)"
   [[ $(published_source) == $'[tools]\nzig = "0.9"' ]] || fail "the source: $(published_source)"
@@ -166,7 +165,7 @@ test_triage_mise_converges_no_dotfile_for_an_adoption_of_files_chezmoi_does_not_
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>speed</key><integer>5</integer></dict></plist>\n' \
     >"$STUB_DEFAULTS_DIR/com.example.mac.plist"
   export_author
-  run_tty e m y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Apply complete"
   [[ $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD) == macos.sh ]] || fail "the commit holds the wrong files"
@@ -181,7 +180,7 @@ test_triage_mise_adopts_a_missing_runtime_for_this_mac_only_in_disable_tools_kee
   chmod 644 "$(local_config)"
   local head
   head=$(git -C "$state" rev-parse HEAD)
-  run_tty e i y -- "$tool" apply
+  run_tty e i '' y -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Wrote $(local_config)"
   [[ $(cat "$(local_config)") == $'# mine\n[settings]\ndisable_tools = ["go"]\nexperimental = true\n\n[tools]\nlua = "5.1"' ]] ||
@@ -193,7 +192,7 @@ test_triage_mise_adopts_a_missing_runtime_for_this_mac_only_in_disable_tools_kee
 
 test_triage_mise_creates_config_local_toml_with_mode_0600() {
   missing_go
-  run_tty e i y -- "$tool" apply
+  run_tty e i '' y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_config)") == $'[settings]\ndisable_tools = ["go"]' ]] || fail "config.local.toml: $(cat "$(local_config)")"
   [[ $(stat -f %Lp "$(local_config)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_config)")"
@@ -201,7 +200,7 @@ test_triage_mise_creates_config_local_toml_with_mode_0600() {
 
 test_triage_mise_restores_a_missing_runtime() {
   missing_go
-  run_tty e r y -- "$tool" apply
+  run_tty e r '' y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "mise -C $HOME install"
   assert_not_contains "$STUB_LOG" "unuse"
@@ -219,7 +218,7 @@ test_triage_mise_shows_the_requests_of_a_runtime_config_local_toml_overrides() {
   overridden
   run_tty s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── mise (1)" "node  22.1.0 (missing)" "1 of 1 · mise tool node" "  Current value             not installed" \
+  assert_order "$out" "── mise ─" "node  22.1.0 (missing)" "1 of 1 · mise tool node" "  Current value             not installed" \
     "  Saved for this Mac only   22   (config.local.toml)" "  Saved in state            20   (config.toml)" \
     "Use 22, saved for this Mac only  o" "Use 20, saved in state  r" \
     "Remove this tool from state  m" "Ignore this tool on this Mac  i" "Skip for now  s"
@@ -271,7 +270,7 @@ and_go_skipped() {
 test_triage_mise_installs_an_overridden_runtimes_local_request() {
   overridden
   and_go_skipped
-  run_tty e o s y -- "$tool" apply
+  run_tty s o y -- "$tool" apply
   assert_status 0
   grep -qx "mise -C $HOME install node@22.1.0" "$STUB_LOG" || fail "no mise install node@22.1.0: $(cat "$STUB_LOG")"
   [[ $(cat "$(local_config)") == $'# mine\n[tools]\nnode = "22" # local' ]] || fail "config.local.toml changed"
@@ -280,7 +279,7 @@ test_triage_mise_installs_an_overridden_runtimes_local_request() {
 test_triage_mise_installs_the_shared_request_after_removing_the_local_one() {
   overridden
   and_go_skipped
-  run_tty e r s y -- "$tool" apply
+  run_tty s r y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Removing this Mac's own values: mise" "Wrote $(local_config)" "mise install"
   grep -qx "mise -C $HOME install node" "$STUB_LOG" || fail "no mise install node: $(cat "$STUB_LOG")"

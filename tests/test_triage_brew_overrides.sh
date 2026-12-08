@@ -62,7 +62,7 @@ test_triage_brew_shows_the_three_values_of_an_overridden_entry() {
   overridden
   run_tty s -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Homebrew (1)" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  Current value             linked" \
+  assert_order "$out" "── Homebrew ─" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  Current value             linked" \
     "  Saved for this Mac only   brew \"node\", link: false # local   (Brewfile.local)" \
     "  Saved in state            brew \"node\" # shared               (Brewfile)" \
     "Use brew \"node\", link: false # local, saved for this Mac only  o" "Use brew \"node\" # shared, saved in state  r" \
@@ -138,7 +138,7 @@ test_triage_brew_refuses_an_overridden_entry_inside_a_ruby_block_and_offers_the_
 test_triage_brew_refuses_a_pin_adopted_for_this_mac_beside_a_local_entry_spanning_lines() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true\n'
   local_file $'brew "node",\n  args: []\n'
-  run_tty e l y n -- "$tool" apply
+  run_tty e l '' y n -- "$tool" apply
   assert_status 0
   assert_contains "$out" "Not saved: Formula node needs to be pinned."
   assert_contains "$out" "so macelium won't edit it line by line."
@@ -154,7 +154,7 @@ test_triage_brew_reports_an_unpinned_pin_entry_and_restore_pins_it() {
   export STUB_BREW_PINNED_CASKS=firefox
   run plan
   assert_status 2
-  assert_order "$out" "── Homebrew (1)" "1.   Formula node needs to be pinned."
+  assert_order "$out" "── Homebrew ─" "1.   Formula node needs to be pinned."
   assert_not_contains "$out" "Cask firefox needs to be pinned."
   run_tty r y -- "$tool" apply
   assert_status 0
@@ -164,10 +164,10 @@ test_triage_brew_reports_an_unpinned_pin_entry_and_restore_pins_it() {
 
 test_triage_brew_adopts_an_unpinned_shared_entry_for_this_mac_only_with_a_local_copy() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true, args: ["x"] # lts\n'
-  run_tty e l y -- "$tool" apply
+  run_tty e l '' y -- "$tool" apply
   assert_status 0
-  assert_order "$out" "── Homebrew (1)" "Formula node needs to be pinned." "1 of 1 · Homebrew" \
-    "Use pin: true, saved in state  r" "Use not pinned, and save it for this Mac only  l" "Use not pinned, and save it in state  m" "Skip for now  s"
+  assert_order "$out" "── Homebrew ─" "Formula node needs to be pinned." "Update it on this Mac from state  r" "Update it in state from this Mac  m" \
+    "save for this Mac only"
   [[ $(cat "$(local_brewfile)") == 'brew "node", args: ["x"] # lts' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   assert_not_contains "$STUB_LOG" "brew pin"
   run plan
@@ -177,7 +177,7 @@ test_triage_brew_adopts_an_unpinned_shared_entry_for_this_mac_only_with_a_local_
 test_triage_brew_adopts_an_unpinned_entry_for_all_macs_by_removing_its_pin() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true # lts\n'
   export_author
-  run_tty e m y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" apply
   assert_status 0
   [[ $(last_diff) == $'-brew "node", pin: true # lts\n+brew "node" # lts' ]] || fail "the commit's diff: $(last_diff)"
 }

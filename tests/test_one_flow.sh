@@ -144,7 +144,7 @@ test_one_flow_setup_has_a_github_user_sign_in_to_push_and_declining_stops_it() {
     "stopped: git can't push to example/state" "Run \`gh auth login\` and \`gh auth setup-git\`."
   assert_not_contains "$STUB_LOG" "gh auth login"
   assert_not_contains "$STUB_LOG" "chezmoi init"
-  run_as y --after "── Files (1)" s s s
+  run_as y --after "── Files ─" s s s s
   assert_status 0
   assert_order "$STUB_LOG" "gh auth login" "gh auth setup-git" "chezmoi init"
 }
@@ -182,7 +182,7 @@ test_one_flow_stops_on_uncommitted_changes_to_what_it_would_write() { each_comma
 leaves_no_branch_behind() {
   differing
   from_another_mac more x
-  run_as y --after "── Files (1)" s s s
+  run_as y --after "── Files ─" s s s s
   assert_status 0
   [[ $(git --git-dir="$sandbox/state.git" for-each-ref refs/heads | wc -l | tr -d ' ') == 1 ]] || fail "the push check left a branch"
 }
@@ -227,7 +227,7 @@ pushes_the_commit_never_pushed() {
   failed_push
   from_another_mac more x
   export STUB_BREW_UNLISTED_CASKS=
-  run_as p --after "── Files (1)" s s s
+  run_as p --after "── Files ─" s s s s
   assert_status 0
   assert_order "$out" "state has 1 commit that was never pushed:" "macelium: adopt 1 change" "Push it, and go on  p" "Undo it, and go on  u" "Stop here  x"
   assert_not_contains "$out" "Pull them now?"
@@ -244,7 +244,7 @@ undoes_or_stops_at_the_commit_never_pushed() {
   assert_status 1
   assert_mac_unchanged
   [[ $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "Stop here moved the checkout"
-  run_as u --after "── Files (1)" s s s s
+  run_as u --after "── Files ─" s s s s
   assert_contains "$out" "Undid $head"
   [[ $(git -C "$state" rev-parse HEAD) == "$(remote_head)" && $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "not undone"
 }
@@ -332,7 +332,7 @@ assert_stops_at_unwritable() {
 stops_at_an_unwritable_brewfile_local() {
   differing
   export STUB_BREW_MISSING=
-  assert_stops_at_unwritable "$(own)/Brewfile.local" r e l r y
+  assert_stops_at_unwritable "$(own)/Brewfile.local" r e l '' r y
 }
 test_one_flow_stops_at_an_unwritable_brewfile_local() { each_command stops_at_an_unwritable_brewfile_local; }
 
@@ -341,14 +341,14 @@ stops_at_an_unwritable_macos_local_sh() {
   mkdir -p "$sandbox/defaults"
   printf '<plist version="1.0"><dict><key>speed</key><integer>5</integer></dict></plist>\n' >"$sandbox/defaults/com.example.mac.plist"
   export STUB_DEFAULTS_DIR=$sandbox/defaults STUB_CHEZMOI_STATUS=$' M .zshrc\n'
-  assert_stops_at_unwritable "$(own)/macos.local.sh" r e l y
+  assert_stops_at_unwritable "$(own)/macos.local.sh" r e l '' y
 }
 test_one_flow_stops_at_an_unwritable_macos_local_sh() { each_command stops_at_an_unwritable_macos_local_sh; }
 
 stops_at_an_unwritable_mise_config() {
   make_state macelium.conf $'contract 1\n'
   export STUB_MISE_MISSING=$'go  1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n' STUB_CHEZMOI_STATUS=$' M .zshrc\n'
-  assert_stops_at_unwritable "$HOME/.config/mise/config.local.toml" r e i y
+  assert_stops_at_unwritable "$HOME/.config/mise/config.local.toml" r e i '' y
 }
 test_one_flow_stops_at_an_unwritable_mise_config() { each_command stops_at_an_unwritable_mise_config; }
 
@@ -357,7 +357,7 @@ leaves_a_declined_hand_edit_undecided() {
   mkdir -p "$(own)"
   printf 'brew "wget",\n  args: ["x"]\nbrew "jq"\n' >"$(own)/Brewfile.local"
   export STUB_BREW_MISSING='Formula wget' STUB_CHEZMOI_STATUS=$' M .zshrc\n'
-  run_as r e l y n
+  run_as r l y n
   assert_status 0
   assert_order "$out" "Open $(own)/Brewfile.local in your editor to make the change yourself?" "left undecided: Formula wget needs to be installed."
   assert_contains "$STUB_LOG" "chezmoi apply --force"
@@ -373,7 +373,7 @@ leaves_out_an_undecided_extension() {
   mkdir -p "$(own)"
   printf 'brew "jq"\nvscode "me.ext" if OS.mac?\n' >"$(own)/Brewfile.local"
   export STUB_BREW_MISSING=$'Formula jq\nVSCode Extension me.ext'
-  run_as e o l y n
+  run_as o l y n
   assert_status 0
   assert_contains "$out" "left undecided: VSCode Extension me.ext needs to be installed."
   assert_not_contains "$out" "was not kept from installing it"
@@ -386,7 +386,7 @@ lists_what_an_undecided_extension_holds_up() {
   mkdir -p "$(own)"
   printf 'brew "jq"\nbrew "tree"\nvscode "me.ext" if OS.mac? &&\n  true\n' >"$(own)/Brewfile.local"
   export STUB_BREW_MISSING=$'Formula jq\nVSCode Extension me.ext' STUB_BREW_OUTDATED='Formula tree'
-  run_as e o l u y n
+  run_as o l u y n
   assert_status 1
   assert_order "$out" "── Failed (1)" "brew bundle, this machine's Brewfile.local: it can't be run without vscode \"me.ext\", which was left undecided" \
     "── Not run, because something they need failed (2)" "  Formula jq needs to be installed" "  Upgrade Formula tree"
