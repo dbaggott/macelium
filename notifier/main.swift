@@ -57,9 +57,13 @@ case ("post", 3):
     let content = UNMutableNotificationContent()
     content.title = args[1]
     content.body = args[2]
-    // One identifier, so each notification replaces the last.
-    let request = UNNotificationRequest(identifier: "macelium", content: content, trigger: nil)
-    UNUserNotificationCenter.current().add(request) { error in
+    // Each notification replaces the last by removing it. Sharing an
+    // identifier would too, but the first after an upgrade moved the app would
+    // then show no banner (observed on macOS 27.2).
+    let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+    let center = UNUserNotificationCenter.current()
+    center.removeAllDeliveredNotifications()
+    center.add(request) { error in
         if let error { fail(error.localizedDescription) }
         exit(0)
     }
