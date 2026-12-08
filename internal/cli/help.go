@@ -34,9 +34,9 @@ macOS settings in a state repo, and resolve drift between this Mac and your
 standard setup.
 
 Commands:
-  setup      Find or create the state repo, and set this Mac up from it
-  diff       Show how this Mac differs from the state repo
-  resolve    Resolve differences between this Mac and the state repo
+  setup      Find or create your state repo, and connect this Mac to it
+  diff       Show how this Mac differs from your state repo
+  resolve    Resolve differences between this Mac and your state repo
   config     Show or set this Mac's own settings
   help       Show the help for macelium or one of its commands
 
