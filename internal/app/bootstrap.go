@@ -185,7 +185,7 @@ func (s *Session) connect() bool {
 
 // Bootstrap sets up this Mac from the checkout of an existing state repo: it
 // reaches the repo, signing in to GitHub when pushing needs that, connects
-// this Mac to it, starts the drift check, then runs what apply runs
+// this Mac to it, starts the drift check, then runs what resolve runs
 // (reconcile). setup has offered a newer macelium already. A run that
 // exits 0 ends by asking to allow notifications.
 func (s *Session) Bootstrap(checkout string) int {
@@ -218,7 +218,7 @@ func (s *Session) bootstrap(checkout string) int {
 		return s.finishSetup()
 	}
 	if end.quit {
-		s.println("This Mac is connected to " + s.stateRepoName() + ". Run `macelium apply` to go on.")
+		s.println("This Mac is connected to " + s.stateRepoName() + ". Run `macelium resolve` to go on.")
 		if s.failedSteps() > 0 {
 			return 1
 		}

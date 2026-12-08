@@ -1,6 +1,6 @@
 package catalog
 
-// Entries is the catalog, in the order plan lists it. Its keys and
+// Entries is the catalog, in the order diff lists it. Its keys and
 // descriptions started from OpenBoot's internal/macos/categories.go
 // (https://github.com/openbootdotdev/openboot, MIT License, Copyright (c) 2026 fullstackjam).
 //

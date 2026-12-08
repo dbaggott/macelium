@@ -255,7 +255,7 @@ func (c *Component) finishMove(x component.Executor, target string, m movedLines
 
 // editedMeanwhile is why a target edited since its item was decided is not
 // written over.
-const editedMeanwhile = "it was edited while apply ran, so it is left as it is"
+const editedMeanwhile = "it was edited while resolve ran, so it is left as it is"
 
 // appendLines appends lines to the file at path, creating it with mode
 // 0600. A file already ending with them, as a run that stopped leaves it, is

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Settles what this Mac has besides Homebrew's packages, in ~/.config/macelium,
-# so macelium plan reports none of it: records the apps in /Applications, and
+# so macelium diff reports none of it: records the apps in /Applications, and
 # the dotfiles the state repo lacks, as ignored, and lists the VS Code extensions in Brewfile.local, after what it
 # has, and the settings of macelium's catalog that are set in macos.local.sh.
 # For a CI runner, whose image may come with some.

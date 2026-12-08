@@ -1,24 +1,24 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and err
-# What apply and setup from an existing repo do alike: stop at any problem
+# What resolve and setup from an existing repo do alike: stop at any problem
 # before the go-ahead, push before anything on this Mac changes, then write
 # this Mac's records, then go on past what fails. Its stops are A6 of
 # https://github.com/dbaggott/macelium/issues/176.
 
-# Takes run_tty's answers. Runs apply, or with $as setup the bootstrap of the
+# Takes run_tty's answers. Runs resolve, or with $as setup the bootstrap of the
 # checkout.
 run_as() {
   if [[ $as == setup ]]; then
     run_tty "$@" -- "$harness" __bootstrap "$state"
   else
-    run_tty "$@" -- "$tool" apply
+    run_tty "$@" -- "$tool" resolve
   fi
 }
 
-# Takes a function, and runs it with as apply, then setup, each with no state
+# Takes a function, and runs it with as resolve, then setup, each with no state
 # repo yet and this Mac's own files gone.
 each_command() {
   state=$sandbox/state
-  for as in apply setup; do
+  for as in resolve setup; do
     chmod -R u+w "$HOME"
     rm -rf "$state" "$sandbox/state.git" "$sandbox/other" "$HOME"
     mkdir -p "$HOME"
@@ -65,7 +65,7 @@ assert_stopped_before() {
   assert_status 1
   local last="Nothing was changed. Run \`macelium $as\` again once that's fixed."
   if [[ $as == setup && -z ${unconnected:-} ]]; then
-    last="This Mac is connected to state. Nothing else was changed. Run \`macelium apply\` once that's fixed."
+    last="This Mac is connected to state. Nothing else was changed. Run \`macelium resolve\` once that's fixed."
   fi
   assert_order "$out" "$@" "$last"
   assert_not_contains "$out" "Go ahead?"
@@ -102,7 +102,7 @@ github_refuses_pushes() {
   local real
   real=$(PATH=${PATH#"$sandbox/bin:"} command -v git)
   git -C "$state" config remote.origin.pushurl https://github.com/example/state
-  # Not ~/.gitconfig, which apply would offer to add.
+  # Not ~/.gitconfig, which resolve would offer to add.
   export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global "url.file://$sandbox/state.git.insteadOf" https://github.com/example/state
   cat >"$sandbox/bin/git" <<EOF
@@ -127,8 +127,8 @@ EOF
   chmod +x "$sandbox/bin/git" "$sandbox/bin/gh"
 }
 
-test_one_flow_apply_says_how_to_sign_in_when_git_cannot_push_to_github() {
-  as=apply
+test_one_flow_resolve_says_how_to_sign_in_when_git_cannot_push_to_github() {
+  as=resolve
   differing
   github_refuses_pushes
   run_as
@@ -155,7 +155,7 @@ stops_when_the_pull_is_declined_or_fails() {
   from_another_mac Brewfile $'brew "hello"\nbrew "jq"\n'
   run_as n
   assert_stopped_before "state has 1 commit this Mac doesn't have yet:" "from another Mac" "Pull them now?" \
-    "stopped: state has newer commits" "apply needs them, so that it compares this Mac with the latest."
+    "stopped: state has newer commits" "resolve needs them, so that it compares this Mac with the latest."
   echo '# mine' >>"$state/Brewfile"
   run_as y
   assert_stopped_before "stopped: couldn't pull state" "Brewfile" "Commit or discard your changes in $state."
@@ -227,7 +227,7 @@ failed_push() {
   choose_all y
   assert_status 1
   assert_order "$out" "stopped: couldn't push to state" "no pushes today" "Your changes are committed in $state, but not pushed." \
-    "Nothing else was changed. Run \`macelium apply\` to pick up from here."
+    "Nothing else was changed. Run \`macelium resolve\` to pick up from here."
   assert_mac_unchanged
   rm "$sandbox/refuse"
   : >"$STUB_LOG"
@@ -319,7 +319,7 @@ goes_on_past_one_cask_script_and_setting() {
   assert_order "$STUB_LOG" "chezmoi apply --force $HOME/good.sh" "brew bundle --file=-" "defaults write com.example.d good" "one hook ran"
   assert_not_contains "$STUB_LOG" "figma hook ran"
   assert_order "$out" "/bad.sh: chezmoi: apply failed" "cask figma: Download failed on Cask 'figma'" "setting com.example.d bad: could not write it" \
-    "── Not run, because something they need failed (1)" "  figma's after-apply hook" "Everything else is done. Run \`macelium apply\` to try again."
+    "── Not run, because something they need failed (1)" "  figma's after-apply hook" "Everything else is done. Run \`macelium resolve\` to try again."
 }
 test_one_flow_goes_on_past_a_cask_a_script_and_a_setting_that_fail() { each_command goes_on_past_one_cask_script_and_setting; }
 
@@ -332,7 +332,7 @@ assert_stops_at_unwritable() {
   chmod 400 "$file"
   run_as "$@"
   assert_status 1
-  assert_order "$out" "stopped: couldn't write ~/${file#"$HOME/"}" "permission denied" "── Not run (" "Run \`macelium apply\` again once that's fixed."
+  assert_order "$out" "stopped: couldn't write ~/${file#"$HOME/"}" "permission denied" "── Not run (" "Run \`macelium resolve\` again once that's fixed."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "defaults write"
@@ -431,7 +431,7 @@ test_one_flow_names_an_archived_repo_rather_than_the_sign_in() {
 }
 
 test_one_flow_reads_a_manifest_that_a_replay_brought() {
-  as=apply
+  as=resolve
   failed_push
   from_another_mac macelium.conf $'contract 99\n'
   run_as p

@@ -172,8 +172,8 @@ func TestApplyCarriesOutEachOutcome(t *testing.T) {
 				}
 			}
 			m.runChecks(true, component.Machine)
-			if items := m.triageItems(); len(items) > 0 || m.planStatus() != 0 {
-				t.Errorf("status %d, still found %+v", m.planStatus(), items)
+			if items := m.triageItems(); len(items) > 0 || m.diffStatus() != 0 {
+				t.Errorf("status %d, still found %+v", m.diffStatus(), items)
 			}
 		})
 	}
@@ -224,8 +224,8 @@ func TestEachOutcomeOfASettingSavedInBoth(t *testing.T) {
 				t.Errorf("macos.local.sh %q, macos.sh %q", local, repo)
 			}
 			m.runChecks(true, component.Machine)
-			if m.planStatus() != 0 || m.checkTable()[0].Compared[0].Mac.Value != tt.value {
-				t.Errorf("status %d, value %+v", m.planStatus(), m.checkTable()[0].Compared[0].Mac)
+			if m.diffStatus() != 0 || m.checkTable()[0].Compared[0].Mac.Value != tt.value {
+				t.Errorf("status %d, value %+v", m.diffStatus(), m.checkTable()[0].Compared[0].Mac)
 			}
 		})
 	}

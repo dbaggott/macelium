@@ -61,7 +61,7 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 			continue
 		}
 		if d.Outcome.Mac == component.MacIgnore && !d.Drops() {
-			// plan fails on an ignored entry that can't be left out.
+			// diff fails on an ignored entry that can't be left out.
 			if _, err := leaveIgnored(sharedText, env.Brewfile, []entryRef{e}, true); err != nil {
 				refused = append(refused, component.Refusal{Item: d.Item, Why: err.Error()})
 				continue

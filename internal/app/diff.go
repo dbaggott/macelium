@@ -7,10 +7,9 @@ import (
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
-// checkTable returns each check that ran, in the order plan prints them:
+// checkTable returns each check that ran, in the order diff prints them:
 // registry order, the advisory checks last.
 func (s *Session) checkTable() []*component.Check {
 	var table, advisory []*component.Check
@@ -26,46 +25,10 @@ func (s *Session) checkTable() []*component.Check {
 	return append(table, advisory...)
 }
 
-func (s *Session) failedChecks() string {
-	var failed []string
-	for _, c := range s.checkTable() {
-		if c.Result == component.Error {
-			failed = append(failed, c.Name)
-		}
-	}
-	return strings.Join(failed, ", ")
-}
-
-// tally counts the plan's items: those a restore changes, the upgrades,
-// those left undecided, which restoring a whole section does not choose,
-// and the commits the checkout lacks.
-type tally struct{ change, upgrade, undecided, commits int }
-
-func (s *Session) tally() tally {
-	var t tally
-	for _, c := range s.checkTable() {
-		for _, item := range c.Items {
-			switch item.Kind {
-			case component.Behind:
-				t.commits++
-			case component.Outdated:
-				t.upgrade++
-			default:
-				if _, ok := reconcile.Update(item); ok {
-					t.change++
-				} else {
-					t.undecided++
-				}
-			}
-		}
-	}
-	return t
-}
-
-// planStatus is 0 when nothing differs, 2 when anything does, 1 when a check
+// diffStatus is 0 when nothing differs, 2 when anything does, 1 when a check
 // failed, whatever the others found. An advisory check's drift does not
 // count.
-func (s *Session) planStatus() int {
+func (s *Session) diffStatus() int {
 	drift := false
 	for _, c := range s.checkTable() {
 		if c.Result == component.Error {
@@ -81,16 +44,16 @@ func (s *Session) planStatus() int {
 	return 0
 }
 
-// planSections returns the components' own sections, in stage then
+// diffSections returns the components' own sections, in stage then
 // registry order, and the warnings about them.
-func (s *Session) planSections() (listed []component.Section, warnings []string) {
+func (s *Session) diffSections() (listed []component.Section, warnings []string) {
 	env := s.env()
 	for _, stage := range []component.Stage{component.Checkout, component.Machine} {
 		for _, c := range s.components {
 			if c.Stage() != stage {
 				continue
 			}
-			sections, w := c.Plan(env)
+			sections, w := c.Diff(env)
 			warnings = append(warnings, w...)
 			listed = append(listed, sections...)
 		}
@@ -116,24 +79,25 @@ func (s *Session) printFailedCheck(c *component.Check) {
 	}
 }
 
-// printPlanWarnings takes the plan's warnings, which count toward nothing,
+// printDiffWarnings takes the diff's warnings, which count toward nothing,
 // and prints every warning so far.
-func (s *Session) printPlanWarnings(warnings []string) {
+func (s *Session) printDiffWarnings(warnings []string) {
 	for _, w := range warnings {
 		s.warn(w)
 	}
 	s.printWarnings()
 }
 
-// noChangesLine is the line for a plan with nothing to change.
+// noChangesLine is the line for a diff with nothing to change.
 const noChangesLine = "No changes. This machine matches the state repo."
 
-// printPlan prints the components' own sections, then apply's lists of
+// printDiff prints the components' own sections, then resolve's lists of
 // what differs, without its questions: each section's, the silent items',
-// which apply installs without asking, the jobs', and the upgrades'. The
-// failed checks, the warnings and the tally follow.
-func (s *Session) printPlan() {
-	listed, warnings := s.planSections()
+// which resolve installs without asking, the jobs', and the upgrades'. The
+// failed checks, the warnings and resolve's overview line follow, then what
+// to run, which after a failed check is left out: resolve would stop on it.
+func (s *Session) printDiff() {
+	listed, warnings := s.diffSections()
 	secs, jobs, silent := sections(s.triageItems())
 	upgrades := s.upgradeItems()
 	s.readDiffs(secs)
@@ -156,56 +120,51 @@ func (s *Session) printPlan() {
 		s.printUpgrades(upgrades)
 	}
 	s.printFailedChecks()
-	s.printPlanWarnings(warnings)
+	s.printDiffWarnings(warnings)
 
-	t := s.tally()
-	failed := s.failedChecks()
+	s.noteNotificationsOff()
+
+	line := s.overview(secs, jobs, silent, len(upgrades))
 	s.println()
-	if t.change+t.upgrade+t.undecided+t.commits == 0 && failed == "" {
+	switch failed := s.couldNotCheck(); {
+	case failed != "":
+		s.println(strings.TrimSpace(failed + " " + line))
+	case line == "":
 		s.println(noChangesLine)
-		return
+	default:
+		s.println(line)
+		s.println("\nRun `macelium resolve` to resolve differences between this Mac and your " + s.stateRepoName() + " repo.")
 	}
-	line := "Plan"
-	if failed != "" {
-		line = "Partial plan (error)"
-	}
-	line += fmt.Sprintf(": %d to change, %d to upgrade, %d undecided.", t.change, t.upgrade, t.undecided)
-	for _, c := range s.components {
-		if sum, ok := c.(component.Summarizer); ok {
-			line += sum.Summary()
-		}
-	}
-	s.println(line)
 }
 
-// notification returns the notification plan --notify posts for what it
+// notification returns the notification diff --notify posts for what it
 // found, with the title "" for none.
 func (s *Session) notification() (title, message string) {
 	const notSetUp, checkFailed = "Macelium isn't set up", "Macelium check failed"
 	switch {
 	case s.newerContract:
-		return "Macelium needs an upgrade", "The state repo needs a newer macelium. Run `macelium apply` to upgrade."
+		return "Macelium needs an upgrade", "The state repo needs a newer macelium. Run `macelium resolve` to upgrade."
 	case s.missingManifest:
 		return notSetUp, "This Mac's chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
 	case s.manifestFailed:
-		return checkFailed, "The state repo's macelium.conf has an error. Run `macelium plan` to see it."
+		return checkFailed, "The state repo's macelium.conf has an error. Run `macelium diff` to see it."
 	case s.repo == "" && s.chezmoiConfigFile() == "":
 		return notSetUp, "No state repo on this Mac. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
 	case s.repo == "" && s.missingSource:
 		return "Macelium can't find its state repo", "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
 	case s.repo == "":
-		return checkFailed, "Couldn't look up the state repo. Run `macelium plan` to see why."
+		return checkFailed, "Couldn't look up the state repo. Run `macelium diff` to see why."
 	case s.onlyFetchFailed():
 		return "", ""
 	}
-	switch s.planStatus() {
+	switch s.diffStatus() {
 	case 0:
 		return "", ""
 	case 1:
-		return checkFailed, "Couldn't check " + strings.Join(s.failedSections(), ", ") + ". Run `macelium plan`, or see ~/Library/Logs/macelium-drift.log."
+		return checkFailed, s.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium-drift.log."
 	default:
 		secs, jobs, silent := sections(s.triageItems())
-		return "Macelium drift", s.overview(secs, jobs, silent, 0) + " Run `macelium apply`."
+		return "Macelium drift", s.overview(secs, jobs, silent, 0) + " Run `macelium resolve`."
 	}
 }
 
@@ -225,20 +184,23 @@ func (s *Session) onlyFetchFailed() bool {
 	return fetchFailed
 }
 
-// failedSections returns the section title of each component with a failed
-// check, in registry order.
-func (s *Session) failedSections() []string {
+// couldNotCheck names the section of each component with a failed check, in
+// registry order, or is "" with none.
+func (s *Session) couldNotCheck() string {
 	var titles []string
 	for _, c := range s.components {
 		if slices.ContainsFunc(c.Checks(), func(check *component.Check) bool { return check.Result == component.Error }) {
 			titles = append(titles, sectionTitle(c.Name()))
 		}
 	}
-	return titles
+	if len(titles) == 0 {
+		return ""
+	}
+	return "Couldn't check " + strings.Join(titles, ", ") + "."
 }
 
 // printLogLine posts the run's notification, if it has one, and prints
-// plan --notify's one line: the result of each check, or of the manifest
+// diff --notify's one line: the result of each check, or of the manifest
 // alone when it was refused, which stops the run before any check.
 func (s *Session) printLogLine() {
 	notified, notifyDetail := "no", ""
@@ -320,11 +282,11 @@ func ansiQuote(s string) string {
 	return b.String()
 }
 
-// Plan compares this machine with the state repo, prints the difference, or
-// with notify one log line, and returns plan's exit status. With notify, it
+// Diff compares this machine with the state repo, prints the difference, or
+// with notify one log line, and returns diff's exit status. With notify, it
 // does nothing but when this Mac's schedule has a check due, and records the
 // check unless only the fetch failed, which leaves the next tick due.
-func (s *Session) Plan(notifyMode bool) int {
+func (s *Session) Diff(notifyMode bool) int {
 	started := time.Now()
 	if notifyMode && !s.checkDue(started) {
 		return 0
@@ -348,17 +310,16 @@ func (s *Session) Plan(notifyMode bool) int {
 		if !s.onlyFetchFailed() {
 			s.recordCheck(started)
 		}
-		return s.planStatus()
+		return s.diffStatus()
 	}
 	if s.repo == "" {
 		return s.refuseMissingCheckout()
 	}
 	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
-	if status, stop := s.planSelfUpgrade(); stop {
+	if status, stop := s.diffSelfUpgrade(); stop {
 		return status
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
-	s.printPlan()
-	s.noteNotificationsOff()
-	return s.planStatus()
+	s.printDiff()
+	return s.diffStatus()
 }

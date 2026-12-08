@@ -1,8 +1,8 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, tool, sandbox, state and out
-# The questions about each group of a section, for apply and for setup from an
+# The questions about each group of a section, for resolve and for setup from an
 # existing repo, with the Homebrew that keeps state.
 
-# Takes a function, and runs it as apply, then as setup (each_command).
+# Takes a function, and runs it as resolve, then as setup (each_command).
 in_both() {
   # shellcheck source=/dev/null
   source "$root/tests/test_hand_apps.sh"
@@ -100,14 +100,14 @@ decides_each() {
 }
 test_groups_decide_each_gives_each_answer_its_outcome() { in_both decides_each; }
 
-lists_the_groups_in_plan() {
+lists_the_groups_in_diff() {
   four_groups
-  run plan
+  run diff
   assert_status 2
   assert_order "$out" "── Homebrew ─" "  3 shared · 1 ignored" "On this Mac, not in state (2)" "Apps you installed yourself (2)" \
     "In state, not on this Mac (2)" "Different on this Mac (2)" "(asked on its own)"
 }
-test_groups_are_plans_headings_too() { in_both lists_the_groups_in_plan; }
+test_groups_are_diffs_headings_too() { in_both lists_the_groups_in_diff; }
 
 locks_maceliums_row() {
   four_groups
@@ -135,7 +135,7 @@ installs_an_apps_files() {
   make_state macelium.conf $'contract 1\n' apps/one/targets $'~/.a\n~/.b\n' apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' \
     apps/one/check $'[[ -e $HOME/.b ]] && exit 0\nprintf \'~/.b\\tb is missing\\n\'\nexit 2\n'
   export STUB_CHEZMOI_STATUS=$' A .a\nDA .b\n'
-  run plan
+  run diff
   assert_order "$out" "── Apps ─" "In state, not on this Mac (2)"
   assert_not_contains "$out" "Different on this Mac"
   run_as r y
@@ -149,7 +149,7 @@ test_groups_a_missing_file_with_a_value_saved_for_this_mac_only_is_asked_about_a
   make_state macelium.conf $'contract 1\n' apps/one/targets $'~/.a\n' apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' \
     apps/one/drop-local $'true\n' apps/one/check $'printf \'~/.a\\ta differs\\tred\\t\\tgreen\\n\'\nexit 2\n'
   export STUB_CHEZMOI_STATUS=$' A .a\n'
-  run_tty s -- "$tool" apply
+  run_tty s -- "$tool" resolve
   assert_status 0
   assert_order "$out" "one: a differs (asked on its own)" "Use green, saved for this Mac only  o" "Use red, and save it for this Mac only  l"
   assert_not_contains "$out" "Remove this file"
@@ -164,7 +164,7 @@ runs_the_jobs() {
   assert_order "$out" "2 jobs to run · 1 Homebrew upgrade." "── To run on this Mac (2)" "/script.sh" "run one" "Run both  r" "Decide each  e" "── Homebrew upgrades (1)"
   assert_not_contains "$STUB_LOG" "hook one ran"
   assert_not_contains "$STUB_LOG" "chezmoi apply --force $HOME/script.sh"
-  run plan
+  run diff
   assert_contains "$out" "── To run on this Mac (2)"
   # The hooks in the list, then the script on its own screen.
   run_as e s '' r s y

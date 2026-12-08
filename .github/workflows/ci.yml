@@ -136,10 +136,10 @@ jobs:
       # clone of a local bare repo, which git reaches at a URL on a host other
       # than GitHub, so setup takes the checkout as a clone of the repo it
       # names, and the checkout has an upstream.
-      - name: Set this Mac up from the example, then plan it
+      - name: Set this Mac up from the example, then diff it
         timeout-minutes: 15
         env:
-          # No upgrade happened. Set, it keeps setup, apply and plan from
+          # No upgrade happened. Set, it keeps setup, resolve and diff from
           # asking about a macelium released during the run, which nothing
           # here answers.
           MACELIUM_UPGRADED_FROM: ci
@@ -170,11 +170,11 @@ jobs:
           # The greeting is a template reading home/.chezmoidata.toml.
           [[ $(cat ~/.config/macelium-example/greeting) == "hello from the macelium example" ]]
 
-          # plan exits 2 here: the runner has Homebrew packages the example
+          # diff exits 2 here: the runner has Homebrew packages the example
           # does not list. Only 1, a failed check, fails the job.
           status=0
-          script -q /dev/null "$GITHUB_WORKSPACE/macelium" plan </dev/null || status=$?
-          echo "plan exited $status"
+          script -q /dev/null "$GITHUB_WORKSPACE/macelium" diff </dev/null || status=$?
+          echo "diff exited $status"
           [[ $status != 1 ]]
 
       # A1 and A2 of https://github.com/dbaggott/macelium/issues/50, on the
@@ -182,8 +182,8 @@ jobs:
       # repo as the remote. The runner's own Homebrew packages are listed for
       # this Mac only first, in Brewfile.local, as are its VS Code extensions
       # and, in macos.local.sh, its macOS settings, and its other apps are
-      # ignored, so plan finds nothing before the drift is made, and nothing
-      # after it is resolved. Each apply runs
+      # ignored, so diff finds nothing before the drift is made, and nothing
+      # after it is resolved. Each resolve runs
       # under expect, which answers each item by the label of the choice
       # its rules name for it, and fails on an item no rule names. The
       # planted tokens are made here, never committed to this repo, and once
@@ -213,7 +213,7 @@ jobs:
             exit 1
           }
 
-          # Takes a log. Runs macelium apply, answering each prompt, and
+          # Takes a log. Runs macelium resolve, answering each prompt, and
           # exits with its status, its output in the log with no colors or
           # cursor movements, each menu's redraw on lines of its own. It
           # decides each item of every group. $RULES holds a line per
@@ -231,7 +231,7 @@ jobs:
           # upgrades' "Upgrade all <n>" or "Upgrade it", and an item's
           # follows its heading. A choice is picked by its letter alone,
           # which takes it, or by Down presses then Enter where it has none.
-          apply_with() {
+          resolve_with() {
             /usr/bin/expect -c '
               set timeout 300
               set rules {}
@@ -248,7 +248,7 @@ jobs:
               # Set once a menu is answered, until the next opens, so the
               # redraw the answer makes is not answered again.
               set answered 0
-              spawn $env(MACELIUM) apply
+              spawn $env(MACELIUM) resolve
               expect {
                 -re {^([^\n]*)\n} {
                   # A line at a time, so no menu below skips a line of the
@@ -335,11 +335,11 @@ jobs:
             ' | tr -d '\r' | perl -pe 's/\e\[\d*A/\n/g; s/\e\[[0-9;?]*[A-Za-z]//g' | tee "$1"
           }
 
-          # Takes a log. Runs plan, its output in the log with no colors, and
+          # Takes a log. Runs diff, its output in the log with no colors, and
           # prints its exit status.
-          plan_status() {
+          diff_status() {
             local status=0
-            script -q /dev/null "$MACELIUM" plan </dev/null | tr -d '\r' | sed -E "s/$(printf '\033')\\[[0-9;]*m//g" >"$1" || status=$?
+            script -q /dev/null "$MACELIUM" diff </dev/null | tr -d '\r' | sed -E "s/$(printf '\033')\\[[0-9;]*m//g" >"$1" || status=$?
             echo "$status"
           }
 
@@ -369,8 +369,8 @@ jobs:
             { grep -v -e '^brew "hello"$' -e '"dbaggott/tap' || true; } >"$local_files/Brewfile.local"
           .github/settle-installed.sh
           cp "$local_files/macos.local.sh" "$RUNNER_TEMP/macos.local.sh"
-          status=$(plan_status "$RUNNER_TEMP/plan-before.log")
-          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/plan-before.log"; fail "before any change, plan exited $status"; }
+          status=$(diff_status "$RUNNER_TEMP/diff-before.log")
+          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/diff-before.log"; fail "before any change, diff exited $status"; }
 
           # A1: five drift items, each resolved its own way.
           head=$(git --git-dir="$remote" rev-parse main)
@@ -384,7 +384,7 @@ jobs:
           example: [^\n]*\.config/macelium-example/greeting => Use this Mac.s version, and save it in \S+
           com\.example\.macelium-example greeting: => l
           com\.example\.macelium-example colors: => r' \
-            apply_with "$RUNNER_TEMP/a1.log"
+            resolve_with "$RUNNER_TEMP/a1.log"
 
           [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] ||
             fail "A1: the remote has $(git --git-dir="$remote" rev-list --count "$head..main") new commits, expected 1"
@@ -401,10 +401,10 @@ jobs:
           [[ $(tail -n 1 "$plain") == "edited on this Mac" ]] || fail "A1: the plain dotfile was reverted"
           [[ $(cat "$greeting") == "howdy from CI" ]] || fail "A1: the greeting was reverted"
           [[ $(defaults read "$domain" greeting) == howdy ]] || fail "A1: the greeting setting was reverted"
-          status=$(plan_status "$RUNNER_TEMP/a1-plan.log")
-          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a1-plan.log"; fail "A1: plan exited $status"; }
+          status=$(diff_status "$RUNNER_TEMP/a1-diff.log")
+          [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a1-diff.log"; fail "A1: diff exited $status"; }
 
-          # A2: a planted token stops the adoption, which the next apply
+          # A2: a planted token stops the adoption, which the next resolve
           # offers again, until its fingerprint is in .gitleaksignore; one
           # committed by hand is refused by the hook.
           head=$(git --git-dir="$remote" rev-parse main)
@@ -414,12 +414,12 @@ jobs:
           # At the remedy, nothing is committed or pushed.
           at_remedy="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]"
           status=0
-          RULES=$rules AT_REMEDY=$at_remedy REMEDY=1 apply_with "$RUNNER_TEMP/a2-remedy1.log" || status=$?
-          [[ $status == 1 ]] || fail "A2: apply exited $status at the first remedy, expected 1"
+          RULES=$rules AT_REMEDY=$at_remedy REMEDY=1 resolve_with "$RUNNER_TEMP/a2-remedy1.log" || status=$?
+          [[ $status == 1 ]] || fail "A2: resolve exited $status at the first remedy, expected 1"
           # expect's own failures exit 1 too.
-          grep -qF "stopped: nothing was committed" "$RUNNER_TEMP/a2-remedy1.log" || fail "A2: the first remedy did not stop apply"
+          grep -qF "stopped: nothing was committed" "$RUNNER_TEMP/a2-remedy1.log" || fail "A2: the first remedy did not stop resolve"
           [[ $(git --git-dir="$remote" rev-parse main) == "$head" ]] || fail "A2: the first remedy pushed"
-          RULES=$rules AT_REMEDY=$at_remedy REMEDY=2 apply_with "$RUNNER_TEMP/a2.log"
+          RULES=$rules AT_REMEDY=$at_remedy REMEDY=2 resolve_with "$RUNNER_TEMP/a2.log"
           grep -q '^Secret: *REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
           grep -qF "Fingerprint: $plain_source:generic-api-key:$line" "$RUNNER_TEMP/a2.log" || fail "A2: the finding's fingerprint is not shown"
           if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -qF "$(tail -n 1 "$plain" | cut -d'"' -f2)"; then
@@ -598,9 +598,9 @@ jobs:
 
           # A1: an empty repo, so setup takes the create flow: it pushes the
           # starter commit, unreviewed, connects the Mac, starts the drift
-          # check, then asks what apply does. What only the runner has, but
+          # check, then asks what resolve does. What only the runner has, but
           # for its apps and dotfiles, is added in a second commit, which is
-          # reviewed. Then plan finds nothing to list in the Homebrew or files
+          # reviewed. Then diff finds nothing to list in the Homebrew or files
           # sections, the runner's other apps and dotfiles being ignored.
           # Upgrades available are left out: they follow Homebrew's
           # releases, not what setup added. Its runs skip brew bundle's
@@ -632,15 +632,15 @@ jobs:
           }
 
           .github/settle-installed.sh
-          plan="$RUNNER_TEMP/a1-plan.log"
+          diff="$RUNNER_TEMP/a1-diff.log"
           status=0
-          # No upgrade happened. Set, it keeps plan from asking about a
+          # No upgrade happened. Set, it keeps diff from asking about a
           # macelium released since install.sh ran.
-          MACELIUM_UPGRADED_FROM=ci script -q /dev/null macelium plan </dev/null | tr -d '\r' | tee "$plan" || status=$?
-          echo "plan exited $status"
+          MACELIUM_UPGRADED_FROM=ci script -q /dev/null macelium diff </dev/null | tr -d '\r' | tee "$diff" || status=$?
+          echo "diff exited $status"
           [[ $status != 1 ]]
-          if grep -E '── (Files|Homebrew) ─|── Installed without asking \(' "$plan"; then
-            echo "A1: plan lists differences under the headings above"
+          if grep -E '── (Files|Homebrew) ─|── Installed without asking \(' "$diff"; then
+            echo "A1: diff lists differences under the headings above"
             exit 1
           fi
 

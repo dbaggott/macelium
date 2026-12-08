@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, out, err and status
 # macelium config, this Mac's own settings, and the schedule that gates
-# plan --notify.
+# diff --notify.
 
 config_file() { echo "$HOME/.config/macelium/config"; }
 last_check() { echo "$HOME/.local/state/macelium/last-check"; }
@@ -96,54 +96,54 @@ test_config_reports_bad_lines_and_a_write_fixes_the_schedules() {
   assert_not_contains "$err" "line 2"
 }
 
-test_plan_notify_checks_when_due_and_otherwise_prints_nothing() {
+test_diff_notify_checks_when_due_and_otherwise_prints_nothing() {
   make_state macelium.conf $'contract 1\n'
-  run plan --notify
+  run diff --notify
   assert_status 0
   assert_contains "$out" " notified=no"
   [[ $(cat "$(last_check)") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail "last-check: $(cat "$(last_check)")"
 
   : >"$STUB_LOG"
-  run plan --notify
+  run diff --notify
   assert_status 0
   [[ ! -s $out && ! -s $err ]] || fail "a tick with no check due printed"
   [[ ! -s $STUB_LOG ]] || fail "a tick with no check due ran something: $(cat "$STUB_LOG")"
 
   # every 4h less the slack.
   checked_ago 3H
-  run plan --notify
+  run diff --notify
   [[ ! -s $out ]] || fail "a check 3h old was due"
   checked_ago 230M
-  run plan --notify
+  run diff --notify
   assert_contains "$out" " notified=no"
 }
 
-test_plan_notify_catches_up_once_after_missed_checks() {
+test_diff_notify_catches_up_once_after_missed_checks() {
   make_state macelium.conf $'contract 1\n'
   checked_ago 3d
-  run plan --notify
+  run diff --notify
   assert_contains "$out" " notified=no"
-  run plan --notify
+  run diff --notify
   [[ ! -s $out ]] || fail "the tick after the catch-up ran a check"
 }
 
-test_plan_notify_overwrites_a_last_check_that_does_not_parse_or_is_later_than_now() {
+test_diff_notify_overwrites_a_last_check_that_does_not_parse_or_is_later_than_now() {
   make_state macelium.conf $'contract 1\n'
   mkdir -p "$(dirname "$(last_check)")"
   local bad
   for bad in garbage "$(date -u -v+1d +%Y-%m-%dT%H:%M:%SZ)"; do
     echo "$bad" >"$(last_check)"
-    run plan --notify
+    run diff --notify
     assert_contains "$out" " notified=no"
     [[ $(cat "$(last_check)") != "$bad" ]] || fail "last-check $bad was kept"
   done
 }
 
-# Runs plan --notify on the test build, which retries a failed fetch at
+# Runs diff --notify on the test build, which retries a failed fetch at
 # once, with the state repo's remote away.
 run_notify_offline() {
   mv "$sandbox/state.git" "$sandbox/away.git"
-  tool=$harness run plan --notify
+  tool=$harness run diff --notify
   mv "$sandbox/away.git" "$sandbox/state.git"
   assert_status 1
   assert_contains "$out" 'git\ fetch'
@@ -159,92 +159,92 @@ assert_failed_fetch_is_not_recorded() {
   before=$(cat "$(last_check)")
   run_notify_offline
   assert_file "$(last_check)" "$before"
-  run plan --notify
+  run diff --notify
   assert_status "$1"
   assert_contains "$out" " behind=clean "
   [[ $(cat "$(last_check)") != "$before" ]] || fail "the check after the failed fetch was not recorded"
 }
 
-test_plan_notify_does_not_record_a_check_whose_fetch_alone_failed() {
+test_diff_notify_does_not_record_a_check_whose_fetch_alone_failed() {
   make_state macelium.conf $'contract 1\n'
   assert_failed_fetch_is_not_recorded 0
 }
 
-test_plan_notify_does_not_record_a_failed_fetch_with_drift() {
+test_diff_notify_does_not_record_a_failed_fetch_with_drift() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED=extra
   assert_failed_fetch_is_not_recorded 2
   assert_contains "$out" " brew=drift "
 }
 
-test_plan_notify_records_a_failed_fetch_with_another_failed_check() {
+test_diff_notify_records_a_failed_fetch_with_another_failed_check() {
   make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo yes\n'
   run_notify_offline
   [[ -s $(last_check) ]] || fail "last-check was not written"
 }
 
-test_plan_notify_records_a_refused_manifest() {
+test_diff_notify_records_a_refused_manifest() {
   make_state macelium.conf $'contract 3\n'
-  run plan --notify
+  run diff --notify
   assert_status 1
   assert_contains "$out" "manifest=error"
   [[ -s $(last_check) ]] || fail "last-check was not written"
 }
 
-test_plan_notify_records_a_missing_checkout() {
+test_diff_notify_records_a_missing_checkout() {
   chezmoi_config "$sandbox/gone"
-  run plan --notify
+  run diff --notify
   assert_status 1
   assert_contains "$out" " behind=error "
   [[ -s $(last_check) ]] || fail "last-check was not written"
 }
 
-test_plan_notify_follows_the_schedule_setting() {
+test_diff_notify_follows_the_schedule_setting() {
   make_state macelium.conf $'contract 1\n'
   run config schedule every 24h
   checked_ago 5H
-  run plan --notify
+  run diff --notify
   [[ ! -s $out ]] || fail "every 24h ran 5h after a check"
   run config schedule every 1h
-  run plan --notify
+  run diff --notify
   assert_contains "$out" " notified=no"
 }
 
-test_plan_without_notify_ignores_the_schedule() {
+test_diff_without_notify_ignores_the_schedule() {
   make_state macelium.conf $'contract 1\n'
   run config schedule every 24h
   checked_ago 1H
   local before
   before=$(cat "$(last_check)")
-  run plan
+  run diff
   assert_status 0
   assert_contains "$out" "No changes."
   assert_file "$(last_check)" "$before"
   rm "$(last_check)"
-  run plan
-  [[ ! -e $(last_check) ]] || fail "plan wrote last-check"
+  run diff
+  [[ ! -e $(last_check) ]] || fail "diff wrote last-check"
 }
 
-test_plan_notify_with_a_bad_config_line_applies_the_good_ones_and_logs_it() {
+test_diff_notify_with_a_bad_config_line_applies_the_good_ones_and_logs_it() {
   make_state macelium.conf $'contract 1\n'
   mkdir -p "$HOME/.config/macelium"
   printf 'scheduel every 2h\nschedule every 24h\n' >"$(config_file)"
   checked_ago 5H
-  run plan --notify
+  run diff --notify
   assert_status 0
   [[ ! -s $out ]] || fail "a bad line reset every 24h"
   rm "$(last_check)"
-  run plan --notify
+  run diff --notify
   assert_status 0
   local want=' notified=no config_error=~/.config/macelium/config\ line\ 1:\ \"scheduel\ every\ 2h\"\ is\ not\ a\ setting'
   [[ $(cat "$out") == *"$want" ]] || fail "the log line does not end: $want"
 }
 
-test_plan_notify_on_a_refused_manifest_logs_a_bad_config_line_last() {
+test_diff_notify_on_a_refused_manifest_logs_a_bad_config_line_last() {
   make_state macelium.conf $'contract 3\n'
   mkdir -p "$HOME/.config/macelium"
   printf 'schedule every 99h\n' >"$(config_file)"
-  run plan --notify
+  run diff --notify
   assert_status 1
   assert_contains "$out" "manifest=error notified=yes manifest_error="
   local want=' config_error=~/.config/macelium/config\ line\ 1:\ \"schedule\ every\ 99h\"\ is\ not\ a\ schedule:\ every\ takes\ \<N\>h\,\ N\ from\ 1\ to\ 24'

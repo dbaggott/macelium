@@ -64,7 +64,7 @@ func (s *Session) openStepLog() *os.File {
 	return log
 }
 
-// record appends what apply asked and was told, and how it ended, to the
+// record appends what resolve asked and was told, and how it ended, to the
 // step log: lines, the first after a timestamp and the rest indented under
 // it, after the run's header when the run has recorded nothing yet. Only a
 // run that set runHeader records. An item is named by its component and
@@ -91,7 +91,7 @@ func (s *Session) record(lines ...string) {
 	_, _ = log.WriteString(b.String())
 }
 
-// recordEnd records how apply ended, as line and the lines after it, with
+// recordEnd records how resolve ended, as line and the lines after it, with
 // the logged steps that failed.
 func (s *Session) recordEnd(line string, more ...string) {
 	lines := append([]string{line}, more...)

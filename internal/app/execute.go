@@ -135,7 +135,7 @@ func (e *execution) publish() bool {
 		Message:  adoptMessage(writing),
 		Validate: validateStateFiles,
 		Review:   adoptReview(cs),
-		Resume:   "run macelium apply again",
+		Resume:   "run macelium resolve again",
 	})
 	if err != nil {
 		e.stopUnpublished(err, cs)
@@ -145,7 +145,7 @@ func (e *execution) publish() bool {
 		stop := e.pushFailure(err)
 		e.recordEnd("Stopped: " + stop.first)
 		e.printStop(stop.first, stop.detail, "Your changes are committed in "+cs.Root+", but not pushed.",
-			"Nothing else was changed. Run `macelium apply` to pick up from here.")
+			"Nothing else was changed. Run `macelium resolve` to pick up from here.")
 		return false
 	}
 	e.cs = cs
@@ -228,7 +228,7 @@ func (e *execution) stopUnpublished(err error, cs *staterepo.ChangeSet) {
 	first = "nothing was committed: " + first
 	// The log, which anyone on this Mac can read, gets no item's values.
 	e.recordEnd("Stopped: nothing was committed")
-	e.printStop(first, detail, "Nothing on this Mac was changed. Run `macelium apply` to start again.")
+	e.printStop(first, detail, "Nothing on this Mac was changed. Run `macelium resolve` to start again.")
 }
 
 // written returns c's decisions that can go on to this Mac: those the state
@@ -530,7 +530,7 @@ func (e *execution) stopUnsaved(err error) {
 		e.ui().Rule(fmt.Sprintf("Not run (%d)", len(left)))
 		e.println(component.Indent(strings.Join(left, "\n")))
 	}
-	e.println("Run `macelium apply` again once that's fixed.")
+	e.println("Run `macelium resolve` again once that's fixed.")
 }
 
 // left names what is decided and not yet done on this Mac.
@@ -587,7 +587,7 @@ func (e *execution) left() []string {
 // published: each target chezmoi manages, and this Mac does not ignore, whose
 // source the change set changed and whose live file matched its source before the change set was written.
 // Any other, such as one whose edits the operator kept, shows as drift at the
-// next plan.
+// next diff.
 func (e *execution) toConverge() ([]string, error) {
 	targets, err := dotfiles.Deployed(e.env(), e.cs.Root, e.cs.Paths())
 	if err != nil || len(targets) == 0 {
@@ -627,7 +627,7 @@ func (e *execution) converge() {
 // convergeHooks runs, after the push, the after-apply of each app whose
 // hook, watches list or watched files the change set changed, and records
 // the hooks as run, when none was pending before the change set was written.
-// When one was, they stay pending, for the next plan to show as before.
+// When one was, they stay pending, for the next diff to show as before.
 func (e *execution) convergeHooks() {
 	if e.cs == nil {
 		return

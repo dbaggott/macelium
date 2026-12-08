@@ -47,7 +47,7 @@ func TestAppsElsewhere(t *testing.T) {
 	}
 }
 
-// apply checks App Management only for the apps Homebrew would take over.
+// resolve checks App Management only for the apps Homebrew would take over.
 func TestChangesAppsLeavesOutAppsHomebrewDoesNotTakeOver(t *testing.T) {
 	was := Applications
 	t.Cleanup(func() { Applications = was })

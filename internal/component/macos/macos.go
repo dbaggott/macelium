@@ -60,7 +60,7 @@ type Component struct {
 	// that differs.
 	only map[string]bool
 	// What each setting the last Check found would adopt, by key: the values
-	// apply showed. Write's own check does not touch it, so a restore that
+	// resolve showed. Write's own check does not touch it, so a restore that
 	// runs before the adoptions cannot change what they write.
 	adoptions map[string]adoption
 }
@@ -100,7 +100,7 @@ const touchIDKey = settings.TouchIDItemKey
 func New() component.Component { return NewComponent() }
 
 // NewComponent returns the component as its own type, for bootstrap, which
-// writes the settings outside a plan.
+// writes the settings outside a diff.
 func NewComponent() *Component { return &Component{SudoLocal: SudoLocal, Catalog: catalog.Entries} }
 
 func (*Component) Name() string                 { return name }
@@ -121,7 +121,7 @@ func SandboxNotes(home string, l *settings.List) []string {
 		switch {
 		case !paths.IsDir(container):
 			sb.State = "absent"
-			notes = append(notes, fmt.Sprintf("%s has not run yet, so its settings wait: open %s once, then run `macelium apply`", sb.App, sb.App))
+			notes = append(notes, fmt.Sprintf("%s has not run yet, so its settings wait: open %s once, then run `macelium resolve`", sb.App, sb.App))
 		case func() bool {
 			_, err := os.ReadDir(filepath.Join(container, "Data/Library/Preferences"))
 			return err == nil
@@ -160,7 +160,7 @@ func exportDomain(currentHost bool, domain string) (settings.Domain, string) {
 // Check compares the settings the list declares with the machine's, and
 // Touch ID for sudo, when it declares it, with sudo's, then finds the
 // catalog's settings that are changed and not declared. Each comparison
-// exports afresh: apply's runs after chezmoi apply, whose scripts may have
+// exports afresh: resolve's runs after chezmoi apply, whose scripts may have
 // written the keys.
 func (c *Component) Check(env *component.Env, _ bool) {
 	c.adoptions = map[string]adoption{}
@@ -375,8 +375,8 @@ func (c *Component) inspect(env *component.Env, adoptions map[string]adoption) (
 	return found, true
 }
 
-// Plan returns only the warnings: plan lists the settings as apply does.
-func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
+// Diff returns only the warnings: diff lists the settings as resolve does.
+func (c *Component) Diff(env *component.Env) ([]component.Section, []string) {
 	var warnings []string
 	if c.macos.Result == component.Skipped && paths.IsFile(settings.LocalList(env.Home)) {
 		warnings = append(warnings, "macelium reads ~/.config/macelium/macos.local.sh only with the state repo's settings list, and "+env.Settings+" does not exist: its settings are not checked or written")
@@ -384,7 +384,7 @@ func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
 	return nil, warnings
 }
 
-// Restore writes the settings items name, when the plan found any: every
+// Restore writes the settings items name, when the diff found any: every
 // setting that differs when every setting item found is chosen, else only
 // those. It then turns on Touch ID for sudo, when its item is chosen.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
@@ -432,7 +432,7 @@ func (c *Component) writeChosen(x component.Executor, env *component.Env, chosen
 
 // touchIDDiffers reports whether l declares touch_id_sudo, this Mac has a
 // finger enrolled and sudo does not take Touch ID. It reads without sudo
-// and asks nothing, so an unattended plan can run it.
+// and asks nothing, so an unattended diff can run it.
 func (c *Component) touchIDDiffers(l *settings.List) bool {
 	if l == nil || l.TouchID == nil {
 		return false
@@ -509,7 +509,7 @@ func (c *Component) writeSandboxed(x component.Executor, sb int) {
 		failed = !c.writeSetting(x, i) || failed
 	}
 	if failed {
-		x.Warn("to write " + box.App + "'s settings, give the terminal Full Disk Access (System Settings → Privacy & Security → Full Disk Access), quit and reopen it, then run `macelium apply`")
+		x.Warn("to write " + box.App + "'s settings, give the terminal Full Disk Access (System Settings → Privacy & Security → Full Disk Access), quit and reopen it, then run `macelium resolve`")
 	}
 	if wasRunning {
 		_ = exec.Command("open", "-ga", box.App).Run()

@@ -167,7 +167,7 @@ func (cs *census) caskCopies(name string) copies {
 		}
 		// While any of the apps is listed or the App Store's, uninstalling is no switch.
 		if !slices.ContainsFunc(apps, func(a macApp) bool { return !a.byHand() && (a.cask == "" || cs.namesCask(a.cask)) }) {
-			toSwitch = " To switch, uninstall " + by + " and skip this, then run `macelium apply` again."
+			toSwitch = " To switch, uninstall " + by + " and skip this, then run `macelium resolve` again."
 		}
 		found := copies{apps: apps, cannot: name + " can't be installed: " + by + " already provides " + appName(apps[i].path) + "." + toSwitch}
 		found.keep()

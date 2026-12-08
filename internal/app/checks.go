@@ -17,7 +17,7 @@ func (s *Session) env() *component.Env {
 
 // runChecks runs the checks of the components in the stages given, at
 // once, then takes their warnings in registry order. full also runs what
-// only the full plan shows.
+// only the full diff shows.
 func (s *Session) runChecks(full bool, stages ...component.Stage) {
 	env := s.env()
 	var run []component.Component

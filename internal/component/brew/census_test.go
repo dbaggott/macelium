@@ -124,7 +124,7 @@ func checkAll(t *testing.T, env *component.Env) (*Component, []component.Item) {
 	return c, componenttest.Items(c)
 }
 
-const toSwitch = " To switch, uninstall example-app@beta and skip this, then run `macelium apply` again."
+const toSwitch = " To switch, uninstall example-app@beta and skip this, then run `macelium resolve` again."
 
 func TestSaysHowToSwitchFromACaskNoBrewfileLists(t *testing.T) {
 	fakeMac(t)
@@ -332,7 +332,7 @@ func ignorable(item component.Item) bool {
 	return item.Kind == component.Unlisted && strings.Contains(componenttest.Offers(item), "i")
 }
 
-// settle carries out d, which installs nothing, as apply does.
+// settle carries out d, which installs nothing, as resolve does.
 func settle(t *testing.T, c *Component, env *component.Env, d component.Decision) {
 	t.Helper()
 	decisions := []component.Decision{d}

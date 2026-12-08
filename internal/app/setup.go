@@ -19,7 +19,7 @@ import (
 )
 
 // setup finds the state repo, on this Mac first, and sets this Mac up from
-// it, which runs what apply runs. When there is none, it first creates one
+// it, which runs what resolve runs. When there is none, it first creates one
 // with almost nothing in it, scanned for secrets and pushed through a state
 // repo change set. Each step is skipped when what it leaves is already there,
 // so running it again goes on from where it stopped.

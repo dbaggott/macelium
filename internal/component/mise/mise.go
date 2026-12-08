@@ -220,8 +220,8 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	c.mise.Compare(mac, repo, nil, shown)
 }
 
-// Plan returns nothing: plan lists the runtimes as apply does.
-func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
+// Diff returns nothing: diff lists the runtimes as resolve does.
+func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 
@@ -360,7 +360,7 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 // Adopt leaves each item's runtime uninstalled on all Macs: it removes the
 // item's request from the global config's source under w's root with mise
 // unuse --no-prune --path, which edits that one file and uninstalls
-// nothing, so this Mac changes only once apply brings its deployed files in
+// nothing, so this Mac changes only once resolve brings its deployed files in
 // line after the publish. It refuses every item when that source is not a
 // plain file, such as a template, and an item whose request there, as mise
 // reads it, is not one version, such as a table, which unuse would remove

@@ -19,14 +19,14 @@ import (
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
-// apply goes through what differs a section at a time, one per component with
+// resolve goes through what differs a section at a time, one per component with
 // items to decide. Each group of a section (reconcile.Group) has a question of
 // its own, with one answer for the whole group, or a list to decide each, and
 // an item in no group is asked about on its own. The jobs, then the upgrades,
 // are a question each. A silent item, such as a missing guard hook, is never
 // asked about. Nothing runs until the go-ahead.
 
-// section is a component's items that apply asks about together.
+// section is a component's items that resolve asks about together.
 type section struct {
 	component string
 	items     []component.Item
@@ -63,7 +63,7 @@ func itemsPhrase(component string, n int) string {
 	return strconv.Itoa(n) + " " + many
 }
 
-// sections returns the items apply asks about, a section per component in
+// sections returns the items resolve asks about, a section per component in
 // registry order, the jobs, and the silent items, which it does not ask about.
 func sections(items []component.Item) (secs []section, jobs, silent []component.Item) {
 	byComponent := map[string]int{}
@@ -103,7 +103,7 @@ func (s *Session) upgradeItems() []component.Item {
 	return items
 }
 
-// overview returns apply's one line of what differs: each section's count,
+// overview returns resolve's one line of what differs: each section's count,
 // the silent installs, the jobs and the upgrades, then each Summarizer's
 // sentence.
 func (s *Session) overview(secs []section, jobs, silent []component.Item, upgrades int) string {
@@ -329,7 +329,7 @@ func (s *Session) listLine(item component.Item) []string {
 }
 
 // decide goes through each section, then the jobs, then decides the silent
-// items without asking. ok is false when apply is to stop, with status its exit
+// items without asking. ok is false when resolve is to stop, with status its exit
 // status.
 func (s *Session) decide(secs []section, jobs, silent []component.Item) (decisions []component.Decision, status int, ok bool) {
 	for _, sec := range secs {
@@ -491,7 +491,7 @@ func (s *Session) askEach(items []component.Item) ([]component.Decision, bool) {
 	return decisions, true
 }
 
-// printSection prints a section as apply lists it: its heading, its groups,
+// printSection prints a section as resolve lists it: its heading, its groups,
 // and the items in none.
 func (s *Session) printSection(sec section) {
 	s.printSectionHead(sec)
@@ -576,14 +576,14 @@ func (s *Session) printNumbered(items []component.Item, cols func(component.Item
 	s.ui().Rows(rows)
 }
 
-// printJobs prints the jobs' rule and their list. apply asks about them after
-// it; plan prints only it.
+// printJobs prints the jobs' rule and their list. resolve asks about them after
+// it; diff prints only it.
 func (s *Session) printJobs(jobs []component.Item) {
 	s.ui().Rule(fmt.Sprintf("%s (%d)", reconcile.Jobs.Heading(s.stateRepoName()), len(jobs)))
 	s.printNumbered(jobs, s.listLine)
 }
 
-// printSilent prints the silent items, which apply installs without
+// printSilent prints the silent items, which resolve installs without
 // asking, under a rule of their own, in a section's row style.
 func (s *Session) printSilent(silent []component.Item) {
 	s.ui().Rule(fmt.Sprintf("Installed without asking (%d)", len(silent)))
@@ -865,8 +865,8 @@ func (s *Session) askUpgrades(items []component.Item) (decisions []component.Dec
 }
 
 // printUpgrades prints the upgrades' rule and their list, a line each with
-// its versions when brew reports them, under their kind. apply asks about
-// them after it; plan prints only it.
+// its versions when brew reports them, under their kind. resolve asks about
+// them after it; diff prints only it.
 func (s *Session) printUpgrades(items []component.Item) {
 	s.ui().Rule(fmt.Sprintf("Homebrew upgrades (%d)", len(items)))
 	rows := make([]packageRow, len(items))

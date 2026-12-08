@@ -248,8 +248,8 @@ func reinstallLabel(item component.Item) string {
 	return "Reinstall macelium's hook"
 }
 
-// Plan returns nothing: plan lists the hooks as apply does.
-func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
+// Diff returns nothing: diff lists the hooks as resolve does.
+func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 
@@ -314,7 +314,7 @@ func install(dir, hook string) error {
 		if _, ours := marker(text); !ours {
 			local := path + ".local"
 			if paths.Exists(local) {
-				return fmt.Errorf("%s is not macelium's, and %s exists too: merge them into %s and remove %s, then run macelium apply again", path, local, local, path)
+				return fmt.Errorf("%s is not macelium's, and %s exists too: merge them into %s and remove %s, then run macelium resolve again", path, local, local, path)
 			}
 			if err := os.Rename(path, local); err != nil {
 				return err

@@ -17,7 +17,7 @@ import (
 )
 
 // The registry is the only wiring a component needs: this one line is all
-// that puts the test component in plan's sections and its log line.
+// that puts the test component in diff's sections and its log line.
 func init() { registry = append(registry, newHarnessComponent) }
 
 // harnessComponent finds one item, which a restore resolves.
@@ -42,7 +42,7 @@ func (c *harnessComponent) Check(*component.Env, bool) {
 	}}})
 }
 
-func (c *harnessComponent) Plan(*component.Env) ([]component.Section, []string) {
+func (c *harnessComponent) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 
@@ -86,19 +86,19 @@ func harnessSession(t *testing.T) (*Session, *bytes.Buffer) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	s := NewSession("plan", "test")
+	s := NewSession("diff", "test")
 	s.Out, s.Err = &out, &out
 	return s, &out
 }
 
-func TestARegisteredComponentShowsInPlan(t *testing.T) {
+func TestARegisteredComponentShowsInDiff(t *testing.T) {
 	s, out := harnessSession(t)
-	if status := s.Plan(false); status != 2 {
+	if status := s.Diff(false); status != 2 {
 		t.Errorf("status %d, want 2\n%s", status, out)
 	}
-	for _, want := range []string{"\n── harness ─", "\nDifferent on this Mac (1)\n  1.   thing: here → there\n", "Plan: 1 to change, 0 to upgrade, 0 undecided."} {
+	for _, want := range []string{"\n── harness ─", "\nDifferent on this Mac (1)\n  1.   thing: here → there\n", "1 harness item differs."} {
 		if !strings.Contains(out.String(), want) {
-			t.Errorf("plan lacks %q:\n%s", want, out)
+			t.Errorf("diff lacks %q:\n%s", want, out)
 		}
 	}
 }
@@ -106,7 +106,7 @@ func TestARegisteredComponentShowsInPlan(t *testing.T) {
 // Its key goes after the last built-in check's and before notified=.
 func TestARegisteredComponentShowsInTheLogLine(t *testing.T) {
 	s, out := harnessSession(t)
-	if status := s.Plan(true); status != 2 {
+	if status := s.Diff(true); status != 2 {
 		t.Errorf("status %d, want 2\n%s", status, out)
 	}
 	line := regexp.MustCompile(`^\S+ (.*)\n$`).FindStringSubmatch(out.String())
@@ -159,7 +159,7 @@ func (*bothComponent) Stage() component.Stage       { return component.Machine }
 func (c *bothComponent) Checks() []*component.Check { return []*component.Check{&c.check} }
 func (*bothComponent) Warnings() []string           { return nil }
 func (*bothComponent) Check(*component.Env, bool)   {}
-func (*bothComponent) Plan(*component.Env) ([]component.Section, []string) {
+func (*bothComponent) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 

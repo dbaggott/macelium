@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016 # the $prefix and $log in the tests are jq's
 # Installs the macelium formula, runs its test, starts its service, and checks
 # the launchd plist Homebrew writes for it: the hourly tick and no run on
-# load, `plan --notify`, Homebrew's bin on PATH and the drift log; and that
+# load, `diff --notify`, Homebrew's bin on PATH and the drift log; and that
 # it installed the bash and zsh completions and a Macelium.app that runs
 # (.github/verify-notifier.sh). release.yml's
 # verify job runs it on a macOS runner after writing the tap. It starts a
@@ -60,7 +60,7 @@ expect() {
   fi
 }
 
-expect '.ProgramArguments == [$prefix + "/opt/macelium/bin/macelium", "plan", "--notify"]'
+expect '.ProgramArguments == [$prefix + "/opt/macelium/bin/macelium", "diff", "--notify"]'
 expect '.StartCalendarInterval == {"Minute": 0}'
 expect '.RunAtLoad == false'
 expect '.EnvironmentVariables.PATH | split(":") | index($prefix + "/bin") != null'

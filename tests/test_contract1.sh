@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, sandbox, out and status
-# plan against the contract 1 fixture, a copy of example/ as it stood at
+# diff against the contract 1 fixture, a copy of example/ as it stood at
 # 2b3b488, before the checks moved onto components.
 
 # Makes the state repo a copy of the fixture.
@@ -8,10 +8,10 @@ contract1_state() {
   make_state
 }
 
-# The keys of plan --notify's line, in order, after its timestamp, compared
+# The keys of diff --notify's line, in order, after its timestamp, compared
 # with those a 2b3b488 build printed for the same fixture: a new check's key
 # goes only after the last of them and before notified=.
-test_plan_notify_on_contract1_keeps_the_log_lines_keys() {
+test_diff_notify_on_contract1_keeps_the_log_lines_keys() {
   contract1_state
   run_due_notify
   assert_status 2
@@ -21,11 +21,11 @@ test_plan_notify_on_contract1_keeps_the_log_lines_keys() {
   [[ $want == *" hooks guard notified" && $keys == "$want" ]] || fail "keys: $keys"
 }
 
-test_plan_on_contract1_lists_its_drift() {
+test_diff_on_contract1_lists_its_drift() {
   contract1_state
-  run plan
+  run diff
   assert_status 2
   assert_contains "$out" "com.example.macelium-example greeting: (not set) → hello"
   assert_contains "$out" "run example (not run on this machine yet)"
-  assert_contains "$out" "Plan: 3 to change, 0 to upgrade, 0 undecided."
+  assert_contains "$out" "2 macOS settings differ · 1 job to run."
 }

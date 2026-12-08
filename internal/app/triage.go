@@ -8,13 +8,13 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 )
 
-// apply decides first and executes after. Reconcile (sections.go) goes through
+// resolve decides first and executes after. Reconcile (sections.go) goes through
 // the items a section at a time, and decides an outcome for each, or leaves it
 // undecided. Once the go-ahead is given, Apply (execute.go) takes those
 // decisions, and works out the steps.
 
-// triageItems returns the items apply triages, in registry order: all
-// but the commits the checkout lacks, which apply offers to pull first, and
+// triageItems returns the items resolve triages, in registry order: all
+// but the commits the checkout lacks, which resolve offers to pull first, and
 // the upgrades, which run as part of brew bundle.
 func (s *Session) triageItems() []component.Item {
 	var items []component.Item

@@ -1,4 +1,4 @@
-// Package app is macelium's commands: setup, plan and apply, over a state
+// Package app is macelium's commands: setup, diff and resolve, over a state
 // repo and this Mac.
 package app
 
@@ -35,7 +35,7 @@ type Session struct {
 	warnings []string
 
 	// The checkout, once its manifest loads, or why it was not found; and
-	// whether the manifest refused, which stops plan and apply before any
+	// whether the manifest refused, which stops diff and resolve before any
 	// check, and whether for being written to a newer contract or for not
 	// existing. missingSource is a checkout not found because the source
 	// directory chezmoi names does not exist.
@@ -47,12 +47,12 @@ type Session struct {
 	// The parts of the state repo the manifest names, each an absolute path
 	// that may not exist. A missing one skips its part.
 	stateBrewfile, stateSettings, stateApps, stateInitNotes string
-	// Each dotfile target's diff, once apply has read them.
+	// Each dotfile target's diff, once resolve has read them.
 	fileDiffs map[string]gitdiff.File
 
 	// An instance of each registered component, in registry order.
 	components []component.Component
-	// Set on plan --notify's run, which no one watches.
+	// Set on diff --notify's run, which no one watches.
 	unattended bool
 	// connected is set once this run has connected this Mac to the state repo,
 	// checkoutMoved once it has pulled, pushed or undone commits, and
@@ -65,7 +65,7 @@ type Session struct {
 	// driftCheckStarted is set once setup has started macelium's drift check.
 	driftCheckStarted bool
 	// The bad lines of this Mac's settings file, or why it could not be
-	// read, for plan --notify's log line.
+	// read, for diff --notify's log line.
 	configError string
 
 	// The log a logged step's output goes to, each step and how it ended, and
@@ -122,8 +122,8 @@ func (s *Session) stateDir() string {
 func (s *Session) printf(format string, a ...any) { fmt.Fprintf(s.Out, format, a...) }
 func (s *Session) println(a ...any)               { fmt.Fprintln(s.Out, a...) }
 
-// warn takes warnings, a line each. One already given, such as apply's
-// settings step repeating the plan's, is given once.
+// warn takes warnings, a line each. One already given, such as resolve's
+// settings step repeating the diff's, is given once.
 func (s *Session) warn(lines string) {
 	for _, line := range strings.Split(lines, "\n") {
 		if line == "" {

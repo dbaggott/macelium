@@ -18,7 +18,7 @@ test_help_prints_the_usage_and_every_command() {
   assert_status 0
   assert_contains "$out" "Usage: macelium <command> [<options>]"
   local command
-  for command in setup plan apply config help; do
+  for command in setup diff resolve config help; do
     grep -qE "^  $command " "$out" || fail "--help does not list $command"
   done
   for command in settings init bootstrap; do
@@ -41,7 +41,7 @@ test_no_command_prints_the_help_and_fails() {
 
 test_a_command_help_prints_its_usage_and_runs_nothing() {
   local command
-  for command in setup plan apply config; do
+  for command in setup diff resolve config; do
     run "$command" --help
     assert_status 0
     assert_contains "$out" "Usage: macelium $command"
@@ -61,14 +61,14 @@ test_an_unknown_command_or_option_names_it_with_the_usage() {
   assert_status 1
   assert_contains "$err" "macelium: unknown command 'frobnicate'"
   assert_contains "$err" 'Run `macelium --help` for more.'
-  run plan --bogus
+  run diff --bogus
   assert_status 1
-  assert_contains "$err" "macelium plan: unknown option '--bogus'"
-  assert_contains "$err" "Usage: macelium plan [--notify]"
-  assert_contains "$err" 'Run `macelium plan --help` for more.'
-  run apply now
+  assert_contains "$err" "macelium diff: unknown option '--bogus'"
+  assert_contains "$err" "Usage: macelium diff [--notify]"
+  assert_contains "$err" 'Run `macelium diff --help` for more.'
+  run resolve now
   assert_status 1
-  assert_contains "$err" "macelium apply: unexpected argument 'now'"
+  assert_contains "$err" "macelium resolve: unexpected argument 'now'"
   local command
   for command in settings init bootstrap; do
     run "$command"
@@ -111,9 +111,9 @@ test_the_completion_offers_every_command_and_option_the_help_lists() {
 }
 
 test_the_completion_completes_commands_options_and_paths() {
-  [[ $(offers pl) == plan ]] || fail "macelium pl: $(offers pl)"
-  [[ $(offers plan --n) == --notify ]] || fail "plan --n: $(offers plan --n)"
-  [[ $(offers help app) == apply ]] || fail "help app: $(offers help app)"
+  [[ $(offers di) == diff ]] || fail "macelium di: $(offers di)"
+  [[ $(offers diff --n) == --notify ]] || fail "diff --n: $(offers diff --n)"
+  [[ $(offers help res) == resolve ]] || fail "help res: $(offers help res)"
   [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
     fail "setup me/state a-: not left to the shell's path completion"
   [[ $(offers config '' | paste -sd ' ' -) == "schedule ignored" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
