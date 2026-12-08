@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The checks that run none of macelium, on macOS or Linux:
 #   - gitleaks over the commits in a range (default origin/main..HEAD)
-#   - mise.toml's Go pin against go.mod's major.minor
+#   - .tool-versions' Go pin against go.mod's major.minor
 #   - shellcheck over every shell script in the repo
 #   - golangci-lint and gofmt over the Go, its test build's included
 # Needs gitleaks, shellcheck, go and golangci-lint on PATH (exits 2 naming
@@ -39,11 +39,11 @@ is_shell_script() {
 
 echo "== go version pin"
 gomod_go=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)
-mise_go=$(sed -nE 's/^go = "([^"]*)"/\1/p' mise.toml)
-if [[ -n $gomod_go && $mise_go == "$gomod_go" ]]; then
+pinned_go=$(sed -nE 's/^golang (.*)/\1/p' .tool-versions)
+if [[ -n $gomod_go && $pinned_go == "$gomod_go" ]]; then
   echo "ok: go $gomod_go"
 else
-  echo "mise.toml pins go \"$mise_go\", go.mod needs go $gomod_go" >&2
+  echo ".tool-versions pins go \"$pinned_go\", go.mod needs go $gomod_go" >&2
   failed+=("go version pin")
 fi
 
