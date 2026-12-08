@@ -38,9 +38,9 @@ func notifierApp() string {
 // runNotifier runs one of the app's commands (notifier/main.swift) and
 // returns what it printed.
 func runNotifier(app string, args ...string) (string, error) {
-	out, status := run.Capture(nil, filepath.Join(app, "Contents/MacOS/Macelium"), args...)
+	out, errs, status := run.Split(filepath.Join(app, "Contents/MacOS/Macelium"), args...)
 	if status != 0 {
-		return "", errors.New(run.Failure("Macelium.app "+args[0], out, status))
+		return "", errors.New(run.Failure("Macelium.app "+args[0], errs, status))
 	}
 	return out, nil
 }
