@@ -107,7 +107,9 @@ On this Mac, not in macelium-state (12)
 * **A group of one** goes straight to the item's own question, with every choice it has.
 * **Decide each** is one list: `↑` / `↓` move, a letter sets the row's answer, and `Enter` confirms them all. A letter the item can't have does nothing: an App Store app, or a formula that another package needs, can't be uninstalled, and macelium itself is always shared. Files are shown one at a time instead, with their diffs, and `Decide each` says how many can be merged.
 * **An answer that some items can't have** says how many it covers, and goes through the others one at a time. Updating `macelium-state` never includes something whose saving would remove a line there for all your Macs.
-* **Asked on its own:** a file `macelium-state` doesn't have, or one this Mac had before macelium wrote it; chezmoi's config, when it is out of date; a guard hook you changed; something that has drifted from what you saved for this Mac only; and an app that Homebrew can't simply take over, or that matches its cask by file name alone.
+* **Asked on its own:** a file `macelium-state` doesn't have, or one this Mac had before macelium wrote it; a guard hook you changed; something that has drifted from what you saved for this Mac only; and an app that Homebrew can't simply take over, or that matches its cask by file name alone.
+
+When chezmoi's config is from an older config template, `resolve` offers to run `chezmoi init` before it compares anything, and runs it as soon as you accept.
 
 Uninstalling a package and removing something from `macelium-state` are never one answer for a whole group.
 

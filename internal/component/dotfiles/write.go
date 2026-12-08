@@ -104,33 +104,47 @@ func managedTargets(env *component.Env, filter string) ([]string, error) {
 	return managed, nil
 }
 
-// statuses returns chezmoi status's code for each of targets that differs, and
-// why chezmoi can't tell for any. One template that fails has chezmoi status
-// list nothing, so it then asks about each target on its own.
-func statuses(env *component.Env, filter string, targets []string) (codes, failed map[string]string) {
+// statuses returns chezmoi status's code for each of targets that differs, in
+// order as chezmoi would write or run them, and why chezmoi can't tell for any.
+func statuses(env *component.Env, filter string, targets []string) (order []string, codes, failed map[string]string) {
 	codes, failed = map[string]string{}, map[string]string{}
-	read := func(out string) {
-		for _, line := range strings.Split(out, "\n") {
-			if statusLine.MatchString(line) && line[1] != ' ' {
-				if target := filepath.Join(env.Home, line[3:]); slices.Contains(targets, target) {
-					codes[target] = line[:2]
-				}
-			}
+	out, status := run.Output("chezmoi", "status", filter)
+	if status != 0 {
+		// One template that fails has chezmoi list nothing.
+		findFailing(filter, targets, failed)
+		rest := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return failed[target] != "" })
+		out = ""
+		if len(rest) > 0 {
+			out, _ = run.Output("chezmoi", append([]string{"status", filter, "--recursive=false"}, rest...)...)
 		}
 	}
-	if out, status := run.Output("chezmoi", "status", filter); status == 0 {
-		read(out)
-		return codes, failed
-	}
-	for _, target := range targets {
-		out, errs, status := run.Split("chezmoi", "status", filter, "--recursive=false", target)
-		if status != 0 {
-			failed[target] = run.Failure("chezmoi status", errs, status)
+	for _, line := range strings.Split(out, "\n") {
+		if !statusLine.MatchString(line) || line[1] == ' ' {
 			continue
 		}
-		read(out)
+		if target := filepath.Join(env.Home, line[3:]); slices.Contains(targets, target) {
+			order, codes[target] = append(order, target), line[:2]
+		}
 	}
-	return codes, failed
+	return order, codes, failed
+}
+
+// findFailing adds to failed each of targets that chezmoi status fails on, and
+// why, halving the targets until each is found.
+func findFailing(filter string, targets []string, failed map[string]string) {
+	if len(targets) == 0 {
+		return
+	}
+	_, errs, status := run.Split("chezmoi", append([]string{"status", filter, "--recursive=false"}, targets...)...)
+	switch {
+	case status == 0:
+	case len(targets) == 1:
+		failed[targets[0]] = run.Failure("chezmoi status", errs, status)
+	default:
+		half := len(targets) / 2
+		findFailing(filter, targets[:half], failed)
+		findFailing(filter, targets[half:], failed)
+	}
 }
 
 // Replaces reports whether d agrees to replace its target on this Mac. Saving
@@ -177,7 +191,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			candidates = append(candidates, target)
 		}
 	}
-	codes, unknown := statuses(env, onlyFiles, candidates)
+	_, codes, unknown := statuses(env, onlyFiles, candidates)
 	for _, target := range candidates {
 		isAgreed := slices.Contains(agreed, target)
 		before, known := c.snapshot[target]
@@ -227,6 +241,8 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	targets, failed, err := c.ToWrite(env, replacing)
 	if err != nil {
 		x.FailedStep(filesStep, err.Error())
+		// Which of the rest have something to write to them is unknown.
+		unwritten[env.Home] = true
 		for _, d := range replacing {
 			x.NotRun(FileStep(env, d.Target))
 			unwritten[d.Target] = true
@@ -249,7 +265,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		// What it deleted, it no longer manages.
 		targets = slices.DeleteFunc(targets, func(target string) bool { return !slices.Contains(managed, target) })
 	}
-	codes, unknown := statuses(env, onlyFiles, targets)
+	_, codes, unknown := statuses(env, onlyFiles, targets)
 	shown := false
 	for _, target := range targets {
 		if codes[target] != "" || unknown[target] != "" {
@@ -275,18 +291,24 @@ func FileStep(env *component.Env, path string) string {
 // RunScripts runs each of chezmoi's scripts that is pending, as a step of its
 // own, but for those the last Check found that decisions do not run. It
 // returns, by path, those that failed and were not pending then, which the
-// state repo's new commit made so.
+// state repo's new commit made so, or the home directory when chezmoi can't
+// list them.
 func (c *Component) RunScripts(x component.Executor, env *component.Env, decisions []component.Decision) map[string]bool {
 	failed := map[string]bool{}
 	scripts, err := managedTargets(env, onlyScripts)
 	if err != nil {
 		x.FailedStep("chezmoi's scripts", err.Error())
-		return failed
+		return map[string]bool{env.Home: true}
 	}
-	codes, unknown := statuses(env, onlyScripts, scripts)
+	pending, _, unknown := statuses(env, onlyScripts, scripts)
 	for _, script := range scripts {
+		if unknown[script] != "" {
+			pending = append(pending, script)
+		}
+	}
+	for _, script := range pending {
 		chosen := slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Run && d.Target == script })
-		if codes[script] == "" && unknown[script] == "" || c.differed[script] && !chosen {
+		if c.differed[script] && !chosen {
 			continue
 		}
 		if x.LoggedStep(component.Tilde(env.Home, script), "chezmoi", "apply", "--force", script) != 0 && !c.differed[script] {

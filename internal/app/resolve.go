@@ -69,6 +69,10 @@ func (s *Session) resolve() int {
 	}
 	end := s.reconcile()
 	switch {
+	case !end.finished && end.status == 0 && s.failedSteps() > 0:
+		// Before the go-ahead, only chezmoi init can have failed.
+		s.println("chezmoi init failed. Run `macelium resolve` to try it again.")
+		return 1
 	case !end.finished:
 		return end.status
 	case s.failedSteps() > 0:
@@ -95,8 +99,8 @@ type ending struct {
 
 // reconcile brings this Mac and the state repo, once reached, in line. It
 // settles the commits never pushed and those the checkout lacks, offers a
-// newer macelium and to regenerate a stale chezmoi config, then compares the two and goes through what differs
-// (triage). Nothing else changes before the go-ahead, and any problem found
+// newer macelium and to regenerate a stale chezmoi config, then compares the
+// two and goes through what differs (triage). Nothing else changes before the go-ahead, and any problem found
 // before it stops the run. Then it carries out the decisions (execute).
 func (s *Session) reconcile() ending {
 	if status, ok := s.settleUnpushed(); !ok {

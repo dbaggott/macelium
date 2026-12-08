@@ -256,7 +256,8 @@ type Env struct {
 	// StateDir is where macelium keeps what it records about this Mac.
 	StateDir string
 	// Unwritten are the files, by path, that this run had something to write to
-	// and did not, and the scripts its push made pending that failed.
+	// and did not, and the scripts its push made pending that failed. It has the
+	// home directory when chezmoi could not say which those are.
 	Unwritten map[string]bool
 	// Unattended is a run no one is watching: diff --notify's.
 	Unattended bool

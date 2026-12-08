@@ -56,8 +56,7 @@ type Session struct {
 	unattended bool
 	// connected is set once this run has connected this Mac to the state repo,
 	// checkoutMoved once it has pulled, pushed or undone commits, or regenerated
-	// chezmoi's config, and
-	// selfOffered once it has settled whether to upgrade macelium.
+	// chezmoi's config, and selfOffered once it has settled whether to upgrade macelium.
 	connected, checkoutMoved, selfOffered bool
 	// public is whether the state repo is public, once asked (isPublic).
 	public *bool

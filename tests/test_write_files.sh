@@ -381,3 +381,30 @@ test_write_files_goes_on_with_the_old_chezmoi_config() {
   assert_contains "$out" "chezmoi init: it failed, so files were compared using the old config"
   assert_file .file old
 }
+
+test_write_files_runs_scripts_in_chezmois_order() {
+  mac
+  from_repo home/run_once_after_a.sh $'#!/bin/sh\necho "ran after" >>"$STUB_LOG"\n' home/run_once_m.sh $'#!/bin/sh\necho "ran m" >>"$STUB_LOG"\n' \
+    home/run_once_before_z.sh $'#!/bin/sh\necho "ran before" >>"$STUB_LOG"\n'
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_order "$STUB_LOG" "ran before" "ran m" "ran after"
+}
+
+test_write_files_exits_1_when_chezmoi_init_failed_and_nothing_was_chosen() {
+  newer_config home/dot_other $'new\n'
+  echo '[[ $1 != init ]] || exit 1' >"$sandbox/on-chezmoi"
+  run_tty y --after "1 file differs." s -- "$tool" resolve
+  assert_status 1
+  assert_order "$out" "No changes made." "chezmoi init failed."
+}
+
+test_write_files_holds_the_hooks_when_chezmoi_cannot_list_the_files() {
+  pushing 'echo "{{ .none }}" >home/.chezmoiignore' apps/two/watches $'config\n' apps/two/after-apply $'echo "two hook ran" >>"$STUB_LOG"\n'
+  run_tty s r y -- "$tool" resolve
+  assert_status 0
+  : >"$STUB_LOG"
+  run_tty m y y -- "$tool" resolve
+  assert_status 1
+  assert_not_contains "$STUB_LOG" "two hook ran"
+}
