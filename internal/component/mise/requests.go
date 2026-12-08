@@ -45,7 +45,7 @@ func (v version) request() string {
 type file struct {
 	Path  string   `json:"path"`
 	Tools []string `json:"tools"`
-	// shared is a file chezmoi manages, which is the state repo's.
+	// shared is a file chezmoi keeps in line, which is the state repo's.
 	shared bool
 }
 
@@ -73,7 +73,8 @@ func current(env *component.Env, vars ...string) (map[string][]version, error) {
 	return tools, err
 }
 
-// files returns the config files mise loads.
+// files returns the config files mise loads, the one that wins over the rest
+// first.
 func files(env *component.Env) ([]file, error) {
 	var found []file
 	if err := readJSON(env, &found, nil, "config", "ls", "--json"); err != nil || len(found) == 0 {
@@ -93,7 +94,7 @@ func files(env *component.Env) ([]file, error) {
 		if rest, ok := strings.CutPrefix(path, home+"/"); ok {
 			path = filepath.Join(env.Home, rest)
 		}
-		found[i].shared = slices.Contains(managed, path)
+		found[i].shared = slices.Contains(managed, path) && !dotfiles.Seeded(path)
 	}
 	return found, nil
 }
@@ -115,32 +116,25 @@ func sharedVersions(env *component.Env, files []file) (map[string][]version, err
 }
 
 // editable reports whether mise can edit the file at path, and this user can
-// write it. The files it can are its own TOML ones and .tool-versions: any
+// write it, which for a shared one, edited at its source, doesn't matter. The files it can are its own TOML ones and .tool-versions: any
 // other is another tool's, such as .nvmrc.
-func editable(path string) bool {
+func editable(path string, shared bool) bool {
 	const writable = 2
 	base := filepath.Base(path)
 	own := base == ".tool-versions" || filepath.Ext(base) == ".toml" && base != "rust-toolchain.toml"
-	return own && syscall.Access(path, writable) == nil
-}
-
-// requesting returns those of files, the state repo's or this Mac's own, that
-// request tool and can be edited.
-func requesting(files []file, tool string, shared bool) []file {
-	return slices.DeleteFunc(slices.Clone(files), func(f file) bool {
-		return f.shared != shared || !slices.Contains(f.Tools, tool) || !editable(f.Path)
-	})
+	return own && (shared || syscall.Access(path, writable) == nil)
 }
 
 // unuse removes the requests for spec, a <tool> or <tool>@<request>, from the
-// file at path, uninstalling nothing, and reports whether that changed it: mise
+// file at path, with any variables vars set, uninstalling nothing, and reports whether that changed it: mise
 // only warns when it finds none.
-func unuse(env *component.Env, path, spec string) (changed bool, err error) {
+func unuse(env *component.Env, path, spec string, vars ...string) (changed bool, err error) {
 	before, err := os.ReadFile(path)
 	if err != nil {
 		return false, err
 	}
-	if out, status := run.Capture(nil, "mise", "-C", env.Home, "unuse", "--no-prune", "--path", path, spec); status != 0 {
+	argv := append(vars, "mise", "-C", env.Home, "unuse", "--no-prune", "--path", path, spec)
+	if out, status := run.Capture(nil, "env", argv...); status != 0 {
 		return false, errors.New(run.Failure("mise unuse "+spec, out, status))
 	}
 	after, err := os.ReadFile(path)
@@ -168,7 +162,12 @@ func unuseSource(env *component.Env, path, target, spec string) (changed bool, e
 	if err := os.WriteFile(named, text, 0o600); err != nil {
 		return false, err
 	}
-	if changed, err = unuse(env, named, spec); err != nil || !changed {
+	// mise refuses a config with hooks, say, in a directory it doesn't trust.
+	trusted := "MISE_TRUSTED_CONFIG_PATHS=" + dir
+	if already := os.Getenv("MISE_TRUSTED_CONFIG_PATHS"); already != "" {
+		trusted += ":" + already
+	}
+	if changed, err = unuse(env, named, spec, trusted); err != nil || !changed {
 		return false, err
 	}
 	if text, err = os.ReadFile(named); err != nil {

@@ -17,7 +17,8 @@ const name = "mise"
 
 type Component struct {
 	mise component.Check
-	// files are the config files mise loaded at the last Check, and missing the
+	// files are the config files mise loaded at the last Check, the one that
+	// wins over the rest first, and missing the
 	// versions each tool lacked, as mise install takes them.
 	files   []file
 	missing map[string][]string
@@ -87,7 +88,7 @@ func compare(t string, versions, shared []version, isShared bool) (component.Ite
 	ignore := ignoredTool(t)
 	requested, missing := requests(versions, every), requests(versions, lacking)
 	source := versions[0].Source
-	canEdit := editable(source.Path)
+	canEdit := editable(source.Path, isShared)
 	it := component.Item{
 		Component: name, Kind: component.Missing, Key: ignore.Key, Noun: component.Tool,
 		Title: t, Summary: t + " " + component.And(missing) + " not installed",
@@ -121,7 +122,7 @@ func compare(t string, versions, shared []version, isShared bool) (component.Ite
 	}
 	from := shared[0].Source.Path
 	it.InsteadOf = &component.SharedValue{Shared: requests(shared, every), Source: from, Installed: requests(shared, lacking) == ""}
-	return it, mac, &component.Entry{ID: it.Key, Value: it.InsteadOf.Shared, Ignore: ignore, CanRemove: editable(from)}
+	return it, mac, &component.Entry{ID: it.Key, Value: it.InsteadOf.Shared, Ignore: ignore, CanRemove: editable(from, true)}
 }
 
 // versionItem returns the item of a missing version of the tool that is it.
@@ -267,26 +268,31 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 	return nil
 }
 
-// dropsOwn reports whether d removes requests from this Mac's own files: a tool
-// or version requested there that follows the state repo, or a tool the state
-// repo no longer requests, which a file of this Mac's could otherwise still.
+// dropsOwn reports whether d removes the request in effect from this Mac's own
+// files.
 func dropsOwn(d component.Decision) bool {
-	if d.Outcome.Mac != component.MacFollow {
-		return false
-	}
-	x := d.Compared.Exception()
-	return x != nil && x.As == component.AsLocal || d.Version == "" && d.Outcome.Repo == component.RepoRemove
+	return d.Local && d.Outcome.Mac == component.MacFollow
 }
 
 // removals returns the files that removing an item's requests edits, the state
-// repo's or this Mac's own: the one a version is requested in, or each that
-// requests the tool.
+// repo's or this Mac's own: the one a version is requested in, or each of the
+// state repo's that requests the tool, or of this Mac's own that keeps the state
+// repo's request from taking effect. With none in the state repo, that is only
+// the file the question names.
 func (c *Component) removals(item component.Item, shared bool) []file {
-	found := requesting(c.files, tool(item), shared)
-	if item.Version == "" {
-		return found
+	requests := func(f file) bool { return slices.Contains(f.Tools, tool(item)) }
+	inRepo := slices.IndexFunc(c.files, func(f file) bool { return f.shared && requests(f) })
+	var found []file
+	for i, f := range c.files {
+		removes := f.Path == item.Source
+		if item.Version == "" && (shared || inRepo >= 0) {
+			removes = shared || i < inRepo
+		}
+		if removes && f.shared == shared && requests(f) && editable(f.Path, shared) {
+			found = append(found, f)
+		}
 	}
-	return slices.DeleteFunc(found, func(f file) bool { return f.Path != item.Source })
+	return found
 }
 
 // dropOwn removes an item's requests from this Mac's own files, and returns

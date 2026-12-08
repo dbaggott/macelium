@@ -246,8 +246,8 @@ func shared(item component.Item) (value, source string) {
 // Key is the letter a choice is listed under: r and o for a saved value, the
 // state repo's and this Mac's own, m and l to keep what this Mac has, in the
 // state repo and on this Mac only, a to add a file with the lines that look
-// like secrets, e to decide each of a tool's versions, u to uninstall, b for both sides' edits, i
-// to ignore, and s to skip. What is missing is kept so by deleting its
+// like secrets, e to decide each of a tool's versions, u to uninstall, b for
+// both sides' edits, i to ignore, and s to skip. What is missing is kept so by deleting its
 // declaration, under m and l too.
 func Key(d component.Decision) byte {
 	switch {

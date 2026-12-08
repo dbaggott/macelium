@@ -335,15 +335,17 @@ test_triage_mise_installs_nothing_when_everything_is_skipped() {
 
 test_triage_mise_follows_the_state_repo_in_place_of_several_versions() {
   several
-  # Another of this Mac's own files, which would otherwise take over.
-  mkdir -p "$HOME/.config/mise/conf.d"
-  printf '[tools]\nlua = "5.1"\nnode = "16"\n' >"$HOME/.config/mise/conf.d/a.toml"
+  # Another of this Mac's own files, which would otherwise take over, and one
+  # that config.toml wins over.
+  printf '[tools]\nlua = "5.1"\nnode = "16"\n' >"$HOME/mise.toml"
+  printf 'node 14\n' >"$HOME/.tool-versions"
   run_tty s r y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Removing this Mac's own values: mise" "Wrote $(local_config)" "mise install"
   assert_installs node
   assert_local $'[tools]\nlua = "5.1"'
-  [[ $(cat "$HOME/.config/mise/conf.d/a.toml") == $'[tools]\nlua = "5.1"' ]] || fail "a.toml: $(cat "$HOME/.config/mise/conf.d/a.toml")"
+  [[ $(cat "$HOME/mise.toml") == $'[tools]\nlua = "5.1"' ]] || fail "mise.toml: $(cat "$HOME/mise.toml")"
+  [[ $(cat "$HOME/.tool-versions") == "node 14" ]] || fail ".tool-versions: $(cat "$HOME/.tool-versions")"
 }
 
 test_triage_mise_says_the_state_repos_version_is_installed() {
@@ -403,9 +405,9 @@ test_triage_mise_removes_a_version_from_the_state_repos_tool_versions() {
   [[ $(cat "$HOME/.tool-versions") == "nodejs 22" ]] || fail ".tool-versions: $(cat "$HOME/.tool-versions")"
 }
 
-# mise reads config.toml over ~/.tool-versions, whose request takes over once
-# config.toml's is gone.
-test_triage_mise_asks_about_the_request_in_effect_and_removes_the_other_with_it() {
+# mise reads config.toml over ~/.tool-versions, whose request, which the
+# question doesn't show, takes over once config.toml's is gone.
+test_triage_mise_asks_about_the_request_in_effect_and_leaves_the_other() {
   runtimes dot_config/mise/config.toml $'[tools]\nlua = "5.1"\nnode = "18"\n'
   installed_tool lua 5.1
   printf 'node 20\nlua 5.1\n' >"$HOME/.tool-versions"
@@ -415,7 +417,7 @@ test_triage_mise_asks_about_the_request_in_effect_and_removes_the_other_with_it(
   assert_order "$out" "Install 18  r" "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s"
   assert_not_contains "$out" "for this Mac only"
   [[ $(published_source) == $'[tools]\nlua = "5.1"' ]] || fail "the source: $(published_source)"
-  [[ $(cat "$HOME/.tool-versions") == "lua 5.1" ]] || fail ".tool-versions: $(cat "$HOME/.tool-versions")"
+  [[ $(cat "$HOME/.tool-versions") == $'node 20\nlua 5.1' ]] || fail ".tool-versions: $(cat "$HOME/.tool-versions")"
 }
 
 test_triage_mise_offers_only_to_install_or_ignore_what_mise_cannot_edit() {
@@ -428,6 +430,29 @@ test_triage_mise_offers_only_to_install_or_ignore_what_mise_cannot_edit() {
     "Saved for this Mac only   3.4   (.ruby-version)" "Install 3.4  o" "Ignore on this Mac  i" "Skip for now  s"
   assert_not_contains "$out" "Remove"
   assert_not_contains "$out" "from state"
+}
+
+# What chezmoi only creates is this Mac's own from then on.
+test_triage_mise_counts_a_file_chezmoi_only_creates_as_this_macs() {
+  several
+  STUB_CHEZMOI_SOURCES+=$'\n.config/mise/config.local.toml\tdot_config/mise/create_config.local.toml'
+  STUB_CHEZMOI_MANAGED+=$'.config/mise/config.local.toml\n'
+  run_tty s s -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "Saved for this Mac only   20, 22   (config.local.toml)"
+}
+
+# mise trusts such a config only where it was told to, and the edited copy is in
+# a directory of its own. A read-only deployed file is edited at its source.
+test_triage_mise_removes_a_tool_from_a_config_with_hooks_deployed_read_only() {
+  runtimes dot_config/mise/config.toml $'[tools]\ngo = "1.23"\nzig = "0.9"\n\n[hooks]\nenter = "true"\n'
+  chmod 444 "$(shared_config)"
+  export STUB_CHEZMOI_APPLY_COPIES=
+  installed_tool zig 0.9
+  export_author
+  run_tty m y y -- "$tool" resolve
+  assert_contains "$out" "Remove from state  m"
+  [[ $(published_source) == $'[tools]\nzig = "0.9"\n\n[hooks]\nenter = "true"' ]] || fail "the source: $(published_source)"
 }
 
 test_triage_mise_leaves_a_projects_own_file() {

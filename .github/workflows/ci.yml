@@ -101,7 +101,7 @@ jobs:
           cache: true
 
       # Some shell tests run the real chezmoi, gitleaks and mise.
-      - name: Install chezmoi and gitleaks
+      - name: Install chezmoi, gitleaks and mise
         run: brew install chezmoi gitleaks mise
 
       - name: Run the shell tests
