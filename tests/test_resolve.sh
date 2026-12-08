@@ -375,7 +375,7 @@ test_resolve_declining_the_upgrades_still_applies_the_rest_without_upgrading() {
   run_tty r s y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "1 file differs · 2 Homebrew upgrades" "── Files ─" "── Homebrew upgrades (2)" "Casks:" "    zen" "Formulae:" "    hello" \
-    "❯ Upgrade all 2  u" "✔ Skip for now" "Use what's saved in state" "    ~/.zshrc" "Go ahead?" "Changes applied"
+    "❯ Upgrade all 2  u" "✔ Skip for now" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Changes applied"
   assert_not_contains "$out" "Upgrade 2"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
@@ -386,7 +386,7 @@ test_resolve_running_the_upgrades_lets_brew_bundle_upgrade() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
   run_tty r u y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Use what's saved in state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Changes applied"
+  assert_order "$out" "Update this Mac from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Changes applied"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
@@ -425,15 +425,25 @@ test_resolve_choosing_every_upgrade_upgrades_them_all() {
 
 # With none checked, nothing upgrades, as with Skip for now.
 test_resolve_choosing_no_upgrade_upgrades_none() {
-  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
-  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "jq"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED=$'Formula hello\nFormula jq'
   run_tty r e n '' y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "✔ 0 of 1 checked" "Use what's saved in state" "    ~/.zshrc" "Go ahead?" "Changes applied"
+  assert_order "$out" "✔ 0 of 2 checked" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Changes applied"
   assert_not_contains "$out" "Hold back"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
-  assert_order "$(resolve_log_path)" "Homebrew upgrades (1): Decide each" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello"
+  assert_order "$(resolve_log_path)" "Homebrew upgrades (2): Decide each" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello" "  brew brew:formula:jq"
   assert_not_contains "$(resolve_log_path)" "Upgrade:"
+}
+
+test_resolve_asks_about_one_upgrade_without_a_checklist_and_skipping_holds_it_back() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
+  run_tty r s y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── Homebrew upgrades (1)" "Upgrade it  u" "Skip for now  s" "✔ Skip for now" "Changes applied"
+  assert_not_contains "$out" "Decide each"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
 }
 
 # With no upgrade it can hold back, resolve offers no checklist.
@@ -514,8 +524,8 @@ test_resolve_shows_a_change_of_mode_alone() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$' M .run\n'
   export STUB_CHEZMOI_DIFF=$'diff --git a/.run b/.run\nold mode 100644\nnew mode 100755\n'
-  run_tty e s -- "$tool" resolve
-  assert_order "$out" "── 1 of 1 · ~/.run" "  │ old mode 100644" "  │ new mode 100755" "No changes made."
+  run_tty s -- "$tool" resolve
+  assert_order "$out" "── ~/.run" "  │ old mode 100644" "  │ new mode 100755" "No changes made."
   assert_not_contains "$out" "only on this Mac"
 }
 
@@ -546,7 +556,7 @@ test_resolve_shows_a_files_diff_with_its_sides_labeled() {
   # The whole diff scrolls the choices away, so they are asked again below
   # it, with nothing more to show.
   sed -n '/-line 40/,/── 2 of 2/p' "$out" >"$sandbox/after-diff"
-  assert_contains "$sandbox/after-diff" "Use state's version  r"
+  assert_contains "$sandbox/after-diff" "Update this Mac from state  r"
   assert_not_contains "$sandbox/after-diff" "Show the whole diff"
   assert_not_contains "$out" "a/.zshrc"
   assert_not_contains "$out" "MM .zshrc"

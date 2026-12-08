@@ -114,7 +114,7 @@ func recordText(t *testing.T, s *Session) string {
 func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	s, out := ignoreSession(t, newApp("One"))
 	decisions, _ := choicesByKey(t, s, out, "i")
-	want := "  m) Add it to state, and let Homebrew manage it\n  l) Let Homebrew manage it, on this Mac only\n  i) Ignore it on this Mac\n  e) Decide each\n  s) Skip for now\n"
+	want := "  m) Add to state, and let Homebrew manage it\n  l) Let Homebrew manage it, on this Mac only\n  i) Ignore on this Mac\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}

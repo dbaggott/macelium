@@ -485,7 +485,7 @@ func (e *execution) takeOver(c component.Component, t component.TakerOver, decis
 	var answers []component.Decision
 	for i, item := range refused {
 		d := only(decisions, func(d component.Decision) bool { return d.Key == item.Key })[0]
-		answer, ok := e.pickItem(item, reconcile.ToReplace(d, item), i+1, len(refused))
+		answer, ok := e.pickItem(item, reconcile.ToReplace(d, item), place{n: i + 1, total: len(refused)})
 		if !ok {
 			answer = component.Decision{Item: item}
 		}

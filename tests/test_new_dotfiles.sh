@@ -77,7 +77,7 @@ test_new_dotfiles_each_file_is_skipped_then_added_then_clean() {
   assert_status 0
   assert_order "$out" "1.   ~/.zshrc                     Not in state" "── 1 of 3 · ~/.zshrc · Not in state" '│ alias ll="ls -l"' "  ✔ No secrets found." \
     "  Adding it puts a line at the end that loads ~/.zshrc.local, for anything" "  that belongs only on this Mac." \
-    "    Add this file to state  m" "    Ignore this file on this Mac  i" "    Skip for now  s" \
+    "    Add to state  m" "    Ignore on this Mac  i" "    Skip for now  s" \
     "── 2 of 3 · ~/.gitconfig" "Your git name and email on this Mac stay as they are, in ~/.gitconfig.local." \
     "── 3 of 3 · ~/.config/mise/config.toml" "No changes made."
   assert_not_contains "$out" "is public"
@@ -152,7 +152,7 @@ test_new_dotfiles_moves_secret_lines_out_of_the_repo() {
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "  ⚠ These 3 lines look like secrets:" "      export GITHUB_TOKEN=…" "      export DB_PASSWORD=…" "      export DB=…" \
-    "Add this file, with those lines moved to ~/.zshrc.local, which is never" "Add the whole file, including those lines  a" "Ignore this file on this Mac  i"
+    "Add to state, with those lines moved to ~/.zshrc.local, which is never" "Add to state, including those lines  a" "Ignore on this Mac  i"
   [[ $(cat "$HOME/.zshrc.local") == "mine=1"$'\n'"$(sed -n 2,4p "$sandbox/before")" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   assert_mode "$HOME/.zshrc.local" 600
   assert_not_contains "$HOME/.zshrc" hunter2
@@ -184,13 +184,13 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
   chezmoi apply "$HOME/.plain"
   echo "OTHER_TOKEN=${token%???}xY9" >>"$HOME/.plain"
   before=$(remote_commits)
-  run_tty e m a y --after "Include these lines?" '' -- "$tool" resolve
+  run_tty m a y --after "Include these lines?" '' -- "$tool" resolve
   assert_status 1
   assert_contains "$out" "home/dot_plain:github-pat:2"
   assert_not_contains "$out" "Commit this and push it"
   [[ $(remote_commits) == "$before" ]] || fail "it pushed"
 
-  run_tty e s a y y -- "$tool" resolve
+  run_tty s a y y -- "$tool" resolve
   assert_status 0
   [[ $(in_repo .gitleaksignore) == home/dot_zshrc:github-pat:2 ]] || fail ".gitleaksignore: $(in_repo .gitleaksignore)"
   assert_contains <(in_repo home/dot_zshrc) "$token"
@@ -217,9 +217,9 @@ test_new_dotfiles_refuses_to_add_a_symlink_or_open_up_a_mode() {
   home_file .gitconfig $'[core]\n\teditor = vim\n'
   chmod 640 "$HOME/.gitconfig"
   run_tty s s -- "$tool" resolve
-  assert_order "$out" "~/.zshrc is a symlink, which chezmoi would replace with a copy." "Ignore this file on this Mac  i" \
+  assert_order "$out" "~/.zshrc is a symlink, which chezmoi would replace with a copy." "Ignore on this Mac  i" \
     "Other users would get more access to ~/.gitconfig than its mode, 640, gives them. Make it 600 or 644 first."
-  assert_not_contains "$out" "Add this file"
+  assert_not_contains "$out" "Add to state"
 }
 
 # ~/.gitconfig.local can't load a file that loads it.
@@ -229,8 +229,8 @@ test_new_dotfiles_refuses_to_add_a_gitconfig_whose_identity_would_change() {
   home_file .gitconfig-work $'[user]\n\temail = me@work.example.com\n[include]\n\tpath = ~/.gitconfig.local\n'
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Adding it would change your git name or email on this Mac." "Ignore this file on this Mac  i"
-  assert_not_contains "$out" "Add this file"
+  assert_order "$out" "Adding it would change your git name or email on this Mac." "Ignore on this Mac  i"
+  assert_not_contains "$out" "Add to state"
   assert_not_contains "$out" "stay as they are"
 }
 
@@ -268,7 +268,7 @@ test_new_dotfiles_uses_the_directory_source_the_repo_has() {
   home_file .config/other $'x\n'
   chmod 700 "$HOME/.config"
   chezmoi apply --force "$HOME/.config/other"
-  run_tty e s m y y -- "$tool" resolve
+  run_tty s m y y -- "$tool" resolve
   assert_status 0
   in_repo home/dot_config/mise/config.toml >/dev/null || fail "added: $(git -C "$state" ls-files)"
   assert_mode "$HOME/.config" 700
@@ -339,7 +339,7 @@ stopped_early() {
     run_tty r r y -- "$tool" resolve
   fi
   assert_status 0
-  assert_contains "$out" "  Using state's version moves 2 lines that look like secrets to ~/.zshrc.local first."
+  assert_contains "$out" "  Updating this Mac moves 2 lines that look like secrets to ~/.zshrc.local first."
   assert_contains "$out" "  Your git name and email on this Mac stay as they are, in ~/.gitconfig.local."
   [[ $(cat "$HOME/.zshrc.local") == "export GITHUB_TOKEN=$token"$'\n'"export DB_PASSWORD='hunter2'" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   assert_mode "$HOME/.zshrc.local" 600
@@ -397,8 +397,8 @@ test_new_dotfiles_warns_of_lines_the_repos_version_would_lose() {
   new_mac home/dot_zshrc $'theirs=1\n'
   home_file .zshrc $'if true; then\n  export DB_PASSWORD=hunter2\nfi\n'
   run_tty s -- "$tool" resolve
-  assert_order "$out" "⚠ Using state's version loses 1 line that looks like a secret and can't be moved safely:" "      export DB_PASSWORD=…" \
-    "Use state's version  r" "Use this Mac's version, and save it in state  m" "Ignore this file on this Mac  i" "Skip for now  s"
+  assert_order "$out" "⚠ Updating this Mac loses 1 line that looks like a secret and can't be moved safely:" "      export DB_PASSWORD=…" \
+    "Update this Mac from state  r" "Update state from this Mac  m" "Ignore on this Mac  i" "Skip for now  s"
 }
 
 test_new_dotfiles_a_declined_commit_leaves_no_source_behind() {

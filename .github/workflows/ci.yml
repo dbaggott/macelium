@@ -218,19 +218,18 @@ jobs:
           # cursor movements, each menu's redraw on lines of its own. It
           # decides each item of every group. $RULES holds a line per
           # item it expects: a regular expression, then " => ", then the
-          # answer. For a file, the first matches its screen, from its
-          # "n of m" heading to its choices, and the answer is a regular
-          # expression the whole label of the choice to make matches. For
-          # anything else, the first matches its row in the group's list, and
-          # the answer is a letter. The upgrades are skipped. $REMEDY
+          # letter of its answer. The first matches the item's screen, from
+          # the last heading above its choices, or its row in the group's
+          # list. The upgrades are skipped. $REMEDY
           # is the place in the menu, from 1, of the remedy to choose on a
           # gitleaks finding, after $AT_REMEDY, when set, succeeds; with no
           # $REMEDY, a finding fails the run. A menu is answered once its hint
           # line is drawn, by its question, the line above its choices, or by
           # its choices: a group's offers "Decide each", the
           # upgrades' "Upgrade all <n>" or "Upgrade it", and an item's
-          # follows its heading. A choice is picked by its letter alone,
-          # which takes it, or by Down presses then Enter where it has none.
+          # follows its heading, or its group's when it is the only one. A
+          # choice is picked by its letter alone, which takes it, or by Down
+          # presses then Enter where it has none.
           resolve_with() {
             /usr/bin/expect -c '
               set timeout 300
@@ -266,8 +265,8 @@ jobs:
                       set list 0
                     }
                     regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $line {} line
-                    if {[regexp {(\d+ of \d+ \S+ .+)} $line -> heading]} {
-                      set item $heading
+                    if {[regexp {^(── |(On this Mac, not in .+|Apps you installed yourself|In .+, not on this Mac|Different on this Mac) \(\d+\)$)} $line]} {
+                      set item $line
                       set question ""
                       set labels [dict create]
                     } elseif {[regexp {^  (?:  |[^ ]+ )(.+)  ([a-z])$} $line -> label key]} {
@@ -309,16 +308,14 @@ jobs:
                       exit 1
                     }
                     send "[string repeat "\033\[B" $env(REMEDY)]\r"
-                  } elseif {[dict exists $labels "Decide each"]} {
+                  } elseif {[llength [dict keys $labels {Decide each*}]]} {
                     send "e"
                   } elseif {$question eq "" && $item ne ""} {
                     set want ""
-                    foreach {re label} $rules { if {$want eq "" && [regexp -- $re $item]} { set want $label } }
+                    foreach {re key} $rules { if {$want eq "" && [regexp -- $re $item]} { set want $key } }
                     if {$want eq ""} { puts "\nexpect: no rule names the item: $item"; exit 1 }
-                    set key ""
-                    dict for {label k} $labels { if {$key eq "" && [regexp -- "^(?:$want)\$" $label]} { set key $k } }
-                    if {$key eq ""} { puts "\nexpect: $item does not offer: $want"; exit 1 }
-                    send $key
+                    if {$want ni [dict values $labels]} { puts "\nexpect: $item does not offer: $want"; exit 1 }
+                    send $want
                   } else {
                     # A menu this does not know is left waiting, for the
                     # timeout below.
@@ -379,9 +376,9 @@ jobs:
           echo "howdy from CI" >"$greeting"
           defaults write "$domain" greeting -string howdy
           defaults write "$domain" colors -array blue
-          RULES='cask font-fira-code  => m
-          ~/\.config/macelium-example/plain  => Use this Mac.s version, and save it in \S+
-          example: [^\n]*\.config/macelium-example/greeting => Use this Mac.s version, and save it in \S+
+          RULES='cask font-fira-code => m
+          ~/\.config/macelium-example/plain  => m
+          example: [^\n]*\.config/macelium-example/greeting => m
           com\.example\.macelium-example greeting: => l
           com\.example\.macelium-example colors: => r' \
             resolve_with "$RUNNER_TEMP/a1.log"
@@ -410,7 +407,7 @@ jobs:
           head=$(git --git-dir="$remote" rev-parse main)
           token >>"$plain"
           line=$(wc -l <"$plain" | tr -d ' ')
-          rules='~/\.config/macelium-example/plain  => Use this Mac.s version, and save it in \S+'
+          rules='~/\.config/macelium-example/plain  => m'
           # At the remedy, nothing is committed or pushed.
           at_remedy="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]"
           status=0

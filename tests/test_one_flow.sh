@@ -297,7 +297,7 @@ failed_push_keeps_a_merge_and_an_own_value() {
     STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}' STUB_CHEZMOI_STATE
   STUB_CHEZMOI_STATE="{\"entryState\": {\"$HOME/.plain\": {\"type\": \"file\", \"mode\": 420, \"contentsSHA256\": \"$(printf '%s' "$base" | shasum -a 256 | cut -d ' ' -f 1)\"}}}"
   refuse_pushes
-  run_as e b m y y
+  run_as b m y y
   assert_status 1
   assert_contains "$out" "stopped: couldn't push to state"
   [[ $(git -C "$state" show HEAD:home/dot_plain) == $'ONE\ntwo\nthree\nfour\nFIVE' ]] || fail "committed: $(git -C "$state" show HEAD:home/dot_plain)"

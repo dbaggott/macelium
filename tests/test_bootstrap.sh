@@ -496,7 +496,7 @@ test_bootstrap_applies_a_directory_without_the_skipped_file_in_it() {
   export STUB_CHEZMOI_STATUS=$' M .priv\n M .priv/foo\n' STUB_CHEZMOI_SOURCES=$'.priv\tprivate_dot_priv\n.priv/foo\tprivate_dot_priv/foo'
   run_tty r s y -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "── 1 of 1 · ~/.priv/foo · already on this Mac, differs from state" "── Ready to apply"
+  assert_order "$out" "── ~/.priv/foo · already on this Mac, differs from state" "── Ready to apply"
   grep -qxF "chezmoi apply --force --recursive=false $HOME/.priv --keep-going" "$STUB_LOG" || fail "applied: $(grep '^chezmoi apply' "$STUB_LOG")"
 }
 
@@ -507,8 +507,8 @@ assert_asks_before_overwriting() {
   unwritten_zshrc ' M'
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "── 1 of 1 · ~/.zshrc · already on this Mac, differs from state" "-mine" "+repo" \
-    "Use state's version  r" "Use this Mac's version, and save it in state  m" "Skip for now  s" "No changes made."
+  assert_order "$out" "── ~/.zshrc · already on this Mac, differs from state" "-mine" "+repo" \
+    "Update this Mac from state  r" "Update state from this Mac  m" "Skip for now  s" "No changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   [[ $(cat "$HOME/.zshrc") == mine ]] || fail ".zshrc was overwritten when skipped"
   run_tty r y -- "$harness" __bootstrap "$state"
@@ -527,8 +527,8 @@ test_bootstrap_asks_before_removing_a_file_chezmoi_never_wrote() {
   export STUB_CHEZMOI_STATUS=$' D .old\n' STUB_CHEZMOI_STATE='{"entryState": {}}'
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "── 1 of 1 · ~/.old · already on this Mac, state removes it" \
-    "Use state's version (removes it)  r" "Skip for now  s" "No changes made."
+  assert_order "$out" "── ~/.old · already on this Mac, state removes it" \
+    "Remove from this Mac  r" "Skip for now  s" "No changes made."
   assert_not_contains "$out" "save it in state"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
@@ -541,7 +541,7 @@ test_bootstrap_asks_before_overwriting_a_target_an_app_lists_that_chezmoi_never_
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "── 1 of 1 · Apps" "one: ~/.config/app/greeting is already on this Mac, and differs from the state repo's" \
-    "Use state's version  r" "Use this Mac's version, and save it in state  m" "Skip for now  s" "No changes made."
+    "Update this Mac from state  r" "Update state from this Mac  m" "Skip for now  s" "No changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 

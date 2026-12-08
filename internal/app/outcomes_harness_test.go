@@ -203,10 +203,10 @@ func TestFollowingTheRepoClearsAnIgnoredItemsRecord(t *testing.T) {
 func TestEachOutcomeOfASettingSavedInBoth(t *testing.T) {
 	const line = "setting com.example.mac speed int "
 	for letter, tt := range map[byte]struct{ label, value, local, repo string }{
-		'o': {"Use 48, saved for this Mac only", "48", line + "48\n", line + "36\n"},
-		'r': {"Use 36, saved in state", "36", "", line + "36\n"},
-		'l': {"Use 64, and save it for this Mac only", "64", line + "64\n", line + "36\n"},
-		'm': {"Use 64, and save it in state", "64", "", line + "64\n"},
+		'o': {"Update this Mac to 48, saved for this Mac only", "48", line + "48\n", line + "36\n"},
+		'r': {"Update this Mac to 36, from state", "36", "", line + "36\n"},
+		'l': {"Keep on this Mac only", "64", line + "64\n", line + "36\n"},
+		'm': {"Update state to 64", "64", "", line + "64\n"},
 	} {
 		t.Run(string(letter), func(t *testing.T) {
 			m := newOutcomeMac(t, &macos.Component{}, map[string]string{"macos.sh": line + "36\n"})
@@ -248,10 +248,9 @@ func TestAnUndecidedItemIsUntouchedAndShowsAgain(t *testing.T) {
 func TestADeclinedGoAheadChangesNothing(t *testing.T) {
 	m := newOutcomeMac(t, brew.New(), map[string]string{"Brewfile": "brew \"hello\"\nbrew \"wget\"\n"})
 	for _, answer := range []byte{'r', 'm', 'i'} {
-		m.each = eachAnswers(string(answer))
 		m.out.Reset()
 		m.find(t)
-		answers := []byte{'e', 'n'}
+		answers := []byte{answer, 'n'}
 		m.pick = func(menu term.Menu) (int, bool) {
 			key := answers[0]
 			answers = answers[1:]

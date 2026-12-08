@@ -251,13 +251,13 @@ test_a5_adding_it_back_or_ignoring_it_leaves_the_first_mac_nothing_to_decide() {
 
 test_a5_removing_it_from_the_repo_has_the_first_mac_asked() {
   hello_uninstalled_on_the_second
-  run_tty e m '' y y -- "$harness" resolve
+  run_tty m y y -- "$harness" resolve
   assert_status 0
   assert_not_contains <(published) hello
   on_mac first
-  run_tty y --after "── Homebrew ─" e s '' -- "$harness" resolve
+  run_tty y --after "── Homebrew ─" s -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "On this Mac, not in new (1)" "formula hello" "m add · l this Mac only · u uninstall"
+  assert_order "$out" "On this Mac, not in new (1)" "formula hello" "Add to new  m" "Keep on this Mac only  l" "Uninstall  u"
 }
 
 test_a5_removing_from_the_repo_what_the_first_mac_ignores_leaves_it_clean() {
@@ -269,7 +269,7 @@ test_a5_removing_from_the_repo_what_the_first_mac_ignores_leaves_it_clean() {
   assert_status 0
   echo hello >>"$HOMEBREW_MAC/formulae"
   on_mac second
-  run_tty e m '' y y -- "$harness" resolve
+  run_tty m y y -- "$harness" resolve
   assert_status 0
   assert_not_contains <(published) hello
   on_mac first

@@ -468,16 +468,15 @@ func (c *Component) findMissing(env *component.Env, d declarations, brewfiles st
 			}
 			item := component.Item{
 				Component: name, Kind: component.Missing, Key: "brew:" + rest,
-				Current: "not as listed", Declared: "listed", Source: env.Brewfile, Summary: rest,
+				Current: "not as listed", Declared: "listed", Source: env.Brewfile, Summary: rest, Noun: component.Package,
 			}
 			if m := bundleEntry.FindStringSubmatch(rest); m != nil {
 				e := checkEntry(m[1])
 				item.Key = e.key()
-				item.Noun = entryNoun(item)
-				item.Current = "not " + m[2]
-				if needsInstall(m[2]) && item.Noun == "" {
-					item.Noun = component.Package
+				if noun := entryNoun(item); noun != "" {
+					item.Noun = noun
 				}
+				item.Current = "not " + m[2]
 				item.Source, item.Local = src.ofItem(item, d.shared.String(), e.name)
 				// What is declared of something this Mac has is how it needs to be.
 				if !needsInstall(m[2]) {
@@ -642,7 +641,7 @@ func (c *Component) unpinned(env *component.Env, d declarations, brewfiles strin
 		item := component.Item{
 			Component: name, Kind: component.Modified, Key: "brew:" + kind + "-pin:" + e.name,
 			Current: "not pinned", Declared: "pin: true", Source: env.Brewfile,
-			Summary: label + " " + e.name + " needs to be pinned.",
+			Summary: label + " " + e.name + " needs to be pinned.", Noun: component.Package,
 		}
 		c.edits[item.Key] = unpinEdit
 		if shared := d.sharedValue(env, e); shared != nil {

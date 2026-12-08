@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -118,32 +119,23 @@ func TestARegisteredComponentShowsInTheLogLine(t *testing.T) {
 	}
 }
 
-// It is asked about with the choices it offers, and restoring all chooses
-// it.
+// It is asked about with the choices it offers.
 func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	s, out := harnessSession(t)
 	s.findCheckout()
 	s.runChecks(true, component.Checkout, component.Machine)
-	for _, scope := range []string{"e", "r"} {
-		out.Reset()
-		menuAnswers(s, out, scope)
-		s.each = eachAnswers("r")
-		decisions, _, ok := s.decide(sections(s.triageItems()))
-		if !ok {
-			t.Fatalf("%s: no decisions\n%s", scope, out)
-		}
-		found := false
-		for _, d := range decisions {
-			if d.Key == "harness:thing" {
-				found = d.Outcome == reconcile.Follow
-			}
-		}
-		if !found {
-			t.Errorf("%s: the harness item does not follow the state repo: %+v", scope, decisions)
-		}
-		if want := "\n  r) Update it on this Mac from state\n  e) Decide each\n  s) Skip for now\n"; !strings.Contains(out.String(), want) {
-			t.Errorf("triage lacks %q:\n%s", want, out)
-		}
+	menuAnswers(s, out, "r")
+	decisions, _, ok := s.decide(sections(s.triageItems()))
+	if !ok {
+		t.Fatalf("no decisions\n%s", out)
+	}
+	if !slices.ContainsFunc(decisions, func(d component.Decision) bool {
+		return d.Key == "harness:thing" && d.Outcome == reconcile.Follow
+	}) {
+		t.Errorf("the harness item does not follow the state repo: %+v", decisions)
+	}
+	if want := "\n  r) Update this Mac to there, from state\n  s) Skip for now\n"; !strings.Contains(out.String(), want) {
+		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
 }
 
@@ -242,22 +234,6 @@ func menuAnswers(s *Session, out *bytes.Buffer, answers ...string) {
 	}
 }
 
-// eachAnswers answers a list's rows with letters, in turn, and gives no answer
-// when a row can't have its letter, or there are not as many.
-func eachAnswers(letters string) func(term.AnswerList) ([]byte, bool) {
-	return func(l term.AnswerList) ([]byte, bool) {
-		if len(l.Rows) != len(letters) {
-			return nil, false
-		}
-		for i, r := range l.Rows {
-			if !strings.Contains(r.Allowed, letters[i:i+1]) {
-				return nil, false
-			}
-		}
-		return []byte(letters), true
-	}
-}
-
 // writeMenu writes a menu's question, then each choice with its key.
 func writeMenu(out *bytes.Buffer, m term.Menu) {
 	out.WriteString("\n")
@@ -284,8 +260,8 @@ func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 	}
 	want := "  thing: here → local\n" +
 		"  Current value             here\n  Saved for this Mac only   local    (file)\n  Saved in state            shared   (other)\n\n" +
-		"  b) Merge both, and save the result in state\n  o) Use local, saved for this Mac only\n  r) Use shared, saved in state\n" +
-		"  l) Use here, and save it for this Mac only\n  m) Use here, and save it in state\n  s) Skip for now\n"
+		"  b) Merge both, and save the result in state\n  o) Update this Mac to local, saved for this Mac only\n  r) Update this Mac to shared, from state\n" +
+		"  l) Keep on this Mac only\n  m) Update state to here\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}

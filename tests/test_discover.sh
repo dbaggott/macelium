@@ -137,7 +137,7 @@ test_resolve_uninstalls_an_extension_with_the_editor_it_was_listed_from() {
   mv "$sandbox/bin/code" "$sandbox/new-code"
   # The stub's brew bundle runs it from here on.
   sed -i '' "s|^echo \"brew |[[ \"\$*\" != \"bundle --file=-\" ]] \|\| cp \"$sandbox/new-code\" \"$sandbox/bin/code\"; &|" "$sandbox/bin/brew"
-  run_tty e u '' y -- "$tool" resolve
+  run_tty u y -- "$tool" resolve
   assert_status 0
   [[ -x $sandbox/bin/code ]] || fail "brew bundle put no code on PATH"
   assert_contains "$STUB_LOG" "cursor --uninstall-extension me.extension"
@@ -236,7 +236,7 @@ test_a_missing_app_and_extension_are_removed_from_the_state_repo() {
 
 test_a_missing_app_and_extension_are_removed_from_brewfile_local() {
   where=local resolve_missing l l y
-  assert_order "$out" "Remove this app from Brewfile.local  l" "Remove this extension from Brewfile.local  l"
+  assert_order "$out" "Remove from Brewfile.local  l" "Remove from Brewfile.local  l"
   [[ ! -s $(local_brewfile) ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
 }
 

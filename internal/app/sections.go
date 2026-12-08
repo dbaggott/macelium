@@ -21,8 +21,8 @@ import (
 
 // resolve goes through what differs a section at a time, one per component with
 // items to decide. Each group of a section (reconcile.Group) has a question of
-// its own, with one answer for the whole group, or a list to decide each, and
-// an item in no group is asked about on its own. The jobs, then the upgrades,
+// its own, with one answer for the whole group, or a list to decide each. A
+// group's only item, and one in no group, is asked its own question. The jobs, then the upgrades,
 // are a question each. A silent item, such as a missing guard hook, is never
 // asked about. Nothing runs until the go-ahead.
 
@@ -340,7 +340,11 @@ func (s *Session) decide(secs []section, jobs, silent []component.Item) (decisio
 		decisions = append(decisions, d...)
 	}
 	if len(jobs) > 0 {
-		s.printJobs(jobs)
+		if len(jobs) == 1 {
+			s.printJobsHead(jobs)
+		} else {
+			s.printJobs(jobs)
+		}
 		d, ok := s.askGroup(reconcile.Jobs, jobs)
 		if !ok {
 			return nil, 1, false
@@ -355,14 +359,19 @@ func (s *Session) decide(secs []section, jobs, silent []component.Item) (decisio
 	return decisions, 0, true
 }
 
-// decideSection lists and asks about each of a section's groups in turn, then
+// decideSection asks about each of a section's groups in turn, listing one
+// with several items, then
 // about the items asked about on their own.
 func (s *Session) decideSection(sec section) ([]component.Decision, bool) {
 	s.printSectionHead(sec)
 	var decisions []component.Decision
 	for _, g := range reconcile.SectionGroups {
 		if items := sec.in(g); len(items) > 0 {
-			s.printGroup(g, items)
+			if len(items) == 1 {
+				s.printGroupHead(g, items)
+			} else {
+				s.printGroup(g, items)
+			}
 			d, ok := s.askGroup(g, items)
 			if !ok {
 				return nil, false
@@ -388,32 +397,31 @@ func (sec section) in(g reconcile.Group) []component.Item {
 	return slices.DeleteFunc(slices.Clone(sec.items), func(item component.Item) bool { return reconcile.GroupOf(item) != g })
 }
 
-// areSettings reports whether a group's items are macOS settings.
-func areSettings(items []component.Item) bool { return items[0].Noun == component.Setting }
-
 // askGroup asks for one answer for a group's items, or to decide each, or skip
 // them all. An answer decides the items it covers, and the rest are asked
-// about one at a time.
+// about one at a time. A group's only item is asked its own question.
 func (s *Session) askGroup(g reconcile.Group, items []component.Item) ([]component.Decision, bool) {
+	if len(items) == 1 {
+		d, ok := s.askItem(items[0], reconcile.Offers(items[0]), place{n: 1, total: 1, lone: true})
+		return []component.Decision{d}, ok
+	}
 	keys := g.GroupAnswers(items)
 	menu := term.Menu{Default: term.NoDefault}
 	for _, key := range keys {
-		n, bothSides := 0, false
+		n := 0
 		for _, item := range items {
 			if _, ok := reconcile.Covers(item, key); ok {
 				n++
-				bothSides = bothSides || s.bothSides(item)
 			}
 		}
-		label := g.GroupLabel(key, s.stateRepoName(), n, len(items), areSettings(items))
-		if bothSides && key == 'r' {
-			label += " (" + ui.WarnSign + " " + losesEdits(reconcile.Follow, s.stateRepoName()) + ")"
-		} else if bothSides && key == 'm' {
-			label += " (" + ui.WarnSign + " " + losesEdits(reconcile.Share, s.stateRepoName()) + ")"
-		}
+		label := g.GroupLabel(key, s.stateRepoName(), n, len(items), reconcile.Supply(items))
 		menu.Choices = append(menu.Choices, s.choice(label, key))
 	}
-	menu.Choices = append(menu.Choices, decideEach, term.Choice{Label: "Skip for now", Key: 's'})
+	each := decideEach
+	if n := reconcile.Mergeable(items); n > 0 {
+		each.Label += fmt.Sprintf(" (%d can be merged)", n)
+	}
+	menu.Choices = append(menu.Choices, each, term.Choice{Label: "Skip for now", Key: 's'})
 	i, ok := s.pickOrStop(menu)
 	if !ok {
 		return nil, false
@@ -454,7 +462,7 @@ func (s *Session) decideRows(g reconcile.Group, items []component.Item) ([]compo
 			offered += allowed
 			list.Rows = append(list.Rows, term.AnswerRow{Item: g.Name(item), Allowed: allowed, Start: start})
 		}
-		for _, a := range g.RowAnswers(s.shownRepoName(), areSettings(rows)) {
+		for _, a := range g.RowAnswers(s.shownRepoName(), reconcile.Supply(rows)) {
 			if strings.IndexByte(offered, a.Key) >= 0 {
 				list.Answers = append(list.Answers, term.Answer{Key: a.Key, Hint: a.Hint, Label: a.Label, Color: sideColor(a.Key)})
 			}
@@ -477,12 +485,12 @@ func (s *Session) decideRows(g reconcile.Group, items []component.Item) ([]compo
 func (s *Session) askEach(items []component.Item) ([]component.Decision, bool) {
 	var decisions []component.Decision
 	for i, item := range items {
-		d, ok := s.askItem(item, reconcile.Offers(item), i+1, len(items))
+		d, ok := s.askItem(item, reconcile.Offers(item), place{n: i + 1, total: len(items)})
 		if !ok {
 			return nil, false
 		}
 		if item, choices, asks := reconcile.OnceAdded(d); asks {
-			if d, ok = s.askItem(item, choices, i+1, len(items)); !ok {
+			if d, ok = s.askItem(item, choices, place{n: i + 1, total: len(items)}); !ok {
 				return nil, false
 			}
 		}
@@ -535,10 +543,15 @@ func (s *Session) printSectionHead(sec section) {
 	}
 }
 
-// printGroup prints a group's heading, after a blank line, and its items.
-func (s *Session) printGroup(g reconcile.Group, items []component.Item) {
+// printGroupHead prints a group's heading, after a blank line.
+func (s *Session) printGroupHead(g reconcile.Group, items []component.Item) {
 	heading := fmt.Sprintf("%s (%d)", g.Heading(s.stateRepoName()), len(items))
 	s.println("\n" + s.ui().Strong(heading))
+}
+
+// printGroup prints a group's heading and its items.
+func (s *Session) printGroup(g reconcile.Group, items []component.Item) {
+	s.printGroupHead(g, items)
 	s.printNumbered(items, func(item component.Item) []string {
 		if _, _, described := s.describe(item); described {
 			return s.listLine(item)
@@ -576,10 +589,14 @@ func (s *Session) printNumbered(items []component.Item, cols func(component.Item
 	s.ui().Rows(rows)
 }
 
+func (s *Session) printJobsHead(jobs []component.Item) {
+	s.ui().Rule(fmt.Sprintf("%s (%d)", reconcile.Jobs.Heading(s.stateRepoName()), len(jobs)))
+}
+
 // printJobs prints the jobs' rule and their list. resolve asks about them after
 // it; diff prints only it.
 func (s *Session) printJobs(jobs []component.Item) {
-	s.ui().Rule(fmt.Sprintf("%s (%d)", reconcile.Jobs.Heading(s.stateRepoName()), len(jobs)))
+	s.printJobsHead(jobs)
 	s.printNumbered(jobs, s.listLine)
 }
 
@@ -602,7 +619,7 @@ func (s *Session) choice(label string, key byte) term.Choice {
 	switch key {
 	case 'r', 'i':
 		bold("this Mac")
-	case 'm', 'b':
+	case 'm', 'a', 'b':
 		bold(s.stateRepoName())
 	case 'l':
 		bold("Brewfile.local", "macos.local.sh", "config.local.toml", "~/.zshrc.local", "~/.gitconfig.local", "this Mac only")
@@ -637,11 +654,18 @@ func (s *Session) printSides(sides dotfiles.Sides, limit int) bool {
 // above it was cut short.
 var wholeDiffChoice = term.Choice{Label: "Show the whole diff", Key: 'd', Color: ui.Dim}
 
-// askItem shows an item, the nth of total, with its diff when it has one,
+// place is where an item's question comes: the nth of total asked in turn,
+// and lone for a group's only item, under the group's heading.
+type place struct {
+	n, total int
+	lone     bool
+}
+
+// askItem shows an item, asked at its place, with its diff when it has one,
 // and asks which of choices to make, returning the one chosen. ok is
 // false at end-of-file, having said the run stopped.
-func (s *Session) askItem(item component.Item, choices []component.Decision, n, total int) (d component.Decision, ok bool) {
-	d, ok = s.pickItem(item, choices, n, total)
+func (s *Session) askItem(item component.Item, choices []component.Decision, at place) (d component.Decision, ok bool) {
+	d, ok = s.pickItem(item, choices, at)
 	if !ok {
 		s.stopUnanswered()
 	}
@@ -649,23 +673,32 @@ func (s *Session) askItem(item component.Item, choices []component.Decision, n, 
 }
 
 // pickItem is askItem, saying nothing at end-of-file.
-func (s *Session) pickItem(item component.Item, choices []component.Decision, n, total int) (chosen component.Decision, ok bool) {
-	heading := fmt.Sprintf("%d of %d · ", n, total)
+func (s *Session) pickItem(item component.Item, choices []component.Decision, at place) (chosen component.Decision, ok bool) {
+	heading := ""
 	name, status, described := s.describe(item)
 	switch {
 	case status == dotfiles.BothSides:
-		heading += name + " · " + ui.WarnSign + " " + status
+		heading = name + " · " + ui.WarnSign + " " + status
 	case described:
-		heading += name + " · " + status
-	case item.Title != "":
-		heading += item.Title
+		heading = name + " · " + status
 	default:
-		heading += sectionTitle(item.Component)
+		heading = item.Title
 	}
-	// A second blank line sets an item apart from the long diff that may
-	// end the one before it.
-	s.println()
-	s.printItemRule(heading)
+	named := heading != ""
+	if !named {
+		heading = sectionTitle(item.Component)
+	}
+	if at.total > 1 || !named {
+		heading = fmt.Sprintf("%d of %d · ", at.n, at.total) + heading
+	}
+	if !at.lone {
+		// A second blank line sets an item apart from the long diff that may
+		// end the one before it.
+		s.println()
+	}
+	if named || !at.lone {
+		s.printItemRule(heading)
+	}
 	// A described dotfile's heading says what its summary, chezmoi's status
 	// line, would.
 	d, hasDiff := s.diffOf(item)
@@ -676,13 +709,20 @@ func (s *Session) pickItem(item component.Item, choices []component.Decision, n,
 			s.printValues(item)
 		}
 	case !described:
-		if item.Title == "" {
+		switch {
+		case named:
+		case at.lone:
+			s.println("  " + reconcile.GroupOf(item).Name(item))
+		default:
 			s.println("  " + item.Summary)
 		}
 		if item.Description != "" {
 			s.println("  " + item.Description)
 		}
-		s.printValues(item)
+		// A job's are the hashes of what it runs.
+		if item.Kind != component.Pending {
+			s.printValues(item)
+		}
 	case item.Target == "":
 		s.println("  " + item.Summary)
 		// Values that only repeat the heading's status are left out.
@@ -832,7 +872,7 @@ func (s *Session) fileName(path string) string {
 var decideEach = term.Choice{Label: "Decide each", Key: 'e'}
 
 // askUpgrades lists the upgrades (printUpgrades) and asks whether to run them, defaulting
-// to upgrading them all, or which of them to run, in a checklist. It
+// to upgrading them all, or which of several to run, in a checklist. It
 // returns whether to run each, and the label of the choice made. ok is false at end-of-file, having said the run stopped.
 func (s *Session) askUpgrades(items []component.Item) (decisions []component.Decision, answer string, ok bool) {
 	s.printUpgrades(items)
@@ -842,7 +882,7 @@ func (s *Session) askUpgrades(items []component.Item) (decisions []component.Dec
 	}
 	choices := []term.Choice{{Label: upgrade, Key: 'u'}, {Label: "Skip for now", Key: 's'}}
 	// A checklist whose every row stays checked would choose nothing.
-	if slices.ContainsFunc(items, s.canHoldBack) {
+	if len(items) > 1 && slices.ContainsFunc(items, s.canHoldBack) {
 		choices = slices.Insert(choices, 1, decideEach)
 	}
 	menu := term.Menu{Default: 0, Choices: choices}
@@ -1126,21 +1166,12 @@ func (s *Session) holdBack(held []component.Item) {
 	}
 }
 
-// loses says whose edits a decision overwrites, for a file edited on both
-// sides, or "" for none. Edits in the state repo go unmentioned: its history
-// keeps them, and the choice that overwrites them already warned.
+// loses says that a decision overwrites this Mac's edits of a file edited on
+// both sides, or is "". Edits in the state repo go unmentioned: its history
+// keeps them.
 func (s *Session) loses(d component.Decision) string {
 	if d.Outcome != reconcile.Follow || !s.bothSides(d.Item) {
 		return ""
-	}
-	return losesEdits(d.Outcome, s.shownRepoName())
-}
-
-// losesEdits says whose edits o, Follow or Share, overwrites in a file edited
-// on both sides, with repo the state repo's name.
-func losesEdits(o component.Outcome, repo string) string {
-	if o == reconcile.Share {
-		return "loses edits in " + repo
 	}
 	return "loses edits on this Mac"
 }

@@ -31,11 +31,13 @@ var (
 )
 
 // The orders the choices are listed in: of an item with a value, of one with a
-// question of its own, and of any other.
+// question of its own, of any other, and of any other that nothing lists.
 var (
 	valueOrder    = []component.Outcome{Merge, Recorded, Follow, Local, Share, Remove, RemoveIgnored, Ignore}
 	questionOrder = []component.Outcome{Recorded, Follow, Ignore, Remove, RemoveIgnored}
 	otherOrder    = []component.Outcome{Merge, Recorded, Follow, Share, Remove, RemoveIgnored, Local, Ignore}
+	// Following a state repo that lacks the item uninstalls it.
+	unlistedOrder = []component.Outcome{Share, Local, Follow, Ignore}
 )
 
 // Offers returns the decisions an item's question offers, leaving it undecided
@@ -53,6 +55,8 @@ func Offers(item component.Item) []component.Decision {
 		order = questionOrder
 	} else if hasValue(item) {
 		order = valueOrder
+	} else if item.Compared.Treatment() == "" {
+		order = unlistedOrder
 	}
 	var out []component.Decision
 	for _, o := range order {
@@ -265,11 +269,25 @@ func replaces(d component.Decision) bool {
 		d.Outcome.Mac != component.MacIgnore && d.Outcome.Repo != component.RepoRemove
 }
 
+// installs reports whether what this Mac lacks of an item is something to
+// install.
+func installs(item component.Item) bool {
+	return item.Compared != nil && (isPackage(item) || item.Noun == component.Tool) && lacks(item.Compared)
+}
+
+// deletes reports whether d deletes a file that the state repo deleted.
+func deletes(d component.Decision) bool {
+	return d.Outcome == Follow && d.Compared.Repo != nil && d.Compared.Repo.Deletes
+}
+
+// savedTwice reports whether an item is saved both for this Mac only and in
+// the state repo.
+func savedTwice(c *component.Compared) bool { return isLocal(c) && c.Repo != nil }
+
 // Label is a choice's words, with repo the state repo's name. A value that
 // would make it longer than width is not named.
 func Label(d component.Decision, repo string, width int) string {
 	item, o := d.Item, d.Outcome
-	this := "this " + string(item.Noun)
 	switch {
 	case d.Undecided() && item.SkipLabel != "":
 		return item.SkipLabel
@@ -279,95 +297,93 @@ func Label(d component.Decision, repo string, width int) string {
 		return item.FollowLabel
 	case item.Kind == component.Pending:
 		return "Run it"
+	case d.Run:
+		return "Update this Mac from " + repo
 	case replaces(d):
 		return item.Replace
 	case item.Replace != "" && item.Question != "" && o.Mac == component.MacIgnore && o.Repo != component.RepoRemove:
-		return "Keep your copy, and ignore " + this + " on this Mac"
+		return "Keep your copy, and ignore on this Mac"
 	case o.Repo == component.RepoRemove:
-		return "Remove " + this + " from " + repo
+		return "Remove from " + repo
 	case dropsLocal(d):
-		return "Remove " + this + " from " + filepath.Base(item.Source)
+		return "Remove from " + filepath.Base(item.Source)
 	case o == Ignore:
-		return "Ignore " + this + " on this Mac"
+		return "Ignore on this Mac"
 	case o == Merge:
 		return "Merge both, and save the result in " + repo
-	case hasValue(item):
-		return valueLabel(d, repo, width)
-	case isPackage(item):
-		return packageLabel(d, this, repo)
-	case isFile(item):
-		return fileLabel(d, repo)
+	case uninstalls(d):
+		return "Uninstall"
+	case deletes(d):
+		return "Remove from this Mac"
+	case o == Local:
+		return localLabel(d)
+	case o == Share:
+		return shareLabel(d, repo, width)
 	}
-	switch o {
-	case Share:
-		return "Update " + repo + " from this Mac"
-	case Local:
-		return "Keep this Mac's version on this Mac only"
-	}
-	return "Update this Mac from " + repo
+	return restoreLabel(d, repo, width)
 }
 
-func fileLabel(d component.Decision, repo string) string {
+func localLabel(d component.Decision) string {
+	switch {
+	case d.TakesOver():
+		return "Let Homebrew manage it, on this Mac only"
+	case isFile(d.Item) && !hasValue(d.Item) && d.LocalFile != "":
+		return "Move this Mac's added lines to " + d.LocalFile
+	}
+	return "Keep on this Mac only"
+}
+
+func shareLabel(d component.Decision, repo string, width int) string {
 	lines := "those lines"
 	if len(d.Secrets) == 1 {
 		lines = "that line"
 	}
+	add := "Add to " + repo
 	switch {
 	case d.WithSecrets:
-		return "Add the whole file, including " + lines
-	case d.Outcome == Share && len(d.Secrets) > 0:
-		return "Add this file, with " + lines + " moved to " + d.LocalFile + ", which is never committed"
-	case d.Outcome == Share && IsNew(d.Item):
-		return "Add this file to " + repo
-	case d.Outcome == Share:
-		return "Use this Mac's version, and save it in " + repo
-	case d.Outcome == Local && d.LocalFile != "":
-		return "Move this Mac's added lines to " + d.LocalFile
-	case d.Outcome == Local:
-		return "Keep this Mac's version on this Mac only"
-	case d.Destructive:
-		return "Use " + repo + "'s version (removes it)"
+		return add + ", including " + lines
+	case len(d.Secrets) > 0:
+		return add + ", with " + lines + " moved to " + d.LocalFile + ", which is never committed"
+	case d.TakesOver():
+		return add + ", and let Homebrew manage it"
+	case d.Compared.Repo == nil:
+		return add
 	}
-	return "Use " + repo + "'s version"
+	return naming(d.Item, d.Current, "Update "+repo+" to ", "", "Update "+repo+" from this Mac", width)
 }
 
-func valueLabel(d component.Decision, repo string, width int) string {
-	value, none, where := d.Current, "the current value", ", and save it in "+repo
-	switch d.Outcome {
-	case Local:
-		where = ", and save it for this Mac only"
-	case Recorded:
-		value, none, where = d.Declared, "the value", ", saved for this Mac only"
-	case Follow:
-		value, _ = shared(d.Item)
-		none, where = "the value", ", saved in "+repo
+// restoreLabel is the words for giving this Mac a saved version: the one saved
+// for this Mac only, or the state repo's.
+func restoreLabel(d component.Decision, repo string, width int) string {
+	item, recorded := d.Item, d.Outcome == Recorded
+	value, from, saved := d.Declared, ", saved for this Mac only", "for this Mac only"
+	if !recorded {
+		value, _ = shared(item)
+		from, saved = ", from "+repo, "in "+repo
 	}
-	label := "Use " + value + where
-	if value == "" || value == component.NotSet || value == component.NotDeclared || strings.Contains(value, "\n") || utf8.RuneCountInString(label) > width {
-		return "Use " + none + where
+	switch {
+	case installs(item) && savedTwice(item.Compared):
+		return naming(item, value, "Install ", from, "Install, as saved "+saved, width)
+	case installs(item):
+		return naming(item, value, "Install ", "", "Install", width)
+	case isFile(item) && lacks(item.Compared):
+		return "Add to this Mac"
+	case recorded:
+		return naming(item, value, "Update this Mac to ", from, "Update this Mac to the value saved for this Mac only", width)
+	}
+	return naming(item, value, "Update this Mac to ", from, "Update this Mac from "+repo, width)
+}
+
+// naming returns before, value and after as one label, or plain for an item
+// whose choices don't name its value, as a package's don't, and for a value
+// that is none, or has no room in width.
+func naming(item component.Item, value, before, after, plain string, width int) string {
+	label := before + value + after
+	if isPackage(item) || !hasValue(item) || value == "" || value == component.NotSet || value == component.NotDeclared ||
+		strings.Contains(value, "\n") || utf8.RuneCountInString(label) > width {
+		return plain
 	}
 	return label
-}
-
-func packageLabel(d component.Decision, this, repo string) string {
-	byHand := d.TakesOver()
-	switch {
-	case uninstalls(d):
-		return "Uninstall " + this
-	case d.Outcome == Share && byHand:
-		return "Add " + this + " to " + repo + ", and let Homebrew manage it"
-	case d.Outcome == Share:
-		return "Add " + this + " to " + repo
-	case d.Outcome == Local && byHand:
-		return "Let Homebrew manage " + this + ", on this Mac only"
-	case d.Outcome == Local:
-		return "Keep " + this + " on this Mac only"
-	case isLocal(d.Compared) && d.Compared.Repo != nil && d.Outcome == Recorded:
-		return "Install " + this + ", as saved for this Mac only"
-	case isLocal(d.Compared) && d.Compared.Repo != nil:
-		return "Install " + this + ", as saved in " + repo
-	}
-	return "Install " + this
 }
 
 // The go-ahead summary's headings, {repo} standing for the state repo's name.
@@ -377,10 +393,11 @@ const (
 	Adds           = "Add to {repo}"
 	Removes        = "Remove from {repo}"
 	RemovesLocal   = "Remove what's saved for this Mac only"
-	UsesShared     = "Use what's saved in {repo}"
-	UsesLocal      = "Use what's saved for this Mac only"
-	SavesShared    = "Save in {repo}"
-	SavesLocal     = "Save for this Mac only"
+	AddsToMac      = "Add to this Mac"
+	RemovesFromMac = "Remove from this Mac"
+	UpdatesMac     = "Update this Mac from {repo}"
+	UsesLocal      = "Update this Mac to what's saved for this Mac only"
+	UpdatesRepo    = "Update {repo} from this Mac"
 	KeepsLocal     = "Keep on this Mac only"
 	Ignores        = "Ignore on this Mac"
 	Replaces       = "Replace with Homebrew's version"
@@ -393,8 +410,23 @@ const (
 
 // HeadingOrder is the order of the headings.
 var HeadingOrder = []string{
-	Installs, Uninstalls, Adds, Removes, RemovesLocal, UsesShared, UsesLocal, SavesShared, SavesLocal,
+	Installs, Uninstalls, Adds, Removes, RemovesLocal, AddsToMac, RemovesFromMac, UpdatesMac, UsesLocal, UpdatesRepo,
 	KeepsLocal, Ignores, Replaces, MergesBoth, Runs, Upgrades, HoldsBack, LeavesForLater,
+}
+
+// Supply returns how this Mac gets what it lacks of items: Installs or
+// AddsToMac when all of them do, and else UpdatesMac.
+func Supply(items []component.Item) string {
+	all := func(is func(component.Item) bool) bool {
+		return !slices.ContainsFunc(items, func(item component.Item) bool { return !is(item) })
+	}
+	switch {
+	case all(installs):
+		return Installs
+	case all(isFile):
+		return AddsToMac
+	}
+	return UpdatesMac
 }
 
 // Headings returns the headings the summary lists a decision under: what
@@ -402,8 +434,6 @@ var HeadingOrder = []string{
 // first does not say.
 func Headings(d component.Decision) []string {
 	var out []string
-	valued := !isPackage(d.Item) || hasValue(d.Item)
-	newFile := isFile(d.Item) && IsNew(d.Item)
 	switch {
 	case d.Undecided():
 		return []string{LeavesForLater}
@@ -412,17 +442,17 @@ func Headings(d component.Decision) []string {
 	case d.Kind == component.Pending:
 		return []string{Runs}
 	case d.Run:
-		return []string{UsesShared}
+		return []string{UpdatesMac}
 	}
 	if dropsLocal(d) {
 		out = append(out, RemovesLocal)
 	}
 	switch d.Outcome.Repo {
 	case component.RepoMacVersion:
-		if valued && !newFile {
-			out = append(out, SavesShared)
-		} else {
+		if d.Compared.Repo == nil {
 			out = append(out, Adds)
+		} else {
+			out = append(out, UpdatesRepo)
 		}
 	case component.RepoRemove:
 		out = append(out, Removes)
@@ -435,18 +465,20 @@ func Headings(d component.Decision) []string {
 		out = append(out, Ignores)
 	case d.Removes():
 		out = append(out, Uninstalls)
-	case d.Outcome.Mac == component.MacLocal && valued:
-		out = append(out, SavesLocal)
 	case d.Outcome.Mac == component.MacLocal:
 		out = append(out, KeepsLocal)
 	case replacing:
 	case d.Drops():
-	case d.Restores() && !valued:
+	case deletes(d):
+		out = append(out, RemovesFromMac)
+	case d.Restores() && installs(d.Item):
 		out = append(out, Installs)
+	case d.Restores() && isFile(d.Item) && lacks(d.Compared):
+		out = append(out, AddsToMac)
 	case d.Outcome == Recorded:
 		out = append(out, UsesLocal)
 	case d.Outcome == Follow:
-		out = append(out, UsesShared)
+		out = append(out, UpdatesMac)
 	}
 	if replacing {
 		out = append(out, Replaces)

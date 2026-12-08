@@ -13,6 +13,22 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.61.0
+
+- When a group has one item, `resolve` goes straight to that item's own
+  question, with its diff and every choice, such as "Merge both". One job or one
+  upgrade has no "Decide each" either.
+- Several files that differ can all be ignored at once, and several settings,
+  versions or package options can all be kept on this Mac only. "Decide each"
+  says how many files can be merged.
+- A group's choices no longer warn that they lose edits. The file's row still
+  says it was edited on both sides, and the summary still warns about edits lost
+  on this Mac.
+- Every screen, the summary and the log use the same words for the same choice:
+  Update, Add, Remove, Install, Uninstall, Keep and Ignore. "Use
+  macelium-state's version" is now "Update this Mac from macelium-state", and
+  "Save in macelium-state" is now "Update macelium-state from this Mac".
+
 ## 0.60.0
 
 - `plan` is now `diff`, and `apply` is now `resolve`. The old names are gone.

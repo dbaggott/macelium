@@ -2,36 +2,84 @@ package reconcile
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
 )
 
-// The wording of https://github.com/dbaggott/macelium/issues/182.
+// The wording of https://github.com/dbaggott/macelium/issues/201.
 func TestAGroupsAnswersSayWhatTheyDecide(t *testing.T) {
 	for _, tt := range []struct {
-		g        Group
-		key      byte
-		n, total int
-		settings bool
-		want     string
+		g      Group
+		key    byte
+		supply string
+		// For two of two, all five, and three of five.
+		both, all, some string
 	}{
-		{OnlyMac, 'm', 12, 12, false, "Add all 12 to macelium-state"},
-		{OnlyMac, 'm', 10, 12, false, "Add 10 to macelium-state, and go through the other 2"},
-		{OnlyMac, 'l', 12, 12, false, "Keep all 12 on this Mac only"},
-		{ByHand, 'm', 4, 4, false, "Add all 4 to macelium-state, and let Homebrew manage them"},
-		{ByHand, 'm', 1, 1, false, "Add it to macelium-state, and let Homebrew manage it"},
-		{ByHand, 'l', 4, 4, false, "Let Homebrew manage all 4, on this Mac only"},
-		{ByHand, 'i', 4, 4, false, "Ignore all 4 on this Mac"},
-		{OnlyRepo, 'r', 5, 5, false, "Install all 5"},
-		{OnlyRepo, 'r', 5, 5, true, "Update all 5 on this Mac from macelium-state"},
-		{OnlyRepo, 'i', 5, 5, false, "Ignore all 5 on this Mac"},
-		{Different, 'r', 2, 2, false, "Update both on this Mac from macelium-state"},
-		{Different, 'm', 2, 2, false, "Update both in macelium-state from this Mac"},
-		{Jobs, 'r', 3, 3, false, "Run all 3"},
+		{OnlyMac, 'm', UpdatesMac, "Add both to macelium-state", "Add all 5 to macelium-state", "Add 3 to macelium-state"},
+		{OnlyMac, 'l', UpdatesMac, "Keep both on this Mac only", "Keep all 5 on this Mac only", "Keep 3 on this Mac only"},
+		{ByHand, 'm', Installs, "Add both to macelium-state, and let Homebrew manage them", "Add all 5 to macelium-state, and let Homebrew manage them", "Add 3 to macelium-state, and let Homebrew manage them"},
+		{ByHand, 'l', Installs, "Let Homebrew manage both, on this Mac only", "Let Homebrew manage all 5, on this Mac only", "Let Homebrew manage 3, on this Mac only"},
+		{ByHand, 'i', Installs, "Ignore both on this Mac", "Ignore all 5 on this Mac", "Ignore 3 on this Mac"},
+		{OnlyRepo, 'r', Installs, "Install both", "Install all 5", "Install 3"},
+		{OnlyRepo, 'r', AddsToMac, "Add both to this Mac", "Add all 5 to this Mac", "Add 3 to this Mac"},
+		{OnlyRepo, 'r', UpdatesMac, "Update both on this Mac from macelium-state", "Update all 5 on this Mac from macelium-state", "Update 3 on this Mac from macelium-state"},
+		{OnlyRepo, 'i', Installs, "Ignore both on this Mac", "Ignore all 5 on this Mac", "Ignore 3 on this Mac"},
+		{Different, 'r', AddsToMac, "Update both on this Mac from macelium-state", "Update all 5 on this Mac from macelium-state", "Update 3 on this Mac from macelium-state"},
+		{Different, 'm', UpdatesMac, "Update both in macelium-state from this Mac", "Update all 5 in macelium-state from this Mac", "Update 3 in macelium-state from this Mac"},
+		{Different, 'l', UpdatesMac, "Keep both on this Mac only", "Keep all 5 on this Mac only", "Keep 3 on this Mac only"},
+		{Different, 'i', AddsToMac, "Ignore both on this Mac", "Ignore all 5 on this Mac", "Ignore 3 on this Mac"},
+		{Jobs, 'r', UpdatesMac, "Run both", "Run all 5", "Run 3"},
 	} {
-		if got := tt.g.GroupLabel(tt.key, "macelium-state", tt.n, tt.total, tt.settings); got != tt.want {
+		for _, of := range []struct {
+			n, total int
+			want     string
+		}{{2, 2, tt.both}, {5, 5, tt.all}, {3, 5, tt.some + ", and go through the other 2"}} {
+			if got := tt.g.GroupLabel(tt.key, "macelium-state", of.n, of.total, tt.supply); got != of.want {
+				t.Errorf("%q, want %q", got, of.want)
+			}
+		}
+	}
+}
+
+func TestTheListsAnswers(t *testing.T) {
+	for _, tt := range []struct {
+		g      Group
+		supply string
+		want   string
+	}{
+		{OnlyMac, UpdatesMac, "m add to state, l this Mac only, u uninstall, s skip for now"},
+		{OnlyRepo, Installs, "r install, i ignore, m remove from state, s skip for now"},
+		{OnlyRepo, UpdatesMac, "r update this Mac, i ignore, m remove from state, s skip for now"},
+		{Different, UpdatesMac, "r update this Mac, m update state, l this Mac only, s skip for now"},
+	} {
+		var got []string
+		for _, a := range tt.g.RowAnswers("state", tt.supply) {
+			got = append(got, string(a.Key)+" "+a.Label)
+		}
+		if got := strings.Join(got, ", "); got != tt.want {
 			t.Errorf("%q, want %q", got, tt.want)
+		}
+	}
+}
+
+func TestHowThisMacGetsWhatItLacks(t *testing.T) {
+	listed := &component.Entry{Value: "1"}
+	pkg := compared(component.Item{Noun: component.Package}, nil, listed)
+	tool := compared(component.Item{Noun: component.Tool}, nil, listed)
+	file := compared(component.Item{Noun: component.File, Target: "/home/.zshrc"}, nil, listed)
+	setting := compared(component.Item{Noun: component.Setting}, nil, listed)
+	for _, tt := range []struct {
+		items []component.Item
+		want  string
+	}{
+		{[]component.Item{pkg, tool}, Installs}, {[]component.Item{file, file}, AddsToMac},
+		{[]component.Item{setting, setting}, UpdatesMac}, {[]component.Item{file, setting}, UpdatesMac},
+		{[]component.Item{{Kind: component.Pending}}, UpdatesMac},
+	} {
+		if got := Supply(tt.items); got != tt.want {
+			t.Errorf("%v: %q, want %q", tt.items, got, tt.want)
 		}
 	}
 }
@@ -66,7 +114,8 @@ func TestEachItemIsInOneGroupWithTheAnswersItAllows(t *testing.T) {
 		{"an app installed by hand", compared(unlisted, with(func(e *component.Entry) { e.ByHand, e.Stays = true, true }), nil), ByHand, "smli", 'm', "mli"},
 		{"a missing package", compared(pkg, nil, listed), OnlyRepo, "srim", 'r', "ri"},
 		{"a listed app installed by hand", compared(pkg, &component.Entry{ByHand: true, Stays: true, Drifted: true, Ignore: ignore}, listed), OnlyRepo, "srim", 'r', "ri"},
-		{"a setting", compared(setting, &here, differs), Different, "srml", 's', "rm"},
+		{"a setting", compared(setting, &here, differs), Different, "srml", 's', "rml"},
+		{"a file", compared(component.Item{Kind: component.Modified, Target: "/home/.zshrc", LocalFile: "~/.zshrc.local"}, &here, &component.Entry{Value: "2", Ignore: ignore}), Different, "srml", 's', "rmi"},
 		{"a service not started", compared(pkg, &component.Entry{Drifted: true, Stays: true}, listed), Different, "sr", 's', "r"},
 		{"one saved for this Mac only", compared(setting, with(func(e *component.Entry) { e.Exception = &component.Exception{As: component.AsLocal, Value: "3"} }), differs), Alone, "", 0, ""},
 		{"one to ask about alone", compared(alone, &here, nil), Alone, "", 0, ""},
