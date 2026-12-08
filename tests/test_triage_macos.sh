@@ -223,7 +223,7 @@ test_triage_macos_appends_a_key_only_this_mac_declares_after_its_domain_when_kep
   assert_status 0
   assert_contains "$out" "  Saved for this Mac only   3   (macos.local.sh)"
   assert_not_contains "$out" "Saved in state"
-  assert_not_contains "$out" "saved in state"
+  assert_not_contains "$out" "from state"
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac other int 1 # note\nsetting com.example.mac speed int 5\n\n# Elsewhere\nsetting com.example.far x int 1' ]] ||
     fail "macos.sh: $(cat "$state/macos.sh")"
   [[ -z $(cat "$(local_list)") ]] || fail "macos.local.sh: $(cat "$(local_list)")"
@@ -235,7 +235,7 @@ test_triage_macos_restores_the_shared_value_of_a_key_at_it_by_removing_the_local
   run_tty r y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "  Current value             2" "Update this Mac to 3, saved for this Mac only  o" "Update this Mac to 2, from state  r" "Skip for now  s"
-  assert_not_contains "$out" "save it"
+  assert_not_contains "$out" "Update state"
   assert_not_contains "$STUB_LOG" "defaults write"
   [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
 }
@@ -468,7 +468,7 @@ test_catalog_finder_target_is_not_offered_for_all_macs_without_its_folder() {
   assert_status 0
   assert_order "$out" "Finder view: list (macOS default: icons)" "What new Finder windows show: another folder (macOS default: Recents)" \
     "Add 2 to state, and go through the other" "── 1 of 2 · What new Finder windows show" "Keep on this Mac only  l" "── 2 of 2 · "
-  assert_not_contains "$out" "and save it in state"
+  assert_not_contains "$out" "    Add to state  m"
   [[ $(last_diff) == $'+setting com.apple.finder ShowPathbar bool true # Show the path bar in Finder\n+setting com.apple.finder FXPreferredViewStyle string Nlsv # Finder view' ]] ||
     fail "the commit: $(last_diff)"
   [[ $(cat "$(local_list)") == 'setting com.apple.finder NewWindowTarget string PfLo # What new Finder windows show' ]] ||

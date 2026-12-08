@@ -529,7 +529,7 @@ test_bootstrap_asks_before_removing_a_file_chezmoi_never_wrote() {
   assert_status 0
   assert_order "$out" "── ~/.old · already on this Mac, state removes it" \
     "Remove from this Mac  r" "Skip for now  s" "No changes made."
-  assert_not_contains "$out" "save it in state"
+  assert_not_contains "$out" "Update state"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 

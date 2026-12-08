@@ -456,7 +456,7 @@ test_triage_apps_offers_no_adoption_for_all_macs_of_a_replaced_value_without_dro
   assert_status 0
   assert_order "$out" "1 of 1 · Apps" "  Saved in state            blue   (apps/one)" \
     "Update this Mac to green, saved for this Mac only  o" "Keep on this Mac only  l"
-  assert_not_contains "$out" "save it in state"
+  assert_not_contains "$out" "Update state"
 }
 
 test_triage_apps_a_value_only_this_mac_has_is_saved_or_skipped() {

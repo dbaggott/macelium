@@ -280,10 +280,6 @@ func deletes(d component.Decision) bool {
 	return d.Outcome == Follow && d.Compared.Repo != nil && d.Compared.Repo.Deletes
 }
 
-// savedTwice reports whether an item is saved both for this Mac only and in
-// the state repo.
-func savedTwice(c *component.Compared) bool { return isLocal(c) && c.Repo != nil }
-
 // Label is a choice's words, with repo the state repo's name. A value that
 // would make it longer than width is not named.
 func Label(d component.Decision, repo string, width int) string {
@@ -362,7 +358,7 @@ func restoreLabel(d component.Decision, repo string, width int) string {
 		from, saved = ", from "+repo, "in "+repo
 	}
 	switch {
-	case installs(item) && savedTwice(item.Compared):
+	case installs(item) && isLocal(item.Compared) && item.Compared.Repo != nil:
 		return naming(item, value, "Install ", from, "Install, as saved "+saved, width)
 	case installs(item):
 		return naming(item, value, "Install ", "", "Install", width)

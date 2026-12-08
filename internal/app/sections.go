@@ -617,7 +617,7 @@ func (s *Session) choice(label string, key byte) term.Choice {
 		}
 	}
 	switch key {
-	case 'r', 'i':
+	case 'r', 'o', 'i':
 		bold("this Mac")
 	case 'm', 'a', 'b':
 		bold(s.stateRepoName())
