@@ -87,7 +87,10 @@ Options:
               state repo's git fetch, as when offline. Only when a check is
               due on this Mac's schedule (macelium config schedule):
               otherwise it prints nothing and exits 0. Records when it ran,
-              unless only the fetch failed
+              unless only the fetch failed. The notification comes from
+              Macelium: turn those on or off in System Settings >
+              Notifications. While they are off it posts nothing, and the log
+              line has notified=off
   -h, --help  Show this help
 `,
 	"apply": `Say what differs, ask how to resolve each difference, then carry out your

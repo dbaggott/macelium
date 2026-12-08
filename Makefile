@@ -3,13 +3,32 @@ VERSION := $(shell cat VERSION)
 PKG     := github.com/dbaggott/macelium/internal/cli
 LDFLAGS := -s -w -X $(PKG).Version=$(VERSION)
 
-.PHONY: build harness test gotest shelltest lint fmt clean help
+.PHONY: build notifier harness test gotest shelltest lint fmt clean help
 
 help:
-	@echo "Targets: build harness test gotest shelltest lint fmt clean"
+	@echo "Targets: build notifier harness test gotest shelltest lint fmt clean"
 
 build:
 	go build -ldflags '$(LDFLAGS)' -o $(BINARY) .
+
+# The app that posts the notifications, universal and ad-hoc signed.
+# NOTIFIER_ID is for trying it out: macOS asks about notifications once per
+# bundle identifier.
+NOTIFIER    := notifier/.build/Macelium.app
+NOTIFIER_ID := dev.dnbg.macelium
+
+notifier:
+	rm -rf notifier/.build
+	mkdir -p $(NOTIFIER)/Contents/MacOS $(NOTIFIER)/Contents/Resources
+	swiftc -O -target arm64-apple-macos13.0 -o notifier/.build/arm64 notifier/main.swift
+	swiftc -O -target x86_64-apple-macos13.0 -o notifier/.build/x86_64 notifier/main.swift
+	lipo -create -output $(NOTIFIER)/Contents/MacOS/Macelium notifier/.build/arm64 notifier/.build/x86_64
+	cp notifier/icon.icns $(NOTIFIER)/Contents/Resources/
+	cp notifier/Info.plist $(NOTIFIER)/Contents/
+	plutil -replace CFBundleIdentifier -string $(NOTIFIER_ID) $(NOTIFIER)/Contents/Info.plist
+	plutil -replace CFBundleShortVersionString -string $(VERSION) $(NOTIFIER)/Contents/Info.plist
+	plutil -replace CFBundleVersion -string $(VERSION) $(NOTIFIER)/Contents/Info.plist
+	codesign --force --sign - $(NOTIFIER)
 
 # The test build: the hidden commands and stand-ins the shell tests drive.
 harness:
@@ -33,4 +52,4 @@ fmt:
 
 clean:
 	rm -f $(BINARY)
-	rm -rf dist tests/.build
+	rm -rf dist tests/.build notifier/.build

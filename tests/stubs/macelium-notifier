@@ -1,0 +1,10 @@
+#!/bin/bash
+# Macelium.app's executable: records the call, and posts nothing. status
+# prints $STUB_NOTIFIER_STATUS, and the command $STUB_NOTIFIER_FAILS names
+# fails.
+echo "notifier $*" >>"$STUB_LOG"
+if [[ $1 == "${STUB_NOTIFIER_FAILS:-}" ]]; then
+  echo "stub notifier failure" >&2
+  exit 1
+fi
+[[ $1 != status ]] || echo "$STUB_NOTIFIER_STATUS"

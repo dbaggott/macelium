@@ -32,8 +32,16 @@ func (s *Session) interactive(name string, args ...string) int {
 }
 
 // Apply reaches the state repo this Mac is connected to, then brings the two
-// in line (reconcile).
+// in line (reconcile). Once it has succeeded, it asks to allow notifications.
 func (s *Session) Apply() int {
+	status := s.apply()
+	if status == 0 {
+		s.askToNotify()
+	}
+	return status
+}
+
+func (s *Session) apply() int {
 	if !s.requireTerminal() {
 		return 1
 	}

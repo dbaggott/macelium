@@ -1,0 +1,64 @@
+// Macelium.app posts macelium's notifications, which macOS shows with the
+// name and icon of the app that posts them.
+//
+//   status                  print allowed, denied or undetermined
+//   request                 ask for permission, and exit once it is answered
+//   post <title> <message>  post, replacing the last notification
+//
+// With no command it does nothing: macOS launches it that way when a
+// notification is clicked.
+
+import Foundation
+import UserNotifications
+
+func fail(_ why: String) -> Never {
+    FileHandle.standardError.write(Data((why + "\n").utf8))
+    exit(1)
+}
+
+// Ends the process if the notification service has not answered in time.
+func giveUpAfter(seconds: Int) {
+    DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) {
+        fail("no answer from macOS's notification service in \(seconds)s")
+    }
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+switch (args.first, args.count) {
+case (nil, _):
+    exit(0)
+
+case ("status", 1):
+    giveUpAfter(seconds: 5)
+    UNUserNotificationCenter.current().getNotificationSettings { settings in
+        switch settings.authorizationStatus {
+        case .notDetermined: print("undetermined")
+        case .denied: print("denied")
+        default: print("allowed")
+        }
+        exit(0)
+    }
+
+case ("request", 1):
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, error in
+        if let error { fail(error.localizedDescription) }
+        exit(0)
+    }
+
+case ("post", 3):
+    giveUpAfter(seconds: 5)
+    let content = UNMutableNotificationContent()
+    content.title = args[1]
+    content.body = args[2]
+    // One identifier, so each notification replaces the last.
+    let request = UNNotificationRequest(identifier: "macelium", content: content, trigger: nil)
+    UNUserNotificationCenter.current().add(request) { error in
+        if let error { fail(error.localizedDescription) }
+        exit(0)
+    }
+
+default:
+    FileHandle.standardError.write(Data("usage: Macelium [status | request | post <title> <message>]\n".utf8))
+    exit(2)
+}
+dispatchMain()

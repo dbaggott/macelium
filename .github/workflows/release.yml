@@ -37,7 +37,8 @@ jobs:
   release:
     # Dispatch can target any branch; only ever release from main.
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # Macelium.app builds only on a Mac.
+    runs-on: macos-latest
     outputs:
       # Whether the tap was written, which is what verify checks.
       tap-written: ${{ steps.meta.outputs.write_tap }}
@@ -155,7 +156,8 @@ jobs:
           mkdir -p tap/Formula
           download="https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG"
           # The formula installs the release's binary for the Mac's
-          # architecture, and the completions macelium generates. The service
+          # architecture, Macelium.app, which posts the notifications, and the
+          # completions macelium generates. The service
           # is the drift check's tick: StartCalendarInterval on the hour, one
           # run on wake for the ticks the Mac slept through, and not on load,
           # which Homebrew's service otherwise defaults to. macelium decides
@@ -185,6 +187,7 @@ jobs:
 
             def install
               bin.install "macelium"
+              prefix.install "Macelium.app"
               generate_completions_from_executable(bin/"macelium", "completion")
             end
 
