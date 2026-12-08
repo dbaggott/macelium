@@ -462,7 +462,7 @@ test_bootstrap_changes_nothing_before_the_go_ahead() {
   run_tty r r r n -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "STUB chezmoi init" "1 file differs · 1 Homebrew item differs · 1 macOS setting differs." "── Files ─" "── Homebrew ─" \
-    "── macOS settings ─" "── Ready to apply" "Go ahead?" "No changes made." "This Mac is connected to state: run \`macelium apply\` to go on."
+    "── macOS settings ─" "── Ready to apply" "Go ahead?" "No changes made." "This Mac is connected to state. Run \`macelium apply\` to go on."
   assert_not_contains "$out" "How do you want to set up this Mac?"
   assert_not_contains "$out" "Setup complete"
   assert_changed_nothing
@@ -545,85 +545,34 @@ test_bootstrap_asks_before_overwriting_a_target_an_app_lists_that_chezmoi_never_
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
-# Right after a capture.
+# The drift check.
 
-captured_state() {
-  make_state macelium.conf $'contract 1\n' \
-    Brewfile $'brew "hello"\nbrew "dbaggott/tap/macelium", trusted: true, restart_service: :always\n' \
-    .chezmoiroot $'home\n' home/dot_zshrc $'source ~/.zshrc.local\n'
-  printf 'mine\n' >"$HOME/.zshrc"
-  mkdir -p "$HOME/.config/mise"
-  printf '[tools]\n' >"$HOME/.config/mise/config.toml"
-}
+own_line='brew "dbaggott/tap/macelium", trusted: true, restart_service: :always'
 
-test_finish_capture_syncs_the_captured_files_and_starts_the_service_then_names_apply() {
-  captured_state
-  export STUB_BREW_OUTDATED='Formula hello'
-  run_tty -- "$harness" __finish-capture "$state" .zshrc .config/mise/config.toml
-  assert_status 0
-  assert_order "$out" "==> Connecting this Mac to state" "==> Starting macelium's drift check" \
-    "✔ This Mac is captured in me/state." \
-    ".zshrc now loads ~/.zshrc.local." "Put anything that belongs only on this Mac in that .local file." \
-    "Macelium will check for drift in the background." \
-    "Next, run \`macelium apply\`. It goes through what still differs on this Mac," "and offers to upgrade any out-of-date Homebrew packages."
-  local text
-  for text in "Go ahead?" "Homebrew upgrades" "── Steps" "── Manual steps" "Guard hooks" "Installed "; do
-    assert_not_contains "$out" "$text"
-  done
-  assert_order "$STUB_LOG" "chezmoi init --source $state" \
-    "chezmoi apply --force --recursive=false $HOME/.config $HOME/.config/mise $HOME/.config/mise/config.toml $HOME/.zshrc" \
-    "brew bundle --file=-"
-  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
-  assert_not_contains "$STUB_LOG" "sudo"
-  assert_contains "$STUB_BREW_STDIN" 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always'
-  assert_not_contains "$STUB_BREW_STDIN" 'brew "hello"'
-}
-
-test_finish_capture_leaves_symlinks_to_apply() {
-  captured_state
-  mv "$HOME/.zshrc" "$HOME/zshrc"
-  ln -s zshrc "$HOME/.zshrc"
-  mv "$HOME/.config/mise" "$HOME/mise"
-  ln -s ../mise "$HOME/.config/mise"
-  run_tty -- "$harness" __finish-capture "$state" .zshrc .config/mise/config.toml
-  assert_status 0
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
-  assert_contains "$out" "It goes through what still differs on this Mac"
-  assert_not_contains "$out" "now loads"
-}
-
-test_finish_capture_leaves_to_apply_a_mode_it_would_open_up() {
-  captured_state
-  chmod 640 "$HOME/.zshrc"
-  run_tty -- "$harness" __finish-capture "$state" .zshrc
-  assert_status 0
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
-}
-
-test_finish_capture_of_an_earlier_run_changes_no_file() {
-  captured_state
-  run_tty -- "$harness" __finish-capture "$state"
-  assert_status 0
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
-  assert_order "$out" "==> Starting macelium's drift check" "It goes through what still differs on this Mac"
-}
-
-test_finish_capture_goes_on_past_a_failure_and_exits_1() {
-  captured_state
-  STUB_CHEZMOI_APPLY_FAILS=1 run_tty -- "$harness" __finish-capture "$state" .zshrc
+# Quitting, at a question or at the go-ahead, leaves this Mac connected and
+# the drift check running.
+test_bootstrap_quit_during_the_questions_leaves_the_drift_check_running() {
+  make_state macelium.conf $'contract 1\n' Brewfile "brew \"hello\""$'\n'"$own_line"$'\n'
+  export STUB_BREW_MISSING='Formula hello'
+  run_tty --after "── Homebrew ─" "$eof" -- "$harness" __bootstrap "$state"
   assert_status 1
-  assert_order "$out" "chezmoi: apply failed" "==> Starting macelium's drift check" \
-    "✔ This Mac is captured in me/state." "It offers to fix what failed above"
-  assert_not_contains "$out" "now loads"
+  assert_order "$out" "==> Connecting this Mac to state" "==> Starting macelium's drift check" "── Homebrew ─" \
+    "This Mac is connected to state. Run \`macelium apply\` to go on."
+  assert_order "$STUB_LOG" "chezmoi init --source $state" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1" "brew bundle check"
+  [[ $(brew_bundle_stdin 1) == "$own_line" ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
+  run_tty r n -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_contains "$out" "This Mac is connected to state. Run \`macelium apply\` to go on."
 }
 
-test_finish_capture_promises_no_drift_check_it_did_not_start() {
-  captured_state
-  STUB_BREW_BUNDLE_FAILS=1 run_tty -- "$harness" __finish-capture "$state" .zshrc
+test_bootstrap_promises_no_drift_check_it_did_not_start() {
+  make_state macelium.conf $'contract 1\n' Brewfile "$own_line"$'\n'
+  STUB_BREW_BUNDLE_FAILS=1 run_tty -- "$harness" __bootstrap "$state"
   assert_status 1
+  assert_contains "$out" "Starting macelium's drift check: the bundle failed"
   assert_not_contains "$out" "check for drift in the background"
   printf 'brew "hello"\n' >"$state/Brewfile"
-  run_tty -- "$harness" __finish-capture "$state" .zshrc
+  run_tty -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_not_contains "$out" "check for drift in the background"
 }
@@ -637,13 +586,12 @@ test_setup_offers_the_self_upgrade_once_and_kept_back_still_runs_its_own_line() 
   run_tty p --after "Set it up again from there" '' --after "── Homebrew ─" r u y -- "$tool" setup
   assert_status 0
   [[ $(grep -c "0.99.0 available" "$out") == 1 ]] || fail "the upgrade was offered $(grep -c "0.99.0 available" "$out") times"
-  assert_order "$out" "── Homebrew upgrades (1)" "hello" "==> Starting macelium's drift check" "── Manual steps" "macelium will check for drift in the background." "Setup complete"
-  assert_order "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=macelium dbaggott/tap/macelium" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
-  [[ $(tail -n 1 "$STUB_BREW_STDIN") == 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always' ]] ||
-    fail "the last brew bundle read: $(tail -n 2 "$STUB_BREW_STDIN")"
+  assert_order "$out" "==> Starting macelium's drift check" "── Homebrew upgrades (1)" "hello" "── Manual steps" "macelium will check for drift in the background." "Setup complete"
+  assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1" "HOMEBREW_BUNDLE_BREW_SKIP=macelium dbaggott/tap/macelium"
+  [[ $(brew_bundle_stdin 1) == "$own_line" ]] || fail "the first brew bundle read: $(brew_bundle_stdin 1)"
 }
 
-test_setup_goes_on_past_a_failed_bundle_to_brewfile_local_and_its_own_line() {
+test_setup_goes_on_past_its_own_line_and_a_failed_bundle_to_brewfile_local() {
   make_outdated_self_listed
   mkdir -p "$HOME/.config/macelium"
   printf 'brew "mine"\n' >"$HOME/.config/macelium/Brewfile.local"
@@ -651,6 +599,6 @@ test_setup_goes_on_past_a_failed_bundle_to_brewfile_local_and_its_own_line() {
   chezmoi_config "$state"
   run_tty p --after "Set it up again from there" '' --after "── Homebrew upgrades" u y -- "$tool" setup
   assert_status 1
-  assert_order "$out" "── Failed (3)" "brew bundle, the state repo's Brewfile: the bundle failed" "brew bundle, this machine's Brewfile.local: the bundle failed" \
-    "Starting macelium's drift check: the bundle failed"
+  assert_order "$out" "── Failed (3)" "Starting macelium's drift check: the bundle failed" "brew bundle, the state repo's Brewfile: the bundle failed" \
+    "brew bundle, this machine's Brewfile.local: the bundle failed"
 }

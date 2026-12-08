@@ -217,7 +217,7 @@ printf '<plist version="1.0"><dict><key>k</key><integer>%s</integer><key>j</key>
 func TestTouchIDOffersAdoptionsByWhereItIsDeclared(t *testing.T) {
 	for _, tc := range []struct {
 		name, shared, local, offers string
-		both                      bool
+		both                        bool
 	}{
 		{"the state repo's list alone", "touch_id_sudo\n", "", "rmi", false},
 		{"this Mac's list alone", "", "touch_id_sudo\n", "ol", true},

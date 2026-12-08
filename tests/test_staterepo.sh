@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154,SC2034 # tests/lib.sh sets tool, sandbox, eof, and reads out, err and status
-# The state repo's one write path, internal/staterepo, as setup and init take
+# The state repo's one write path, internal/staterepo, as setup takes
 # it. Its own Go tests cover the preconditions, the writers, and what a gate
 # scans after an edit made during the review.
 
@@ -11,7 +11,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/test_setup.sh"
 unset -f $(declare -F | awk '$3 ~ /^test_setup/ { print $3 }')
 
 # Takes the state repo's path. Fails the test unless every gitleaks call,
-# but the scans of a file's text before its capture, scans it, reading its allowlist, with no dir or detect scan.
+# but the scans of a dotfile's text, scans it, reading its allowlist, with no dir or detect scan.
 assert_gitleaks_scans() {
   local line n=0
   while IFS= read -r line; do
@@ -26,14 +26,15 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
   guided_mac
   export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
   local answer
+  macelium-setup --init "$HOME/.local/share/macelium/macelium-state"
   for answer in "$down" "$eof"; do
     rm -f "$STUB_LOG.signed-in"
     : >"$STUB_LOG"
-    # The path, the visibility, then the remedy.
+    # The visibility, then the remedy.
     if [[ $answer == "$eof" ]]; then
-      run_tty '' me '' '' '' "$eof" "$eof" -- macelium-setup
+      run_tty '' me '' '' "$eof" "$eof" -- macelium-setup
     else
-      run_tty '' me '' '' '' "$answer" -- macelium-setup
+      run_tty '' me '' '' "$answer" -- macelium-setup
     fi
     assert_status 1
     assert_order "$out" "Finding:     export API_TOKEN=REDACTED" "Include these lines?" \
@@ -50,8 +51,9 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
 test_staterepo_setup_takes_the_fingerprint_remedy_into_the_same_commit() {
   guided_mac
   export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
-  # The path, the visibility, the fingerprint remedy, then the review's yes.
-  run_tty '' me '' '' '' "$down$down" '' -- macelium-setup
+  macelium-setup --init "$HOME/.local/share/macelium/macelium-state"
+  # The visibility, the fingerprint remedy, then the review's yes.
+  run_tty '' me '' '' "$down$down" '' -- macelium-setup
   assert_status 0
   local repo=$HOME/.local/share/macelium/macelium-state
   [[ $(cat "$repo/.gitleaksignore") == home/dot_zshrc:generic-api-key:1 ]] || fail ".gitleaksignore: $(cat "$repo/.gitleaksignore")"
@@ -71,7 +73,7 @@ test_staterepo_setup_scans_the_whole_history_before_the_first_push() {
   git init -q --bare "$sandbox/empty.git"
   git config --global url."file://$sandbox/empty.git".insteadOf https://git.example.org/me/empty
   mkdir -p "$HOME/.local/share/macelium/empty"
-  run_tty "$down" https://git.example.org/me/empty '' '' -- macelium-setup
+  run_tty "$down" https://git.example.org/me/empty '' '' '' -- macelium-setup
   assert_status 0
   assert_contains "$STUB_LOG" "gitleaks git --log-opts=HEAD --no-banner"
   assert_not_contains "$STUB_LOG" "--not --remotes"
@@ -79,17 +81,17 @@ test_staterepo_setup_scans_the_whole_history_before_the_first_push() {
   assert_pushed "$sandbox/empty.git"
 }
 
-test_staterepo_init_commits_nothing_on_a_finding() {
-  local repo=$sandbox/state
-  export STUB_BREW_DUMP='brew "jq"' STUB_GITLEAKS_FINDS=1
-  git config --global user.name 'Git Name'
-  git config --global user.email git@example.com
-  run_tty '' '' m -- "$harness" __capture "$repo"
+test_staterepo_setup_commits_no_new_state_repo_on_a_finding() {
+  guided_mac
+  export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
+  local repo=$HOME/.local/share/macelium/macelium-state
+  run_tty '' me '' '' '' '' '' -- macelium-setup
   assert_status 1
   assert_order "$out" "Finding:     export API_TOKEN=REDACTED" \
-    "If it is no secret, add these lines to $repo/.gitleaksignore, commit it, then run macelium setup to commit and push it:" \
-    "       home/dot_zshrc:generic-api-key:1" "macelium setup: gitleaks found what look like secrets in $repo, so nothing was committed"
+    "If it is no secret, add these lines to $repo/.gitleaksignore, commit it, then run macelium setup again:" \
+    "       home/dot_zshrc:generic-api-key:1" "stopped: gitleaks found what look like secrets in $repo, so nothing was committed or pushed"
   [[ -z $(git -C "$repo" rev-list --all) ]] || fail "it committed"
+  assert_not_contains "$STUB_LOG" "gh repo create"
   assert_gitleaks_scans "$repo"
 }
 
