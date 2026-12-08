@@ -104,10 +104,10 @@ jobs:
         if: steps.meta.outputs.new == 'true' && steps.meta.outputs.tagged == 'true'
         run: git checkout --quiet "${{ steps.meta.outputs.tag }}"
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: steps.meta.outputs.new == 'true'
         with:
-          go-version-file: go.mod
+          go-version-file: .tool-versions
           cache: true
 
       - name: Build and publish the release

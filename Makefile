@@ -18,8 +18,7 @@ harness:
 test: gotest shelltest
 
 gotest:
-	go test -race -cover ./...
-	go test -race -tags harness ./...
+	go test -race -cover -tags harness ./...
 
 shelltest: build harness
 	tests/run.sh

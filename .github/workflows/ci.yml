@@ -45,9 +45,9 @@ jobs:
           /home/linuxbrew/.linuxbrew/bin/brew install gitleaks shellcheck golangci-lint
           echo /home/linuxbrew/.linuxbrew/bin >>"$GITHUB_PATH"
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version-file: .tool-versions
           cache: true
 
       - name: Run the static checks
@@ -67,9 +67,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version-file: .tool-versions
           cache: true
 
       - name: Run the Go tests
@@ -89,9 +89,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version-file: .tool-versions
           cache: true
 
       # The shell tests stub mise; some run the real chezmoi and gitleaks.
@@ -112,9 +112,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version-file: .tool-versions
           cache: true
 
       # What macelium needs from Homebrew.
@@ -439,9 +439,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
+          go-version-file: .tool-versions
           cache: true
 
       # What macelium needs from Homebrew.
