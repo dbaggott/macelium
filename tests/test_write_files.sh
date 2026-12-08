@@ -331,6 +331,23 @@ test_write_files_leaves_this_macs_own_version_of_what_the_push_has_chezmoi_manag
   [[ $(stat -f %Lp "$HOME/.dir") == 700 ]] || fail "~/.dir has mode $(stat -f %Lp "$HOME/.dir")"
 }
 
+# resolve offers ~/.zshrc for the state repo, so it has read it.
+test_write_files_leaves_a_skipped_new_file_that_the_push_has_chezmoi_manage() {
+  pushing 'echo repo >home/dot_zshrc'
+  echo 'export MINE=1' >"$HOME/.zshrc"
+  run_tty s m y y -- "$tool" resolve
+  assert_status 0
+  assert_file .zshrc 'export MINE=1'
+}
+
+test_write_files_updates_a_symlink_to_a_folder() {
+  pushing 'echo b >home/symlink_dot_link' home/symlink_dot_link $'a\n' home/a/file $'a\n' home/b/file $'b\n'
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  [[ $(readlink "$HOME/.link") == b ]] || fail "~/.link leads to $(readlink "$HOME/.link")"
+  assert_file a/file a
+}
+
 test_write_files_deletes_nothing_that_was_not_listed() {
   pushing 'rm -r home/dot_gone home/dot_dir; echo .gone >home/.chezmoiremove; echo file >home/dot_dir' home/dot_gone $'x\n' home/dot_dir/file $'x\n'
   echo mine >"$HOME/.dir/mine"

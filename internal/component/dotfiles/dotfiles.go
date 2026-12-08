@@ -46,12 +46,16 @@ type Component struct {
 	// The targets on this Mac that chezmoi never wrote, which differ from
 	// the state repo's.
 	unwritten map[string]bool
-	// The state (stateOf) of every target on this Mac as the last full Check
-	// began, which targets that Check found to differ, scripts to run among
-	// them, and those edited before the lines they were to lose were copied to
+	// The state (stateOf) of each target chezmoi managed as the last full Check
+	// began, and of each file offered for the state repo as it was shown, to
+	// tell whether it was edited since.
+	snapshot map[string]string
+	// Of the targets chezmoi managed then, those that matched the state repo,
+	// and those that differed, scripts to run among them.
+	matched, differed map[string]bool
+	// The targets edited before the lines they were to lose were copied to
 	// their .local files, which WriteFiles must leave.
-	snapshot          map[string]string
-	differed, unsaved map[string]bool
+	unsaved map[string]bool
 	// Whether a stale config is left as it is (LeaveConfig).
 	configLeft bool
 	// The files the state repo lacks, and what each .zshrc or .gitconfig that
@@ -197,20 +201,21 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
 	c.unwritten = map[string]bool{}
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
-	c.snapshot, c.differed, c.unsaved = map[string]string{}, map[string]bool{}, map[string]bool{}
+	c.snapshot = map[string]string{}
+	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
 		return
 	}
+	var compared []string
 	if full {
 		// Before chezmoi status, so that an edit made in between shows as one.
-		targets, err := managedTargets(env, onlyFiles)
-		if err != nil {
+		if compared, err = managedTargets(env, onlyFiles); err != nil {
 			c.chezmoi.Fail(err.Error())
 			return
 		}
-		for _, target := range targets {
+		for _, target := range compared {
 			c.snapshot[target] = stateOf(target)
 		}
 	}
@@ -293,6 +298,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 		if warnsOfStaleConfig(line) && !c.configLeft {
 			c.configStale = true
 		}
+	}
+	for _, target := range compared {
+		c.matched[target] = !c.differed[target]
 	}
 	for _, target := range files {
 		if id := targetID(target); target != "" && !differs[id] {

@@ -54,6 +54,12 @@ func stateOf(path string) string {
 // asShown reports whether target is still what the last full Check read.
 func (c *Component) asShown(target string) bool { return stateOf(target) == c.snapshot[target] }
 
+// isFolder reports whether path is a directory, which a symlink to one is not.
+func isFolder(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
+}
+
 // edited reports whether target changed since the last full Check. A directory
 // has no contents of its own, so one the state repo has too is not edited.
 func (c *Component) edited(target string) bool {
@@ -62,7 +68,7 @@ func (c *Component) edited(target string) bool {
 		before = absent
 	}
 	now := stateOf(target)
-	return now != before && ((now != absent && !paths.IsDir(target)) || !repoHasDirectory(target))
+	return now != before && ((now != absent && !isFolder(target)) || !repoHasDirectory(target))
 }
 
 // repoHasDirectory reports whether target is a directory in the state repo.
@@ -194,13 +200,12 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	_, codes, unknown := statuses(env, onlyFiles, candidates)
 	for _, target := range candidates {
 		isAgreed := slices.Contains(agreed, target)
-		before, known := c.snapshot[target]
 		code, differs := codes[target]
 		switch {
 		case slices.Contains(targets, target):
 		case !manages[target]:
 			// chezmoi no longer manages what it was to delete, once it is gone.
-			if paths.Exists(target) || before == absent {
+			if paths.Exists(target) || c.snapshot[target] == absent {
 				failed = append(failed, failure{target, "chezmoi no longer manages it, so it is left as it is"})
 			}
 		case unknown[target] != "":
@@ -209,10 +214,10 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			// chezmoi apply changes nothing, but has chezmoi record it as
 			// written, without which its next change in the state repo reads as
 			// a conflict with this Mac's own file.
-			if isAgreed || !known {
+			if isAgreed || !c.matched[target] {
 				targets = append(targets, target)
 			}
-		case !isAgreed && (!known && stateOf(target) != absent || code[1] == 'D' || paths.IsDir(target) && !repoHasDirectory(target)):
+		case !isAgreed && (!c.matched[target] && stateOf(target) != absent || code[1] == 'D' || isFolder(target) && !repoHasDirectory(target)):
 			// This Mac's own version, or a deletion, that no one was asked about.
 		case c.unsaved[target] || c.edited(target):
 			if isAgreed || !c.repoUnchanged(target) {
