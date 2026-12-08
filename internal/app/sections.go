@@ -719,8 +719,8 @@ func (s *Session) pickItem(item component.Item, choices []component.Decision, at
 		if item.Description != "" {
 			s.println("  " + item.Description)
 		}
-		// A job's are the hashes of what it runs.
-		if item.Kind != component.Pending {
+		// Of something without a value, they say what the group's heading does.
+		if !at.lone || len(reconcile.Values(item, s.shownRepoName())) > 0 {
 			s.printValues(item)
 		}
 	case item.Target == "":

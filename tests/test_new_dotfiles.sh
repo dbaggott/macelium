@@ -366,7 +366,7 @@ test_new_dotfiles_keep_what_was_to_move_for_a_file_the_repo_once_had() {
   run_tty m y y -- "$tool" resolve
   assert_status 1
   allow_pushes
-  run_tty p --after "1 of 1 ·" r y -- "$tool" resolve
+  run_tty p --after "── ~/.zshrc ·" r y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$HOME/.zshrc.local") == "export DB_PASSWORD=hunter2" ]] || fail "lost the line"
 }

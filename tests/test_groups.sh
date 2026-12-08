@@ -191,7 +191,8 @@ asks_lone_items_directly() {
   assert_not_contains "$out" "Decide each"
   assert_not_contains "$out" "1 of 1"
   assert_not_contains "$out" "1.  "
-  assert_not_contains "$out" "never run →"
+  # What each group's heading says already.
+  assert_not_contains "$out" " → "
   [[ $(grep -c "Homebrew ─" "$out") == 1 ]] || fail "the section's name is printed more than once"
 }
 test_groups_one_item_is_asked_its_own_question() { in_both asks_lone_items_directly; }
@@ -227,7 +228,7 @@ ignores_every_file() {
   run_as e b s n
   assert_order "$out" "✔ Decide each (1 can be merged)" "── 1 of 2 · ~/.a" "✔ Merge both" "── 2 of 2 · ~/.b" "── Ready to apply" "Merge both"
   run_as r n
-  assert_order "$out" "── Ready to apply" "Update this Mac from state" "~/.a ⚠ loses edits on this Mac"
+  assert_order "$out" "── Ready to apply" "Update this Mac from state" "    ~/.a ⚠ loses edits on this Mac"
 }
 test_groups_one_answer_ignores_every_file_that_differs() { in_both ignores_every_file; }
 

@@ -355,7 +355,7 @@ test_triage_dotfiles_falls_back_to_whole_file_choices_when_no_version_is_what_ch
   export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.config/app/plain · ⚠ edited on both sides"
+  assert_contains "$out" "── ~/.config/app/plain · ⚠ edited on both sides"
   assert_not_contains "$out" "Merge both"
   assert_not_contains "$out" "Changed on this Mac"
 }
@@ -365,7 +365,7 @@ test_triage_dotfiles_falls_back_to_whole_file_choices_with_no_base() {
   export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.config/app/plain · ⚠ edited on both sides"
+  assert_contains "$out" "── ~/.config/app/plain · ⚠ edited on both sides"
   assert_not_contains "$out" "Merge both"
   assert_not_contains "$out" "Changed on this Mac"
 }
@@ -378,7 +378,7 @@ assert_whole_file_choices() {
   printf 'mine\n' >"$HOME/.config/app/greeting"
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.config/app/greeting · ⚠ edited on both sides"
+  assert_contains "$out" "── ~/.config/app/greeting · ⚠ edited on both sides"
   assert_not_contains "$out" "Merge both"
   assert_not_contains "$out" "Changed on this Mac"
 }
