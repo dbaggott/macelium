@@ -79,10 +79,10 @@ test_adding_an_entry_deletes_its_taps_record_once_published() {
   export STUB_BREW_UNLISTED=some/tap/tool STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
   mkdir -p "$HOME/.config/macelium"
   printf '%s\tx\n' brew:wget tap:some/tap >"$(record)"
-  run_tty e m '' y n -- "$tool" resolve
+  run_tty m y n -- "$tool" resolve
   assert_status 1
   [[ $(wc -l <"$(record)") -eq 2 ]] || fail "ignored, with nothing published: $(cat "$(record)")"
-  run_tty e m '' y y -- "$tool" resolve
+  run_tty m y y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$(record)") == $'brew:wget\tx' ]] || fail "ignored: $(cat "$(record)")"
   assert_contains "$state/Brewfile" 'tap "some/tap"'
@@ -93,7 +93,7 @@ test_adding_an_entry_to_brewfile_local_deletes_its_taps_record() {
   export STUB_BREW_UNLISTED=some/tap/tool
   mkdir -p "$HOME/.config/macelium"
   printf '%s\tx\n' brew:wget tap:some/tap >"$(record)"
-  run_tty e l '' y -- "$tool" resolve
+  run_tty l y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$(record)") == $'brew:wget\tx' ]] || fail "ignored: $(cat "$(record)")"
   [[ $(brew_bundle_stdin 2) == $'tap "some/tap"\nbrew "some/tap/tool", trusted: true' ]] || fail "brew bundle read: $(brew_bundle_stdin 2)"
@@ -234,13 +234,13 @@ assert_app_recorded() {
 test_removing_a_casks_shared_line_records_its_app_once_published() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
   example_app
-  run_tty e m '' y n -- "$harness" resolve
+  run_tty m y n -- "$harness" resolve
   assert_status 1
   assert_contains "$out" "nothing was committed"
   [[ ! -e $(record) ]] || fail "a removal not committed was recorded: $(cat "$(record)")"
-  run_tty e m '' y y -- "$harness" resolve
+  run_tty m y y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "Cask example-app   remove from state" "── Ready to apply" "Remove from state" "brew: Cask example-app" \
+  assert_order "$out" "✔ Remove from state" "── Ready to apply" "Remove from state" "brew: Cask example-app" \
     "Commit this and push it" "Wrote $(record)" "Written on this Mac only: $(record)"
   [[ $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "Brewfile: $(cat "$state/Brewfile")"
   assert_app_recorded
@@ -251,7 +251,7 @@ test_removing_a_casks_shared_line_records_nothing_when_the_push_fails() {
   example_app
   printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
   chmod +x "$sandbox/state.git/hooks/pre-receive"
-  run_tty e m '' y y -- "$harness" resolve
+  run_tty m y y -- "$harness" resolve
   assert_status 1
   assert_contains "$out" "but not pushed"
   [[ ! -e $(record) ]] || fail "recorded: $(cat "$(record)")"
@@ -264,7 +264,7 @@ test_removing_a_casks_local_line_records_its_app() {
   printf 'cask "example-app"\n' >"$HOME/.config/macelium/Brewfile.local"
   run_tty l y -- "$harness" resolve
   assert_status 0
-  assert_contains "$out" "Remove this package from Brewfile.local  l"
+  assert_contains "$out" "Remove from Brewfile.local  l"
   assert_app_recorded
 }
 
@@ -272,7 +272,7 @@ test_removing_a_casks_line_records_nothing_without_its_app() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
   example_app
   rm -r "$MACELIUM_HARNESS_APPLICATIONS/Example App.app"
-  run_tty e m '' y y -- "$harness" resolve
+  run_tty m y y -- "$harness" resolve
   assert_status 0
   [[ ! -e $(record) ]] || fail "recorded: $(cat "$(record)")"
 }
@@ -282,7 +282,7 @@ test_removing_a_casks_line_records_no_app_without_a_bundle_id() {
   example_app
   printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict></dict></plist>\n' \
     >"$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents/Info.plist"
-  run_tty e m '' y y -- "$harness" resolve
+  run_tty m y y -- "$harness" resolve
   assert_status 0
   assert_contains "$STUB_LOG" "brew info --cask --json=v2 --installed"
   assert_not_contains "$out" "Warning:"
@@ -293,7 +293,7 @@ test_removing_the_line_of_a_cask_homebrew_no_longer_has_records_nothing_and_warn
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
   example_app
   export STUB_BREW_INFO_FAILS=1
-  run_tty e m '' y y -- "$harness" resolve
+  run_tty m y y -- "$harness" resolve
   assert_status 0
   assert_contains "$STUB_LOG" "brew info --cask --json=v2 example-app"
   assert_not_contains "$out" "Warning:"
@@ -304,7 +304,7 @@ test_removing_a_casks_line_warns_when_its_app_cannot_be_looked_up() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
   example_app
   export STUB_BREW_INFO_ERROR='no network'
-  run_tty e m '' y y -- "$harness" resolve
+  run_tty m y y -- "$harness" resolve
   assert_status 0
   assert_contains "$out" "Warning:"
   assert_contains "$out" "Error: no network"
@@ -315,7 +315,7 @@ test_removing_a_casks_line_warns_when_its_app_cannot_be_looked_up() {
 test_ignoring_a_missing_cask_records_the_cask_and_no_app() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
   example_app
-  run_tty e i '' y -- "$harness" resolve
+  run_tty i y -- "$harness" resolve
   assert_status 0
   [[ $(cat "$(record)") == $'cask:example-app\tcask example-app' ]] || fail "ignored: $(cat "$(record)")"
 }
@@ -331,8 +331,8 @@ test_a_missing_cask_both_brewfiles_list_shows_both_values() {
   assert_status 0
   assert_order "$out" "  Current value             not installed" "  Saved for this Mac only   cask \"example-app\", greedy: true   (Brewfile.local)" \
     "  Saved in state            cask \"example-app\"                 (Brewfile)" \
-    "Use cask \"example-app\", greedy: true, saved for this Mac only  o" "Use cask \"example-app\", saved in state  r" \
-    "Remove this package from state  m" "Ignore this package on this Mac  i" \
+    "Install, as saved for this Mac only  o" "Install, as saved in state  r" \
+    "Remove from state  m" "Ignore on this Mac  i" \
     "── Ready to apply" "Remove from state" "brew: Cask example-app" "Ignore on this Mac" "brew: Cask example-app"
   assert_app_recorded
 }
@@ -340,17 +340,17 @@ test_a_missing_cask_both_brewfiles_list_shows_both_values() {
 test_a_missing_tap_is_called_a_tap() {
   make_state macelium.conf $'contract 1\n' Brewfile $'tap "some/tap"\n'
   export STUB_BREW_UNMET='Tap some/tap needs to be tapped.'
-  run_tty e s '' -- "$tool" resolve
+  run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "1.   Tap some/tap" "r install · i ignore · m remove · s skip"
+  assert_order "$out" "In state, not on this Mac (1)" "  Tap some/tap" "Install  r" "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s"
 }
 
 test_an_unlisted_tap_is_called_a_tap_and_offers_no_ignore() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED_TAPS=some/tap
-  run_tty e s '' -- "$tool" resolve
+  run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "tap some/tap" "m add · l this Mac only · u uninstall · s skip"
+  assert_order "$out" "tap some/tap" "Add to state  m" "Keep on this Mac only  l" "Uninstall  u" "Skip for now  s"
   assert_not_contains "$out" "Ignore"
 }
 
@@ -369,8 +369,8 @@ test_a_missing_cask_is_removed_from_the_brewfile_that_lists_the_cask() {
   mkdir -p "$HOME/.config/macelium"
   printf 'brew "docker"\n' >"$HOME/.config/macelium/Brewfile.local"
   export STUB_BREW_MISSING='Cask docker'
-  run_tty e m '' n -- "$tool" resolve
+  run_tty m n -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Cask docker   remove from state" "Remove from state" "brew: Cask docker"
+  assert_order "$out" "✔ Remove from state" "Remove from state" "brew: Cask docker"
   assert_not_contains "$out" "from Brewfile.local"
 }

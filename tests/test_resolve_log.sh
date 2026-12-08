@@ -32,7 +32,7 @@ test_resolve_log_records_each_choice_the_go_ahead_and_the_outcome() {
   log=$(resolve_log)
   assert_order "$log" "macelium $version resolve" "Decisions:" \
     "Add to state:" "state repo this Mac's version, this Mac follow the repo: brew brew:cask:firefox" \
-    "Use what's saved in state:" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.zshrc" \
+    "Update this Mac from state:" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.zshrc" \
     "Keep on this Mac only:" "state repo as is, this Mac local, with what it has now: brew brew:formula:extra" \
     "Skip for now:" "undecided: macos " \
     "Go ahead? yes" "Published: commit $(git -C "$state" rev-parse HEAD) pushed to origin/" \
@@ -45,7 +45,7 @@ test_resolve_log_records_an_editor_offer_and_the_stop_with_no_restore_after_them
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r e m '' y n -- "$tool" resolve
+  run_tty r m y n -- "$tool" resolve
   assert_status 1
   local log
   log=$(resolve_log)
@@ -70,7 +70,7 @@ test_resolve_log_records_each_item_a_section_restores_and_the_outcome() {
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n'
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_order "$(resolve_log)" "Use what's saved in state:" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.a" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.b" \
+  assert_order "$(resolve_log)" "Update this Mac from state:" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.a" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.b" \
     "Outcome: Changes applied"
 }
 
@@ -93,7 +93,7 @@ test_resolve_log_never_holds_a_settings_values() {
   export_author
   # Kept for all Macs, which the declaration spanning lines refuses; the
   # editor is declined.
-  run_tty e m '' y n -- "$tool" resolve
+  run_tty m y n -- "$tool" resolve
   assert_status 1
   assert_contains "$out" "currentQZX"
   local log

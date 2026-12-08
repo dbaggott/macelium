@@ -88,22 +88,22 @@ func (s *Session) printTaking(item component.Item) {
 	if !ok {
 		return
 	}
-	using := "Using " + s.stateRepoName() + "'s version "
+	const updating = "Updating this Mac "
 	s.println()
 	if t.Moves > 0 {
-		s.println("  " + using + "moves " + staterepo.SecretsPhrase(t.Moves) + " to " + t.Local + " first.")
+		s.println("  " + updating + "moves " + staterepo.SecretsPhrase(t.Moves) + " to " + t.Local + " first.")
 	}
 	if t.KeepsIdentity {
 		s.println("  " + keepsIdentity)
 	}
 	if t.Moves > 0 && !t.Loaded {
-		s.println("  " + s.ui().Warning("That version doesn't load "+t.Local+"."))
+		s.println("  " + s.ui().Warning(s.stateRepoName()+"'s version doesn't load "+t.Local+"."))
 	}
 	if t.ChangesIdentity {
-		s.println("  " + s.ui().Warning(using+"changes your git name or email on this Mac."))
+		s.println("  " + s.ui().Warning(updating+"changes your git name or email on this Mac."))
 	}
 	if n := len(t.Loses); n > 0 {
-		s.println("  " + s.ui().Warning(using+"loses "+staterepo.SecretsPhrase(n)+" and can't be moved safely:"))
+		s.println("  " + s.ui().Warning(updating+"loses "+staterepo.SecretsPhrase(n)+" and can't be moved safely:"))
 		s.printLines(t.Loses)
 	}
 }

@@ -38,7 +38,8 @@ const (
 	NotDeclared = "not declared"
 )
 
-// Noun is what an item's choices call it.
+// Noun is what an item is, which the words of its choices follow. A package's
+// options, such as its pin, are the package's.
 type Noun string
 
 const (

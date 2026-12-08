@@ -74,7 +74,7 @@ func TestOnlyWhatCompareAllowsIsOffered(t *testing.T) {
 	}
 }
 
-// The wording of https://github.com/dbaggott/macelium/issues/180: each
+// The wording of https://github.com/dbaggott/macelium/issues/201: each
 // choice's letter and words, and the summary's headings for it.
 func TestEachOutcomesWordsAndHeadings(t *testing.T) {
 	ignore := component.Ignored{Key: "x"}
@@ -90,6 +90,10 @@ func TestEachOutcomesWordsAndHeadings(t *testing.T) {
 	speed := &component.Entry{Value: "64", CanShare: true, CanKeep: true, Stays: true, Exception: &component.Exception{As: component.AsLocal, Value: "48"}}
 	long := setting
 	long.Current, long.Declared, long.InsteadOf = strings.Repeat("6", 60), strings.Repeat("4", 60), &component.SharedValue{Shared: strings.Repeat("3", 60)}
+	both := pkg
+	both.InsteadOf = &component.SharedValue{Shared: "listed"}
+	pin := component.Item{Kind: component.Modified, Noun: component.Package, Current: "not pinned", Declared: "pin: true"}
+	tool := component.Item{Noun: component.Tool, Current: "not installed", Declared: "20", InsteadOf: &component.SharedValue{Shared: "22"}}
 	file := component.Item{Target: "/home/.zshrc"}
 	edited := &component.Entry{Value: "mine", CanShare: true, CanKeep: true, CanMerge: true}
 	newFile := component.Item{Kind: component.Unlisted, Target: "/home/.zshrc", Noun: component.File, LocalFile: "~/.zshrc.local"}
@@ -104,50 +108,76 @@ func TestEachOutcomesWordsAndHeadings(t *testing.T) {
 		want []string
 	}{
 		{"a listed package", compared(pkg, nil, listed), []string{
-			"r Install this package: Install", "m Remove this package from state: Remove from {repo}", "i Ignore this package on this Mac: Ignore on this Mac",
+			"r Install: Install", "m Remove from state: Remove from {repo}", "i Ignore on this Mac: Ignore on this Mac",
 		}},
 		{"a package no one lists", compared(unlisted, &here, nil), []string{
-			"u Uninstall this package: Uninstall", "m Add this package to state: Add to {repo}", "l Keep this package on this Mac only: Keep on this Mac only",
+			"m Add to state: Add to {repo}", "l Keep on this Mac only: Keep on this Mac only", "u Uninstall: Uninstall",
 		}},
 		{"a package saved for this Mac only", compared(pkg, local, nil), []string{
-			"o Install this package: Install", "l Remove this package from Brewfile.local: Remove what's saved for this Mac only",
+			"o Install: Install", "l Remove from Brewfile.local: Remove what's saved for this Mac only",
+		}},
+		{"a missing package in both Brewfiles", compared(both, local, listed), []string{
+			"o Install, as saved for this Mac only: Install", "r Install, as saved in state: Install",
+			"m Remove from state: Remove from {repo}", "i Ignore on this Mac: Ignore on this Mac",
+		}},
+		{"a package's pin", compared(pin, &component.Entry{Value: "not pinned", CanShare: true, CanKeep: true, Stays: true}, &component.Entry{Value: "pinned"}), []string{
+			"r Update this Mac from state: Update this Mac from {repo}", "l Keep on this Mac only: Keep on this Mac only",
+			"m Update state from this Mac: Update {repo} from this Mac",
 		}},
 		{"an app installed by hand", compared(app, &byHand, nil), []string{
-			"m Add this app to state, and let Homebrew manage it: Add to {repo}", "l Let Homebrew manage this app, on this Mac only: Keep on this Mac only",
-			"i Ignore this app on this Mac: Ignore on this Mac",
+			"m Add to state, and let Homebrew manage it: Add to {repo}", "l Let Homebrew manage it, on this Mac only: Keep on this Mac only",
+			"i Ignore on this Mac: Ignore on this Mac",
 		}},
 		{"a listed app Homebrew can't take over", compared(replacing, &component.Entry{ByHand: true, Stays: true, Drifted: true, Ignore: ignore}, listed), []string{
-			"r Replace it with Homebrew's 2.0: Replace with Homebrew's version", "i Keep your copy, and ignore this app on this Mac: Ignore on this Mac",
-			"m Remove this app from state: Remove from {repo}, Ignore on this Mac",
+			"r Replace it with Homebrew's 2.0: Replace with Homebrew's version", "i Keep your copy, and ignore on this Mac: Ignore on this Mac",
+			"m Remove from state: Remove from {repo}, Ignore on this Mac",
 		}},
 		{"a setting", compared(setting, speed, &component.Entry{Value: "36"}), []string{
-			"o Use 48, saved for this Mac only: Use what's saved for this Mac only", "r Use 36, saved in state: Use what's saved in {repo}",
-			"l Use 64, and save it for this Mac only: Save for this Mac only", "m Use 64, and save it in state: Save in {repo}",
+			"o Update this Mac to 48, saved for this Mac only: Update this Mac to what's saved for this Mac only",
+			"r Update this Mac to 36, from state: Update this Mac from {repo}",
+			"l Keep on this Mac only: Keep on this Mac only", "m Update state to 64: Update {repo} from this Mac",
 		}},
 		{"a setting with long values", compared(long, speed, &component.Entry{Value: "36"}), []string{
-			"o Use the value, saved for this Mac only: Use what's saved for this Mac only", "r Use the value, saved in state: Use what's saved in {repo}",
-			"l Use the current value, and save it for this Mac only: Save for this Mac only", "m Use the current value, and save it in state: Save in {repo}",
+			"o Update this Mac to the value saved for this Mac only: Update this Mac to what's saved for this Mac only",
+			"r Update this Mac from state: Update this Mac from {repo}",
+			"l Keep on this Mac only: Keep on this Mac only", "m Update state from this Mac: Update {repo} from this Mac",
+		}},
+		{"an on/off setting no one lists", compared(component.Item{Kind: component.Unlisted, Noun: component.Setting, Current: "on"}, &component.Entry{Value: "on", CanShare: true, CanKeep: true, Stays: true}, nil), []string{
+			"l Keep on this Mac only: Keep on this Mac only", "m Add to state: Add to {repo}",
+		}},
+		{"a missing setting", compared(component.Item{Noun: component.Setting, Current: "not set", Declared: "36"}, nil, listed), []string{
+			"r Update this Mac to 36, from state: Update this Mac from {repo}", "m Remove from state: Remove from {repo}", "i Ignore on this Mac: Ignore on this Mac",
+		}},
+		{"a missing tool", compared(component.Item{Noun: component.Tool, Current: "not installed", Declared: "22"}, nil, listed), []string{
+			"r Install 22: Install", "m Remove from state: Remove from {repo}", "i Ignore on this Mac: Ignore on this Mac",
+		}},
+		{"a missing tool in both configs", compared(tool, local, &component.Entry{Value: "22"}), []string{
+			"o Install 20, saved for this Mac only: Install", "r Install 22, from state: Install",
 		}},
 		{"a file", compared(file, edited, &component.Entry{Value: "theirs"}), []string{
-			"b Merge both, and save the result in state: Merge both", "r Use state's version: Use what's saved in {repo}",
-			"m Use this Mac's version, and save it in state: Save in {repo}", "l Keep this Mac's version on this Mac only: Save for this Mac only",
+			"b Merge both, and save the result in state: Merge both", "r Update this Mac from state: Update this Mac from {repo}",
+			"m Update state from this Mac: Update {repo} from this Mac", "l Keep on this Mac only: Keep on this Mac only",
+		}},
+		{"a file this Mac lacks", compared(file, nil, &component.Entry{Value: "theirs"}), []string{"r Add to this Mac: Add to this Mac"}},
+		{"a file deleted from the repo", compared(file, &component.Entry{Value: "mine"}, &component.Entry{Deletes: true}), []string{
+			"r Remove from this Mac: Remove from this Mac",
 		}},
 		{"a zshrc", compared(zshrc, &component.Entry{Value: "mine", CanKeep: true, Ignore: ignore}, &component.Entry{Value: "theirs", Ignore: ignore}), []string{
-			"r Use state's version: Use what's saved in {repo}", "l Move this Mac's added lines to ~/.zshrc.local: Save for this Mac only",
-			"i Ignore this file on this Mac: Ignore on this Mac",
+			"r Update this Mac from state: Update this Mac from {repo}", "l Move this Mac's added lines to ~/.zshrc.local: Keep on this Mac only",
+			"i Ignore on this Mac: Ignore on this Mac",
 		}},
 		{"a new file", compared(newFile, unlistedFile, nil), []string{
-			"m Add this file to state: Add to {repo}", "i Ignore this file on this Mac: Ignore on this Mac",
+			"m Add to state: Add to {repo}", "i Ignore on this Mac: Ignore on this Mac",
 		}},
 		{"a new file with secrets", compared(withSecrets, unlistedFile, nil), []string{
-			"m Add this file, with those lines moved to ~/.zshrc.local, which is never committed: Add to {repo}",
-			"a Add the whole file, including those lines: Add to {repo}", "i Ignore this file on this Mac: Ignore on this Mac",
+			"m Add to state, with those lines moved to ~/.zshrc.local, which is never committed: Add to {repo}",
+			"a Add to state, including those lines: Add to {repo}", "i Ignore on this Mac: Ignore on this Mac",
 		}},
 		{"a new file with a secret that can't be moved", compared(fixed, unlistedFile, nil), []string{
-			"a Add the whole file, including that line: Add to {repo}", "i Ignore this file on this Mac: Ignore on this Mac",
+			"a Add to state, including that line: Add to {repo}", "i Ignore on this Mac: Ignore on this Mac",
 		}},
 		{"a job", component.Item{Kind: component.Pending}, []string{"r Run it: Run on this Mac"}},
-		{"chezmoi's stale config", component.Item{Kind: component.Modified}, []string{"r Update this Mac from state: Use what's saved in {repo}"}},
+		{"chezmoi's stale config", component.Item{Kind: component.Modified}, []string{"r Update this Mac from state: Update this Mac from {repo}"}},
 	} {
 		var got []string
 		for _, d := range Offers(tt.item) {

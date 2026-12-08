@@ -38,7 +38,7 @@ var groupKeys = map[Group]struct {
 	OnlyMac:   {each: "mlu", all: "ml"},
 	ByHand:    {each: "mli", all: "mli"},
 	OnlyRepo:  {each: "rim", all: "ri"},
-	Different: {each: "rml", all: "rm", startsSkip: true},
+	Different: {each: "rml", all: "rmli", startsSkip: true},
 	Jobs:      {each: "r", all: "r"},
 }
 
@@ -95,10 +95,22 @@ func Pick(item component.Item, key byte) (component.Decision, bool) {
 
 // Covers returns what the group's answer under key decides for an item, or
 // false for one it leaves to be asked about. Saving in the state repo leaves
-// out an item whose saving removes something there.
+// out an item whose saving removes something there, and keeping on this Mac
+// only leaves out a file, where that can mean moving lines out of it.
 func Covers(item component.Item, key byte) (component.Decision, bool) {
 	d, ok := Pick(item, key)
-	return d, ok && (key != 'm' || !item.AdoptAlone)
+	return d, ok && (key != 'm' || !item.AdoptAlone) && (key != 'l' || !isFile(item))
+}
+
+// Mergeable counts the items that offer to merge both sides' edits.
+func Mergeable(items []component.Item) int {
+	n := 0
+	for _, item := range items {
+		if slices.ContainsFunc(Offers(item), func(d component.Decision) bool { return d.Outcome == Merge }) {
+			n++
+		}
+	}
+	return n
 }
 
 // GroupAnswers returns the letters of the answers for the whole group that
@@ -149,14 +161,12 @@ func (g Group) Heading(repo string) string {
 }
 
 // GroupLabel is the words of the group's answer under key, for n of its total
-// items. settings is whether they are settings, which nothing installs.
-func (g Group) GroupLabel(key byte, repo string, n, total int, settings bool) string {
+// items, which are two or more. supply is how this Mac gets them (Supply).
+func (g Group) GroupLabel(key byte, repo string, n, total int, supply string) string {
 	what, them := "all "+strconv.Itoa(n), "them"
 	switch {
 	case n < total:
 		what = strconv.Itoa(n)
-	case n == 1:
-		what = "it"
 	case n == 2:
 		what = "both"
 	}
@@ -179,8 +189,10 @@ func (g Group) GroupLabel(key byte, repo string, n, total int, settings bool) st
 		label = "Add " + what + " to " + repo
 	case key == 'm':
 		label = "Update " + what + " in " + repo + " from this Mac"
-	case g == OnlyRepo && !settings:
+	case g == OnlyRepo && supply == Installs:
 		label = "Install " + what
+	case g == OnlyRepo && supply == AddsToMac:
+		label = "Add " + what + " to this Mac"
 	default:
 		label = "Update " + what + " on this Mac from " + repo
 	}
@@ -198,25 +210,23 @@ type RowAnswer struct {
 }
 
 // RowAnswers returns the answers in a group's list, as GroupLabel has them.
-func (g Group) RowAnswers(repo string, settings bool) []RowAnswer {
+func (g Group) RowAnswers(repo, supply string) []RowAnswer {
 	var out []RowAnswer
 	for _, key := range []byte(groupKeys[g].each) {
 		var hint, label string
 		switch {
 		case g == Jobs:
 			hint = "run"
-		case key == 'r' && g == OnlyRepo && !settings:
+		case key == 'r' && g == OnlyRepo && supply == Installs:
 			hint = "install"
 		case key == 'r':
-			hint = "use " + repo + "'s"
+			hint = "update this Mac"
 		case key == 'm' && g == OnlyRepo:
 			hint, label = "remove", "remove from "+repo
 		case key == 'm' && g == Different:
-			hint = "save in " + repo
+			hint = "update " + repo
 		case key == 'm':
 			hint, label = "add", "add to "+repo
-		case key == 'l' && g == Different:
-			hint = "save for this Mac only"
 		case key == 'l':
 			hint = "this Mac only"
 		case key == 'u':

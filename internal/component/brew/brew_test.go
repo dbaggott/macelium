@@ -41,8 +41,8 @@ func TestItemsCarryEveryField(t *testing.T) {
 		key, offers, source string
 		local               bool
 	}{
-		{component.Unlisted, "brew:cask:firefox", "uml", env.Brewfile, false},
-		{component.Unlisted, "brew:formula:hello", "uml", env.Brewfile, false},
+		{component.Unlisted, "brew:cask:firefox", "mlu", env.Brewfile, false},
+		{component.Unlisted, "brew:formula:hello", "mlu", env.Brewfile, false},
 		{component.Missing, "brew:formula:jq", "ol", LocalBrewfile(home), true},
 		{component.Missing, "brew:vscode-extension:ms-python.python", "ol", LocalBrewfile(home), true},
 		{component.Outdated, "brew:formula:wget", "r", env.Brewfile, false},

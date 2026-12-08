@@ -68,10 +68,10 @@ test_hand_apps_are_reported_and_asked_about_as_a_group_of_their_own() {
   run diff
   assert_status 2
   assert_order "$out" "── Homebrew ─" "1.   app Example App (cask example-app)" "1 Homebrew item differs."
-  run_tty e us -- "$tool" resolve
+  run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Apps you installed yourself (1)" "app Example App (cask example-app)" "Add it to state, and let Homebrew manage it  m" \
-    "Let Homebrew manage it, on this Mac only  l" "Ignore it on this Mac  i" "Decide each  e" "Skip for now  s" "m add · l this Mac only · i ignore · s skip"
+  assert_order "$out" "Apps you installed yourself (1)" "app Example App (cask example-app)" "Add to state, and let Homebrew manage it  m" \
+    "Let Homebrew manage it, on this Mac only  l" "Ignore on this Mac  i" "Skip for now  s"
   assert_not_contains "$out" "ninstall"
   run_due_notify
   assert_status 2
@@ -149,7 +149,7 @@ test_hand_apps_added_to_all_macs_are_taken_over_once_published() {
 test_hand_apps_added_to_this_mac_are_taken_over_and_stay_out_of_the_state_repo() {
   hand_state $'brew "hello"\n'
   hand_app "Example App" com.example.app 2.0
-  run_tty e l '' y -- "$tool" resolve
+  run_tty l y -- "$tool" resolve
   assert_status 0
   assert_order "$STUB_LOG" "skips casks: example-app" "brew install --cask --adopt example-app"
   [[ $(cat "$(local_brewfile)") == 'cask "example-app"' && $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "listed elsewhere"
@@ -163,7 +163,7 @@ test_hand_apps_that_homebrew_refuses_after_all_are_asked_about_and_kept() {
   run_tty m y y --after "it may be a different version." i -- "$tool" resolve
   assert_status 0
   assert_order "$out" "==> Pushing" "Homebrew can't take over your copy of Example App: it may be a different version." "Replace it with Homebrew's version  r"
-  assert_not_contains "$out" "Remove this app"
+  assert_not_contains "$out" "Remove from"
   assert_cask_ignored
   assert_diff_clean
 }
@@ -180,11 +180,11 @@ test_hand_apps_of_another_version_are_in_no_bulk_choice_and_ask_whether_to_repla
   different_version
   run_tty m m r y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Apps you installed yourself (1)" "Add it to state, and let Homebrew manage it  m" "app Example App (cask example-app) (asked on its own)" \
-    "Add this app to state, and let Homebrew manage it  m" "you have 1.0, Homebrew has 2.0." "Replace it with Homebrew's 2.0  r" \
-    "Keep your copy, and ignore this app on this Mac  i" "Skip for now  s" "── Ready to apply" "Add to state" "app Example App" "Replace with Homebrew's version" "app Example App"
+  assert_order "$out" "Apps you installed yourself (1)" "Add to state, and let Homebrew manage it  m" "app Example App (cask example-app) (asked on its own)" \
+    "Add to state, and let Homebrew manage it  m" "you have 1.0, Homebrew has 2.0." "Replace it with Homebrew's 2.0  r" \
+    "Keep your copy, and ignore on this Mac  i" "Skip for now  s" "── Ready to apply" "Add to state" "app Example App" "Replace with Homebrew's version" "app Example App"
   assert_not_contains "$out" "Ignore all"
-  assert_not_contains "$out" "Remove this app"
+  assert_not_contains "$out" "Remove from"
   assert_contains "$STUB_LOG" "brew install --cask --force example-app"
   assert_diff_clean
 }
@@ -227,7 +227,7 @@ test_hand_apps_skipped_at_the_question_about_their_version_are_left_undecided() 
 test_hand_apps_stay_ignored_when_the_cask_is_renamed_or_the_app_comes_from_the_store() {
   hand_state $'brew "hello"\n'
   hand_app "Example App" com.example.app 2.0
-  run_tty e i '' y -- "$tool" resolve
+  run_tty i y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$(record)") == $'app:com.example.app\tExample App' ]] || fail "ignored: $(cat "$(record)")"
   casks 'renamed|Example App|2.0||An example|com.example.app|'
@@ -323,8 +323,8 @@ test_hand_apps_never_install_a_store_entry_over_another_copy() {
   hand_app "Example App" com.example.app 2.0
   run_tty r s y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Example App can't be installed from the App Store: this Mac already has a copy." "Ignore this app on this Mac  i" \
-    "Remove this app from state  m" "Skip for now  s"
+  assert_order "$out" "Example App can't be installed from the App Store: this Mac already has a copy." "Ignore on this Mac  i" \
+    "Remove from state  m" "Skip for now  s"
   assert_contains "$STUB_LOG" "App Store apps: 1234"
   assert_not_contains "$STUB_LOG" "bundle mas Example App"
   assert_contains "$STUB_LOG" "bundle mas Other"
@@ -379,8 +379,8 @@ test_hand_apps_matched_by_file_name_alone_are_in_no_bulk_choice() {
   hand_app Second com.example.second 1.0
   run_tty m m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Apps you installed yourself (1)" "Add it to state, and let Homebrew manage it  m" "app Unsure (cask unsure) (asked on its own)" \
-    "Perhaps another app" "Add this app to state, and let Homebrew manage it  m" "── Ready to apply"
+  assert_order "$out" "Apps you installed yourself (1)" "Add to state, and let Homebrew manage it  m" "app Unsure (cask unsure) (asked on its own)" \
+    "Perhaps another app" "Add to state, and let Homebrew manage it  m" "── Ready to apply"
   assert_not_contains "$out" "Ignore all"
   assert_contains "$STUB_LOG" "brew install --cask --adopt unsure"
   assert_diff_clean

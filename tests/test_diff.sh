@@ -165,11 +165,11 @@ section_lists() {
 }
 
 # A file edited on both sides, one with a diff to count, an unlisted cask,
-# a macOS setting, a missing guard hook, which resolve installs without
+# two macOS settings, a missing guard hook, which resolve installs without
 # asking, and an upgrade.
 drift_state() {
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_config/app/plain $'shared\n' \
-    Brewfile $'brew "hello"\n' macos.sh $'setting com.example greeting string hello\n'
+    Brewfile $'brew "hello"\n' macos.sh $'setting com.example greeting string hello\nsetting com.example name string me\n'
   mkdir -p "$HOME/.config/app"
   printf 'shared\nmine\n' >"$HOME/.config/app/plain"
   rm "$(git -C "$state" rev-parse --path-format=absolute --git-path hooks)/pre-push"
@@ -209,7 +209,7 @@ test_diff_lists_the_upgrades_once_after_the_sections_and_names_each_silent_entry
   assert_status 2
   assert_order "$out" "── macOS settings ─" "── Installed without asking (1) " "1.   pre-push hook   missing" \
     "── Homebrew upgrades (1) " "Formulae:" "hello" \
-    "2 files differ · 1 Homebrew item differs · 1 macOS setting differs · 1 guard hook needs installing · 1 Homebrew upgrade."
+    "2 files differ · 1 Homebrew item differs · 2 macOS settings differ · 1 guard hook needs installing · 1 Homebrew upgrade."
   [[ $(tail -n 1 "$out") == "Run \`macelium resolve\` to resolve differences between this Mac and your state repo." ]] ||
     fail "the last line is: $(tail -n 1 "$out")"
   local n

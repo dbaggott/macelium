@@ -14,10 +14,11 @@
 #
 # A menu is answered once its hint line is drawn, by its question: the last
 # line before its choices that starts with no space, which for an item's
-# screen is its "n of m" heading, for a section's group its heading, and for
-# the jobs or the upgrades their rule. Enter takes the choice highlighted, Down
-# the one below it, and a letter, alone, its choice. A prompt it doesn't know
-# fails the run after five minutes with no output.
+# screen is its own heading, for a section's group its heading, and for
+# the jobs or the upgrades their rule. A group's only item, and the only job,
+# is asked as its group, whatever heading of its own follows. Enter takes the
+# choice highlighted, Down the one below it, and a letter, alone, its choice. A
+# prompt it doesn't know fails the run after five minutes with no output.
 set timeout 300
 set question ""
 # Set once a menu is answered, until the next opens, so the redraw the
@@ -27,6 +28,8 @@ set answered 0
 set updates 0
 # Whether it offers m, to add to the state repo.
 set adds 0
+# Whether the question is the heading of a group of one, not yet answered.
+set lone 0
 if {![info exists env(SET_UP_AGAIN)]} { set env(SET_UP_AGAIN) 1 }
 spawn {*}$argv
 expect {
@@ -41,7 +44,10 @@ expect {
         set adds 0
       }
       regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $line {} line
-      if {[regexp {^\S} $line]} { set question $line }
+      if {[regexp {^\S} $line] && !($lone && [string match "── *" $line])} {
+        set question $line
+        set lone [regexp {^(── To run on this Mac|On this Mac, not in .+|Apps you installed yourself|In .+, not on this Mac|Different on this Mac) \(1\)} $line]
+      }
       if {[regexp {^  .*  r$} $line]} { set updates 1 }
       if {[regexp {^  .*  m$} $line]} { set adds 1 }
     }
@@ -50,6 +56,7 @@ expect {
   -re {esc quit} {
     if {$answered} { exp_continue }
     set answered 1
+    set lone 0
     if {[regexp {^This Mac is already set up from } $question]} {
       if {$env(SET_UP_AGAIN) == 1} { send "\r" } else { send "\033\[B\r" }
     } elseif {[regexp {^What source control provider do you use\?$} $question]} {

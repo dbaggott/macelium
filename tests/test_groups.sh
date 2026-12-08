@@ -81,7 +81,7 @@ decides_each() {
   run_as e mju e lji e rji e rjm s s y y
   assert_status 0
   assert_order "$out" "❯ formula wget   uninstall" "✔ 1 add · 1 uninstall" "✔ 1 this Mac only · 1 ignore" "✔ 1 install · 1 ignore" \
-    "✔ 1 use state's · 1 save in state" "── Ready to apply"
+    "✔ 1 update this Mac · 1 update state" "── Ready to apply"
   [[ $(published) == $'brew "hello", pin: true\nbrew "yq"\nbrew "shared"\nbrew "node"\nbrew "tree"\nbrew "jq"' ]] || fail "Brewfile: $(published)"
   [[ $(cat "$(local_brewfile)") == $'brew "local"\ncask "second"' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   [[ $(sort "$(record)") == $'app:com.example.updates\tUpdates\nbrew:absent\tformula absent\nbrew:tree\tformula tree' ]] || fail "ignored: $(cat "$(record)")"
@@ -92,7 +92,7 @@ decides_each() {
   # i does nothing to a package only this Mac has, nor u to an app.
   run_as e lijs e mujs e mjs e ljs s s y y
   assert_status 0
-  assert_order "$out" "✔ 1 this Mac only · 1 skip" "✔ 1 add · 1 skip" "✔ 1 remove · 1 skip" "✔ 1 save for this Mac only · 1 skip"
+  assert_order "$out" "✔ 1 this Mac only · 1 skip" "✔ 1 add · 1 skip" "✔ 1 remove · 1 skip" "✔ 1 this Mac only · 1 skip"
   [[ $(published) == $'brew "hello", pin: true\nbrew "yq", pin: true\nbrew "shared"\nbrew "tree"\ncask "second"' ]] || fail "Brewfile: $(published)"
   assert_order "$(local_brewfile)" 'brew "local"' 'brew "jq"'
   assert_contains "$(local_brewfile)" 'brew "hello"'
@@ -125,10 +125,10 @@ installs_every_file() {
   export STUB_CHEZMOI_STATUS=$' A .a\n A .b\n A .c\n'
   run_as r y
   assert_status 0
-  assert_order "$out" "In state, not on this Mac (3)" "/.a " "/.b " "/.c " "Install all 3  r" "── Ready to apply"
+  assert_order "$out" "In state, not on this Mac (3)" "/.a " "/.b " "/.c " "Add all 3 to this Mac  r" "── Ready to apply"
   assert_contains "$STUB_LOG" "chezmoi apply --force --exclude scripts"
 }
-test_groups_one_answer_installs_every_file_this_mac_lacks() { in_both installs_every_file; }
+test_groups_one_answer_adds_every_file_this_mac_lacks() { in_both installs_every_file; }
 
 # One target is chezmoi's alone to report, and the app's check reports the other.
 installs_an_apps_files() {
@@ -140,10 +140,10 @@ installs_an_apps_files() {
   assert_not_contains "$out" "Different on this Mac"
   run_as r y
   assert_status 0
-  assert_order "$out" "In state, not on this Mac (2)" "one: b is missing" "one:  A .a" "Install both  r" "Ignore both on this Mac  i" "── Ready to apply"
+  assert_order "$out" "In state, not on this Mac (2)" "one: b is missing" "one:  A .a" "Add both to this Mac  r" "Ignore both on this Mac  i" "── Ready to apply" "Add to this Mac"
   assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.b $HOME/.a"
 }
-test_groups_one_answer_installs_every_file_this_mac_lacks_that_an_app_lists() { in_both installs_an_apps_files; }
+test_groups_one_answer_adds_every_file_this_mac_lacks_that_an_app_lists() { in_both installs_an_apps_files; }
 
 test_groups_a_missing_file_with_a_value_saved_for_this_mac_only_is_asked_about_alone() {
   make_state macelium.conf $'contract 1\n' apps/one/targets $'~/.a\n' apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' \
@@ -151,8 +151,8 @@ test_groups_a_missing_file_with_a_value_saved_for_this_mac_only_is_asked_about_a
   export STUB_CHEZMOI_STATUS=$' A .a\n'
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "one: a differs (asked on its own)" "Use green, saved for this Mac only  o" "Use red, and save it for this Mac only  l"
-  assert_not_contains "$out" "Remove this file"
+  assert_order "$out" "one: a differs (asked on its own)" "Update this Mac to green, saved for this Mac only  o" "Keep on this Mac only  l"
+  assert_not_contains "$out" "Remove from"
 }
 
 runs_the_jobs() {
@@ -176,3 +176,75 @@ runs_the_jobs() {
   assert_contains "$STUB_LOG" "hook one ran"
 }
 test_groups_one_answer_runs_every_job() { in_both runs_the_jobs; }
+
+# A file that differs, a package on each side alone, and a job.
+asks_lone_items_directly() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n' apps/one/after-apply $'true\n'
+  export STUB_CHEZMOI_STATUS=$' M .zshrc\n' STUB_BREW_MISSING='Formula wget' STUB_BREW_UNLISTED=jq
+  export STUB_CHEZMOI_DIFF=$'diff --git a/.zshrc b/.zshrc\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1 +1 @@\n-old\n+new\n'
+  run_as s s s s
+  assert_status 0
+  assert_order "$out" "── Files ─" "Different on this Mac (1)" "── ~/.zshrc · changed in state" "-old" "+new" "Update this Mac from state  r" "Skip for now  s" \
+    "── Homebrew ─" "On this Mac, not in state (1)" "  formula jq" "Add to state  m" "Keep on this Mac only  l" "Uninstall  u" "Skip for now  s" \
+    "In state, not on this Mac (1)" "  Formula wget" "Install  r" "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s" \
+    "── To run on this Mac (1)" "  run one" "Run it  r" "Skip for now  s" "No changes made."
+  assert_not_contains "$out" "Decide each"
+  assert_not_contains "$out" "1 of 1"
+  assert_not_contains "$out" "1.  "
+  # What each group's heading says already.
+  assert_not_contains "$out" " → "
+  [[ $(grep -c "Homebrew ─" "$out") == 1 ]] || fail "the section's name is printed more than once"
+}
+test_groups_one_item_is_asked_its_own_question() { in_both asks_lone_items_directly; }
+
+# .a was edited on both sides, in lines that don't overlap, and .b here alone.
+edited_files() {
+  local base=$'one\ntwo\nthree\nfour\nfive\n'
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_a "$base" home/dot_b "$base"
+  printf 'ONE\ntwo\nthree\nfour\nfive\n' | tee "$HOME/.a" >"$HOME/.b"
+  printf 'one\ntwo\nthree\nfour\nFIVE\n' >"$state/home/dot_a"
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am edit
+  git -C "$state" push -q
+  local sha
+  sha=$(printf '%s' "$base" | shasum -a 256 | cut -d ' ' -f 1)
+  export STUB_CHEZMOI_STATUS=$'MM .a\nMM .b\n' STUB_CHEZMOI_SOURCES=$'.a\tdot_a\n.b\tdot_b'
+  export STUB_CHEZMOI_STATE="{\"entryState\": {\"$HOME/.a\": {\"contentsSHA256\": \"$sha\"}, \"$HOME/.b\": {\"contentsSHA256\": \"$sha\"}}}"
+}
+
+ignores_every_file() {
+  edited_files
+  local head before
+  head=$(git -C "$state" rev-parse HEAD) before=$(cat "$HOME/.a" "$HOME/.b")
+  run_as i y
+  assert_status 0
+  assert_order "$out" "Different on this Mac (2)" "⚠ edited on both sides" "Update both on this Mac from state  r" "Update both in state from this Mac  m" \
+    "Ignore both on this Mac  i" "Decide each (1 can be merged)  e" "Skip for now  s" "── Ready to apply" "Ignore on this Mac"
+  assert_not_contains "$out" "Keep both"
+  assert_not_contains "$out" "loses edits"
+  [[ $(sort "$(record)" | cut -f 1) == $'file:.a\nfile:.b' ]] || fail "ignored: $(cat "$(record)")"
+  [[ $(cat "$HOME/.a" "$HOME/.b") == "$before" && $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "a file changed"
+
+  rm "$(record)"
+  run_as e b s n
+  assert_order "$out" "✔ Decide each (1 can be merged)" "── 1 of 2 · ~/.a" "✔ Merge both" "── 2 of 2 · ~/.b" "── Ready to apply" "Merge both"
+  run_as r n
+  assert_order "$out" "── Ready to apply" "Update this Mac from state" "    ~/.a ⚠ loses edits on this Mac"
+}
+test_groups_one_answer_ignores_every_file_that_differs() { in_both ignores_every_file; }
+
+keeps_every_setting() {
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac one int 1\nsetting com.example.mac two int 1\n'
+  mkdir -p "$sandbox/defaults"
+  printf '<plist version="1.0"><dict><key>one</key><integer>5</integer><key>two</key><integer>6</integer></dict></plist>\n' >"$sandbox/defaults/com.example.mac.plist"
+  export STUB_DEFAULTS_DIR=$sandbox/defaults
+  local head
+  head=$(git -C "$state" rev-parse HEAD)
+  run_as l y
+  assert_status 0
+  assert_order "$out" "Different on this Mac (2)" "Keep both on this Mac only  l" "Decide each  e" "── Ready to apply" "Keep on this Mac only"
+  assert_not_contains "$out" "can be merged"
+  [[ $(cat "$HOME/.config/macelium/macos.local.sh") == $'setting com.example.mac one int 5\nsetting com.example.mac two int 6' ]] ||
+    fail "macos.local.sh: $(cat "$HOME/.config/macelium/macos.local.sh")"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" && -z $(git -C "$state" status --porcelain) ]] || fail "the state repo changed"
+}
+test_groups_one_answer_keeps_every_setting_on_this_mac_only() { in_both keeps_every_setting; }

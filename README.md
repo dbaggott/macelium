@@ -102,55 +102,59 @@ On this Mac, not in macelium-state (12)
 | On this Mac, not in `macelium-state` | Add, or keep on this Mac only | The same, or uninstall |
 | Apps you installed yourself | Add, keep on this Mac only (both let Homebrew manage them), or ignore | The same |
 | In `macelium-state`, not on this Mac | Install, or ignore | The same, or remove from `macelium-state` |
-| Different on this Mac | Update this Mac, or update `macelium-state` | The same, or save for this Mac only |
+| Different on this Mac | Update this Mac, update `macelium-state`, or ignore files and keep anything else on this Mac only | Update this Mac, update `macelium-state`, or keep on this Mac only. Files have more choices, below |
 
-* **Decide each** is one list: `↑` / `↓` move, a letter sets the row's answer, and `Enter` confirms them all. A letter the item can't have does nothing: an App Store app, or a formula that another package needs, can't be uninstalled, and macelium itself is always shared. Files are shown one at a time instead, with their diffs.
+* **A group of one** goes straight to the item's own question, with every choice it has.
+* **Decide each** is one list: `↑` / `↓` move, a letter sets the row's answer, and `Enter` confirms them all. A letter the item can't have does nothing: an App Store app, or a formula that another package needs, can't be uninstalled, and macelium itself is always shared. Files are shown one at a time instead, with their diffs, and `Decide each` says how many can be merged.
 * **An answer that some items can't have** says how many it covers, and goes through the others one at a time. Updating `macelium-state` never includes something whose saving would remove a line there for all your Macs.
 * **Asked on its own:** a file `macelium-state` doesn't have, or one this Mac had before macelium wrote it; chezmoi's config, when it is out of date; a guard hook you changed; something that has drifted from what you saved for this Mac only; and an app that Homebrew can't simply take over, or that matches its cask by file name alone.
+
+Uninstalling a package and removing something from `macelium-state` are never one answer for a whole group.
 
 After the sections, one question covers what is waiting to run on this Mac, such as app hooks and chezmoi scripts, and another the Homebrew upgrades. The choices below are those of an item asked about on its own.
 
 **Something with a value**, such as a macOS setting, a `mise` version or a package's options, shows the current value and each saved one, with the file it is saved in:
 
 ```
-1 of 1 · Dock size
+── Dock size ───────────────────────────────────────────────
   Current value             64
   Saved for this Mac only   48   (macos.local.sh)
   Saved in macelium-state   36   (macos.sh)
 
-    Use 48, saved for this Mac only  o
-    Use 36, saved in macelium-state  r
-    Use 64, and save it for this Mac only  l
-    Use 64, and save it in macelium-state  m
+    Update this Mac to 48, saved for this Mac only  o
+    Update this Mac to 36, from macelium-state  r
+    Keep on this Mac only  l
+    Update macelium-state to 64  m
     Skip for now  s
 ```
 
-Using the value in `macelium-state`, or saving one there, deletes the one saved for this Mac only. When this Mac lacks a setting or tool that `macelium-state` has, you can remove it from there, or ignore it on this Mac. Values for this Mac only are in `~/.config/macelium/` for packages and macOS settings, and in `~/.config/mise/config.local.toml` for `mise` tools. An app's own settings need its `adopt-local` script.
+Updating this Mac from `macelium-state`, or updating `macelium-state`, deletes the value saved for this Mac only. A value `macelium-state` doesn't have is added to it, a `mise` tool this Mac lacks is installed, and a package's choices don't name its options. When this Mac lacks a setting or tool that `macelium-state` has, you can remove it from there, or ignore it on this Mac. Values for this Mac only are in `~/.config/macelium/` for packages and macOS settings, and in `~/.config/mise/config.local.toml` for `mise` tools. An app's own settings need its `adopt-local` script.
 
-**A package, tap, app or VS Code extension** is named in its choices, as in "Install this app":
+**A package, tap, app or VS Code extension:**
 
-* **Install this package:** Installs what your `Brewfile` or `Brewfile.local` lists and this Mac doesn't have.
-* **Uninstall this package:** Removes a package, tap or VS Code extension that neither lists. Only `Decide each` offers it for a package in a group.
-* **Add this package to `macelium-state`**, or **Keep this package on this Mac only:** Lists it in your shared `Brewfile`, or in `Brewfile.local`.
-* **Add this app to `macelium-state`, and let Homebrew manage it**, or **Let Homebrew manage this app, on this Mac only:** The same for an app you installed by hand. Homebrew takes it over once it's listed, leaving your copy in place. If your copy is a different version that doesn't update itself, `resolve` asks right away whether to replace it or keep it, and skipping that question leaves the app unlisted.
-* **Ignore this package on this Mac:** For something in your shared `Brewfile` that this Mac doesn't have, leaves it out on this Mac. Your other Macs still get it. For an app you installed by hand, stops suggesting it. That is for an app Homebrew shouldn't take over: the cask is a different app of the same name, you keep a version Homebrew doesn't have, or someone else manages the app, such as your employer. What you ignore is recorded in `~/.config/macelium/ignored`, or for a `mise` tool in `disable_tools` in `~/.config/mise/config.local.toml`, and stays ignored when another Mac adds it to `macelium-state` or removes it, until you undo it. An app you installed by hand stays ignored however you get it later, unless Homebrew installs it, and its entries are left out of what Homebrew installs, so Homebrew doesn't take it over.
-* **Remove this package from `macelium-state`**, or **from Brewfile.local:** Deletes the line of something this Mac doesn't have, for all Macs or for this one. If it's an app and this Mac has its own copy, the copy stays and is ignored on this Mac.
-* **Replace it with Homebrew's version:** Offered when your `Brewfile` lists a cask and this Mac already has a different version of the app that doesn't update itself, which Homebrew won't take over. Homebrew deletes your copy and installs its own; if the app is running, `resolve` asks you to quit it first. **Keep your copy, and ignore this app on this Mac** leaves it as it is, and **Remove this app from `macelium-state`** stops listing it for all Macs. When this Mac has the app from another cask, as `iterm2@beta` is for `iterm2`, or from the App Store, or your `Brewfile` lists an App Store app and this Mac has another copy, you can only ignore or remove it. To switch from a cask no `Brewfile` lists to the listed one, uninstall the old one and skip the question, then run `macelium resolve` again. Whatever you choose, everything else still installs.
+* **Install:** Installs what your `Brewfile` or `Brewfile.local` lists and this Mac doesn't have.
+* **Uninstall:** Removes a package, tap or VS Code extension that neither lists.
+* **Add to `macelium-state`**, or **Keep on this Mac only:** Lists it in your shared `Brewfile`, or in `Brewfile.local`.
+* **Add to `macelium-state`, and let Homebrew manage it**, or **Let Homebrew manage it, on this Mac only:** The same for an app you installed by hand. Homebrew takes it over once it's listed, leaving your copy in place. If your copy is a different version that doesn't update itself, `resolve` asks right away whether to replace it or keep it, and skipping that question leaves the app unlisted.
+* **Ignore on this Mac:** For something in your shared `Brewfile` that this Mac doesn't have, leaves it out on this Mac. Your other Macs still get it. For an app you installed by hand, stops suggesting it. That is for an app Homebrew shouldn't take over: the cask is a different app of the same name, you keep a version Homebrew doesn't have, or someone else manages the app, such as your employer. What you ignore is recorded in `~/.config/macelium/ignored`, or for a `mise` tool in `disable_tools` in `~/.config/mise/config.local.toml`, and stays ignored when another Mac adds it to `macelium-state` or removes it, until you undo it. An app you installed by hand stays ignored however you get it later, unless Homebrew installs it, and its entries are left out of what Homebrew installs, so Homebrew doesn't take it over.
+* **Remove from `macelium-state`**, or **from Brewfile.local:** Deletes the line of something this Mac doesn't have, for all Macs or for this one. If it's an app and this Mac has its own copy, the copy stays and is ignored on this Mac.
+* **Replace it with Homebrew's version:** Offered when your `Brewfile` lists a cask and this Mac already has a different version of the app that doesn't update itself, which Homebrew won't take over. Homebrew deletes your copy and installs its own; if the app is running, `resolve` asks you to quit it first. **Keep your copy, and ignore on this Mac** leaves it as it is, and **Remove from `macelium-state`** stops listing it for all Macs. When this Mac has the app from another cask, as `iterm2@beta` is for `iterm2`, or from the App Store, or your `Brewfile` lists an App Store app and this Mac has another copy, you can only ignore or remove it. To switch from a cask no `Brewfile` lists to the listed one, uninstall the old one and skip the question, then run `macelium resolve` again. Whatever you choose, everything else still installs.
 
 **A file** shows its diff:
 
-* **Use `macelium-state`'s version:** Replaces this Mac's version with the state repo's. If this Mac's `~/.zshrc` or `~/.gitconfig` is one macelium never wrote, its lines that look like secrets, and a git name or email that differs, are first saved in `~/.zshrc.local` or `~/.gitconfig.local`. `resolve` warns about any that can't be moved safely.
-* **Use this Mac's version, and save it in `macelium-state`:** Commits this Mac's version to the state repo.
+* **Update this Mac from `macelium-state`:** Replaces this Mac's version with the state repo's. If this Mac's `~/.zshrc` or `~/.gitconfig` is one macelium never wrote, its lines that look like secrets, and a git name or email that differs, are first saved in `~/.zshrc.local` or `~/.gitconfig.local`. `resolve` warns about any that can't be moved safely.
+* **Update `macelium-state` from this Mac:** Commits this Mac's version to the state repo.
+* **Add to this Mac**, or **Remove from this Mac:** For a file this Mac lacks, or one deleted from the state repo.
 * **Move this Mac's added lines to `~/.zshrc.local`**, or **`~/.gitconfig.local`:** Offered when this Mac's version only adds lines, and the state repo's loads that file.
-* **Ignore this file on this Mac:** Keeps this Mac's version, or leaves the file out, whatever the state repo does with it. macelium never writes an ignored file, but a `chezmoi apply` you run by hand does.
+* **Ignore on this Mac:** Keeps this Mac's version, or leaves the file out, whatever the state repo does with it. macelium never writes an ignored file, but a `chezmoi apply` you run by hand does.
 * **Merge both, and save the result in `macelium-state`:** Offered for a file edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
 
 **A file `macelium-state` doesn't have** is shown whole. macelium looks for `~/.zshrc`, `~/.gitconfig` and `~/.config/mise/config.toml`:
 
-* **Add this file to `macelium-state`:** Commits it. `~/.zshrc` and `~/.gitconfig` then load `~/.zshrc.local` and `~/.gitconfig.local` last, for what belongs only on this Mac. `.gitconfig` becomes a template when the state repo has `git_name` and `git_email`, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, a file that other users would get more access to, or a `.gitconfig` whose git name or email can't be kept, can't be added.
-* **Add this file, with those lines moved to `~/.zshrc.local`:** Offered when lines look like secrets and can all be moved safely. They never enter the state repo.
-* **Add the whole file, including those lines:** The commit's review lists them, and defaults to no. Their gitleaks fingerprints go into `.gitleaksignore`.
-* **Ignore this file on this Mac:** Stops suggesting it.
+* **Add to `macelium-state`:** Commits it. `~/.zshrc` and `~/.gitconfig` then load `~/.zshrc.local` and `~/.gitconfig.local` last, for what belongs only on this Mac. `.gitconfig` becomes a template when the state repo has `git_name` and `git_email`, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, a file that other users would get more access to, or a `.gitconfig` whose git name or email can't be kept, can't be added.
+* **Add to `macelium-state`, with those lines moved to `~/.zshrc.local`:** Offered when lines look like secrets and can all be moved safely. They never enter the state repo.
+* **Add to `macelium-state`, including those lines:** The commit's review lists them, and defaults to no. Their gitleaks fingerprints go into `.gitleaksignore`.
+* **Ignore on this Mac:** Stops suggesting it.
 
 What looks like a secret is whatever [gitleaks](https://github.com/gitleaks/gitleaks) finds, a value given to a name with `PASSWORD` in it, a URL with a password, such as `https://me:secret@example.com`, and a git `extraHeader` with an `Authorization:` value. One that is only a variable or a command, such as `$(security find-generic-password …)`, isn't one.
 
