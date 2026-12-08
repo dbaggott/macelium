@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -167,7 +168,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, decisio
 	}
 	var writing []file
 	for _, f := range files {
-		if c.unsaved[f.path] || stateOf(f.path) != f.before {
+		if c.unsaved[f.path] || stateOf(f.path) != f.before && !madeDirectory(f.path, f.before) {
 			// What chezmoi was to delete, and is gone, it no longer manages.
 			done := stateOf(f.path) == "absent"
 			if managed[f.path] {
@@ -206,6 +207,17 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, decisio
 	}
 }
 
+// madeDirectory reports whether target, a directory of the state repo's that
+// was absent before, has been made since, as writing one of this Mac's own
+// files in it does. chezmoi then changes only its mode.
+func madeDirectory(target, before string) bool {
+	if before != "absent" || !paths.IsDir(target) {
+		return false
+	}
+	source, status := run.Output("chezmoi", "source-path", target)
+	return status == 0 && paths.IsDir(source)
+}
+
 // unwrittenOf records as failed, and returns, those of targets that a chezmoi
 // apply which failed did not write.
 func (c *Component) unwrittenOf(x component.Executor, env *component.Env, targets []string) map[string]bool {
@@ -224,13 +236,14 @@ func (c *Component) unwrittenOf(x component.Executor, env *component.Env, target
 	return failed
 }
 
-// RunScripts runs each of targets, chezmoi's scripts, as a step of its own.
-func (c *Component) RunScripts(x component.Executor, env *component.Env, targets []string) {
+// RunScripts runs each of targets, chezmoi's scripts, as a step of its own,
+// with prefix before its name.
+func (c *Component) RunScripts(x component.Executor, env *component.Env, prefix string, targets []string) {
 	for _, target := range targets {
 		if c.configFailed {
 			x.NotRun(apps.FileStep(env, target))
 			continue
 		}
-		x.LoggedStep(component.Tilde(env.Home, target), "chezmoi", "apply", "--force", target)
+		x.LoggedStep(prefix+component.Tilde(env.Home, target), "chezmoi", "apply", "--force", target)
 	}
 }

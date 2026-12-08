@@ -642,7 +642,9 @@ func (e *execution) writeFiles() {
 		writing = append(writing, only(e.written(c), dotfiles.Writes)...)
 	}
 	files.WriteFiles(e.executor(), e.env(), writing, pushed)
-	files.RunScripts(e.executor(), e.env(), scripts)
+	// Named as a file is, so that its failure holds the hooks that watch the
+	// state repo's files.
+	files.RunScripts(e.executor(), e.env(), apps.FilesStep+" ", scripts)
 }
 
 // convergeHooks runs, after the push, the after-apply of each app whose

@@ -123,7 +123,7 @@ test_write_files_a_file_already_as_it_is_to_be_is_not_an_edit() {
 
 # A ~/.zshrc that adds a line to the state repo's.
 adds_a_line() {
-  mac home/dot_zshrc "$loads_local"$'\n' home/dot_other $'old\n' "$@"
+  mac home/dot_zshrc "$loads_local"$'\n' home/dot_other $'old\n'
   printf 'moved=1\n' >>"$HOME/.zshrc"
   : >"$STUB_LOG"
 }
@@ -243,4 +243,31 @@ test_write_files_runs_a_script_the_push_changed_after_the_files() {
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_contains "$STUB_LOG" "script saw two"
+}
+
+test_write_files_holds_the_hooks_that_watch_a_file_when_a_pushed_script_fails() {
+  mac config $'one\n' home/run_onchange_script.sh $'#!/bin/sh\n' \
+    apps/one/check $'grep -q two config || { printf "k\\tk\\n"; exit 2; }\n' \
+    apps/one/adopt $'echo two >config\nprintf "#!/bin/sh\\nexit 1\\n" >home/run_onchange_script.sh\n' \
+    apps/two/watches $'config\n' apps/two/after-apply $'echo "two hook ran" >>"$STUB_LOG"\n'
+  run_tty s r y -- "$tool" resolve
+  assert_status 0
+  : >"$STUB_LOG"
+  run_tty m y y -- "$tool" resolve
+  assert_status 1
+  assert_contains "$out" "chezmoi apply ~/script.sh: "
+  assert_not_contains "$STUB_LOG" "two hook ran"
+}
+
+# As macelium does, writing one of this Mac's own files in it.
+test_write_files_writes_a_folder_made_since_it_was_shown() {
+  mac
+  from_repo home/private_dot_dir/file $'new\n'
+  mkdir -p "$HOME/.config/mise"
+  printf '[tools]\n' >"$HOME/.config/mise/config.toml"
+  on_push 'mkdir "$HOME/.dir"'
+  run_tty r m y y -- "$tool" resolve
+  assert_status 0
+  assert_file .dir/file new
+  [[ $(stat -f %Lp "$HOME/.dir") == 700 ]] || fail "~/.dir has mode $(stat -f %Lp "$HOME/.dir")"
 }

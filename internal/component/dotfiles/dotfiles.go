@@ -54,11 +54,9 @@ type Component struct {
 	// Whether chezmoi init failed, which every chezmoi apply needs.
 	configFailed bool
 	// The files the state repo lacks, and what each .zshrc or .gitconfig that
-	// chezmoi never wrote has to keep, by target, once a full Check read them,
-	// and whether this Mac ignores any file.
+	// chezmoi never wrote has to keep, by target, once a full Check read them.
 	newFiles map[string]NewFile
 	taking   map[string]Taking
-	ignores  bool
 }
 
 var (
@@ -205,7 +203,6 @@ func (c *Component) Check(env *component.Env, full bool) {
 		c.chezmoi.Fail(err.Error())
 		return
 	}
-	c.ignores = len(ignoring) > 0
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
@@ -360,7 +357,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 			scripts = append(scripts, targetPath(env, d.Item))
 		}
 	}
-	c.RunScripts(x, env, scripts)
+	c.RunScripts(x, env, "", scripts)
 	return nil
 }
 

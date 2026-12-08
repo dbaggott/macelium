@@ -181,8 +181,8 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 			if err := appendLines(path, added, false); err != nil {
 				return written, refused, err
 			}
+			written = append(written, path)
 		}
-		written = append(written, path)
 	}
 	return written, refused, nil
 }
