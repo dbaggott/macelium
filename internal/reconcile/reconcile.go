@@ -93,10 +93,6 @@ func withVersions(item component.Item, choices []component.Decision) []component
 	return choices
 }
 
-// hasSome reports whether an item is a tool this Mac has some of the requested
-// versions of, so that only a missing one can be removed.
-func hasSome(item component.Item) bool { return item.Several != nil && item.Several.Installed != "" }
-
 // lacks reports whether this Mac lacks an item that is declared, or has only
 // its own copy of the app.
 func lacks(c *component.Compared) bool {
@@ -115,14 +111,14 @@ func shows(item component.Item, o component.Outcome) bool {
 			return true
 		}
 		// Replacing an app leaves both Brewfiles as they are.
-		return c.Repo != nil && item.Replace == "" || c.Repo == nil && !c.OnMac() && !hasSome(item)
+		return c.Repo != nil && item.Replace == "" || c.Repo == nil && !c.OnMac()
 	case Share:
 		return !lacks(c)
 	case Local:
 		// With this Mac at the state repo's value, Follow keeps it too.
 		return !lacks(c) && (c.Difference != component.Same || !c.Allows(Follow.Repo, Follow.Mac))
 	case Remove, RemoveIgnored:
-		return lacks(c) && !hasSome(item) && (o == Remove || !c.Allows(Remove.Repo, Remove.Mac))
+		return lacks(c) && (o == Remove || !c.Allows(Remove.Repo, Remove.Mac))
 	case Ignore:
 		if c.Repo == nil && isLocal(c) {
 			// Deleting what is saved for this Mac only does, where it can be.
@@ -224,6 +220,9 @@ func Values(item component.Item, repo string) []Value {
 	values := []Value{{"Current value", item.Current, ""}}
 	if isLocal(item.Compared) {
 		values = append(values, Value{"Saved for this Mac only", item.Declared, item.Source})
+		for _, v := range item.Behind {
+			values = append(values, Value{"Saved for this Mac only", v.Value, v.Source})
+		}
 	}
 	if item.Compared.Repo != nil {
 		value, source := shared(item)
@@ -340,7 +339,7 @@ func Label(d component.Decision, repo string, width int) string {
 		return remove + repo
 	case dropsLocal(d):
 		return remove + filepath.Base(item.Source)
-	case o == Ignore && hasSome(item):
+	case o == Ignore && item.Several != nil && item.Several.Installed != "":
 		return "Ignore on this Mac, including " + component.And(item.Several.Installed)
 	case o == Ignore:
 		return "Ignore on this Mac"
@@ -400,8 +399,12 @@ func restoreLabel(d component.Decision, repo string, width int) string {
 	if item.Noun == component.Tool {
 		if item.Several != nil && (recorded || !isLocal(item.Compared)) {
 			value = item.Several.Missing
-		} else if item.Several != nil {
-			replacing = ", replacing " + component.And(item.Declared)
+		} else if !recorded && (item.Several != nil || len(item.Behind) > 0) {
+			replaced := item.Declared
+			for _, v := range item.Behind {
+				replaced += ", " + v.Value
+			}
+			replacing = ", replacing " + component.And(replaced)
 		}
 		value = component.And(value)
 	}

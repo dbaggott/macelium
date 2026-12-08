@@ -7,7 +7,7 @@
 record() { echo "$HOME/.config/macelium/ignored"; }
 mise_config() { echo "$HOME/.config/mise/config.local.toml"; }
 
-# Ignores one of each kind.
+# Ignores one of each kind, after real_mise, which reads the mise tool's.
 ignore_each() {
   mkdir -p "$HOME/.config/macelium" "$HOME/.config/mise"
   printf '%s\n' brew:wget cask:iterm2 tap:some/tap "mas:From Store" vscode:me.ext macos:com.apple.dock:autohide \
@@ -21,6 +21,7 @@ setting com.apple.symbolichotkeys AppleSymbolicHotKeys 64\nTouch ID for sudo\nap
 # R7 of https://github.com/dbaggott/macelium/issues/176, for each kind of
 # entry, with this Mac lacking it, then having it.
 test_what_is_ignored_is_settled_whatever_the_state_repo_and_this_mac_have() {
+  real_mise
   # shellcheck source=/dev/null
   source "$root/tests/test_hand_apps.sh"
   use_homebrew
@@ -137,6 +138,7 @@ test_config_ignored_with_nothing_recorded() {
 }
 
 test_config_ignored_without_a_terminal_lists_every_kind() {
+  real_mise
   ignore_each
   run config ignored
   assert_status 0
@@ -150,15 +152,17 @@ test_config_ignored_without_a_terminal_lists_every_kind() {
 }
 
 test_config_ignored_lists_the_record_when_it_cannot_read_mises() {
+  real_mise
   ignore_each
-  echo 'settings = { disable_tools = ["node"] }' >"$(mise_config)"
+  echo 'settings = {' >"$(mise_config)"
   run config ignored
   assert_status 0
   [[ $(cat "$out") == "${each_label%$'\n'*}" ]] || fail "config ignored: $(cat "$out")"
-  assert_contains "$err" "could not list the mise tools this Mac ignores: $(mise_config): line 1 sets disable_tools in an inline table"
+  assert_contains "$err" "could not list the mise tools this Mac ignores: \`mise config get settings.disable_tools\` exited 1"
 }
 
 test_config_ignored_removes_what_is_unchecked_of_each_kind() {
+  real_mise
   ignore_each
   # The space unchecks the row the cursor is on, and Enter confirms.
   run_tty " " -- "$tool" config ignored
@@ -170,7 +174,7 @@ test_config_ignored_removes_what_is_unchecked_of_each_kind() {
   run_tty "$up " -- "$tool" config ignored
   assert_status 0
   assert_contains "$out" "No longer ignored: mise tool node. Run \`macelium resolve\`."
-  [[ $(cat "$(mise_config)") == $'[settings]\ndisable_tools = []' ]] || fail "config.local.toml: $(cat "$(mise_config)")"
+  [[ $(cat "$(mise_config)") == "[settings]" ]] || fail "config.local.toml: $(cat "$(mise_config)")"
   ignore_each
   run_tty n '' -- "$tool" config ignored
   assert_status 0
@@ -180,6 +184,7 @@ test_config_ignored_removes_what_is_unchecked_of_each_kind() {
 }
 
 test_config_ignored_changes_nothing_with_every_row_checked_or_no_answer() {
+  real_mise
   ignore_each
   run_tty '' -- "$tool" config ignored
   assert_status 0

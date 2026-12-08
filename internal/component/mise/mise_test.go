@@ -25,8 +25,8 @@ const (
 
 // check returns a component that checked a home where mise ls --current prints
 // tools, and shared without this Mac's own files, both naming the home HOME,
-// and config.local.toml is own. chezmoi manages config.toml.
-func check(t *testing.T, tools, shared, own string) (*Component, *component.Env) {
+// and disable_tools is disabled. chezmoi manages config.toml.
+func check(t *testing.T, tools, shared, disabled string) (*Component, *component.Env) {
 	t.Helper()
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -34,8 +34,9 @@ func check(t *testing.T, tools, shared, own string) (*Component, *component.Env)
 	}
 	named := func(s string) string { return strings.ReplaceAll(s, "HOME", home) }
 	componenttest.Write(t, filepath.Join(home, sharedFile), "[tools]\n")
-	componenttest.Write(t, filepath.Join(home, ownFile), own)
+	componenttest.Write(t, filepath.Join(home, ownFile), "")
 	out := t.TempDir()
+	componenttest.Write(t, filepath.Join(out, "disabled"), disabled)
 	componenttest.Write(t, filepath.Join(out, "tools"), named(tools))
 	componenttest.Write(t, filepath.Join(out, "shared"), named(shared))
 	componenttest.Write(t, filepath.Join(out, "files"), named(`[{"path":"HOME/`+ownFile+`","tools":["node"]},{"path":"HOME/`+sharedFile+`","tools":["node"]}]`))
@@ -43,6 +44,7 @@ func check(t *testing.T, tools, shared, own string) (*Component, *component.Env)
 	componenttest.Stub(t, "mise", `case "$*" in
 *"ls --current --json") if [ -n "$MISE_IGNORED_CONFIG_PATHS" ]; then echo "$MISE_IGNORED_CONFIG_PATHS" >"`+out+`/ignored"; cat "`+out+`/shared"; else cat "`+out+`/tools"; fi ;;
 *"config ls --json") cat "`+out+`/files" ;;
+*"config get"*disable_tools) cat "`+out+`/disabled" ;;
 *"ls --installed ruby") printf 'ruby  3.3.0\nruby  3.4.1\n' ;;
 esac`)
 	t.Setenv("MISE_IGNORED_CONFIG_PATHS", "")
@@ -94,7 +96,7 @@ func TestAScopedPackagesToolAndVersionAreToldApart(t *testing.T) {
 
 func TestAHandEditThatRemovedTheRequestCounts(t *testing.T) {
 	for _, still := range []bool{true, false} {
-		c, env := check(t, `{"node":[`+lists("20.1.0", "20", ownFile, "false")+`,`+lists("22.1.0", "22", ownFile, "false")+`]}`, `{}`, "[tools]\n")
+		c, env := check(t, `{"node":[`+lists("20.1.0", "20", ownFile, "false")+`,`+lists("22.1.0", "22", ownFile, "false")+`]}`, `{}`, "")
 		version := componenttest.Items(c)[0].Several.Items[0]
 		if !still {
 			componenttest.Stub(t, "mise", `case "$*" in *"config ls --json") echo '[{"path":"`+version.Source+`","tools":["node"]}]' ;; esac`)
@@ -112,7 +114,7 @@ func TestAHandEditThatRemovedTheRequestCounts(t *testing.T) {
 
 func TestToolsCompareByTheTable(t *testing.T) {
 	c, _ := check(t, `{"go":[`+lists("1.23.0", "1.23", sharedFile, "true")+`],"node":[`+lists("22.1.0", "22", ownFile, "true")+`],"zig":[`+lists("1.0", "1", sharedFile, "false")+`]}`,
-		`{"ruby":[`+lists("3.4.1", "3.4", sharedFile, "true")+`]}`, "[settings]\ndisable_tools = [\"ruby\", \"perl\"]\n")
+		`{"ruby":[`+lists("3.4.1", "3.4", sharedFile, "true")+`]}`, `["ruby", "perl"]`)
 	want := map[string]struct {
 		as         component.Treatment
 		reconciled bool

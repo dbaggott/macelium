@@ -89,6 +89,9 @@ type Item struct {
 	// InsteadOf is set on an item whose declared value is the one saved for
 	// this Mac only, in place of the state repo's.
 	InsteadOf *SharedValue
+	// Behind are this Mac's other values of such an item, in other files, which
+	// following the state repo deletes too.
+	Behind []SavedValue
 	// Version is the version of an item that is one version of a tool, and
 	// Several is set on a tool with several requested.
 	Version string
@@ -146,6 +149,9 @@ type SharedValue struct {
 	Shared, Source string
 	Installed      bool
 }
+
+// SavedValue is a value, and the file it is saved in.
+type SavedValue struct{ Value, Source string }
 
 // Versions are those requested of a tool with several, as lists: the Missing
 // ones, and the Installed. Items are the missing ones, each to be decided on

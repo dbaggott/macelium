@@ -171,7 +171,7 @@ test_triage_mise_adopts_a_missing_runtime_for_this_mac_only_in_disable_tools_kee
   run_tty i y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Wrote $(local_config)"
-  [[ $(cat "$(local_config)") == $'# mine\n[settings]\ndisable_tools = ["go"]\nexperimental = true\n\n[tools]\nlua = "5.1"' ]] ||
+  [[ $(cat "$(local_config)") == $'# mine\n[settings]\nexperimental = true\ndisable_tools = ["go"]\n\n[tools]\nlua = "5.1"' ]] ||
     fail "config.local.toml: $(cat "$(local_config)")"
   [[ $(stat -f %Lp "$(local_config)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_config)")"
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && -z $(git -C "$state" status --porcelain) ]] || fail "the state repo changed"
@@ -341,6 +341,9 @@ test_triage_mise_follows_the_state_repo_in_place_of_several_versions() {
   printf 'node 14\n' >"$HOME/.tool-versions"
   run_tty s r y -- "$tool" resolve
   assert_status 0
+  assert_order "$out" "Saved for this Mac only   20, 22   (config.local.toml)" "Saved for this Mac only   16       (mise.toml)" \
+    "Saved in state            18       (config.toml)" "Install 18, from state, replacing 20, 22 and 16  r"
+  assert_not_contains "$out" ".tool-versions"
   assert_order "$out" "Removing this Mac's own values: mise" "Wrote $(local_config)" "mise install"
   assert_installs node
   assert_local $'[tools]\nlua = "5.1"'
@@ -430,6 +433,22 @@ test_triage_mise_offers_only_to_install_or_ignore_what_mise_cannot_edit() {
     "Saved for this Mac only   3.4   (.ruby-version)" "Install 3.4  o" "Ignore on this Mac  i" "Skip for now  s"
   assert_not_contains "$out" "Remove"
   assert_not_contains "$out" "from state"
+}
+
+# The choice names one file, so it edits only that one.
+test_triage_mise_leaves_this_macs_other_request_when_the_state_repo_has_none() {
+  runtimes dot_config/mise/config.toml $'[tools]\ngo = "1.23"\n'
+  installed_tool go 1.23
+  own_config $'[tools]\nlua = "5.1"\nnode = "20"\n'
+  printf '[tools]\nnode = "16"\n' >"$HOME/mise.toml"
+  installed_tool node 16
+  run_tty l y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Install 20  o" "Remove from config.local.toml  l" "Skip for now  s"
+  assert_local $'[tools]\nlua = "5.1"'
+  [[ $(cat "$HOME/mise.toml") == $'[tools]\nnode = "16"' ]] || fail "mise.toml: $(cat "$HOME/mise.toml")"
+  run diff
+  assert_status 0
 }
 
 # What chezmoi only creates is this Mac's own from then on.

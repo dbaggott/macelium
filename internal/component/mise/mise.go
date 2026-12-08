@@ -17,11 +17,8 @@ const name = "mise"
 
 type Component struct {
 	mise component.Check
-	// files are the config files mise loaded at the last Check, the one that
-	// wins over the rest first, and missing the
-	// versions each tool lacked, as mise install takes them.
-	files   []file
-	missing map[string][]string
+	// stacks are the tools' requests at the last Check.
+	stacks map[string]stack
 }
 
 var (
@@ -79,50 +76,54 @@ func ignoredTool(tool string) component.Ignored {
 	return component.Ignored{Key: "mise:" + tool, Name: "mise tool " + tool}
 }
 
-// compare returns a tool's item, whose versions in effect are versions, and its
-// entries for this Mac and for the state repo, nil when that requests none.
-// mise replaces a tool's whole request, installs and removes a version, and
-// ignores a tool, so the tool is the item, and each missing one of several
-// versions is an item within it, to install or remove.
-func compare(t string, versions, shared []version, isShared bool) (component.Item, component.Entry, *component.Entry) {
+// compare returns a tool's item, and its entries for this Mac and for the state
+// repo, nil when that requests none. mise replaces a tool's whole request,
+// installs and removes a version, and ignores a tool, so the tool is the item,
+// and each missing one of several versions is an item within it, to install or
+// remove.
+func compare(t string, s stack) (component.Item, component.Entry, *component.Entry) {
 	ignore := ignoredTool(t)
-	requested, missing := requests(versions, every), requests(versions, lacking)
-	source := versions[0].Source
-	canEdit := editable(source.Path, isShared)
+	top := s.top()
+	requested, missing, here := requests(top.versions, every), requests(top.versions, lacking), requests(top.versions, installed)
 	it := component.Item{
 		Component: name, Kind: component.Missing, Key: ignore.Key, Noun: component.Tool,
 		Title: t, Summary: t + " " + component.And(missing) + " not installed",
-		Current: "not installed", Declared: requested, Source: source.Path, Local: !isShared,
+		Current: "not installed", Declared: requested, Source: top.where(), Local: !top.shared,
 	}
-	if source.Path == "" {
-		it.Source = source.Key
-	}
-	if here := requests(versions, installed); here != "" {
+	if here != "" {
 		it.Current = here
 	}
-	if len(versions) > 1 {
-		it.Several = &component.Versions{Missing: missing, Installed: requests(versions, installed)}
-		for _, v := range versions {
-			if !v.Installed && canEdit {
+	if len(top.versions) > 1 {
+		it.Several = &component.Versions{Missing: missing, Installed: here}
+		for _, v := range top.versions {
+			if !v.Installed && top.editable() {
 				it.Several.Items = append(it.Several.Items, versionItem(it, v))
 			}
 		}
 	}
-	mac := component.Entry{ID: it.Key, Value: requested, Absent: missing != "", Ignore: ignore}
-	if isShared {
-		return it, mac, &component.Entry{ID: it.Key, Value: requested, Ignore: ignore, CanRemove: canEdit}
+	mac := component.Entry{ID: it.Key, Value: requested, Absent: missing != "", Partial: here != "" && missing != "", Ignore: ignore}
+	var repo *component.Entry
+	if s.shared != nil {
+		repo = &component.Entry{ID: it.Key, Value: requests(s.shared.versions, every), Ignore: ignore, CanRemove: s.shared.editable()}
 	}
-	mac.Exception = &component.Exception{As: component.AsLocal, Value: requested, Stuck: !canEdit}
-	if !canEdit {
-		return it, mac, nil
+	if top.shared {
+		return it, mac, repo
+	}
+	mac.Exception = &component.Exception{As: component.AsLocal, Value: requested, Stuck: !top.editable()}
+	if mac.Exception.Stuck {
+		return it, mac, repo
 	}
 	it.InsteadOf = &component.SharedValue{}
-	if len(shared) == 0 {
+	if repo == nil {
+		// Removing the request does what ignoring the tool would.
+		mac.Ignore = component.Ignored{}
 		return it, mac, nil
 	}
-	from := shared[0].Source.Path
-	it.InsteadOf = &component.SharedValue{Shared: requests(shared, every), Source: from, Installed: requests(shared, lacking) == ""}
-	return it, mac, &component.Entry{ID: it.Key, Value: it.InsteadOf.Shared, Ignore: ignore, CanRemove: editable(from, true)}
+	it.InsteadOf = &component.SharedValue{Shared: repo.Value, Source: s.shared.where(), Installed: requests(s.shared.versions, lacking) == ""}
+	for _, r := range s.own[1:] {
+		it.Behind = append(it.Behind, component.SavedValue{Value: requests(r.versions, every), Source: r.where()})
+	}
+	return it, mac, repo
 }
 
 // versionItem returns the item of a missing version of the tool that is it.
@@ -149,54 +150,32 @@ func versionItem(it component.Item, v version) component.Item {
 // in the files chezmoi manages, and the rest are this Mac's own.
 func (c *Component) Check(env *component.Env, _ bool) {
 	c.mise = component.Check{Name: "mise"}
-	c.files, c.missing = nil, map[string][]string{}
+	c.stacks = nil
+	var loaded []file
+	var shared map[string][]version
 	tools, err := current(env)
 	if err == nil {
-		c.files, err = files(env)
+		loaded, err = files(env)
+	}
+	if err == nil {
+		c.stacks, shared, err = stacks(env, loaded, tools)
 	}
 	if err != nil {
 		c.mise.Fail(err.Error())
 		return
 	}
-	isShared := func(v version) bool {
-		return slices.ContainsFunc(c.files, func(f file) bool { return f.shared && f.Path == v.Source.Path })
-	}
-	// What can't be read here is a warning of config ignored's.
-	disabled, _ := Disabled(env.Home)
-	ownTool, ownMissing := false, false
-	for _, versions := range tools {
-		if len(versions) > 0 && !isShared(versions[0]) {
-			ownTool = true
-			ownMissing = ownMissing || slices.ContainsFunc(versions, lacking)
-		}
-	}
-	var shared map[string][]version
-	if ownTool || len(disabled) > 0 {
-		// With every tool installed, there is nothing to decide that needs it.
-		if shared, err = sharedVersions(env, c.files); err != nil && ownMissing {
-			c.mise.Fail(err.Error())
-			return
-		}
-	}
 	var mac, repo component.Inventory
 	var shown []component.Shown
-	for _, t := range slices.Sorted(maps.Keys(tools)) {
-		versions := tools[t]
-		if len(versions) == 0 {
-			continue
-		}
-		it, here, there := compare(t, versions, shared[t], isShared(versions[0]))
+	for _, t := range slices.Sorted(maps.Keys(c.stacks)) {
+		it, here, there := compare(t, c.stacks[t])
 		mac = append(mac, here)
 		if there != nil {
 			repo = append(repo, *there)
 		}
 		shown = append(shown, component.Shown{ID: it.Key, Item: it})
-		for _, v := range versions {
-			if !v.Installed {
-				c.missing[t] = append(c.missing[t], t+"@"+v.Version)
-			}
-		}
 	}
+	// What can't be read here is a warning of config ignored's.
+	disabled, _ := Disabled(env.Home)
 	for _, t := range disabled {
 		ignore := ignoredTool(t)
 		// Named, a disabled tool is listed too, a version a line.
@@ -254,7 +233,11 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 			case d.Local && d.Outcome.Mac == component.MacFollow:
 				specs = append(specs, tool(d.Item))
 			default:
-				specs = append(specs, c.missing[tool(d.Item)]...)
+				for _, v := range c.stacks[tool(d.Item)].top().versions {
+					if !v.Installed {
+						specs = append(specs, tool(d.Item)+"@"+v.Version)
+					}
+				}
 			}
 		}
 		// With no names, mise would install what was skipped too.
@@ -268,62 +251,54 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 	return nil
 }
 
-// dropsOwn reports whether d removes the request in effect from this Mac's own
-// files.
-func dropsOwn(d component.Decision) bool {
-	return d.Local && d.Outcome.Mac == component.MacFollow
+// ownFiles returns this Mac's own files that removing an item's request edits:
+// a version's, or those its question shows of a tool.
+func (c *Component) ownFiles(item component.Item) []string {
+	if item.Version != "" {
+		return []string{item.Source}
+	}
+	var paths []string
+	for _, r := range c.stacks[tool(item)].own {
+		paths = append(paths, r.path())
+	}
+	return paths
 }
 
-// removals returns the files that removing an item's requests edits, the state
-// repo's or this Mac's own: the one a version is requested in, or each of the
-// state repo's that requests the tool, or of this Mac's own that keeps the state
-// repo's request from taking effect. With none in the state repo, that is only
-// the file the question names.
-func (c *Component) removals(item component.Item, shared bool) []file {
-	requests := func(f file) bool { return slices.Contains(f.Tools, tool(item)) }
-	inRepo := slices.IndexFunc(c.files, func(f file) bool { return f.shared && requests(f) })
-	var found []file
-	for i, f := range c.files {
-		removes := f.Path == item.Source
-		if item.Version == "" && (shared || inRepo >= 0) {
-			removes = shared || i < inRepo
-		}
-		if removes && f.shared == shared && requests(f) && editable(f.Path, shared) {
-			found = append(found, f)
-		}
+// sharedFile returns the state repo's file that removing an item's request
+// edits, the one its question shows, or "".
+func (c *Component) sharedFile(item component.Item) string {
+	if s := c.stacks[tool(item)].shared; s != nil {
+		return s.path()
 	}
-	return found
+	return ""
 }
 
 // dropOwn removes an item's requests from this Mac's own files, and returns
 // those it changed, or why it would not: for one this run added to the state
 // repo, which chezmoi would put the request back in.
 func (c *Component) dropOwn(env *component.Env, item component.Item) (written []string, refused *component.Refusal, err error) {
-	own := c.removals(item, false)
-	if len(own) == 0 {
-		return nil, nil, nil
-	}
+	own := c.ownFiles(item)
 	now, err := files(env)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, f := range own {
-		if slices.ContainsFunc(now, func(n file) bool { return n.shared && n.Path == f.Path }) {
-			return nil, &component.Refusal{Item: item, Why: component.Tilde(env.Home, f.Path) + " is now in the state repo. Run `macelium resolve` again to remove " + item.Title + " there"}, nil
+	for _, path := range own {
+		if slices.ContainsFunc(now, func(n file) bool { return n.shared && n.Path == path }) {
+			return nil, &component.Refusal{Item: item, Why: component.Tilde(env.Home, path) + " is now in the state repo. Run `macelium resolve` again to remove " + item.Title + " there"}, nil
 		}
 	}
-	for _, f := range own {
-		changed, err := unuse(env, f.Path, spec(item))
+	for _, path := range own {
+		changed, err := unuse(env, path, spec(item))
 		why := ""
 		switch {
 		case err != nil:
 			why = err.Error()
 		case changed:
-			written = append(written, f.Path)
+			written = append(written, path)
 			continue
 		default:
 			// Already gone, as after an edit by hand, or not found by mise.
-			still, err := stillRequests(env, f.Path, item)
+			still, err := stillRequests(env, path, item)
 			if err != nil {
 				return written, nil, err
 			}
@@ -332,7 +307,7 @@ func (c *Component) dropOwn(env *component.Env, item component.Item) (written []
 			}
 			why = "mise unuse found no request " + spec(item)
 		}
-		return written, &component.Refusal{Item: item, Path: f.Path, Why: f.Path + ": " + why}, nil
+		return written, &component.Refusal{Item: item, Path: path, Why: path + ": " + why}, nil
 	}
 	return written, nil, nil
 }
@@ -349,19 +324,13 @@ func stillRequests(env *component.Env, path string, item component.Item) (bool, 
 	}), err
 }
 
-// Record brings this Mac's own configs in line: mise removes the requests there
-// of what follows the state repo, and disable_tools in config.local.toml, which
-// is written with mode 0600, gains a tool that is ignored and loses one ignored
-// no more. An ignored tool's requests stay, for when it is ignored no more.
+// Record has mise bring this Mac's own configs in line: it removes the requests
+// there of what follows the state repo, and adds a tool that is ignored to
+// disable_tools, or takes one ignored no more out of it. An ignored tool's
+// requests stay, for when it is ignored no more.
 func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
-	path := localConfig(env.Home)
-	var enable []string
-	for _, d := range decisions {
-		if d.Compared.Treatment() == component.AsIgnored && d.Outcome.Mac != component.MacIgnore {
-			enable = append(enable, tool(d.Item))
-		}
-	}
-	var written []string
+	var written, enabling, disabling []string
+	var refused []component.Refusal
 	wrote := func(paths ...string) {
 		for _, p := range paths {
 			if !slices.Contains(written, p) {
@@ -369,49 +338,35 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 			}
 		}
 	}
-	if len(enable) > 0 {
-		if err := Enable(env.Home, enable); err != nil {
-			return nil, nil, err
-		}
-		wrote(path)
-	}
-	var refused []component.Refusal
 	for _, d := range decisions {
-		if !dropsOwn(d) {
+		switch {
+		case d.Outcome.Mac == component.MacIgnore:
+			disabling = append(disabling, tool(d.Item))
+		case d.Compared.Treatment() == component.AsIgnored:
+			enabling = append(enabling, tool(d.Item))
+		case d.Local && d.Outcome.Mac == component.MacFollow:
+			changed, refusal, err := c.dropOwn(env, d.Item)
+			wrote(changed...)
+			if err != nil {
+				return written, refused, err
+			}
+			if refusal != nil {
+				refused = append(refused, *refusal)
+			}
+		}
+	}
+	for _, edit := range []struct {
+		tools []string
+		make  func(string, []string) error
+	}{{enabling, Enable}, {disabling, disable}} {
+		if len(edit.tools) == 0 {
 			continue
 		}
-		changed, refusal, err := c.dropOwn(env, d.Item)
-		wrote(changed...)
-		if err != nil {
+		if err := edit.make(env.Home, edit.tools); err != nil {
 			return written, refused, err
 		}
-		if refusal != nil {
-			refused = append(refused, *refusal)
-		}
+		wrote(localConfig(env.Home))
 	}
-	before, err := component.ReadText(path)
-	if err != nil {
-		return written, refused, err
-	}
-	text := before
-	for _, d := range decisions {
-		if d.Outcome.Mac != component.MacIgnore {
-			continue
-		}
-		edited, _, why := disable(text, tool(d.Item))
-		if why != "" {
-			refused = append(refused, component.Refusal{Item: d.Item, Path: path, Why: path + ": " + why})
-			continue
-		}
-		text = edited
-	}
-	if text == before {
-		return written, refused, nil
-	}
-	if err := component.WriteLocalFile(path, text); err != nil {
-		return written, refused, err
-	}
-	wrote(path)
 	return written, refused, nil
 }
 
@@ -420,10 +375,8 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 func (c *Component) Touches(env *component.Env, decisions []component.Decision) []string {
 	var touched []string
 	for _, d := range decisions {
-		for _, f := range c.removals(d.Item, true) {
-			if rel, why := relSource(env, f.Path); why == "" && !slices.Contains(touched, rel) {
-				touched = append(touched, rel)
-			}
+		if rel, why := relSource(env, c.sharedFile(d.Item)); why == "" && !slices.Contains(touched, rel) {
+			touched = append(touched, rel)
 		}
 	}
 	return touched
@@ -443,42 +396,29 @@ func relSource(env *component.Env, path string) (rel, why string) {
 	return rel, ""
 }
 
-// Adopt removes each item's requests from the sources of the state repo's files
-// under w's root, so this Mac changes only once resolve brings its deployed
-// files in line after the publish. It refuses an item when one of those sources
+// Adopt removes each item's request from the source, under w's root, of the
+// state repo's file that has it, so this Mac changes only once resolve brings its
+// deployed files in line after the publish. It refuses an item when that source
 // is not a plain file, such as a template, or when mise finds no request there.
 func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var refused []component.Refusal
 	err := w.Run(func(root string) error {
 		for _, d := range decisions {
-			why, err := c.dropShared(env, root, d.Item)
-			if err != nil {
-				return err
+			target := c.sharedFile(d.Item)
+			rel, why := relSource(env, target)
+			if why == "" {
+				changed, err := unuseSource(env, filepath.Join(root, rel), target, spec(d.Item))
+				if err != nil {
+					return err
+				}
+				if changed {
+					continue
+				}
+				why = "mise unuse found no request " + spec(d.Item) + " in " + rel
 			}
-			if why != "" {
-				refused = append(refused, component.Refusal{Item: d.Item, Why: why})
-			}
+			refused = append(refused, component.Refusal{Item: d.Item, Why: why})
 		}
 		return nil
 	})
 	return refused, err
-}
-
-// dropShared removes an item's requests from the sources under root, or returns
-// why it would not.
-func (c *Component) dropShared(env *component.Env, root string, item component.Item) (why string, err error) {
-	for _, f := range c.removals(item, true) {
-		rel, why := relSource(env, f.Path)
-		if why != "" {
-			return why, nil
-		}
-		changed, err := unuseSource(env, filepath.Join(root, rel), f.Path, spec(item))
-		if err != nil {
-			return "", err
-		}
-		if !changed {
-			return "mise unuse found no request " + spec(item) + " in " + rel, nil
-		}
-	}
-	return "", nil
 }

@@ -99,35 +99,109 @@ func files(env *component.Env) ([]file, error) {
 	return found, nil
 }
 
-// sharedVersions returns the versions each tool would have without this Mac's
-// own files among files: the state repo's, those of the tools disable_tools
-// turns off included.
-func sharedVersions(env *component.Env, files []file) (map[string][]version, error) {
-	var own []string
-	if already := os.Getenv("MISE_IGNORED_CONFIG_PATHS"); already != "" {
-		own = append(own, already)
-	}
-	for _, f := range files {
-		if !f.shared {
-			own = append(own, f.Path)
-		}
-	}
-	return current(env, "MISE_DISABLE_TOOLS=", "MISE_IGNORED_CONFIG_PATHS="+strings.Join(own, ":"))
+// request is what one file, or variable, requests of a tool.
+type request struct {
+	versions []version
+	shared   bool
 }
 
-// editable reports whether mise can edit the file at path, and this user can
-// write it, which for a shared one, edited at its source, doesn't matter. The files it can are its own TOML ones and .tool-versions: any
-// other is another tool's, such as .nvmrc.
-func editable(path string, shared bool) bool {
+func (r request) path() string { return r.versions[0].Source.Path }
+
+// where names the file or variable.
+func (r request) where() string {
+	if r.path() == "" {
+		return r.versions[0].Source.Key
+	}
+	return r.path()
+}
+
+// editable reports whether macelium can have mise remove r: mise edits no other
+// tool's file, such as .nvmrc, and no variable, and this user may not be able to
+// write the file, which doesn't matter for a shared one, edited at its source.
+func (r request) editable() bool {
 	const writable = 2
-	base := filepath.Base(path)
-	own := base == ".tool-versions" || filepath.Ext(base) == ".toml" && base != "rust-toolchain.toml"
-	return own && (shared || syscall.Access(path, writable) == nil)
+	switch r.versions[0].Source.Type {
+	case "mise.toml", ".tool-versions":
+		return r.shared || syscall.Access(r.path(), writable) == nil
+	}
+	return false
+}
+
+// stack is a tool's requests that resolve's question is about, which is all it
+// shows and all it can remove: own are this Mac's, the one in effect first, then
+// each that takes effect once those before it are gone, up to shared, the state
+// repo's. When removing this Mac's can't put the state repo's in effect, own is
+// only the one in effect, and shared is nil.
+type stack struct {
+	own    []request
+	shared *request
+}
+
+// top returns the request in effect.
+func (s stack) top() request {
+	if len(s.own) > 0 {
+		return s.own[0]
+	}
+	return *s.shared
+}
+
+// stacks returns the stack of each tool in effect, whose versions tools has, and
+// the state repo's versions of every tool, those disable_tools turns off
+// included. It has mise leave out one more of this Mac's own files at a time.
+func stacks(env *component.Env, files []file, tools map[string][]version) (map[string]stack, map[string][]version, error) {
+	isShared := func(path string) bool {
+		return slices.ContainsFunc(files, func(f file) bool { return f.shared && f.Path == path })
+	}
+	found := map[string]stack{}
+	add := func(tools map[string][]version) {
+		for t, versions := range tools {
+			s := found[t]
+			if len(versions) == 0 || s.shared != nil {
+				continue
+			}
+			r := request{versions, isShared(versions[0].Source.Path)}
+			switch {
+			case r.shared:
+				s.shared = &r
+			case len(s.own) == 0 || s.own[len(s.own)-1].where() != r.where():
+				s.own = append(s.own, r)
+			}
+			found[t] = s
+		}
+	}
+	add(tools)
+	var out []string
+	if already := os.Getenv("MISE_IGNORED_CONFIG_PATHS"); already != "" {
+		out = append(out, already)
+	}
+	left := tools
+	var err error
+	for _, f := range files {
+		if f.shared || len(f.Tools) == 0 {
+			continue
+		}
+		out = append(out, f.Path)
+		if left, err = current(env, "MISE_DISABLE_TOOLS=", "MISE_IGNORED_CONFIG_PATHS="+strings.Join(out, ":")); err != nil {
+			return nil, nil, err
+		}
+		add(left)
+	}
+	for t, s := range found {
+		if len(tools[t]) == 0 {
+			delete(found, t)
+			continue
+		}
+		stuck := slices.ContainsFunc(s.own, func(r request) bool { return !r.editable() })
+		if len(s.own) > 0 && (s.shared == nil || stuck) {
+			found[t] = stack{own: s.own[:1]}
+		}
+	}
+	return found, left, nil
 }
 
 // unuse removes the requests for spec, a <tool> or <tool>@<request>, from the
-// file at path, with any variables vars set, uninstalling nothing, and reports whether that changed it: mise
-// only warns when it finds none.
+// file at path, with any variables vars set, uninstalling nothing, and reports
+// whether that changed it: mise only warns when it finds none.
 func unuse(env *component.Env, path, spec string, vars ...string) (changed bool, err error) {
 	before, err := os.ReadFile(path)
 	if err != nil {
