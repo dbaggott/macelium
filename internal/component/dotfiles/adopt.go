@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
@@ -383,63 +382,4 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			return []component.Refusal{{Item: item, Why: why}}, nil
 		}
 	}
-}
-
-// Differing returns the targets, as absolute paths, whose live file does
-// not match its source: those chezmoi status lists.
-func Differing(env *component.Env) (map[string]bool, error) {
-	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
-	out, status := run.Output("chezmoi", "status")
-	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi status", out, status))
-	}
-	differing := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
-		if statusLine.MatchString(line) {
-			differing[filepath.Join(env.Home, line[3:])] = true
-		}
-	}
-	return differing, nil
-}
-
-// Deployed returns the targets on this Mac, as absolute paths, of the paths
-// relative to root, the checkout or a tree of it, that are sources chezmoi
-// manages: those under its source directory, mapped by chezmoi target-path,
-// that chezmoi managed lists. That leaves out chezmoi's own files, such as
-// .chezmoidata.toml, and the state repo's other files. The scripts are apart.
-func Deployed(env *component.Env, root string, paths []string) (files, scripts []string, err error) {
-	source := sourceDir(root)
-	var sources []string
-	for _, p := range paths {
-		abs := filepath.Join(root, p)
-		// A source the change set deleted has no target to map: chezmoi
-		// target-path fails on it.
-		if _, err := os.Lstat(abs); err != nil {
-			continue
-		}
-		if rel, err := filepath.Rel(source, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
-			sources = append(sources, abs)
-		}
-	}
-	if len(sources) == 0 {
-		return nil, nil, nil
-	}
-	out, status := run.Output("chezmoi", append([]string{"target-path"}, sources...)...)
-	if status != 0 {
-		return nil, nil, errors.New(run.Failure("chezmoi target-path", out, status))
-	}
-	managed, err := managedTargets(env)
-	if err != nil {
-		return nil, nil, err
-	}
-	for i, target := range strings.Split(out, "\n") {
-		switch {
-		case !managed[target] || slices.Contains(files, target) || slices.Contains(scripts, target):
-		case i < len(sources) && strings.HasPrefix(filepath.Base(sources[i]), "run_"):
-			scripts = append(scripts, target)
-		default:
-			files = append(files, target)
-		}
-	}
-	return files, scripts, nil
 }

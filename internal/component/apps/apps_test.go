@@ -105,10 +105,10 @@ func TestAHookThatNeedsAFailedStepIsNotRun(t *testing.T) {
 		"apps/figma/after-apply": "true\n", "apps/one/after-apply": "true\n",
 		"apps/two/after-apply": "true\n", "apps/two/watches": "config\n", "config": "x\n",
 	}, "apps", "config")
-	env := &component.Env{Repo: repo, Apps: repo + "/apps", StateDir: t.TempDir()}
+	env := &component.Env{Repo: repo, Apps: repo + "/apps", StateDir: t.TempDir(), Unwritten: map[string]bool{"/home/.zshrc": true}}
 	c := New()
 	c.Check(env, false)
-	x := &componenttest.Executor{Failure: []string{"cask me/tap/Figma: download failed", FilesStep + " /home/.zshrc: it failed"}}
+	x := &componenttest.Executor{Failure: []string{"cask me/tap/Figma: download failed"}}
 	if err := c.(component.Restorer).Restore(x, env, componenttest.Decide(reconcile.Follow, componenttest.Items(c)...)); err != nil {
 		t.Fatal(err)
 	}

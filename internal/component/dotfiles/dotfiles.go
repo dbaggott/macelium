@@ -46,13 +46,14 @@ type Component struct {
 	// The targets on this Mac that chezmoi never wrote, which differ from
 	// the state repo's.
 	unwritten map[string]bool
-	// The state of each target the last full Check found (stateOf), and those
-	// edited before the lines they were to lose were copied to their .local
-	// files, which WriteFiles must leave.
-	shown   map[string]string
-	unsaved map[string]bool
-	// Whether chezmoi init failed, which every chezmoi apply needs.
-	configFailed bool
+	// The state (stateOf) of every target on this Mac as the last full Check
+	// began, which targets that Check found to differ, scripts to run among
+	// them, and those edited before the lines they were to lose were copied to
+	// their .local files, which WriteFiles must leave.
+	snapshot          map[string]string
+	differed, unsaved map[string]bool
+	// Whether a stale config is left as it is (LeaveConfig).
+	configLeft bool
 	// The files the state repo lacks, and what each .zshrc or .gitconfig that
 	// chezmoi never wrote has to keep, by target, once a full Check read them.
 	newFiles map[string]NewFile
@@ -60,7 +61,6 @@ type Component struct {
 }
 
 var (
-	_ component.Restorer  = (*Component)(nil)
 	_ component.Adopter   = (*Component)(nil)
 	_ component.Recorder  = (*Component)(nil)
 	_ component.Describer = (*Component)(nil)
@@ -166,14 +166,14 @@ func regular(path string) bool {
 const staleConfigKey = "dotfile:chezmoi-config"
 
 // staleConfig is the item for a config rendered from an older template.
-// Its restore, chezmoi init, can ask the config template's questions, so
-// restoring a whole section leaves it for resolve to ask about on its own.
+// resolve offers chezmoi init, which brings it in line, before it compares
+// anything, so only diff shows it.
 func staleConfig(source string) component.Item {
 	return component.Item{
 		Component: name, Kind: component.Modified, Key: staleConfigKey,
 		Current: "rendered from an older config template", Declared: "the config template as it is",
 		Source:  source,
-		Summary: "chezmoi's config is from an older config template (undecided: Restore runs `chezmoi init`, which can ask the template's questions)",
+		Summary: "chezmoi's config is from an older config template (`macelium resolve` offers to run `chezmoi init`)",
 		Prompts: true,
 	}
 }
@@ -197,25 +197,27 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
 	c.unwritten = map[string]bool{}
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
-	c.shown, c.unsaved = map[string]string{}, map[string]bool{}
+	c.snapshot, c.differed, c.unsaved = map[string]string{}, map[string]bool{}, map[string]bool{}
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
 		return
 	}
+	if full {
+		// Before chezmoi status, so that an edit made in between shows as one.
+		targets, err := managedTargets(env, onlyFiles)
+		if err != nil {
+			c.chezmoi.Fail(err.Error())
+			return
+		}
+		for _, target := range targets {
+			c.snapshot[target] = stateOf(target)
+		}
+	}
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
 		return
-	}
-	if full {
-		// Before anything that can fail the check: the apps' items need it too.
-		for _, line := range strings.Split(out, "\n") {
-			if statusLine.MatchString(line) && line[1] != 'R' {
-				target := filepath.Join(env.Home, line[3:])
-				c.shown[target] = stateOf(target)
-			}
-		}
 	}
 	removeSavedBases(env)
 	// chezmoi status gives only what differs, and chezmoi dump, which renders
@@ -252,6 +254,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		if statusLine.MatchString(line) {
 			target := filepath.Join(env.Home, line[3:])
 			differs[targetID(line[3:])] = true
+			c.differed[target] = true
 			unwritten := chezmoistate.NeverWritten(c.recorded, line[:2], target)
 			if unwritten && companions[line[3:]] != "" && !ignoring[target] && full && paths.IsFile(target) {
 				t, err := readTaking(env, line[3:], line[1] == 'D')
@@ -287,7 +290,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			}
 			shown = append(shown, component.Shown{ID: it.Key, Item: it})
 		}
-		if strings.HasPrefix(strings.TrimPrefix(line, "chezmoi: "), "warning: config file template has changed") {
+		if warnsOfStaleConfig(line) && !c.configLeft {
 			c.configStale = true
 		}
 	}
@@ -346,19 +349,6 @@ func (c *Component) FileDiffs() (map[string]gitdiff.File, bool) {
 // Diff returns no sections: diff lists the files as resolve does.
 func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
-}
-
-// Restore runs the scripts among decisions. RegenerateConfig and WriteFiles
-// do the rest before it.
-func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
-	var scripts []string
-	for _, d := range decisions {
-		if d.Kind == component.Pending {
-			scripts = append(scripts, targetPath(env, d.Item))
-		}
-	}
-	c.RunScripts(x, env, "", scripts)
-	return nil
 }
 
 // targetPath returns the path of an item's target on this Mac.

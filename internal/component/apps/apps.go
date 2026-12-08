@@ -64,16 +64,6 @@ func appsHooks(env *component.Env) []string {
 	return hooks
 }
 
-// FilesStep is the step that writes the dotfiles, as a failure of all of it
-// names it.
-const FilesStep = "chezmoi apply"
-
-// FileStep names the writing of the file at path, among what failed or was not
-// run.
-func FileStep(env *component.Env, path string) string {
-	return FilesStep + " " + component.Tilde(env.Home, path)
-}
-
 func hookApp(hook string) string {
 	return filepath.Base(filepath.Dir(hook))
 }
@@ -306,10 +296,9 @@ func HookName(hook string) string { return hookApp(hook) + "'s after-apply hook"
 func runHooks(x component.Executor, env *component.Env, hooks []string) bool {
 	ok := true
 	failures := x.Failures()
-	notDone := slices.Concat(x.NotRunSteps(), failures)
 	blocked := map[string]bool{}
 	for path, t := range Targets(env) {
-		if slices.Contains(notDone, FileStep(env, path)) {
+		if env.Unwritten[path] {
 			blocked[t.App] = true
 		}
 	}
@@ -337,9 +326,9 @@ func runHooks(x component.Executor, env *component.Env, hooks []string) bool {
 	return ok
 }
 
-// needsFailed reports whether a hook needs what one of failures was to do:
-// install the package its app is named for, or write the dotfiles, when it
-// watches a file of the state repo's.
+// needsFailed reports whether a hook needs what was not done: the package its
+// app is named for, among failures, or any of env.Unwritten, when it watches a
+// file of the state repo's.
 func needsFailed(env *component.Env, hook string, failures []string) bool {
 	for _, f := range failures {
 		kind, pkg, _ := strings.Cut(f, " ")
@@ -348,7 +337,7 @@ func needsFailed(env *component.Env, hook string, failures []string) bool {
 			return true
 		}
 	}
-	if !slices.ContainsFunc(failures, func(f string) bool { return strings.HasPrefix(f, FilesStep) }) {
+	if len(env.Unwritten) == 0 {
 		return false
 	}
 	specs := watchSpecs(filepath.Join(filepath.Dir(hook), "watches"))

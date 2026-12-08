@@ -255,6 +255,9 @@ type Env struct {
 	Brewfile, Settings, Apps string
 	// StateDir is where macelium keeps what it records about this Mac.
 	StateDir string
+	// Unwritten are the files, by path, that this run had something to write to
+	// and did not, and the scripts its push made pending that failed.
+	Unwritten map[string]bool
 	// Unattended is a run no one is watching: diff --notify's.
 	Unattended bool
 }
@@ -293,10 +296,8 @@ type Executor interface {
 	Failed(name, why string)
 	// NotRun records a step not run because one it needs failed.
 	NotRun(name string)
-	// Failures returns the names of the failures recorded, and NotRunSteps
-	// those of the steps not run.
+	// Failures returns the names of the failures recorded.
 	Failures() []string
-	NotRunSteps() []string
 }
 
 // Component is one kind of state macelium manages. A session has its own

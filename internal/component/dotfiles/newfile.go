@@ -188,7 +188,7 @@ type NewFile struct {
 	// Unscanned is whether gitleaks could not scan it.
 	Unscanned bool
 
-	live    []byte
+	state   string
 	secrets []int
 	// The targets to write once it is added.
 	targets []string
@@ -267,7 +267,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	}
 	f.targets = targets
 	it.Secrets, it.SecretsMove = shortened(f.Content, f.secrets), movable
-	c.newFiles[target], c.shown[target] = f, contents(f.live)
+	c.newFiles[target], c.snapshot[target] = f, f.state
 	return it, mac, nil
 }
 
@@ -307,11 +307,18 @@ func identityData(repo string) bool {
 // changesIdentity is whether this Mac's git name or email would change all the
 // same.
 func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentity bool, err error) {
-	if f.live, err = os.ReadFile(filepath.Join(env.Home, rel)); err != nil {
+	file := filepath.Join(env.Home, rel)
+	live, err := os.ReadFile(file)
+	if err != nil {
 		return f, false, false, err
 	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return f, false, false, err
+	}
+	f.state = fileState(info.Mode(), live)
 	gitconfig := rel == ".gitconfig"
-	f.Content = strings.TrimRight(string(f.live), "\n")
+	f.Content = strings.TrimRight(string(live), "\n")
 	move, fixed, scanErr := findSecrets(gitconfig, f.Content)
 	f.Unscanned = scanErr != nil
 	f.secrets = append(move, fixed...)

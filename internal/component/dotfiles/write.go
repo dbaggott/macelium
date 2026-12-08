@@ -14,19 +14,28 @@ import (
 	"github.com/dbaggott/macelium/internal/run"
 )
 
-// editedMeanwhile is why a file edited since it was shown is not written over.
-const editedMeanwhile = "it was edited while resolve ran, so it is left as it is"
+// WriteFiles brings this Mac's files in line with the state repo and this
+// Mac's records, wherever their contents came from. It writes a target only
+// when nothing of this Mac's is lost: it matched the state repo when the last
+// Check ran, or replacing it was agreed to (Replaces), and it was not edited
+// since. Any other difference is left for the next diff.
 
-// contents is the state (stateOf) of a regular file that holds data.
-func contents(data []byte) string { return "file " + hashOf(data) }
+// absent is the state of a target that is not on this Mac.
+const absent = "absent"
+
+// fileState is the state of a regular file with mode that holds data.
+func fileState(mode os.FileMode, data []byte) string {
+	return fmt.Sprintf("file %o %s", mode.Perm(), hashOf(data))
+}
 
 // stateOf returns what is at path, to compare with what is there later: a
-// file's contents, where a symlink leads, or that it is a directory or absent.
+// file's mode and contents, where a symlink leads, or that it is a directory
+// or absent.
 func stateOf(path string) string {
 	info, err := os.Lstat(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return "absent"
+		return absent
 	case err != nil:
 		return err.Error()
 	case info.Mode()&os.ModeSymlink != 0:
@@ -39,69 +48,95 @@ func stateOf(path string) string {
 	if err != nil {
 		return err.Error()
 	}
-	return contents(data)
+	return fileState(info.Mode(), data)
 }
 
 // asShown reports whether target is still what the last full Check read.
-func (c *Component) asShown(target string) bool { return stateOf(target) == c.shown[target] }
+func (c *Component) asShown(target string) bool { return stateOf(target) == c.snapshot[target] }
 
-// managedTargets returns the targets chezmoi manages, as absolute paths, the
-// files it is to delete among them while they exist.
-func managedTargets(env *component.Env) (map[string]bool, error) {
-	out, status := run.Output("chezmoi", "managed")
-	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi managed", out, status))
+// edited reports whether target changed since the last full Check. A directory
+// has no contents of its own, so one the state repo has too is not edited.
+func (c *Component) edited(target string) bool {
+	before, ok := c.snapshot[target]
+	if !ok {
+		before = absent
 	}
-	managed := map[string]bool{}
+	now := stateOf(target)
+	return now != before && ((now != absent && !paths.IsDir(target)) || !repoHasDirectory(target))
+}
+
+// repoHasDirectory reports whether target is a directory in the state repo.
+func repoHasDirectory(target string) bool {
+	source, status := run.Output("chezmoi", "source-path", target)
+	return status == 0 && paths.IsDir(source)
+}
+
+// repoUnchanged reports whether the state repo's version of target, which
+// matched it, is still what the last full Check read on this Mac.
+func (c *Component) repoUnchanged(target string) bool {
+	out, err := run.Command("chezmoi", "cat", target).Output()
+	if err != nil {
+		return false
+	}
+	before := c.snapshot[target]
+	return before == "symlink "+strings.TrimRight(string(out), "\n") || strings.HasPrefix(before, "file ") && strings.HasSuffix(before, " "+hashOf(out))
+}
+
+// chezmoi's filters for its scripts, and for everything else.
+const (
+	onlyScripts = "--include=scripts"
+	onlyFiles   = "--exclude=scripts"
+)
+
+// managedTargets returns the targets chezmoi manages that filter names, as
+// absolute paths, what it is to delete among them while that exists.
+func managedTargets(env *component.Env, filter string) ([]string, error) {
+	out, errs, status := run.Split("chezmoi", "managed", filter)
+	if status != 0 {
+		return nil, errors.New(run.Failure("chezmoi managed", errs, status))
+	}
+	var managed []string
 	for _, line := range strings.Split(out, "\n") {
 		if line != "" {
-			managed[filepath.Join(env.Home, line)] = true
+			managed = append(managed, filepath.Join(env.Home, line))
 		}
 	}
 	return managed, nil
 }
 
-// upToDate reports whether chezmoi apply would leave target, which it manages,
-// as it is.
-func upToDate(env *component.Env, target string) bool {
-	out, status := run.Output("chezmoi", "status", "--recursive=false", target)
-	return status == 0 && !slices.ContainsFunc(strings.Split(out, "\n"), func(line string) bool {
-		return statusLine.MatchString(line) && line[1] != ' ' && filepath.Join(env.Home, line[3:]) == target
-	})
+// statuses returns chezmoi status's code for each of targets that differs, and
+// why chezmoi can't tell for any. One template that fails has chezmoi status
+// list nothing, so it then asks about each target on its own.
+func statuses(env *component.Env, filter string, targets []string) (codes, failed map[string]string) {
+	codes, failed = map[string]string{}, map[string]string{}
+	read := func(out string) {
+		for _, line := range strings.Split(out, "\n") {
+			if statusLine.MatchString(line) && line[1] != ' ' {
+				if target := filepath.Join(env.Home, line[3:]); slices.Contains(targets, target) {
+					codes[target] = line[:2]
+				}
+			}
+		}
+	}
+	if out, status := run.Output("chezmoi", "status", filter); status == 0 {
+		read(out)
+		return codes, failed
+	}
+	for _, target := range targets {
+		out, errs, status := run.Split("chezmoi", "status", filter, "--recursive=false", target)
+		if status != 0 {
+			failed[target] = run.Failure("chezmoi status", errs, status)
+			continue
+		}
+		read(out)
+	}
+	return codes, failed
 }
 
-// Live is every managed target's state on this Mac at one moment.
-type Live map[string]string
-
-// ReadLive reads the state of every target chezmoi manages.
-func ReadLive(env *component.Env) (Live, error) {
-	managed, err := managedTargets(env)
-	if err != nil {
-		return nil, err
-	}
-	live := Live{}
-	for target := range managed {
-		live[target] = stateOf(target)
-	}
-	return live, nil
-}
-
-// Pushed is a target whose source the push changed, and its state before.
-type Pushed struct{ Path, before string }
-
-// Pushed returns target, whose source the push changed, or false for one
-// chezmoi did not manage before, when this Mac has another version of it.
-func (l Live) Pushed(env *component.Env, target string) (Pushed, bool) {
-	before, ok := l[target]
-	if !ok {
-		before = stateOf(target)
-		ok = before == "absent" || upToDate(env, target)
-	}
-	return Pushed{target, before}, ok
-}
-
-// Writes reports whether d has WriteFiles write its target.
-func Writes(d component.Decision) bool {
+// Replaces reports whether d agrees to replace its target on this Mac. Saving
+// this Mac's version in the state repo does not: an app's adopt can take only
+// part of a file. Adding a file does, since what is added can differ from it.
+func Replaces(d component.Decision) bool {
 	if d.Target == "" || d.Kind == component.Pending {
 		return false
 	}
@@ -113,137 +148,167 @@ func adds(d component.Decision) bool {
 	return isNew(d.Item) && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow
 }
 
-// RegenerateConfig runs chezmoi init when decisions have it run. When it
-// fails, WriteFiles writes nothing and no script runs.
-func (c *Component) RegenerateConfig(x component.Executor, decisions []component.Decision) {
-	if !slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Key == staleConfigKey && d.Restores() }) {
-		return
-	}
-	x.UI().Step("chezmoi init")
-	if x.Interactive("chezmoi", "init") != 0 {
-		x.Failed(apps.FilesStep, "chezmoi init failed")
-		c.configFailed = true
-	}
-}
+// failure is a target that has something to write to it, and why it was not.
+type failure struct{ target, why string }
 
-// WriteFiles writes, with one chezmoi apply, the targets of decisions, which
-// can be apps' too, and those pushed. It leaves, and records as failed, each
-// that was edited since it was shown, or since before the push, and each that
-// chezmoi no longer manages.
-func (c *Component) WriteFiles(x component.Executor, env *component.Env, decisions []component.Decision, pushed []Pushed) {
-	type file struct {
-		path, before string
-		merged       bool
+// ToWrite returns the targets to write, given the decisions that replace
+// theirs, and those that can't be.
+func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (targets []string, failed []failure, err error) {
+	ignoring, err := apps.IgnoredFiles(env)
+	if err != nil {
+		return nil, nil, err
 	}
-	var files []file
-	for _, d := range decisions {
-		files = append(files, file{d.Target, c.shown[d.Target], d.Outcome.Repo == component.RepoMerged})
+	managed, err := managedTargets(env, onlyFiles)
+	if err != nil {
+		return nil, nil, err
 	}
-	for _, p := range pushed {
-		files = append(files, file{path: p.Path, before: p.before})
-	}
-	if len(files) == 0 {
-		return
-	}
-	notRun := func() {
-		for _, f := range files {
-			x.NotRun(apps.FileStep(env, f.path))
+	manages := map[string]bool{}
+	var agreed []string
+	for _, d := range replacing {
+		agreed = append(agreed, d.Target)
+		if adds(d) {
+			agreed = append(agreed, c.newFiles[d.Target].targets...)
 		}
 	}
-	if c.configFailed {
-		notRun()
-		return
+	candidates := slices.Clone(agreed)
+	for _, target := range managed {
+		manages[target] = true
+		if !ignoring[target] && !c.differed[target] && !slices.Contains(agreed, target) {
+			candidates = append(candidates, target)
+		}
 	}
-	managed, err := managedTargets(env)
-	if err != nil {
-		x.FailedStep(apps.FilesStep, err.Error())
-		notRun()
-		return
-	}
-	var targets []string
-	name := func(target string) {
-		if managed[target] && !slices.Contains(targets, target) {
+	codes, unknown := statuses(env, onlyFiles, candidates)
+	for _, target := range candidates {
+		isAgreed := slices.Contains(agreed, target)
+		before, known := c.snapshot[target]
+		code, differs := codes[target]
+		switch {
+		case slices.Contains(targets, target):
+		case !manages[target]:
+			// chezmoi no longer manages what it was to delete, once it is gone.
+			if paths.Exists(target) || before == absent {
+				failed = append(failed, failure{target, "chezmoi no longer manages it, so it is left as it is"})
+			}
+		case unknown[target] != "":
+			failed = append(failed, failure{target, unknown[target]})
+		case !differs:
+			// chezmoi apply changes nothing, but has chezmoi record it as
+			// written, without which its next change in the state repo reads as
+			// a conflict with this Mac's own file.
+			if isAgreed || !known {
+				targets = append(targets, target)
+			}
+		case !isAgreed && (!known && stateOf(target) != absent || code[1] == 'D' || paths.IsDir(target) && !repoHasDirectory(target)):
+			// This Mac's own version, or a deletion, that no one was asked about.
+		case c.unsaved[target] || c.edited(target):
+			if isAgreed || !c.repoUnchanged(target) {
+				failed = append(failed, failure{target, "it was edited while resolve ran, so it is left as it is"})
+			}
+		default:
 			targets = append(targets, target)
 		}
 	}
-	var writing []file
-	for _, f := range files {
-		if c.unsaved[f.path] || stateOf(f.path) != f.before && !madeDirectory(f.path, f.before) {
-			// What chezmoi was to delete, and is gone, it no longer manages.
-			done := stateOf(f.path) == "absent"
-			if managed[f.path] {
-				done = upToDate(env, f.path)
+	// chezmoi fails on a file whose directory is neither there nor named.
+	for _, target := range slices.Clone(targets) {
+		for dir := filepath.Dir(target); strings.HasPrefix(dir, env.Home+"/") && stateOf(dir) == absent; dir = filepath.Dir(dir) {
+			if manages[dir] && !slices.Contains(targets, dir) {
+				targets = append(targets, dir)
 			}
-			if !done {
-				x.FailedStep(apps.FileStep(env, f.path), editedMeanwhile)
-				continue
-			}
-		} else if !managed[f.path] {
-			x.FailedStep(apps.FileStep(env, f.path), "chezmoi no longer manages it, so it is left as it is")
-			continue
-		}
-		writing = append(writing, f)
-		name(f.path)
-		for _, target := range c.newFiles[f.path].targets {
-			name(target)
-		}
-		// chezmoi fails on a file whose directory is neither there nor named.
-		for dir := filepath.Dir(f.path); strings.HasPrefix(dir, env.Home+"/") && stateOf(dir) == "absent"; dir = filepath.Dir(dir) {
-			name(dir)
 		}
 	}
-	failed := map[string]bool{}
-	if len(targets) > 0 {
-		x.UI().Step(apps.FilesStep)
-		// Not recursive: what a directory holds can be skipped or ignored.
-		if x.Interactive("chezmoi", append(append([]string{"apply", "--force", "--recursive=false"}, targets...), "--keep-going")...) != 0 {
-			failed = c.unwrittenOf(x, env, targets)
-		}
-	}
-	for _, f := range writing {
-		if f.merged && !failed[f.path] {
-			fmt.Fprintln(x.Out(), "Merged both sides' edits into "+f.path)
-		}
-	}
+	return targets, failed, nil
 }
 
-// madeDirectory reports whether target, a directory of the state repo's that
-// was absent before, has been made since, as writing one of this Mac's own
-// files in it does. chezmoi then changes only its mode.
-func madeDirectory(target, before string) bool {
-	if before != "absent" || !paths.IsDir(target) {
-		return false
+// WriteFiles writes the targets ToWrite returns with one chezmoi apply, and
+// returns, by path, those that have something to write to them and were not
+// written, each recorded as failed.
+func (c *Component) WriteFiles(x component.Executor, env *component.Env, replacing []component.Decision) map[string]bool {
+	unwritten := map[string]bool{}
+	targets, failed, err := c.ToWrite(env, replacing)
+	if err != nil {
+		x.FailedStep(filesStep, err.Error())
+		for _, d := range replacing {
+			x.NotRun(FileStep(env, d.Target))
+			unwritten[d.Target] = true
+		}
+		return unwritten
 	}
-	source, status := run.Output("chezmoi", "source-path", target)
-	return status == 0 && paths.IsDir(source)
-}
-
-// unwrittenOf records as failed, and returns, those of targets that a chezmoi
-// apply which failed did not write.
-func (c *Component) unwrittenOf(x component.Executor, env *component.Env, targets []string) map[string]bool {
-	failed := map[string]bool{}
-	managed, err := managedTargets(env)
+	for _, f := range failed {
+		x.FailedStep(FileStep(env, f.target), f.why)
+		unwritten[f.target] = true
+	}
+	if len(targets) == 0 {
+		return unwritten
+	}
+	x.UI().Step(filesStep)
+	// Not recursive: what a directory holds can be skipped or ignored.
+	if x.Interactive("chezmoi", append(append([]string{"apply", "--force", "--recursive=false"}, targets...), "--keep-going")...) == 0 {
+		return unwritten
+	}
+	if managed, err := managedTargets(env, onlyFiles); err == nil {
+		// What it deleted, it no longer manages.
+		targets = slices.DeleteFunc(targets, func(target string) bool { return !slices.Contains(managed, target) })
+	}
+	codes, unknown := statuses(env, onlyFiles, targets)
+	shown := false
 	for _, target := range targets {
-		if err == nil && !managed[target] && stateOf(target) == "absent" || upToDate(env, target) {
+		if codes[target] != "" || unknown[target] != "" {
+			x.Failed(FileStep(env, target), "it failed")
+			unwritten[target], shown = true, true
+		}
+	}
+	if !shown {
+		x.Failed(filesStep, "it failed, though every file is as it should be")
+	}
+	return unwritten
+}
+
+// filesStep is the step that writes the files.
+const filesStep = "chezmoi apply"
+
+// FileStep names the writing of the file at path, among what failed or was not
+// run.
+func FileStep(env *component.Env, path string) string {
+	return filesStep + " " + component.Tilde(env.Home, path)
+}
+
+// RunScripts runs each of chezmoi's scripts that is pending, as a step of its
+// own, but for those the last Check found that decisions do not run. It
+// returns, by path, those that failed and were not pending then, which the
+// state repo's new commit made so.
+func (c *Component) RunScripts(x component.Executor, env *component.Env, decisions []component.Decision) map[string]bool {
+	failed := map[string]bool{}
+	scripts, err := managedTargets(env, onlyScripts)
+	if err != nil {
+		x.FailedStep("chezmoi's scripts", err.Error())
+		return failed
+	}
+	codes, unknown := statuses(env, onlyScripts, scripts)
+	for _, script := range scripts {
+		chosen := slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Run && d.Target == script })
+		if codes[script] == "" && unknown[script] == "" || c.differed[script] && !chosen {
 			continue
 		}
-		failed[target] = true
-		x.Failed(apps.FileStep(env, target), "it failed")
-	}
-	if len(failed) == 0 {
-		x.Failed(apps.FilesStep, "it failed on at least one of "+strings.Join(targets, ", "))
+		if x.LoggedStep(component.Tilde(env.Home, script), "chezmoi", "apply", "--force", script) != 0 && !c.differed[script] {
+			failed[script] = true
+		}
 	}
 	return failed
 }
 
-// RunScripts runs each of targets, chezmoi's scripts, as a step of its own,
-// with prefix before its name.
-func (c *Component) RunScripts(x component.Executor, env *component.Env, prefix string, targets []string) {
-	for _, target := range targets {
-		if c.configFailed {
-			x.NotRun(apps.FileStep(env, target))
-			continue
-		}
-		x.LoggedStep(prefix+component.Tilde(env.Home, target), "chezmoi", "apply", "--force", target)
-	}
+// ConfigStale reports whether chezmoi's config was rendered from an older
+// config template, as chezmoi status warns even when it then fails.
+func ConfigStale() bool {
+	out, _ := run.Capture(nil, "chezmoi", "status", onlyScripts)
+	return slices.ContainsFunc(strings.Split(out, "\n"), warnsOfStaleConfig)
 }
+
+// warnsOfStaleConfig reports whether a line chezmoi printed is its warning of
+// a config rendered from an older template, which newer versions of it start
+// with their name.
+func warnsOfStaleConfig(line string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(line, "chezmoi: "), "warning: config file template has changed")
+}
+
+// LeaveConfig keeps a stale config out of what later Checks find.
+func (c *Component) LeaveConfig() { c.configLeft = true }

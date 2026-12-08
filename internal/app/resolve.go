@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
@@ -68,12 +69,14 @@ func (s *Session) resolve() int {
 	}
 	end := s.reconcile()
 	switch {
-	case !end.finished || end.nothing:
+	case !end.finished:
 		return end.status
 	case s.failedSteps() > 0:
 		s.printWarnings()
 		s.printFailures()
 		return 1
+	case end.nothing:
+		return end.status
 	}
 	s.printWarnings()
 	s.println()
@@ -91,8 +94,8 @@ type ending struct {
 }
 
 // reconcile brings this Mac and the state repo, once reached, in line. It
-// settles the commits never pushed and those the checkout lacks, and offers
-// a newer macelium, then compares the two and goes through what differs
+// settles the commits never pushed and those the checkout lacks, offers a
+// newer macelium and to regenerate a stale chezmoi config, then compares the two and goes through what differs
 // (triage). Nothing else changes before the go-ahead, and any problem found
 // before it stops the run. Then it carries out the decisions (execute).
 func (s *Session) reconcile() ending {
@@ -109,6 +112,9 @@ func (s *Session) reconcile() ending {
 		if status, stop := s.offerSelfUpgrade(""); stop {
 			return ending{status: status}
 		}
+	}
+	if !s.offerConfig() {
+		return ending{status: 1, quit: true}
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
 	_, warnings := s.diffSections()
@@ -129,6 +135,35 @@ func (s *Session) reconcile() ending {
 		return ending{status: 1}
 	}
 	return ending{finished: true}
+}
+
+// offerConfig offers chezmoi init when chezmoi's config is from an older
+// config template, since a new config changes what other files should hold.
+// Declined or failed, the run goes on with the old one. It returns false with
+// no answer, having said the run stopped.
+func (s *Session) offerConfig() bool {
+	i := slices.IndexFunc(s.components, func(c component.Component) bool { _, ok := c.(*dotfiles.Component); return ok })
+	if i < 0 || !dotfiles.ConfigStale() {
+		return true
+	}
+	const question = "Regenerate chezmoi's config?"
+	s.println("\nchezmoi's config is from an older config template. A new one can change what\nother files should be. `chezmoi init` regenerates it, and can ask questions.")
+	answer, ok := s.pickOrStop(yesNo(question, "Regenerate it", "Not now", 0))
+	if !ok {
+		return false
+	}
+	s.record(question + " " + answerWord(answer))
+	s.components[i].(*dotfiles.Component).LeaveConfig()
+	if answer != 0 {
+		return true
+	}
+	s.ui().Step("chezmoi init")
+	if s.interactive("chezmoi", "init") != 0 {
+		s.recordFailure("chezmoi init", "it failed, so files were compared using the old config")
+		return true
+	}
+	s.checkoutMoved = true
+	return true
 }
 
 // settleUnpushed asks what to do with the commits the upstream lacks, if

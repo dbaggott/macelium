@@ -72,10 +72,10 @@ func TestMergeWritesTheStateRepoThenWriteFilesWritesTheTarget(t *testing.T) {
 	rel := strings.TrimPrefix(item.Target, env.Home+"/")
 	componenttest.Stub(t, "chezmoi", `case $1 in
 managed) echo "`+rel+`" ;;
-status) cmp -s "`+item.Source+`" "$3" || echo "MM `+rel+`" ;;
+status) cmp -s "`+item.Source+`" "`+item.Target+`" || echo "MM `+rel+`" ;;
 apply) cp "`+item.Source+`" "$4" ;;
 esac`)
-	c.shown = map[string]string{item.Target: stateOf(item.Target)}
+	c.snapshot = map[string]string{item.Target: stateOf(item.Target)}
 	w := &editor{root: env.Repo}
 	merged, refused, err := c.Merge(w, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}})
 	if err != nil || len(merged) != 1 || len(refused) != 0 {
@@ -90,12 +90,12 @@ esac`)
 	// Edited meanwhile, it is left as it is.
 	componenttest.Write(t, item.Target, mac+"nine\n")
 	x := &componenttest.Executor{}
-	c.WriteFiles(x, env, merged, nil)
+	c.WriteFiles(x, env, merged)
 	if got, _ := os.ReadFile(item.Target); string(got) != mac+"nine\n" || len(x.Failure) != 1 {
 		t.Errorf("the edited target: %q, failed %q", got, x.Failure)
 	}
 	componenttest.Write(t, item.Target, mac)
-	c.WriteFiles(&componenttest.Executor{}, env, merged, nil)
+	c.WriteFiles(&componenttest.Executor{}, env, merged)
 	if got, _ := os.ReadFile(item.Target); string(got) != both {
 		t.Errorf("the target: %q", got)
 	}

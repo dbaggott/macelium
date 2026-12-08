@@ -2,7 +2,6 @@ package dotfiles
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -107,44 +106,12 @@ func TestKeepingLinesOnThisMacAddsNoLinesTheCompanionHas(t *testing.T) {
 	item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
 	componenttest.Write(t, home+"/.zshrc.local", "export A=1\nexport LATER=1\n")
 	c := New().(*Component)
-	c.shown = map[string]string{home + "/.zshrc": stateOf(home + "/.zshrc")}
+	c.snapshot = map[string]string{home + "/.zshrc": stateOf(home + "/.zshrc")}
 	if _, _, err := c.Record(nil, &component.Env{Home: home}, moving(item)); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(home + "/.zshrc.local"); string(got) != "export A=1\nexport LATER=1\n" {
 		t.Errorf("the companion is %q", got)
-	}
-}
-
-func TestDeployedKeepsOnlyManagedTargetsOfPathsUnderTheSourceDirectory(t *testing.T) {
-	home, root := t.TempDir(), t.TempDir()
-	componenttest.Write(t, filepath.Join(root, ".chezmoiroot"), "home\n")
-	componenttest.Stub(t, "chezmoi", `echo "$*" >>"`+root+`/calls"
-case $1 in
-target-path) shift; for s in "$@"; do echo "`+home+`/${s#`+root+`/home/}" | sed 's/dot_/./'; done ;;
-managed) printf '.config\n.config/mise\n.config/mise/config.toml\nrun_once_setup.sh\n' ;;
-esac`)
-	for _, p := range []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "home/run_once_setup.sh", "macos.sh"} {
-		componenttest.Write(t, filepath.Join(root, p), "x\n")
-	}
-	// home/dot_gone is a source the change set deleted.
-	got, scripts, err := Deployed(&component.Env{Home: home}, root, []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "home/dot_gone", "home/run_once_setup.sh", "macos.sh"})
-	want, wantScripts := []string{filepath.Join(home, ".config/mise/config.toml")}, []string{filepath.Join(home, "run_once_setup.sh")}
-	if err != nil || !slices.Equal(got, want) || !slices.Equal(scripts, wantScripts) {
-		t.Errorf("Deployed = %v, %v, %v; want %v, %v", got, scripts, err, want, wantScripts)
-	}
-	calls, _ := os.ReadFile(filepath.Join(root, "calls"))
-	if want := "target-path " + root + "/home/.chezmoidata.toml " + root + "/home/dot_config/mise/config.toml " + root + "/home/run_once_setup.sh\nmanaged\n"; string(calls) != want {
-		t.Errorf("calls %q, want %q", calls, want)
-	}
-}
-
-func TestDeployedRunsNoChezmoiForNoPathUnderTheSourceDirectory(t *testing.T) {
-	root := t.TempDir()
-	componenttest.Write(t, filepath.Join(root, ".chezmoiroot"), "home\n")
-	componenttest.Stub(t, "chezmoi", "exit 1")
-	if got, scripts, err := Deployed(&component.Env{Home: t.TempDir()}, root, []string{"Brewfile", "apps/x/adopt"}); err != nil || got != nil || scripts != nil {
-		t.Errorf("Deployed = %v, %v, %v", got, scripts, err)
 	}
 }
 

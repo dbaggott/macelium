@@ -1,7 +1,10 @@
 #!/bin/bash
 # Records the call. source-path names $STUB_SOURCE_PATH, status prints
-# $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED, with no
-# --include the targets $STUB_CHEZMOI_STATUS lists too, data
+# $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED. With
+# --exclude=scripts, managed adds the files $STUB_CHEZMOI_STATUS lists, and
+# status the targets in both $STUB_CHEZMOI_MANAGED and $STUB_CHEZMOI_SOURCES
+# that differ from their sources. With --include=scripts, managed prints the
+# scripts $STUB_CHEZMOI_STATUS lists. data
 # prints $STUB_CHEZMOI_DATA, else {}, diff prints $STUB_CHEZMOI_DIFF, or
 # with $STUB_CHEZMOI_DIFF_FAILS set fails, state
 # dump prints $STUB_CHEZMOI_STATE, else a state with no entries, state get
@@ -89,10 +92,21 @@ case ${1:-} in
     ;;
   status)
     if [[ -n $recheck ]]; then printf '%s' "${STUB_CHEZMOI_RECHECK:-}"; else printf '%s' "${STUB_CHEZMOI_STATUS:-}"; fi
+    if [[ ${2:-} == --exclude=scripts ]]; then
+      while IFS= read -r target; do
+        if [[ -n $target ]] && source=$(source_of "$HOME/$target" 2>/dev/null) && ! cmp -s "$source" "$HOME/$target"; then printf '\n M %s\n' "$target"; fi
+      done <<<"${STUB_CHEZMOI_MANAGED:-}"
+    fi
     ;;
   managed)
-    if [[ $# == 1 ]]; then printf '%s\n' "${STUB_CHEZMOI_STATUS:-}" | sed -n 's/^[ ADMR][ ADMR] //p'; fi
-    printf '%s' "${STUB_CHEZMOI_MANAGED:-}"
+    case ${2:-} in
+      --include=scripts) printf '%s\n' "${STUB_CHEZMOI_STATUS:-}" | sed -n 's/^[ ADMR]R //p' ;;
+      --exclude=scripts)
+        printf '%s\n' "${STUB_CHEZMOI_STATUS:-}" | sed -n 's/^[ ADMR][ ADM] //p'
+        printf '%s' "${STUB_CHEZMOI_MANAGED:-}"
+        ;;
+      *) printf '%s' "${STUB_CHEZMOI_MANAGED:-}" ;;
+    esac
     ;;
   diff)
     if [[ -n ${STUB_CHEZMOI_DIFF_FAILS:-} ]]; then
