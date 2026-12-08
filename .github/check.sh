@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI's checks, all but the end-to-end jobs, runnable locally from any
 # checkout: .github/static.sh, which names the tools it needs, the Go tests,
-# then the shell tests, tests/run.sh.
+# Macelium.app's build and checks, then the shell tests, tests/run.sh.
 # Runs every check and exits 1 if any failed, or 2 if a tool is missing.
 #
 # Usage: .github/check.sh [<git log range>]
@@ -20,6 +20,10 @@ esac
 
 echo "== go tests"
 make --no-print-directory gotest || failed+=("go tests")
+
+echo "== Macelium.app"
+# Under its own identifier: running the app registers it with Launch Services.
+{ make --no-print-directory notifier NOTIFIER_ID=dev.dnbg.macelium.check && .github/verify-notifier.sh notifier/.build/Macelium.app; } || failed+=(Macelium.app)
 
 echo "== shell tests"
 tests/run.sh || failed+=("shell tests")

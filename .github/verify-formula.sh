@@ -3,7 +3,8 @@
 # Installs the macelium formula, runs its test, starts its service, and checks
 # the launchd plist Homebrew writes for it: the hourly tick and no run on
 # load, `plan --notify`, Homebrew's bin on PATH and the drift log; and that
-# it installed the bash and zsh completions. release.yml's
+# it installed the bash and zsh completions and a Macelium.app that runs
+# (.github/verify-notifier.sh). release.yml's
 # verify job runs it on a macOS runner after writing the tap. It starts a
 # service, so it is for a runner, not for a Mac in use.
 #
@@ -74,5 +75,7 @@ for completion in "$prefix/etc/bash_completion.d/macelium" "$prefix/share/zsh/si
     failed=1
   fi
 done
+
+"$(dirname "$0")/verify-notifier.sh" "$prefix/opt/macelium/Macelium.app" || failed=1
 
 exit "$failed"

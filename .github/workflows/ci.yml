@@ -76,6 +76,12 @@ jobs:
         timeout-minutes: 10
         run: make gotest
 
+      - name: Build Macelium.app and check it
+        timeout-minutes: 10
+        run: |
+          make notifier
+          .github/verify-notifier.sh notifier/.build/Macelium.app
+
   shell-tests:
     runs-on: macos-latest
     strategy:

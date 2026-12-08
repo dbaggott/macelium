@@ -1,6 +1,6 @@
 version: 2
 
-# Builds the macOS binaries and publishes the GitHub Release, with
+# Builds the macOS binaries and Macelium.app, which needs a Mac, and publishes the GitHub Release, with
 # install.sh attached. The Homebrew formula is release.yml's: it carries a
 # service, which goreleaser's formulas are deprecated in favor of casks for,
 # and a cask cannot.
@@ -8,6 +8,7 @@ version: 2
 before:
   hooks:
     - go mod tidy
+    - make notifier
 
 builds:
   - id: macelium
@@ -25,6 +26,8 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
+      - src: notifier/.build/Macelium.app
+        dst: Macelium.app
 
 checksum:
   name_template: checksums.txt

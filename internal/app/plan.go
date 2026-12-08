@@ -8,7 +8,6 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/reconcile"
-	"github.com/dbaggott/macelium/internal/run"
 )
 
 // checkTable returns each check that ran, in the order plan prints them:
@@ -179,20 +178,6 @@ func (s *Session) printPlan() {
 	s.println(line)
 }
 
-// notify posts a macOS notification, returning why it failed, on one line
-// for the run's log line.
-func notify(title, message string) (string, bool) {
-	out, status := run.Capture(nil, "osascript",
-		"-e", "on run argv",
-		"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
-		"-e", "end run",
-		title, message)
-	if status == 0 {
-		return "", true
-	}
-	return detailLine(run.Failure("osascript", out, status)), false
-}
-
 // notification returns the notification plan --notify posts for what it
 // found, with the title "" for none.
 func (s *Session) notification() (title, message string) {
@@ -258,12 +243,7 @@ func (s *Session) failedSections() []string {
 func (s *Session) printLogLine() {
 	notified, notifyDetail := "no", ""
 	if title, message := s.notification(); title != "" {
-		var ok bool
-		if notifyDetail, ok = notify(title, message); ok {
-			notified = "yes"
-		} else {
-			notified = "failed"
-		}
+		notified, notifyDetail = notify(title, message)
 	}
 	line, errors := timestamp(), ""
 	if s.manifestFailed {
@@ -379,5 +359,6 @@ func (s *Session) Plan(notifyMode bool) int {
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
 	s.printPlan()
+	s.noteNotificationsOff()
 	return s.planStatus()
 }

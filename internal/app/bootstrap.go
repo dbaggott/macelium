@@ -186,8 +186,17 @@ func (s *Session) connect() bool {
 // Bootstrap sets up this Mac from the checkout of an existing state repo: it
 // reaches the repo, signing in to GitHub when pushing needs that, connects
 // this Mac to it, starts the drift check, then runs what apply runs
-// (reconcile). setup has offered a newer macelium already.
+// (reconcile). setup has offered a newer macelium already. A run that
+// exits 0 ends by asking to allow notifications.
 func (s *Session) Bootstrap(checkout string) int {
+	status := s.bootstrap(checkout)
+	if status == 0 {
+		s.askToNotify()
+	}
+	return status
+}
+
+func (s *Session) bootstrap(checkout string) int {
 	s.selfOffered = true
 	if !s.openCheckout(checkout) {
 		return 1

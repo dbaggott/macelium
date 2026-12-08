@@ -153,8 +153,8 @@ func (s *Session) printWarnings() {
 	}
 }
 
-// printOutcome prints how a command ended with the warnings' count, as its
-// last line.
+// printOutcome prints how a command ended with the warnings' count, as the
+// last line but any about notifications.
 func (s *Session) printOutcome(outcome string) {
 	line := outcome + "."
 	switch n := len(s.warnings); n {

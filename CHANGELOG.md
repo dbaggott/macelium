@@ -13,6 +13,16 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.59.0
+
+- Notifications come from Macelium, with its own name and icon, instead of
+  Script Editor, and each replaces the last.
+- macOS asks once whether to allow them, at the end of `setup` or the next
+  `apply`. Until then they come from Script Editor, as before.
+- Turn them on or off in System Settings > Notifications. While they are off,
+  macelium posts nothing, the drift check's log line has `notified=off`, and
+  `plan`, `apply` and `setup` say so.
+
 ## 0.58.0
 
 - `setup` with no state repo creates one with almost nothing in it, pushes it,
