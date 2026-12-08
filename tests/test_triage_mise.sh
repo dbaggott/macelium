@@ -56,9 +56,9 @@ test_triage_mise_adopts_a_missing_runtime_for_all_macs_in_its_source_then_conver
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── mise ─" "── mise tool go ─" "Install 1.23  r" "Remove from state  m" "Ignore on this Mac  i" "── Ready to apply" \
-    "Remove from state" "mise: go" "Commit this and push it" "Bringing this Mac's dotfiles in line with what was published" "Changes applied"
+    "Remove from state" "mise: go" "Commit this and push it" "chezmoi apply" "Changes applied"
   assert_order "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) go@1.23" \
-    "chezmoi apply --force $(shared_config)"
+    "chezmoi apply --force --recursive=false $(shared_config)"
   assert_not_contains "$STUB_LOG" "re-add"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -242,7 +242,7 @@ test_triage_mise_leaves_a_replaced_runtime_uninstalled_on_all_macs_removing_the_
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_contains "$STUB_LOG" "mise -C $HOME unuse --no-prune --path $(shared_source) node@20"
-  assert_contains "$STUB_LOG" "chezmoi apply --force $(shared_config)"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $(shared_config)"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/mise/config.toml) == $'[tools]\ngo = "1.23"' ]] ||

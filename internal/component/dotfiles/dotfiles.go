@@ -290,7 +290,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			}
 			shown = append(shown, component.Shown{ID: it.Key, Item: it})
 		}
-		if strings.HasPrefix(line, "warning: config file template has changed") {
+		if strings.HasPrefix(strings.TrimPrefix(line, "chezmoi: "), "warning: config file template has changed") {
 			c.configStale = true
 		}
 	}

@@ -195,7 +195,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, decisio
 	if len(targets) > 0 {
 		x.UI().Step(apps.FilesStep)
 		// Not recursive: what a directory holds can be skipped or ignored.
-		if x.Interactive("chezmoi", append([]string{"apply", "--force", "--recursive=false", "--keep-going"}, targets...)...) != 0 {
+		if x.Interactive("chezmoi", append(append([]string{"apply", "--force", "--recursive=false"}, targets...), "--keep-going")...) != 0 {
 			failed = c.unwrittenOf(x, env, targets)
 		}
 	}

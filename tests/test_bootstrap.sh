@@ -255,7 +255,7 @@ test_bootstrap_runs_each_script_as_a_step_of_its_own_after_the_files() {
   # apply line for each fragment.
   local applies
   applies=$(grep "^chezmoi apply" "$STUB_LOG")
-  [[ $applies == "chezmoi apply --force --exclude scripts --keep-going"$'\n'"chezmoi apply --force $HOME/.local/run once/setup.sh"$'\n'"chezmoi apply --force $HOME/.local/other.sh" ]] ||
+  [[ $applies == "chezmoi apply --force --recursive=false $HOME/.zshrc --keep-going"$'\n'"chezmoi apply --force $HOME/.local/run once/setup.sh"$'\n'"chezmoi apply --force $HOME/.local/other.sh" ]] ||
     fail "the apply lines are:"$'\n'"$applies"
   assert_order "$out" "==> ~/.local/run once/setup.sh" "==> ~/.local/other.sh" "Setup complete"
 }
@@ -274,7 +274,7 @@ test_bootstrap_runs_the_scripts_after_the_files_fail() {
   export STUB_CHEZMOI_STATUS=$' A .zshrc\n R .local/first.sh\n' STUB_CHEZMOI_APPLY_FAILS=1
   run_tty r r y -- "$harness" __bootstrap "$state"
   assert_status 1
-  assert_order "$STUB_LOG" "chezmoi apply --force --exclude scripts" "chezmoi apply --force $HOME/.local/first.sh"
+  assert_order "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.zshrc" "chezmoi apply --force $HOME/.local/first.sh"
 }
 
 test_bootstrap_goes_on_past_upgrades_that_fail_with_no_homebrew_item_chosen() {

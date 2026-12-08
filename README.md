@@ -164,7 +164,7 @@ None of these choices take effect until you confirm the summary at the end, and 
 
 1. **The state repo:** You review one commit, and it is pushed. If you decline it, decline an edit it needs, or the push fails, the run stops with nothing on this Mac changed.
 2. **This Mac's records:** What you ignore, and what you keep on this Mac only. If one can't be written, the run stops before it installs or changes anything else, and lists what it didn't run.
-3. **This Mac:** Installs, files, settings and hooks. One failure doesn't stop the rest. What failed is listed at the end, with anything not run because it needed that, such as an app's `after-apply` hook when the package of the same name didn't install. The exit status is 1, and the next `resolve` asks about it again.
+3. **This Mac:** Every file, then chezmoi scripts, packages, tools, settings and hooks. A file edited since you were asked about it is left as it is. One failure doesn't stop the rest. What failed is listed at the end, with anything not run because it needed that, such as an app's `after-apply` hook when the package of the same name didn't install. The exit status is 1, and the next `resolve` asks about it again.
 
 Before the summary, macelium checks that macOS lets your terminal change the apps you chose to have Homebrew take over. If not, grant it App Management, or skip those apps. One question can come after the summary: when this Mac's copy of an app looks like the same version as Homebrew's, `resolve` has Homebrew take it over without asking, and if Homebrew refuses, asks then whether to replace it, ignore it or skip it. Each run's decisions and output are logged to `~/Library/Logs/macelium-resolve.log`.
 

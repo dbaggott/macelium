@@ -73,7 +73,7 @@ func TestMergeWritesTheStateRepoThenWriteFilesWritesTheTarget(t *testing.T) {
 	componenttest.Stub(t, "chezmoi", `case $1 in
 managed) echo "`+rel+`" ;;
 status) cmp -s "`+item.Source+`" "$3" || echo "MM `+rel+`" ;;
-apply) cp "`+item.Source+`" "$5" ;;
+apply) cp "`+item.Source+`" "$4" ;;
 esac`)
 	c.shown = map[string]string{item.Target: stateOf(item.Target)}
 	w := &editor{root: env.Repo}

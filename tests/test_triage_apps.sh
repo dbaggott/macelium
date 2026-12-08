@@ -305,9 +305,8 @@ test_triage_apps_using_the_repos_version_in_each_section_with_a_listed_target_na
   export STUB_CHEZMOI_STATUS=$'MM .config/app/greeting\nMM .other\n'
   run_tty r r y -- "$tool" resolve
   assert_status 0
-  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.other"
-  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.config/app/greeting"
-  if grep -qx 'chezmoi apply --force' "$STUB_LOG"; then fail "chezmoi apply ran over every target"; fi
+  [[ $(grep '^chezmoi apply' "$STUB_LOG") == "chezmoi apply --force --recursive=false $HOME/.other $HOME/.config/app/greeting --keep-going" ]] ||
+    fail "applied: $(grep '^chezmoi apply' "$STUB_LOG")"
 }
 
 test_example_app_has_the_protocols_scripts_and_the_contract1_fixture_does_not() {

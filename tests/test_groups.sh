@@ -126,7 +126,7 @@ installs_every_file() {
   run_as r y
   assert_status 0
   assert_order "$out" "In state, not on this Mac (3)" "/.a " "/.b " "/.c " "Add all 3 to this Mac  r" "── Ready to apply"
-  assert_contains "$STUB_LOG" "chezmoi apply --force --exclude scripts"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.a $HOME/.b $HOME/.c --keep-going"
 }
 test_groups_one_answer_adds_every_file_this_mac_lacks() { in_both installs_every_file; }
 
