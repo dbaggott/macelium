@@ -2,6 +2,8 @@
 # What setup starts a new state repo with, in an empty repo on a host other
 # than GitHub.
 
+url=https://git.example.org/me/new
+
 # A Mac whose gh is signed in as $STUB_GH_USER, a gh api user reply, when that
 # is set, and else signed out. The new state repo's checkout goes to $repo.
 starter_mac() {
@@ -9,7 +11,7 @@ starter_mac() {
   # Not ~/.gitconfig, for a Mac that has none.
   export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git init -q --bare -b main "$sandbox/new.git"
-  git config --global url."file://$sandbox/new.git".insteadOf https://git.example.org/me/new
+  git config --global url."file://$sandbox/new.git".insteadOf "$url"
   cat >"$sandbox/bin/gh" <<'STUB'
 #!/bin/bash
 [[ -n ${STUB_GH_USER:-} ]] || exit 1
@@ -29,7 +31,7 @@ git_user() {
 }
 
 # Takes the answers from the git name on. Runs setup, its bootstrap stubbed.
-start() { run_tty "$down" https://git.example.org/me/new '' "$@" -- macelium-setup; }
+start() { run_tty "$down" "$url" '' "$@" -- macelium-setup; }
 
 starter_files=$'.chezmoiroot\nBrewfile\nhome/.chezmoi.toml.tmpl\nhome/.chezmoidata.toml\nmacelium.conf\nmacos.sh'
 
@@ -41,7 +43,7 @@ test_starter_commit_holds_only_what_macelium_needs_and_names_this_mac() {
   start '' ''
   assert_status 0
   assert_order "$out" "Your git name and email, for macelium's commits and the git config your Macs share." \
-    "No secrets detected in the staged changes." "==> Pushing $repo to https://git.example.org/me/new" "✔ https://git.example.org/me/new is ready." \
+    "No secrets detected in the staged changes." "==> Pushing $repo to $url" "✔ $url is ready." \
     "Next, choose what goes in it. Nothing on this Mac changes until you say go ahead," "and everything is scanned for secrets before it's committed." \
     "==> Setting up this Mac from $repo"
   assert_not_contains "$out" "Commit this and push it"
@@ -80,7 +82,7 @@ test_starter_a_run_ended_before_the_push_is_picked_up_with_no_review() {
     [[ -z $(git --git-dir="$sandbox/new.git" for-each-ref) ]] || fail "it pushed"
     [[ $ended == push ]] || cp "$sandbox/gitleaks" "$sandbox/bin/gitleaks"
     rm -f "$sandbox/new.git/hooks/pre-receive"
-    run_tty "$down" https://git.example.org/me/new -- macelium-setup
+    run_tty "$down" "$url" -- macelium-setup
     assert_status 0
     assert_order "$out" "Found a state repo not pushed yet at $repo." "✔ $repo already holds the new state repo" "==> Setting up this Mac from $repo"
     assert_not_contains "$out" "Git name"
@@ -96,12 +98,12 @@ test_starter_picked_up_with_anything_more_is_reviewed() {
   git_user
   export STUB_CHEZMOI_DATA='{"git_name": "Git Name", "git_email": "git@example.com"}'
   local change
-  for change in "echo x >notes" "echo 'brew \"jq\"' >>Brewfile"; do
+  for change in "echo x >notes" "echo 'host = \"work\"' >>home/.chezmoidata.toml" "echo 'brew \"jq\"' >>Brewfile"; do
     rm -rf "$repo"
     STUB_GITLEAKS_FAILS=1 start '' ''
     assert_status 1
     (cd "$repo" && eval "$change")
-    run_tty "$down" https://git.example.org/me/new --after "Commit this and push it" n -- macelium-setup
+    run_tty "$down" "$url" --after "Commit this and push it" n -- macelium-setup
     assert_status 0
     assert_contains "$out" "Nothing was committed or pushed."
     [[ -z $(git --git-dir="$sandbox/new.git" for-each-ref) ]] || fail "it pushed"
@@ -112,14 +114,27 @@ test_starter_picked_up_with_anything_more_is_reviewed() {
 test_starter_goes_into_an_empty_repo_named_as_an_argument_and_is_picked_up_there() {
   starter_mac
   git_user
-  STUB_GITLEAKS_FAILS=1 run_tty '' '' -- macelium-setup https://git.example.org/me/new
+  STUB_GITLEAKS_FAILS=1 run_tty '' '' -- macelium-setup "$url"
   assert_status 1
   export STUB_CHEZMOI_DATA='{"git_name": "Git Name", "git_email": "git@example.com"}'
-  run_tty -- macelium-setup https://git.example.org/me/new
+  run_tty -- macelium-setup "$url"
   assert_status 0
   assert_contains "$out" "✔ $repo already holds the new state repo"
   [[ $(git --git-dir="$sandbox/new.git" ls-tree -r --name-only HEAD) == "$starter_files" ]] || fail "pushed: $(git --git-dir="$sandbox/new.git" ls-tree -r --name-only HEAD)"
   assert_contains "$STUB_LOG" "Setting up this Mac from $repo tty=yes"
+}
+
+test_starter_refuses_a_clone_made_while_the_repo_was_empty_once_it_is_not() {
+  starter_mac
+  git clone -q "$url" "$repo" 2>/dev/null
+  git clone -q "$url" "$sandbox/other" 2>/dev/null
+  touch "$sandbox/other/macelium.conf"
+  git -C "$sandbox/other" add -A
+  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -m other
+  git -C "$sandbox/other" push -q
+  run_tty -- macelium-setup "$url"
+  assert_status 1
+  assert_contains "$out" "stopped: $repo was made while $url was empty, and has none of its commits"
 }
 
 test_starter_defaults_to_the_git_config_before_gh() {
@@ -157,6 +172,7 @@ test_starter_asks_with_no_default_when_neither_names_one() {
 
 test_starter_with_no_answer_writes_nothing() {
   starter_mac
+  git_user
   local answer
   for answer in "$eof" "Part$eof$eof"; do
     start --after "Git name" "$answer" "$eof"

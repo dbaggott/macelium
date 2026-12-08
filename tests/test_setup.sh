@@ -645,6 +645,7 @@ test_setup_guided_confirms_an_empty_public_github_repo_before_using_it() {
   assert_status 0
   assert_contains "$out" "Found https://github.com/me/macelium-state, with nothing in it yet."
   assert_contains "$out" "Use it as your state repo?"
+  assert_contains "$out" "me/macelium-state is public: anyone can read it, and it reveals your Mac's configuration."
   assert_order "$STUB_LOG" "gh auth login" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_not_contains "$STUB_LOG" "gh repo create"
   assert_pushed "$sandbox/github/me/macelium-state.git"

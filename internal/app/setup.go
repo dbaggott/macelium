@@ -505,6 +505,9 @@ func (u *setup) cloneAndBootstrap(cloned bool) int {
 			u.unpushed = u.path
 			return u.createStateRepo(false)
 		}
+		u.printStopped(u.path+" was made while "+u.name+" was empty, and has none of its commits",
+			"Move it somewhere else or delete it, then run macelium setup again, which clones "+u.name+" afresh.")
+		return 1
 	}
 	return u.setUpFromPath()
 }
@@ -615,6 +618,10 @@ func (u *setup) createStateRepo(create bool) int {
 	} else if blocked := pushBlocked(u.url, branchAt(u.path)); blocked != nil {
 		u.stopBlocked(blocked, "Nothing was pushed. Fix the repo, then run macelium setup again.")
 		return 1
+	}
+
+	if !create && u.public {
+		u.ui().Warn(u.name + " is public: anyone can read it, and it reveals your Mac's configuration.")
 	}
 
 	var author *staterepo.Author

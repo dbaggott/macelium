@@ -565,6 +565,24 @@ test_bootstrap_quit_during_the_questions_leaves_the_drift_check_running() {
   assert_contains "$out" "This Mac is connected to state. Run \`macelium apply\` to go on."
 }
 
+# The first try fails, as before its tap is trusted.
+test_bootstrap_tries_a_drift_check_it_could_not_start_again_at_the_end() {
+  make_state macelium.conf $'contract 1\n' Brewfile "$own_line"$'\n'
+  mv "$sandbox/bin/brew" "$sandbox/bin/real-brew"
+  cat >"$sandbox/bin/brew" <<'STUB'
+#!/bin/bash
+if [[ $* == "bundle --file=-" && ! -e $STUB_LOG.tried ]]; then
+  touch "$STUB_LOG.tried"
+  exit 1
+fi
+exec real-brew "$@"
+STUB
+  chmod +x "$sandbox/bin/brew"
+  run_tty -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$out" "macelium will check for drift in the background." "Setup complete"
+}
+
 test_bootstrap_promises_no_drift_check_it_did_not_start() {
   make_state macelium.conf $'contract 1\n' Brewfile "$own_line"$'\n'
   STUB_BREW_BUNDLE_FAILS=1 run_tty -- "$harness" __bootstrap "$state"
@@ -599,6 +617,6 @@ test_setup_goes_on_past_its_own_line_and_a_failed_bundle_to_brewfile_local() {
   chezmoi_config "$state"
   run_tty p --after "Set it up again from there" '' --after "── Homebrew upgrades" u y -- "$tool" setup
   assert_status 1
-  assert_order "$out" "── Failed (3)" "Starting macelium's drift check: the bundle failed" "brew bundle, the state repo's Brewfile: the bundle failed" \
-    "brew bundle, this machine's Brewfile.local: the bundle failed"
+  assert_order "$out" "── Failed (3)" "brew bundle, the state repo's Brewfile: the bundle failed" \
+    "brew bundle, this machine's Brewfile.local: the bundle failed" "Starting macelium's drift check: the bundle failed"
 }

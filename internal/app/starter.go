@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component/brew"
@@ -20,17 +21,13 @@ import (
 
 // askValue asks on the terminal, again while the reply and the default are
 // both empty, and returns the reply, or the default for an empty one.
-// End-of-file on an empty reply gives the default, and fails when there is
-// none; after a partly typed reply, it fails.
+// It fails at end-of-file.
 func askValue(question, def string) (string, bool) {
 	for {
 		answer, ok := term.Prompt(ui.Prompt(question, def))
 		if !ok {
 			term.WriteTTY("\n")
-			if answer != "" || def == "" {
-				return "", false
-			}
-			answer = def
+			return "", false
 		}
 		if answer == "" {
 			answer = def
@@ -81,8 +78,9 @@ func (s *Session) askAuthor() (*staterepo.Author, bool) {
 // starterFile is a file of a new state repo, by its path there.
 type starterFile struct{ path, content string }
 
-// starterData is the starter file that holds the git name and email.
-const starterData = "home/.chezmoidata.toml"
+// authorLine matches each line of a starter file that gives the git name or
+// email.
+var authorLine = regexp.MustCompile(`(?m)^(git_name|git_email) = "(?:[^"\\]|\\.)*"$`)
 
 // starterFiles returns a new state repo's files, macelium.conf last, so that
 // a checkout that has it has them all.
@@ -92,7 +90,7 @@ func starterFiles(author staterepo.Author) []starterFile {
 		{"Brewfile", brew.SelfLine + "\n"},
 		{"macos.sh", "# The macOS settings every machine has, a declaration a line:\n# https://github.com/dbaggott/macelium#configuration-reference\n"},
 		{"home/.chezmoi.toml.tmpl", "{{- /* macelium finds the state repo through chezmoi source-path, so the\n       config names this checkout as chezmoi's source. */ -}}\nsourceDir = {{ .chezmoi.workingTree | quote }}\n"},
-		{starterData, "# Values every machine shares, which templates read as {{ .git_name }}\n# and {{ .git_email }}. One machine's differences go in ~/.gitconfig.local and\n# ~/.zshrc.local, never here.\ngit_name = " + settings.Quote(author.Name) + "\ngit_email = " + settings.Quote(author.Email) + "\n"},
+		{"home/.chezmoidata.toml", "# Values every machine shares, which templates read as {{ .git_name }}\n# and {{ .git_email }}. One machine's differences go in ~/.gitconfig.local and\n# ~/.zshrc.local, never here.\ngit_name = " + settings.Quote(author.Name) + "\ngit_email = " + settings.Quote(author.Email) + "\n"},
 		{"macelium.conf", fmt.Sprintf("# The manifest: https://github.com/dbaggott/macelium#configuration-reference\ncontract %d\n", KnownContract)},
 	}
 }
@@ -127,9 +125,10 @@ func onlyStarter(path string) bool {
 		return false
 	}
 	have := strings.FieldsFunc(listed, func(r rune) bool { return r == 0 })
+	anyAuthor := func(content string) string { return authorLine.ReplaceAllString(content, "$1") }
 	want := map[string]string{}
 	for _, f := range starterFiles(staterepo.Author{}) {
-		want[f.path] = f.content
+		want[f.path] = anyAuthor(f.content)
 	}
 	for _, file := range have {
 		content, ok := want[file]
@@ -137,7 +136,7 @@ func onlyStarter(path string) bool {
 			return false
 		}
 		got, err := os.ReadFile(filepath.Join(path, file))
-		if err != nil || file != starterData && string(got) != content {
+		if err != nil || anyAuthor(string(got)) != content {
 			return false
 		}
 	}

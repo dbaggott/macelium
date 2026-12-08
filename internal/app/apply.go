@@ -88,7 +88,7 @@ type ending struct {
 // before it stops the run. Then it carries out the decisions (execute).
 func (s *Session) reconcile() ending {
 	if status, ok := s.settleUnpushed(); !ok {
-		return ending{status: status}
+		return ending{status: status, quit: s.unanswered}
 	}
 	if err := s.updateCheckout(); err != nil {
 		return ending{status: s.stopBefore(err)}

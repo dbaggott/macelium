@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component/brew"
@@ -228,8 +229,11 @@ func (s *Session) failedSteps() int {
 }
 
 // startDriftCheck starts macelium's drift check, through the state repo's
-// entry for it. One it can't start is recorded, and the run goes on.
+// entry for it. One it can't start is recorded, in place of an earlier try's
+// failure, and the run goes on.
 func (s *Session) startDriftCheck() {
+	const step = "Starting macelium's drift check"
+	s.stepResults = slices.DeleteFunc(s.stepResults, func(r stepResult) bool { return r.name == step })
 	if !paths.Exists(s.stateBrewfile) {
 		return
 	}
@@ -237,12 +241,16 @@ func (s *Session) startDriftCheck() {
 	started, err := brew.StartSelfService(s.executor(), s.env())
 	s.driftCheckStarted = started
 	if err != nil && s.failedSteps() == failed {
-		s.recordFailure("Starting macelium's drift check", err.Error())
+		s.recordFailure(step, err.Error())
 	}
 }
 
-// finishSetup lists the manual steps and says how setup ended.
+// finishSetup lists the manual steps and says how setup ended. A drift check
+// not started yet is tried again, since the run may have brought what it needs.
 func (s *Session) finishSetup() int {
+	if !s.driftCheckStarted {
+		s.startDriftCheck()
+	}
 	s.ui().Rule("Manual steps")
 	for _, line := range s.remaining() {
 		s.println("  - " + line)
