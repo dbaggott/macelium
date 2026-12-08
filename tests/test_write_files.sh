@@ -425,3 +425,23 @@ test_write_files_holds_the_hooks_when_chezmoi_cannot_list_the_files() {
   assert_status 1
   assert_not_contains "$STUB_LOG" "two hook ran"
 }
+
+# The file goes to the state repo as it was shown, so the tool's removal, which
+# chezmoi would undo, waits for a run that finds it there.
+test_write_files_leaves_a_tool_undecided_when_its_config_is_added_in_the_same_run() {
+  mac home/dot_keep $'x\n'
+  real_mise
+  mkdir -p "$HOME/.config/mise"
+  printf '[tools]\ngo = "1.23"\nzig = "0.9"\n' >"$HOME/.config/mise/config.toml"
+  installed_tool zig 0.9
+  run_tty m l y y -- "$tool" resolve
+  assert_order "$out" "Not removed: go 1.23 not installed" \
+    "~/.config/mise/config.toml is now in the state repo. Run \`macelium resolve\` again to remove go there." "left undecided: go 1.23 not installed"
+  assert_file .config/mise/config.toml $'[tools]\ngo = "1.23"\nzig = "0.9"'
+  assert_not_contains "$STUB_LOG" "mise -C $HOME install"
+  assert_not_contains "$STUB_LOG" "unuse"
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "Remove from state  m"
+  assert_file .config/mise/config.toml $'[tools]\nzig = "0.9"'
+}

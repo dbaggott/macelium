@@ -13,6 +13,20 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.63.0
+
+- `resolve` asks about a `mise` tool once, not once per version. With several
+  versions missing, "Decide each" installs, removes or skips each one. Removing
+  or ignoring one version used to delete the whole line, losing the others.
+- A tool's versions can be removed from any file `mise` can edit, such as
+  `~/.tool-versions`. `mise` makes the edit, and drops a comment right above what
+  it removes.
+- A `mise` file counts as the state repo's when chezmoi manages it, and as this
+  Mac's otherwise. `~/.config/mise/config.toml` always counted as the state
+  repo's.
+- Ignoring a tool keeps the versions saved for this Mac only, for when you stop
+  ignoring it.
+
 ## 0.62.0
 
 - `resolve` writes every file in one step, before chezmoi scripts run and

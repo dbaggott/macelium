@@ -1,7 +1,9 @@
 package mise
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -9,165 +11,129 @@ import (
 	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
-// stubMise stubs mise: ls --current prints missing, and config get prints
-// shared for node, failing as mise does for any other key.
-func stubMise(t *testing.T, missing, shared string) {
+// The shell tests cover what resolve does with the real mise.
+
+// lists is a version as mise ls --json has it, in HOME's file source.
+func lists(version, request, source, installed string) string {
+	return `{"version":"` + version + `","requested_version":"` + request + `","installed":` + installed + `,"source":{"type":"mise.toml","path":"HOME/` + source + `"}}`
+}
+
+const (
+	sharedFile = ".config/mise/config.toml"
+	ownFile    = ".config/mise/config.local.toml"
+)
+
+// check returns a component that checked a home where mise ls --current prints
+// tools, and shared without this Mac's own files, both naming the home HOME,
+// and disable_tools is disabled. chezmoi manages config.toml.
+func check(t *testing.T, tools, shared, disabled string) (*Component, *component.Env) {
+	t.Helper()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := func(s string) string { return strings.ReplaceAll(s, "HOME", home) }
+	componenttest.Write(t, filepath.Join(home, sharedFile), "[tools]\n")
+	componenttest.Write(t, filepath.Join(home, ownFile), "")
+	out := t.TempDir()
+	componenttest.Write(t, filepath.Join(out, "disabled"), disabled)
+	componenttest.Write(t, filepath.Join(out, "tools"), named(tools))
+	componenttest.Write(t, filepath.Join(out, "shared"), named(shared))
+	componenttest.Write(t, filepath.Join(out, "files"), named(`[{"path":"HOME/`+ownFile+`","tools":["node"]},{"path":"HOME/`+sharedFile+`","tools":["node"]}]`))
+	componenttest.Stub(t, "chezmoi", "echo "+sharedFile)
 	componenttest.Stub(t, "mise", `case "$*" in
-*"ls --current") printf '`+missing+`' ;;
+*"ls --current --json") if [ -n "$MISE_IGNORED_CONFIG_PATHS" ]; then echo "$MISE_IGNORED_CONFIG_PATHS" >"`+out+`/ignored"; cat "`+out+`/shared"; else cat "`+out+`/tools"; fi ;;
+*"config ls --json") cat "`+out+`/files" ;;
+*"config get"*disable_tools) cat "`+out+`/disabled" ;;
 *"ls --installed ruby") printf 'ruby  3.3.0\nruby  3.4.1\n' ;;
-*'config get'*'tools."node"') printf '%s\n' '`+shared+`' ;;
-*'config get'*) echo 'mise ERROR Key not found: tools' >&2; exit 1 ;;
 esac`)
+	t.Setenv("MISE_IGNORED_CONFIG_PATHS", "")
+	c, env := &Component{}, &component.Env{Home: home}
+	c.Check(env, false)
+	if c.mise.Result == component.Error {
+		t.Fatal(c.mise.Detail)
+	}
+	if ignored, err := os.ReadFile(filepath.Join(out, "ignored")); err == nil && strings.TrimSpace(string(ignored)) != filepath.Join(home, ownFile) {
+		t.Errorf("read the state repo's versions without %s", ignored)
+	}
+	return c, env
 }
 
 func TestItemsCarryEveryField(t *testing.T) {
-	stubMise(t, `node    22.1.0 (missing)  ~/.config/mise/config.local.toml  22\npython  3.12.1            ~/.config/mise/config.toml  3.12\ngo      1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n`, "20")
-	c := New()
-	c.Check(&component.Env{Home: t.TempDir()}, false)
+	c, env := check(t, `{"node":[`+lists("22.1.0", "22", ownFile, "false")+`],"go":[`+lists("1.23.0", "1.23", sharedFile, "false")+`],"zig":[`+lists("1.0", "1", sharedFile, "true")+`]}`,
+		`{"node":[`+lists("20.1.0", "20", sharedFile, "false")+`]}`, "")
 	items := componenttest.Items(c)
 	if len(items) != 2 {
 		t.Fatalf("items %+v", items)
 	}
 	for i, want := range []struct {
-		key, declared, source string
-		local                 bool
+		key, declared, source, offers string
+		local                         bool
 	}{
-		{"mise:node@22.1.0", "22", "~/.config/mise/config.local.toml", true},
-		{"mise:go@1.23.0", "1.23", "~/.config/mise/config.toml", false},
+		{"mise:go", "1.23", sharedFile, "rmi", false},
+		{"mise:node", "22", ownFile, "ormi", true},
 	} {
 		componenttest.AssertItem(t, items[i], "mise", component.Missing)
-		if items[i].Key != want.key || items[i].Declared != want.declared || items[i].Source != want.source || items[i].Local != want.local || componenttest.Offers(items[i]) == "" {
-			t.Errorf("item %+v, want %+v", items[i], want)
+		if it := items[i]; it.Key != want.key || it.Declared != want.declared || it.Source != filepath.Join(env.Home, want.source) || it.Local != want.local || componenttest.Offers(it) != want.offers {
+			t.Errorf("item %+v, offers %q, want %+v", it, componenttest.Offers(it), want)
 		}
 	}
-}
-
-// localConfigText is config.local.toml in resolutions' home.
-var localConfigText = "[tools]\nnode = \"22\"\n"
-
-func resolutions(t *testing.T, missing, shared string, sharedConfigExists bool) component.Item {
-	t.Helper()
-	stubMise(t, missing, shared)
-	home := t.TempDir()
-	if sharedConfigExists {
-		componenttest.Write(t, filepath.Join(home, ".config/mise/config.toml"), "[tools]\n")
-	}
-	componenttest.Write(t, filepath.Join(home, ".config/mise/config.local.toml"), localConfigText)
-	c := New()
-	c.Check(&component.Env{Home: home}, false)
-	items := componenttest.Items(c)
-	if len(items) != 1 {
-		t.Fatalf("items %+v, check %+v", items, c.Checks()[0])
-	}
-	return items[0]
-}
-
-func TestASharedRequestOffersItItsRemovalAndIgnore(t *testing.T) {
-	item := resolutions(t, `go  1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n`, "", true)
-	if componenttest.Offers(item) != "rmi" || item.InsteadOf != nil {
-		t.Errorf("item %+v, offers %q", item, componenttest.Offers(item))
+	if s := items[1].InsteadOf; s == nil || s.Shared != "20" || s.Source != filepath.Join(env.Home, sharedFile) || s.Installed {
+		t.Errorf("instead of %+v", s)
 	}
 }
 
-func TestALocalRequestReplacingASharedOneOffersBoth(t *testing.T) {
-	item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "20", true)
-	if offers := componenttest.Offers(item); offers != "ormi" {
-		t.Errorf("offers %q", offers)
+func TestAScopedPackagesToolAndVersionAreToldApart(t *testing.T) {
+	it := component.Item{Key: "mise:npm:@a/b"}
+	if tool(it) != "npm:@a/b" || spec(it) != "npm:@a/b" {
+		t.Errorf("tool %q, spec %q", tool(it), spec(it))
 	}
-	if item.InsteadOf == nil || item.InsteadOf.Shared != "20" || item.Declared != "22" || filepath.Base(item.InsteadOf.Source) != "config.toml" {
-		t.Errorf("item %+v, instead of %+v", item, item.InsteadOf)
+	it = component.Item{Key: "mise:npm:@a/b@1.2.0", Version: "1.2.0", Declared: "1"}
+	if tool(it) != "npm:@a/b" || spec(it) != "npm:@a/b@1" {
+		t.Errorf("version: tool %q, spec %q", tool(it), spec(it))
 	}
 }
 
-func TestALocalRequestAloneOffersNeitherTheSharedRequestNorAllMacs(t *testing.T) {
-	for _, exists := range []bool{true, false} {
-		item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "", exists)
-		if componenttest.Offers(item) != "ol" || item.InsteadOf == nil || item.InsteadOf.Source != "" {
-			t.Errorf("config.toml exists %v: item %+v, instead of %+v", exists, item, item.InsteadOf)
+func TestAHandEditThatRemovedTheRequestCounts(t *testing.T) {
+	for _, still := range []bool{true, false} {
+		c, env := check(t, `{"node":[`+lists("20.1.0", "20", ownFile, "false")+`,`+lists("22.1.0", "22", ownFile, "false")+`]}`, `{}`, "")
+		version := componenttest.Items(c)[0].Several.Items[0]
+		if !still {
+			componenttest.Stub(t, "mise", `case "$*" in *"config ls --json") echo '[{"path":"`+version.Source+`","tools":["node"]}]' ;; esac`)
 		}
-	}
-}
-
-func TestDroppingALocalRequestRefusesARequestMiseReadsAndTheWriterCannot(t *testing.T) {
-	stubMise(t, "", "22")
-	home := t.TempDir()
-	path := filepath.Join(home, ".config/mise/config.local.toml")
-	componenttest.Write(t, path, "[tools]\nnodejs = \"22\"\n")
-	item := component.Item{Key: "mise:node@22.1.0", Summary: "node", InsteadOf: &component.SharedValue{}}
-	written, refused, err := New().(component.Recorder).Record(&componenttest.Executor{}, &component.Env{Home: home}, []component.Decision{componenttest.Decided(reconcile.Follow, item, componenttest.LocalEntry(), nil)})
-	if err != nil || len(written) != 0 || len(refused) != 1 || refused[0].Path != path ||
-		refused[0].Why != path+": no line in [tools] that macelium can read requests node" {
-		t.Errorf("written %v, refused %+v, err %v", written, refused, err)
-	}
-}
-
-func TestDroppingALocalRequestTakesARequestGoneAlreadyAsDropped(t *testing.T) {
-	stubMise(t, "", "")
-	home := t.TempDir()
-	componenttest.Write(t, filepath.Join(home, ".config/mise/config.local.toml"), "[tools]\n")
-	item := component.Item{Key: "mise:node@22.1.0", Summary: "node", InsteadOf: &component.SharedValue{}}
-	written, refused, err := New().(component.Recorder).Record(&componenttest.Executor{}, &component.Env{Home: home}, []component.Decision{componenttest.Decided(reconcile.Follow, item, componenttest.LocalEntry(), nil)})
-	if err != nil || len(written) != 0 || len(refused) != 0 {
-		t.Errorf("written %v, refused %+v, err %v", written, refused, err)
-	}
-}
-
-func TestDroppingEachVersionOfOneLocalRequestDeletesItsLine(t *testing.T) {
-	// mise reads the file on disk, which has the line until Record writes it.
-	stubMise(t, "", "20; 22")
-	home := t.TempDir()
-	path := filepath.Join(home, ".config/mise/config.local.toml")
-	componenttest.Write(t, path, "[tools]\nnode = [\"20\", \"22\"]\nruby = \"3.4\"\n")
-	var decisions []component.Decision
-	for _, key := range []string{"mise:node@20.1.0", "mise:node@22.1.0"} {
-		item := component.Item{Key: key, Summary: "node", InsteadOf: &component.SharedValue{}}
-		decisions = append(decisions, componenttest.Decided(reconcile.Follow, item, componenttest.LocalEntry(), nil))
-	}
-	written, refused, err := New().(component.Recorder).Record(&componenttest.Executor{}, &component.Env{Home: home}, decisions)
-	if err != nil || len(written) != 1 || len(refused) != 0 {
-		t.Errorf("written %v, refused %+v, err %v", written, refused, err)
-	}
-	if text, err := component.ReadText(path); err != nil || text != "[tools]\nruby = \"3.4\"\n" {
-		t.Errorf("config.local.toml %q, err %v", text, err)
-	}
-}
-
-func TestALocalRequestUnderAnotherKeyReplacesNothing(t *testing.T) {
-	localConfigText = "[tools]\nnodejs = \"22\"\n"
-	t.Cleanup(func() { localConfigText = "[tools]\nnode = \"22\"\n" })
-	item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "20", true)
-	if componenttest.Offers(item) != "oi" || item.InsteadOf != nil {
-		t.Errorf("item %+v, instead of %+v", item, item.InsteadOf)
+		// The stub's unuse changes nothing, as mise's does when it finds none.
+		written, refused, err := c.Record(&componenttest.Executor{}, env, componenttest.Decide(reconcile.Follow, version))
+		if err != nil || len(written) != 0 || (len(refused) == 1) != still {
+			t.Errorf("still requested %v: written %v, refused %+v, err %v", still, written, refused, err)
+		}
+		if still && (refused[0].Path != version.Source || !strings.HasSuffix(refused[0].Why, ": mise unuse found no request node@20")) {
+			t.Errorf("refused %+v", refused[0])
+		}
 	}
 }
 
 func TestToolsCompareByTheTable(t *testing.T) {
-	stubMise(t, `go  1.23.0  ~/.config/mise/config.toml  1.23\nnode  22.1.0  ~/.config/mise/config.local.toml  22\nzig  1.0 (missing)  ~/.config/mise/config.toml  1\n`, "20")
-	home := t.TempDir()
-	componenttest.Write(t, filepath.Join(home, ".config/mise/config.toml"), "[tools]\n")
-	componenttest.Write(t, filepath.Join(home, ".config/mise/config.local.toml"), "[tools]\nnode = \"22\"\n[settings]\ndisable_tools = [\"ruby\", \"perl\"]\n")
-	c := New()
-	c.Check(&component.Env{Home: home}, false)
+	c, _ := check(t, `{"go":[`+lists("1.23.0", "1.23", sharedFile, "true")+`],"node":[`+lists("22.1.0", "22", ownFile, "true")+`],"zig":[`+lists("1.0", "1", sharedFile, "false")+`]}`,
+		`{"ruby":[`+lists("3.4.1", "3.4", sharedFile, "true")+`]}`, `["ruby", "perl"]`)
 	want := map[string]struct {
 		as         component.Treatment
 		reconciled bool
 	}{
-		"mise:go@1.23.0":   {component.AsShared, true},
-		"mise:zig@1.0":     {component.AsShared, false},
-		"mise:node@22.1.0": {component.AsLocal, true},
-		"mise:ruby":        {component.AsIgnored, true},
-		"mise:perl":        {component.AsIgnored, true},
+		"mise:go":   {component.AsShared, true},
+		"mise:zig":  {component.AsShared, false},
+		"mise:node": {component.AsLocal, true},
+		"mise:ruby": {component.AsIgnored, true},
+		"mise:perl": {component.AsIgnored, true},
 	}
-	compared := c.Checks()[0].Compared
-	if len(compared) != len(want) {
-		t.Fatalf("%+v", compared)
+	if len(c.mise.Compared) != len(want) {
+		t.Fatalf("%+v", c.mise.Compared)
 	}
-	for _, item := range compared {
+	for _, item := range c.mise.Compared {
 		if w := want[item.ID]; item.Treatment() != w.as || item.Reconciled != w.reconciled {
 			t.Errorf("%s: %q, reconciled %v", item.ID, item.Treatment(), item.Reconciled)
 		}
-		if item.ID == "mise:ruby" && (!item.OnMac() || item.Mac.Value != "3.3.0, 3.4.1") || item.ID == "mise:perl" && item.OnMac() {
-			t.Errorf("%s: %+v", item.ID, item.Mac)
+		if item.ID == "mise:ruby" && (!item.OnMac() || item.Mac.Value != "3.3.0, 3.4.1" || item.Repo == nil || item.Repo.Value != "3.4") || item.ID == "mise:perl" && item.OnMac() {
+			t.Errorf("%s: %+v, %+v", item.ID, item.Mac, item.Repo)
 		}
 	}
 }

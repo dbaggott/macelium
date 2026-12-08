@@ -100,9 +100,9 @@ jobs:
           go-version-file: .tool-versions
           cache: true
 
-      # The shell tests stub mise; some run the real chezmoi and gitleaks.
-      - name: Install chezmoi and gitleaks
-        run: brew install chezmoi gitleaks
+      # Some shell tests run the real chezmoi, gitleaks and mise.
+      - name: Install chezmoi, gitleaks and mise
+        run: brew install chezmoi gitleaks mise
 
       - name: Run the shell tests
         timeout-minutes: 15

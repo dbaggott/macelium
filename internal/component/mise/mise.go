@@ -1,18 +1,15 @@
-// Package mise is the component for the runtimes mise's global config pins.
+// Package mise is the component for the tools mise's configs request.
 package mise
 
 import (
-	"bytes"
 	"errors"
-	"os"
-	"os/exec"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
-	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -20,6 +17,8 @@ const name = "mise"
 
 type Component struct {
 	mise component.Check
+	// stacks are the tools' requests at the last Check.
+	stacks map[string]stack
 }
 
 var (
@@ -35,165 +34,140 @@ func (*Component) Stage() component.Stage       { return component.Machine }
 func (c *Component) Checks() []*component.Check { return []*component.Check{&c.mise} }
 func (c *Component) Warnings() []string         { return nil }
 
-// sharedConfig is mise's global config, a dotfile chezmoi manages, and
-// localConfig this Mac's own, which mise loads after it and which wins.
-func sharedConfig(home string) string { return filepath.Join(home, ".config/mise/config.toml") }
-func localConfig(home string) string  { return filepath.Join(home, ".config/mise/config.local.toml") }
+// localConfig is this Mac's own config, whose disable_tools is what this Mac
+// ignores.
+func localConfig(home string) string { return filepath.Join(home, ".config/mise/config.local.toml") }
 
-// expand returns a path mise names, which can start with ~, as an absolute
-// one.
-func expand(home, path string) string {
-	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return filepath.Join(home, rest)
-	}
-	return path
-}
-
-// tool returns an item's tool.
+// tool returns the tool of an item, which is a tool or one of its versions.
 func tool(item component.Item) string {
-	spec := strings.TrimPrefix(item.Key, "mise:")
-	if i := strings.LastIndex(spec, "@"); i > 0 {
-		return spec[:i]
+	t := strings.TrimPrefix(item.Key, "mise:")
+	if item.Version != "" {
+		t = strings.TrimSuffix(t, "@"+item.Version)
 	}
-	return spec
+	return t
 }
 
-// item returns the item of a line of mise ls --current: the tool, the
-// version, any mark, such as "(missing)" when it is not installed, then the config file that
-// requests it and the request as written there, when mise names them.
-// Declared is the request, else the version.
-func item(line string) component.Item {
-	fields := strings.Fields(line)
-	// A mark such as (missing) or (lazy).
-	if len(fields) > 2 && strings.HasPrefix(fields[2], "(") {
-		fields = slices.Delete(fields, 2, 3)
+// spec returns what mise unuse takes for an item: every request for the tool,
+// or the version's.
+func spec(item component.Item) string {
+	if item.Version != "" {
+		return tool(item) + "@" + item.Declared
 	}
-	it := component.Item{
-		Component: name, Kind: component.Missing, Key: "mise:" + line,
-		Current: "not installed", Summary: line, Noun: component.Tool,
-	}
-	if len(fields) >= 2 {
-		it.Key, it.Declared = "mise:"+fields[0]+"@"+fields[1], fields[1]
-	}
-	if len(fields) >= 3 {
-		it.Source = fields[2]
-		it.Local = strings.HasSuffix(filepath.Base(it.Source), ".local.toml")
-	}
-	if len(fields) >= 4 {
-		it.Declared = fields[3]
-	}
-	it.Title = "mise tool " + tool(it)
-	return it
+	return tool(item)
 }
 
-// requested returns what the config at path requests for tool, as mise
-// reads it, with each line of a table's on one, or "" when it requests
-// nothing.
-func requested(home, path, tool string) (string, error) {
-	if !paths.Exists(path) {
-		return "", nil
-	}
-	// stdout alone is the value; stderr can carry warnings.
-	cmd := exec.Command("mise", "-C", home, "config", "get", "--file", path, "tools."+quoteKey(tool))
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if status := run.Status(cmd.Run()); status != 0 {
-		if strings.Contains(stderr.String(), "Key not found") {
-			return "", nil
-		}
-		return "", errors.New(run.Failure("mise config get", strings.TrimSpace(stdout.String()+stderr.String()), status))
-	}
-	out := stdout.String()
-	var parts []string
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			parts = append(parts, line)
+// requests lists the requests of those of versions that which holds for.
+func requests(versions []version, which func(version) bool) string {
+	var out []string
+	for _, v := range versions {
+		if which(v) {
+			out = append(out, v.request())
 		}
 	}
-	return strings.Join(parts, "; "), nil
+	return strings.Join(out, ", ")
 }
 
-// quoteKey quotes a tool's name as a TOML key part, as a backend's, such as
-// npm:prettier, needs.
-func quoteKey(tool string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(tool) + `"`
-}
-
-// simple reports whether a request is one version, as mise unuse takes it.
-func simple(request string) bool {
-	return request != "" && !strings.ContainsAny(request, "[]{}=; \"'")
-}
-
-// missingMark is how mise ls marks a version that is not installed.
-const missingMark = "(missing)"
-
-// inspect returns an item's entry for this Mac, with whether it has the
-// runtime, and for the state repo, nil when its global config requests none.
-// A missing runtime can be ignored through disable_tools. One this Mac's own
-// config requests is local, and replaces what the global one requests. A
-// local request under a key other than the name mise lists, such as the alias
-// nodejs for node, is not one macelium can find, so it can't be deleted, nor
-// can one in any other file: disable_tools still turns it off.
-func inspect(env *component.Env, it *component.Item, installed bool) (mac component.Entry, repo *component.Entry, err error) {
-	ignore := ignoredTool(tool(*it))
-	mac = component.Entry{ID: it.Key, Value: it.Declared, Absent: !installed, Ignore: ignore}
-	if expand(env.Home, it.Source) == sharedConfig(env.Home) {
-		return mac, &component.Entry{ID: it.Key, Value: it.Declared, Ignore: ignore, CanRemove: true}, nil
-	}
-	mac.Exception = &component.Exception{As: component.AsLocal, Value: it.Declared, Stuck: true}
-	if expand(env.Home, it.Source) != localConfig(env.Home) {
-		return mac, nil, nil
-	}
-	local, err := component.ReadText(localConfig(env.Home))
-	if err != nil {
-		return mac, nil, err
-	}
-	if i, why := request(local, tool(*it)); i < 0 && why == "" {
-		return mac, nil, nil
-	}
-	mac.Exception.Stuck = false
-	shared, err := requested(env.Home, sharedConfig(env.Home), tool(*it))
-	// With the runtime installed, there is nothing to decide that needs it.
-	if err != nil && !installed {
-		return mac, nil, err
-	}
-	it.InsteadOf = &component.SharedValue{Shared: shared}
-	if shared == "" {
-		return mac, nil, nil
-	}
-	it.InsteadOf.Source = sharedConfig(env.Home)
-	return mac, &component.Entry{ID: it.Key, Value: shared, Ignore: ignore, CanRemove: true}, nil
-}
+func every(version) bool       { return true }
+func installed(v version) bool { return v.Installed }
+func lacking(v version) bool   { return !v.Installed }
 
 // ignoredTool is a tool ignored on this Mac, which disable_tools records.
 func ignoredTool(tool string) component.Ignored {
 	return component.Ignored{Key: "mise:" + tool, Name: "mise tool " + tool}
 }
 
-// Check compares the runtimes the mise global config, and this Mac's own,
-// request with those installed. mise also loads the config files in the
-// current directory and its parents, so it runs from the home directory to
-// keep a project's own requests out. It leaves out the tools disable_tools
-// names.
+// compare returns a tool's item, and its entries for this Mac and for the state
+// repo, nil when that requests none. mise replaces a tool's whole request,
+// installs and removes a version, and ignores a tool, so the tool is the item,
+// and each missing one of several versions is an item within it, to install or
+// remove.
+func compare(t string, s stack) (component.Item, component.Entry, *component.Entry) {
+	ignore := ignoredTool(t)
+	top := s.top()
+	requested, missing, here := requests(top.versions, every), requests(top.versions, lacking), requests(top.versions, installed)
+	it := component.Item{
+		Component: name, Kind: component.Missing, Key: ignore.Key, Noun: component.Tool,
+		Title: t, Summary: t + " " + component.And(missing) + " not installed",
+		Current: "not installed", Declared: requested, Source: top.where(), Local: !top.shared,
+	}
+	if here != "" {
+		it.Current = here
+	}
+	if len(top.versions) > 1 {
+		it.Several = &component.Versions{Missing: missing, Installed: here}
+		for _, v := range top.versions {
+			if !v.Installed && top.editable() {
+				it.Several.Items = append(it.Several.Items, versionItem(it, v))
+			}
+		}
+	}
+	mac := component.Entry{ID: it.Key, Value: requested, Absent: missing != "", Partial: here != "" && missing != "", Ignore: ignore}
+	var repo *component.Entry
+	if s.shared != nil {
+		repo = &component.Entry{ID: it.Key, Value: requests(s.shared.versions, every), Ignore: ignore, CanRemove: s.shared.editable()}
+	}
+	if top.shared {
+		return it, mac, repo
+	}
+	mac.Exception = &component.Exception{As: component.AsLocal, Value: requested, Stuck: !top.editable()}
+	if mac.Exception.Stuck {
+		return it, mac, repo
+	}
+	it.InsteadOf = &component.SharedValue{}
+	if repo == nil {
+		// Removing the request does what ignoring the tool would.
+		mac.Ignore = component.Ignored{}
+		return it, mac, nil
+	}
+	it.InsteadOf = &component.SharedValue{Shared: repo.Value, Source: s.shared.where(), Installed: requests(s.shared.versions, lacking) == ""}
+	for _, r := range s.own[1:] {
+		it.Behind = append(it.Behind, component.SavedValue{Value: requests(r.versions, every), Source: r.where()})
+	}
+	return it, mac, repo
+}
+
+// versionItem returns the item of a missing version of the tool that is it.
+// Only the whole tool can be ignored.
+func versionItem(it component.Item, v version) component.Item {
+	it.Key += "@" + v.Version
+	it.Version, it.Declared, it.Current = v.Version, v.request(), "not installed"
+	it.Title += " " + v.request()
+	it.Summary = it.Title + " not installed"
+	it.Several = nil
+	mac := component.Entry{ID: it.Key, Value: it.Declared, Absent: true}
+	var repo component.Inventory
+	if it.Local {
+		mac.Exception = &component.Exception{As: component.AsLocal, Value: it.Declared}
+	} else {
+		repo = component.Inventory{{ID: it.Key, Value: it.Declared, CanRemove: true}}
+	}
+	it.Compared = &component.Compare(component.Inventory{mac}, repo)[0]
+	return it
+}
+
+// Check compares the tools mise's configs request with those installed. It
+// leaves out the tools disable_tools names. The state repo's requests are those
+// in the files chezmoi manages, and the rest are this Mac's own.
 func (c *Component) Check(env *component.Env, _ bool) {
 	c.mise = component.Check{Name: "mise"}
-	out, errs, status := run.Split("mise", "-C", env.Home, "ls", "--current")
-	if status != 0 {
-		c.mise.Fail(run.Failure("mise ls --current", strings.TrimSpace(out+"\n"+errs), status))
+	c.stacks = nil
+	var loaded []file
+	var shared map[string][]version
+	tools, err := current(env)
+	if err == nil {
+		loaded, err = files(env)
+	}
+	if err == nil {
+		c.stacks, shared, err = stacks(env, loaded, tools)
+	}
+	if err != nil {
+		c.mise.Fail(err.Error())
 		return
 	}
 	var mac, repo component.Inventory
 	var shown []component.Shown
-	for _, line := range strings.Split(out, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		it := item(line)
-		here, there, err := inspect(env, &it, !strings.Contains(line, missingMark))
-		if err != nil {
-			c.mise.Fail(err.Error())
-			return
-		}
+	for _, t := range slices.Sorted(maps.Keys(c.stacks)) {
+		it, here, there := compare(t, c.stacks[t])
 		mac = append(mac, here)
 		if there != nil {
 			repo = append(repo, *there)
@@ -205,32 +179,31 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	for _, t := range disabled {
 		ignore := ignoredTool(t)
 		// Named, a disabled tool is listed too, a version a line.
-		var versions []string
-		installed, _ := run.Output("mise", "-C", env.Home, "ls", "--installed", t)
-		for _, line := range strings.Split(installed, "\n") {
+		var here []string
+		out, _ := run.Output("mise", "-C", env.Home, "ls", "--installed", t)
+		for _, line := range strings.Split(out, "\n") {
 			if fields := strings.Fields(line); len(fields) > 1 {
-				versions = append(versions, fields[1])
+				here = append(here, fields[1])
 			}
 		}
-		mac = append(mac, component.Entry{ID: ignore.Key, Value: strings.Join(versions, ", "), Absent: len(versions) == 0, Ignore: ignore, Exception: &component.Exception{As: component.AsIgnored}})
-		if shared, err := requested(env.Home, sharedConfig(env.Home), t); err == nil && shared != "" {
-			repo = append(repo, component.Entry{ID: ignore.Key, Value: shared, Ignore: ignore, CanRemove: true})
+		mac = append(mac, component.Entry{ID: ignore.Key, Value: strings.Join(here, ", "), Absent: len(here) == 0, Ignore: ignore, Exception: &component.Exception{As: component.AsIgnored}})
+		if value := requests(shared[t], every); value != "" {
+			repo = append(repo, component.Entry{ID: ignore.Key, Value: value, Ignore: ignore, CanRemove: true})
 		}
 	}
 	c.mise.Compare(mac, repo, nil, shown)
 }
 
-// Diff returns nothing: diff lists the runtimes as resolve does.
+// Diff returns nothing: diff lists the tools as resolve does.
 func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 
 const installStep = "mise install"
 
-// Install runs mise install as a logged step, installing the runtimes
-// specs name, as <tool>@<version>, or as <tool> for the version the config
-// requests, or with none every missing one. It returns the step's name when
-// it fails.
+// Install runs mise install as a logged step, installing what specs name, as
+// <tool>@<version>, or as <tool> for the version the config requests, or with
+// none every missing one. It returns the step's name when it fails.
 func Install(x component.Executor, env *component.Env, specs ...string) string {
 	if x.LoggedStep(installStep, append([]string{"mise", "-C", env.Home, "install"}, specs...)...) != 0 {
 		return installStep
@@ -238,31 +211,38 @@ func Install(x component.Executor, env *component.Env, specs ...string) string {
 	return ""
 }
 
-// Restore runs mise install: for every missing runtime when every item
-// found is chosen, else for each runtime decisions name. A runtime whose local
-// request is gone, as following the state repo removes it, installs what the
+// Restore runs mise install: for every missing version when decisions install
+// something for all that was found, else for each that decisions name. A tool
+// that now follows the state repo, its own request removed, installs what the
 // config requests now.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
-	var specs []string
-	every := !slices.ContainsFunc(c.mise.Items, func(item component.Item) bool {
-		return !slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Key == item.Key })
+	decided := func(item component.Item) bool {
+		return slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Key == item.Key })
+	}
+	all := !slices.ContainsFunc(c.mise.Items, func(item component.Item) bool {
+		each := item.Several != nil && len(item.Several.Items) > 0 &&
+			!slices.ContainsFunc(item.Several.Items, func(v component.Item) bool { return !decided(v) })
+		return !decided(item) && !each
 	})
-	if !every {
-		if len(decisions) == 0 {
-			return nil
-		}
+	var specs []string
+	if !all {
 		for _, d := range decisions {
-			spec := strings.TrimPrefix(d.Key, "mise:")
-			if d.InsteadOf != nil {
-				local, err := requested(env.Home, localConfig(env.Home), tool(d.Item))
-				if err != nil {
-					return err
-				}
-				if local == "" {
-					spec = tool(d.Item)
+			switch {
+			case d.Version != "":
+				specs = append(specs, strings.TrimPrefix(d.Key, "mise:"))
+			case d.Local && d.Outcome.Mac == component.MacFollow:
+				specs = append(specs, tool(d.Item))
+			default:
+				for _, v := range c.stacks[tool(d.Item)].top().versions {
+					if !v.Installed {
+						specs = append(specs, tool(d.Item)+"@"+v.Version)
+					}
 				}
 			}
-			specs = append(specs, spec)
+		}
+		// With no names, mise would install what was skipped too.
+		if len(specs) == 0 {
+			return nil
 		}
 	}
 	if failed := Install(x, env, specs...); failed != "" {
@@ -271,146 +251,172 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 	return nil
 }
 
-// dropLocalRequest deletes the line of this Mac's own config's text that
-// requests an item's tool. Finding none, it asks mise whether the config
-// still requests the tool, as after an edit by hand, and refuses when it
-// does, since the line is one it cannot read.
-func dropLocalRequest(env *component.Env, text string, item component.Item) (string, bool, string) {
-	edited, dropped, why := dropRequest(text, tool(item))
-	if why != "" || dropped {
-		return edited, dropped, why
+// ownFiles returns this Mac's own files that removing an item's request edits:
+// a version's, or those its question shows of a tool.
+func (c *Component) ownFiles(item component.Item) []string {
+	if item.Version != "" {
+		return []string{item.Source}
 	}
-	still, err := requested(env.Home, localConfig(env.Home), tool(item))
-	switch {
-	case err != nil:
-		return text, false, err.Error()
-	case still != "":
-		return text, false, "no line in [tools] that macelium can read requests " + tool(item)
+	var paths []string
+	for _, r := range c.stacks[tool(item)].own {
+		paths = append(paths, r.path())
 	}
-	return text, false, ""
+	return paths
 }
 
-// Record edits this Mac's own config, with mode 0600: it deletes the request
-// there of a tool that follows the global config or is ignored, and adds an
-// ignored one to disable_tools, or takes one ignored no more out of it.
-func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
-	path := localConfig(env.Home)
-	var enable []string
-	for _, d := range decisions {
-		if d.Compared.Treatment() == component.AsIgnored && d.Outcome.Mac != component.MacIgnore {
-			enable = append(enable, tool(d.Item))
-		}
+// sharedFile returns the state repo's file that removing an item's request
+// edits, the one its question shows, or "".
+func (c *Component) sharedFile(item component.Item) string {
+	if s := c.stacks[tool(item)].shared; s != nil {
+		return s.path()
 	}
-	var written []string
-	if len(enable) > 0 {
-		if err := Enable(env.Home, enable); err != nil {
-			return nil, nil, err
-		}
-		written = []string{path}
-	}
-	before, err := component.ReadText(path)
+	return ""
+}
+
+// dropOwn removes an item's requests from this Mac's own files, and returns
+// those it changed, or why it would not: for one this run added to the state
+// repo, which chezmoi would put the request back in.
+func (c *Component) dropOwn(env *component.Env, item component.Item) (written []string, refused *component.Refusal, err error) {
+	own := c.ownFiles(item)
+	now, err := files(env)
 	if err != nil {
-		return written, nil, err
+		return nil, nil, err
 	}
-	text := before
-	var refused []component.Refusal
-	// One line can request several versions of a tool, each an item.
-	dropped := map[string]bool{}
-	for _, d := range decisions {
-		edited, drops, why := text, false, ""
-		// A request macelium can't delete is one disable_tools still turns off.
-		if x := d.Compared.Exception(); x != nil && x.As == component.AsLocal && !x.Stuck && !dropped[tool(d.Item)] {
-			edited, drops, why = dropLocalRequest(env, text, d.Item)
+	for _, path := range own {
+		if slices.ContainsFunc(now, func(n file) bool { return n.shared && n.Path == path }) {
+			return nil, &component.Refusal{Item: item, Why: component.Tilde(env.Home, path) + " is now in the state repo. Run `macelium resolve` again to remove " + item.Title + " there"}, nil
 		}
-		if why == "" && d.Outcome.Mac == component.MacIgnore {
-			edited, _, why = disable(edited, tool(d.Item))
-		}
-		if why != "" {
-			refused = append(refused, component.Refusal{Item: d.Item, Path: path, Why: path + ": " + why})
+	}
+	for _, path := range own {
+		changed, err := unuse(env, path, spec(item))
+		why := ""
+		switch {
+		case err != nil:
+			why = err.Error()
+		case changed:
+			written = append(written, path)
 			continue
-		}
-		text = edited
-		if drops {
-			dropped[tool(d.Item)] = true
-		}
-	}
-	if text == before {
-		return written, refused, nil
-	}
-	if err := component.WriteLocalFile(path, text); err != nil {
-		return written, refused, err
-	}
-	return []string{path}, refused, nil
-}
-
-// Touches returns the global config's source, relative to the checkout,
-// which every adoption of a runtime for all Macs writes.
-func (c *Component) Touches(env *component.Env, decisions []component.Decision) []string {
-	source, why := dotfiles.PlainSource(env, sharedConfig(env.Home))
-	if why != "" || len(decisions) == 0 {
-		return nil
-	}
-	rel, err := filepath.Rel(env.Repo, source)
-	if err != nil {
-		return nil
-	}
-	return []string{rel}
-}
-
-// Adopt leaves each item's runtime uninstalled on all Macs: it removes the
-// item's request from the global config's source under w's root with mise
-// unuse --no-prune --path, which edits that one file and uninstalls
-// nothing, so this Mac changes only once resolve brings its deployed files in
-// line after the publish. It refuses every item when that source is not a
-// plain file, such as a template, and an item whose request there, as mise
-// reads it, is not one version, such as a table, which unuse would remove
-// whole, or whose unuse removed nothing, as mise reports that only as a
-// warning.
-func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
-	var refused []component.Refusal
-	source, why := dotfiles.PlainSource(env, sharedConfig(env.Home))
-	if why != "" {
-		for _, d := range decisions {
-			refused = append(refused, component.Refusal{Item: d.Item, Why: why})
-		}
-		return refused, nil
-	}
-	rel, err := filepath.Rel(env.Repo, source)
-	if err != nil {
-		return nil, err
-	}
-	err = w.Run(func(root string) error {
-		path := filepath.Join(root, rel)
-		before, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		for _, d := range decisions {
-			item := d.Item
-			request, err := requested(env.Home, path, tool(item))
+		default:
+			// Already gone, as after an edit by hand, or not found by mise.
+			still, err := stillRequests(env, path, item)
 			if err != nil {
-				return err
+				return written, nil, err
 			}
-			if !simple(request) {
-				why := rel + " requests " + tool(item) + " as something other than one version"
-				if request == "" {
-					why = rel + " does not request " + tool(item) + " under that name"
-				}
-				refused = append(refused, component.Refusal{Item: item, Why: why})
+			if !still {
 				continue
 			}
-			spec := tool(item) + "@" + request
-			if out, status := run.Capture(nil, "mise", "-C", env.Home, "unuse", "--no-prune", "--path", path, spec); status != 0 {
-				return errors.New(run.Failure("mise unuse "+spec, out, status))
+			why = "mise unuse found no request " + spec(item)
+		}
+		return written, &component.Refusal{Item: item, Path: path, Why: path + ": " + why}, nil
+	}
+	return written, nil, nil
+}
+
+// stillRequests reports whether the config file at path requests an item.
+func stillRequests(env *component.Env, path string, item component.Item) (bool, error) {
+	if item.Version == "" {
+		now, err := files(env)
+		return slices.ContainsFunc(now, func(f file) bool { return f.Path == path && slices.Contains(f.Tools, tool(item)) }), err
+	}
+	tools, err := current(env)
+	return slices.ContainsFunc(tools[tool(item)], func(v version) bool {
+		return v.Source.Path == path && v.request() == item.Declared
+	}), err
+}
+
+// Record has mise bring this Mac's own configs in line: it removes the requests
+// there of what follows the state repo, and adds a tool that is ignored to
+// disable_tools, or takes one ignored no more out of it. An ignored tool's
+// requests stay, for when it is ignored no more.
+func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+	var written, enabling, disabling []string
+	var refused []component.Refusal
+	wrote := func(paths ...string) {
+		for _, p := range paths {
+			if !slices.Contains(written, p) {
+				written = append(written, p)
 			}
-			after, err := os.ReadFile(path)
+		}
+	}
+	for _, d := range decisions {
+		switch {
+		case d.Outcome.Mac == component.MacIgnore:
+			disabling = append(disabling, tool(d.Item))
+		case d.Compared.Treatment() == component.AsIgnored:
+			enabling = append(enabling, tool(d.Item))
+		case d.Local && d.Outcome.Mac == component.MacFollow:
+			changed, refusal, err := c.dropOwn(env, d.Item)
+			wrote(changed...)
 			if err != nil {
-				return err
+				return written, refused, err
 			}
-			if bytes.Equal(after, before) {
-				refused = append(refused, component.Refusal{Item: item, Why: "mise unuse found no request " + spec + " in " + rel})
+			if refusal != nil {
+				refused = append(refused, *refusal)
 			}
-			before = after
+		}
+	}
+	for _, edit := range []struct {
+		tools []string
+		make  func(string, []string) error
+	}{{enabling, Enable}, {disabling, disable}} {
+		if len(edit.tools) == 0 {
+			continue
+		}
+		if err := edit.make(env.Home, edit.tools); err != nil {
+			return written, refused, err
+		}
+		wrote(localConfig(env.Home))
+	}
+	return written, refused, nil
+}
+
+// Touches returns the sources, relative to the checkout, of the state repo's
+// files that removing decisions' requests edits.
+func (c *Component) Touches(env *component.Env, decisions []component.Decision) []string {
+	var touched []string
+	for _, d := range decisions {
+		if rel, why := relSource(env, c.sharedFile(d.Item)); why == "" && !slices.Contains(touched, rel) {
+			touched = append(touched, rel)
+		}
+	}
+	return touched
+}
+
+// relSource returns the source of the file at path, relative to the checkout,
+// or why it can't be edited.
+func relSource(env *component.Env, path string) (rel, why string) {
+	source, why := dotfiles.PlainSource(env, path)
+	if why != "" {
+		return "", why
+	}
+	rel, err := filepath.Rel(env.Repo, source)
+	if err != nil {
+		return "", err.Error()
+	}
+	return rel, ""
+}
+
+// Adopt removes each item's request from the source, under w's root, of the
+// state repo's file that has it, so this Mac changes only once resolve brings its
+// deployed files in line after the publish. It refuses an item when that source
+// is not a plain file, such as a template, or when mise finds no request there.
+func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
+	var refused []component.Refusal
+	err := w.Run(func(root string) error {
+		for _, d := range decisions {
+			target := c.sharedFile(d.Item)
+			rel, why := relSource(env, target)
+			if why == "" {
+				changed, err := unuseSource(env, filepath.Join(root, rel), target, spec(d.Item))
+				if err != nil {
+					return err
+				}
+				if changed {
+					continue
+				}
+				why = "mise unuse found no request " + spec(d.Item) + " in " + rel
+			}
+			refused = append(refused, component.Refusal{Item: d.Item, Why: why})
 		}
 		return nil
 	})

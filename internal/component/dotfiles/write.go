@@ -94,6 +94,16 @@ const (
 	onlyFiles   = "--exclude=scripts"
 )
 
+// Managed returns the files chezmoi manages, as absolute paths.
+func Managed(env *component.Env) ([]string, error) { return managedTargets(env, onlyFiles) }
+
+// Seeded reports whether chezmoi only creates target, which it manages, when it
+// is missing, and leaves what it holds to this Mac.
+func Seeded(target string) bool {
+	source, status := run.Output("chezmoi", "source-path", target)
+	return status == 0 && strings.HasPrefix(filepath.Base(source), "create_")
+}
+
 // managedTargets returns the targets chezmoi manages that filter names, as
 // absolute paths, what it is to delete among them while that exists.
 func managedTargets(env *component.Env, filter string) ([]string, error) {

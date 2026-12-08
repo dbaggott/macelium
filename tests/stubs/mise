@@ -1,47 +1,10 @@
 #!/bin/bash
-# Records the call. ls --current prints $STUB_MISE_MISSING, else finds no
-# runtime requested, and fails with $STUB_MISE_FAILS set. config get --file <file> tools."<tool>" prints the
-# request a `<tool> = "<request>"` line in the file makes, or any other
-# value of a `<tool> = ` line as written, failing as mise does when there
-# is none. unuse --no-prune --path <file> <tool>@<request> deletes
-# that line from the file, or, as mise does, warns and exits 0 when there
-# is none, or with $STUB_MISE_UNUSE_NOOP set.
+# Records the call. No config requests any tool. ls --current fails with
+# $STUB_MISE_FAILS set. Tests of mise's tools run the real mise (real_mise).
 echo "mise $*" >>"$STUB_LOG"
 if [[ ${1:-} == -C ]]; then shift 2; fi
-
-# Takes a file and a tool. Prints the request of the tool's line.
-request_of() {
-  sed -n "s/^\"\{0,1\}$2\"\{0,1\} *= *\"\([^\"]*\)\".*/\1/p" "$1" 2>/dev/null | head -n 1
-}
-
-case "${1:-} ${2:-}" in
-  "ls --current")
-    if [[ -n ${STUB_MISE_FAILS:-} ]]; then
-      echo "mise ERROR stub failure" >&2
-      exit 1
-    fi
-    printf '%s' "${STUB_MISE_MISSING:-}"
-    ;;
-  "config get")
-    file=$4 key=${5#tools.}
-    key=${key#\"} key=${key%\"}
-    found=$(request_of "$file" "$key")
-    # Any other value, such as a table, as written.
-    [[ -n $found ]] || found=$(sed -n "s/^\"\{0,1\}$key\"\{0,1\} *= *\(.*\)/\1/p" "$file" 2>/dev/null | head -n 1)
-    if [[ -z $found ]]; then
-      echo "mise ERROR Key not found: $5 in $file" >&2
-      exit 1
-    fi
-    printf '%s\n' "$found"
-    ;;
-  "unuse --no-prune")
-    file=$4 tool=${5%@*} version=${5##*@}
-    if [[ -n ${STUB_MISE_UNUSE_NOOP:-} || $(request_of "$file" "$tool") != "$version" ]]; then
-      echo "mise WARN no matching tool request found for $5 in $file; nothing was removed" >&2
-      exit 0
-    fi
-    grep -v "^\"\{0,1\}$tool\"\{0,1\} *= *\"$version\"" "$file" >"$file.new"
-    mv "$file.new" "$file"
-    ;;
-esac
+if [[ "${1:-} ${2:-}" == "ls --current" && -n ${STUB_MISE_FAILS:-} ]]; then
+  echo "mise ERROR stub failure" >&2
+  exit 1
+fi
 exit 0

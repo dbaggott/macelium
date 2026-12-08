@@ -24,7 +24,10 @@ type Entry struct {
 
 	// The rest is for an entry of this Mac's.
 
-	Absent    bool
+	Absent bool
+	// Partial is something absent that this Mac has some of, such as one of a
+	// tool's versions, which deleting its declaration would lose.
+	Partial   bool
 	Exception *Exception
 	// Drifted is an entry that the tool comparing it says is not as declared,
 	// whatever the values show.
@@ -249,7 +252,7 @@ func (c *Compared) settle() {
 			}
 			declared = true
 		case RepoRemove:
-			if c.Repo == nil || !c.Repo.CanRemove {
+			if c.Repo == nil || !c.Repo.CanRemove || m.Partial {
 				continue
 			}
 			declared = false
@@ -285,7 +288,7 @@ func (c *Compared) can(r RepoAnswer, a MacAnswer, declared bool) bool {
 			return m.CannotFollow == "" || c.Difference == Same
 		}
 		// A dependency is reconciled as it is once nothing lists it.
-		return !c.OnMac() && !m.Copy || c.OnMac() && (m.Dependency || !m.Stays && len(m.NeededBy) == 0)
+		return !c.OnMac() && !m.Copy && !m.Partial || c.OnMac() && (m.Dependency || !m.Stays && len(m.NeededBy) == 0)
 	case MacLocal:
 		return c.OnMac() && m.CanKeep && (r == RepoAsIs || r == RepoRemove)
 	case MacRecorded:
@@ -333,6 +336,9 @@ type Decision struct {
 	// WithSecrets is a file added to the state repo whole, with the lines that
 	// look like secrets (Item.Secrets).
 	WithSecrets bool
+	// Each is the choice to decide each of a tool's versions (Item.Several) on
+	// its own, which decides nothing itself.
+	Each bool
 }
 
 // Undecided reports whether nothing is to be done about the item.
