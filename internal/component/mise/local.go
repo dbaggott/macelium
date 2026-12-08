@@ -11,10 +11,9 @@ import (
 
 // The local config writer edits ~/.config/mise/config.local.toml line by
 // line and never regenerates it, so its comments and layout survive. It
-// edits only a tool's request in [tools] and the disable_tools setting in
-// [settings], each on one line of its own, and refuses rather than guess at
-// any other shape: an inline table, a dotted key at the top level, a table
-// of the tool's own, or a value spanning lines.
+// edits only the disable_tools setting in [settings], on one line of its own,
+// and refuses rather than guess at any other shape: an inline table, a dotted
+// key at the top level, or a value spanning lines.
 
 // entry is a key's line, or a table header's, in a TOML file.
 type entry struct {
@@ -231,45 +230,6 @@ func joinLines(lines []string) string {
 		return ""
 	}
 	return strings.Join(lines, "\n") + "\n"
-}
-
-// request returns the index of the line in a config's text that requests
-// tool, -1 when none does, or why it will not say, when what requests it
-// is not one simple line in [tools].
-func request(text, tool string) (int, string) {
-	found := -1
-	for _, e := range entries(splitLines(text)) {
-		exact, overlaps := within(e, []string{"tools", tool})
-		switch {
-		case !overlaps:
-			continue
-		case e.header && len(e.key) == 1:
-			// [tools] itself.
-			continue
-		case !exact || e.header:
-			return -1, "the request for " + tool + " is a table of its own"
-		case e.table != "tools":
-			return -1, "line " + strconv.Itoa(e.line+1) + " requests " + tool + " with a dotted key outside [tools]"
-		case e.end != e.line:
-			return -1, "line " + strconv.Itoa(e.line+1) + " requests " + tool + " over more than one line"
-		}
-		if found >= 0 {
-			return -1, tool + " is requested more than once"
-		}
-		found = e.line
-	}
-	return found, ""
-}
-
-// dropRequest deletes the line of a config's text that requests tool, and
-// reports whether there was one, or why it would not.
-func dropRequest(text, tool string) (string, bool, string) {
-	i, why := request(text, tool)
-	if why != "" || i < 0 {
-		return text, false, why
-	}
-	lines := splitLines(text)
-	return joinLines(append(lines[:i], lines[i+1:]...)), true, ""
 }
 
 // disable adds tool to disable_tools in [settings] of a config's text: to

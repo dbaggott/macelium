@@ -75,50 +75,19 @@ func TestDisabledListsAndDropsTools(t *testing.T) {
 	}
 }
 
-func TestDropRequestDeletesTheToolsLineOnly(t *testing.T) {
-	text := "# mine\n[tools]\nnode = \"22\" # local\n\"npm:prettier\" = \"3\"\n[settings]\nnode = 1\n"
-	got, changed, why := dropRequest(text, "node")
-	if why != "" || !changed || got != "# mine\n[tools]\n\"npm:prettier\" = \"3\"\n[settings]\nnode = 1\n" {
-		t.Errorf("dropRequest = %q, %v, %q", got, changed, why)
-	}
-	got, changed, why = dropRequest(text, "npm:prettier")
-	if why != "" || !changed || strings.Contains(got, "prettier") {
-		t.Errorf("dropRequest = %q, %v, %q", got, changed, why)
-	}
-	if got, changed, why := dropRequest(text, "go"); got != text || changed || why != "" {
-		t.Errorf("dropRequest of a tool not requested = %q, %v, %q", got, changed, why)
-	}
-}
-
-func TestDropRequestRefusesWhatIsNotOneSimpleLine(t *testing.T) {
-	for _, tc := range []struct{ name, text, why string }{
-		{"spanning lines", "[tools]\nnode = [\n  \"22\",\n]\n", "line 2 requests node over more than one line"},
-		{"a table of its own", "[tools.node]\nversion = \"22\"\n", "the request for node is a table of its own"},
-		{"a dotted key", "tools.node = \"22\"\n", "line 1 requests node with a dotted key outside [tools]"},
-		{"twice", "[tools]\nnode = \"22\"\n'node' = \"20\"\n", "node is requested more than once"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, changed, why := dropRequest(tc.text, "node")
-			if why != tc.why || changed || got != tc.text {
-				t.Errorf("dropRequest = %q, %v, %q; want why %q", got, changed, why, tc.why)
-			}
-		})
-	}
-}
-
 func TestEntriesSkipTheLinesAValueSpans(t *testing.T) {
-	text := "[settings]\nenv = \"\"\"\n[tools]\nnode = \"1\"\n\"\"\"\n[tools]\ngo = [\n  \"1\",\n]\n"
-	if i, why := request(text, "node"); i != -1 || why != "" {
-		t.Errorf("request(node) = %d, %q", i, why)
+	text := "[env]\nX = \"\"\"\n[settings]\ndisable_tools = [\"a\"]\n\"\"\"\n[settings]\ndisable_tools = [\n  \"go\",\n]\n"
+	if names, _, why := disabled(text, nil); len(names) != 1 || names[0] != "go" || why != "" {
+		t.Errorf("disabled %q, %q", names, why)
 	}
-	if _, why := request(text, "go"); why != "line 7 requests go over more than one line" {
-		t.Errorf("request(go) why %q", why)
+	if _, _, why := disable(text, "node"); why != "line 7 sets disable_tools over more than one line" {
+		t.Errorf("why %q", why)
 	}
 }
 
 func TestKeysUnderAHeaderItCannotReadAreInNoTable(t *testing.T) {
-	text := "[tools]\nnode = \"22\"\n[\"weird]name\"]\nnode = \"x\"\n"
-	if i, why := request(text, "node"); i != 1 || why != "" {
-		t.Errorf("request = %d, %q", i, why)
+	text := "[settings]\ndisable_tools = [\"go\"]\n[\"weird]name\"]\ndisable_tools = [\"x\"]\n"
+	if names, _, why := disabled(text, nil); len(names) != 1 || names[0] != "go" || why != "" {
+		t.Errorf("disabled %q, %q", names, why)
 	}
 }

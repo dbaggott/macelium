@@ -206,10 +206,13 @@ func (s *Session) describe(item component.Item) (name, status string, ok bool) {
 }
 
 // displayName names an item on one line: its short name, else its
-// component and summary.
+// component and summary, or a tool's name, as its version can be either side's.
 func (s *Session) displayName(item component.Item) string {
 	if name, _, ok := s.describe(item); ok {
 		return name
+	}
+	if item.Noun == component.Tool {
+		return item.Component + ": " + item.Title
 	}
 	return item.Component + ": " + item.Summary
 }
@@ -493,6 +496,14 @@ func (s *Session) askEach(items []component.Item) ([]component.Decision, bool) {
 			if d, ok = s.askItem(item, choices, place{n: i + 1, total: len(items)}); !ok {
 				return nil, false
 			}
+		}
+		if d.Each {
+			each, ok := s.askEach(d.Several.Items)
+			if !ok {
+				return nil, false
+			}
+			decisions = append(decisions, each...)
+			continue
 		}
 		decisions = append(decisions, d)
 	}

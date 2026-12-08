@@ -333,6 +333,9 @@ type Decision struct {
 	// WithSecrets is a file added to the state repo whole, with the lines that
 	// look like secrets (Item.Secrets).
 	WithSecrets bool
+	// Each is the choice to decide each of a tool's versions (Item.Several) on
+	// its own, which decides nothing itself.
+	Each bool
 }
 
 // Undecided reports whether nothing is to be done about the item.

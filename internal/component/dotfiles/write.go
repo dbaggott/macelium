@@ -94,6 +94,9 @@ const (
 	onlyFiles   = "--exclude=scripts"
 )
 
+// Managed returns the files chezmoi manages, as absolute paths.
+func Managed(env *component.Env) ([]string, error) { return managedTargets(env, onlyFiles) }
+
 // managedTargets returns the targets chezmoi manages that filter names, as
 // absolute paths, what it is to delete among them while that exists.
 func managedTargets(env *component.Env, filter string) ([]string, error) {

@@ -357,7 +357,10 @@ test_one_flow_stops_at_an_unwritable_macos_local_sh() { each_command stops_at_an
 
 stops_at_an_unwritable_mise_config() {
   make_state macelium.conf $'contract 1\n'
-  export STUB_MISE_MISSING=$'go  1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n' STUB_CHEZMOI_STATUS=$' M .zshrc\n'
+  real_mise
+  mkdir -p "$HOME/.config/mise"
+  printf '[tools]\ngo = "1.23"\n' >"$HOME/.config/mise/config.toml"
+  export STUB_CHEZMOI_MANAGED=$'.config/mise/config.toml\n' STUB_CHEZMOI_STATUS=$' M .zshrc\n'
   assert_stops_at_unwritable "$HOME/.config/mise/config.local.toml" r e i '' y
 }
 test_one_flow_stops_at_an_unwritable_mise_config() { each_command stops_at_an_unwritable_mise_config; }

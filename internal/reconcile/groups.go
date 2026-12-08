@@ -52,7 +52,7 @@ func GroupOf(item component.Item) Group {
 	switch {
 	case item.Kind == component.Pending:
 		return Jobs
-	case c == nil, item.Alone, item.Question != "", isLocal(c), len(Offers(item)) == 1:
+	case c == nil, item.Alone, item.Several != nil, item.Question != "", isLocal(c), len(Offers(item)) == 1:
 		return Alone
 	case c.Repo == nil && c.Mac.ByHand:
 		return ByHand
@@ -243,10 +243,13 @@ func (g Group) RowAnswers(repo, supply string) []RowAnswer {
 }
 
 // Name is an item as its group's list names it. What the heading already says
-// of a package this Mac lacks is left out.
+// of a package or tool this Mac lacks is left out.
 func (g Group) Name(item component.Item) string {
 	if g == OnlyRepo {
 		name, _, _ := strings.Cut(item.Summary, " needs to be ")
+		if item.Noun == component.Tool {
+			name = strings.TrimSuffix(name, " not installed")
+		}
 		return name
 	}
 	return item.Summary

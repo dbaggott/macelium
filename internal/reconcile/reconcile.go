@@ -71,8 +71,31 @@ func Offers(item component.Item) []component.Decision {
 			out = append(out, component.Decision{Item: item, Outcome: o, WithSecrets: true})
 		}
 	}
-	return append(out, undecided)
+	return append(withVersions(item, out), undecided)
 }
+
+// withVersions returns a tool's choices with what can be done about one of its
+// several versions after the first, which installs all that are missing: to
+// decide each missing one, or to remove the only one.
+func withVersions(item component.Item, choices []component.Decision) []component.Decision {
+	if item.Several == nil || len(item.Several.Items) == 0 || len(choices) == 0 {
+		return choices
+	}
+	versions := item.Several.Items
+	if len(versions) > 1 {
+		return slices.Insert(choices, 1, component.Decision{Item: item, Each: true})
+	}
+	for _, d := range Offers(versions[0]) {
+		if d.Drops() {
+			return slices.Insert(choices, 1, d)
+		}
+	}
+	return choices
+}
+
+// hasSome reports whether an item is a tool this Mac has some of the requested
+// versions of, so that only a missing one can be removed.
+func hasSome(item component.Item) bool { return item.Several != nil && item.Several.Installed != "" }
 
 // lacks reports whether this Mac lacks an item that is declared, or has only
 // its own copy of the app.
@@ -92,14 +115,14 @@ func shows(item component.Item, o component.Outcome) bool {
 			return true
 		}
 		// Replacing an app leaves both Brewfiles as they are.
-		return c.Repo != nil && item.Replace == "" || c.Repo == nil && !c.OnMac()
+		return c.Repo != nil && item.Replace == "" || c.Repo == nil && !c.OnMac() && !hasSome(item)
 	case Share:
 		return !lacks(c)
 	case Local:
 		// With this Mac at the state repo's value, Follow keeps it too.
 		return !lacks(c) && (c.Difference != component.Same || !c.Allows(Follow.Repo, Follow.Mac))
 	case Remove, RemoveIgnored:
-		return lacks(c) && (o == Remove || !c.Allows(Remove.Repo, Remove.Mac))
+		return lacks(c) && !hasSome(item) && (o == Remove || !c.Allows(Remove.Repo, Remove.Mac))
 	case Ignore:
 		if c.Repo == nil && isLocal(c) {
 			// Deleting what is saved for this Mac only does, where it can be.
@@ -223,11 +246,13 @@ func shared(item component.Item) (value, source string) {
 // Key is the letter a choice is listed under: r and o for a saved value, the
 // state repo's and this Mac's own, m and l to keep what this Mac has, in the
 // state repo and on this Mac only, a to add a file with the lines that look
-// like secrets, u to uninstall, b for both sides' edits, i
+// like secrets, e to decide each of a tool's versions, u to uninstall, b for both sides' edits, i
 // to ignore, and s to skip. What is missing is kept so by deleting its
 // declaration, under m and l too.
 func Key(d component.Decision) byte {
 	switch {
+	case d.Each:
+		return 'e'
 	case replaces(d):
 		return 'r'
 	case d.WithSecrets:
@@ -275,6 +300,12 @@ func installs(item component.Item) bool {
 	return item.Compared != nil && (isPackage(item) || item.Noun == component.Tool) && lacks(item.Compared)
 }
 
+// hasShared reports whether d gives this Mac the state repo's version of a tool
+// that it has installed already.
+func hasShared(d component.Decision) bool {
+	return d.Outcome == Follow && d.InsteadOf != nil && d.InsteadOf.Installed
+}
+
 // deletes reports whether d deletes a file that the state repo deleted.
 func deletes(d component.Decision) bool {
 	return d.Outcome == Follow && d.Compared.Repo != nil && d.Compared.Repo.Deletes
@@ -284,7 +315,13 @@ func deletes(d component.Decision) bool {
 // would make it longer than width is not named.
 func Label(d component.Decision, repo string, width int) string {
 	item, o := d.Item, d.Outcome
+	remove := "Remove from "
+	if item.Version != "" {
+		remove = "Remove " + item.Declared + " from "
+	}
 	switch {
+	case d.Each:
+		return "Decide each"
 	case d.Undecided() && item.SkipLabel != "":
 		return item.SkipLabel
 	case d.Undecided():
@@ -300,9 +337,11 @@ func Label(d component.Decision, repo string, width int) string {
 	case item.Replace != "" && item.Question != "" && o.Mac == component.MacIgnore && o.Repo != component.RepoRemove:
 		return "Keep your copy, and ignore on this Mac"
 	case o.Repo == component.RepoRemove:
-		return "Remove from " + repo
+		return remove + repo
 	case dropsLocal(d):
-		return "Remove from " + filepath.Base(item.Source)
+		return remove + filepath.Base(item.Source)
+	case o == Ignore && hasSome(item):
+		return "Ignore on this Mac, including " + component.And(item.Several.Installed)
 	case o == Ignore:
 		return "Ignore on this Mac"
 	case o == Merge:
@@ -357,9 +396,20 @@ func restoreLabel(d component.Decision, repo string, width int) string {
 		value, _ = shared(item)
 		from, saved = ", from "+repo, "in "+repo
 	}
+	replacing := ""
+	if item.Noun == component.Tool {
+		if item.Several != nil && (recorded || !isLocal(item.Compared)) {
+			value = item.Several.Missing
+		} else if item.Several != nil {
+			replacing = ", replacing " + component.And(item.Declared)
+		}
+		value = component.And(value)
+	}
 	switch {
+	case hasShared(d):
+		return naming(item, value, "Update this Mac to ", from+replacing, "Update this Mac from "+repo+replacing, width)
 	case installs(item) && isLocal(item.Compared) && item.Compared.Repo != nil:
-		return naming(item, value, "Install ", from, "Install, as saved "+saved, width)
+		return naming(item, value, "Install ", from+replacing, "Install, as saved "+saved+replacing, width)
 	case installs(item):
 		return naming(item, value, "Install ", "", "Install", width)
 	case isFile(item) && lacks(item.Compared):
@@ -467,7 +517,7 @@ func Headings(d component.Decision) []string {
 	case d.Drops():
 	case deletes(d):
 		out = append(out, RemovesFromMac)
-	case d.Restores() && installs(d.Item):
+	case d.Restores() && installs(d.Item) && !hasShared(d):
 		out = append(out, Installs)
 	case d.Restores() && isFile(d.Item) && lacks(d.Compared):
 		out = append(out, AddsToMac)
