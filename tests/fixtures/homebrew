@@ -1,14 +1,14 @@
 #!/bin/bash
 # A Homebrew with state, in place of the brew stub (use_homebrew): what one call installs, the next finds.
-# $HOMEBREW_MAC holds this Mac's formulae, casks and extensions, a name a line each, and its apps are in
+# $HOMEBREW_MAC holds this Mac's formulae, those whose service runs, casks and extensions, a name a line each, and its apps are in
 # $MACELIUM_HARNESS_APPLICATIONS. $HOMEBREW_CASKS is Homebrew's casks, a line each, its fields split by |: the
 # cask, its app, its version, "auto" when it updates itself, its description, its app's bundle ID, and other
 # members of its JSON. It records each call, and what a plain brew bundle was told to skip. With
-# $HOMEBREW_REFUSES holding one of a command's words, that command fails, as Homebrew does on an app that is
+# $HOMEBREW_REFUSES holding one of a command's words, or a cask brew bundle would install, that fails, as Homebrew does on an app that is
 # different from its own when the word is --adopt. It knows a Brewfile's simple lines alone, and taps only
 # when $HOMEBREW_MAC/taps, this Mac's, exists.
 echo "brew $*" >>"$STUB_LOG"
-touch "$HOMEBREW_MAC"/{formulae,casks,extensions}
+touch "$HOMEBREW_MAC"/{formulae,services,casks,extensions}
 refuses() {
   local word
   for word in "$@"; do
@@ -55,7 +55,9 @@ case "${1:-} ${2:-}" in
       sed 's/.*/vscode "&"/' "$HOMEBREW_MAC/extensions"
     else
       [[ ! -e $HOMEBREW_MAC/taps ]] || sed 's/.*/tap "&"/' "$HOMEBREW_MAC/taps"
-      sed 's/.*/brew "&"/' "$HOMEBREW_MAC/formulae"
+      while IFS= read -r name; do
+        if has services "$name"; then echo "brew \"$name\", restart_service: :changed"; else echo "brew \"$name\""; fi
+      done <"$HOMEBREW_MAC/formulae"
       sed 's/.*/cask "&"/' "$HOMEBREW_MAC/casks"
     fi
     ;;
@@ -94,7 +96,11 @@ case "${1:-} ${2:-}" in
           add formulae "$name"
           [[ $name != mas ]] || "$0" install mas
           ;;
-        cask) [[ " ${HOMEBREW_BUNDLE_CASK_SKIP:-} " == *" $name "* ]] || has casks "$name" || install_cask --adopt "$name" || status=1 ;;
+        cask)
+          [[ " ${HOMEBREW_BUNDLE_CASK_SKIP:-} " == *" $name "* ]] || has casks "$name" || {
+            if refuses "$name"; then echo "Installing $name has failed!" && false; else install_cask --adopt "$name"; fi
+          } || status=1
+          ;;
         vscode) add extensions "$name" ;;
         mas)
           [[ " ${HOMEBREW_BUNDLE_MAS_SKIP:-} " == *" $id "* ]] || has_store_app "$id" || {

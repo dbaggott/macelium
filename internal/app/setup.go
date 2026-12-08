@@ -268,7 +268,7 @@ func (s *Session) ask(question, def string) (string, bool) {
 	answer, ok := s.prompt(ui.Prompt(question, def))
 	if !ok {
 		term.WriteTTY("\n")
-		s.printStopped("no answer")
+		s.stopUnanswered()
 		return "", false
 	}
 	if answer == "" {

@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and err
 # What apply and setup from an existing repo do alike: stop at any problem
 # before the go-ahead, push before anything on this Mac changes, then write
-# this Mac's records, then go on past what fails.
+# this Mac's records, then go on past what fails. Its stops are A6 of
+# https://github.com/dbaggott/macelium/issues/176.
 
 # Takes run_tty's answers. Runs apply, or with $as setup the bootstrap of the
 # checkout.
@@ -167,6 +168,15 @@ stops_when_a_section_cannot_be_checked() {
   assert_stopped_before "stopped: couldn't check Homebrew"
   assert_not_contains "$out" "── Files"
 }
+stops_when_the_settings_list_cannot_be_read() {
+  differing
+  chmod 000 "$state/macos.sh"
+  run_as
+  chmod 644 "$state/macos.sh"
+  assert_stopped_before "stopped: couldn't check macOS settings" "macos.sh"
+}
+test_one_flow_stops_when_the_settings_list_cannot_be_read() { each_command stops_when_the_settings_list_cannot_be_read; }
+
 test_one_flow_stops_when_a_section_cannot_be_checked() { each_command stops_when_a_section_cannot_be_checked; }
 
 stops_on_uncommitted_changes_to_what_it_would_write() {

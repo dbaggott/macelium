@@ -72,7 +72,7 @@ func (s *Session) askAuthor() (*staterepo.Author, bool) {
 		email, ok = askValue("Git email", email)
 	}
 	if !ok {
-		s.printStopped("no answer")
+		s.stopUnanswered()
 		return nil, false
 	}
 	return &staterepo.Author{Name: name, Email: email}, true

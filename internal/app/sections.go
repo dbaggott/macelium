@@ -461,7 +461,7 @@ func (s *Session) decideRows(g reconcile.Group, items []component.Item) ([]compo
 		}
 		answers, ok := s.each(list)
 		if !ok {
-			s.printStopped("no answer")
+			s.stopUnanswered()
 			return nil, false
 		}
 		for i, item := range rows {
@@ -616,8 +616,7 @@ func (s *Session) choice(label string, key byte) term.Choice {
 func (s *Session) pickOrStop(m term.Menu) (int, bool) {
 	i, ok := s.pick(m)
 	if !ok {
-		s.unanswered = true
-		s.printStopped("no answer")
+		s.stopUnanswered()
 	}
 	return i, ok
 }
@@ -644,7 +643,7 @@ var wholeDiffChoice = term.Choice{Label: "Show the whole diff", Key: 'd', Color:
 func (s *Session) askItem(item component.Item, choices []component.Decision, n, total int) (d component.Decision, ok bool) {
 	d, ok = s.pickItem(item, choices, n, total)
 	if !ok {
-		s.printStopped("no answer")
+		s.stopUnanswered()
 	}
 	return d, ok
 }
@@ -982,7 +981,7 @@ func (s *Session) canHoldBack(item component.Item) bool {
 func (s *Session) checkOrStop(c term.Checklist) ([]bool, bool) {
 	checked, ok := s.check(c)
 	if !ok {
-		s.printStopped("no answer")
+		s.stopUnanswered()
 	}
 	return checked, ok
 }

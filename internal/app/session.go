@@ -60,7 +60,7 @@ type Session struct {
 	connected, checkoutMoved, selfOffered bool
 	// public is whether the state repo is public, once asked (isPublic).
 	public *bool
-	// unanswered is set once a menu got no answer, which stops the run.
+	// unanswered is set once a question got no answer, which stops the run.
 	unanswered bool
 	// driftCheckStarted is set once setup has started macelium's drift check.
 	driftCheckStarted bool
@@ -193,6 +193,13 @@ func (s *Session) printStopped(why string, details ...string) {
 	for _, line := range details {
 		fmt.Fprintln(s.Err, line)
 	}
+}
+
+// stopUnanswered says the run stopped at a question that got no answer, as
+// Esc gives it none.
+func (s *Session) stopUnanswered() {
+	s.unanswered = true
+	s.printStopped("no answer")
 }
 
 // interactive reports whether stdin and stdout are a terminal, where
