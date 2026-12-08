@@ -85,9 +85,9 @@ type Item struct {
 	// Prompts is an item whose restore asks questions of its own, such as
 	// chezmoi init's, which restoring a whole section never chooses.
 	Prompts bool
-	// Override is set on an item whose declared value is the one saved for
+	// InsteadOf is set on an item whose declared value is the one saved for
 	// this Mac only, in place of the state repo's.
-	Override *Override
+	InsteadOf *SharedValue
 	// Target is the path on this Mac of the dotfile chezmoi manages that
 	// the item is for, or "" for an item that is not one.
 	Target string
@@ -134,10 +134,10 @@ type Item struct {
 	FollowLabel, SkipLabel string
 }
 
-// Override is what the state repo declares for an item its local overlay
+// SharedValue is what the state repo declares for an item this Mac
 // declares too: Shared is the value, and Source its file, or "" when the
 // state repo declares none.
-type Override struct {
+type SharedValue struct {
 	Shared, Source string
 }
 
@@ -344,7 +344,7 @@ type Restorer interface {
 
 // TakerOver is a component whose restore of some items installs over what
 // this Mac already has. apply runs TakeOver with the items to restore before
-// the component's Restore, which leaves those items alone, and with an app
+// the component's Restore, which skips those items, and with an app
 // installed by hand once it is listed. It returns the items installed, and
 // those refused, each as the question to ask about it now, which TakeOver
 // takes again when replacing the app is chosen. A step that fails stops
@@ -420,7 +420,7 @@ type Adopter interface {
 
 // IgnoredProtector is a component whose restore could change an app this Mac
 // ignores. apply runs ProtectIgnored each time it has recorded something as
-// ignored, so that what it installs after that leaves the app alone.
+// ignored, so that what it installs after that skips the app.
 type IgnoredProtector interface {
 	ProtectIgnored(env *Env) error
 }

@@ -79,7 +79,7 @@ type ChangeSet struct {
 // the paths named, relative to root: root is on a branch; a branch with an
 // upstream has been fetched and is not behind it; and
 // none of the paths has uncommitted changes. A branch with no upstream yet,
-// as init and setup's first push write, skips the upstream checks.
+// as a new state repo's, skips the upstream checks.
 func Open(ui UI, root string, touches []string) (*ChangeSet, error) {
 	branch, status := run.Output("git", "-C", root, "symbolic-ref", "-q", "--short", "HEAD")
 	if status != 0 {
@@ -169,7 +169,7 @@ func changed(root string, paths ...string) ([]string, error) {
 func Changed(root string) ([]string, error) { return changed(root) }
 
 // Include adds paths, relative to the root, that were changed before the
-// change set opened, such as a capture's, to what it commits. Discard
+// change set opened, such as a new state repo's, to what it commits. Discard
 // leaves them as they are.
 func (c *ChangeSet) Include(paths ...string) {
 	c.paths = union(c.paths, paths)
@@ -393,9 +393,10 @@ type Commit struct {
 	// Validate re-parses the change set's paths, relative to the root,
 	// failing on the first that does not parse.
 	Validate func(root string, paths []string) error
-	// Review nil commits with no review, for a commit this change set does
-	// not publish.
+	// Review nil commits with no review.
 	Review *Review
+	// Target names where the commit goes, with no review to.
+	Target string
 	// Resume says how to go on once a remedy is made, such as "run macelium
 	// setup again".
 	Resume string
@@ -412,6 +413,8 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	}
 	if opts.Review != nil {
 		c.target = opts.Review.Target
+	} else if opts.Target != "" {
+		c.target = opts.Target
 	}
 	if opts.Validate != nil && len(c.paths) > 0 {
 		if err := opts.Validate(c.Root, c.paths); err != nil {
@@ -834,7 +837,7 @@ func ChezmoiData(root string) string {
 // every machine, asking for either it lacks, offering git's global config.
 func (c *ChangeSet) author() (name, email string, ok bool) {
 	data := ChezmoiData(c.Root)
-	// A state repo captured before 0.41.0 has them as name and email.
+	// A state repo created before 0.41.0 has them as name and email.
 	name = cmp.Or(ChezmoiString(data, "git_name"), ChezmoiString(data, "name"))
 	email = cmp.Or(ChezmoiString(data, "git_email"), ChezmoiString(data, "email"))
 	if name == "" || email == "" {

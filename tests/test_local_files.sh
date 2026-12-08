@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and err
-# This Mac's overlays on the state repo: ~/.config/macelium/macos.local.sh
+# This Mac's own files: ~/.config/macelium/macos.local.sh
 # over the settings list, and ~/.config/macelium/ignored leaving out what
 # this Mac ignores.
 
@@ -16,46 +16,46 @@ brew_stdin_of() {
     reading' "$STUB_BREW_STDIN"
 }
 
-test_a_local_setting_overrides_the_state_repos() {
+test_a_local_setting_replaces_the_state_repos() {
   make_state macelium.conf $'contract 1\n' \
-    macos.sh $'setting com.example.overlay greeting string hello\nsetting com.example.overlay other string kept\n'
-  local_file macos.local.sh $'setting com.example.overlay greeting string hi\n'
+    macos.sh $'setting com.example.local greeting string hello\nsetting com.example.local other string kept\n'
+  local_file macos.local.sh $'setting com.example.local greeting string hi\n'
   run plan
   assert_status 2
-  assert_contains "$out" "com.example.overlay greeting: (not set) → hi"
+  assert_contains "$out" "com.example.local greeting: (not set) → hi"
   assert_not_contains "$out" "→ hello"
-  assert_contains "$out" "com.example.overlay other: (not set) → kept"
+  assert_contains "$out" "com.example.local other: (not set) → kept"
 }
 
 test_an_ignored_setting_is_neither_compared_nor_written() {
   make_state macelium.conf $'contract 1\n' \
-    macos.sh $'setting com.example.overlay greeting string hello\nsetting com.example.overlay other string kept\ndisabled_hotkey 64 65535 49 1048576\n'
-  local_file ignored $'macos:com.example.overlay:greeting\nmacos:com.apple.symbolichotkeys:AppleSymbolicHotKeys:64\n'
+    macos.sh $'setting com.example.local greeting string hello\nsetting com.example.local other string kept\ndisabled_hotkey 64 65535 49 1048576\n'
+  local_file ignored $'macos:com.example.local:greeting\nmacos:com.apple.symbolichotkeys:AppleSymbolicHotKeys:64\n'
   run plan
   assert_status 2
   assert_not_contains "$out" "greeting"
   assert_not_contains "$out" "AppleSymbolicHotKeys"
-  assert_contains "$out" "com.example.overlay other: (not set) → kept"
+  assert_contains "$out" "com.example.local other: (not set) → kept"
   run_tty r y -- "$tool" apply
   assert_status 0
-  assert_contains "$STUB_LOG" "defaults write com.example.overlay other -string kept"
-  assert_not_contains "$STUB_LOG" "defaults write com.example.overlay greeting"
+  assert_contains "$STUB_LOG" "defaults write com.example.local other -string kept"
+  assert_not_contains "$STUB_LOG" "defaults write com.example.local greeting"
   assert_not_contains "$STUB_LOG" "defaults write com.apple.symbolichotkeys"
 }
 
 test_unmanaged_is_a_plan_error() {
-  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.overlay greeting string hello\n'
-  local_file macos.local.sh $'unmanaged com.example.overlay greeting\n'
+  make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.local greeting string hello\n'
+  local_file macos.local.sh $'unmanaged com.example.local greeting\n'
   run plan
   assert_status 1
   assert_contains "$err" "the settings list holds more than declarations and comments:"
-  assert_contains "$err" "macos.local.sh:1: unmanaged com.example.overlay greeting"
+  assert_contains "$err" "macos.local.sh:1: unmanaged com.example.local greeting"
 }
 
 test_restarts_from_both_lists_combine() {
   make_state macelium.conf $'contract 1\n' \
-    macos.sh $'setting com.example.overlay greeting string hello\nrestart_on_change com.example.overlay SharedApp\n'
-  local_file macos.local.sh $'restart_on_change com.example.overlay LocalApp\n'
+    macos.sh $'setting com.example.local greeting string hello\nrestart_on_change com.example.local SharedApp\n'
+  local_file macos.local.sh $'restart_on_change com.example.local LocalApp\n'
   run_tty r y -- "$tool" apply
   assert_status 0
   assert_contains "$STUB_LOG" "killall SharedApp"
@@ -91,7 +91,7 @@ test_an_ignored_entry_that_cannot_be_left_out_is_a_plan_error() {
   assert_not_contains "$STUB_LOG" "brew bundle check"
 }
 
-test_an_overlay_without_its_state_repo_file_is_warned_about() {
+test_a_local_file_without_its_state_repo_file_is_warned_about() {
   make_state macelium.conf $'contract 1\n'
   local_file macos.local.sh $'setting -g KeyRepeat int 1\n'
   local_file ignored $'brew:hello\n'

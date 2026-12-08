@@ -36,9 +36,9 @@ type execution struct {
 	differing              map[string]bool
 	differingErr, hooksErr error
 	hooksCurrent           bool
-	// overlays are this Mac's own files written, saved the items whose records
+	// localFiles are this Mac's own files written, saved the items whose records
 	// are, and undecided those whose file's edit by hand was declined.
-	overlays         []string
+	localFiles       []string
 	saved, undecided map[string]bool
 	// settled are the items taken over, or skipped once Homebrew refused to.
 	settled map[string]bool
@@ -71,15 +71,15 @@ func (s *Session) execute(decisions []component.Decision) bool {
 		e.stopUnsaved(err)
 		return false
 	}
-	e.printOverlays()
+	e.printLocalFiles()
 	return true
 }
 
-// printOverlays says which of this Mac's own files were written.
-func (e *execution) printOverlays() {
-	if len(e.overlays) > 0 {
-		e.println("\nWritten on this Mac only: " + strings.Join(e.overlays, ", "))
-		e.record("Written on this Mac only: " + strings.Join(e.overlays, ", "))
+// printLocalFiles says which of this Mac's own files were written.
+func (e *execution) printLocalFiles() {
+	if len(e.localFiles) > 0 {
+		e.println("\nWritten on this Mac only: " + strings.Join(e.localFiles, ", "))
+		e.record("Written on this Mac only: " + strings.Join(e.localFiles, ", "))
 	}
 }
 
@@ -277,7 +277,7 @@ func (e *execution) keepLines() error {
 				return err
 			}
 			if written != "" {
-				e.overlays = e.wrote(e.overlays, []string{written})
+				e.localFiles = e.wrote(e.localFiles, []string{written})
 			}
 		}
 	}
@@ -304,7 +304,7 @@ func (e *execution) saveRecordsOf(c component.Component, answer component.MacAns
 	}
 	record := func(decisions []component.Decision) ([]component.Refusal, error) {
 		written, refused, err := r.Record(e.executor(), e.env(), decisions)
-		e.overlays = e.wrote(e.overlays, written)
+		e.localFiles = e.wrote(e.localFiles, written)
 		return refused, err
 	}
 	refused, err := record(decisions)
@@ -356,7 +356,7 @@ func (e *execution) editByHand(lead string, r component.Refusal, again func() (r
 		return err
 	}
 	if ran {
-		e.overlays = e.wrote(e.overlays, []string{r.Path})
+		e.localFiles = e.wrote(e.localFiles, []string{r.Path})
 		refused, err := again()
 		if err != nil || !refused {
 			return err
@@ -522,7 +522,7 @@ func (e *execution) stopUnsaved(err error) {
 	case e.cs != nil:
 		state = e.stateRepoName() + " is pushed, but nothing was installed or changed on this Mac after that."
 	}
-	e.printOverlays()
+	e.printLocalFiles()
 	left := e.left()
 	e.recordEnd("Stopped: "+first, fmt.Sprintf("Not run: %d", len(left)))
 	e.printStop(first, detail, state)
@@ -641,16 +641,16 @@ func (e *execution) convergeHooks() {
 	}
 }
 
-// wrote says which of this Mac's files were written, and returns overlays
+// wrote says which of this Mac's files were written, and returns localFiles
 // with them.
-func (s *Session) wrote(overlays, written []string) []string {
+func (s *Session) wrote(localFiles, written []string) []string {
 	for _, w := range written {
-		if !slices.Contains(overlays, w) {
-			overlays = append(overlays, w)
+		if !slices.Contains(localFiles, w) {
+			localFiles = append(localFiles, w)
 		}
 		s.println("Wrote " + w)
 	}
-	return overlays
+	return localFiles
 }
 
 // adoptReview returns the review of an adoption: its target is the URL the

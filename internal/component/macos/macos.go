@@ -1,5 +1,5 @@
 // Package macos is the component for the macOS settings the state repo's
-// settings list declares, as this Mac's own list overrides them, and for
+// settings list declares, as this Mac's own list replaces them, and for
 // those of the catalog that neither declares and this Mac has changed.
 package macos
 
@@ -60,7 +60,7 @@ type Component struct {
 	// that differs.
 	only map[string]bool
 	// What each setting the last Check found would adopt, by key: the values
-	// apply showed. Write's own check leaves it alone, so a restore that
+	// apply showed. Write's own check does not touch it, so a restore that
 	// runs before the adoptions cannot change what they write.
 	adoptions map[string]adoption
 }
@@ -206,7 +206,7 @@ func (c *Component) inspectTouchID(found *inventories) {
 	}
 	if origin.Local {
 		mac.Exception = &component.Exception{As: component.AsLocal, Value: on}
-		item.Override = &component.Override{}
+		item.InsteadOf = &component.SharedValue{}
 	} else {
 		// With this Mac's list declaring it too, deleting the state repo's
 		// declaration would keep it on here.
@@ -482,7 +482,7 @@ func running(app string) bool {
 }
 
 // writeSandboxed writes those of a sandboxed app's settings that differ,
-// leaving the app alone when none does.
+// doing nothing to the app when none does.
 func (c *Component) writeSandboxed(x component.Executor, sb int) {
 	box := c.list.Sandboxes[sb]
 	var keys []int

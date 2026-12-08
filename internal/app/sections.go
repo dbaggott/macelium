@@ -616,6 +616,7 @@ func (s *Session) choice(label string, key byte) term.Choice {
 func (s *Session) pickOrStop(m term.Menu) (int, bool) {
 	i, ok := s.pick(m)
 	if !ok {
+		s.unanswered = true
 		s.printStopped("no answer")
 	}
 	return i, ok
@@ -672,7 +673,7 @@ func (s *Session) pickItem(item component.Item, choices []component.Decision, n,
 	switch {
 	case item.Question != "":
 		s.println("  " + item.Question)
-		if item.Replace == "" && item.Override != nil {
+		if item.Replace == "" && item.InsteadOf != nil {
 			s.printValues(item)
 		}
 	case !described:

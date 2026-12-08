@@ -208,14 +208,14 @@ test_triage_mise_restores_a_missing_runtime() {
 
 # node, which config.local.toml requests at 22 over config.toml's 20, and
 # which is not installed.
-overridden() {
+replaced() {
   runtimes dot_config/mise/config.toml $'[tools]\nnode = "20"\ngo = "1.23"\n' \
     $'node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n'
   printf '# mine\n[tools]\nnode = "22" # local\n' >"$(local_config)"
 }
 
-test_triage_mise_shows_the_requests_of_a_runtime_config_local_toml_overrides() {
-  overridden
+test_triage_mise_shows_the_requests_of_a_runtime_config_local_toml_replaces() {
+  replaced
   run_tty s -- "$tool" apply
   assert_status 0
   assert_order "$out" "── mise ─" "node  22.1.0 (missing)" "1 of 1 · mise tool node" "  Current value             not installed" \
@@ -224,8 +224,8 @@ test_triage_mise_shows_the_requests_of_a_runtime_config_local_toml_overrides() {
     "Remove this tool from state  m" "Ignore this tool on this Mac  i" "Skip for now  s"
 }
 
-test_triage_mise_leaves_an_overridden_runtime_uninstalled_on_this_mac_only_replacing_the_local_request() {
-  overridden
+test_triage_mise_leaves_a_replaced_runtime_uninstalled_on_this_mac_only_replacing_the_local_request() {
+  replaced
   run_tty i y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(local_config)") == $'# mine\n[tools]\n\n[settings]\ndisable_tools = ["node"]' ]] ||
@@ -234,8 +234,8 @@ test_triage_mise_leaves_an_overridden_runtime_uninstalled_on_this_mac_only_repla
   assert_not_contains "$STUB_LOG" "unuse"
 }
 
-test_triage_mise_leaves_an_overridden_runtime_uninstalled_on_all_macs_removing_the_local_request_after_the_push() {
-  overridden
+test_triage_mise_leaves_a_replaced_runtime_uninstalled_on_all_macs_removing_the_local_request_after_the_push() {
+  replaced
   export_author
   local before
   before=$(remote_commits)
@@ -252,7 +252,7 @@ test_triage_mise_leaves_an_overridden_runtime_uninstalled_on_all_macs_removing_t
 }
 
 test_triage_mise_leaves_the_local_request_when_the_push_fails() {
-  overridden
+  replaced
   export_author
   printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
   chmod +x "$sandbox/state.git/hooks/pre-receive"
@@ -267,8 +267,8 @@ and_go_skipped() {
   STUB_MISE_MISSING+=$'go  1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n'
 }
 
-test_triage_mise_installs_an_overridden_runtimes_local_request() {
-  overridden
+test_triage_mise_installs_a_replaced_runtimes_local_request() {
+  replaced
   and_go_skipped
   run_tty s o y -- "$tool" apply
   assert_status 0
@@ -277,7 +277,7 @@ test_triage_mise_installs_an_overridden_runtimes_local_request() {
 }
 
 test_triage_mise_installs_the_shared_request_after_removing_the_local_one() {
-  overridden
+  replaced
   and_go_skipped
   run_tty s r y -- "$tool" apply
   assert_status 0

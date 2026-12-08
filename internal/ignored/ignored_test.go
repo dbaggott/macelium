@@ -38,7 +38,7 @@ func TestLabelsOfLinesWithAndWithoutAName(t *testing.T) {
 	home := t.TempDir()
 	text := "\napp:com.example.one\napp:com.example.two\tTwo\nbrew:wget\ncask:iterm2\ntap:me/tap\nmas:Example App\nvscode:me.ext\n" +
 		"macos:com.apple.dock:autohide\nmacos:touch_id_sudo\nmacos:d:k\tsetting d k (mine)\n"
-	if err := component.WriteOverlay(File(home), text); err != nil {
+	if err := component.WriteLocalFile(File(home), text); err != nil {
 		t.Fatal(err)
 	}
 	items, err := Read(home)
@@ -61,7 +61,7 @@ func TestLabelsOfLinesWithAndWithoutAName(t *testing.T) {
 func TestALineOfAnUnknownKindIsAnError(t *testing.T) {
 	for _, line := range []string{"npm:x\tx", "wget", "brew:", "brew \"wget\"", "macos:autohide", "# mine"} {
 		home := t.TempDir()
-		if err := component.WriteOverlay(File(home), "brew:hello\n"+line+"\n"); err != nil {
+		if err := component.WriteLocalFile(File(home), "brew:hello\n"+line+"\n"); err != nil {
 			t.Fatal(err)
 		}
 		_, err := Read(home)

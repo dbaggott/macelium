@@ -184,10 +184,10 @@ func (s *Session) reachOrSignIn() error {
 	return s.reachRepo()
 }
 
-// captureBranch returns the branch of the capture at path, or main, which
-// the capture creates, when path is not a repo's top level yet, as an empty
-// directory inside another repo is not.
-func captureBranch(path string) string {
+// branchAt returns the branch of the repo at path, or main, which setup
+// creates, when path is not a repo's top level yet, as an empty directory
+// inside another repo is not.
+func branchAt(path string) string {
 	if _, ok := gitTopLevel(path); !ok {
 		return "main"
 	}

@@ -295,7 +295,7 @@ func HookName(hook string) string { return hookApp(hook) + "'s after-apply hook"
 // stops none after it, and reports whether all ran and succeeded. It does not
 // run the hook of an app in blocked, nor one that needs something else that
 // failed (needsFailed). MACELIUM_IGNORED has the keys of the app's items that
-// this Mac ignores, a line each, for the hook to leave alone, so none runs
+// this Mac ignores, a line each, for the hook not to touch, so none runs
 // when what this Mac ignores can't be read.
 func runHooks(x component.Executor, env *component.Env, hooks []string, blocked map[string]bool) bool {
 	ok := true

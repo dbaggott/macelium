@@ -3,7 +3,7 @@
 # whether to update this Mac from the state repo for its items, decide each
 # separately or skip them, and asks about every undecided item on its own;
 # then it asks about the upgrades, shows what is ready to apply and asks once
-# to go ahead, then writes this Mac's overlays, restores the items chosen to
+# to go ahead, then writes this Mac's own files, restores the items chosen to
 # update this Mac, and commits the adoptions for all Macs in one change set.
 
 # The chezmoi data that names the adoption commit's author.
@@ -16,7 +16,7 @@ remote_commits() {
   git --git-dir="$sandbox/state.git" rev-list --count HEAD
 }
 
-overlay() {
+own_file() {
   echo "$HOME/.config/macelium/$1"
 }
 
@@ -94,11 +94,11 @@ test_triage_adopts_an_unlisted_entry_for_this_mac_only_with_no_commit() {
   before=$(git -C "$state" rev-parse HEAD)
   run_tty e l '' y -- "$tool" apply
   assert_status 0
-  [[ $(cat "$(overlay Brewfile.local)") == 'cask "firefox"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
-  [[ $(stat -f %Lp "$(overlay Brewfile.local)") == 600 ]] || fail "mode $(stat -f %Lp "$(overlay Brewfile.local)")"
+  [[ $(cat "$(own_file Brewfile.local)") == 'cask "firefox"' ]] || fail "Brewfile.local: $(cat "$(own_file Brewfile.local)")"
+  [[ $(stat -f %Lp "$(own_file Brewfile.local)") == 600 ]] || fail "mode $(stat -f %Lp "$(own_file Brewfile.local)")"
   [[ $(git -C "$state" rev-parse HEAD) == "$before" ]] || fail "it committed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
-  assert_order "$out" "── Ready to apply" "Keep on this Mac only" "brew: cask firefox" "Written on this Mac only: $(overlay Brewfile.local)"
+  assert_order "$out" "── Ready to apply" "Keep on this Mac only" "brew: cask firefox" "Written on this Mac only: $(own_file Brewfile.local)"
 }
 
 # Removing their declarations for every Mac takes a list's row each.
@@ -144,8 +144,8 @@ test_triage_adopts_a_missing_entry_for_this_mac_only_by_ignoring_it() {
   assert_order "$out" "❯ Formula wget   install" "r install · i ignore · m remove · s skip" "❯ Formula wget   ignore" "✔ 1 ignore" \
     "── Ready to apply" "Ignore on this Mac" "brew: Formula wget"
   assert_not_contains "$out" "Warning:"
-  [[ $(cat "$(overlay ignored)") == $'brew:wget\tformula wget' ]] || fail "ignored: $(cat "$(overlay ignored)")"
-  [[ $(stat -f %Lp "$(overlay ignored)") == 600 ]] || fail "mode $(stat -f %Lp "$(overlay ignored)")"
+  [[ $(cat "$(own_file ignored)") == $'brew:wget\tformula wget' ]] || fail "ignored: $(cat "$(own_file ignored)")"
+  [[ $(stat -f %Lp "$(own_file ignored)") == 600 ]] || fail "mode $(stat -f %Lp "$(own_file ignored)")"
   # What a state repo's script that runs brew bundle would skip.
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=wget"
   [[ $(brew_bundle_stdin 1) != *wget* ]] || fail "brew bundle read wget: $(brew_bundle_stdin 1)"
@@ -154,15 +154,15 @@ test_triage_adopts_a_missing_entry_for_this_mac_only_by_ignoring_it() {
 test_triage_adopts_a_missing_entry_from_brewfile_local_for_this_mac_only_by_deleting_it_there() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   mkdir -p "$HOME/.config/macelium"
-  printf '# mine\nbrew "tree"\nbrew "jq"\n' >"$(overlay Brewfile.local)"
+  printf '# mine\nbrew "tree"\nbrew "jq"\n' >"$(own_file Brewfile.local)"
   export STUB_BREW_MISSING='Formula tree'
   run_tty l y -- "$tool" apply
   assert_status 0
   assert_order "$out" "Install this package  o" "Remove this package from Brewfile.local  l" "Skip for now  s" \
     "── Ready to apply" "Remove what's saved for this Mac only" "brew: Formula tree"
   assert_not_contains "$out" "Ignore"
-  [[ $(cat "$(overlay Brewfile.local)") == $'# mine\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
-  [[ ! -e $(overlay ignored) ]] || fail "it ignored it"
+  [[ $(cat "$(own_file Brewfile.local)") == $'# mine\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(own_file Brewfile.local)")"
+  [[ ! -e $(own_file ignored) ]] || fail "it ignored it"
 }
 
 test_triage_refuses_an_entry_inside_a_ruby_block_and_offers_the_editor() {
@@ -212,13 +212,13 @@ test_triage_installs_only_the_missing_entries_chosen_restore() {
 test_triage_leaves_a_skipped_missing_entry_of_brewfile_local_out_of_its_step() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   mkdir -p "$HOME/.config/macelium"
-  printf 'brew "tree"\nbrew "jq"\n' >"$(overlay Brewfile.local)"
+  printf 'brew "tree"\nbrew "jq"\n' >"$(own_file Brewfile.local)"
   export STUB_BREW_MISSING='Formula tree'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty r s y -- "$tool" apply
   assert_status 0
   [[ $(brew_bundle_stdin 2) == 'brew "jq"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
-  [[ $(cat "$(overlay Brewfile.local)") == $'brew "tree"\nbrew "jq"' ]] || fail "Brewfile.local changed"
+  [[ $(cat "$(own_file Brewfile.local)") == $'brew "tree"\nbrew "jq"' ]] || fail "Brewfile.local changed"
 }
 
 test_triage_restores_only_the_dotfiles_and_settings_chosen() {
@@ -247,7 +247,7 @@ test_triage_runs_no_command_while_it_asks() {
   assert_contains "$out" "No changes made."
   ran=$(sort "$STUB_LOG")
   [[ $ran == "$planned" ]] || fail "ran: $(diff <(echo "$planned") <(echo "$ran"))"
-  [[ ! -e $(overlay Brewfile.local) && ! -e $(overlay ignored) ]] || fail "it wrote an overlay"
+  [[ ! -e $(own_file Brewfile.local) && ! -e $(own_file ignored) ]] || fail "it wrote a file"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
 }
 
@@ -276,14 +276,14 @@ test_triage_commits_nothing_on_a_secret_and_changes_nothing_on_this_mac() {
   assert_order "$out" "Include these lines?" "stopped: nothing was committed" "Nothing on this Mac was changed."
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(remote_commits) == "$remote" ]] || fail "it committed or pushed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the Brewfile edit stayed: $(git -C "$state" status --porcelain)"
-  [[ ! -e $(overlay Brewfile.local) ]] || fail "it wrote Brewfile.local"
+  [[ ! -e $(own_file Brewfile.local) ]] || fail "it wrote Brewfile.local"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
 # R23: plan --notify writes nothing macelium writes but the remote-tracking
 # refs its fetch updates and the state directory's last-check, the time of
 # the last check, which only its own schedule reads: not the state repo's
-# working tree, index, local branches, HEAD, config or hooks, any overlay
+# working tree, index, local branches, HEAD, config or hooks, any of this Mac's own files
 # file, the rest of the state directory or the apply log.
 test_plan_notify_changes_nothing_macelium_writes() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' \
@@ -292,9 +292,9 @@ test_plan_notify_changes_nothing_macelium_writes() {
   export STUB_BREW_UNLISTED_CASKS=firefox STUB_BREW_MISSING='Formula hello'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   mkdir -p "$HOME/.config/macelium" "$HOME/.local/state/macelium"
-  printf 'brew "tree"\n' >"$(overlay Brewfile.local)"
-  printf '' >"$(overlay ignored)"
-  printf 'setting com.example.notify other string x\n' >"$(overlay macos.local.sh)"
+  printf 'brew "tree"\n' >"$(own_file Brewfile.local)"
+  printf '' >"$(own_file ignored)"
+  printf 'setting com.example.notify other string x\n' >"$(own_file macos.local.sh)"
   echo old >"$HOME/.local/state/macelium/apps-hooks.sha"
   local old_check
   old_check=$(date -u -v-3d +%Y-%m-%dT%H:%M:%SZ)
@@ -452,7 +452,7 @@ test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
 test_triage_stops_on_an_entry_one_brewfile_lists_on_a_single_line_and_the_other_across_lines() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n'
   mkdir -p "$HOME/.config/macelium"
-  printf 'brew "wget",\n  args: ["x"]\n' >"$(overlay Brewfile.local)"
+  printf 'brew "wget",\n  args: ["x"]\n' >"$(own_file Brewfile.local)"
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty r s -- "$tool" apply
@@ -517,28 +517,28 @@ test_triage_stops_when_the_edit_still_leaves_an_adopted_entry_spanning_lines() {
 test_triage_edits_brewfile_local_directly_for_an_entry_adopted_for_this_mac_only() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   mkdir -p "$HOME/.config/macelium"
-  printf 'brew "wget",\n  args: ["x"]\nbrew "jq"\n' >"$(overlay Brewfile.local)"
+  printf 'brew "wget",\n  args: ["x"]\nbrew "jq"\n' >"$(own_file Brewfile.local)"
   export STUB_BREW_MISSING='Formula wget'
   editor_writes $'brew "jq"\n'
   run_tty l y y -- "$tool" apply
   assert_status 0
-  assert_contains "$STUB_LOG" "edit $(overlay Brewfile.local)"
-  [[ $(cat "$(overlay Brewfile.local)") == 'brew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
+  assert_contains "$STUB_LOG" "edit $(own_file Brewfile.local)"
+  [[ $(cat "$(own_file Brewfile.local)") == 'brew "jq"' ]] || fail "Brewfile.local: $(cat "$(own_file Brewfile.local)")"
   [[ $(brew_bundle_stdin 2) == 'brew "jq"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
-  assert_contains "$out" "Written on this Mac only: $(overlay Brewfile.local)"
+  assert_contains "$out" "Written on this Mac only: $(own_file Brewfile.local)"
 }
 
 test_triage_leaves_brewfile_local_alone_when_the_state_repos_edit_is_declined() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "htop",\n  args: ["x"]\n'
   mkdir -p "$HOME/.config/macelium"
-  printf 'brew "wget",\n  args: ["x"]\nbrew "jq"\n' >"$(overlay Brewfile.local)"
+  printf 'brew "wget",\n  args: ["x"]\nbrew "jq"\n' >"$(own_file Brewfile.local)"
   export STUB_BREW_MISSING=$'Formula wget\nFormula htop'
   editor_writes $'brew "jq"\n'
   # htop for all Macs, its editor declined; wget for this Mac only.
   run_tty e m '' l y n -- "$tool" apply
   assert_status 1
   assert_contains "$out" "Nothing on this Mac was changed."
-  [[ $(cat "$(overlay Brewfile.local)") == $'brew "wget",\n  args: ["x"]\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(overlay Brewfile.local)")"
+  [[ $(cat "$(own_file Brewfile.local)") == $'brew "wget",\n  args: ["x"]\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(own_file Brewfile.local)")"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
@@ -549,7 +549,7 @@ test_triage_does_not_offer_to_ignore_a_shared_entry_that_cannot_be_left_out() {
   run_tty e i '' n -- "$tool" apply
   assert_order "$out" "Install it  r" "r install · m remove · s skip" "✔ 1 install"
   assert_not_contains "$out" "gnore"
-  [[ ! -e $(overlay ignored) ]] || fail "it ignored it"
+  [[ ! -e $(own_file ignored) ]] || fail "it ignored it"
 }
 
 # With no item to decide on, only upgrades are left, and they wait for a

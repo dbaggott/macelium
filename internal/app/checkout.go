@@ -158,7 +158,7 @@ func (s *Session) refuseForeignChezmoi() bool {
 		"  2. Keep a copy of any age or gpg key file the old setup uses, such as one in " + s.chezmoiConfigDir() + ".",
 		"  3. Run `chezmoi purge`, which removes chezmoi's config, state and source, and leaves the files it manages in place.",
 		"  4. Run macelium " + s.Sub + " again.",
-		"The files left in place are what `macelium setup` captures.",
+		"`macelium setup` then asks about the files left in place.",
 	}, "\n"))
 	return false
 }

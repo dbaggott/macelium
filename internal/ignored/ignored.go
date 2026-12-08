@@ -215,7 +215,7 @@ func write(home string, items []component.Ignored) error {
 	for _, item := range items {
 		b.WriteString(item.Key + "\t" + oneField.Replace(item.Name) + "\n")
 	}
-	return component.WriteOverlay(File(home), b.String())
+	return component.WriteLocalFile(File(home), b.String())
 }
 
 // Settle brings the record in line with decisions, adding what they ignore and

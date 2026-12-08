@@ -28,7 +28,7 @@ import (
 // directory is optional, and runs with bash. check reports the app's own
 // drift, read-only; adopt <key> writes the state repo for every Mac,
 // adopt-local <key> this Mac's own files, and drop-local <key> removes this
-// Mac's override of a value the state repo declares, each of the last two
+// Mac's own version of a value the state repo declares, each of the last two
 // appending the files it wrote or removed to the file MACELIUM_WRITTEN
 // names. targets lists the dotfile targets the app adopts for: chezmoi's
 // item for one becomes the app's.
@@ -327,7 +327,7 @@ func dotfileOf(env *component.Env, path string) component.Ignored {
 // this Mac's value, for a target only when the check reports it and this Mac
 // has the file, or a value saved for it; after-apply,
 // or for a target chezmoi apply, gives this Mac the declared one; and
-// drop-local deletes its override. What a check reports is ignored as the
+// drop-local deletes its own value. What a check reports is ignored as the
 // app's item, and any other target as a file.
 //
 // A target chezmoi never wrote (unwritten) is this Mac's own: it is asked
@@ -385,10 +385,10 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *Tar
 		if l.local != "" {
 			// The declared value is this Mac's own.
 			it.Declared, it.Source, it.Local = l.local, "", true
-			it.Override = &component.Override{Shared: l.shared}
+			it.InsteadOf = &component.SharedValue{Shared: l.shared}
 			mac.Exception = &component.Exception{As: component.AsLocal, Value: l.local, Stuck: !has("drop-local")}
 			if l.shared != "" {
-				it.Override.Source = dir
+				it.InsteadOf.Source = dir
 			}
 		}
 	}

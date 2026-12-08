@@ -211,7 +211,7 @@ func TestANewLineKeepsItsOptionsAndASharedTapTrustsNothingLocal(t *testing.T) {
 	}
 }
 
-func TestAnEntryBothBrewfilesListWithNoSimpleOverrideOffersEitherOne(t *testing.T) {
+func TestAnEntryBothBrewfilesListWithNoSimpleLocalLineOffersEitherOne(t *testing.T) {
 	componenttest.Stub(t, "brew", installedStub)
 	t.Setenv("MISSING", "Formula wget")
 	env := ignoringEnv(t, allInstalled+"brew \"wget\",\n  link: true\n", "")

@@ -198,7 +198,7 @@ jobs:
           state="$RUNNER_TEMP/state" remote="$RUNNER_TEMP/state.git"
           export MACELIUM="$GITHUB_WORKSPACE/macelium"
           domain=com.example.macelium-example cask=font-fira-code
-          overlays=~/.config/macelium
+          local_files=~/.config/macelium
           plain=~/.config/macelium-example/plain greeting=~/.config/macelium-example/greeting
           plain_source=home/dot_config/macelium-example/plain
 
@@ -358,11 +358,11 @@ jobs:
             fail "gitleaks found none of $attempt tokens"
           }
 
-          mkdir -p "$overlays"
+          mkdir -p "$local_files"
           brew bundle dump --file=- --formula --cask --tap |
-            { grep -v -e '^brew "hello"$' -e '"dbaggott/tap' || true; } >"$overlays/Brewfile.local"
+            { grep -v -e '^brew "hello"$' -e '"dbaggott/tap' || true; } >"$local_files/Brewfile.local"
           .github/settle-installed.sh
-          cp "$overlays/macos.local.sh" "$RUNNER_TEMP/macos.local.sh"
+          cp "$local_files/macos.local.sh" "$RUNNER_TEMP/macos.local.sh"
           status=$(plan_status "$RUNNER_TEMP/plan-before.log")
           [[ $status == 0 ]] || { cat "$RUNNER_TEMP/plan-before.log"; fail "before any change, plan exited $status"; }
 
@@ -388,8 +388,8 @@ jobs:
           [[ $lines == "+cask \"$cask\""$'\n-greeting = "hello from the macelium example"\n+greeting = "howdy from CI"' ]] ||
             fail "A1: the commit's Brewfile and chezmoi data lines: $lines"
           [[ $(git --git-dir="$remote" show "main:$plain_source") == "$(cat "$plain")" ]] || fail "A1: the commit's plain dotfile differs from this Mac's"
-          [[ $(cat "$overlays/macos.local.sh") == "$(cat "$RUNNER_TEMP/macos.local.sh" - <<<"setting $domain greeting string howdy")" ]] ||
-            fail "A1: macos.local.sh: $(cat "$overlays/macos.local.sh")"
+          [[ $(cat "$local_files/macos.local.sh") == "$(cat "$RUNNER_TEMP/macos.local.sh" - <<<"setting $domain greeting string howdy")" ]] ||
+            fail "A1: macos.local.sh: $(cat "$local_files/macos.local.sh")"
           [[ $(defaults read "$domain" colors | tr -d ' \n') == '(red,green)' ]] || fail "A1: colors is $(defaults read "$domain" colors)"
           brew list --cask "$cask" >/dev/null || fail "A1: $cask was uninstalled"
           [[ $(tail -n 1 "$plain") == "edited on this Mac" ]] || fail "A1: the plain dotfile was reverted"
@@ -439,7 +439,7 @@ jobs:
           # This Mac's files as the step above left them, so no planted token
           # is left outside this step's state repo and its remote.
           brew uninstall --cask "$cask"
-          rm "$overlays/Brewfile.local" "$overlays/macos.local.sh" "$overlays/ignored"
+          rm "$local_files/Brewfile.local" "$local_files/macos.local.sh" "$local_files/ignored"
           cp "example/$plain_source" "$plain"
           echo "hello from the macelium example" >"$greeting"
           defaults write "$domain" greeting -string hello

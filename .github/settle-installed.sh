@@ -13,22 +13,22 @@ fi
 
 # The PATH macelium gives brew, which finds the editor on it.
 export PATH=$PATH:/usr/local/bin
-overlays=~/.config/macelium
-mkdir -p "$overlays"
+local_files=~/.config/macelium
+mkdir -p "$local_files"
 
 for app in /Applications/*.app; do
   id=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null) || continue
   printf 'app:%s\t%s\n' "$id" "$(basename "$app" .app)"
-done >"$overlays/ignored"
+done >"$local_files/ignored"
 
 # Those of the dotfiles macelium looks for that the state repo lacks.
 for file in .zshrc .gitconfig .config/mise/config.toml; do
   if [[ -f ~/$file ]] && ! chezmoi source-path ~/"$file" >/dev/null 2>&1; then
-    echo "file:$file" >>"$overlays/ignored"
+    echo "file:$file" >>"$local_files/ignored"
   fi
 done
 
-brew bundle dump --vscode --file=- | { grep '^vscode ' || true; } >>"$overlays/Brewfile.local"
+brew bundle dump --vscode --file=- | { grep '^vscode ' || true; } >>"$local_files/Brewfile.local"
 
 # Each in the type this Mac has it in, which need not be the catalog's.
 while IFS=$'\t' read -r host domain key _; do
@@ -47,6 +47,6 @@ while IFS=$'\t' read -r host domain key _; do
     *) continue ;;
   esac
   printf "setting %s%s %s %s '%s'\n" "$flag" "$domain" "$key" "$type" "$value"
-done <"$(dirname "${BASH_SOURCE[0]}")/../internal/catalog/testdata/defaults.tsv" >"$overlays/macos.local.sh"
+done <"$(dirname "${BASH_SOURCE[0]}")/../internal/catalog/testdata/defaults.tsv" >"$local_files/macos.local.sh"
 
-tail -n +1 "$overlays/ignored" "$overlays/Brewfile.local" "$overlays/macos.local.sh"
+tail -n +1 "$local_files/ignored" "$local_files/Brewfile.local" "$local_files/macos.local.sh"

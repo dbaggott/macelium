@@ -60,13 +60,9 @@ type Session struct {
 	connected, checkoutMoved, selfOffered bool
 	// public is whether the state repo is public, once asked (isPublic).
 	public *bool
-	// capturedFiles is each file setup's capture took into the state repo on this
-	// run, by its path under the home directory, with its content then, less
-	// those syncCaptured has made match it.
-	capturedFiles map[string]string
-	// syncedFiles is each file syncCaptured has made match the state repo.
-	syncedFiles []string
-	// Set once FinishCapture has started macelium's drift check.
+	// unanswered is set once a menu got no answer, which stops the run.
+	unanswered bool
+	// driftCheckStarted is set once setup has started macelium's drift check.
 	driftCheckStarted bool
 	// The bad lines of this Mac's settings file, or why it could not be
 	// read, for plan --notify's log line.

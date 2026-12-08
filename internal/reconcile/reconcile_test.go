@@ -86,10 +86,10 @@ func TestEachOutcomesWordsAndHeadings(t *testing.T) {
 	unlisted, app := pkg, component.Item{Kind: component.Unlisted, Noun: component.App}
 	unlisted.Kind = component.Unlisted
 	replacing := component.Item{Noun: component.App, Question: "Replace it?", Replace: "Replace it with Homebrew's 2.0"}
-	setting := component.Item{Noun: component.Setting, Current: "64", Declared: "48", Source: "/home/macos.local.sh", Override: &component.Override{Shared: "36", Source: "/state/macos.sh"}}
+	setting := component.Item{Noun: component.Setting, Current: "64", Declared: "48", Source: "/home/macos.local.sh", InsteadOf: &component.SharedValue{Shared: "36", Source: "/state/macos.sh"}}
 	speed := &component.Entry{Value: "64", CanShare: true, CanKeep: true, Stays: true, Exception: &component.Exception{As: component.AsLocal, Value: "48"}}
 	long := setting
-	long.Current, long.Declared, long.Override = strings.Repeat("6", 60), strings.Repeat("4", 60), &component.Override{Shared: strings.Repeat("3", 60)}
+	long.Current, long.Declared, long.InsteadOf = strings.Repeat("6", 60), strings.Repeat("4", 60), &component.SharedValue{Shared: strings.Repeat("3", 60)}
 	file := component.Item{Target: "/home/.zshrc"}
 	edited := &component.Entry{Value: "mine", CanShare: true, CanKeep: true, CanMerge: true}
 	newFile := component.Item{Kind: component.Unlisted, Target: "/home/.zshrc", Noun: component.File, LocalFile: "~/.zshrc.local"}
