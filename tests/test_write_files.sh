@@ -361,7 +361,7 @@ test_write_files_lists_what_a_new_chezmoi_config_changes_before_the_go_ahead() {
   # chezmoi reads what is typed while it runs.
   run_tty y --after "2 files differ." r r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Regenerate chezmoi's config?" "==> chezmoi init" "~/.file   changed in state" "Go ahead?"
+  assert_order "$out" "Regenerate chezmoi's config?" "==> chezmoi init" "── ~/.file · changed in state" "Go ahead?"
   assert_file .file new
   assert_file .needs true
   [[ -z $(chezmoi status) ]] || fail "chezmoi status: $(chezmoi status)"
