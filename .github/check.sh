@@ -22,7 +22,8 @@ echo "== go tests"
 make --no-print-directory gotest || failed+=("go tests")
 
 echo "== Macelium.app"
-{ make --no-print-directory notifier && .github/verify-notifier.sh notifier/.build/Macelium.app; } || failed+=(Macelium.app)
+# Under its own identifier: running the app registers it with Launch Services.
+{ make --no-print-directory notifier NOTIFIER_ID=dev.dnbg.macelium.check && .github/verify-notifier.sh notifier/.build/Macelium.app; } || failed+=(Macelium.app)
 
 echo "== shell tests"
 tests/run.sh || failed+=("shell tests")

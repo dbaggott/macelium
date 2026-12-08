@@ -17,15 +17,17 @@ func fail(_ why: String) -> Never {
     exit(1)
 }
 
-// Ends the process if the notification service has not answered in time.
+// Ends the process if macOS has not answered in time.
 func giveUpAfter(seconds: Int) {
     DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) {
-        fail("no answer from macOS's notification service in \(seconds)s")
+        fail("no answer from macOS in \(seconds)s")
     }
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
 if !args.isEmpty {
+    // request waits for a person.
+    if args[0] != "request" { giveUpAfter(seconds: 5) }
     // Each Homebrew upgrade moves the app, and macOS reads its permission as
     // undetermined at a path Launch Services does not know.
     let registered = LSRegisterURL(Bundle.main.bundleURL as CFURL, false)
@@ -36,7 +38,6 @@ case (nil, _):
     exit(0)
 
 case ("status", 1):
-    giveUpAfter(seconds: 5)
     UNUserNotificationCenter.current().getNotificationSettings { settings in
         switch settings.authorizationStatus {
         case .notDetermined: print("undetermined")
@@ -53,7 +54,6 @@ case ("request", 1):
     }
 
 case ("post", 3):
-    giveUpAfter(seconds: 5)
     let content = UNMutableNotificationContent()
     content.title = args[1]
     content.body = args[2]
