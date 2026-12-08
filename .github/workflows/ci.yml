@@ -533,8 +533,7 @@ jobs:
       # whose chezmoi config names a macelium checkout, as each of these
       # leaves it. Each state repo is a local bare repo that git reaches at a
       # URL on a host other than GitHub. expect answers each prompt by its
-      # text, as above, and the capture's too, capturing what the runner
-      # has.
+      # text, as above.
       - name: Install with no argument, an existing repo on another host (A2) and a new one (A1)
         timeout-minutes: 30
         env:
@@ -546,8 +545,8 @@ jobs:
           # already set up from …": 1 to set it up again from there, 2 to use
           # the state repo at the URL. Runs install.sh with no argument under
           # .github/setup.exp, which answers another host, the URL, the
-          # default path or the clone already there, the capture's questions
-          # and the rest of setup's, and exits with its status.
+          # default path or the clone already there, and the rest of setup's
+          # questions, and exits with its status.
           run_guided() {
             STATE_URL=$1 SET_UP_AGAIN=$2 /usr/bin/expect .github/setup.exp bash install.sh
           }
@@ -591,14 +590,14 @@ jobs:
             exit 1
           fi
 
-          # A1: an empty repo, so setup takes the create flow: it captures
-          # the runner, gitleaks scans the staged capture, then the review,
-          # the scan of the commit to push, the push and connecting the Mac. Then
-          # plan finds nothing to list in the Homebrew or files sections, the
-          # runner's other apps, which setup does not capture, being ignored,
-          # and its VS Code extensions listed in Brewfile.local.
+          # A1: an empty repo, so setup takes the create flow: it pushes the
+          # starter commit, unreviewed, connects the Mac, starts the drift
+          # check, then asks what apply does. What only the runner has, but
+          # for its apps and dotfiles, is added in a second commit, which is
+          # reviewed. Then plan finds nothing to list in the Homebrew or files
+          # sections, the runner's other apps and dotfiles being ignored.
           # Upgrades available are left out: they follow Homebrew's
-          # releases, not what setup captured. Its runs skip brew bundle's
+          # releases, not what setup added. Its runs skip brew bundle's
           # upgrades: the Brewfile is the runner's own, so they would upgrade
           # each of the runner's outdated packages, browsers included, which
           # tests nothing of macelium's. Connecting names the repo a1, from the
@@ -608,21 +607,21 @@ jobs:
           git config --global url."file://$remote".insteadOf "$url"
 
           a1="$RUNNER_TEMP/a1.log"
-          HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 2 | tee "$a1"
-          assert_lines "$a1" "Capturing this Mac into $HOME/.local/share/macelium/state" \
+          ADD=1 HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 2 | tee "$a1"
+          assert_lines "$a1" \
             "Scanning the staged changes in $HOME/.local/share/macelium/state for secrets (gitleaks)" \
             "Committing $HOME/.local/share/macelium/state" "Scanning the commits $url lacks for secrets (gitleaks)" "Pushing $HOME/.local/share/macelium/state to $url" \
             "Connecting this Mac to a1" "Starting macelium's drift check"
-          grep -qF "Next, run \`macelium apply\`." "$a1" || {
-            echo "A1: setup did not end by naming macelium apply"
+          grep -qF "Next, choose what goes in it." "$a1" && grep -q "^Setup complete" "$a1" || {
+            echo "A1: setup did not go on from the new repo to its end"
             exit 1
           }
           grep -qF "Ready to push to $url" "$a1" || {
             echo "A1: no review"
             exit 1
           }
-          [[ -n $(git -C "$remote" for-each-ref) ]] || {
-            echo "A1: nothing was pushed"
+          [[ $(git -C "$remote" rev-list --count main) == 2 ]] || {
+            echo "A1: not the starter commit and what the runner has"
             exit 1
           }
 
@@ -640,16 +639,14 @@ jobs:
           fi
 
           # A second run finds this Mac set up from the clone, and sets it up
-          # again from there with no capture and no push.
+          # again from there with nothing pushed.
           a1="$RUNNER_TEMP/a1-again.log"
           HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 1 | tee "$a1"
           assert_lines "$a1" "Setting up this Mac from $HOME/.local/share/macelium/state"
-          for line in "Capturing this Mac" "Pushing"; do
-            if grep -qF "==> $line" "$a1"; then
-              echo "A1: the second run ran: $line"
-              exit 1
-            fi
-          done
+          if grep -qF "==> Pushing" "$a1"; then
+            echo "A1: the second run pushed"
+            exit 1
+          fi
 
       # Each bootstrap step's output goes to its log, not the job's.
       - name: Print the setup log

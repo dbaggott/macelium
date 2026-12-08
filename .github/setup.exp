@@ -5,11 +5,12 @@
 # It answers "This Mac is already set up from …" by $SET_UP_AGAIN: 1, the
 # default, to set it up again from there, 2 to use another state repo, which
 # it names by $STATE_URL, on a host other than GitHub, at the default path
-# or the clone already there. It captures what this Mac has, commits and
-# pushes it, declines the GitHub sign-in, which would open a browser, and
+# or the clone already there. It gives a new state repo its git name and
+# email, declines the GitHub sign-in, which would open a browser, and
 # updates this Mac from an existing state repo in each group of a section that
-# offers it, skipping the other groups, the upgrades and any item asked about on
-# its own, then goes ahead.
+# offers it. With $ADD set, it adds what only this Mac has to the state repo, but
+# for the apps installed by hand. It skips the other groups, the upgrades and
+# any item asked about on its own, then goes ahead, and commits and pushes.
 #
 # A menu is answered once its hint line is drawn, by its question: the last
 # line before its choices that starts with no space, which for an item's
@@ -24,6 +25,8 @@ set question ""
 set answered 0
 # Whether the menu open offers r, to update this Mac from the state repo.
 set updates 0
+# Whether it offers m, to add to the state repo.
+set adds 0
 if {![info exists env(SET_UP_AGAIN)]} { set env(SET_UP_AGAIN) 1 }
 spawn {*}$argv
 expect {
@@ -35,10 +38,12 @@ expect {
       if {[string first "\x1b\[?25l" $line] >= 0} {
         set answered 0
         set updates 0
+        set adds 0
       }
       regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $line {} line
       if {[regexp {^\S} $line]} { set question $line }
       if {[regexp {^  .*  r$} $line]} { set updates 1 }
+      if {[regexp {^  .*  m$} $line]} { set adds 1 }
     }
     exp_continue
   }
@@ -49,13 +54,12 @@ expect {
       if {$env(SET_UP_AGAIN) == 1} { send "\r" } else { send "\033\[B\r" }
     } elseif {[regexp {^What source control provider do you use\?$} $question]} {
       send "\033\[B\r"
-    } elseif {[regexp {(Set up this Mac from that clone|out of the state repo|Pull them now)\?$} $question] ||
-              [regexp {^(Capture ~/|Commit this and push it to )} $question]} {
+    } elseif {[regexp {(Set up this Mac from that clone|Pull them now)\?$} $question] ||
+              [regexp {^Commit this and push it to } $question]} {
       send "y"
     } elseif {[regexp {Sign in to GitHub\?$} $question]} {
       send "n"
-    } elseif {[regexp {^── Homebrew packages \(} $question]} {
-      # The capture's, whose first choice shares them all.
+    } elseif {$adds && [info exists env(ADD)] && [regexp {^On this Mac, not in } $question]} {
       send "m"
     } elseif {$updates && [regexp {^(── To run|In .+, not) on this Mac \(|^Different on this Mac \(} $question]} {
       send "r"
