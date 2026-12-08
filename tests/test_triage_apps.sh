@@ -323,7 +323,7 @@ test_example_app_has_the_protocols_scripts_and_the_contract1_fixture_does_not() 
 # A state repo holding the example app and the greeting it reads, with the
 # hooks run, then this Mac's color at red, the local value green and the
 # shared one blue.
-example_overridden() {
+example_replaced() {
   mkdir -p "$sandbox/state"
   cp -R "$root/example/apps" "$root/example/home" "$root/example/.chezmoiroot" "$sandbox/state/"
   printf 'contract 1\n' >"$sandbox/state/macelium.conf"
@@ -358,8 +358,8 @@ test_example_app_reports_no_item_once_its_hooks_ran() {
   [[ ! -e $(local_color) ]] || fail "the hooks wrote color.local"
 }
 
-test_example_app_shows_the_three_values_and_the_five_choices_of_an_overridden_color() {
-  example_overridden
+test_example_app_shows_the_three_values_and_the_five_choices_of_a_replaced_color() {
+  example_replaced
   run_tty s -- "$tool" apply
   assert_status 0
   assert_order "$out" "1.   example: the color is red, not green" "1 of 1 · Apps" "  Current value             red" "  Saved for this Mac only   green" \
@@ -367,8 +367,8 @@ test_example_app_shows_the_three_values_and_the_five_choices_of_an_overridden_co
     "Use red, and save it for this Mac only  l" "Use red, and save it in state  m" "Skip for now  s"
 }
 
-test_example_app_keeps_an_overridden_color_on_this_mac_only_with_adopt_local() {
-  example_overridden
+test_example_app_keeps_a_replaced_color_on_this_mac_only_with_adopt_local() {
+  example_replaced
   local before
   before=$(remote_commits)
   run_tty l y -- "$tool" apply
@@ -381,8 +381,8 @@ test_example_app_keeps_an_overridden_color_on_this_mac_only_with_adopt_local() {
   assert_status 0
 }
 
-test_example_app_keeps_an_overridden_color_on_all_macs_and_drops_the_override_after_the_push() {
-  example_overridden
+test_example_app_keeps_a_replaced_color_on_all_macs_and_drops_the_local_value_after_the_push() {
+  example_replaced
   export_author
   local before
   before=$(remote_commits)
@@ -398,8 +398,8 @@ test_example_app_keeps_an_overridden_color_on_all_macs_and_drops_the_override_af
   [[ $(cat "$(live_color)") == red ]] || fail "the color is $(cat "$(live_color)")"
 }
 
-test_example_app_keeps_the_override_when_the_push_fails() {
-  example_overridden
+test_example_app_keeps_the_local_value_when_the_push_fails() {
+  example_replaced
   export_author
   printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
   chmod +x "$sandbox/state.git/hooks/pre-receive"
@@ -410,16 +410,16 @@ test_example_app_keeps_the_override_when_the_push_fails() {
   [[ $(cat "$(local_color)") == green ]] || fail "color.local: $(cat "$(local_color)")"
 }
 
-test_example_app_restores_an_overridden_colors_local_value_with_after_apply() {
-  example_overridden
+test_example_app_restores_a_replaced_colors_local_value_with_after_apply() {
+  example_replaced
   run_tty o y -- "$tool" apply
   assert_status 0
   [[ $(cat "$(live_color)") == green ]] || fail "the color is $(cat "$(live_color)")"
   [[ $(cat "$(local_color)") == green ]] || fail "color.local: $(cat "$(local_color)")"
 }
 
-test_example_app_restores_an_overridden_colors_shared_value_with_drop_local_then_after_apply() {
-  example_overridden
+test_example_app_restores_a_replaced_colors_shared_value_with_drop_local_then_after_apply() {
+  example_replaced
   run_tty r y -- "$tool" apply
   assert_status 0
   assert_order "$out" "example: drop-local color" "Wrote $(local_color)" "==> Apps hooks" \
@@ -449,7 +449,7 @@ test_example_app_adopts_the_greeting_into_the_chezmoi_data() {
   assert_contains "$sandbox/data" 'greeting = "hi there"'
 }
 
-test_triage_apps_offers_no_adoption_for_all_macs_of_an_overridden_value_without_drop_local() {
+test_triage_apps_offers_no_adoption_for_all_macs_of_a_replaced_value_without_drop_local() {
   apps_state apps/one/check $'printf \'k\\tk differs\\tred\\tblue\\tgreen\\n\'\nexit 2\n' \
     apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' apps/one/after-apply $'true\n'
   run_tty s s -- "$tool" apply

@@ -46,9 +46,9 @@ func inspectSetting(setting settings.Setting, d settings.Domain, adoptions map[s
 	}
 	if setting.Local {
 		mac.Exception = &component.Exception{As: component.AsLocal, Value: setting.Declared()}
-		item.Override = &component.Override{}
+		item.InsteadOf = &component.SharedValue{}
 		if shared != nil {
-			item.Override.Shared, item.Override.Source = shared.Declared(), shared.Source
+			item.InsteadOf.Shared, item.InsteadOf.Source = shared.Declared(), shared.Source
 		}
 	}
 	return mac, repo, item
@@ -94,7 +94,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 	if text == before {
 		return written, refused, nil
 	}
-	if err := component.WriteOverlay(path, text); err != nil {
+	if err := component.WriteLocalFile(path, text); err != nil {
 		return written, refused, err
 	}
 	return append(written, path), refused, nil

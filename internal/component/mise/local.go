@@ -473,5 +473,5 @@ func Enable(home string, tools []string) error {
 	if why != "" {
 		return errors.New(localConfig(home) + ": " + why)
 	}
-	return component.WriteOverlay(localConfig(home), edited)
+	return component.WriteLocalFile(localConfig(home), edited)
 }

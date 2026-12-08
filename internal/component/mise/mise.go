@@ -130,7 +130,7 @@ const missingMark = "(missing)"
 // inspect returns an item's entry for this Mac, with whether it has the
 // runtime, and for the state repo, nil when its global config requests none.
 // A missing runtime can be ignored through disable_tools. One this Mac's own
-// config requests is local, and overrides what the global one requests. A
+// config requests is local, and replaces what the global one requests. A
 // local request under a key other than the name mise lists, such as the alias
 // nodejs for node, is not one macelium can find, so it can't be deleted, nor
 // can one in any other file: disable_tools still turns it off.
@@ -157,11 +157,11 @@ func inspect(env *component.Env, it *component.Item, installed bool) (mac compon
 	if err != nil && !installed {
 		return mac, nil, err
 	}
-	it.Override = &component.Override{Shared: shared}
+	it.InsteadOf = &component.SharedValue{Shared: shared}
 	if shared == "" {
 		return mac, nil, nil
 	}
-	it.Override.Source = sharedConfig(env.Home)
+	it.InsteadOf.Source = sharedConfig(env.Home)
 	return mac, &component.Entry{ID: it.Key, Value: shared, Ignore: ignore, CanRemove: true}, nil
 }
 
@@ -253,7 +253,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 		}
 		for _, d := range decisions {
 			spec := strings.TrimPrefix(d.Key, "mise:")
-			if d.Override != nil {
+			if d.InsteadOf != nil {
 				local, err := requested(env.Home, localConfig(env.Home), tool(d.Item))
 				if err != nil {
 					return err
@@ -337,7 +337,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 	if text == before {
 		return written, refused, nil
 	}
-	if err := component.WriteOverlay(path, text); err != nil {
+	if err := component.WriteLocalFile(path, text); err != nil {
 		return written, refused, err
 	}
 	return []string{path}, refused, nil

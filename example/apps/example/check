@@ -6,11 +6,11 @@
 set -euo pipefail
 dir=$(dirname "${BASH_SOURCE[0]}")
 live="$HOME/Library/Application Support/macelium-example/color"
-overlay="$HOME/.config/macelium-example/color.local"
+saved="$HOME/.config/macelium-example/color.local"
 shared=$(cat "$dir/color")
 current='' local=''
 if [[ -f $live ]]; then current=$(cat "$live"); fi
-if [[ -f $overlay ]]; then local=$(cat "$overlay"); fi
+if [[ -f $saved ]]; then local=$(cat "$saved"); fi
 want=${local:-$shared}
 if [[ $current == "$want" ]]; then exit 0; fi
 printf 'color\tthe color is %s, not %s\t%s\t%s\t%s\n' "${current:-not set}" "$want" "$current" "$shared" "$local"

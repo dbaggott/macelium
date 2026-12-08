@@ -4,9 +4,9 @@
 set -euo pipefail
 [[ $1 == color ]] || { echo "no item $1 to adopt for this Mac only" >&2; exit 1; }
 mkdir -p "$HOME/.config/macelium-example"
-overlay="$HOME/.config/macelium-example/color.local"
-(umask 077 && cp "$HOME/Library/Application Support/macelium-example/color" "$overlay")
-chmod 600 "$overlay"
+saved="$HOME/.config/macelium-example/color.local"
+(umask 077 && cp "$HOME/Library/Application Support/macelium-example/color" "$saved")
+chmod 600 "$saved"
 # A macelium older than 0.32.0 sets no MACELIUM_WRITTEN.
 if [[ -n ${MACELIUM_WRITTEN:-} ]]; then
   # shellcheck disable=SC2088 # macelium expands the ~/

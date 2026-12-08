@@ -11,13 +11,11 @@ import (
 
 // Checklist is a question answered by checking some of its items, each a
 // line of its own. Question, when not "", is written once above them.
-// Every item is checked when it opens but those Unchecked names, and an
-// item Locked names is checked whatever Unchecked says or is pressed.
+// Every item is checked when it opens, and one Locked names stays so.
 type Checklist struct {
-	Question  string
-	Items     []string
-	Locked    []bool
-	Unchecked []bool
+	Question string
+	Items    []string
+	Locked   []bool
 }
 
 const checklistHint = "↑↓ move · space check · a all · n none · enter confirm · esc quit"
@@ -67,7 +65,7 @@ type checklistState struct {
 func newChecklistState(c Checklist) *checklistState {
 	st := &checklistState{rowCursor: rowCursor{n: len(c.Items)}, c: c, checked: make([]bool, len(c.Items))}
 	for i := range st.checked {
-		st.checked[i] = i >= len(c.Unchecked) || !c.Unchecked[i] || st.locked(i)
+		st.checked[i] = true
 	}
 	return st
 }

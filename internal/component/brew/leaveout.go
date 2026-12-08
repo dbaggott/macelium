@@ -49,14 +49,14 @@ func entriesOf(recorded []component.Ignored) []entryRef {
 }
 
 // listing is the text of the two Brewfiles without the entries this Mac
-// ignores, the state repo's also without those Brewfile.local overrides.
+// ignores, the state repo's also without those Brewfile.local replaces.
 type listing struct {
 	shared, local string
-	// overridden are the lines Brewfile.local overrides, by entry: each
+	// replaced are the lines Brewfile.local replaces, by entry: each
 	// simple single-line entry of the Brewfile of the kind and name of a
 	// simple, top-level entry of Brewfile.local, which brew then reads in its
 	// place.
-	overridden map[entryRef]string
+	replaced map[entryRef]string
 	// file is what an error calls the state repo's Brewfile.
 	file string
 }
@@ -80,7 +80,7 @@ func readListing(env *component.Env) (*listing, error) {
 		return nil, err
 	}
 	entries := entriesOf(recorded)
-	l := &listing{overridden: map[entryRef]string{}, file: "Brewfile"}
+	l := &listing{replaced: map[entryRef]string{}, file: "Brewfile"}
 	if rel, err := brewfilePath(env); err == nil {
 		l.file = rel
 	}
@@ -91,11 +91,11 @@ func readListing(env *component.Env) (*listing, error) {
 	if err != nil {
 		return nil, err
 	}
-	overriding := topLevelEntries(l.local)
+	ownEntries := topLevelEntries(l.local)
 	var kept []string
 	for _, line := range strings.Split(shared, "\n") {
-		if word, name, ok := simpleAnyEntry(line); ok && overriding[entryRef{word, name}] {
-			l.overridden[entryRef{word, name}] = line
+		if word, name, ok := simpleAnyEntry(line); ok && ownEntries[entryRef{word, name}] {
+			l.replaced[entryRef{word, name}] = line
 			continue
 		}
 		kept = append(kept, line)

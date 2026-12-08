@@ -168,7 +168,7 @@ func TestEditRefusesWhatIsNotOneSimpleLine(t *testing.T) {
 	}
 }
 
-func TestLoadKeepsTheSharedDeclarationALocalOneOverrides(t *testing.T) {
+func TestLoadKeepsTheSharedDeclarationALocalOneReplaces(t *testing.T) {
 	dir := t.TempDir()
 	shared, local := filepath.Join(dir, "macos.sh"), filepath.Join(dir, "macos.local.sh")
 	if err := os.WriteFile(shared, []byte("setting d k int 1\nsetting d j int 1\n"), 0o644); err != nil {

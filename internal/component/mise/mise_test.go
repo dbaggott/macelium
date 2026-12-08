@@ -64,26 +64,26 @@ func resolutions(t *testing.T, missing, shared string, sharedConfigExists bool) 
 
 func TestASharedRequestOffersItItsRemovalAndIgnore(t *testing.T) {
 	item := resolutions(t, `go  1.23.0 (missing)  ~/.config/mise/config.toml  1.23\n`, "", true)
-	if componenttest.Offers(item) != "rmi" || item.Override != nil {
+	if componenttest.Offers(item) != "rmi" || item.InsteadOf != nil {
 		t.Errorf("item %+v, offers %q", item, componenttest.Offers(item))
 	}
 }
 
-func TestALocalRequestOverridingASharedOneOffersBoth(t *testing.T) {
+func TestALocalRequestReplacingASharedOneOffersBoth(t *testing.T) {
 	item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "20", true)
 	if offers := componenttest.Offers(item); offers != "ormi" {
 		t.Errorf("offers %q", offers)
 	}
-	if item.Override == nil || item.Override.Shared != "20" || item.Declared != "22" || filepath.Base(item.Override.Source) != "config.toml" {
-		t.Errorf("item %+v, override %+v", item, item.Override)
+	if item.InsteadOf == nil || item.InsteadOf.Shared != "20" || item.Declared != "22" || filepath.Base(item.InsteadOf.Source) != "config.toml" {
+		t.Errorf("item %+v, instead of %+v", item, item.InsteadOf)
 	}
 }
 
 func TestALocalRequestAloneOffersNeitherTheSharedRequestNorAllMacs(t *testing.T) {
 	for _, exists := range []bool{true, false} {
 		item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "", exists)
-		if componenttest.Offers(item) != "ol" || item.Override == nil || item.Override.Source != "" {
-			t.Errorf("config.toml exists %v: item %+v, override %+v", exists, item, item.Override)
+		if componenttest.Offers(item) != "ol" || item.InsteadOf == nil || item.InsteadOf.Source != "" {
+			t.Errorf("config.toml exists %v: item %+v, instead of %+v", exists, item, item.InsteadOf)
 		}
 	}
 }
@@ -93,7 +93,7 @@ func TestDroppingALocalRequestRefusesARequestMiseReadsAndTheWriterCannot(t *test
 	home := t.TempDir()
 	path := filepath.Join(home, ".config/mise/config.local.toml")
 	componenttest.Write(t, path, "[tools]\nnodejs = \"22\"\n")
-	item := component.Item{Key: "mise:node@22.1.0", Summary: "node", Override: &component.Override{}}
+	item := component.Item{Key: "mise:node@22.1.0", Summary: "node", InsteadOf: &component.SharedValue{}}
 	written, refused, err := New().(component.Recorder).Record(&componenttest.Executor{}, &component.Env{Home: home}, []component.Decision{componenttest.Decided(reconcile.Follow, item, componenttest.LocalEntry(), nil)})
 	if err != nil || len(written) != 0 || len(refused) != 1 || refused[0].Path != path ||
 		refused[0].Why != path+": no line in [tools] that macelium can read requests node" {
@@ -105,7 +105,7 @@ func TestDroppingALocalRequestTakesARequestGoneAlreadyAsDropped(t *testing.T) {
 	stubMise(t, "", "")
 	home := t.TempDir()
 	componenttest.Write(t, filepath.Join(home, ".config/mise/config.local.toml"), "[tools]\n")
-	item := component.Item{Key: "mise:node@22.1.0", Summary: "node", Override: &component.Override{}}
+	item := component.Item{Key: "mise:node@22.1.0", Summary: "node", InsteadOf: &component.SharedValue{}}
 	written, refused, err := New().(component.Recorder).Record(&componenttest.Executor{}, &component.Env{Home: home}, []component.Decision{componenttest.Decided(reconcile.Follow, item, componenttest.LocalEntry(), nil)})
 	if err != nil || len(written) != 0 || len(refused) != 0 {
 		t.Errorf("written %v, refused %+v, err %v", written, refused, err)
@@ -120,7 +120,7 @@ func TestDroppingEachVersionOfOneLocalRequestDeletesItsLine(t *testing.T) {
 	componenttest.Write(t, path, "[tools]\nnode = [\"20\", \"22\"]\nruby = \"3.4\"\n")
 	var decisions []component.Decision
 	for _, key := range []string{"mise:node@20.1.0", "mise:node@22.1.0"} {
-		item := component.Item{Key: key, Summary: "node", Override: &component.Override{}}
+		item := component.Item{Key: key, Summary: "node", InsteadOf: &component.SharedValue{}}
 		decisions = append(decisions, componenttest.Decided(reconcile.Follow, item, componenttest.LocalEntry(), nil))
 	}
 	written, refused, err := New().(component.Recorder).Record(&componenttest.Executor{}, &component.Env{Home: home}, decisions)
@@ -132,12 +132,12 @@ func TestDroppingEachVersionOfOneLocalRequestDeletesItsLine(t *testing.T) {
 	}
 }
 
-func TestALocalRequestUnderAnotherKeyIsNoOverride(t *testing.T) {
+func TestALocalRequestUnderAnotherKeyReplacesNothing(t *testing.T) {
 	localConfigText = "[tools]\nnodejs = \"22\"\n"
 	t.Cleanup(func() { localConfigText = "[tools]\nnode = \"22\"\n" })
 	item := resolutions(t, `node  22.1.0 (missing)  ~/.config/mise/config.local.toml  22\n`, "20", true)
-	if componenttest.Offers(item) != "oi" || item.Override != nil {
-		t.Errorf("item %+v, override %+v", item, item.Override)
+	if componenttest.Offers(item) != "oi" || item.InsteadOf != nil {
+		t.Errorf("item %+v, instead of %+v", item, item.InsteadOf)
 	}
 }
 

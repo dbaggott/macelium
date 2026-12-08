@@ -3,7 +3,7 @@
 # Mac, so that install.sh can be tested again from the start. It lists what it
 # will delete, and deletes nothing until you type the repo's name.
 #
-# This Mac's overlays in ~/.config/macelium, such as Brewfile.local, go too.
+# This Mac's own files in ~/.config/macelium, such as Brewfile.local, go too.
 # It leaves what macelium shares with the rest of the Mac: your dotfiles and
 # their .local files, the packages and macOS settings macelium applied, Touch
 # ID for sudo, chezmoi, gh, gitleaks and mise, gh's sign-in, and the

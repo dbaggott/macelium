@@ -111,7 +111,7 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 	}
 	c.skipIgnored(entriesOf(ignoring))
 	if text := local.String(); text != parseBrewfile(localText).String() {
-		if err := component.WriteOverlay(localPath, text); err != nil {
+		if err := component.WriteLocalFile(localPath, text); err != nil {
 			return written, refused, err
 		}
 		written = append(written, localPath)

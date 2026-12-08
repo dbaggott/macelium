@@ -412,13 +412,6 @@ func sameOptions(a, b string) bool {
 	return slices.Equal(sortedOptions(a), sortedOptions(b))
 }
 
-// hasOptionsOf reports whether line has every option other has, with the
-// same value. Both are simple single-line entries.
-func hasOptionsOf(line, other string) bool {
-	options := sortedOptions(line)
-	return !slices.ContainsFunc(sortedOptions(other), func(o string) bool { return !slices.Contains(options, o) })
-}
-
 // sortedOptions returns the options of a simple single-line entry, sorted,
 // without its comment.
 func sortedOptions(line string) []string {

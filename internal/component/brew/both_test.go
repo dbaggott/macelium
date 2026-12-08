@@ -40,7 +40,7 @@ func TestEditOptionsRefusesWhatItCannotReadAsOptions(t *testing.T) {
 	}
 }
 
-func TestSharedBrewfileLeavesOutWhatBrewfileLocalOverrides(t *testing.T) {
+func TestSharedBrewfileLeavesOutWhatBrewfileLocalReplaces(t *testing.T) {
 	home := t.TempDir()
 	env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
 	componenttest.Write(t, env.Brewfile, "brew \"jq\"\nbrew \"node\" # shared\nif OS.mac?\n  cask \"x\"\nend\nbrew \"wget\",\n  args: []\n")
@@ -49,16 +49,16 @@ func TestSharedBrewfileLeavesOutWhatBrewfileLocalOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, overridden := l.shared, l.overridden
+	got, replaced := l.shared, l.replaced
 	if want := "brew \"jq\"\nif OS.mac?\nend\nbrew \"wget\",\n  args: []\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if len(overridden) != 2 || overridden[entryRef{"brew", "node"}] != `brew "node" # shared` || overridden[entryRef{"cask", "x"}] != `  cask "x"` {
-		t.Errorf("overridden %v", overridden)
+	if len(replaced) != 2 || replaced[entryRef{"brew", "node"}] != `brew "node" # shared` || replaced[entryRef{"cask", "x"}] != `  cask "x"` {
+		t.Errorf("replaced %v", replaced)
 	}
 }
 
-func TestCheckFindsPinsAndOverrides(t *testing.T) {
+func TestCheckFindsPinsAndReplacedEntries(t *testing.T) {
 	componenttest.Stub(t, "brew", readsBrewfile+`
 case "$1 $2" in
 "bundle check") echo '→ Formula node needs to be unlinked.'; echo '→ Service pg needs to be started.'; echo '→ Formula gone needs to be installed.'; exit 1 ;;
@@ -71,10 +71,10 @@ esac`)
 	c := New().(*Component)
 	c.Check(env, false)
 	want := map[string]struct {
-		current, offers, override string
+		current, offers, shared string
 	}{
 		// Keeping the link for every Mac would drop the local pin with
-		// the override.
+		// the entry in both.
 		"brew:formula:node":       {"linked", "orl", `brew "node"`},
 		"brew:service:pg":         {"not started", "orlm", `brew "pg", restart_service: true`},
 		"brew:formula:gone":       {"not installed", "rmi", ""},
@@ -96,10 +96,10 @@ esac`)
 			t.Errorf("%s: current %q, offers %q", item.Key, item.Current, componenttest.Offers(item))
 		}
 		switch {
-		case w.override == "" && item.Override != nil:
-			t.Errorf("%s: override %+v", item.Key, item.Override)
-		case w.override != "" && (item.Override == nil || item.Override.Shared != w.override || item.Override.Source != env.Brewfile || !item.Local):
-			t.Errorf("%s: override %+v, local %v", item.Key, item.Override, item.Local)
+		case w.shared == "" && item.InsteadOf != nil:
+			t.Errorf("%s: instead of %+v", item.Key, item.InsteadOf)
+		case w.shared != "" && (item.InsteadOf == nil || item.InsteadOf.Shared != w.shared || item.InsteadOf.Source != env.Brewfile || !item.Local):
+			t.Errorf("%s: instead of %+v, local %v", item.Key, item.InsteadOf, item.Local)
 		}
 	}
 }
@@ -122,12 +122,12 @@ func TestFollowingTheStateRepoDeletesTheLocalEntry(t *testing.T) {
 	if string(data) != "# mine\nif OS.mac?\n  brew \"pg\"\nend\n" {
 		t.Errorf("Brewfile.local %q", data)
 	}
-	if info, _ := os.Stat(LocalBrewfile(home)); info.Mode().Perm() != component.OverlayMode {
+	if info, _ := os.Stat(LocalBrewfile(home)); info.Mode().Perm() != component.LocalFileMode {
 		t.Errorf("mode %v", info.Mode())
 	}
 }
 
-func TestIgnoringAnOverriddenEntryNotInstalledIgnoresTheSharedOne(t *testing.T) {
+func TestIgnoringAReplacedEntryNotInstalledIgnoresTheSharedOne(t *testing.T) {
 	home := t.TempDir()
 	env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
 	componenttest.Write(t, env.Brewfile, "brew \"node\"\n")

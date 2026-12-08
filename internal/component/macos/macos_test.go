@@ -180,7 +180,7 @@ PLIST`)
 		t.Fatalf("items %+v, want 2; check %+v", items, c.Checks()[0])
 	}
 	if items[0].Declared != "1" || items[0].Source != settings.LocalList(home) || !items[0].Local {
-		t.Errorf("overridden %+v: want 1, from %s", items[0], settings.LocalList(home))
+		t.Errorf("replaced %+v: want 1, from %s", items[0], settings.LocalList(home))
 	}
 	if items[1].Source != list || items[1].Local {
 		t.Errorf("shared %+v: want from %s", items[1], list)
@@ -217,7 +217,7 @@ printf '<plist version="1.0"><dict><key>k</key><integer>%s</integer><key>j</key>
 func TestTouchIDOffersAdoptionsByWhereItIsDeclared(t *testing.T) {
 	for _, tc := range []struct {
 		name, shared, local, offers string
-		override                    bool
+		both                        bool
 	}{
 		{"the state repo's list alone", "touch_id_sudo\n", "", "rmi", false},
 		{"this Mac's list alone", "", "touch_id_sudo\n", "ol", true},
@@ -235,8 +235,8 @@ func TestTouchIDOffersAdoptionsByWhereItIsDeclared(t *testing.T) {
 		if offers := componenttest.Offers(*item); offers != tc.offers {
 			t.Errorf("%s: offers %q", tc.name, offers)
 		}
-		if (item.Override != nil) != tc.override || tc.override && *item.Override != (component.Override{}) {
-			t.Errorf("%s: override %+v", tc.name, item.Override)
+		if (item.InsteadOf != nil) != tc.both || tc.both && *item.InsteadOf != (component.SharedValue{}) {
+			t.Errorf("%s: instead of %+v", tc.name, item.InsteadOf)
 		}
 	}
 }

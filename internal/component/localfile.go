@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 )
 
-// OverlayMode is the mode macelium writes this Mac's overlay files with.
-const OverlayMode = 0o600
+// LocalFileMode is the mode macelium writes this Mac's own files with.
+const LocalFileMode = 0o600
 
 // ReadText returns a file's text, or "" when it does not exist.
 func ReadText(path string) (string, error) {
@@ -18,14 +18,14 @@ func ReadText(path string) (string, error) {
 	return string(data), err
 }
 
-// WriteOverlay writes an overlay file with OverlayMode, creating its
+// WriteLocalFile writes one of this Mac's own files with LocalFileMode, creating its
 // directory.
-func WriteOverlay(path, text string) error {
+func WriteLocalFile(path, text string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, []byte(text), OverlayMode); err != nil {
+	if err := os.WriteFile(path, []byte(text), LocalFileMode); err != nil {
 		return err
 	}
-	return os.Chmod(path, OverlayMode)
+	return os.Chmod(path, LocalFileMode)
 }

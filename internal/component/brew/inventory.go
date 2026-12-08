@@ -522,12 +522,12 @@ func (inv *inventory) unmet(item component.Item, absent, keep, share bool) *comp
 		id = inv.id(e)
 	}
 	m := inv.macEntry(id)
-	if inv.repo[id] == nil && (!item.Local || item.Override != nil) {
+	if inv.repo[id] == nil && (!item.Local || item.InsteadOf != nil) {
 		r := inv.repoEntry(id)
 		r.Value, r.CanRemove, r.Ignore = has, e.word != "", inv.record(e)
 	}
 	if item.Local && m.Exception == nil {
-		m.Exception = &component.Exception{As: component.AsLocal, Value: has, Stuck: item.Override == nil && e.word == ""}
+		m.Exception = &component.Exception{As: component.AsLocal, Value: has, Stuck: item.InsteadOf == nil && e.word == ""}
 		m.Ignore = inv.record(e)
 	}
 	m.Value, m.Absent, m.Drifted, m.Stays = item.Current, absent, true, m.Stays || e.word == ""

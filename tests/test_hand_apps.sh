@@ -1,7 +1,6 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, harness, sandbox, state, out, err and status
 # Apps installed by hand that Homebrew has a cask for, with a Homebrew that
-# keeps state (tests/fixtures/homebrew), and the project's end-to-end tests,
-# from setup on one Mac to setup on a second.
+# keeps state (tests/fixtures/homebrew).
 
 local_brewfile() { echo "$HOME/.config/macelium/Brewfile.local"; }
 record() { echo "$HOME/.config/macelium/ignored"; }
@@ -430,108 +429,6 @@ test_hand_apps_a_failed_take_over_leaves_the_rest_to_run() {
   assert_status 1
   assert_order "$STUB_LOG" "brew bundle --file=-" "brew install --cask --force example-app" "brew install --cask --adopt second" "mise -C"
   assert_contains "$out" "── Failed (1)"
-}
-
-# A1 and A2 of https://github.com/dbaggott/macelium/issues/141.
-
-# Captures a first Mac with setup into a new state repo at $state, keeping jq
-# on that Mac only, then has apply add Example App, an App Store app and a
-# changed setting to all Macs, keep the app Second and an extension on that
-# Mac only, and ignore the app Updates.
-first_mac() {
-  use_homebrew
-  printf 'hello\njq\n' >"$HOMEBREW_MAC/formulae"
-  echo me.extension >"$HOMEBREW_MAC/extensions"
-  hand_app "Example App" com.example.app 2.0
-  hand_app Second com.example.second 1.0
-  hand_app Updates com.example.updates 1.0
-  store_app "From Store" com.example.store 1234
-  export STUB_DEFAULTS_DIR=$sandbox/defaults
-  mkdir -p "$STUB_DEFAULTS_DIR"
-  printf '<plist version="1.0"><dict><key>ShowPathbar</key><true/></dict></plist>\n' >"$STUB_DEFAULTS_DIR/com.apple.finder.plist"
-  # Not ~/.gitconfig, which apply would offer to add.
-  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
-  git config --global user.name Test
-  git config --global user.email test@example.com
-  git init -q --bare "$sandbox/new.git"
-  git config --global url."file://$sandbox/new.git".insteadOf https://git.example.org/me/new
-  state=$HOME/.local/share/macelium/new
-  export STUB_SOURCE_PATH=$state MACELIUM_SKIP_SELF_UPGRADE=1
-  run_tty "$down" https://git.example.org/me/new '' '' '' e "$down " y -- "$harness" setup
-  assert_status 0
-  assert_order "$out" "✔ This Mac is captured in" "Next, run \`macelium apply\`. It goes through what still differs on this Mac,"
-  run_tty e mjl e mjlji m y y -- "$tool" apply
-  assert_status 0
-}
-
-test_a1_a_captured_mac_is_clean_once_apply_has_gone_through_it() {
-  first_mac
-  assert_plan_clean
-  [[ $(git -C "$sandbox/new.git" show HEAD:Brewfile) == 'brew "hello"
-brew "dbaggott/tap/macelium", trusted: true, restart_service: :always
-brew "mas"
-cask "example-app"
-mas "From Store", id: 1234' ]] || fail "Brewfile: $(git -C "$sandbox/new.git" show HEAD:Brewfile)"
-  assert_contains <(git -C "$sandbox/new.git" show HEAD:macos.sh) "setting com.apple.finder ShowPathbar bool true"
-  [[ $(cat "$(local_brewfile)") == $'brew "jq"\ncask "second"\nvscode "me.extension"' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
-  [[ $(cat "$(record)") == $'app:com.example.updates\tUpdates' ]] || fail "ignored: $(cat "$(record)")"
-  local name
-  for name in jq second updates extension; do
-    if git -C "$sandbox/new.git" grep -iwq "$name" HEAD; then fail "the state repo names $name"; fi
-  done
-}
-
-# Takes the answers to setup's questions on a second Mac, after "Install
-# everything", which has its own, older Example App, and sets that Mac up
-# from the first one's state repo.
-second_mac() {
-  first_mac
-  export HOME=$sandbox/home2 HOMEBREW_MAC=$sandbox/homebrew2 MACELIUM_HARNESS_APPLICATIONS=$sandbox/Applications2 STUB_DEFAULTS_DIR=$sandbox/defaults2
-  mkdir -p "$HOME" "$HOMEBREW_MAC" "$MACELIUM_HARNESS_APPLICATIONS"
-  rm "$sandbox/bin/mas"
-  state=$HOME/.local/share/macelium/new
-  export STUB_SOURCE_PATH=$state
-  : >"$STUB_LOG"
-  hand_app "Example App" com.example.app 1.0
-  [[ -z ${own_copy:-} ]] || hand_app "$own_copy" com.example.store 1.0
-  run_tty --after "── Homebrew ─" r "$@" -- "$harness" setup https://git.example.org/me/new
-  assert_status 0
-  assert_order "$out" "Homebrew can't take over your copy of Example App: you have 1.0, Homebrew has 2.0." "── Ready to apply" "Setup complete"
-  [[ $(sort "$HOMEBREW_MAC/formulae") == $'dbaggott/tap/macelium\nhello\nmas' ]] || fail "formulae: $(cat "$HOMEBREW_MAC/formulae")"
-  [[ ! -s $HOMEBREW_MAC/extensions && ! -e $MACELIUM_HARNESS_APPLICATIONS/Second.app && ! -e $MACELIUM_HARNESS_APPLICATIONS/Updates.app ]] ||
-    fail "it has what the first Mac kept to itself"
-  assert_contains "$STUB_LOG" "defaults write com.apple.finder ShowPathbar -bool true"
-}
-
-assert_got_the_store_app() {
-  [[ -e "$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents/_MASReceipt" ]] || fail "no App Store app"
-}
-
-test_a2_a_second_mac_replaces_its_own_copy() {
-  second_mac r r y
-  assert_got_the_store_app
-  [[ $(cat "$HOMEBREW_MAC/casks") == example-app ]] || fail "casks: $(cat "$HOMEBREW_MAC/casks")"
-}
-
-# With its own copy of the App Store app too.
-test_a2_a_second_mac_keeps_its_own_copies() {
-  own_copy="From Store" second_mac i i r y
-  assert_contains "$out" "From Store can't be installed from the App Store: this Mac already has a copy."
-  [[ ! -s $HOMEBREW_MAC/casks && ! -e "$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents/_MASReceipt" ]] || fail "a copy was replaced"
-  [[ $(sort "$(record)") == $'cask:example-app\tcask example-app\nmas:From Store\tApp Store app From Store' ]] || fail "ignored: $(cat "$(record)")"
-}
-
-test_a2_a_second_mac_removes_the_app_from_the_state_repo() {
-  second_mac m r y y
-  assert_got_the_store_app
-  assert_not_contains <(git -C "$sandbox/new.git" show HEAD:Brewfile) example-app
-  assert_contains "$(record)" "app:com.example.app"
-}
-
-test_a2_a_second_mac_skips_its_own_copy() {
-  second_mac s r y
-  assert_got_the_store_app
-  [[ ! -s $HOMEBREW_MAC/casks ]] || fail "casks: $(cat "$HOMEBREW_MAC/casks")"
 }
 
 # An app added to the state repo with its copy here kept, beside a script and

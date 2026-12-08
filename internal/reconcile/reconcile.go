@@ -180,9 +180,9 @@ func hasValue(item component.Item) bool {
 	case c == nil, item.FollowLabel != "", item.Replace != "":
 		return false
 	case isPackage(item):
-		return item.Override != nil || !lacks(c) && (c.Repo != nil || isLocal(c))
+		return item.InsteadOf != nil || !lacks(c) && (c.Repo != nil || isLocal(c))
 	}
-	return item.Target == "" || item.Override != nil
+	return item.Target == "" || item.InsteadOf != nil
 }
 
 // Value is one of an item's values: where it is, and the file it is saved in.
@@ -207,8 +207,8 @@ func Values(item component.Item, repo string) []Value {
 
 // shared returns the state repo's value of an item, and its file.
 func shared(item component.Item) (value, source string) {
-	if item.Override != nil {
-		return item.Override.Shared, item.Override.Source
+	if item.InsteadOf != nil {
+		return item.InsteadOf.Shared, item.InsteadOf.Source
 	}
 	if isLocal(item.Compared) {
 		return item.Compared.Repo.Value, ""

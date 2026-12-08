@@ -80,7 +80,7 @@ type Setting struct {
 	// ~/Library/Preferences/x.plist, quotes and all, or "" when unknown.
 	DomainWord string
 	// Shared is the state repo's declaration of a setting this Mac's own
-	// list declares too, which the local one overrides.
+	// list declares too, which the local one replaces.
 	Shared *Setting
 }
 

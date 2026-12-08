@@ -3,30 +3,22 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/brew"
-	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
-	"github.com/dbaggott/macelium/internal/run"
-	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
-// The test build's stand-ins for what setup runs, with
-// MACELIUM_HARNESS_STUB_SETUP set: each records its call, and whether stdin
-// is a terminal, in $STUB_LOG; the bootstrap and the end of a capture take
-// $STUB_MACELIUM_STATUS as their status, and the capture writes a repo with macelium.conf and nothing committed, as the
-// real one does.
+// The test build's stand-in for setup's bootstrap, with
+// MACELIUM_HARNESS_STUB_SETUP set: it records its call, and whether stdin is a
+// terminal, in $STUB_LOG, and takes $STUB_MACELIUM_STATUS as its status.
 func init() {
 	if os.Getenv("MACELIUM_HARNESS_STUB_SETUP") == "" {
 		return
@@ -39,17 +31,6 @@ func init() {
 	bootstrapCheckout = func(s *Session, checkout string) int {
 		stubLog("Setting up this Mac from " + checkout)
 		return stubStatus()
-	}
-	finishCapture = func(s *Session, checkout string) bool {
-		stubLog("Finishing the capture in " + checkout)
-		return stubStatus() == 0
-	}
-	captureMac = func(s *Session, visibility, path string) (string, string, bool) {
-		stubLog(captureHeading(visibility == "PUBLIC", path))
-		ok := os.MkdirAll(path, 0o755) == nil &&
-			os.WriteFile(filepath.Join(path, "macelium.conf"), []byte("contract 1\n"), 0o644) == nil &&
-			exec.Command("git", "init", "-q", "-b", "main", path).Run() == nil
-		return "", "", ok
 	}
 }
 
@@ -90,52 +71,10 @@ func stubLog(line string) {
 	fmt.Fprintf(f, "%s tty=%s\n", line, tty)
 }
 
-// HarnessCapture runs setup's capture step on its own: it captures this
-// Mac into a new state repo at path and commits it, with no review, since
-// nothing is pushed. visibility is the repo's, as staterepo.Review has it.
-func HarnessCapture(version, visibility, path string) int {
-	s := NewSession("setup", version)
-	if !run.Lookable("gitleaks") {
-		s.printError("needs gitleaks to scan the state repo for secrets: brew install gitleaks")
-		return 1
-	}
-	s.repoName = filepath.Base(path)
-	name, email, ok := captureMac(s, visibility, path)
-	if !ok {
-		return 1
-	}
-	_, err := s.commitCapture(path, &staterepo.Author{Name: name, Email: email}, nil,
-		"run macelium setup to commit and push it")
-	switch {
-	case errors.Is(err, staterepo.ErrFound):
-		s.printError("gitleaks found what look like secrets in " + path + ", so nothing was committed")
-		return 1
-	case err != nil:
-		s.printError("committing " + path + " failed: " + err.Error())
-		return 1
-	}
-	s.printf("\nState repo: %s, with one commit and no remote.\n", path)
-	return 0
-}
-
 // HarnessBootstrap runs setup's last step on its own: it sets this Mac up
 // from the checkout.
 func HarnessBootstrap(version, checkout string) int {
 	return NewSession("setup", version).Bootstrap(checkout)
-}
-
-// HarnessFinishCapture runs the end of setup's capture on its own, for a
-// checkout that files, paths under the home directory, were captured into
-// as they are now.
-func HarnessFinishCapture(version, checkout string, files []string) int {
-	s := NewSession("setup", version)
-	s.capturedFiles = map[string]string{}
-	for _, rel := range files {
-		s.capturedFiles[rel] = dotfiles.ReadTrimmed(filepath.Join(s.home, rel))
-	}
-	u := &setup{Session: s, path: checkout, captured: len(files) > 0}
-	u.name = "me/state"
-	return u.endCapture()
 }
 
 // HarnessLoggedStep runs argv as a logged step named name, with its log at

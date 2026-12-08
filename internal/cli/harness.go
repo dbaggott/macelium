@@ -56,26 +56,12 @@ func init() {
 			Use: "__install-guard <checkout>", Hidden: true, Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error { return app.HarnessInstallGuard(args[0]) },
 		}
-		var visibility string
-		capture := &cobra.Command{
-			Use: "__capture [--visibility PUBLIC|PRIVATE] <path>", Hidden: true, Args: cobra.ExactArgs(1),
-			RunE: func(cmd *cobra.Command, args []string) error {
-				return status(app.HarnessCapture(Version, visibility, args[0]))
-			},
-		}
-		capture.Flags().StringVar(&visibility, "visibility", "", "the repo's visibility, unknown when empty")
 		bootstrap := &cobra.Command{
 			Use: "__bootstrap <checkout>", Hidden: true, Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return status(app.HarnessBootstrap(Version, args[0]))
 			},
 		}
-		finishCapture := &cobra.Command{
-			Use: "__finish-capture <checkout> [<file>...]", Hidden: true, Args: cobra.MinimumNArgs(1),
-			RunE: func(cmd *cobra.Command, args []string) error {
-				return status(app.HarnessFinishCapture(Version, args[0], args[1:]))
-			},
-		}
-		return []*cobra.Command{banner, step, spinner, installGuard, capture, bootstrap, finishCapture}
+		return []*cobra.Command{banner, step, spinner, installGuard, bootstrap}
 	}
 }

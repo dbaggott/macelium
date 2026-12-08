@@ -60,13 +60,9 @@ type Session struct {
 	connected, checkoutMoved, selfOffered bool
 	// public is whether the state repo is public, once asked (isPublic).
 	public *bool
-	// capturedFiles is each file setup's capture took into the state repo on this
-	// run, by its path under the home directory, with its content then, less
-	// those syncCaptured has made match it.
-	capturedFiles map[string]string
-	// syncedFiles is each file syncCaptured has made match the state repo.
-	syncedFiles []string
-	// Set once FinishCapture has started macelium's drift check.
+	// unanswered is set once a question got no answer, which stops the run.
+	unanswered bool
+	// driftCheckStarted is set once setup has started macelium's drift check.
 	driftCheckStarted bool
 	// The bad lines of this Mac's settings file, or why it could not be
 	// read, for plan --notify's log line.
@@ -197,6 +193,13 @@ func (s *Session) printStopped(why string, details ...string) {
 	for _, line := range details {
 		fmt.Fprintln(s.Err, line)
 	}
+}
+
+// stopUnanswered says the run stopped at a question that got no answer, as
+// Esc gives it none.
+func (s *Session) stopUnanswered() {
+	s.unanswered = true
+	s.printStopped("no answer")
 }
 
 // interactive reports whether stdin and stdout are a terminal, where

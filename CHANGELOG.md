@@ -13,6 +13,17 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.58.0
+
+- `setup` with no state repo creates one with almost nothing in it, pushes it,
+  then asks about everything this Mac has, as `apply` does: packages, apps you
+  installed yourself, App Store apps, extensions, macOS settings and dotfiles.
+  Before, it captured only packages and dotfiles, and left the rest to `apply`.
+- An empty repo named as an argument, as in `macelium setup me/empty`, now works
+  like a new one.
+- `setup` starts the drift check once this Mac is connected, so it runs even if
+  you quit during the questions. `macelium apply` goes on from there.
+
 ## 0.57.0
 
 - `apply`, and `setup` from an existing state repo, ask about each group of a

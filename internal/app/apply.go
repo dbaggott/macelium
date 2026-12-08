@@ -73,12 +73,12 @@ func (s *Session) Apply() int {
 }
 
 // ending is how reconcile ended: finished is false when it stopped, or the
-// operator did, with its exit status, having said why; nothing is a Mac with
-// nothing to decide or run; and decisions are those it carried out.
+// operator did, with its exit status, having said why; quit is the
+// operator stopping at a question, or choosing nothing; nothing is a Mac with
+// nothing to decide or run.
 type ending struct {
-	finished, nothing bool
-	status            int
-	decisions         []component.Decision
+	finished, quit, nothing bool
+	status                  int
 }
 
 // reconcile brings this Mac and the state repo, once reached, in line. It
@@ -88,7 +88,7 @@ type ending struct {
 // before it stops the run. Then it carries out the decisions (execute).
 func (s *Session) reconcile() ending {
 	if status, ok := s.settleUnpushed(); !ok {
-		return ending{status: status}
+		return ending{status: status, quit: s.unanswered}
 	}
 	if err := s.updateCheckout(); err != nil {
 		return ending{status: s.stopBefore(err)}
@@ -114,12 +114,12 @@ func (s *Session) reconcile() ending {
 	}
 	decisions, status, ok := s.triage()
 	if !ok {
-		return ending{status: status}
+		return ending{status: status, quit: status == 0 || s.unanswered}
 	}
 	if !s.execute(decisions) {
 		return ending{status: 1}
 	}
-	return ending{finished: true, decisions: decisions}
+	return ending{finished: true}
 }
 
 // settleUnpushed asks what to do with the commits the upstream lacks, if

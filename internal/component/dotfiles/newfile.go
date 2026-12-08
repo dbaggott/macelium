@@ -37,10 +37,10 @@ var (
 	emailKey   = regexp.MustCompile(`^[[:space:]]*email[[:space:]]*=`)
 )
 
-// GitconfigTemplate returns a gitconfig as a chezmoi template: its [user]
+// gitconfigTemplate returns a gitconfig as a chezmoi template: its [user]
 // name and email read the state repo's values, any {{ in it stays literal,
 // and it loads ~/.gitconfig.local last.
-func GitconfigTemplate(content string) string {
+func gitconfigTemplate(content string) string {
 	return gitconfigWith(content, "{{ .git_name }}", "{{ .git_email }}", `{{ "{{" }}`)
 }
 
@@ -67,9 +67,6 @@ func gitconfigWith(content, name, email, braces string) string {
 	return loadingLocal(".gitconfig", strings.Join(out, "\n"))
 }
 
-// LoadingZshrcLocal returns a zshrc that loads ~/.zshrc.local last.
-func LoadingZshrcLocal(content string) string { return loadingLocal(".zshrc", content) }
-
 // loadingLocal returns the content of the file rel with what loads its .local
 // file at its end, when it has one and does not already.
 func loadingLocal(rel, content string) string {
@@ -92,10 +89,10 @@ func loadingLocal(rel, content string) string {
 	return content
 }
 
-// SourceName returns the path in chezmoi's source, under that of dir, of the
+// sourceName returns the path in chezmoi's source, under that of dir, of the
 // file rel under dir, marking private the file, and each directory it is in
 // there, that only its owner can read here, as chezmoi add does.
-func SourceName(dir, rel string) string {
+func sourceName(dir, rel string) string {
 	var names []string
 	for _, name := range strings.Split(rel, "/") {
 		dir = filepath.Join(dir, name)
@@ -114,17 +111,12 @@ func SourceName(dir, rel string) string {
 // any access.
 func ownerOnly(info os.FileInfo) bool { return info.Mode().Perm()&0o077 == 0 }
 
-// TargetsOf returns the path of a file under the home directory and those of
+// targetsFrom returns the path of a file under the home directory and those of
 // the directories it is in there, each a target of chezmoi's, or why chezmoi
 // must not write them: one is a symlink, which chezmoi would replace, or has a
-// mode chezmoi would open to more users.
-func TargetsOf(home, rel string) (targets []string, why string) {
-	return targetsFrom(home, "", rel)
-}
-
-// targetsFrom is TargetsOf, where the state repo already has the directory
-// managed, from the home directory, or "": it and those above it keep their
-// modes.
+// mode chezmoi would open to more users. Where the state repo already has the
+// directory managed, from the home directory, or "", it and those above it
+// keep their modes.
 func targetsFrom(home, managed, rel string) (targets []string, why string) {
 	for ; rel != "."; rel = filepath.Dir(rel) {
 		file := filepath.Join(home, rel)
@@ -139,7 +131,7 @@ func targetsFrom(home, managed, rel string) (targets []string, why string) {
 		if managed != "" && (rel == managed || strings.HasPrefix(managed, rel+"/")) {
 			continue
 		}
-		// What chezmoi gives a target not marked private (SourceName).
+		// What chezmoi gives a target not marked private (sourceName).
 		private, mode := os.FileMode(0o600), os.FileMode(0o644)
 		if info.IsDir() {
 			private, mode = 0o700, 0o755
@@ -151,12 +143,6 @@ func targetsFrom(home, managed, rel string) (targets []string, why string) {
 		targets = append(targets, file)
 	}
 	return targets, ""
-}
-
-// ReadTrimmed returns a file's content without its trailing newlines.
-func ReadTrimmed(path string) string {
-	data, _ := os.ReadFile(path)
-	return strings.TrimRight(string(data), "\n")
 }
 
 // hasLines reports whether text has lines, together, anywhere in it.
@@ -172,10 +158,10 @@ func withLines(text, lines string) string {
 	return joinText(text, lines)
 }
 
-// SaveLocal adds lines, which can hold secrets, to a .local file that does not
+// saveLocal adds lines, which can hold secrets, to a .local file that does not
 // have them, then last at its end, leaving it mode 0600, and returns what puts
 // it back.
-func SaveLocal(path, lines, last string) (undo func() error, err error) {
+func saveLocal(path, lines, last string) (undo func() error, err error) {
 	undo = func() error { return nil }
 	if lines == "" && last == "" {
 		return undo, nil
@@ -307,7 +293,7 @@ func newSource(env *component.Env, rel string) (source string, targets []string,
 	if err != nil {
 		return "", nil, err.Error()
 	}
-	source = filepath.Join(in, SourceName(filepath.Join(env.Home, managed), below))
+	source = filepath.Join(in, sourceName(filepath.Join(env.Home, managed), below))
 	targets, why = targetsFrom(env.Home, managed, rel)
 	if rel == ".gitconfig" && identityData(env.Repo) {
 		source += ".tmpl"
@@ -333,7 +319,7 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 	}
 	gitconfig := rel == ".gitconfig"
 	f.Content = strings.TrimRight(string(f.live), "\n")
-	move, fixed, scanErr := FindSecrets(gitconfig, f.Content)
+	move, fixed, scanErr := findSecrets(gitconfig, f.Content)
 	f.Unscanned = scanErr != nil
 	f.secrets = append(move, fixed...)
 	slices.Sort(f.secrets)
@@ -346,7 +332,7 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		local   string
 	}{
 		{&f.whole, f.Content, ""},
-		{&f.moved, SplitLines(true, f.secrets, gitconfig, f.Content), SplitLines(false, f.secrets, gitconfig, f.Content)},
+		{&f.moved, splitLines(true, f.secrets, gitconfig, f.Content), splitLines(false, f.secrets, gitconfig, f.Content)},
 	} {
 		*v.to = addedFile{source: loadingLocal(rel, v.content), local: v.local}
 		if !gitconfig {
@@ -354,7 +340,7 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		}
 		written := v.to.source
 		if identityData(env.Repo) {
-			v.to.source = GitconfigTemplate(v.content)
+			v.to.source = gitconfigTemplate(v.content)
 			// This Mac's own chezmoi config can change the data.
 			data, _ := run.Output("chezmoi", "data", "--format", "json")
 			written = gitconfigWith(v.content, staterepo.ChezmoiString(data, "git_name"), staterepo.ChezmoiString(data, "git_email"), "{{")
@@ -476,7 +462,7 @@ func (c *Component) saveNew(x component.Executor, env *component.Env, d componen
 	m := movedLines{live: f.live, undo: func() error { return nil }, targets: f.targets}
 	if added.local != "" || added.identity != "" {
 		written = filepath.Join(env.Home, companions[strings.TrimPrefix(d.Key, "dotfile:~/")])
-		if m.undo, err = SaveLocal(written, added.local, added.identity); err != nil {
+		if m.undo, err = saveLocal(written, added.local, added.identity); err != nil {
 			return "", err
 		}
 	}
@@ -535,7 +521,7 @@ func readTaking(env *component.Env, rel string, removes bool) (t Taking, err err
 	}
 	content := strings.TrimRight(string(data), "\n")
 	// What gitleaks would have found must not be lost for want of a scan.
-	move, fixed, err := FindSecrets(gitconfig, content)
+	move, fixed, err := findSecrets(gitconfig, content)
 	if err != nil {
 		return t, err
 	}
@@ -543,7 +529,7 @@ func readTaking(env *component.Env, rel string, removes bool) (t Taking, err err
 	has := func(n int) bool { return slices.Contains(theirs, mine[n-1]) }
 	move, fixed = slices.DeleteFunc(move, has), slices.DeleteFunc(fixed, has)
 	t.Loses = shortened(content, fixed)
-	moved := SplitLines(false, move, gitconfig, content)
+	moved := splitLines(false, move, gitconfig, content)
 	if moved != "" && !hasLines(local, moved) {
 		t.lines, t.Moves = moved, len(move)
 	}
@@ -571,6 +557,6 @@ func (c *Component) KeepLines(env *component.Env, target string) (written string
 		return "", err
 	}
 	written = filepath.Join(env.Home, companions[rel])
-	_, err = SaveLocal(written, t.lines, t.identity)
+	_, err = saveLocal(written, t.lines, t.identity)
 	return written, err
 }

@@ -126,7 +126,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	s.runChecks(true, component.Checkout, component.Machine)
 	for _, scope := range []string{"e", "r"} {
 		out.Reset()
-		overrideAnswers(s, out, scope)
+		menuAnswers(s, out, scope)
 		s.each = eachAnswers("r")
 		decisions, _, ok := s.decide(sections(s.triageItems()))
 		if !ok {
@@ -147,86 +147,85 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	}
 }
 
-// overrideComponent is a test component whose one item its local overlay
-// overrides: it records the overrides it drops and the items it restores,
-// in order.
-type overrideComponent struct {
+// bothComponent is a test component whose one item this Mac declares
+// too: it records this Mac's values it drops and the items it restores, in order.
+type bothComponent struct {
 	check component.Check
 	calls []string
 }
 
-func (*overrideComponent) Name() string                 { return "override" }
-func (*overrideComponent) Stage() component.Stage       { return component.Machine }
-func (c *overrideComponent) Checks() []*component.Check { return []*component.Check{&c.check} }
-func (*overrideComponent) Warnings() []string           { return nil }
-func (*overrideComponent) Check(*component.Env, bool)   {}
-func (*overrideComponent) Plan(*component.Env) ([]component.Section, []string) {
+func (*bothComponent) Name() string                 { return "both" }
+func (*bothComponent) Stage() component.Stage       { return component.Machine }
+func (c *bothComponent) Checks() []*component.Check { return []*component.Check{&c.check} }
+func (*bothComponent) Warnings() []string           { return nil }
+func (*bothComponent) Check(*component.Env, bool)   {}
+func (*bothComponent) Plan(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 
-func (c *overrideComponent) Restore(_ component.Executor, _ *component.Env, decisions []component.Decision) error {
+func (c *bothComponent) Restore(_ component.Executor, _ *component.Env, decisions []component.Decision) error {
 	for _, d := range decisions {
 		c.calls = append(c.calls, "restore "+d.Key)
 	}
 	return nil
 }
 
-func (c *overrideComponent) Record(_ component.Executor, _ *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+func (c *bothComponent) Record(_ component.Executor, _ *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
 	for _, d := range decisions {
 		c.calls = append(c.calls, "record "+string(d.Outcome.Mac)+" "+d.Key)
 	}
 	return nil, nil, nil
 }
 
-func (*overrideComponent) Touches(*component.Env, []component.Decision) []string {
-	return []string{"override"}
+func (*bothComponent) Touches(*component.Env, []component.Decision) []string {
+	return []string{"both"}
 }
 
-// Adopt writes the shared declaration, a file named override.
-func (c *overrideComponent) Adopt(_ component.Executor, w component.StateWriter, _ *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
+// Adopt writes the shared declaration, a file named both.
+func (c *bothComponent) Adopt(_ component.Executor, w component.StateWriter, _ *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	for _, d := range decisions {
 		c.calls = append(c.calls, "adopt "+d.Key)
 	}
 	return nil, w.Edit(func(root string) ([]string, error) {
-		return []string{"override"}, os.WriteFile(filepath.Join(root, "override"), []byte("here\n"), 0o644)
+		return []string{"both"}, os.WriteFile(filepath.Join(root, "both"), []byte("here\n"), 0o644)
 	})
 }
 
 // Merge writes the same file, as a merge.
-func (c *overrideComponent) Merge(w component.StateWriter, _ *component.Env, decisions []component.Decision) ([]component.Decision, []component.Refusal, error) {
+func (c *bothComponent) Merge(w component.StateWriter, _ *component.Env, decisions []component.Decision) ([]component.Decision, []component.Refusal, error) {
 	for _, d := range decisions {
 		c.calls = append(c.calls, "merge "+d.Key)
 	}
 	return decisions, nil, w.Edit(func(root string) ([]string, error) {
-		return []string{"override"}, os.WriteFile(filepath.Join(root, "override"), []byte("both\n"), 0o644)
+		return []string{"both"}, os.WriteFile(filepath.Join(root, "both"), []byte("both\n"), 0o644)
 	})
 }
 
-func (c *overrideComponent) FinishAdopting(_ component.Executor, _ *component.Env, decisions []component.Decision) {
+func (c *bothComponent) FinishAdopting(_ component.Executor, _ *component.Env, decisions []component.Decision) {
 	for _, d := range decisions {
 		c.calls = append(c.calls, "finish "+d.Key)
 	}
 }
 
-// newOverrideComponent returns the component with its one item found.
-func newOverrideComponent() *overrideComponent {
-	c := &overrideComponent{}
-	c.check = component.Check{Name: "override"}
+// newBothComponent returns the component with its one item found.
+func newBothComponent() *bothComponent {
+	c := &bothComponent{}
+	c.check = component.Check{Name: "both"}
 	c.check.Compare(component.Inventory{{
 		ID: "thing", Value: "here", CanShare: true, CanKeep: true, CanMerge: true,
 		Exception: &component.Exception{As: component.AsLocal, Value: "local"},
 	}}, component.Inventory{{ID: "thing", Value: "shared"}}, nil, []component.Shown{{ID: "thing", Item: component.Item{
-		Component: "override", Kind: component.Modified, Key: "override:thing",
+		Component: "both", Kind: component.Modified, Key: "both:thing",
 		Current: "here", Declared: "local", Source: "/local/file", Local: true,
-		Override: &component.Override{Shared: "shared", Source: "/shared/other"},
-		Summary:  "thing: here → local",
+		InsteadOf: &component.SharedValue{Shared: "shared", Source: "/shared/other"},
+		Summary:   "thing: here → local",
 	}}})
 	return c
 }
 
-// overrideAnswers has s answer its menus with the choices whose keys are
+// menuAnswers has s answer its menus with the choices whose keys are
 // answers, in turn, writing each menu to out.
-func overrideAnswers(s *Session, out *bytes.Buffer, answers ...string) {
+func menuAnswers(s *Session, out *bytes.Buffer, answers ...string) {
 	s.pick = func(m term.Menu) (int, bool) {
 		writeMenu(out, m)
 		if len(answers) == 0 {
@@ -275,10 +274,10 @@ func writeMenu(out *bytes.Buffer, m term.Menu) {
 // restore.
 func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 	s, out := harnessSession(t)
-	c := newOverrideComponent()
+	c := newBothComponent()
 	s.components = []component.Component{c}
 	// It is in no group, so its own screen is the first question.
-	overrideAnswers(s, out, "r")
+	menuAnswers(s, out, "r")
 	decisions, _, ok := s.decide(sections(s.triageItems()))
 	if !ok || len(decisions) != 1 || decisions[0].Outcome != reconcile.Follow {
 		t.Fatalf("decisions %+v\n%s", decisions, out)
@@ -293,7 +292,7 @@ func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 	if !s.execute(decisions) {
 		t.Fatalf("stopped\n%s", out)
 	}
-	if got := strings.Join(c.calls, ", "); got != "record follow the repo override:thing, restore override:thing" {
+	if got := strings.Join(c.calls, ", "); got != "record follow the repo both:thing, restore both:thing" {
 		t.Errorf("calls: %s", got)
 	}
 }
@@ -307,15 +306,15 @@ func TestTheStateRepoIsPublishedBeforeThisMacsRecords(t *testing.T) {
 	}{{reconcile.Share, "adopt"}, {reconcile.Merge, "merge"}} {
 		s, out := harnessSession(t)
 		approveCommit(t, s, out)
-		c := newOverrideComponent()
+		c := newBothComponent()
 		s.components = []component.Component{c}
 		if !s.execute([]component.Decision{{Item: c.check.Items[0], Outcome: tt.outcome}}) {
 			t.Fatalf("stopped\n%s", out)
 		}
-		if got := strings.Join(c.calls, ", "); got != tt.wrote+" override:thing, record follow the repo override:thing, finish override:thing" {
+		if got := strings.Join(c.calls, ", "); got != tt.wrote+" both:thing, record follow the repo both:thing, finish both:thing" {
 			t.Errorf("calls: %s", got)
 		}
-		if !regexp.MustCompile(`(?s)Commit this and push it.*Removing this Mac's own values: override`).MatchString(out.String()) {
+		if !regexp.MustCompile(`(?s)Commit this and push it.*Removing this Mac's own values: both`).MatchString(out.String()) {
 			t.Errorf("the saved value was not deleted after the push:\n%s", out)
 		}
 	}

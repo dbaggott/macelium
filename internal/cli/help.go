@@ -34,7 +34,7 @@ macOS settings in a state repo, and resolve drift between this Mac and your
 standard setup.
 
 Commands:
-  setup      Capture this Mac into a state repo, or set it up from one
+  setup      Find or create the state repo, and set this Mac up from it
   plan       Show how this Mac differs from the state repo
   apply      Resolve differences between this Mac and the state repo
   config     Show or set this Mac's own settings
@@ -46,22 +46,21 @@ Options:
 
 Run ` + "`macelium <command> --help`" + ` for a command's options.
 `,
-	"setup": `Capture this Mac into a new state repo, or set this Mac up from an existing
-one. With no arguments it guides you. It looks on this Mac first: when this
-Mac is set up from a state repo already, it offers to set it up again from
-there, and otherwise it offers the clone of a state repo you run it in, or
-one directly in ~/.local/share/macelium, ~/Developer, ~/git, ~/src, ~/code,
-~/Projects or your home directory. Failing those, it finds the state repo on
-GitHub, as <you>/macelium-state, or on another git host, and clones it, or,
-when there is none, captures this Mac into a new one, scans it for secrets
-with gitleaks, and pushes it once you say to.
+	"setup": `Find the state repo, or create it, connect this Mac to it, then do what
+macelium apply does. With no arguments it guides you. It looks on this Mac
+first: when this Mac is set up from a state repo already, it offers to set it
+up again from there, and otherwise it offers the clone of a state repo you run
+it in, or one directly in ~/.local/share/macelium, ~/Developer, ~/git, ~/src,
+~/code, ~/Projects or your home directory. Failing those, it finds the state
+repo on GitHub, as <you>/macelium-state, or on another git host, and clones
+it, or, when there is none, creates it.
 
-After a capture, setup updates the captured files to load their .local files,
-starts macelium's background drift check, and leaves the rest, Homebrew
-upgrades included, to macelium apply. From an existing state repo, it shows
-what differs, asks how to set this Mac up and about Homebrew upgrades, and
-changes no dotfile, package or macOS setting until you confirm. Running setup
-again goes on from where it stopped. It needs a terminal.
+A new state repo starts with almost nothing in it, scanned for secrets with
+gitleaks and pushed. setup then starts macelium's background drift check, shows
+what differs, asks what to do about it and about Homebrew upgrades, and changes
+no dotfile, package or macOS setting until you confirm. If you quit during
+those questions, macelium apply goes on. Running setup again goes on from where
+it stopped. It needs a terminal.
 
 With a newer macelium available and not pinned, it first offers to upgrade
 macelium, which then runs the upgraded setup. Answered Exit, it exits 0.

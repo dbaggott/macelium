@@ -104,11 +104,11 @@ func isReference(text string) bool {
 	return endsValue(text)
 }
 
-// FindSecrets returns the numbers of the lines that look like secrets, those
+// findSecrets returns the numbers of the lines that look like secrets, those
 // that can be moved to another file apart from those that can't, such as a key
 // that spans lines. When gitleaks fails, it returns why, with what secretLines
 // found.
-func FindSecrets(gitconfig bool, content string) (movable, fixed []int, err error) {
+func findSecrets(gitconfig bool, content string) (movable, fixed []int, err error) {
 	found, err := staterepo.ScanText(content)
 	// Each suspect line, and whether a finding that spans lines covers it.
 	suspect := map[int]bool{}
@@ -171,10 +171,10 @@ func closed(line string) bool {
 		strings.Count(line, "{") == strings.Count(line, "}") && !strings.Contains(line, "<<")
 }
 
-// SplitLines returns the content without the lines numbered, or those lines
+// splitLines returns the content without the lines numbered, or those lines
 // alone. In a gitconfig, a moved line comes with its section's header, and
 // a moved header takes its whole section with it.
-func SplitLines(kept bool, numbers []int, gitconfig bool, content string) string {
+func splitLines(kept bool, numbers []int, gitconfig bool, content string) string {
 	move := map[int]bool{}
 	for _, n := range numbers {
 		move[n] = true

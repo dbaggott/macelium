@@ -20,7 +20,7 @@ import (
 // ignorableComponent is a test component, in the Homebrew section, which
 // finds items each time it checks, less what this Mac ignores.
 type ignorableComponent struct {
-	overrideComponent
+	bothComponent
 	found []foundItem
 }
 
@@ -90,7 +90,7 @@ func ignoreSession(t *testing.T, found ...foundItem) (*Session, *bytes.Buffer) {
 // decisions, and the letter of the choice made for each item.
 func choicesByKey(t *testing.T, s *Session, out *bytes.Buffer, answers ...string) ([]component.Decision, map[string]string) {
 	t.Helper()
-	overrideAnswers(s, out, answers...)
+	menuAnswers(s, out, answers...)
 	decisions, _, ok := s.decide(sections(s.triageItems()))
 	if !ok {
 		t.Fatalf("no decisions\n%s", out)
@@ -132,7 +132,7 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	if text := recordText(t, s); text != "app:com.example.One\tOne\n" {
 		t.Errorf("record %q", text)
 	}
-	if info, err := os.Stat(ignored.File(s.home)); err != nil || info.Mode().Perm() != component.OverlayMode {
+	if info, err := os.Stat(ignored.File(s.home)); err != nil || info.Mode().Perm() != component.LocalFileMode {
 		t.Errorf("record's mode: %v, %v", info, err)
 	}
 
@@ -155,7 +155,7 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 func TestSkippingOrDecliningTheGoAheadRecordsNothing(t *testing.T) {
 	for _, answers := range [][]string{{"s"}, {"i", "n"}} {
 		s, out := ignoreSession(t, newApp("One"))
-		overrideAnswers(s, out, answers...)
+		menuAnswers(s, out, answers...)
 		if _, status, ok := s.triage(); ok || status != 0 {
 			t.Errorf("%v: status %d, ok %v\n%s", answers, status, ok, out)
 		}

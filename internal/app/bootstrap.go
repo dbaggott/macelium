@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
@@ -186,8 +185,8 @@ func (s *Session) connect() bool {
 
 // Bootstrap sets up this Mac from the checkout of an existing state repo: it
 // reaches the repo, signing in to GitHub when pushing needs that, connects
-// this Mac to it, then runs what apply runs (reconcile). setup has offered a
-// newer macelium already.
+// this Mac to it, starts the drift check, then runs what apply runs
+// (reconcile). setup has offered a newer macelium already.
 func (s *Session) Bootstrap(checkout string) int {
 	s.selfOffered = true
 	if !s.openCheckout(checkout) {
@@ -204,12 +203,13 @@ func (s *Session) Bootstrap(checkout string) int {
 	if !s.connect() {
 		return 1
 	}
+	s.startDriftCheck()
 	end := s.reconcile()
-	switch {
-	case end.finished:
-		return s.finishSetup(end.decisions)
-	case end.status == 0:
-		s.println("This Mac is connected to " + s.stateRepoName() + ": run `macelium apply` to go on.")
+	if end.finished {
+		return s.finishSetup()
+	}
+	if end.quit {
+		s.println("This Mac is connected to " + s.stateRepoName() + ". Run `macelium apply` to go on.")
 		if s.failedSteps() > 0 {
 			return 1
 		}
@@ -228,19 +228,28 @@ func (s *Session) failedSteps() int {
 	return n
 }
 
-// finishSetup starts macelium's drift check, unless decisions skipped its
-// entry, then lists the manual steps and says how setup ended.
-func (s *Session) finishSetup(decisions []component.Decision) int {
-	skipped := slices.ContainsFunc(decisions, func(d component.Decision) bool {
-		return d.Undecided() && d.Kind != component.Outdated && brew.ListsSelf(d.Item)
-	})
-	started := false
-	if !skipped && paths.Exists(s.stateBrewfile) {
-		failed := s.failedSteps()
-		var err error
-		if started, err = brew.StartSelfService(s.executor(), s.env()); err != nil && s.failedSteps() == failed {
-			s.recordFailure("Starting macelium's drift check", err.Error())
-		}
+// startDriftCheck starts macelium's drift check, through the state repo's
+// entry for it. One it can't start is recorded, in place of an earlier try's
+// failure, and the run goes on.
+func (s *Session) startDriftCheck() {
+	const step = "Starting macelium's drift check"
+	s.stepResults = slices.DeleteFunc(s.stepResults, func(r stepResult) bool { return r.name == step })
+	if !paths.Exists(s.stateBrewfile) {
+		return
+	}
+	failed := s.failedSteps()
+	started, err := brew.StartSelfService(s.executor(), s.env())
+	s.driftCheckStarted = started
+	if err != nil && s.failedSteps() == failed {
+		s.recordFailure(step, err.Error())
+	}
+}
+
+// finishSetup lists the manual steps and says how setup ended. A drift check
+// not started yet is tried again, since the run may have brought what it needs.
+func (s *Session) finishSetup() int {
+	if !s.driftCheckStarted {
+		s.startDriftCheck()
 	}
 	s.ui().Rule("Manual steps")
 	for _, line := range s.remaining() {
@@ -248,7 +257,7 @@ func (s *Session) finishSetup(decisions []component.Decision) int {
 	}
 	s.printWarnings()
 	s.println()
-	if started {
+	if s.driftCheckStarted {
 		s.println("macelium will check for drift in the background.")
 	}
 	if s.failedSteps() > 0 {

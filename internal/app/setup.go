@@ -19,11 +19,10 @@ import (
 )
 
 // setup finds the state repo, on this Mac first, and sets this Mac up from
-// it, or, when there is none, captures this Mac into a new one, and commits
-// and pushes it through a state repo change set, reviewed and scanned for
-// secrets, then connects this Mac to it and leaves the rest to apply. Each step is skipped when what it
-// leaves is already there, so running it again goes on from where it
-// stopped.
+// it, which runs what apply runs. When there is none, it first creates one
+// with almost nothing in it, scanned for secrets and pushed through a state
+// repo change set. Each step is skipped when what it leaves is already there,
+// so running it again goes on from where it stopped.
 //
 // Its prompts read the terminal, and fail at end-of-file, even after a
 // partly typed reply, so a run whose terminal has gone away stops at a
@@ -106,14 +105,12 @@ type setup struct {
 	*Session
 	stateRepo
 	path, pathState string
-	// unpushed is a capture found on this Mac that was never pushed, which
-	// a new state repo is pushed from rather than asking its path; declined
+	// unpushed is a state repo checkout on this Mac that was never pushed,
+	// which the new one is pushed from rather than asking its path; declined
 	// says a clone found on this Mac was turned down, so it is not offered
 	// again.
 	unpushed string
 	declined bool
-	// captured is a Mac this run captured into the new state repo.
-	captured bool
 	// replacing is the checkout this Mac is set up from, once the operator
 	// asks for a different state repo.
 	replacing          string
@@ -151,8 +148,8 @@ func (u *setup) defaultPath() string {
 
 // readPathState sets pathState to what the path holds: empty, when it is
 // missing or an empty directory; named, a repo whose remote names the state
-// repo; unpushed, a repo with macelium.conf and no remote, as the capture
-// leaves it; else other. A repo counts only at its top level.
+// repo; unpushed, a repo with macelium.conf and no remote, as a run that
+// stopped before the push leaves it; else other. A repo counts only at its top level.
 func (u *setup) readPathState() {
 	u.pathState = "other"
 	if !paths.Exists(u.path) || paths.EmptyDir(u.path) {
@@ -194,7 +191,7 @@ func originOf(repo string) string {
 
 // stateClone is a state repo checkout on this Mac, its origin's URL, or ""
 // when it has none, and whether git has ever read or pushed origin's
-// branches, which a capture whose push did not happen has not.
+// branches, which a new state repo whose push did not happen has not.
 type stateClone struct {
 	path, origin string
 	pushed       bool
@@ -231,12 +228,7 @@ func (s *Session) findClones() []stateClone {
 			return
 		}
 		seen[top] = true
-		c := stateClone{path: top, origin: originOf(top)}
-		if c.origin != "" {
-			refs, _ := run.Output("git", "-C", top, "for-each-ref", "--count=1", "refs/remotes/origin")
-			c.pushed = refs != ""
-		}
-		clones = append(clones, c)
+		clones = append(clones, stateClone{path: top, origin: originOf(top), pushed: knowsOrigin(top)})
 	}
 	if wd, err := os.Getwd(); err == nil {
 		if top, status := run.Output("git", "-C", wd, "rev-parse", "--show-toplevel"); status == 0 {
@@ -259,6 +251,13 @@ func (s *Session) findClones() []stateClone {
 	return clones
 }
 
+// knowsOrigin reports whether the repo has an origin whose branches git has
+// ever read or pushed.
+func knowsOrigin(repo string) bool {
+	refs, _ := run.Output("git", "-C", repo, "for-each-ref", "--count=1", "refs/remotes/origin")
+	return refs != "" && originOf(repo) != ""
+}
+
 // ask asks a question with its default, which may be empty, and returns
 // the reply, or the default when the reply is empty. A blank line sets it
 // apart from what is above. At end-of-file, it says the run stopped. Unlike
@@ -269,7 +268,7 @@ func (s *Session) ask(question, def string) (string, bool) {
 	answer, ok := s.prompt(ui.Prompt(question, def))
 	if !ok {
 		term.WriteTTY("\n")
-		s.printStopped("no answer")
+		s.stopUnanswered()
 		return "", false
 	}
 	if answer == "" {
@@ -343,7 +342,7 @@ func (s *Session) askYesShowing(question string, def bool, whole func()) (yes, o
 // askPath sets path to the answer to where the state repo goes,
 // defaultPath offered, with a leading ~ expanded and a relative path made
 // absolute. A missing directory to hold it is created on a yes, and a no
-// asks again; the default's is left for the clone or the capture to create.
+// asks again; the default's is left for the clone or git init to create.
 func (u *setup) askPath(question string) bool {
 	for {
 		answer, ok := u.ask(question, u.defaultPath())
@@ -415,6 +414,15 @@ func (u *setup) signIn(another bool) bool {
 	return true
 }
 
+// runStdout runs a command whose errors go to the terminal, and returns its
+// output without trailing newlines and its exit status.
+func runStdout(name string, args ...string) (string, int) {
+	cmd := run.Command(name, args...)
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	return strings.TrimRight(string(out), "\n"), run.Status(err)
+}
+
 // findRepo finds the state repo, setting found to refs, empty (a repo with
 // no refs) or missing, and public when git reads it without a sign-in. On a
 // forge it reads anonymously, then, unless anonymous, signs in and asks the
@@ -477,7 +485,8 @@ func (u *setup) findRepo(anonymous bool) bool {
 }
 
 // cloneAndBootstrap clones the state repo to the path, unless it already
-// holds the clone, and sets this Mac up from it.
+// holds the clone, and sets this Mac up from it. A clone of an empty repo
+// first becomes a new state repo.
 func (u *setup) cloneAndBootstrap(cloned bool) int {
 	if cloned {
 		u.ui().Done("Clone: " + u.path + " is already a clone of " + u.name)
@@ -487,6 +496,18 @@ func (u *setup) cloneAndBootstrap(cloned bool) int {
 			u.printStopped("git clone " + u.url + " failed")
 			return 1
 		}
+	}
+	if !knowsOrigin(u.path) {
+		if !u.findRepo(false) {
+			return 1
+		}
+		if u.found == "empty" {
+			u.unpushed = u.path
+			return u.createStateRepo(false)
+		}
+		u.printStopped(u.path+" was made while "+u.name+" was empty, and has none of its commits",
+			"Move it somewhere else or delete it, then run macelium setup again, which clones "+u.name+" afresh.")
+		return 1
 	}
 	return u.setUpFromPath()
 }
@@ -555,16 +576,15 @@ func (u *setup) createOnForge(branch string) error {
 }
 
 // createStateRepo, for a GitHub repo to create (create) or a repo with no
-// refs, asks the path, unless a capture never pushed was found, checks that
-// a repo with no refs takes macelium's pushes, captures this Mac there,
-// commits and publishes it once the operator says to, and connects this Mac
-// to it, each step skipped when the path shows it done.
+// refs, asks the path, unless a checkout never pushed was found, writes a new
+// state repo's files there, commits and publishes them, and sets this Mac up
+// from it, each step skipped when the path shows it done.
 func (u *setup) createStateRepo(create bool) int {
 	if u.forge != nil && !u.signIn(false) {
 		u.printStopped("pushing to " + u.name + " needs a GitHub sign-in")
 		return 1
 	}
-	// A capture found never pushed is the path, unless its remote names
+	// A checkout found never pushed is the path, unless its remote names
 	// another repo, when the path is asked, as with none found.
 	u.path = u.unpushed
 	if u.path != "" {
@@ -580,13 +600,8 @@ func (u *setup) createStateRepo(create bool) int {
 		}
 		u.readPathState()
 	}
-	// A clone of the empty repo has nothing to push, and the capture refuses it.
-	if u.pathState == "named" {
-		if _, status := run.Capture(nil, "git", "-C", u.path, "rev-parse", "-q", "--verify", "HEAD"); status != 0 {
-			u.pathState = "other"
-		}
-	}
-	if u.pathState == "other" {
+	write := u.pathState == "empty" || u.pathState == "named" && emptyClone(u.path)
+	if !write && (u.pathState == "other" || !paths.IsFile(filepath.Join(u.path, "macelium.conf"))) {
 		u.printError(u.path + " holds something other than a new state repo for " + u.name + ": run macelium setup again and answer another path")
 		return 1
 	}
@@ -595,85 +610,58 @@ func (u *setup) createStateRepo(create bool) int {
 		return 1
 	}
 	if create {
-		choice, ok := u.choose("Who can read the new repo?", 0, "only you (private)", "anyone (public), not recommended: it reveals your Mac's configuration")
+		choice, ok := u.choose("Who can read the new repo?", 0, "Only you (private)", "Anyone (public), not recommended: it reveals your Mac's configuration")
 		if !ok {
 			return 1
 		}
 		u.public = choice != 0
-	} else if blocked := pushBlocked(u.url, captureBranch(u.path)); blocked != nil {
-		u.stopBlocked(blocked, "Nothing was changed. Fix the repo, then run macelium setup again.")
+	} else if blocked := pushBlocked(u.url, branchAt(u.path)); blocked != nil {
+		u.stopBlocked(blocked, "Nothing was pushed. Fix the repo, then run macelium setup again.")
 		return 1
 	}
 
-	if u.pathState == "empty" {
-		u.println()
-		u.println("Macelium will now record your computer's current setup. You'll be asked a few")
-		u.println("questions about what to include. No packages are installed or upgraded.")
-		u.println()
-		u.println("Every file is scanned for passwords and other credentials with gitleaks before")
-		u.println("being committed.")
-		u.ui().Step(captureHeading(u.public, u.path))
-		u.repoName = u.repoPath[strings.LastIndex(u.repoPath, "/")+1:]
-		if _, _, ok := captureMac(u.Session, u.visibility(), u.path); !ok {
-			u.printStopped("capturing this Mac failed")
-			return 1
-		}
-		// From here the checkout names it.
-		u.repoName = ""
-		u.captured = true
-	} else {
-		u.ui().Done("Capture: " + u.path + " already holds the new state repo")
+	if !create && u.public {
+		u.ui().Warn(u.name + " is public: anyone can read it, and it reveals your Mac's configuration.")
 	}
 
-	if status, ok := u.commitAndPublish(create); !ok {
+	var author *staterepo.Author
+	if write {
+		var ok bool
+		if author, ok = u.askAuthor(); !ok {
+			return 1
+		}
+		if err := u.writeStarter(u.path, *author); err != nil {
+			u.printStopped("writing "+u.path+" failed: "+err.Error(), "Remove what it holds, then run macelium setup again.")
+			return 1
+		}
+	} else {
+		u.ui().Done(u.path + " already holds the new state repo")
+	}
+	if status, ok := u.commitAndPublish(create, author); !ok {
 		return status
 	}
 
-	return u.endCapture()
+	if create {
+		u.ui().Done("Created " + u.name + ".")
+	} else {
+		u.ui().Done(u.name + " is ready.")
+	}
+	u.println("\nNext, choose what goes in it. Nothing on this Mac changes until you say go ahead,")
+	u.println("and everything is scanned for secrets before it's committed.")
+	return u.setUpFromPath()
 }
 
-// endCapture connects this Mac to the state repo just pushed, and ends setup
-// by saying what that changed on this Mac and naming apply as the next step.
-func (u *setup) endCapture() int {
-	if !finishCapture(u.Session, u.path) {
-		return 1
-	}
-	u.ui().Done("This Mac is captured in " + u.name + ".")
-	if note := localFilesNote(u.syncedFiles); note != "" {
-		u.ui().Note(note)
-	}
-	if u.driftCheckStarted {
-		u.ui().Note("Macelium will check for drift in the background.")
-	}
-	failed := u.failedSteps() > 0
-	next := "It goes through what still differs on this Mac,\nand offers to upgrade any out-of-date Homebrew packages."
-	if failed {
-		next = "It offers to fix what failed above,\nand to upgrade any out-of-date Homebrew packages."
-	}
-	u.ui().Note("Next, run `macelium apply`. " + next)
-	if failed {
-		return 1
-	}
-	return 0
+// emptyClone reports whether the git repo at path has no commit and no file,
+// as a clone of an empty repo has none.
+func emptyClone(path string) bool {
+	entries, err := os.ReadDir(path)
+	return err == nil && len(entries) == 1 && !hasCommit(path)
 }
 
-// localFilesNote says which of the files synced now load a .local file, and
-// what to put there, or returns "" when none does.
-func localFilesNote(synced []string) string {
-	var loads []string
-	for _, rel := range []string{".gitconfig", ".zshrc"} {
-		if slices.Contains(synced, rel) {
-			loads = append(loads, "~/"+rel+" now loads ~/"+rel+".local")
-		}
-	}
-	where := "those .local files"
-	switch len(loads) {
-	case 0:
-		return ""
-	case 1:
-		where = "that .local file"
-	}
-	return strings.Join(loads, ",\nand ") + ".\nPut anything that belongs only on this Mac in " + where + "."
+// hasCommit reports whether the branch of the git repo at path has a commit.
+func hasCommit(path string) bool {
+	_, status := run.Capture(nil, "git", "-C", path, "rev-parse", "-q", "--verify", "HEAD")
+	return status == 0
 }
 
 // visibility returns the state repo's, as staterepo.Review has it.
@@ -687,26 +675,21 @@ func (u *setup) visibility() string {
 	return "PRIVATE"
 }
 
-// captureHeading names the step that captures this Mac into a new state
-// repo at path, public or not.
-func captureHeading(public bool, path string) string {
-	if public {
-		return "Capturing this Mac into " + path + ", for a public repo"
+// commitAndPublish commits the new state repo at the path through a change
+// set, reviewed when it holds more than setup writes there, then pushes it,
+// creating it on its forge first (create). author is who setup just wrote it
+// for, or nil. On a no at the review it ends the run with status 0, and on any
+// other stop with 1.
+func (u *setup) commitAndPublish(create bool, author *staterepo.Author) (int, bool) {
+	var review *staterepo.Review
+	if !onlyStarter(u.path) {
+		review = &staterepo.Review{Target: u.name, Visibility: u.visibility()}
 	}
-	return "Capturing this Mac into " + path
-}
-
-// commitAndPublish commits the capture at the path through a change set,
-// reviewed, then pushes it to the state repo, creating it on its forge
-// first (create). On a no at the review it ends the run with status 0, and
-// on any other stop with 1.
-func (u *setup) commitAndPublish(create bool) (int, bool) {
-	review := &staterepo.Review{Target: u.name, Visibility: u.visibility()}
-	c, err := u.commitCapture(u.path, nil, review, "run macelium setup again")
+	c, err := u.commitNew(u.path, u.name, author, review)
 	switch {
 	case errors.Is(err, staterepo.ErrDeclined):
 		u.println("Nothing was committed or pushed. Change the files in " + u.path + " as you need to.")
-		u.println("Run macelium setup again (or install.sh) to go on: it finds " + u.path + " already captured, and reviews and scans it again before it commits and pushes.")
+		u.println("Run macelium setup again to go on: it finds " + u.path + ", and reviews and scans it again before it commits and pushes.")
 		return 0, false
 	case errors.Is(err, staterepo.ErrNoAnswer):
 		return 1, false
@@ -790,7 +773,7 @@ func (u *setup) guided() int {
 	if status, done := u.fromThisMac(); done {
 		return status
 	}
-	choice, ok := u.choose("What source control provider do you use?", 0, "GitHub", "another git provider")
+	choice, ok := u.choose("What source control provider do you use?", 0, "GitHub", "Another git provider")
 	if !ok {
 		return 1
 	}
@@ -826,8 +809,8 @@ func (u *setup) guided() int {
 	case "empty":
 		u.ui().Done("Found " + u.url + ", with nothing in it yet.")
 	default:
-		choice, ok := u.choose("No macelium-state repo found for "+u.login+". Are you setting this up for the first time, or is your repo named something else?", 0,
-			"first time: capture this Mac into a new "+u.login+"/macelium-state", "something else: give its name or URL")
+		choice, ok := u.choose("No macelium-state repo found for "+u.login+". Is this your first time, or is your repo named something else?", 0,
+			"First time: create "+u.login+"/macelium-state", "Something else: give its name or URL")
 		if !ok {
 			return 1
 		}
@@ -842,8 +825,8 @@ func (u *setup) guided() int {
 // fromThisMac looks on this Mac for its state repo before asking where it
 // is. When chezmoi's config names a checkout, which refuseForeignChezmoi
 // has taken as macelium's, it offers to set this Mac up again from there;
-// otherwise it offers the clones findClones finds. A capture never pushed
-// that is chosen sets unpushed, for the rest of the flow to push. It
+// otherwise it offers the clones findClones finds. A checkout never
+// pushed that is chosen sets unpushed, for the rest of the flow to push. It
 // reports done when it set this Mac up or the run stopped, and otherwise
 // the guided flow goes on, past any clone on this Mac.
 func (u *setup) fromThisMac() (int, bool) {
@@ -890,7 +873,7 @@ func (u *setup) fromThisMac() (int, bool) {
 			choices[i] = c.String()
 		}
 		choice, ok := u.choose("Found these state repos on this Mac. Which one do you want to set up this Mac from?", term.NoDefault,
-			append(choices, "none of these")...)
+			append(choices, "None of these")...)
 		if !ok {
 			return 1, true
 		}
@@ -913,7 +896,7 @@ func (u *setup) fromThisMac() (int, bool) {
 // confirmSignedIn, with gh signed in already, says as whom, and asks
 // whether to go on as that account or sign in to another, then signs in.
 func (u *setup) confirmSignedIn() bool {
-	choice, ok := u.choose("gh is signed in to GitHub as "+u.login+". Continue as "+u.login+"?", 0, "yes", "no, sign in to another account")
+	choice, ok := u.choose("gh is signed in to GitHub as "+u.login+". Continue as "+u.login+"?", 0, "Yes", "No, sign in to another account")
 	if !ok {
 		return false
 	}
@@ -963,7 +946,7 @@ func (u *setup) askUsername() int {
 	if user == "" || u.forge.SameLogin(u.login, user) {
 		return 0
 	}
-	choice, ok := u.choose("gh is signed in as "+u.login+", not "+user+".", 0, "sign in as "+user, "continue as "+u.login)
+	choice, ok := u.choose("gh is signed in as "+u.login+", not "+user+".", 0, "Sign in as "+user, "Continue as "+u.login)
 	if !ok {
 		return 1
 	}
@@ -987,7 +970,7 @@ func (u *setup) askUsername() int {
 func (u *setup) foundWithoutSignIn() int {
 	question := "Found " + u.url + ". Set up this Mac from it?"
 	if u.found != "refs" {
-		question = "Found " + u.url + ", with nothing in it yet. Capture this Mac into it?"
+		question = "Found " + u.url + ", with nothing in it yet. Use it as your state repo?"
 	}
 	yes, ok := u.askYes(question, true)
 	if !ok {
@@ -1023,11 +1006,10 @@ func (s *Session) Setup(args []string) int {
 		return 1
 	}
 	term.Banner(s.Out, s.Version)
-	// The formula depends on gitleaks and chezmoi. Only a new state repo is
-	// scanned, but setup checks first, so it never stops partway for want of
-	// either.
+	// The formula depends on gitleaks and chezmoi. setup checks first, so it
+	// never stops partway for want of either.
 	if !run.Lookable("gitleaks") {
-		s.printError("needs gitleaks to scan a new state repo for secrets: brew install gitleaks")
+		s.printError("needs gitleaks to scan the state repo for secrets: brew install gitleaks")
 		return 1
 	}
 	if !run.Lookable("chezmoi") {

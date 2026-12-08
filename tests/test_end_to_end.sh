@@ -1,0 +1,296 @@
+# shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, harness, sandbox, down, out and status
+# shellcheck disable=SC2088 # a ~ in quotes is text macelium prints
+# A1 to A5 of https://github.com/dbaggott/macelium/issues/176: setup on a first
+# Mac, a second and a new one, and apply between them, with the real chezmoi
+# and gitleaks, and the Homebrew and the defaults that keep state. A6 is
+# tests/test_one_flow.sh.
+
+# The Homebrew that keeps state, and its apps, without their tests, which run
+# from that file.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/test_hand_apps.sh"
+# shellcheck disable=SC2046 # one function name a word
+unset -f $(declare -F | awk '$3 ~ /^test_/ { print $3 }')
+
+url=https://git.example.org/me/new
+
+# Takes a Mac's name, and goes on as that Mac, which has nothing at first.
+on_mac() {
+  export HOME=$sandbox/$1/home HOMEBREW_MAC=$sandbox/$1/homebrew MACELIUM_HARNESS_APPLICATIONS=$sandbox/$1/Applications STUB_DEFAULTS_DIR=$sandbox/$1/defaults
+  export STUB_COMPUTER_NAME=$1
+  mkdir -p "$HOME" "$HOMEBREW_MAC" "$MACELIUM_HARNESS_APPLICATIONS" "$STUB_DEFAULTS_DIR"
+  : >"$STUB_LOG"
+}
+
+# The Macs' shared world: an empty repo on a host other than GitHub, and the
+# real tools.
+macs() {
+  local tool
+  for tool in chezmoi gitleaks; do
+    rm "$sandbox/bin/$tool"
+    ln -s "$(command -v "$tool")" "$sandbox/bin/$tool"
+  done
+  mv "$sandbox/bin/defaults" "$sandbox/bin/read-defaults"
+  cat >"$sandbox/bin/defaults" <<'STUB'
+#!/bin/bash
+# defaults write <domain> <key> -<type> <value> is kept.
+if [[ $1 == write && $# == 5 ]]; then
+  file=$STUB_DEFAULTS_DIR/$2.plist
+  [[ -e $file ]] || printf '<plist version="1.0"><dict/></plist>\n' >"$file"
+  type=${4/#-int/-integer}
+  plutil -replace "$3" "$type" "$5" "$file"
+fi
+exec read-defaults "$@"
+STUB
+  chmod +x "$sandbox/bin/defaults"
+  use_homebrew
+  unset STUB_SOURCE_PATH
+  # Not ~/.gitconfig, which setup would offer to add.
+  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig MACELIUM_SKIP_SELF_UPGRADE=1
+  git config --global user.name Test
+  git config --global user.email test@example.com
+  git init -q --bare -b main "$sandbox/new.git"
+  git config --global url."file://$sandbox/new.git".insteadOf "$url"
+}
+
+published() { git --git-dir="$sandbox/new.git" show "HEAD:${1:-Brewfile}"; }
+installed() { sort "$HOMEBREW_MAC/formulae" "$HOMEBREW_MAC/casks" | tr '\n' ' '; }
+
+# Takes a setting's key and value, true or false, of Finder's.
+finder() { defaults write com.apple.finder "$1" -bool "$2"; }
+
+# What the first Mac has.
+first_mac_has() {
+  on_mac first
+  printf 'hello\njq\nredis\ndbaggott/tap/macelium\n' >"$HOMEBREW_MAC/formulae"
+  echo redis >"$HOMEBREW_MAC/services"
+  echo me.extension >"$HOMEBREW_MAC/extensions"
+  hand_app "Example App" com.example.app 2.0
+  hand_app Second com.example.second 1.0
+  hand_app Updates com.example.updates 1.0
+  store_app "From Store" com.example.store 1234
+  finder ShowPathbar true
+  printf 'alias ll="ls -l"\nexport DB_PASSWORD=hunter2\n' >"$HOME/.zshrc"
+}
+
+# Sets up a first Mac with one setup run, into a new state repo: ~/.zshrc
+# without its secret, hello, redis, Example App, the App Store app and the
+# setting are shared, jq, the app Second and the extension stay on that Mac
+# only, and the app Updates is ignored.
+first_mac() {
+  macs
+  first_mac_has
+  run_tty "$down" "$url" '' '' '' --after "── Files ─" m e mjljmjmjl e mjlji m y y -- "$harness" setup
+  assert_status 0
+}
+
+test_a1_one_setup_run_offers_all_a_first_mac_has_and_leaves_plan_clean() {
+  first_mac
+  assert_order "$out" "is ready." "Next, choose what goes in it." "==> Connecting this Mac to new" "==> Starting macelium's drift check" \
+    "── Files ─" "~/.zshrc" "On this Mac, not in new (5)" "formula hello" "formula jq" "formula redis" "App Store app From Store" "VS Code extension me.extension" \
+    "Apps you installed yourself (3)" "── macOS settings ─" "Show the path bar in Finder" "Setup complete"
+  assert_plan_clean
+  [[ $(published) == 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always
+brew "hello"
+brew "redis", restart_service: :changed
+brew "mas"
+cask "example-app"
+mas "From Store", id: 1234' ]] || fail "Brewfile: $(published)"
+  assert_contains <(published macos.sh) "setting com.apple.finder ShowPathbar bool true"
+  assert_contains <(published home/dot_zshrc) 'alias ll="ls -l"'
+  [[ $(cat "$(local_brewfile)") == $'brew "jq"\ncask "second"\nvscode "me.extension"' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
+  [[ $(cat "$(record)") == $'app:com.example.updates\tUpdates' ]] || fail "ignored: $(cat "$(record)")"
+  [[ $(cat "$HOME/.zshrc.local") == 'export DB_PASSWORD=hunter2' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
+  local name
+  for name in jq second updates me.extension hunter2; do
+    [[ -z $(git --git-dir="$sandbox/new.git" log --all --format=%h -i -G "\b$name\b") ]] || fail "the state repo has had $name"
+  done
+  [[ $(git --git-dir="$sandbox/new.git" log --format='%(trailers:key=Macelium-Mac,valueonly,separator=)') == $'first\nfirst' ]] ||
+    fail "commits: $(git --git-dir="$sandbox/new.git" log)"
+}
+
+# Quitting at the first question leaves the rest to apply, which asks the same.
+test_a1_quitting_at_the_first_question_leaves_the_same_questions_to_apply() {
+  macs
+  first_mac_has
+  run_tty "$down" "$url" '' '' '' --after "Skip for now" "$eof" -- "$harness" setup
+  assert_status 1
+  assert_order "$out" "==> Starting macelium's drift check" "── Files ─" "This Mac is connected to new. Run \`macelium apply\` to go on."
+  assert_contains "$STUB_LOG" "bundle brew dbaggott/tap/macelium"
+  [[ $(published) == 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always' ]] || fail "Brewfile: $(published)"
+  run_tty m e mjljmjmjl e mjlji m y y -- "$harness" apply
+  assert_status 0
+  assert_order "$out" "~/.zshrc" "On this Mac, not in new (5)" "Apps you installed yourself (3)" "Show the path bar in Finder"
+  assert_plan_clean
+}
+
+# A2, with a package and an app of its own, the rest of the repo's missing, and
+# a setting that differs from a declared one.
+test_a2_one_setup_run_asks_a_second_mac_about_each_group() {
+  first_mac
+  on_mac second
+  printf 'wget\nhello\ndbaggott/tap/macelium\n' >"$HOMEBREW_MAC/formulae"
+  finder ShowPathbar false
+  run_tty --after "── Files ─" r l r r y -- "$harness" setup "$url"
+  assert_status 0
+  assert_order "$out" "In new, not on this Mac (1)" "~/.zshrc" "On this Mac, not in new (1)" "formula wget" "In new, not on this Mac (4)" \
+    "Different on this Mac (1)" "Setup complete"
+  assert_not_contains "$out" "── 1 of "
+  assert_plan_clean
+  [[ $(installed) == "dbaggott/tap/macelium example-app hello mas redis wget " ]] || fail "installed: $(installed)"
+  [[ $(cat "$(local_brewfile)") == 'brew "wget"' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
+  [[ ! -s $HOMEBREW_MAC/extensions && ! -e $MACELIUM_HARNESS_APPLICATIONS/Second.app && ! -e $MACELIUM_HARNESS_APPLICATIONS/Updates.app ]] ||
+    fail "it has what the first Mac kept to itself"
+}
+
+# Takes the answers to setup's questions on a second Mac with its own, older
+# Example App, after those about files and what the repo has.
+second_mac_with_its_own_copy() {
+  first_mac
+  on_mac second
+  rm "$sandbox/bin/mas"
+  hand_app "Example App" com.example.app 1.0
+  [[ -z ${own_copy:-} ]] || hand_app "$own_copy" com.example.store 1.0
+  run_tty --after "── Files ─" r r "$@" -- "$harness" setup "$url"
+  assert_status 0
+  assert_order "$out" "Homebrew can't take over your copy of Example App: you have 1.0, Homebrew has 2.0." "── Ready to apply" "Setup complete"
+}
+
+assert_got_the_store_app() {
+  [[ -e "$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents/_MASReceipt" ]] || fail "no App Store app"
+}
+
+test_a2_a_second_mac_replaces_its_own_copy() {
+  second_mac_with_its_own_copy r r y
+  assert_got_the_store_app
+  [[ $(cat "$HOMEBREW_MAC/casks") == example-app ]] || fail "casks: $(cat "$HOMEBREW_MAC/casks")"
+}
+
+# With its own copy of the App Store app too.
+test_a2_a_second_mac_keeps_its_own_copies() {
+  own_copy="From Store" second_mac_with_its_own_copy i i r y
+  assert_contains "$out" "From Store can't be installed from the App Store: this Mac already has a copy."
+  [[ ! -s $HOMEBREW_MAC/casks && ! -e "$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents/_MASReceipt" ]] || fail "a copy was replaced"
+  [[ $(sort "$(record)") == $'cask:example-app\tcask example-app\nmas:From Store\tApp Store app From Store' ]] || fail "ignored: $(cat "$(record)")"
+}
+
+test_a2_a_second_mac_removes_the_app_from_the_state_repo() {
+  second_mac_with_its_own_copy m r y y
+  assert_got_the_store_app
+  assert_not_contains <(published) example-app
+  assert_contains "$(record)" "app:com.example.app"
+}
+
+test_a2_a_second_mac_skips_its_own_copy() {
+  second_mac_with_its_own_copy s r y
+  assert_got_the_store_app
+  [[ ! -s $HOMEBREW_MAC/casks ]] || fail "casks: $(cat "$HOMEBREW_MAC/casks")"
+}
+
+test_a3_one_choice_a_section_sets_up_a_new_mac_past_a_cask_that_fails() {
+  first_mac
+  on_mac new
+  run_tty --after "── Files ─" r r r y -- "$harness" setup "$url"
+  assert_status 0
+  assert_contains "$out" "Setup complete"
+  assert_plan_clean
+  [[ $(installed) == "dbaggott/tap/macelium example-app hello mas redis " ]] || fail "installed: $(installed)"
+
+  on_mac newer
+  HOMEBREW_REFUSES=example-app run_tty --after "── Files ─" r r r y -- "$harness" setup "$url"
+  assert_status 1
+  assert_order "$out" "── Failed (1)" "cask example-app" "Everything else is done. Run \`macelium apply\` to try again."
+  [[ $(installed) == "dbaggott/tap/macelium hello mas redis " && -e $HOME/.zshrc ]] || fail "installed: $(installed)"
+  run_tty r y -- "$harness" apply
+  assert_status 0
+  assert_contains "$out" "In new, not on this Mac (1)"
+  assert_plan_clean
+}
+
+# Prints what the last run asked, from its first section to its end.
+asked() { sed -n '/^── Files ─/,/^No changes made/p' "$out"; }
+
+test_a4_setup_and_apply_ask_the_same() {
+  first_mac
+  on_mac second
+  printf 'wget\nhello\ndbaggott/tap/macelium\n' >"$HOMEBREW_MAC/formulae"
+  hand_app Second com.example.second 1.0
+  finder ShowPathbar false
+  finder ShowStatusBar true
+  local by_setup
+  run_tty --after "── Files ─" s s s s s s -- "$harness" setup "$url"
+  assert_status 0
+  by_setup=$(asked)
+  run_tty --after "── Files ─" s s s s s s -- "$harness" apply
+  assert_status 0
+  [[ $by_setup == *"formula wget"*"app Second"*"Cask example-app"*"Different on this Mac (1)"* ]] || fail "setup asked: $by_setup"
+  [[ $by_setup == "$(asked)" ]] || fail "they differ: $(diff <(printf '%s\n' "$by_setup") <(asked))"
+}
+
+# A5's two Macs, in line with each other, hello then uninstalled on the second.
+hello_uninstalled_on_the_second() {
+  first_mac
+  on_mac second
+  run_tty --after "── Files ─" r r r y -- "$harness" setup "$url"
+  assert_status 0
+  sed -i '' /hello/d "$HOMEBREW_MAC/formulae"
+}
+
+test_a5_adding_it_back_or_ignoring_it_leaves_the_first_mac_nothing_to_decide() {
+  hello_uninstalled_on_the_second
+  run_tty r y -- "$harness" apply
+  assert_status 0
+  assert_plan_clean
+  sed -i '' /hello/d "$HOMEBREW_MAC/formulae"
+  run_tty i y -- "$harness" apply
+  assert_status 0
+  assert_plan_clean
+  on_mac first
+  assert_plan_clean
+}
+
+test_a5_removing_it_from_the_repo_has_the_first_mac_asked() {
+  hello_uninstalled_on_the_second
+  run_tty e m '' y y -- "$harness" apply
+  assert_status 0
+  assert_not_contains <(published) hello
+  on_mac first
+  run_tty y --after "── Homebrew ─" e s '' -- "$harness" apply
+  assert_status 0
+  assert_order "$out" "On this Mac, not in new (1)" "formula hello" "m add · l this Mac only · u uninstall"
+}
+
+test_a5_removing_from_the_repo_what_the_first_mac_ignores_leaves_it_clean() {
+  hello_uninstalled_on_the_second
+  on_mac first
+  # Ignored there while missing, then installed again by hand.
+  sed -i '' /hello/d "$HOMEBREW_MAC/formulae"
+  run_tty i y -- "$harness" apply
+  assert_status 0
+  echo hello >>"$HOMEBREW_MAC/formulae"
+  on_mac second
+  run_tty e m '' y y -- "$harness" apply
+  assert_status 0
+  assert_not_contains <(published) hello
+  on_mac first
+  git -C "$HOME/.local/share/macelium/new" pull -q
+  assert_plan_clean
+}
+
+test_a5_an_app_ignored_on_the_first_mac_stays_so_when_the_second_shares_it() {
+  hello_uninstalled_on_the_second
+  hand_app Updates com.example.updates 1.0
+  run_tty m r y y -- "$harness" apply
+  assert_status 0
+  assert_contains <(published) 'cask "updates"'
+  on_mac first
+  git -C "$HOME/.local/share/macelium/new" pull -q
+  assert_plan_clean
+  # Something else to apply.
+  sed -i '' /redis/d "$HOMEBREW_MAC/formulae"
+  : >"$STUB_LOG"
+  run_tty r y -- "$harness" apply
+  assert_status 0
+  assert_contains "$STUB_LOG" "bundle brew redis"
+  assert_not_contains "$STUB_LOG" "bundle cask updates"
+}

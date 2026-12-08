@@ -26,6 +26,10 @@ const name = "brew"
 // Brewfile.
 const SelfFormula = "dbaggott/tap/macelium"
 
+// SelfLine is macelium's line in a new state repo's Brewfile, with what its
+// drift check's service needs.
+const SelfLine = `brew "` + SelfFormula + `", trusted: true, restart_service: :always`
+
 var (
 	unmetEntry  = regexp.MustCompile(`(?m)^→ .* needs to be `)
 	bundleEntry = regexp.MustCompile(`^(?:→ )?(.*) needs to be (.*?)\.?$`)
@@ -396,24 +400,24 @@ func (s sources) of(pkg string) (string, bool) {
 
 // declarations is what the two Brewfiles declare, for the items of the
 // missing check: the state repo's Brewfile as it is, this Mac's own, and
-// the lines of the state repo's that this Mac's own overrides.
+// the lines of the state repo's that this Mac's own replaces.
 type declarations struct {
 	shared, local *brewfile
-	overridden    map[entryRef]string
+	replaced      map[entryRef]string
 }
 
-// overrides returns what the state repo declares of an entry this Mac's
-// own Brewfile overrides, or nil when it overrides none.
-func (d declarations) overrides(env *component.Env, e entryRef) *component.Override {
-	line, ok := d.overridden[e]
+// sharedValue returns what the state repo declares of an entry this Mac's
+// own Brewfile replaces, or nil when it replaces none.
+func (d declarations) sharedValue(env *component.Env, e entryRef) *component.SharedValue {
+	line, ok := d.replaced[e]
 	if !ok {
 		return nil
 	}
-	return &component.Override{Shared: strings.TrimSpace(line), Source: env.Brewfile}
+	return &component.SharedValue{Shared: strings.TrimSpace(line), Source: env.Brewfile}
 }
 
 // keepAll reports whether keeping this Mac's state for every Mac is a
-// choice for an entry this Mac's own Brewfile overrides, which rewrites the
+// choice for an entry this Mac's own Brewfile replaces, which rewrites the
 // state repo's line with edit and then deletes the local one: the rewrite
 // changes the state repo's line, and the local line differs from it in
 // nothing edit sets, so deleting it loses nothing. A state repo's line that
@@ -439,7 +443,7 @@ func readDeclarations(env *component.Env, l *listing) (declarations, error) {
 		return declarations{}, err
 	}
 	local, err := component.ReadText(LocalBrewfile(env.Home))
-	return declarations{parseBrewfile(shared), parseBrewfile(local), l.overridden}, err
+	return declarations{parseBrewfile(shared), parseBrewfile(local), l.replaced}, err
 }
 
 // findMissing returns what either Brewfile lists that the machine lacks, or
@@ -479,7 +483,7 @@ func (c *Component) findMissing(env *component.Env, d declarations, brewfiles st
 				if !needsInstall(m[2]) {
 					item.Declared = m[2]
 				}
-				overriddenItem(env, d, &item)
+				setSharedValue(env, d, &item)
 			}
 			items = append(items, item)
 		}
@@ -501,7 +505,7 @@ func needsInstall(needs string) bool {
 // that brew has installed but not pinned are found apart.
 //
 // A link or a service this Mac lacks can be kept by rewriting the option of an
-// entry that Brewfile.local overrides, for every Mac when keepAll says so.
+// entry that Brewfile.local replaces, for every Mac when keepAll says so.
 func (c *Component) addMissing(env *component.Env, inv *inventory, d declarations, brewfiles string, missing []component.Item) (why string) {
 	pins, why := c.unpinned(env, d, brewfiles, missing)
 	if why != "" {
@@ -511,7 +515,7 @@ func (c *Component) addMissing(env *component.Env, inv *inventory, d declaration
 		needs := strings.TrimPrefix(item.Current, "not ")
 		absent := needsInstall(needs)
 		keep, share := false, false
-		if edit, current, ok := keepEdit(item, needs); ok && item.Override != nil {
+		if edit, current, ok := keepEdit(item, needs); ok && item.InsteadOf != nil {
 			word, name, _ := leaveEntry(item)
 			c.edits[item.Key], item.Current = edit, current
 			keep, share = true, d.keepAll(entryRef{word, name}, edit)
@@ -530,24 +534,24 @@ func (c *Component) addMissing(env *component.Env, inv *inventory, d declaration
 	}
 	for _, item := range pins {
 		word, name, _ := leaveEntry(item)
-		share := !item.Local || item.Override != nil && d.keepAll(entryRef{word, name}, unpinEdit)
+		share := !item.Local || item.InsteadOf != nil && d.keepAll(entryRef{word, name}, unpinEdit)
 		inv.unmet(item, false, true, share)
 	}
 	return ""
 }
 
-// overriddenItem gives item the three values of an override, when this Mac's
-// own Brewfile overrides the state repo's entry for it.
-func overriddenItem(env *component.Env, d declarations, item *component.Item) {
+// setSharedValue gives item the three values of an entry in both, when this Mac's
+// own Brewfile replaces the state repo's entry for it.
+func setSharedValue(env *component.Env, d declarations, item *component.Item) {
 	word, name, ok := leaveEntry(*item)
 	if !ok {
 		return
 	}
-	override := d.overrides(env, entryRef{word, name})
-	if override == nil {
+	shared := d.sharedValue(env, entryRef{word, name})
+	if shared == nil {
 		return
 	}
-	item.Override = override
+	item.InsteadOf = shared
 	item.Source, item.Local = LocalBrewfile(env.Home), true
 	item.Declared = strings.TrimSpace(d.local.line(word, name))
 	if item.Declared == "" {
@@ -641,11 +645,11 @@ func (c *Component) unpinned(env *component.Env, d declarations, brewfiles strin
 			Summary: label + " " + e.name + " needs to be pinned.",
 		}
 		c.edits[item.Key] = unpinEdit
-		if override := d.overrides(env, e); override != nil {
-			item.Override = override
+		if shared := d.sharedValue(env, e); shared != nil {
+			item.InsteadOf = shared
 			item.Declared = strings.TrimSpace(d.local.line(e.word, e.name))
 		}
-		if item.Override != nil || d.local.line(e.word, e.name) != "" {
+		if item.InsteadOf != nil || d.local.line(e.word, e.name) != "" {
 			item.Source, item.Local = LocalBrewfile(env.Home), true
 		}
 		items = append(items, item)
@@ -1416,12 +1420,6 @@ func (c *Component) unskip(entries []entryRef) {
 			os.Setenv(list, strings.Join(slices.DeleteFunc(names, func(n string) bool { return n == e.bundleName() }), " "))
 		}
 	}
-}
-
-// ListsSelf reports whether item is macelium's own entry.
-func ListsSelf(item component.Item) bool {
-	word, name, ok := leaveEntry(item)
-	return ok && word == "brew" && (name == selfName || name == SelfFormula)
 }
 
 // StartSelfService starts macelium's own service, the drift check, through
