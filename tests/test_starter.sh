@@ -69,6 +69,7 @@ test_starter_a_run_ended_before_the_push_is_picked_up_with_no_review() {
     git init -q --bare -b main "$sandbox/new.git"
     if [[ $ended == scan ]]; then
       cp "$sandbox/bin/gitleaks" "$sandbox/gitleaks"
+      # shellcheck disable=SC2016 # expanded when gitleaks runs
       printf '#!/bin/bash\nkill -9 $PPID\n' >"$sandbox/bin/gitleaks"
     else
       printf '#!/bin/bash\nexit 1\n' >"$sandbox/new.git/hooks/pre-receive"
