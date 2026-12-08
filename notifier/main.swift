@@ -8,6 +8,7 @@
 // With no command it does nothing: macOS launches it that way when a
 // notification is clicked.
 
+import CoreServices
 import Foundation
 import UserNotifications
 
@@ -24,6 +25,12 @@ func giveUpAfter(seconds: Int) {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
+if !args.isEmpty {
+    // Each Homebrew upgrade moves the app, and macOS reads its permission as
+    // undetermined at a path Launch Services does not know.
+    let registered = LSRegisterURL(Bundle.main.bundleURL as CFURL, false)
+    if registered != noErr { fail("LSRegisterURL returned \(registered)") }
+}
 switch (args.first, args.count) {
 case (nil, _):
     exit(0)
