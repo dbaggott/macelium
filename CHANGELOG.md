@@ -13,6 +13,22 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.62.0
+
+- `resolve` writes every file in one step, before chezmoi scripts run and
+  packages are installed. Apps' files used to come after packages.
+- It writes a file only if the file matched the state repo, you agreed to
+  replace it, or this Mac lacks it and it is new to chezmoi, and it hasn't been
+  edited since. Anything else waits for the next `diff`.
+- When `resolve` pushes a change to shared chezmoi data, it also updates the
+  files built from that data, if they had no edits on this Mac.
+- Lines moved to `~/.zshrc.local` or `~/.gitconfig.local` are never taken back
+  out, so a script that rewrites `~/.zshrc` no longer loses them. If the file
+  they came from can't be written, they are in both until the next run.
+- `resolve` offers `chezmoi init` for an outdated chezmoi config before it
+  compares anything, so what the new config changes is listed. With chezmoi
+  2.74.2, an outdated config went unnoticed.
+
 ## 0.61.0
 
 - When a group has one item, `resolve` goes straight to that item's own

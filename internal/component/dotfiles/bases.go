@@ -5,14 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -204,16 +202,11 @@ func merge(base, target, source string) (merged []byte, conflicts int, err error
 	return out.Bytes(), 0, nil
 }
 
-// mergedFile is a merge written into the state repo, and the edits on this
-// Mac it was made from.
-type mergedFile struct{ live, result []byte }
-
 // Merge writes into each item's source, under w's root, the merge of the
 // edits it and its target made since the last sync, refusing an item Adopt
 // would refuse, or whose sides no longer merge or whose base is no longer
 // found.
 func (c *Component) Merge(w component.StateWriter, env *component.Env, decisions []component.Decision) (merged []component.Decision, refused []component.Refusal, err error) {
-	c.merged = map[string]mergedFile{}
 	for _, d := range decisions {
 		item := d.Item
 		target := item.Target
@@ -225,11 +218,6 @@ func (c *Component) Merge(w component.StateWriter, env *component.Env, decisions
 		if !ok {
 			refused = append(refused, component.Refusal{Item: item, Why: "what was last synced to " + target + " is no longer in the state repo's history"})
 			continue
-		}
-		live, rerr := os.ReadFile(target)
-		if rerr != nil {
-			remove()
-			return merged, refused, rerr
 		}
 		result, conflicts, merr := merge(base, target, item.Source)
 		remove()
@@ -252,27 +240,7 @@ func (c *Component) Merge(w component.StateWriter, env *component.Env, decisions
 		if err != nil {
 			return merged, refused, err
 		}
-		c.merged[target] = mergedFile{live, result}
 		merged = append(merged, d)
 	}
 	return merged, refused, nil
-}
-
-// finishMerge writes a merge, now that the state repo has it, to its target,
-// unless that was edited since the merge was made.
-func (c *Component) finishMerge(x component.Executor, target string, m mergedFile) {
-	live, err := os.ReadFile(target)
-	switch {
-	case err != nil:
-		x.FailedStep(apps.FilesStep+" "+target, err.Error())
-	case !bytes.Equal(live, m.live) && !bytes.Equal(live, m.result):
-		x.FailedStep(apps.FilesStep+" "+target, editedMeanwhile)
-	default:
-		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", "apply", "--force", target) != 0 {
-			x.Failed(apps.FilesStep+" "+target, "it failed")
-			return
-		}
-		fmt.Fprintln(x.Out(), "Merged both sides' edits into "+target)
-	}
 }

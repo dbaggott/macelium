@@ -72,7 +72,7 @@ func TestKeepIdentity(t *testing.T) {
 				t.Fatalf("keepIdentity = %q, %v, %v", lines, ok, err)
 			}
 			write(".gitconfig", c.replacement)
-			if _, err := saveLocal(filepath.Join(home, ".gitconfig.local"), "", lines); err != nil {
+			if err := saveLocal(filepath.Join(home, ".gitconfig.local"), "", lines); err != nil {
 				t.Fatal(err)
 			}
 			if after := identity(); (after == before) == c.changes {

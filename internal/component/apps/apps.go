@@ -64,10 +64,6 @@ func appsHooks(env *component.Env) []string {
 	return hooks
 }
 
-// FilesStep is the step that writes the dotfiles, as its failure names it,
-// with the file after it for one written on its own.
-const FilesStep = "chezmoi apply"
-
 func hookApp(hook string) string {
 	return filepath.Base(filepath.Dir(hook))
 }
@@ -262,7 +258,7 @@ func Converge(x component.Executor, env *component.Env, changed []string) error 
 	}
 	if len(hooks) > 0 {
 		x.UI().Step("Apps hooks")
-		if !runHooks(x, env, hooks, nil) {
+		if !runHooks(x, env, hooks) {
 			return nil
 		}
 	}
@@ -293,13 +289,19 @@ func HookName(hook string) string { return hookApp(hook) + "'s after-apply hook"
 
 // runHooks runs hooks, each with bash, recording each that fails, which
 // stops none after it, and reports whether all ran and succeeded. It does not
-// run the hook of an app in blocked, nor one that needs something else that
-// failed (needsFailed). MACELIUM_IGNORED has the keys of the app's items that
+// run the hook of an app with a file that was not written, nor one that needs
+// something else that failed (needsFailed). MACELIUM_IGNORED has the keys of the app's items that
 // this Mac ignores, a line each, for the hook not to touch, so none runs
 // when what this Mac ignores can't be read.
-func runHooks(x component.Executor, env *component.Env, hooks []string, blocked map[string]bool) bool {
+func runHooks(x component.Executor, env *component.Env, hooks []string) bool {
 	ok := true
 	failures := x.Failures()
+	blocked := map[string]bool{}
+	for path, t := range Targets(env) {
+		if env.Unwritten[path] {
+			blocked[t.App] = true
+		}
+	}
 	recorded, err := ignored.Read(env.Home)
 	if err != nil {
 		x.FailedStep("Apps hooks", err.Error())
@@ -324,9 +326,9 @@ func runHooks(x component.Executor, env *component.Env, hooks []string, blocked 
 	return ok
 }
 
-// needsFailed reports whether a hook needs what one of failures was to do:
-// install the package its app is named for, or write the dotfiles, when it
-// watches a file of the state repo's.
+// needsFailed reports whether a hook needs what was not done: the package its
+// app is named for, among failures, or any of env.Unwritten, when it watches a
+// file of the state repo's.
 func needsFailed(env *component.Env, hook string, failures []string) bool {
 	for _, f := range failures {
 		kind, pkg, _ := strings.Cut(f, " ")
@@ -335,7 +337,7 @@ func needsFailed(env *component.Env, hook string, failures []string) bool {
 			return true
 		}
 	}
-	if !slices.ContainsFunc(failures, func(f string) bool { return strings.HasPrefix(f, FilesStep) }) {
+	if len(env.Unwritten) == 0 {
 		return false
 	}
 	specs := watchSpecs(filepath.Join(filepath.Dir(hook), "watches"))
@@ -346,31 +348,19 @@ func needsFailed(env *component.Env, hook string, failures []string) bool {
 	return err != nil || len(files) > 0
 }
 
-// Restore carries out decisions: chezmoi apply for the targets apps
-// list, then every hook when they are pending, else the after-apply of each
-// app with an item among them.
+// Restore runs every hook when they are pending, else the after-apply of each
+// app with an item among decisions that is not a file, which is written before
+// any component's Restore.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
-	var targets []string
 	all := false
-	apps, blocked := map[string]bool{}, map[string]bool{}
-	targetApps := map[string]bool{}
+	apps := map[string]bool{}
 	for _, item := range decisions {
 		meta := c.items[item.Key]
 		switch {
 		case item.Key == pendingKey:
 			all = true
-		case meta.target != "":
-			targets = append(targets, meta.target)
-			targetApps[meta.app] = true
-		default:
+		case meta.target == "":
 			apps[meta.app] = true
-		}
-	}
-	if len(targets) > 0 {
-		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", append([]string{"apply", "--force", "--recursive=false"}, append(targets, "--keep-going")...)...) != 0 {
-			x.Failed("chezmoi apply for the apps' files", "it failed for at least one file")
-			blocked = targetApps
 		}
 	}
 	if !all && len(apps) == 0 {
@@ -382,7 +372,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 		if !ok {
 			return errors.New("could not hash the apps hooks: " + hash)
 		}
-		if !runHooks(x, env, appsHooks(env), blocked) {
+		if !runHooks(x, env, appsHooks(env)) {
 			return nil
 		}
 		return record(env, hash)
@@ -393,6 +383,6 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 			hooks = append(hooks, hook)
 		}
 	}
-	runHooks(x, env, hooks, blocked)
+	runHooks(x, env, hooks)
 	return nil
 }

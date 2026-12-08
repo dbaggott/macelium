@@ -234,8 +234,8 @@ test_new_dotfiles_refuses_to_add_a_gitconfig_whose_identity_would_change() {
   assert_not_contains "$out" "stay as they are"
 }
 
-# Taking the state repo's version of every other file leaves the files being
-# added to be written after their .local files.
+# Taking the state repo's version of every other file writes the files being
+# added only after their .local files.
 test_new_dotfiles_adds_files_while_taking_the_repos_version_of_the_only_other() {
   new_mac home/dot_other $'repo\n'
   home_file .other $'mine\n'
@@ -256,8 +256,7 @@ test_new_dotfiles_keep_the_moved_lines_when_a_script_rewrites_the_file() {
   new_mac home/run_once_rewrite.sh $'#!/bin/sh\necho a=1 >~/.zshrc\n'
   home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
   run_tty m r y y -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "it was edited while resolve ran"
+  assert_status 0
   [[ $(cat "$HOME/.zshrc") == a=1 ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
   [[ $(cat "$HOME/.zshrc.local") == "export DB_PASSWORD=hunter2" ]] || fail "lost the line"
 }

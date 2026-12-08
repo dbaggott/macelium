@@ -107,7 +107,9 @@ On this Mac, not in macelium-state (12)
 * **A group of one** goes straight to the item's own question, with every choice it has.
 * **Decide each** is one list: `↑` / `↓` move, a letter sets the row's answer, and `Enter` confirms them all. A letter the item can't have does nothing: an App Store app, or a formula that another package needs, can't be uninstalled, and macelium itself is always shared. Files are shown one at a time instead, with their diffs, and `Decide each` says how many can be merged.
 * **An answer that some items can't have** says how many it covers, and goes through the others one at a time. Updating `macelium-state` never includes something whose saving would remove a line there for all your Macs.
-* **Asked on its own:** a file `macelium-state` doesn't have, or one this Mac had before macelium wrote it; chezmoi's config, when it is out of date; a guard hook you changed; something that has drifted from what you saved for this Mac only; and an app that Homebrew can't simply take over, or that matches its cask by file name alone.
+* **Asked on its own:** a file `macelium-state` doesn't have, or one this Mac had before macelium wrote it; a guard hook you changed; something that has drifted from what you saved for this Mac only; and an app that Homebrew can't simply take over, or that matches its cask by file name alone.
+
+When chezmoi's config is from an older config template, `resolve` offers to run `chezmoi init` before it compares anything, and runs it as soon as you accept.
 
 Uninstalling a package and removing something from `macelium-state` are never one answer for a whole group.
 
@@ -164,7 +166,7 @@ None of these choices take effect until you confirm the summary at the end, and 
 
 1. **The state repo:** You review one commit, and it is pushed. If you decline it, decline an edit it needs, or the push fails, the run stops with nothing on this Mac changed.
 2. **This Mac's records:** What you ignore, and what you keep on this Mac only. If one can't be written, the run stops before it installs or changes anything else, and lists what it didn't run.
-3. **This Mac:** Installs, files, settings and hooks. One failure doesn't stop the rest. What failed is listed at the end, with anything not run because it needed that, such as an app's `after-apply` hook when the package of the same name didn't install. The exit status is 1, and the next `resolve` asks about it again.
+3. **This Mac:** Every file, then chezmoi scripts, packages, tools, settings and hooks. A file is written only if it matched the state repo, you agreed to replace it, or this Mac lacks it and it is new to chezmoi, and never if it was edited since. One failure doesn't stop the rest. What failed is listed at the end, with anything not run because it needed that, such as an app's `after-apply` hook when the package of the same name didn't install. The exit status is 1, and the next `resolve` asks about it again.
 
 Before the summary, macelium checks that macOS lets your terminal change the apps you chose to have Homebrew take over. If not, grant it App Management, or skip those apps. One question can come after the summary: when this Mac's copy of an app looks like the same version as Homebrew's, `resolve` has Homebrew take it over without asking, and if Homebrew refuses, asks then whether to replace it, ignore it or skip it. Each run's decisions and output are logged to `~/Library/Logs/macelium-resolve.log`.
 

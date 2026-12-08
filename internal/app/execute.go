@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,12 +31,10 @@ type execution struct {
 	// decided.
 	cs        *staterepo.ChangeSet
 	published map[string]bool
-	// Which deployed files differed from their sources, and whether no apps
-	// hook was pending, before the change set was written, which decides what
-	// is brought in line after the push (converge).
-	differing              map[string]bool
-	differingErr, hooksErr error
-	hooksCurrent           bool
+	// Whether no apps hook was pending before the change set was written, which
+	// decides which run after the push (convergeHooks).
+	hooksErr     error
+	hooksCurrent bool
 	// localFiles are this Mac's own files written, saved the items whose records
 	// are, and undecided those whose file's edit by hand was declined.
 	localFiles       []string
@@ -96,14 +95,6 @@ func (e *execution) publish() bool {
 	if err != nil {
 		e.stopUnpublished(err, nil)
 		return false
-	}
-	if e.differing, e.differingErr = dotfiles.Differing(env); e.differingErr == nil {
-		// A file being added is the component's own to write.
-		for _, d := range e.decisions {
-			if reconcile.IsNew(d.Item) && d.Target != "" {
-				e.differing[d.Target] = true
-			}
-		}
 	}
 	e.hooksCurrent, e.hooksErr = apps.Current(env)
 	var merged []component.Decision
@@ -402,13 +393,13 @@ func (e *execution) editLocal() error {
 	return nil
 }
 
-// changeMac makes the changes to this Mac: the dotfiles the push changed,
-// each component's restores, what its adopted items need, and the apps hooks
+// changeMac makes the changes to this Mac: every file, each component's
+// other restores, what its adopted items need, and the apps hooks
 // the push changed. Its error is a record, of an app Homebrew refused to take
 // over, that could not be written; any other failure is recorded.
 func (e *execution) changeMac() error {
 	e.changing = true
-	e.converge()
+	e.writeFiles()
 	for _, c := range e.components {
 		if err := e.restore(c); err != nil {
 			return err
@@ -538,7 +529,7 @@ func (e *execution) left() []string {
 	var names []string
 	for _, d := range e.decisions {
 		c := e.componentOf(d.Item)
-		if e.undecided[d.Key] || e.changed[c] {
+		if e.undecided[d.Key] || e.changed[c] || e.changing && dotfiles.Replaces(d) {
 			continue
 		}
 		done := e.saved[d.Key]
@@ -550,9 +541,7 @@ func (e *execution) left() []string {
 		}
 		// What is left once an item is adopted: an app to take over, or a
 		// dotfile to write.
-		_, isFile := c.(*dotfiles.Component)
-		more := d.TakesOver() && !e.settled[d.Key] ||
-			isFile && (reconcile.IsNew(d.Item) && d.WritesRepo() || d.Outcome.Mac == component.MacLocal || d.Outcome.Repo == component.RepoMerged)
+		more := d.TakesOver() && !e.settled[d.Key] || dotfiles.Replaces(d)
 		if !done || more {
 			names = append(names, e.displayName(d.Item))
 		}
@@ -568,10 +557,12 @@ func (e *execution) left() []string {
 	if e.cs == nil {
 		return names
 	}
-	if !e.changing {
-		targets, _ := e.toConverge()
+	if files, replacing := e.files(); files != nil && !e.changing {
+		targets, _, _ := files.ToWrite(e.env(), replacing)
 		for _, target := range targets {
-			names = append(names, "chezmoi apply "+e.tilde(target))
+			if !slices.ContainsFunc(replacing, func(d component.Decision) bool { return d.Target == target }) {
+				names = append(names, dotfiles.FileStep(e.env(), target))
+			}
 		}
 	}
 	if e.hooksCurrent {
@@ -583,45 +574,26 @@ func (e *execution) left() []string {
 	return names
 }
 
-// toConverge returns the deployed files to bring in line with what was just
-// published: each target chezmoi manages, and this Mac does not ignore, whose
-// source the change set changed and whose live file matched its source before the change set was written.
-// Any other, such as one whose edits the operator kept, shows as drift at the
-// next diff.
-func (e *execution) toConverge() ([]string, error) {
-	targets, err := dotfiles.Deployed(e.env(), e.cs.Root, e.cs.Paths())
-	if err != nil || len(targets) == 0 {
-		return nil, err
+// files returns the dotfiles component, or nil, and the decisions, the apps'
+// among them, that replace a file on this Mac.
+func (e *execution) files() (files *dotfiles.Component, replacing []component.Decision) {
+	for _, c := range e.components {
+		if f, ok := c.(*dotfiles.Component); ok {
+			files = f
+		}
+		replacing = append(replacing, only(e.written(c), dotfiles.Replaces)...)
 	}
-	if e.differingErr != nil {
-		return nil, e.differingErr
-	}
-	ignoring, err := apps.IgnoredFiles(e.env())
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(targets, func(target string) bool { return e.differing[target] || ignoring[target] }), nil
+	return files, replacing
 }
 
-// converge runs chezmoi apply --force on the files toConverge returns. No
-// adopted item's restore runs: an adoption takes this Mac's own value.
-func (e *execution) converge() {
-	if e.cs == nil {
+// writeFiles writes every file that is to change, then runs chezmoi's scripts.
+func (e *execution) writeFiles() {
+	files, replacing := e.files()
+	if files == nil {
 		return
 	}
-	const step = "Bringing this Mac's dotfiles in line with what was published"
-	targets, err := e.toConverge()
-	if err != nil {
-		e.executor().FailedStep(step, err.Error())
-		return
-	}
-	if len(targets) == 0 {
-		return
-	}
-	e.ui().Step(step)
-	if e.interactive("chezmoi", append([]string{"apply", "--force"}, append(targets, "--keep-going")...)...) != 0 {
-		e.recordFailure(apps.FilesStep, "it failed on at least one of "+strings.Join(targets, ", "))
-	}
+	e.unwrittenFiles = files.WriteFiles(e.executor(), e.env(), replacing)
+	maps.Copy(e.unwrittenFiles, files.RunScripts(e.executor(), e.env(), e.written(files)))
 }
 
 // convergeHooks runs, after the push, the after-apply of each app whose

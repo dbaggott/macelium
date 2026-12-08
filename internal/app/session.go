@@ -55,8 +55,8 @@ type Session struct {
 	// Set on diff --notify's run, which no one watches.
 	unattended bool
 	// connected is set once this run has connected this Mac to the state repo,
-	// checkoutMoved once it has pulled, pushed or undone commits, and
-	// selfOffered once it has settled whether to upgrade macelium.
+	// checkoutMoved once it has pulled, pushed or undone commits, or regenerated
+	// chezmoi's config, and selfOffered once it has settled whether to upgrade macelium.
 	connected, checkoutMoved, selfOffered bool
 	// public is whether the state repo is public, once asked (isPublic).
 	public *bool
@@ -73,6 +73,8 @@ type Session struct {
 	stepLog     string
 	stepResults []stepResult
 	notRun      []string
+	// The files not written, as component.Env has them.
+	unwrittenFiles map[string]bool
 	// The header of the run that records to the step log (record), and
 	// whether it has been written.
 	runHeader      string

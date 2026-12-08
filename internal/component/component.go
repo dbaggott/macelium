@@ -255,6 +255,10 @@ type Env struct {
 	Brewfile, Settings, Apps string
 	// StateDir is where macelium keeps what it records about this Mac.
 	StateDir string
+	// Unwritten are the files, by path, that this run had something to write to
+	// and did not, and the scripts its push made pending that failed. It has the
+	// home directory when chezmoi could not say which those are.
+	Unwritten map[string]bool
 	// Unattended is a run no one is watching: diff --notify's.
 	Unattended bool
 }
@@ -324,6 +328,14 @@ type Section struct {
 	Lines []string
 }
 
+// Tilde returns path with the home directory home as ~.
+func Tilde(home, path string) string {
+	if rest, ok := strings.CutPrefix(path, home+"/"); ok && home != "" {
+		return "~/" + rest
+	}
+	return path
+}
+
 // Indent indents each line of s two spaces.
 func Indent(s string) string {
 	lines := strings.Split(s, "\n")
@@ -375,9 +387,8 @@ type Recorder interface {
 
 // Merger is a component whose items edited on both sides can be resolved
 // by merging the two sides' edits (RepoMerged). Merge writes each item's
-// merge into the state repo through w, leaving this Mac's file for
-// FinishAdopting to write once that is published, and returns those it
-// merged and those it refused.
+// merge into the state repo through w, leaving this Mac's file to be written
+// once that is published, and returns those it merged and those it refused.
 type Merger interface {
 	Merge(w StateWriter, env *Env, decisions []Decision) (merged []Decision, refused []Refusal, err error)
 }
@@ -428,7 +439,7 @@ type IgnoredProtector interface {
 
 // AdoptFinisher is a component whose adopted items may need something more
 // on this Mac for the next check to find them as declared, such as the tool
-// that check reads them with, or a merged file. FinishAdopting does it, among
+// that check reads them with. FinishAdopting does it, among
 // the changes to this Mac, for decisions written into this Mac's records,
 // or into the state repo and published. It records a step that fails.
 type AdoptFinisher interface {

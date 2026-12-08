@@ -245,7 +245,8 @@ test_triage_runs_no_command_while_it_asks() {
   run_tty r m i n -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "No changes made."
-  ran=$(sort "$STUB_LOG")
+  # Which reads whether chezmoi's config is stale.
+  ran=$(grep -vxF "chezmoi status --include=scripts" "$STUB_LOG" | sort)
   [[ $ran == "$diffed" ]] || fail "ran: $(diff <(echo "$diffed") <(echo "$ran"))"
   [[ ! -e $(own_file Brewfile.local) && ! -e $(own_file ignored) ]] || fail "it wrote a file"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"

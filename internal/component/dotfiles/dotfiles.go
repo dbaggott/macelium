@@ -46,19 +46,25 @@ type Component struct {
 	// The targets on this Mac that chezmoi never wrote, which differ from
 	// the state repo's.
 	unwritten map[string]bool
-	// What Record and Merge left FinishAdopting to write, by target.
-	moved  map[string]movedLines
-	merged map[string]mergedFile
+	// The state (stateOf) of each target chezmoi managed as the last full Check
+	// began, and of each file offered for the state repo as it was shown, to
+	// tell whether it was edited since.
+	snapshot map[string]string
+	// Of the targets chezmoi managed then, those that matched the state repo,
+	// and those that differed, scripts to run among them.
+	matched, differed map[string]bool
+	// The targets edited before the lines they were to lose were copied to
+	// their .local files, which WriteFiles must leave.
+	unsaved map[string]bool
+	// Whether a stale config is left as it is (LeaveConfig).
+	configLeft bool
 	// The files the state repo lacks, and what each .zshrc or .gitconfig that
-	// chezmoi never wrote has to keep, by target, once a full Check read them,
-	// and whether this Mac ignores any file.
+	// chezmoi never wrote has to keep, by target, once a full Check read them.
 	newFiles map[string]NewFile
 	taking   map[string]Taking
-	ignores  bool
 }
 
 var (
-	_ component.Restorer  = (*Component)(nil)
 	_ component.Adopter   = (*Component)(nil)
 	_ component.Recorder  = (*Component)(nil)
 	_ component.Describer = (*Component)(nil)
@@ -164,14 +170,14 @@ func regular(path string) bool {
 const staleConfigKey = "dotfile:chezmoi-config"
 
 // staleConfig is the item for a config rendered from an older template.
-// Its restore, chezmoi init, can ask the config template's questions, so
-// restoring a whole section leaves it for resolve to ask about on its own.
+// resolve offers chezmoi init, which brings it in line, before it compares
+// anything, so only diff shows it.
 func staleConfig(source string) component.Item {
 	return component.Item{
 		Component: name, Kind: component.Modified, Key: staleConfigKey,
 		Current: "rendered from an older config template", Declared: "the config template as it is",
 		Source:  source,
-		Summary: "chezmoi's config is from an older config template (undecided: Restore runs `chezmoi init`, which can ask the template's questions)",
+		Summary: "chezmoi's config is from an older config template (`macelium resolve` offers to run `chezmoi init`)",
 		Prompts: true,
 	}
 }
@@ -195,12 +201,24 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
 	c.unwritten = map[string]bool{}
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
+	c.snapshot = map[string]string{}
+	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
 		return
 	}
-	c.ignores = len(ignoring) > 0
+	var compared []string
+	if full {
+		// Before chezmoi status, so that an edit made in between shows as one.
+		if compared, err = managedTargets(env, onlyFiles); err != nil {
+			c.chezmoi.Fail(err.Error())
+			return
+		}
+		for _, target := range compared {
+			c.snapshot[target] = stateOf(target)
+		}
+	}
 	out, status := run.Capture(nil, "chezmoi", "status")
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
@@ -241,6 +259,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		if statusLine.MatchString(line) {
 			target := filepath.Join(env.Home, line[3:])
 			differs[targetID(line[3:])] = true
+			c.differed[target] = true
 			unwritten := chezmoistate.NeverWritten(c.recorded, line[:2], target)
 			if unwritten && companions[line[3:]] != "" && !ignoring[target] && full && paths.IsFile(target) {
 				t, err := readTaking(env, line[3:], line[1] == 'D')
@@ -276,9 +295,12 @@ func (c *Component) Check(env *component.Env, full bool) {
 			}
 			shown = append(shown, component.Shown{ID: it.Key, Item: it})
 		}
-		if strings.HasPrefix(line, "warning: config file template has changed") {
+		if warnsOfStaleConfig(line) && !c.configLeft {
 			c.configStale = true
 		}
+	}
+	for _, target := range compared {
+		c.matched[target] = !c.differed[target]
 	}
 	for _, target := range files {
 		if id := targetID(target); target != "" && !differs[id] {
@@ -335,72 +357,6 @@ func (c *Component) FileDiffs() (map[string]gitdiff.File, bool) {
 // Diff returns no sections: diff lists the files as resolve does.
 func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
-}
-
-// Restore regenerates a stale config with chezmoi init, then runs chezmoi
-// apply over the targets items name: over every target when every item found
-// is chosen, no target is an app's and no file is ignored, else naming only
-// theirs. A file being added is not chosen here: FinishAdopting writes it.
-// The scripts are left out of that, then each runs as a step of its own. A
-// failure stops nothing after it, but for the config's, which the rest reads.
-func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
-	var targets, scripts []component.Item
-	stale := false
-	for _, d := range decisions {
-		item := d.Item
-		switch {
-		case item.Key == staleConfigKey:
-			stale = true
-		case item.Kind == component.Pending:
-			scripts = append(scripts, item)
-		default:
-			targets = append(targets, item)
-		}
-	}
-	if stale {
-		x.UI().Step("chezmoi init")
-		if x.Interactive("chezmoi", "init") != 0 {
-			x.Failed(apps.FilesStep, "chezmoi init failed")
-			for _, item := range append(targets, scripts...) {
-				x.NotRun("chezmoi apply " + strings.TrimPrefix(item.Key, "dotfile:"))
-			}
-			return nil
-		}
-	}
-	if len(targets) > 0 {
-		args := []string{"apply", "--force"}
-		if c.appTargets || c.ignores || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)) {
-			// A directory's item is the directory alone: what it holds that
-			// differs has items of its own, which may be skipped.
-			args = append(args, "--recursive=false")
-			for _, item := range targets {
-				args = append(args, targetPath(env, item))
-			}
-		} else {
-			// Nor any script that the state repo's new commit made pending.
-			args = append(args, "--exclude", "scripts")
-		}
-		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", append(args, "--keep-going")...) != 0 {
-			x.Failed(apps.FilesStep, "it failed for at least one file")
-		}
-	}
-	for _, item := range scripts {
-		x.LoggedStep(strings.TrimPrefix(item.Key, "dotfile:"), "chezmoi", "apply", "--force", targetPath(env, item))
-	}
-	return nil
-}
-
-// targetItems returns the items that are files or scripts, all but a stale
-// config.
-func targetItems(items []component.Item) []component.Item {
-	var out []component.Item
-	for _, item := range items {
-		if item.Key != staleConfigKey {
-			out = append(out, item)
-		}
-	}
-	return out
 }
 
 // targetPath returns the path of an item's target on this Mac.

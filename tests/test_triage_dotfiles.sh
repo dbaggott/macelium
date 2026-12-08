@@ -146,7 +146,7 @@ test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_ma
     "Move this Mac's added lines to ~/.zshrc.local  l" "Keep on this Mac only" "    ~/.zshrc" "Changes applied"
   [[ $(cat "$HOME/.zshrc.local") == $'export A=1\nexport B=2' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/.zshrc.local")"
-  assert_contains "$STUB_LOG" "chezmoi apply --force $HOME/.zshrc"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.zshrc"
   [[ $(cat "$state/home/dot_zshrc") == $'shared\nsource ~/.zshrc.local' ]] || fail "the source changed: $(cat "$state/home/dot_zshrc")"
   [[ $(git -C "$state" rev-parse HEAD) == "$before" ]] || fail "it committed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
@@ -182,26 +182,23 @@ test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_the_source_does_n
 test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write() {
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' \
     home/encrypted_dot_secret.age x home/run_setup.sh $'#!/bin/sh\n' home/dot_old x
-  export STUB_CHEZMOI_STATUS=$'MM .secret\nMM .external\n R setup.sh\nMD .old\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
+  export STUB_CHEZMOI_STATUS=$'MM .secret\nMM .external\n R setup.sh\nMD .old\n'
   # The external's source path names no file, as chezmoi's does.
   export STUB_CHEZMOI_SOURCES=$'.secret\tencrypted_dot_secret.age\n.external\tdot_external\nsetup.sh\trun_setup.sh\n.old\tdot_old'
-  run_tty e s s s s s -- "$tool" resolve
+  run_tty e s s s s -- "$tool" resolve
   assert_status 0
   local offers
   offers=$(grep -A1 -xE "    (Update this Mac from state|Remove from this Mac|Run it)  r" "$out" | grep -cx "    Skip for now  s")
-  [[ $offers == 5 ]] || fail "$offers items offer the repo's version, then Skip"
+  [[ $offers == 4 ]] || fail "$offers items offer the repo's version, then Skip"
   assert_not_contains "$out" "Keep on this Mac only"
 }
 
-test_triage_dotfiles_asks_about_a_stale_config_on_its_own_and_restores_it_with_chezmoi_init() {
+test_triage_dotfiles_offers_chezmoi_init_for_a_stale_config_before_comparing() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$' M .zshrc\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'
-  run_tty r r y -- "$tool" resolve
+  run_tty y r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.zshrc · changed in state" "Update this Mac from state  r" "1.   chezmoi's config   from an older config template (asked on its own)" \
-    "chezmoi's config · from an older config template" "rendered from an older config template → the config template as it is" \
-    "Skip for now  s" "Ready to apply" "Update this Mac from state" "    ~/.zshrc" "    chezmoi's config" \
-    "Go ahead?" "Changes applied"
+  assert_order "$out" "Regenerate chezmoi's config?" "STUB chezmoi init" "1 file differs." "── ~/.zshrc · changed in state" "Go ahead?" "Changes applied"
   assert_order "$STUB_LOG" "chezmoi init" "chezmoi apply --force"
 }
 
@@ -326,7 +323,7 @@ test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {
     "Changed on this Mac" "-two" "+TWO" "Changed in state" "-seven" "+SEVEN" "+nine" \
     "Merge both, and save the result in state  b" "Compare the two copies  c" "- only on this Mac   + only in state" "✔ Merge both, and save the result in state" \
     "── Ready to apply" "Merge both (commits to state)" "    ~/.config/app/plain" \
-    "Merged both sides' edits into $HOME/.config/app/plain" "Changes applied"
+    "==> chezmoi apply" "Changes applied"
   assert_not_contains "$out" "Edits overlap"
   local merged=$'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\nnine'
   [[ $(cat "$HOME/.config/app/plain") == "$merged" ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
