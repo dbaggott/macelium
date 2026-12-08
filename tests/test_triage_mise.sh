@@ -149,7 +149,7 @@ test_triage_mise_reports_a_convergence_that_fails_and_shows_the_runtime_again() 
   export STUB_CHEZMOI_APPLY_FAILS=1
   run_tty m y y -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" "chezmoi apply: it failed on at least one of $(shared_config)"
+  assert_contains "$out" "chezmoi apply ~/.config/mise/config.toml: it failed"
   [[ $(published_source) == $'[tools]\nzig = "0.9"' ]] || fail "the source: $(published_source)"
   [[ $(cat "$(shared_config)") == $'[tools]\ngo = "1.23" # build\nzig = "0.9"' ]] || fail "config.toml: $(cat "$(shared_config)")"
   run diff

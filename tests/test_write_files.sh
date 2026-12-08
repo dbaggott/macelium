@@ -230,7 +230,7 @@ test_write_files_holds_the_hooks_that_watch_a_file_when_a_pushed_script_fails() 
   : >"$STUB_LOG"
   run_tty m y y -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" "chezmoi apply ~/script.sh: "
+  assert_contains "$out" "  ~/script.sh: "
   assert_not_contains "$STUB_LOG" "two hook ran"
 }
 
@@ -271,7 +271,7 @@ test_write_files_a_run_killed_before_the_files_ends_the_same_when_run_again() {
   assert_file .taken old
   assert_file .merged $'one\n2\n3\n4\n5'
   assert_file .zshrc.local moved=1
-  run_tty "$@" r r s r r r r y -- "$tool" resolve
+  run_tty r r s r r r r y -- "$tool" resolve
   assert_status 0
   diff "$sandbox/uninterrupted" <(home_files) || fail "the files differ"
 }
@@ -358,7 +358,8 @@ newer_config() {
 test_write_files_lists_what_a_new_chezmoi_config_changes_before_the_go_ahead() {
   # Which fails without the new config.
   newer_config home/dot_needs.tmpl $'{{ .lean }}\n'
-  run_tty y r r y -- "$tool" resolve
+  # chezmoi reads what is typed while it runs.
+  run_tty y --after "2 files differ." r r y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Regenerate chezmoi's config?" "==> chezmoi init" "~/.file   changed in state" "Go ahead?"
   assert_file .file new
