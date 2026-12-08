@@ -72,7 +72,7 @@ type Item struct {
 	// Local whether it is this Mac's own rather than the state repo's.
 	Source string
 	Local  bool
-	// Summary is the item on one line, as plan lists it, and Title its name
+	// Summary is the item on one line, as diff lists it, and Title its name
 	// over its question, in place of the Summary, or "".
 	Summary, Title string
 	Noun           Noun
@@ -100,28 +100,28 @@ type Item struct {
 	Secrets     []string
 	SecretsMove bool
 	// Silent is an item whose only resolution is a restore that loses and
-	// moves nothing on this Mac, which apply makes on the go-ahead without
+	// moves nothing on this Mac, which resolve makes on the go-ahead without
 	// asking.
 	Silent bool
 	// Blocked is an item whose restore cannot succeed until the operator
-	// does what its Summary says, which apply shows and skips without
+	// does what its Summary says, which resolve shows and skips without
 	// asking.
 	Blocked bool
 	// AdoptAlone is an item that adopting a whole section for all Macs never
 	// chooses, such as one whose adoption removes its declaration from the
 	// state repo.
 	AdoptAlone bool
-	// Note is a few words apply shows after the item's name, such as that
+	// Note is a few words resolve shows after the item's name, such as that
 	// the app it upgrades is running, or "".
 	Note string
 	// Alone is an item whose restore replaces something the operator made,
-	// such as a hook they edited, which apply asks about on its own rather
+	// such as a hook they edited, which resolve asks about on its own rather
 	// than restoring with the rest of its section.
 	Alone bool
-	// Question is what apply shows above the item's choices in place of its
+	// Question is what resolve shows above the item's choices in place of its
 	// Summary and values, or "".
 	Question string
-	// Description says what the item is, under its Summary where apply asks
+	// Description says what the item is, under its Summary where resolve asks
 	// about it on its own, or is "".
 	Description string
 	// Replace is the choice to replace this Mac's own copy of the item's app,
@@ -155,7 +155,7 @@ const (
 // Check is one named check and what it found. On error, Detail says why: a
 // line naming what failed, then whatever the failing command printed.
 type Check struct {
-	// Name is the check's key in plan --notify's log line.
+	// Name is the check's key in diff --notify's log line.
 	Name   string
 	Result Result
 	Detail string
@@ -165,7 +165,7 @@ type Check struct {
 	Compared []Compared
 	Jobs     []Job
 	// Advisory is a check whose drift only informs: it counts toward no
-	// exit status, and plan lists it after every other check.
+	// exit status, and diff lists it after every other check.
 	Advisory bool
 	// FetchFailed is a check that failed because the checkout's git fetch
 	// did, as it does offline.
@@ -232,7 +232,7 @@ func Summaries(items []Item) []string {
 }
 
 // Stage is when a component checks: the checkout before this Mac, so that
-// apply can bring the checkout up to date first.
+// resolve can bring the checkout up to date first.
 type Stage int
 
 const (
@@ -254,7 +254,7 @@ type Env struct {
 	Brewfile, Settings, Apps string
 	// StateDir is where macelium keeps what it records about this Mac.
 	StateDir string
-	// Unattended is a run no one is watching: plan --notify's.
+	// Unattended is a run no one is watching: diff --notify's.
 	Unattended bool
 }
 
@@ -302,7 +302,7 @@ type Component interface {
 	Name() string
 	Stage() Stage
 	// Check runs the component's checks, replacing what any earlier run
-	// found. full also runs what only the full plan shows. Components
+	// found. full also runs what only the full diff shows. Components
 	// check at once, each in its own goroutine.
 	Check(env *Env, full bool)
 	// Checks returns the checks the last Check ran, in log line order.
@@ -310,13 +310,13 @@ type Component interface {
 	// Warnings returns what the last Check needs the operator to know, a
 	// line each, such as what it could not compare.
 	Warnings() []string
-	// Plan returns plan's sections for what the last Check found that the
-	// item lists plan shares with apply do not show, such as the commits
+	// Diff returns diff's sections for what the last Check found that the
+	// item lists diff shares with resolve do not show, such as the commits
 	// the checkout lacks, and the warnings about them.
-	Plan(env *Env) ([]Section, []string)
+	Diff(env *Env) ([]Section, []string)
 }
 
-// Section is a part of plan's output: lines listed under a title, or
+// Section is a part of diff's output: lines listed under a title, or
 // nothing with no lines.
 type Section struct {
 	Title string
@@ -334,16 +334,16 @@ func Indent(s string) string {
 
 // Restorer is a component that changes this Mac: it carries out decisions that
 // have this Mac follow the state repo, removing an item the repo does not have
-// (Decision.Removes), or go back to its recorded version, and runs jobs. apply
+// (Decision.Removes), or go back to its recorded version, and runs jobs. resolve
 // runs each restorer in registry order. A restore goes on past what fails,
 // recording each failure and what it did not run for one, or returning an
-// error for apply to record.
+// error for resolve to record.
 type Restorer interface {
 	Restore(x Executor, env *Env, decisions []Decision) error
 }
 
 // TakerOver is a component whose restore of some items installs over what
-// this Mac already has. apply runs TakeOver with the items to restore before
+// this Mac already has. resolve runs TakeOver with the items to restore before
 // the component's Restore, which skips those items, and with an app
 // installed by hand once it is listed. It returns the items installed, and
 // those refused, each as the question to ask about it now, which TakeOver
@@ -367,7 +367,7 @@ type AppChanger interface {
 // this Mac has now, and MacIgnore an ignored one. It writes this Mac's files
 // with mode 0600, and returns those it wrote, and the items it would not edit
 // line by line. Its error is a file that could not be written, which stops
-// apply.
+// resolve.
 type Recorder interface {
 	Record(x Executor, env *Env, decisions []Decision) (written []string, refused []Refusal, err error)
 }
@@ -419,7 +419,7 @@ type Adopter interface {
 }
 
 // IgnoredProtector is a component whose restore could change an app this Mac
-// ignores. apply runs ProtectIgnored each time it has recorded something as
+// ignores. resolve runs ProtectIgnored each time it has recorded something as
 // ignored, so that what it installs after that skips the app.
 type IgnoredProtector interface {
 	ProtectIgnored(env *Env) error
@@ -465,7 +465,7 @@ type Preparer interface {
 	PrepareRestore(upgrade bool)
 }
 
-// UpgradeHolder is a component some of whose upgrades apply can hold back
+// UpgradeHolder is a component some of whose upgrades resolve can hold back
 // while it runs the rest. HoldBack keeps items, upgrades the component
 // found, out of this run's restores, a state repo's chezmoi script that
 // runs brew bundle included; CanHoldBack reports whether it can for item.
@@ -474,7 +474,7 @@ type UpgradeHolder interface {
 	HoldBack(items []Item)
 }
 
-// Describer is a component that names its items in apply on a short line
+// Describer is a component that names its items in resolve on a short line
 // rather than by their summary: what the item is, and how it differs. ok is
 // false for an item it has no such line for.
 type Describer interface {
@@ -492,7 +492,7 @@ type Updater interface {
 }
 
 // SelfUpgrader is the component through which macelium upgrades itself,
-// which apply offers before it compares this Mac with the state repo.
+// which resolve offers before it compares this Mac with the state repo.
 type SelfUpgrader interface {
 	// UpdateReleases updates what is known of new releases, once a command,
 	// before the checks, which read it. When that fails, it returns why, and
@@ -500,7 +500,7 @@ type SelfUpgrader interface {
 	UpdateReleases() (failed string)
 	// SelfRelease returns macelium's own release, or why it could not tell.
 	SelfRelease() (Release, error)
-	// HoldSelfBack keeps macelium out of this run's upgrades, in its plan
+	// HoldSelfBack keeps macelium out of this run's upgrades, in its diff
 	// and in its restores.
 	HoldSelfBack()
 	// UpgradeSelf upgrades macelium and returns the upgraded binary. On
@@ -515,7 +515,8 @@ type Release struct {
 	Pinned           bool
 }
 
-// Summarizer is a component that adds a sentence to plan's summary line.
+// Summarizer is a component that adds a sentence to the line saying what
+// differs.
 type Summarizer interface {
 	Summary() string
 }

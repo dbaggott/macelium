@@ -46,13 +46,13 @@ replaced() {
 test_triage_brew_reads_only_the_local_entry_of_a_replaced_one() {
   replaced
   unset STUB_BREW_UNMET
-  run plan
+  run diff
   assert_status 0
   local read
   read=$(brew_stdin_of "bundle check --no-upgrade --verbose --file=-")
   [[ $read == $'brew "jq"\n\n# Mine\nbrew "node", link: false # local' ]] || fail "the check read: $read"
   export STUB_BREW_MISSING='Formula jq'
-  run_tty r y -- "$tool" apply
+  run_tty r y -- "$tool" resolve
   assert_status 0
   [[ $(brew_bundle_stdin 1) == 'brew "jq"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
   [[ $(brew_bundle_stdin 2) == $'# Mine\nbrew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
@@ -60,7 +60,7 @@ test_triage_brew_reads_only_the_local_entry_of_a_replaced_one() {
 
 test_triage_brew_shows_the_three_values_of_a_replaced_entry() {
   replaced
-  run_tty s -- "$tool" apply
+  run_tty s -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── Homebrew ─" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  Current value             linked" \
     "  Saved for this Mac only   brew \"node\", link: false # local   (Brewfile.local)" \
@@ -74,7 +74,7 @@ test_triage_brew_keeps_a_replaced_entrys_link_on_all_macs_and_removes_the_local_
   export_author
   local before
   before=$(remote_commits)
-  run_tty m y y -- "$tool" apply
+  run_tty m y y -- "$tool" resolve
   assert_status 0
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(last_diff) == $'-brew "node" # shared\n+brew "node", link: true # shared' ]] || fail "the commit's diff: $(last_diff)"
@@ -87,7 +87,7 @@ test_triage_brew_leaves_the_local_value_when_the_push_fails() {
   export_author
   printf '#!/bin/sh\nexit 1\n' >"$sandbox/state.git/hooks/pre-receive"
   chmod +x "$sandbox/state.git/hooks/pre-receive"
-  run_tty m y y -- "$tool" apply
+  run_tty m y y -- "$tool" resolve
   assert_status 1
   assert_contains "$out" "but not pushed"
   [[ $(cat "$(local_brewfile)") == $'# Mine\nbrew "node", link: false # local' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
@@ -95,7 +95,7 @@ test_triage_brew_leaves_the_local_value_when_the_push_fails() {
 
 test_triage_brew_keeps_a_replaced_entrys_link_on_this_mac_only() {
   replaced
-  run_tty l y -- "$tool" apply
+  run_tty l y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$(local_brewfile)") == $'# Mine\nbrew "node", link: true # local' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   [[ $(stat -f %Lp "$(local_brewfile)") == 600 ]] || fail "Brewfile.local mode $(stat -f %Lp "$(local_brewfile)")"
@@ -104,7 +104,7 @@ test_triage_brew_keeps_a_replaced_entrys_link_on_this_mac_only() {
 
 test_triage_brew_restores_a_replaced_entrys_local_value() {
   replaced
-  run_tty o y -- "$tool" apply
+  run_tty o y -- "$tool" resolve
   assert_status 0
   [[ $(brew_bundle_stdin 1) == 'brew "jq"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
   [[ $(brew_bundle_stdin 2) == $'# Mine\nbrew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
@@ -112,7 +112,7 @@ test_triage_brew_restores_a_replaced_entrys_local_value() {
 
 test_triage_brew_restores_a_replaced_entrys_shared_value_and_removes_the_local_value() {
   replaced
-  run_tty r y -- "$tool" apply
+  run_tty r y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$(local_brewfile)") == '# Mine' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   [[ $(brew_bundle_stdin 1) == $'brew "jq"\nbrew "node" # shared' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
@@ -123,7 +123,7 @@ test_triage_brew_refuses_a_replaced_entry_inside_a_ruby_block_and_offers_the_edi
   local_file $'brew "node", link: false\n'
   export STUB_BREW_UNMET='Formula node needs to be unlinked.'
   export_author
-  run_tty m y n -- "$tool" apply
+  run_tty m y n -- "$tool" resolve
   assert_status 1
   assert_contains "$out" "Not adopted: Formula node needs to be unlinked."
   assert_contains "$out" "Brewfile: its line 2 is inside a Ruby block, so macelium won't edit it line by line."
@@ -138,7 +138,7 @@ test_triage_brew_refuses_a_replaced_entry_inside_a_ruby_block_and_offers_the_edi
 test_triage_brew_refuses_a_pin_adopted_for_this_mac_beside_a_local_entry_spanning_lines() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true\n'
   local_file $'brew "node",\n  args: []\n'
-  run_tty e l '' y n -- "$tool" apply
+  run_tty e l '' y n -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Not saved: Formula node needs to be pinned."
   assert_contains "$out" "so macelium won't edit it line by line."
@@ -152,11 +152,11 @@ test_triage_brew_refuses_a_pin_adopted_for_this_mac_beside_a_local_entry_spannin
 test_triage_brew_reports_an_unpinned_pin_entry_and_restore_pins_it() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true\ncask "firefox", pin: true\n'
   export STUB_BREW_PINNED_CASKS=firefox
-  run plan
+  run diff
   assert_status 2
   assert_order "$out" "── Homebrew ─" "1.   Formula node needs to be pinned."
   assert_not_contains "$out" "Cask firefox needs to be pinned."
-  run_tty r y -- "$tool" apply
+  run_tty r y -- "$tool" resolve
   assert_status 0
   assert_order "$STUB_LOG" "brew bundle --file=-" "brew pin --formula node"
   assert_not_contains "$STUB_LOG" "brew pin --cask"
@@ -164,28 +164,28 @@ test_triage_brew_reports_an_unpinned_pin_entry_and_restore_pins_it() {
 
 test_triage_brew_adopts_an_unpinned_shared_entry_for_this_mac_only_with_a_local_copy() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true, args: ["x"] # lts\n'
-  run_tty e l '' y -- "$tool" apply
+  run_tty e l '' y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── Homebrew ─" "Formula node needs to be pinned." "Update it on this Mac from state  r" "Update it in state from this Mac  m" \
     "save for this Mac only"
   [[ $(cat "$(local_brewfile)") == 'brew "node", args: ["x"] # lts' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   assert_not_contains "$STUB_LOG" "brew pin"
-  run plan
+  run diff
   assert_status 0
 }
 
 test_triage_brew_adopts_an_unpinned_entry_for_all_macs_by_removing_its_pin() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true # lts\n'
   export_author
-  run_tty e m '' y y -- "$tool" apply
+  run_tty e m '' y y -- "$tool" resolve
   assert_status 0
   [[ $(last_diff) == $'-brew "node", pin: true # lts\n+brew "node" # lts' ]] || fail "the commit's diff: $(last_diff)"
 }
 
-test_plan_does_not_report_a_package_pinned_with_no_pin_entry() {
+test_diff_does_not_report_a_package_pinned_with_no_pin_entry() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node"\n'
   export STUB_BREW_PINNED=node
-  run plan
+  run diff
   assert_status 0
   assert_not_contains "$out" "pinned"
   assert_not_contains "$STUB_LOG" "brew list"
@@ -200,7 +200,7 @@ link_and_pin() {
 
 test_triage_brew_pins_without_restoring_a_skipped_link_of_the_same_entry() {
   link_and_pin
-  run_tty s o y -- "$tool" apply
+  run_tty s o y -- "$tool" resolve
   assert_status 0
   assert_contains "$STUB_LOG" "brew pin --formula node"
   [[ -z $(brew_bundle_stdin 2) ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
@@ -208,7 +208,7 @@ test_triage_brew_pins_without_restoring_a_skipped_link_of_the_same_entry() {
 
 test_triage_brew_warns_that_a_link_sharing_its_entry_with_a_skipped_pin_is_not_restored() {
   link_and_pin
-  run_tty o s y -- "$tool" apply
+  run_tty o s y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Formula node needs to be unlinked was not restored: brew bundle would also have restored Formula node needs to be pinned, which was not chosen"
   assert_not_contains "$STUB_LOG" "brew pin"

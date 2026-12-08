@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, out, status and the like
 # shellcheck disable=SC2088,SC2016 # a ~ or $ in quotes is text macelium prints or a file holds
-# The dotfiles apply looks for, added, ignored and replaced, with the real
+# The dotfiles resolve looks for, added, ignored and replaced, with the real
 # chezmoi and gitleaks.
 
 # Takes the state repo's files after its manifest. Connects this Mac to it,
@@ -27,7 +27,7 @@ in_repo() { git --git-dir="$sandbox/state.git" show "HEAD:$1"; }
 remote_commits() { git --git-dir="$sandbox/state.git" rev-list --count HEAD; }
 
 assert_clean() {
-  run plan
+  run diff
   assert_status 0
   [[ -z $(chezmoi status) ]] || fail "chezmoi status: $(chezmoi status)"
 }
@@ -73,7 +73,7 @@ test_new_dotfiles_each_file_is_skipped_then_added_then_clean() {
   chmod 700 "$HOME/.config"
   local before
   before=$(identity)
-  run_tty s s s -- "$tool" apply
+  run_tty s s s -- "$tool" resolve
   assert_status 0
   assert_order "$out" "1.   ~/.zshrc                     Not in state" "── 1 of 3 · ~/.zshrc · Not in state" '│ alias ll="ls -l"' "  ✔ No secrets found." \
     "  Adding it puts a line at the end that loads ~/.zshrc.local, for anything" "  that belongs only on this Mac." \
@@ -81,9 +81,9 @@ test_new_dotfiles_each_file_is_skipped_then_added_then_clean() {
     "── 2 of 3 · ~/.gitconfig" "Your git name and email on this Mac stay as they are, in ~/.gitconfig.local." \
     "── 3 of 3 · ~/.config/mise/config.toml" "No changes made."
   assert_not_contains "$out" "is public"
-  run_tty m m m y y -- "$tool" apply
+  run_tty m m m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Add to state" "    ~/.zshrc" "    ~/.gitconfig" "    ~/.config/mise/config.toml" "Apply complete"
+  assert_order "$out" "Add to state" "    ~/.zshrc" "    ~/.gitconfig" "    ~/.config/mise/config.toml" "Changes applied"
   assert_clean
   [[ $(tail -n 1 "$HOME/.zshrc") == '[[ -r ~/.zshrc.local ]] && source ~/.zshrc.local' ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
   [[ ! -e $HOME/.zshrc.local ]] || fail "wrote ~/.zshrc.local with nothing to move"
@@ -100,7 +100,7 @@ test_new_dotfiles_each_file_is_ignored_then_clean() {
   home_file .zshrc $'a=1\n'
   home_file .gitconfig $'[core]\n\teditor = vim\n'
   home_file .config/mise/config.toml $'[tools]\n'
-  run_tty i i i y -- "$tool" apply
+  run_tty i i i y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$HOME/.config/macelium/ignored") == $'file:.zshrc\tfile ~/.zshrc\nfile:.gitconfig\tfile ~/.gitconfig\nfile:.config/mise/config.toml\tfile ~/.config/mise/config.toml' ]] ||
     fail "ignored: $(cat "$HOME/.config/macelium/ignored")"
@@ -110,27 +110,27 @@ test_new_dotfiles_each_file_is_ignored_then_clean() {
   git -C "$state" add -A
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m theirs
   git -C "$state" push -q
-  run plan
+  run diff
   assert_status 0
   [[ $(cat "$HOME/.zshrc") == a=1 ]] || fail ".zshrc changed"
   run config ignored
   assert_contains "$out" "file ~/.zshrc"
   run_tty ' ' -- "$tool" config ignored
   assert_contains "$out" "No longer ignored: file ~/.zshrc."
-  run plan
+  run diff
   assert_status 2
 }
 
 test_new_dotfiles_says_when_the_state_repo_is_public() {
   new_mac
   home_file .zshrc $'a=1\n'
-  # Not ~/.gitconfig, which apply would offer to add.
+  # Not ~/.gitconfig, which resolve would offer to add.
   export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
   git -C "$state" remote set-url origin https://github.com/example/state
   github_api repos/example/state '{"full_name": "example/state", "visibility": "public", "private": false, "permissions": {"push": true}, "default_branch": "main"}'
   export STUB_GH_VISIBILITY=PUBLIC
-  run_tty s -- "$tool" apply
+  run_tty s -- "$tool" resolve
   assert_contains "$out" "  state is public: anyone can read this file."
 }
 
@@ -144,12 +144,12 @@ test_new_dotfiles_moves_secret_lines_out_of_the_repo() {
   local answers
   for answers in "m n" "m y n"; do
     # shellcheck disable=SC2086 # a letter each
-    run_tty $answers -- "$tool" apply
+    run_tty $answers -- "$tool" resolve
     cmp -s "$HOME/.zshrc" "$sandbox/before" || fail "~/.zshrc changed"
     [[ $(cat "$HOME/.zshrc.local") == mine=1 ]] || fail "~/.zshrc.local changed"
     [[ -z $(git -C "$state" status --porcelain) ]] || fail "uncommitted: $(git -C "$state" status --porcelain)"
   done
-  run_tty m y y -- "$tool" apply
+  run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "  ⚠ These 3 lines look like secrets:" "      export GITHUB_TOKEN=…" "      export DB_PASSWORD=…" "      export DB=…" \
     "Add this file, with those lines moved to ~/.zshrc.local, which is never" "Add the whole file, including those lines  a" "Ignore this file on this Mac  i"
@@ -167,7 +167,7 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
   local before
   before=$(remote_commits)
   # Enter takes the review's default.
-  run_tty a y --after "Commit this and push it" '' -- "$tool" apply
+  run_tty a y --after "Commit this and push it" '' -- "$tool" resolve
   assert_status 1
   assert_order "$out" "    ~/.zshrc ⚠ includes 2 lines that look like secrets" "⚠ You chose to include 2 lines that look like secrets:" \
     "    ~/.zshrc: export GITHUB_TOKEN=…" "    ~/.zshrc: export DB_PASSWORD=…" "Commit this and push it to" "❯ No"
@@ -184,13 +184,13 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
   chezmoi apply "$HOME/.plain"
   echo "OTHER_TOKEN=${token%???}xY9" >>"$HOME/.plain"
   before=$(remote_commits)
-  run_tty e m a y --after "Include these lines?" '' -- "$tool" apply
+  run_tty e m a y --after "Include these lines?" '' -- "$tool" resolve
   assert_status 1
   assert_contains "$out" "home/dot_plain:github-pat:2"
   assert_not_contains "$out" "Commit this and push it"
   [[ $(remote_commits) == "$before" ]] || fail "it pushed"
 
-  run_tty e s a y y -- "$tool" apply
+  run_tty e s a y y -- "$tool" resolve
   assert_status 0
   [[ $(in_repo .gitleaksignore) == home/dot_zshrc:github-pat:2 ]] || fail ".gitleaksignore: $(in_repo .gitleaksignore)"
   assert_contains <(in_repo home/dot_zshrc) "$token"
@@ -202,7 +202,7 @@ test_new_dotfiles_adds_a_plain_gitconfig_without_an_identity_in_the_data() {
   work_gitconfig
   local before
   before=$(identity)
-  run_tty m y y --after "Git email" me@example.com -- "$tool" apply
+  run_tty m y y --after "Git email" me@example.com -- "$tool" resolve
   assert_status 0
   assert_contains <(in_repo home/dot_gitconfig) "email = me@example.com"
   [[ ! -e $HOME/.gitconfig.local ]] || fail "wrote ~/.gitconfig.local"
@@ -216,7 +216,7 @@ test_new_dotfiles_refuses_to_add_a_symlink_or_open_up_a_mode() {
   ln -s dotfiles/zshrc "$HOME/.zshrc"
   home_file .gitconfig $'[core]\n\teditor = vim\n'
   chmod 640 "$HOME/.gitconfig"
-  run_tty s s -- "$tool" apply
+  run_tty s s -- "$tool" resolve
   assert_order "$out" "~/.zshrc is a symlink, which chezmoi would replace with a copy." "Ignore this file on this Mac  i" \
     "Other users would get more access to ~/.gitconfig than its mode, 640, gives them. Make it 600 or 644 first."
   assert_not_contains "$out" "Add this file"
@@ -227,7 +227,7 @@ test_new_dotfiles_refuses_to_add_a_gitconfig_whose_identity_would_change() {
   new_mac
   work_gitconfig
   home_file .gitconfig-work $'[user]\n\temail = me@work.example.com\n[include]\n\tpath = ~/.gitconfig.local\n'
-  run_tty s -- "$tool" apply
+  run_tty s -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Adding it would change your git name or email on this Mac." "Ignore this file on this Mac  i"
   assert_not_contains "$out" "Add this file"
@@ -243,7 +243,7 @@ test_new_dotfiles_adds_files_while_taking_the_repos_version_of_the_only_other() 
   work_gitconfig
   local before
   before=$(identity)
-  run_tty r m m y y -- "$tool" apply
+  run_tty r m m y y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$HOME/.other") == repo ]] || fail ".other: $(cat "$HOME/.other")"
   [[ $(cat "$HOME/.zshrc.local") == "export DB_PASSWORD=hunter2" ]] || fail "lost the line"
@@ -255,9 +255,9 @@ test_new_dotfiles_adds_files_while_taking_the_repos_version_of_the_only_other() 
 test_new_dotfiles_keep_the_moved_lines_when_a_script_rewrites_the_file() {
   new_mac home/run_once_rewrite.sh $'#!/bin/sh\necho a=1 >~/.zshrc\n'
   home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
-  run_tty m r y y -- "$tool" apply
+  run_tty m r y y -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" "it was edited while apply ran"
+  assert_contains "$out" "it was edited while resolve ran"
   [[ $(cat "$HOME/.zshrc") == a=1 ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
   [[ $(cat "$HOME/.zshrc.local") == "export DB_PASSWORD=hunter2" ]] || fail "lost the line"
 }
@@ -268,7 +268,7 @@ test_new_dotfiles_uses_the_directory_source_the_repo_has() {
   home_file .config/other $'x\n'
   chmod 700 "$HOME/.config"
   chezmoi apply --force "$HOME/.config/other"
-  run_tty e s m y y -- "$tool" apply
+  run_tty e s m y y -- "$tool" resolve
   assert_status 0
   in_repo home/dot_config/mise/config.toml >/dev/null || fail "added: $(git -C "$state" ls-files)"
   assert_mode "$HOME/.config" 700
@@ -281,14 +281,14 @@ test_new_dotfiles_no_chezmoi_apply_writes_an_ignored_file() {
   local file
   for file in .kept .other .app .app2; do home_file "$file" $'mine\n'; done
   # The apps' items, then the files': each kept one is ignored.
-  run_tty i r i r y -- "$tool" apply
+  run_tty i r i r y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$HOME/.kept" "$HOME/.other" "$HOME/.app" "$HOME/.app2") == $'mine\nrepo\nmine\nrepo' ]] ||
     fail "files: $(cat "$HOME/.kept" "$HOME/.other" "$HOME/.app" "$HOME/.app2")"
   [[ $(cut -f 1 "$HOME/.config/macelium/ignored") == $'file:.kept\nfile:.app' ]] || fail "ignored: $(cat "$HOME/.config/macelium/ignored")"
   # Choosing every other file.
   rm "$HOME/.other"
-  run_tty r y -- "$tool" apply
+  run_tty r y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$HOME/.kept" "$HOME/.other" "$HOME/.app") == $'mine\nrepo\nmine' ]] || fail "the restore wrote an ignored file"
 }
@@ -301,7 +301,7 @@ test_new_dotfiles_a_push_that_changes_an_ignored_files_source_does_not_write_it(
   home_file .kept $'one\n'
   mkdir -p "$HOME/.config/macelium"
   echo 'file:.kept' >"$HOME/.config/macelium/ignored"
-  run_tty m y y -- "$tool" apply
+  run_tty m y y -- "$tool" resolve
   assert_status 0
   [[ $(in_repo home/dot_kept.tmpl) == two ]] || fail "nothing was pushed"
   [[ $(cat "$HOME/.kept") == one ]] || fail "the push wrote the ignored file"
@@ -318,7 +318,7 @@ stopped_early() {
   before=$(identity)
   if [[ $1 == push ]]; then
     fail_pushes
-    run_tty m m y y -- "$tool" apply
+    run_tty m m y y -- "$tool" resolve
     assert_status 1
     allow_pushes
   else
@@ -327,16 +327,16 @@ stopped_early() {
     git=$(command -v git)
     printf '#!/bin/bash\n"%s" "$@"; status=$?\n[[ " $* " != *" push -u "* ]] || kill -9 $PPID\nexit $status\n' "$git" >"$sandbox/bin/git"
     chmod +x "$sandbox/bin/git"
-    run_tty m m y y -- "$tool" apply
+    run_tty m m y y -- "$tool" resolve
     rm "$sandbox/bin/git"
     in_repo home/dot_zshrc >/dev/null || fail "nothing was pushed"
   fi
   assert_contains "$HOME/.zshrc" "$token"
   [[ ! -e $HOME/.zshrc.local && ! -e $HOME/.gitconfig.local ]] || fail "wrote a .local file"
   if [[ $1 == push ]]; then
-    run_tty p --after "1 of 2 ·" r --after "2 of 2 ·" r y -- "$tool" apply
+    run_tty p --after "1 of 2 ·" r --after "2 of 2 ·" r y -- "$tool" resolve
   else
-    run_tty r r y -- "$tool" apply
+    run_tty r r y -- "$tool" resolve
   fi
   assert_status 0
   assert_contains "$out" "  Using state's version moves 2 lines that look like secrets to ~/.zshrc.local first."
@@ -363,10 +363,10 @@ test_new_dotfiles_keep_what_was_to_move_for_a_file_the_repo_once_had() {
   git -C "$state" push -q
   home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
   fail_pushes
-  run_tty m y y -- "$tool" apply
+  run_tty m y y -- "$tool" resolve
   assert_status 1
   allow_pushes
-  run_tty p --after "1 of 1 ·" r y -- "$tool" apply
+  run_tty p --after "1 of 1 ·" r y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$HOME/.zshrc.local") == "export DB_PASSWORD=hunter2" ]] || fail "lost the line"
 }
@@ -382,10 +382,10 @@ test_new_dotfiles_an_unwritable_local_file_stops_the_run_after_the_push() {
   for run in "m r y y" "r r y"; do
     : >"$STUB_LOG"
     # shellcheck disable=SC2086 # a letter each
-    run_tty $run -- "$tool" apply
+    run_tty $run -- "$tool" resolve
     assert_status 1
     assert_contains "$out" ".zshrc.local"
-    assert_contains "$out" "Run \`macelium apply\` again once that's fixed."
+    assert_contains "$out" "Run \`macelium resolve\` again once that's fixed."
     assert_contains "$HOME/.zshrc" "export DB_PASSWORD=hunter2"
     [[ $(cat "$HOME/.zshrc.local") == mine=1 ]] || fail "~/.zshrc.local changed"
     in_repo home/dot_zshrc >/dev/null || fail "nothing was pushed"
@@ -396,7 +396,7 @@ test_new_dotfiles_an_unwritable_local_file_stops_the_run_after_the_push() {
 test_new_dotfiles_warns_of_lines_the_repos_version_would_lose() {
   new_mac home/dot_zshrc $'theirs=1\n'
   home_file .zshrc $'if true; then\n  export DB_PASSWORD=hunter2\nfi\n'
-  run_tty s -- "$tool" apply
+  run_tty s -- "$tool" resolve
   assert_order "$out" "⚠ Using state's version loses 1 line that looks like a secret and can't be moved safely:" "      export DB_PASSWORD=…" \
     "Use state's version  r" "Use this Mac's version, and save it in state  m" "Ignore this file on this Mac  i" "Skip for now  s"
 }
@@ -404,7 +404,7 @@ test_new_dotfiles_warns_of_lines_the_repos_version_would_lose() {
 test_new_dotfiles_a_declined_commit_leaves_no_source_behind() {
   new_mac
   home_file .config/mise/config.toml $'[tools]\n'
-  run_tty m y n -- "$tool" apply
+  run_tty m y n -- "$tool" resolve
   assert_status 1
   [[ ! -e $state/home/dot_config ]] || fail "left: $(find "$state/home/dot_config")"
 }
@@ -415,7 +415,7 @@ test_new_dotfiles_adds_nothing_chezmoi_is_told_to_ignore() {
   home_file .config/mise/config.toml $'[tools]\n'
   local before
   before=$(remote_commits)
-  run_tty m y -- "$tool" apply
+  run_tty m y -- "$tool" resolve
   assert_status 1
   assert_not_contains "$out" "mise/config.toml"
   assert_contains "$out" "the state repo's .chezmoiignore leaves it out"
@@ -426,7 +426,7 @@ test_new_dotfiles_adds_nothing_chezmoi_is_told_to_ignore() {
 test_new_dotfiles_moves_authorization_headers_out_of_the_repo() {
   new_mac
   home_file .gitconfig $'[http "https://one.example.com/"]\n\textraHeader = Authorization: Basic bWU6aHVudGVyMg==\n[http "https://two.example.com/"]\n\textraHeader = Authorization: Bearer 8f3kQ9zLm2\n'
-  run_tty m y y -- "$tool" apply
+  run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "⚠ These 2 lines look like secrets:" "      extraHeader =…" "      extraHeader =…"
   assert_never_pushed bWU6aHVudGVyMg

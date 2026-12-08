@@ -15,7 +15,7 @@ set_up_mac() {
   chezmoi_config "$clone/home"
   mkdir -p "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs"
   touch "$HOME/.config/chezmoi/chezmoistate.boltdb" "$HOME/.config/macelium/config" "$HOME/.local/state/macelium/last-check" \
-    "$HOME/Library/Logs/macelium-apply.log" "$HOME/Library/Logs/other.log" "$HOME/.zshrc"
+    "$HOME/Library/Logs/macelium-resolve.log" "$HOME/Library/Logs/other.log" "$HOME/.zshrc"
 }
 
 # Takes the line to type, then the script's arguments.

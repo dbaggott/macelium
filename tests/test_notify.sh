@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets sandbox, out, harness and state
 # shellcheck disable=SC2016 # the messages' backticks are literal
-# The notification plan --notify posts for each thing it can find.
+# The notification diff --notify posts for each thing it can find.
 
 # Takes the notification's title and message. Checks that the last run
 # posted it, and no other.
@@ -16,7 +16,7 @@ assert_not_notified() {
   assert_contains "$out" " notified=no"
 }
 
-# Runs plan --notify on the test build, which retries a failed fetch at
+# Runs diff --notify on the test build, which retries a failed fetch at
 # once, with the state repo's remote gone.
 run_notify_with_the_fetch_failing() {
   rm -rf "$sandbox/state.git"
@@ -40,21 +40,21 @@ test_notify_with_the_checkout_gone_says_to_run_setup() {
   assert_notified "Macelium can't find its state repo" 'It may have been moved or deleted. Run `macelium setup` to see how to fix it.'
 }
 
-test_notify_when_chezmoi_cannot_name_the_checkout_points_at_plan() {
+test_notify_when_chezmoi_cannot_name_the_checkout_points_at_diff() {
   make_state macelium.conf $'contract 1\n'
   # chezmoi source-path fails, as on a config chezmoi can't parse.
   chezmoi_config
   run_due_notify
   assert_status 1
-  assert_notified "Macelium check failed" 'Couldn'\''t look up the state repo. Run `macelium plan` to see why.'
+  assert_notified "Macelium check failed" 'Couldn'\''t look up the state repo. Run `macelium diff` to see why.'
 }
 
-test_notify_when_git_fails_in_a_source_that_exists_points_at_plan() {
+test_notify_when_git_fails_in_a_source_that_exists_points_at_diff() {
   mkdir "$sandbox/no-git"
   chezmoi_config "$sandbox/no-git"
   run_due_notify
   assert_status 1
-  assert_notified "Macelium check failed" 'Couldn'\''t look up the state repo. Run `macelium plan` to see why.'
+  assert_notified "Macelium check failed" 'Couldn'\''t look up the state repo. Run `macelium diff` to see why.'
 }
 
 test_notify_on_a_source_with_no_manifest_says_to_run_setup_or_stop_the_checks() {
@@ -70,14 +70,14 @@ test_notify_on_a_newer_contract_says_to_upgrade() {
   make_state macelium.conf $'contract 3\n'
   run_due_notify
   assert_status 1
-  assert_notified "Macelium needs an upgrade" 'The state repo needs a newer macelium. Run `macelium apply` to upgrade.'
+  assert_notified "Macelium needs an upgrade" 'The state repo needs a newer macelium. Run `macelium resolve` to upgrade.'
 }
 
-test_notify_on_a_manifest_error_points_at_plan() {
+test_notify_on_a_manifest_error_points_at_diff() {
   make_state macelium.conf $'contract 1\nbrewfiel Brewfile\n'
   run_due_notify
   assert_status 1
-  assert_notified "Macelium check failed" 'The state repo'\''s macelium.conf has an error. Run `macelium plan` to see it.'
+  assert_notified "Macelium check failed" 'The state repo'\''s macelium.conf has an error. Run `macelium diff` to see it.'
 }
 
 test_notify_posts_nothing_when_only_the_fetch_failed() {
@@ -100,7 +100,7 @@ test_notify_names_the_state_repo_too_when_the_fetch_and_another_check_failed() {
   make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo yes\n'
   run_notify_with_the_fetch_failing
   assert_status 1
-  assert_notified "Macelium check failed" 'Couldn'\''t check State repo, macOS settings. Run `macelium plan`, or see ~/Library/Logs/macelium-drift.log.'
+  assert_notified "Macelium check failed" 'Couldn'\''t check State repo, macOS settings. Run `macelium diff`, or see ~/Library/Logs/macelium-drift.log.'
 }
 
 test_notify_on_a_branch_with_no_upstream_names_the_state_repo() {
@@ -109,7 +109,7 @@ test_notify_on_a_branch_with_no_upstream_names_the_state_repo() {
   run_due_notify
   assert_status 1
   assert_contains "$out" " behind=error "
-  assert_notified "Macelium check failed" 'Couldn'\''t check State repo. Run `macelium plan`, or see ~/Library/Logs/macelium-drift.log.'
+  assert_notified "Macelium check failed" 'Couldn'\''t check State repo. Run `macelium diff`, or see ~/Library/Logs/macelium-drift.log.'
 }
 
 test_notify_names_each_component_that_failed_once_whatever_drifted() {
@@ -119,16 +119,16 @@ test_notify_names_each_component_that_failed_once_whatever_drifted() {
   run_due_notify
   assert_status 1
   assert_contains "$out" " chezmoi=drift brew=error missing=error "
-  assert_notified "Macelium check failed" 'Couldn'\''t check Homebrew, macOS settings. Run `macelium plan`, or see ~/Library/Logs/macelium-drift.log.'
+  assert_notified "Macelium check failed" 'Couldn'\''t check Homebrew, macOS settings. Run `macelium diff`, or see ~/Library/Logs/macelium-drift.log.'
 }
 
-test_notify_on_drift_says_what_differs_and_to_run_apply() {
+test_notify_on_drift_says_what_differs_and_to_run_resolve() {
   make_state macelium.conf $'contract 1\n' \
     macos.sh $'setting com.example.app greeting string hello\n'
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n M .c\n'
   run_due_notify
   assert_status 2
-  assert_notified "Macelium drift" '3 files differ · 1 macOS setting differs. Run `macelium apply`.'
+  assert_notified "Macelium drift" '3 files differ · 1 macOS setting differs. Run `macelium resolve`.'
 }
 
 test_notify_on_a_checkout_that_is_behind_says_by_how_much() {
@@ -141,5 +141,5 @@ test_notify_on_a_checkout_that_is_behind_says_by_how_much() {
   git -C "$state" reset -q --hard HEAD~2
   run_due_notify
   assert_status 2
-  assert_notified "Macelium drift" "Behind $upstream by 2 commits. Run \`macelium apply\`."
+  assert_notified "Macelium drift" "Behind $upstream by 2 commits. Run \`macelium resolve\`."
 }

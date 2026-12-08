@@ -192,7 +192,7 @@ jobs:
             end
 
             service do
-              run [opt_bin/"macelium", "plan", "--notify"]
+              run [opt_bin/"macelium", "diff", "--notify"]
               run_type :cron
               cron "@hourly"
               run_at_load false

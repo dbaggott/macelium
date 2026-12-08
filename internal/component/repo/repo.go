@@ -14,7 +14,7 @@ import (
 
 const name = "repo"
 
-// An unattended run, plan --notify's, can start before the network is back
+// An unattended run, diff --notify's, can start before the network is back
 // on wake, so it retries the fetch; a run by hand fetches once.
 const unattendedFetchAttempts = 3
 
@@ -107,7 +107,7 @@ func (c *Component) checkBehind(env *component.Env) {
 	c.behind.Found(items)
 }
 
-func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
+func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 	return []component.Section{{Title: "Repo: commits the checkout lacks", Lines: component.Summaries(c.behind.Items)}}, nil
 }
 

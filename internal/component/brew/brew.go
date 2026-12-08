@@ -66,7 +66,7 @@ func LocalBrewfile(home string) string {
 type Component struct {
 	unlisted, missing, outdated component.Check
 	// Whether the last Check ran the outdated check, which only the full
-	// plan does.
+	// diff does.
 	full bool
 	// Why brew update failed, when it did, and whether macelium is held
 	// back from this run's upgrades.
@@ -81,7 +81,7 @@ type Component struct {
 	// withheld are the undecided entries brew bundle has no skip list for
 	// (Withhold), which Brewfile.local is run without.
 	withheld []entryRef
-	// held are the upgrades apply holds back while it runs the rest.
+	// held are the upgrades resolve holds back while it runs the rest.
 	held []entry
 	// edits are the option edits that keep what this Mac has, by the key
 	// of the item they adopt.
@@ -704,7 +704,7 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 	items := make([]component.Item, len(entries))
 	jobs, shown := make([]component.Job, len(entries)), make([]component.Shown, len(entries))
 	sources := newSources(env)
-	// Only apply shows the versions, so a run no one watches skips the
+	// Only resolve shows the versions, so a run no one watches skips the
 	// call.
 	var versions map[string]upgrade
 	var running map[string]bool
@@ -863,8 +863,8 @@ func outdatedVersions() map[string]upgrade {
 	return versions
 }
 
-// Plan returns the warnings: plan lists the items as apply does.
-func (c *Component) Plan(env *component.Env) ([]component.Section, []string) {
+// Diff returns the warnings: diff lists the items as resolve does.
+func (c *Component) Diff(env *component.Env) ([]component.Section, []string) {
 	var warnings []string
 	if paths.IsFile(LocalBrewfile(env.Home)) && !paths.Exists(env.Brewfile) {
 		warnings = append(warnings, "macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile, and "+env.Brewfile+" does not exist: its packages are not checked or installed")
@@ -1309,7 +1309,7 @@ func pin(x component.Executor, env *component.Env, items []component.Item, faile
 	return nil
 }
 
-// PrepareRestore keeps every step from upgrading when the plan has no
+// PrepareRestore keeps every step from upgrading when the diff has no
 // upgrade or the upgrades were declined, a state repo's chezmoi script that
 // runs brew bundle included. When they run, it leaves the upgrades held
 // back out of every brew bundle, which skipping an installed entry only

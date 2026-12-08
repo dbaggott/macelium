@@ -15,8 +15,8 @@ import (
 	"github.com/dbaggott/macelium/internal/term"
 )
 
-func (s *Session) applyLog() string {
-	return filepath.Join(s.home, "Library/Logs/macelium-apply.log")
+func (s *Session) resolveLog() string {
+	return filepath.Join(s.home, "Library/Logs/macelium-resolve.log")
 }
 
 // interactive runs a command on the terminal, which its prompts need, and
@@ -31,23 +31,23 @@ func (s *Session) interactive(name string, args ...string) int {
 	return run.Status(err)
 }
 
-// Apply reaches the state repo this Mac is connected to, then brings the two
+// Resolve reaches the state repo this Mac is connected to, then brings the two
 // in line (reconcile). A run that exits 0 ends by asking to allow
 // notifications.
-func (s *Session) Apply() int {
-	status := s.apply()
+func (s *Session) Resolve() int {
+	status := s.resolve()
 	if status == 0 {
 		s.askToNotify()
 	}
 	return status
 }
 
-func (s *Session) apply() int {
+func (s *Session) resolve() int {
 	if !s.requireTerminal() {
 		return 1
 	}
-	s.useStepLog(s.applyLog())
-	s.runHeader = "macelium " + s.Version + " apply"
+	s.useStepLog(s.resolveLog())
+	s.runHeader = "macelium " + s.Version + " resolve"
 	if from := os.Getenv("MACELIUM_UPGRADED_FROM"); from != "" {
 		s.printf("\nUpgraded macelium to %s.\n\n", s.Version)
 		s.runHeader += ", upgraded from " + from
@@ -77,7 +77,7 @@ func (s *Session) apply() int {
 	}
 	s.printWarnings()
 	s.println()
-	s.printOutcome("Apply complete")
+	s.printOutcome("Changes applied")
 	return 0
 }
 
@@ -111,7 +111,7 @@ func (s *Session) reconcile() ending {
 		}
 	}
 	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
-	_, warnings := s.planSections()
+	_, warnings := s.diffSections()
 	if err := s.failedCheck(s.components); err != nil {
 		for _, w := range warnings {
 			s.warn(w)
@@ -174,7 +174,7 @@ func (s *Session) settleUnpushed() (status int, ok bool) {
 				continue
 			}
 			s.checkoutMoved = true
-			if err := u.Push(s.changeSetUI(), s.stateRepoName(), "run `macelium apply` again"); err != nil {
+			if err := u.Push(s.changeSetUI(), s.stateRepoName(), "run `macelium resolve` again"); err != nil {
 				return s.stopBefore(s.pushFailure(err)), false
 			}
 			// The fetch that found them predates the push.
@@ -229,7 +229,7 @@ func (s *Session) updateCheckout() error {
 		changed, err := u.Update(s.executor(), env)
 		switch {
 		case errors.Is(err, component.ErrDeclined):
-			return &stopError{first: s.stateRepoName() + " has newer commits", fix: "apply needs them, so that it compares this Mac with the latest."}
+			return &stopError{first: s.stateRepoName() + " has newer commits", fix: "resolve needs them, so that it compares this Mac with the latest."}
 		case err != nil:
 			return &stopError{"couldn't pull " + s.stateRepoName(), err.Error(), "Commit or discard your changes in " + s.repo + "."}
 		}
@@ -253,11 +253,11 @@ func (s *Session) anyDiffers(warnings []string) bool {
 	case differs:
 		s.println(line)
 	case line != "":
-		s.println("Nothing to apply. " + line)
+		s.println("Nothing to resolve. " + line)
 	default:
 		s.println(noChangesLine)
 	}
-	s.printPlanWarnings(warnings)
+	s.printDiffWarnings(warnings)
 	return differs
 }
 
@@ -313,7 +313,7 @@ func (s *Session) triage() (decisions []component.Decision, status int, ok bool)
 		s.recordRefusals("A restore would still change these, which were skipped, or adopted with no edit that can stop it:", refused)
 		s.println("\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:")
 		s.println(component.Indent(strings.Join(lines, "\n")))
-		s.println("brew bundle cannot be kept from them. Choose to install them, or edit the Brewfile yourself, then run macelium apply again.")
+		s.println("brew bundle cannot be kept from them. Choose to install them, or edit the Brewfile yourself, then run macelium resolve again.")
 		s.printStopped("no changes made")
 		return nil, 1, false
 	}

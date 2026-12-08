@@ -137,14 +137,14 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	}
 
 	out.Reset()
-	if status := s.Plan(false); status != 0 || strings.Contains(out.String(), "app One") {
-		t.Errorf("plan: status %d\n%s", status, out)
+	if status := s.Diff(false); status != 0 || strings.Contains(out.String(), "app One") {
+		t.Errorf("diff: status %d\n%s", status, out)
 	}
 	out.Reset()
-	if status := s.Plan(true); status != 0 || !strings.Contains(out.String(), " brew=clean notified=no") {
-		t.Errorf("plan --notify: status %d\n%s", status, out)
+	if status := s.Diff(true); status != 0 || !strings.Contains(out.String(), " brew=clean notified=no") {
+		t.Errorf("diff --notify: status %d\n%s", status, out)
 	}
-	// What apply goes through.
+	// What resolve goes through.
 	s.unattended = false
 	s.runChecks(true, component.Machine)
 	if items := s.triageItems(); len(items) != 0 {
@@ -194,8 +194,8 @@ func TestAnUnreadableRecordFailsTheChecks(t *testing.T) {
 	}
 	s.components = []component.Component{brew.New(), macos.New()}
 	s.runChecks(true, component.Machine)
-	if s.planStatus() != 1 {
-		t.Errorf("status %d", s.planStatus())
+	if s.diffStatus() != 1 {
+		t.Errorf("status %d", s.diffStatus())
 	}
 	for _, check := range s.checkTable() {
 		if check.Result != component.Error || !strings.HasPrefix(check.Detail, "couldn't read what this Mac ignores: ") {

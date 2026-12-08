@@ -5,7 +5,7 @@
 test_newer_contract_asks_for_an_upgrade_and_runs_nothing() {
   make_state macelium.conf $'contract 3\nsomething_newer yes\n' \
     Brewfile $'brew "hello"\n'
-  run plan
+  run diff
   assert_status 1
   assert_contains "$err" "is written to contract 3, and this macelium reads contract 1: upgrade macelium"
   assert_not_contains "$err" "holds more than declarations"
@@ -19,8 +19,8 @@ test_newer_contract_asks_for_an_upgrade_and_runs_nothing() {
     fail "ran more than chezmoi source-path: $(cat "$STUB_LOG")"
   fi
 
-  # apply also asks Homebrew for a newer macelium (test_apply.sh).
-  run_tty y -- "$tool" apply
+  # resolve also asks Homebrew for a newer macelium (test_resolve.sh).
+  run_tty y -- "$tool" resolve
   assert_status 1
   assert_contains "$out" "upgrade macelium"
   if grep -v -e '^chezmoi source-path$' -e '^brew update --quiet$' -e '^brew outdated --json=v2 dbaggott/tap/macelium$' "$STUB_LOG" | grep -q .; then
@@ -30,7 +30,7 @@ test_newer_contract_asks_for_an_upgrade_and_runs_nothing() {
 
 test_unknown_declaration_is_refused() {
   make_state macelium.conf $'contract 1\nbogus x\n'
-  run plan
+  run diff
   assert_status 1
   assert_contains "$err" "macelium.conf holds more than declarations and comments:"
   assert_contains "$err" "macelium.conf:2: bogus x"
@@ -38,7 +38,7 @@ test_unknown_declaration_is_refused() {
 
 test_wrong_declaration_is_refused() {
   make_state macelium.conf $'contract 1\nbrewfile\nsettings /etc/macos.sh\n'
-  run plan
+  run diff
   assert_status 1
   assert_contains "$err" "macelium.conf:2: brewfile takes one argument"
   assert_contains "$err" "macelium.conf:3: settings /etc/macos.sh: not a path relative to the state repo's root"
@@ -46,7 +46,7 @@ test_wrong_declaration_is_refused() {
 
 test_no_contract_is_refused() {
   make_state macelium.conf $'brewfile Brewfile\n'
-  run plan
+  run diff
   assert_status 1
   assert_contains "$err" "has no \`contract <n>\` line"
 }
@@ -55,7 +55,7 @@ test_missing_parts_drop_their_sections() {
   make_state macelium.conf $'contract 1\nbrewfile nowhere/Brewfile\nsettings nowhere.sh\napps nowhere\n'
   # The brew stub would have it installed, were the Homebrew checks run.
   export STUB_BREW_UNLISTED=hello
-  run plan
+  run diff
   assert_status 0
   assert_contains "$out" "No changes."
   assert_not_contains "$out" "Homebrew"
@@ -70,7 +70,7 @@ test_default_parts_are_read() {
   make_state macelium.conf $'contract 1\n' \
     Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED=extra
-  run plan
+  run diff
   assert_status 2
   assert_contains "$out" "formula extra"
   assert_contains "$STUB_LOG" "brew bundle list --formula --file=-"
@@ -90,9 +90,9 @@ test_notify_on_a_refused_manifest_logs_and_notifies_and_checks_nothing() {
 test_an_unreadable_manifest_is_reported_with_the_read_error() {
   make_state macelium.conf $'contract 1\n'
   chmod 000 "$state/macelium.conf"
-  run plan
+  run diff
   assert_status 1
-  assert_contains "$err" "macelium plan: open $state/macelium.conf: permission denied"
+  assert_contains "$err" "macelium diff: open $state/macelium.conf: permission denied"
   assert_not_contains "$err" "no macelium.conf"
 
   run_due_notify

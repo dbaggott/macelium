@@ -1,4 +1,4 @@
-// Package reconcile is which outcomes apply's screens offer for an item, of
+// Package reconcile is which outcomes resolve's screens offer for an item, of
 // those Compare allows, and the words for each.
 package reconcile
 

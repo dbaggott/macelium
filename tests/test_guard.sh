@@ -16,7 +16,7 @@ commit_by_hand() {
   status=$?
 }
 
-test_guard_bootstrap_installs_both_hooks_and_plan_reports_no_drift() {
+test_guard_bootstrap_installs_both_hooks_and_diff_reports_no_drift() {
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out
   rm -f "$(hooks_dir)/pre-commit" "$(hooks_dir)/pre-push"
@@ -83,12 +83,12 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   printf '#!/bin/bash\necho "own pre-commit $#" >>"$STUB_LOG"\nexit "${OWN_FAILS:-0}"\n' >"$dir/pre-commit"
   printf '#!/bin/bash\necho "own pre-push $*" >>"$STUB_LOG"\nsed "s/^/own pre-push read /" >>"$STUB_LOG"\n' >"$dir/pre-push"
   chmod +x "$dir/pre-commit" "$dir/pre-push"
-  run plan
+  run diff
   assert_status 2
   assert_order "$out" "── Guard hooks ─" "1.   pre-commit hook   replaced by another hook" "2.   pre-push hook     replaced by another hook"
   # A hook not macelium's is asked about on its own, and reinstalling it is
   # the default.
-  run_tty '' r y -- "$tool" apply
+  run_tty '' r y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── Guard hooks ─" "pre-commit hook   replaced by another hook" \
     "── 1 of 2 · pre-commit hook · replaced by another hook" \
@@ -119,7 +119,7 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
 # A hook whose reinstall loses and moves nothing (deleted, an older version,
 # not executable) is reinstalled on the go-ahead without a question; one that
 # is not macelium's or was edited is asked about first.
-test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
+test_guard_reports_each_change_to_a_hook_and_resolve_reinstalls_it() {
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out
   local dir change want answers
@@ -132,19 +132,19 @@ test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
       content) echo 'exit 0' >>"$dir/pre-push" ; want="edited on this Mac" answers=(r y) ;;
       mode) chmod -x "$dir/pre-push" ; want="not executable" answers=(y) ;;
     esac
-    run plan
+    run diff
     assert_status 2
-    # apply installs a hook it asks nothing about without asking.
+    # resolve installs a hook it asks nothing about without asking.
     if ((${#answers[@]} == 1)); then
-      assert_order "$out" "── Installed without asking (1)" "1.   pre-push hook   $want" "Plan: 1 to change"
+      assert_order "$out" "── Installed without asking (1)" "1.   pre-push hook   $want" "1 guard hook "
     else
-      assert_order "$out" "── Guard hooks ─" "1.   pre-push hook   $want" "Plan: 1 to change"
+      assert_order "$out" "── Guard hooks ─" "1.   pre-push hook   $want" "1 guard hook "
     fi
     run_due_notify
     assert_contains "$out" " guard=drift notified="
-    run_tty "${answers[@]}" -- "$tool" apply
+    run_tty "${answers[@]}" -- "$tool" resolve
     assert_status 0
-    assert_order "$out" "Install" "pre-push hook" "Go ahead?" "==> Guard hooks" "Installed $dir/pre-push" "Apply complete"
+    assert_order "$out" "Install" "pre-push hook" "Go ahead?" "==> Guard hooks" "Installed $dir/pre-push" "Changes applied"
     if ((${#answers[@]} == 1)); then
       assert_order "$out" "guard hook needs installing"
       assert_not_contains "$out" "── Guard hooks"
@@ -154,21 +154,21 @@ test_guard_reports_each_change_to_a_hook_and_apply_reinstalls_it() {
     # Reinstalling over the unmarked hook moved it aside, where it would run
     # first and keep the next change from starting from macelium's alone.
     rm -f "$dir/pre-push.local"
-    run plan
+    run diff
     assert_status 0
   done
 }
 
 # Takes a scope and its config's file. Fails the test unless, with
-# core.hooksPath set there, plan reports drift with only Skip, naming the
-# directory, and apply writes nothing in it.
+# core.hooksPath set there, diff reports drift with only Skip, naming the
+# directory, and resolve writes nothing in it.
 assert_guard_writes_nothing_in() {
   local dir=$1 why=$2
-  run plan
+  run diff
   assert_status 2
   assert_contains "$out" "pre-commit: missing from $dir ($why, where macelium writes no hooks: to scan commits and pushes made by hand, put the hook in $dir yourself)"
-  assert_contains "$out" "Plan: 0 to change, 0 to upgrade, 2 undecided."
-  run_tty -- "$tool" apply
+  assert_contains "$out" "2 guard hooks differ."
+  run_tty -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── Guard hooks ─" "put the hook in $dir yourself) (skipped)" "No changes made."
   [[ ! -e $dir/pre-commit && ! -e $dir/pre-push ]] || fail "it wrote in $dir"
@@ -178,7 +178,7 @@ test_guard_writes_nothing_where_core_hooks_path_is_set_globally() {
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out
   mkdir -p "$HOME/hooks"
-  # Not ~/.gitconfig, which apply would offer to add.
+  # Not ~/.gitconfig, which resolve would offer to add.
   export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
   git config --global core.hooksPath "$HOME/hooks"
   assert_guard_writes_nothing_in "$HOME/hooks" "core.hooksPath is set in git's global config"
@@ -198,13 +198,13 @@ test_guard_installs_where_core_hooks_path_is_set_locally_outside_the_work_tree()
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out
   git -C "$state" config core.hooksPath "$sandbox/own-hooks"
-  run plan
+  run diff
   assert_order "$out" "── Installed without asking (2)" "1.   pre-commit hook   missing" "2.   pre-push hook     missing"
-  run_tty y -- "$tool" apply
+  run_tty y -- "$tool" resolve
   assert_contains "$out" "2 guard hooks need installing"
   assert_status 0
   [[ -x $sandbox/own-hooks/pre-commit && -x $sandbox/own-hooks/pre-push ]] || fail "not installed"
-  run plan
+  run diff
   assert_status 0
 }
 
@@ -225,7 +225,7 @@ test_guard_hooks_scan_the_linked_worktree_they_run_in() {
 }
 
 # A hook that is not macelium's while <hook>.local exists too cannot be
-# installed: apply shows what to do and skips it, so an adoption in the same
+# installed: resolve shows what to do and skips it, so an adoption in the same
 # run still commits.
 test_guard_skips_a_hook_it_cannot_install_and_still_commits_an_adoption() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
@@ -237,10 +237,10 @@ test_guard_skips_a_hook_it_cannot_install_and_still_commits_an_adoption() {
   printf '#!/bin/bash\necho own local\n' >"$dir/pre-push.local"
   chmod +x "$dir/pre-push" "$dir/pre-push.local"
   before=$(git --git-dir="$sandbox/state.git" rev-list --count HEAD)
-  run_tty m y y -- "$tool" apply
+  run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── Guard hooks ─" "merge them into $dir/pre-push.local and remove $dir/pre-push before reinstalling (skipped)" \
-    "Add to state" "brew: cask firefox" "Skip for now" "pre-push hook" "Go ahead?" "Apply complete"
+    "Add to state" "brew: cask firefox" "Skip for now" "pre-push hook" "Go ahead?" "Changes applied"
   assert_not_contains "$out" "==> Guard hooks"
   [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == $((before + 1)) ]] || fail "the adoption was not pushed"
   grep -qF 'own' "$dir/pre-push" || fail "the hook was replaced"

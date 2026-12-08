@@ -188,7 +188,7 @@ func (s *Session) printRows(rows []configRow) {
 	}
 }
 
-// checkDue reports whether plan --notify's check is due at now, as this
+// checkDue reports whether diff --notify's check is due at now, as this
 // Mac's schedule has it. It sets configError when the settings file has a
 // bad line or could not be read.
 func (s *Session) checkDue(now time.Time) bool {
@@ -212,7 +212,7 @@ func (s *Session) checkDue(now time.Time) bool {
 	return sched.Due(last, now)
 }
 
-// recordCheck records started, when a check of plan --notify's started, as
+// recordCheck records started, when a check of diff --notify's started, as
 // the last check's time.
 func (s *Session) recordCheck(started time.Time) {
 	// A record that fails to write leaves the next tick due, which runs

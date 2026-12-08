@@ -6,7 +6,7 @@ import (
 )
 
 // commands is the commands macelium --help lists, in its order.
-var commands = []string{"setup", "plan", "apply", "config", "help"}
+var commands = []string{"setup", "diff", "resolve", "config", "help"}
 
 // synopsis returns a command's synopsis, the arguments after `macelium`, or
 // "" when there is no such command; "" names macelium itself.
@@ -16,10 +16,10 @@ func synopsis(command string) string {
 		return "<command> [<options>]"
 	case "setup":
 		return "setup [<owner>/<repo>|<git URL>] [<path>]"
-	case "plan":
-		return "plan [--notify]"
-	case "apply":
-		return "apply"
+	case "diff":
+		return "diff [--notify]"
+	case "resolve":
+		return "resolve"
 	case "config":
 		return "config [<setting> [<value>]]"
 	case "help":
@@ -35,8 +35,8 @@ standard setup.
 
 Commands:
   setup      Find or create the state repo, and set this Mac up from it
-  plan       Show how this Mac differs from the state repo
-  apply      Resolve differences between this Mac and the state repo
+  diff       Show how this Mac differs from the state repo
+  resolve    Resolve differences between this Mac and the state repo
   config     Show or set this Mac's own settings
   help       Show the help for macelium or one of its commands
 
@@ -47,7 +47,7 @@ Options:
 Run ` + "`macelium <command> --help`" + ` for a command's options.
 `,
 	"setup": `Find the state repo, or create it, connect this Mac to it, then do what
-macelium apply does. With no arguments it guides you. It looks on this Mac
+macelium resolve does. With no arguments it guides you. It looks on this Mac
 first: when this Mac is set up from a state repo already, it offers to set it
 up again from there, and otherwise it offers the clone of a state repo you run
 it in, or one directly in ~/.local/share/macelium, ~/Developer, ~/git, ~/src,
@@ -59,8 +59,8 @@ A new state repo starts with almost nothing in it, scanned for secrets with
 gitleaks and pushed. setup then starts macelium's background drift check, shows
 what differs, asks what to do about it and about Homebrew upgrades, and changes
 no dotfile, package or macOS setting until you confirm. If you quit during
-those questions, macelium apply goes on. Running setup again goes on from where
-it stopped. It needs a terminal.
+those questions, macelium resolve goes on. Running setup again goes on from
+where it stopped. It needs a terminal.
 
 With a newer macelium available and not pinned, it first offers to upgrade
 macelium, which then runs the upgraded setup. Answered Exit, it exits 0.
@@ -73,10 +73,10 @@ set, replaces ~/.local/share.
 Options:
   -h, --help  Show this help
 `,
-	"plan": `Show how this Mac differs from the state repo, changing nothing on it but a
+	"diff": `Show how this Mac differs from the state repo, changing nothing on it but a
 git fetch in the checkout and a brew update. On a terminal, with a newer
 macelium available and not pinned, it first offers to upgrade macelium,
-which then runs the upgraded plan. Exits 0 when nothing differs, 2 when
+which then runs the upgraded diff. Exits 0 when nothing differs, 2 when
 anything but an available upgrade does, and 1 when a check failed or the
 upgrade offer was answered Exit, or not at all.
 
@@ -93,7 +93,7 @@ Options:
               line has notified=off
   -h, --help  Show this help
 `,
-	"apply": `Say what differs, ask how to resolve each difference, then carry out your
+	"resolve": `Say what differs, ask how to resolve each difference, then carry out your
 choices: update the state repo from this Mac, for all Macs, keep this Mac's
 version on this Mac only, ignore it on this Mac (macelium config ignored
 undoes that), or update this Mac from the state repo with chezmoi apply,
@@ -117,8 +117,8 @@ Settings:
 
 macelium config ignored lists what this Mac ignores, kept in
 ~/.config/macelium/ignored, and the tools mise's config.local.toml disables.
-On a terminal it is a checklist: what you uncheck is shown again by plan and
-apply.
+On a terminal it is a checklist: what you uncheck is shown again by diff and
+resolve.
 
 Options:
   -h, --help  Show this help

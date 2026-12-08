@@ -36,7 +36,7 @@ func domain(t *testing.T) Domain {
 	return d
 }
 
-func TestCompareGivesTheCurrentValueAsThePlanShowsIt(t *testing.T) {
+func TestCompareGivesTheCurrentValueAsDiffShowsIt(t *testing.T) {
 	d := domain(t)
 	for _, c := range []struct {
 		setting Setting
@@ -70,7 +70,7 @@ func TestCompareGivesTheCurrentValueAsThePlanShowsIt(t *testing.T) {
 	}
 }
 
-func TestNameAndDeclaredAreAsThePlanShowsThem(t *testing.T) {
+func TestNameAndDeclaredAreAsDiffShowsThem(t *testing.T) {
 	hotkey := Setting{Domain: "com.apple.symbolichotkeys", Key: "AppleSymbolicHotKeys", Type: "hotkey", Values: []string{"64", "0", "49", "1048576"}}
 	if got := hotkey.Name(); got != "com.apple.symbolichotkeys AppleSymbolicHotKeys.64.enabled" {
 		t.Errorf("name %q", got)

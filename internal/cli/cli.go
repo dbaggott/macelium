@@ -105,15 +105,15 @@ func newRoot() *cobra.Command {
 	}
 
 	var notify bool
-	plan := &cobra.Command{
-		Use: "plan", Short: "Show how this Mac differs from the state repo", Args: maxArgs(0),
-		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Plan(notify)) },
+	diff := &cobra.Command{
+		Use: "diff", Short: "Show how this Mac differs from the state repo", Args: maxArgs(0),
+		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Diff(notify)) },
 	}
-	plan.Flags().BoolVar(&notify, "notify", false, "Print one log line, and post a notification when something needs attention")
+	diff.Flags().BoolVar(&notify, "notify", false, "Print one log line, and post a notification when something needs attention")
 
-	apply := &cobra.Command{
-		Use: "apply", Short: "Bring this Mac in line with the state repo", Args: maxArgs(0),
-		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Apply()) },
+	resolve := &cobra.Command{
+		Use: "resolve", Short: "Resolve differences between this Mac and the state repo", Args: maxArgs(0),
+		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Resolve()) },
 	}
 
 	config := &cobra.Command{
@@ -160,12 +160,12 @@ func newRoot() *cobra.Command {
 		},
 	}
 
-	for _, c := range []*cobra.Command{setup, plan, apply} {
+	for _, c := range []*cobra.Command{setup, diff, resolve} {
 		if c.ValidArgsFunction == nil {
 			c.ValidArgsFunction = filesFor(c)
 		}
 	}
-	root.AddCommand(setup, plan, apply, config, help)
+	root.AddCommand(setup, diff, resolve, config, help)
 	if harnessCommands != nil {
 		root.AddCommand(harnessCommands()...)
 	}
@@ -211,8 +211,8 @@ func filesFor(c *cobra.Command) func(*cobra.Command, []string, string) ([]string
 // Execute runs macelium with the process's arguments, and returns its exit
 // status.
 func Execute() int {
-	// brew bundle runs brew update first unless this is set, which in apply
-	// would upgrade past what the plan showed; plan runs brew update itself.
+	// brew bundle runs brew update first unless this is set, which in resolve
+	// would upgrade past what the diff showed; diff runs brew update itself.
 	os.Setenv("HOMEBREW_NO_AUTO_UPDATE", "1")
 	return execute(newRoot(), os.Args[1:], os.Stderr)
 }

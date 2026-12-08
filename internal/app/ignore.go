@@ -14,7 +14,7 @@ import (
 const ignoredWord = "ignored"
 
 // requireIgnored reports whether what this Mac ignores can be read, saying
-// why when not: apply and setup stop, since Homebrew could otherwise take
+// why when not: resolve and setup stop, since Homebrew could otherwise take
 // over an ignored app.
 func (s *Session) requireIgnored() bool {
 	if _, err := ignored.Read(s.home); err != nil {
@@ -104,6 +104,6 @@ func (s *Session) configIgnored() int {
 		s.printError(err.Error())
 		return 1
 	}
-	s.println("No longer ignored: " + strings.Join(shown, ", ") + ". Run `macelium apply`.")
+	s.println("No longer ignored: " + strings.Join(shown, ", ") + ". Run `macelium resolve`.")
 	return 0
 }

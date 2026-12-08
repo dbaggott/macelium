@@ -146,7 +146,7 @@ func (c *Component) FinishAdopting(x component.Executor, _ *component.Env, decis
 	}
 	// With no terminal on stdin, brew install does not ask to go ahead.
 	if x.LoggedStepInput("brew install mas", "", "brew", "install", "mas") != 0 {
-		x.Warn("without mas, the next plan reports the App Store apps as missing")
+		x.Warn("without mas, the next diff reports the App Store apps as missing")
 	}
 }
 
@@ -165,7 +165,7 @@ func (c *Component) uninstallExtensions(x component.Executor, items []component.
 			continue
 		}
 		if x.LoggedStep(filepath.Base(c.editor)+" --uninstall-extension "+id, c.editor, "--uninstall-extension", id) != 0 {
-			x.Warn(item.Summary + " was not uninstalled, so the next plan shows it again")
+			x.Warn(item.Summary + " was not uninstalled, so the next diff shows it again")
 		}
 	}
 }

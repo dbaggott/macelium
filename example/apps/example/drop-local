@@ -1,6 +1,6 @@
 #!/bin/bash
 # Takes an item's key. Removes this Mac's own color, so the shared one
-# applies, and lists its path for apply in MACELIUM_WRITTEN when there was
+# applies, and lists its path for resolve in MACELIUM_WRITTEN when there was
 # one.
 set -euo pipefail
 [[ $1 == color ]] || { echo "no item $1 has a local value" >&2; exit 1; }

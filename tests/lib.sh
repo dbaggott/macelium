@@ -16,7 +16,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 # commands, __bootstrap among them, which runs setup's last step on its own,
 # and the stand-in for that step.
 harness=$root/tests/.build/macelium-harness
-# What the tests run: the test build, since plan and apply read the apps in
+# What the tests run: the test build, since diff and resolve read the apps in
 # /Applications, which it takes from the sandbox instead.
 tool=$harness
 # The macelium released, for the tests of what its command line shows.
@@ -71,11 +71,11 @@ run() {
   status=$?
 }
 
-# Runs plan --notify as run does, with no record of a last check, so a check
+# Runs diff --notify as run does, with no record of a last check, so a check
 # is due whatever the schedule.
 run_due_notify() {
   rm -f "$HOME/.local/state/macelium/last-check"
-  run plan --notify
+  run diff --notify
 }
 
 # Takes --after and a prompt's text, optionally, then the answers to give, a
@@ -186,7 +186,7 @@ run_tty_raw() {
   status=${PIPESTATUS[1]}
 }
 
-# Takes n. Prints what the nth apply step's `brew bundle --file=-` read on
+# Takes n. Prints what the nth resolve step's `brew bundle --file=-` read on
 # stdin.
 brew_bundle_stdin() {
   awk -v n="$1" '/^==> brew / { i += ($0 == "==> brew bundle --file=-"); reading = ($0 == "==> brew bundle --file=-" && i == n); next } reading' "$STUB_BREW_STDIN"
@@ -277,7 +277,7 @@ assert_refused() {
   [[ $listing == "$before" ]] || fail "files changed: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$listing"))"
 }
 
-# The self-upgrade, which apply and plan offer before comparing this Mac
+# The self-upgrade, which resolve and diff offer before comparing this Mac
 # with the state repo, and setup before its first question.
 
 # Takes the state repo's files after the manifest, and makes macelium
@@ -313,7 +313,7 @@ assert_compared_nothing() {
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
-  assert_not_contains "$out" "Plan:"
+  assert_not_contains "$out" "to resolve differences between this Mac"
   assert_not_contains "$out" "No changes. This machine matches"
 }
 

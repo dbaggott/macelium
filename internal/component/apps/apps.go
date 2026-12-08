@@ -213,8 +213,8 @@ func pendingItem(env *component.Env) (*component.Item, error) {
 	}, nil
 }
 
-// Plan returns nothing: plan lists the apps' items as apply does.
-func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
+// Diff returns nothing: diff lists the apps' items as resolve does.
+func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 

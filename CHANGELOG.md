@@ -9,9 +9,23 @@ macelium refuses a state repo written to a newer contract than its own.
   `settings`, `apps` and `init_notes` declarations, the settings list's
   declarations including `touch_id_sudo`, the apps' `after-apply`, `watches`
   and `manual-steps` files, the commands
-  `setup [<owner>/<repo>|<git URL>] [<path>]`, `plan [--notify]`, `apply`
+  `setup [<owner>/<repo>|<git URL>] [<path>]`, `diff [--notify]`, `resolve`
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
+
+## 0.60.0
+
+- `plan` is now `diff`, and `apply` is now `resolve`. The old names are gone.
+- After upgrading, run `brew services restart macelium` once on each Mac, so
+  that the drift check runs `diff --notify`. If you upgrade from inside the old
+  `plan` or `apply`, it ends with an unknown command error once macelium is
+  upgraded: run `macelium diff` or `macelium resolve`.
+- `diff` ends with the line `resolve` starts with, such as `1 file differs · 1
+  Homebrew upgrade.`, in place of `Plan: 1 to change, …`, then says to run
+  `macelium resolve`. When a check failed, it says what it couldn't check.
+- `resolve` ends with `Changes applied.`, and logs to
+  `~/Library/Logs/macelium-resolve.log`. `macelium-apply.log` is no longer
+  written, and can be deleted.
 
 ## 0.59.0
 

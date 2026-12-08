@@ -1,4 +1,4 @@
-// Package schedule is when plan --notify runs a drift check: the schedule
+// Package schedule is when diff --notify runs a drift check: the schedule
 // setting's values, and whether a check is due on an hourly tick.
 package schedule
 

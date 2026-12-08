@@ -15,7 +15,7 @@ import (
 // it is in an internal format.
 const caskListURL = "https://formulae.brew.sh/api/cask.json"
 
-// caskListTimeout is how long, in seconds, a plan waits for the list.
+// caskListTimeout is how long, in seconds, a diff waits for the list.
 const caskListTimeout = "20"
 
 // caskList is macelium's copy of the list, with only what finds the casks of
@@ -44,7 +44,7 @@ func readCaskList(stateDir string) caskList {
 
 // due reports whether the copy is a day old at now, and no request failed in
 // the hour before, which keeps a network that blocks the list from holding up
-// every plan. A time after now counts as long past.
+// every diff. A time after now counts as long past.
 func (l caskList) due(now time.Time) bool {
 	past := func(t time.Time, d time.Duration) bool { return now.Sub(t) >= d || t.After(now) }
 	return past(l.Checked, 24*time.Hour) && past(l.Failed, time.Hour)
@@ -78,7 +78,7 @@ func fetchCaskList(stateDir string, old caskList, now time.Time) (l caskList, ch
 		l.Failed = now
 	}
 	if data, err := json.Marshal(l); err == nil {
-		// Without its copy, the next plan fetches the list again.
+		// Without its copy, the next diff fetches the list again.
 		_ = paths.WriteAtomic(caskListFile(stateDir), data, 0o644)
 	}
 	return l, changed

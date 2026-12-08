@@ -17,7 +17,7 @@ import (
 )
 
 // A new state repo starts with the files macelium needs and nothing of this
-// Mac's but the git name and email asked for. apply's questions fill it.
+// Mac's but the git name and email asked for. resolve's questions fill it.
 
 // askValue asks on the terminal, again while the reply and the default are
 // both empty, and returns the reply, or the default for an empty one.

@@ -165,7 +165,7 @@ const staleConfigKey = "dotfile:chezmoi-config"
 
 // staleConfig is the item for a config rendered from an older template.
 // Its restore, chezmoi init, can ask the config template's questions, so
-// restoring a whole section leaves it for apply to ask about on its own.
+// restoring a whole section leaves it for resolve to ask about on its own.
 func staleConfig(source string) component.Item {
 	return component.Item{
 		Component: name, Kind: component.Modified, Key: staleConfigKey,
@@ -332,8 +332,8 @@ func (c *Component) FileDiffs() (map[string]gitdiff.File, bool) {
 	return c.diffs, c.diffs != nil
 }
 
-// Plan returns no sections: plan lists the files as apply does.
-func (c *Component) Plan(*component.Env) ([]component.Section, []string) {
+// Diff returns no sections: diff lists the files as resolve does.
+func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 

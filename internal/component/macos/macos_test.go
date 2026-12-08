@@ -73,7 +73,7 @@ func TestTouchIDIsNoItemWithNoFingerEnrolled(t *testing.T) {
 	}
 }
 
-// Choosing the item in apply is the question: its restore asks nothing.
+// Choosing the item in resolve is the question: its restore asks nothing.
 func TestRestoringTouchIDAsksNothing(t *testing.T) {
 	c, env := touchIDComponent(t, "touch_id_sudo\n")
 	c.Check(env, false)
@@ -188,7 +188,7 @@ PLIST`)
 }
 
 // A restore's own check, which runs before the adoptions, leaves what they
-// write as the check apply showed found it.
+// write as the check resolve showed found it.
 func TestWriteLeavesTheAdoptionsAsTheLastCheckFoundThem(t *testing.T) {
 	dir := t.TempDir()
 	value := filepath.Join(dir, "value")

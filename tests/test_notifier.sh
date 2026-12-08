@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets sandbox, out, harness, tool and state
-# Macelium.app, which posts the notifications: plan --notify posting through
-# it, setup and apply asking macOS to allow it, and the line saying it is off.
+# Macelium.app, which posts the notifications: diff --notify posting through
+# it, setup and resolve asking macOS to allow it, and the line saying it is off.
 
 asking="macOS is asking whether to allow notifications from Macelium. Click Allow to hear about drift."
 off="Notifications from Macelium are off. Turn them on in System Settings > Notifications."
@@ -17,7 +17,7 @@ install_keg() {
   tool=$sandbox/bin/macelium
 }
 
-# Runs plan --notify on a manifest error, which it notifies about.
+# Runs diff --notify on a manifest error, which it notifies about.
 notify_of_an_error() {
   make_state macelium.conf $'contract 1\nbrewfiel Brewfile\n'
   run_due_notify
@@ -26,7 +26,7 @@ notify_of_an_error() {
   assert_not_contains "$STUB_LOG" "notifier request"
 }
 
-posted="notifier post Macelium check failed The state repo's macelium.conf has an error. Run \`macelium plan\` to see it."
+posted="notifier post Macelium check failed The state repo's macelium.conf has an error. Run \`macelium diff\` to see it."
 
 test_notifier_allowed_posts_through_the_app() {
   install_keg allowed
@@ -96,12 +96,12 @@ test_notifier_is_not_run_with_nothing_to_post() {
   assert_not_contains "$STUB_LOG" "notifier"
 }
 
-# Takes a function, and runs it after an apply, then after a setup, of a
+# Takes a function, and runs it after a resolve, then after a setup, of a
 # state repo this Mac matches, with the log of calls cleared before each.
 after_each_command() {
   make_state macelium.conf $'contract 1\n'
   : >"$STUB_LOG"
-  run_tty -- "$tool" apply
+  run_tty -- "$tool" resolve
   "$1"
   : >"$STUB_LOG"
   run_tty -- "$tool" __bootstrap "$state"
@@ -137,52 +137,52 @@ assert_warned() {
   assert_not_contains "$out" "$asking"
 }
 
-test_apply_and_setup_ask_for_permission_when_undetermined() {
+test_resolve_and_setup_ask_for_permission_when_undetermined() {
   install_keg undetermined
   after_each_command assert_asked
 }
 
-test_apply_and_setup_say_once_when_notifications_are_off() {
+test_resolve_and_setup_say_once_when_notifications_are_off() {
   install_keg denied
   after_each_command assert_said_off_once
 }
 
-test_apply_and_setup_say_nothing_when_allowed() {
+test_resolve_and_setup_say_nothing_when_allowed() {
   install_keg allowed
   after_each_command assert_silent
 }
 
-test_apply_and_setup_say_nothing_when_status_fails() {
+test_resolve_and_setup_say_nothing_when_status_fails() {
   install_keg undetermined
   export STUB_NOTIFIER_FAILS=status
   after_each_command assert_silent
 }
 
-test_apply_and_setup_warn_when_they_cannot_ask() {
+test_resolve_and_setup_warn_when_they_cannot_ask() {
   install_keg undetermined
   printf '#!/bin/bash\necho "stub open failure" >&2\nexit 1\n' >"$sandbox/bin/open"
   after_each_command assert_warned
 }
 
-test_apply_that_fails_does_not_ask() {
+test_resolve_that_fails_does_not_ask() {
   install_keg undetermined
   make_state macelium.conf $'contract 1\nbrewfiel Brewfile\n'
-  run_tty -- "$tool" apply
+  run_tty -- "$tool" resolve
   assert_status 1
   assert_not_contains "$STUB_LOG" "notifier"
 }
 
-test_plan_says_when_notifications_are_off_and_never_asks() {
+test_diff_says_when_notifications_are_off_and_never_asks() {
   install_keg denied
   make_state macelium.conf $'contract 1\n'
-  run plan
+  run diff
   assert_said_off_once
   export STUB_CHEZMOI_STATUS=$' M .zshrc\n'
-  run plan
+  run diff
   assert_status 2
-  assert_order "$out" "Plan: 1 to change, 0 to upgrade, 0 undecided." "$off"
+  assert_order "$out" "$off" "1 file differs." "Run \`macelium resolve\` to resolve differences"
   export STUB_NOTIFIER_STATUS=undetermined
   unset STUB_CHEZMOI_STATUS
-  run plan
+  run diff
   assert_silent
 }

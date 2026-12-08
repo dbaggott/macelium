@@ -28,11 +28,11 @@ func (s *Session) nothingChanged() string {
 	return "Nothing was changed."
 }
 
-// runAgain says which command goes on from here: apply, or setup until it
+// runAgain says which command goes on from here: resolve, or setup until it
 // has connected this Mac, "again" when it is the one running.
 func (s *Session) runAgain() string {
 	if s.connected {
-		return "Run `macelium apply`"
+		return "Run `macelium resolve`"
 	}
 	return "Run `macelium " + s.Sub + "` again"
 }
@@ -108,7 +108,7 @@ func (s *Session) printFailures() {
 		s.ui().Rule(fmt.Sprintf("Not run, because something they need failed (%d)", len(s.notRun)))
 		s.println(component.Indent(strings.Join(s.notRun, "\n")))
 	}
-	s.println("\nEverything else is done. Run `macelium apply` to try again.")
+	s.println("\nEverything else is done. Run `macelium resolve` to try again.")
 	var notRun []string
 	for _, name := range s.notRun {
 		notRun = append(notRun, "Not run: "+name)

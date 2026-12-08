@@ -230,7 +230,7 @@ var (
 
 // Load reads the list at path, then this Mac's own list at local when there
 // is a file there, and merges them, less what ignored, the item keys of what
-// this Mac ignores, names. It returns why, as the plan says it, when either
+// this Mac ignores, names. It returns why, as the diff says it, when either
 // cannot be read or declares something wrongly.
 func Load(path, local string, ignored []string) (*List, string) {
 	r := &reading{List: &List{ignored: ignored}}
@@ -450,7 +450,7 @@ func (l *List) RestartsFor(domain string) []string {
 	return apps
 }
 
-// Name returns the setting's key, as the plan names it.
+// Name returns the setting's key, as the diff names it.
 func (s Setting) Name() string {
 	name := s.Domain + " " + s.Key
 	if s.Type == "hotkey" {

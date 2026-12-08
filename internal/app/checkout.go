@@ -111,7 +111,7 @@ func (s *Session) chezmoiConfigFile() string {
 	return ""
 }
 
-// refuseMissingCheckout stops plan or apply when findCheckout found no
+// refuseMissingCheckout stops diff or resolve when findCheckout found no
 // checkout. With no chezmoi config this Mac was never set up, so why
 // chezmoi's default source is not a checkout is left out.
 func (s *Session) refuseMissingCheckout() int {

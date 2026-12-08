@@ -408,7 +408,7 @@ test_bootstrap_says_nothing_of_filevault_when_on_or_unknown() {
   assert_not_contains "$out" "FileVault"
 }
 
-# Touch ID for sudo is the macOS settings item apply lists, asked about at
+# Touch ID for sudo is the macOS settings item resolve lists, asked about at
 # most once. The bioutil stub reports a finger enrolled.
 
 test_bootstrap_asks_about_touch_id_for_sudo_as_a_setting_and_skipping_leaves_it_off() {
@@ -462,7 +462,7 @@ test_bootstrap_changes_nothing_before_the_go_ahead() {
   run_tty r r r n -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "STUB chezmoi init" "1 file differs · 1 Homebrew item differs · 1 macOS setting differs." "── Files ─" "── Homebrew ─" \
-    "── macOS settings ─" "── Ready to apply" "Go ahead?" "No changes made." "This Mac is connected to state. Run \`macelium apply\` to go on."
+    "── macOS settings ─" "── Ready to apply" "Go ahead?" "No changes made." "This Mac is connected to state. Run \`macelium resolve\` to go on."
   assert_not_contains "$out" "How do you want to set up this Mac?"
   assert_not_contains "$out" "Setup complete"
   assert_changed_nothing
@@ -485,7 +485,7 @@ test_bootstrap_stops_when_chezmoi_state_cannot_be_read() {
   export STUB_CHEZMOI_STATE='not JSON'
   run_tty -- "$harness" __bootstrap "$state"
   assert_status 1
-  assert_order "$out" "stopped: couldn't check Files" "chezmoi state dump --format=json printed no JSON" "This Mac is connected to state. Nothing else was changed. Run \`macelium apply\` once that's fixed."
+  assert_order "$out" "stopped: couldn't check Files" "chezmoi state dump --format=json printed no JSON" "This Mac is connected to state. Nothing else was changed. Run \`macelium resolve\` once that's fixed."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
@@ -557,12 +557,12 @@ test_bootstrap_quit_during_the_questions_leaves_the_drift_check_running() {
   run_tty --after "── Homebrew ─" "$eof" -- "$harness" __bootstrap "$state"
   assert_status 1
   assert_order "$out" "==> Connecting this Mac to state" "==> Starting macelium's drift check" "── Homebrew ─" \
-    "This Mac is connected to state. Run \`macelium apply\` to go on."
+    "This Mac is connected to state. Run \`macelium resolve\` to go on."
   assert_order "$STUB_LOG" "chezmoi init --source $state" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1" "brew bundle check"
   [[ $(brew_bundle_stdin 1) == "$own_line" ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
   run_tty r n -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_contains "$out" "This Mac is connected to state. Run \`macelium apply\` to go on."
+  assert_contains "$out" "This Mac is connected to state. Run \`macelium resolve\` to go on."
 }
 
 # The first try fails, as before its tap is trusted.
