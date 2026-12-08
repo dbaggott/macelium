@@ -1,7 +1,6 @@
 package dotfiles
 
 import (
-	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -135,26 +133,14 @@ func localLines(env *component.Env, item component.Item) ([]string, bool) {
 	return added, true
 }
 
-// movedLines is a target whose added lines its companion now has: the target
-// as it was then, and what puts the companion back.
-// targets are what chezmoi then writes for a file being added to the state
-// repo, and nil for one it had, where that is the target alone.
-type movedLines struct {
-	live    []byte
-	undo    func() error
-	targets []string
-}
-
 // Record records what is ignored, and adds to a target's companion the lines
 // that adding the target to the state repo moves there, or that a target to
 // keep on this Mac only adds to its source. It leaves the target as it is:
-// FinishAdopting takes the lines out of it.
-func (c *Component) Record(x component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+// WriteFiles takes the lines out of it. A target edited since it was shown is
+// left, with its companion, for the next run.
+func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
 	var written []string
 	var refused []component.Refusal
-	if c.moved == nil {
-		c.moved = map[string]movedLines{}
-	}
 	if wrote, err := ignored.Settle(env.Home, decisions); err != nil {
 		return nil, nil, err
 	} else if wrote {
@@ -163,8 +149,8 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 	for _, d := range decisions {
 		item := d.Item
 		target := targetPath(env, item)
-		if isNew(item) && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow {
-			local, err := c.saveNew(x, env, d)
+		if adds(d) {
+			local, err := c.saveNew(env, d)
 			if err != nil {
 				return written, refused, err
 			}
@@ -177,9 +163,9 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 		if !ok || d.Outcome.Mac != component.MacLocal {
 			continue
 		}
-		live, err := os.ReadFile(target)
-		if err != nil {
-			return written, refused, err
+		if !c.asShown(target) {
+			c.unsaved[target] = true
+			continue
 		}
 		added, ok := localLines(env, item)
 		if !ok {
@@ -187,113 +173,53 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 			continue
 		}
 		path := filepath.Join(env.Home, companion)
-		undo, err := appendLines(path, added)
+		text, err := component.ReadText(path)
 		if err != nil {
 			return written, refused, err
 		}
-		c.moved[target] = movedLines{live: live, undo: undo}
+		if !hasLines(text, strings.Join(added, "\n")) {
+			if err := appendLines(path, added, false); err != nil {
+				return written, refused, err
+			}
+		}
 		written = append(written, path)
 	}
 	return written, refused, nil
 }
 
-var _ component.AdoptFinisher = (*Component)(nil)
-
-// FinishAdopting writes the targets of decisions that Record readied,
-// or whose sides Merge merged, with chezmoi apply. When it fails for moved
-// lines still in the target, it puts the companion back.
-func (c *Component) FinishAdopting(x component.Executor, env *component.Env, decisions []component.Decision) {
-	for _, d := range decisions {
-		target := targetPath(env, d.Item)
-		if m, ok := c.merged[target]; ok {
-			c.finishMerge(x, target, m)
-		}
-		if m, ok := c.moved[target]; ok {
-			c.finishMove(x, target, m)
-		}
-	}
-}
-
-// finishMove writes a target whose lines its companion now has, unless it
-// was edited since. When it can't, it puts the companion back, unless the
-// target is a file being added that changed: something else, such as a script
-// that runs chezmoi apply, may have taken the lines out of it.
-func (c *Component) finishMove(x component.Executor, target string, m movedLines) {
-	why := "it failed"
-	live, err := os.ReadFile(target)
-	unchanged := err == nil && bytes.Equal(live, m.live)
-	if err != nil {
-		why = err.Error()
-	} else if !unchanged {
-		why = editedMeanwhile
-	} else {
-		args := []string{"apply", "--force", target}
-		if m.targets != nil {
-			args = append([]string{"apply", "--force", "--recursive=false"}, m.targets...)
-		}
-		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", args...) == 0 {
-			return
-		}
-		// It can fail with the target written, which then needs its companion.
-		if live, err := os.ReadFile(target); err != nil || !bytes.Equal(live, m.live) {
-			x.FailedStep(apps.FilesStep+" "+target, why)
-			return
-		}
-	}
-	if m.targets != nil && !unchanged {
-		x.FailedStep(apps.FilesStep+" "+target, why)
-		return
-	}
-	if err := m.undo(); err != nil {
-		why += "; its .local file could not be put back: " + err.Error()
-	} else {
-		why += "; its .local file is as it was"
-	}
-	x.FailedStep(apps.FilesStep+" "+target, why)
-}
-
-// editedMeanwhile is why a target edited since its item was decided is not
-// written over.
-const editedMeanwhile = "it was edited while resolve ran, so it is left as it is"
-
-// appendLines appends lines to the file at path, creating it with mode
-// 0600. A file already ending with them, as a run that stopped leaves it, is
-// left as it is. It returns what puts the file back as it was.
-func appendLines(path string, added []string) (undo func() error, err error) {
+// appendLines appends lines to the file at path, unless it already ends with
+// them. It creates the file with mode 0600, which private also gives one that
+// exists, before the lines are in it.
+func appendLines(path string, added []string, private bool) error {
 	text, err := os.ReadFile(path)
 	created := errors.Is(err, os.ErrNotExist)
 	if err != nil && !created {
-		return nil, err
+		return err
 	}
 	block := strings.Join(added, "\n") + "\n"
 	if strings.HasSuffix("\n"+string(text), "\n"+block) {
-		return func() error { return nil }, nil
-	}
-	undo = func() error { return os.Remove(path) }
-	if !created {
-		undo = func() error { return os.WriteFile(path, text, 0o600) }
+		return nil
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	if created || private {
+		if err := f.Chmod(0o600); err != nil {
+			return errors.Join(err, f.Close())
+		}
 	}
 	if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
 		block = "\n" + block
 	}
-	if _, err := f.WriteString(block); err != nil {
-		_ = f.Close()
-		return nil, errors.Join(err, undo())
-	}
-	if err := f.Close(); err != nil {
-		return nil, errors.Join(err, undo())
-	}
-	if created {
-		if err := os.Chmod(path, 0o600); err != nil {
-			return nil, errors.Join(err, undo())
+	if n, err := f.WriteString(block); err != nil {
+		// Part of a line must not stay.
+		if info, serr := f.Stat(); serr == nil && n > 0 {
+			err = errors.Join(err, f.Truncate(info.Size()-int64(n)))
 		}
+		return errors.Join(err, f.Close())
 	}
-	return undo, nil
+	return f.Close()
 }
 
 // inCheckout reports whether path is inside the checkout, as a source must
@@ -480,8 +406,8 @@ func Differing(env *component.Env) (map[string]bool, error) {
 // relative to root, the checkout or a tree of it, that are sources chezmoi
 // manages: those under its source directory, mapped by chezmoi target-path,
 // that chezmoi managed lists. That leaves out chezmoi's own files, such as
-// .chezmoidata.toml, and the state repo's other files.
-func Deployed(env *component.Env, root string, paths []string) ([]string, error) {
+// .chezmoidata.toml, and the state repo's other files. The scripts are apart.
+func Deployed(env *component.Env, root string, paths []string) (files, scripts []string, err error) {
 	source := sourceDir(root)
 	var sources []string
 	for _, p := range paths {
@@ -496,27 +422,24 @@ func Deployed(env *component.Env, root string, paths []string) ([]string, error)
 		}
 	}
 	if len(sources) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	out, status := run.Output("chezmoi", append([]string{"target-path"}, sources...)...)
 	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi target-path", out, status))
+		return nil, nil, errors.New(run.Failure("chezmoi target-path", out, status))
 	}
-	listed, status := run.Output("chezmoi", "managed")
-	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi managed", listed, status))
+	managed, err := managedTargets(env)
+	if err != nil {
+		return nil, nil, err
 	}
-	managed := map[string]bool{}
-	for _, line := range strings.Split(listed, "\n") {
-		if line != "" {
-			managed[filepath.Join(env.Home, line)] = true
+	for i, target := range strings.Split(out, "\n") {
+		switch {
+		case !managed[target] || slices.Contains(files, target) || slices.Contains(scripts, target):
+		case i < len(sources) && strings.HasPrefix(filepath.Base(sources[i]), "run_"):
+			scripts = append(scripts, target)
+		default:
+			files = append(files, target)
 		}
 	}
-	var targets []string
-	for _, target := range strings.Split(out, "\n") {
-		if managed[target] && !slices.Contains(targets, target) {
-			targets = append(targets, target)
-		}
-	}
-	return targets, nil
+	return files, scripts, nil
 }

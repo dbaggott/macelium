@@ -46,9 +46,13 @@ type Component struct {
 	// The targets on this Mac that chezmoi never wrote, which differ from
 	// the state repo's.
 	unwritten map[string]bool
-	// What Record and Merge left FinishAdopting to write, by target.
-	moved  map[string]movedLines
-	merged map[string]mergedFile
+	// The state of each target the last full Check found (stateOf), and those
+	// edited before the lines they were to lose were copied to their .local
+	// files, which WriteFiles must leave.
+	shown   map[string]string
+	unsaved map[string]bool
+	// Whether chezmoi init failed, which every chezmoi apply needs.
+	configFailed bool
 	// The files the state repo lacks, and what each .zshrc or .gitconfig that
 	// chezmoi never wrote has to keep, by target, once a full Check read them,
 	// and whether this Mac ignores any file.
@@ -195,6 +199,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
 	c.unwritten = map[string]bool{}
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
+	c.shown, c.unsaved = map[string]string{}, map[string]bool{}
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
@@ -205,6 +210,15 @@ func (c *Component) Check(env *component.Env, full bool) {
 	if status != 0 {
 		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
 		return
+	}
+	if full {
+		// Before anything that can fail the check: the apps' items need it too.
+		for _, line := range strings.Split(out, "\n") {
+			if statusLine.MatchString(line) && line[1] != 'R' {
+				target := filepath.Join(env.Home, line[3:])
+				c.shown[target] = stateOf(target)
+			}
+		}
 	}
 	removeSavedBases(env)
 	// chezmoi status gives only what differs, and chezmoi dump, which renders
@@ -337,70 +351,17 @@ func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 	return nil, nil
 }
 
-// Restore regenerates a stale config with chezmoi init, then runs chezmoi
-// apply over the targets items name: over every target when every item found
-// is chosen, no target is an app's and no file is ignored, else naming only
-// theirs. A file being added is not chosen here: FinishAdopting writes it.
-// The scripts are left out of that, then each runs as a step of its own. A
-// failure stops nothing after it, but for the config's, which the rest reads.
+// Restore runs the scripts among decisions. RegenerateConfig and WriteFiles
+// do the rest before it.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
-	var targets, scripts []component.Item
-	stale := false
+	var scripts []string
 	for _, d := range decisions {
-		item := d.Item
-		switch {
-		case item.Key == staleConfigKey:
-			stale = true
-		case item.Kind == component.Pending:
-			scripts = append(scripts, item)
-		default:
-			targets = append(targets, item)
+		if d.Kind == component.Pending {
+			scripts = append(scripts, targetPath(env, d.Item))
 		}
 	}
-	if stale {
-		x.UI().Step("chezmoi init")
-		if x.Interactive("chezmoi", "init") != 0 {
-			x.Failed(apps.FilesStep, "chezmoi init failed")
-			for _, item := range append(targets, scripts...) {
-				x.NotRun("chezmoi apply " + strings.TrimPrefix(item.Key, "dotfile:"))
-			}
-			return nil
-		}
-	}
-	if len(targets) > 0 {
-		args := []string{"apply", "--force"}
-		if c.appTargets || c.ignores || len(targets)+len(scripts) < len(targetItems(c.chezmoi.Items)) {
-			// A directory's item is the directory alone: what it holds that
-			// differs has items of its own, which may be skipped.
-			args = append(args, "--recursive=false")
-			for _, item := range targets {
-				args = append(args, targetPath(env, item))
-			}
-		} else {
-			// Nor any script that the state repo's new commit made pending.
-			args = append(args, "--exclude", "scripts")
-		}
-		x.UI().Step("chezmoi apply")
-		if x.Interactive("chezmoi", append(args, "--keep-going")...) != 0 {
-			x.Failed(apps.FilesStep, "it failed for at least one file")
-		}
-	}
-	for _, item := range scripts {
-		x.LoggedStep(strings.TrimPrefix(item.Key, "dotfile:"), "chezmoi", "apply", "--force", targetPath(env, item))
-	}
+	c.RunScripts(x, env, scripts)
 	return nil
-}
-
-// targetItems returns the items that are files or scripts, all but a stale
-// config.
-func targetItems(items []component.Item) []component.Item {
-	var out []component.Item
-	for _, item := range items {
-		if item.Key != staleConfigKey {
-			out = append(out, item)
-		}
-	}
-	return out
 }
 
 // targetPath returns the path of an item's target on this Mac.

@@ -167,15 +167,15 @@ func inspect(dir Dir, hook, home string) (component.Item, bool, error) {
 	case !ours && dir.Foreign != "":
 		// macelium never wrote a hook here, so nothing replaced one.
 		item.Current = "not macelium's"
-		item.Summary = fmt.Sprintf("%s: %s is not macelium's", hook, tilde(path, home))
+		item.Summary = fmt.Sprintf("%s: %s is not macelium's", hook, component.Tilde(home, path))
 	case !ours && paths.Exists(path+".local"):
 		item.Current = Replaced
-		short := tilde(path, home)
+		short := component.Tilde(home, path)
 		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. Another hook has replaced it, and %s.local exists too: merge them into %s.local and remove %s before reinstalling", hook, guards[hook], short, short, short)
 		blocked = true
 	case !ours:
 		item.Current = Replaced
-		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. Another hook has replaced it: %s", hook, guards[hook], tilde(path, home))
+		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. Another hook has replaced it: %s", hook, guards[hook], component.Tilde(home, path))
 		alone = true
 	case v != fmt.Sprint(Version):
 		item.Current = "macelium-guard v" + v
@@ -183,7 +183,7 @@ func inspect(dir Dir, hook, home string) (component.Item, bool, error) {
 		silent = true
 	case text != Script(hook):
 		item.Current = Edited
-		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. It has been edited on this Mac: %s", hook, guards[hook], tilde(path, home))
+		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. It has been edited on this Mac: %s", hook, guards[hook], component.Tilde(home, path))
 		alone = true
 	case info == nil || info.Mode().Perm()&0o111 == 0:
 		// git skips a hook it cannot execute.
@@ -218,14 +218,6 @@ var (
 	guards = map[string]string{"pre-commit": "committing", "pre-push": "pushing"}
 	checks = map[string]string{"pre-commit": "commits", "pre-push": "pushes"}
 )
-
-// tilde returns path with home written as ~.
-func tilde(path, home string) string {
-	if rest, ok := strings.CutPrefix(path, home+"/"); ok && home != "" {
-		return "~/" + rest
-	}
-	return path
-}
 
 func hookName(item component.Item) string {
 	return strings.TrimPrefix(item.Key, "guard:hook:")

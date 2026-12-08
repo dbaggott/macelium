@@ -1,7 +1,6 @@
 package dotfiles
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
@@ -159,29 +157,24 @@ func withLines(text, lines string) string {
 }
 
 // saveLocal adds lines, which can hold secrets, to a .local file that does not
-// have them, then last at its end, leaving it mode 0600, and returns what puts
-// it back.
-func saveLocal(path, lines, last string) (undo func() error, err error) {
-	undo = func() error { return nil }
+// have them, then last at its end, leaving it mode 0600.
+func saveLocal(path, lines, last string) error {
 	if lines == "" && last == "" {
-		return undo, nil
+		return nil
 	}
 	text, err := component.ReadText(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if hasLines(text, lines) {
 		lines = ""
 	}
 	if add := joinText(lines, last); add != "" {
-		if undo, err = appendLines(path, strings.Split(add, "\n")); err != nil {
-			return nil, err
+		if err := appendLines(path, strings.Split(add, "\n"), true); err != nil {
+			return err
 		}
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		return nil, errors.Join(err, undo())
-	}
-	return undo, nil
+	return os.Chmod(path, 0o600)
 }
 
 // NewFile is a file on this Mac that the state repo lacks, as the last full
@@ -274,7 +267,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	}
 	f.targets = targets
 	it.Secrets, it.SecretsMove = shortened(f.Content, f.secrets), movable
-	c.newFiles[target] = f
+	c.newFiles[target], c.shown[target] = f, contents(f.live)
 	return it, mac, nil
 }
 
@@ -449,25 +442,20 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 }
 
 // saveNew adds to a new item's .local file what adding the file moves there,
-// for FinishAdopting to write the file itself, and returns the .local file
-// when there is one to write. A file changed since it was shown is left, with
-// its .local file, for the next run.
-func (c *Component) saveNew(x component.Executor, env *component.Env, d component.Decision) (written string, err error) {
-	f := c.newFiles[d.Target]
-	if live, err := os.ReadFile(d.Target); err != nil || !bytes.Equal(live, f.live) {
-		x.FailedStep(apps.FilesStep+" "+d.Target, editedMeanwhile)
+// for WriteFiles to write the file itself, and returns the .local file when
+// there is one to write. A file changed since it was shown is left, with its
+// .local file, for the next run.
+func (c *Component) saveNew(env *component.Env, d component.Decision) (written string, err error) {
+	if !c.asShown(d.Target) {
+		c.unsaved[d.Target] = true
 		return "", nil
 	}
-	added := f.added(d)
-	m := movedLines{live: f.live, undo: func() error { return nil }, targets: f.targets}
-	if added.local != "" || added.identity != "" {
-		written = filepath.Join(env.Home, companions[strings.TrimPrefix(d.Key, "dotfile:~/")])
-		if m.undo, err = saveLocal(written, added.local, added.identity); err != nil {
-			return "", err
-		}
+	added := c.newFiles[d.Target].added(d)
+	if added.local == "" && added.identity == "" {
+		return "", nil
 	}
-	c.moved[d.Target] = m
-	return written, nil
+	written = filepath.Join(env.Home, companions[strings.TrimPrefix(d.Key, "dotfile:~/")])
+	return written, saveLocal(written, added.local, added.identity)
 }
 
 // Taking is what this Mac's .zshrc or .gitconfig, which chezmoi never wrote,
@@ -543,12 +531,17 @@ func readTaking(env *component.Env, rel string, removes bool) (t Taking, err err
 	return t, nil
 }
 
-// KeepLines adds to target's .local file what it has to keep (Taking), as it
-// is now, before the state repo's version replaces it, and returns the .local
-// file when it has anything to write there.
+// KeepLines adds to target's .local file what it has to keep (Taking), before
+// the state repo's version replaces it, and returns the .local file when it
+// has anything to write there. A target edited since it was shown is left,
+// with its .local file, for the next run.
 func (c *Component) KeepLines(env *component.Env, target string) (written string, err error) {
 	was, ok := c.taking[target]
 	if !ok {
+		return "", nil
+	}
+	if !c.asShown(target) {
+		c.unsaved[target] = true
 		return "", nil
 	}
 	rel := strings.TrimPrefix(target, env.Home+"/")
@@ -557,6 +550,5 @@ func (c *Component) KeepLines(env *component.Env, target string) (written string
 		return "", err
 	}
 	written = filepath.Join(env.Home, companions[rel])
-	_, err = saveLocal(written, t.lines, t.identity)
-	return written, err
+	return written, saveLocal(written, t.lines, t.identity)
 }

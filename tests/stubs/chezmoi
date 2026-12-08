@@ -1,6 +1,7 @@
 #!/bin/bash
 # Records the call. source-path names $STUB_SOURCE_PATH, status prints
-# $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED, data
+# $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED, with no
+# --include the targets $STUB_CHEZMOI_STATUS lists too, data
 # prints $STUB_CHEZMOI_DATA, else {}, diff prints $STUB_CHEZMOI_DIFF, or
 # with $STUB_CHEZMOI_DIFF_FAILS set fails, state
 # dump prints $STUB_CHEZMOI_STATE, else a state with no entries, state get
@@ -90,6 +91,7 @@ case ${1:-} in
     if [[ -n $recheck ]]; then printf '%s' "${STUB_CHEZMOI_RECHECK:-}"; else printf '%s' "${STUB_CHEZMOI_STATUS:-}"; fi
     ;;
   managed)
+    if [[ $# == 1 ]]; then printf '%s\n' "${STUB_CHEZMOI_STATUS:-}" | sed -n 's/^[ ADMR][ ADMR] //p'; fi
     printf '%s' "${STUB_CHEZMOI_MANAGED:-}"
     ;;
   diff)

@@ -56,6 +56,7 @@ func (x *Executor) FailedStep(name, why string) {
 }
 func (x *Executor) Failed(name, why string) { x.Failure = append(x.Failure, name+": "+why) }
 func (x *Executor) NotRun(name string)      { x.Unrun = append(x.Unrun, name) }
+func (x *Executor) NotRunSteps() []string   { return x.Unrun }
 func (x *Executor) Failures() []string {
 	names := make([]string, len(x.Failure))
 	for i, f := range x.Failure {

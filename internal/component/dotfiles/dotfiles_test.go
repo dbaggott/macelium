@@ -1,7 +1,6 @@
 package dotfiles
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -100,73 +99,22 @@ func TestAddedLines(t *testing.T) {
 	}
 }
 
-func TestKeepingLinesOnThisMacPutsTheCompanionBackWhenTheRestoreFails(t *testing.T) {
-	for name, before := range map[string]*string{"existing": ptr("export OLD=1\n"), "new": nil} {
-		t.Run(name, func(t *testing.T) {
-			componenttest.Stub(t, "chezmoi", "exit 1")
-			home := t.TempDir()
-			componenttest.Write(t, home+"/.zshrc", "shared\nsource ~/.zshrc.local\nexport A=1\n")
-			componenttest.Write(t, home+"/source", "shared\nsource ~/.zshrc.local\n")
-			if before != nil {
-				componenttest.Write(t, home+"/.zshrc.local", *before)
-			}
-			item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
-			c, env, x := New().(*Component), &component.Env{Home: home}, &componenttest.Executor{}
-			if written, _, err := c.Record(x, env, moving(item)); err != nil || len(written) != 1 {
-				t.Fatalf("written %v, err %v", written, err)
-			}
-			c.FinishAdopting(x, env, moving(item))
-			if len(x.Failure) != 1 {
-				t.Errorf("failed %q", x.Failure)
-			}
-			got, rerr := os.ReadFile(home + "/.zshrc.local")
-			switch {
-			case before == nil && !errors.Is(rerr, os.ErrNotExist):
-				t.Errorf("the companion it created is still there: %q", got)
-			case before != nil && string(got) != *before:
-				t.Errorf("the companion is %q, want %q", got, *before)
-			}
-		})
-	}
-}
-
-func TestFinishAdoptingLeavesATargetEditedSinceItsLinesWereMoved(t *testing.T) {
-	componenttest.Stub(t, "chezmoi", "exit 0")
+// A run that stopped before writing the target leaves its lines in both.
+func TestKeepingLinesOnThisMacAddsNoLinesTheCompanionHas(t *testing.T) {
 	home := t.TempDir()
 	componenttest.Write(t, home+"/.zshrc", "source ~/.zshrc.local\nexport A=1\n")
 	componenttest.Write(t, home+"/source", "source ~/.zshrc.local\n")
 	item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
-	c, env, x := New().(*Component), &component.Env{Home: home}, &componenttest.Executor{}
-	if _, _, err := c.Record(x, env, moving(item)); err != nil {
+	componenttest.Write(t, home+"/.zshrc.local", "export A=1\nexport LATER=1\n")
+	c := New().(*Component)
+	c.shown = map[string]string{home + "/.zshrc": stateOf(home + "/.zshrc")}
+	if _, _, err := c.Record(nil, &component.Env{Home: home}, moving(item)); err != nil {
 		t.Fatal(err)
 	}
-	componenttest.Write(t, home+"/.zshrc", "source ~/.zshrc.local\nexport A=1\nexport NEW=1\n")
-	c.FinishAdopting(x, env, moving(item))
-	if len(x.Failure) != 1 || !strings.Contains(x.Failure[0], editedMeanwhile) {
-		t.Errorf("failed %q", x.Failure)
-	}
-	if _, err := os.Stat(home + "/.zshrc.local"); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the companion stays: %v", err)
-	}
-}
-
-// A run that stopped before writing the target leaves its lines in both.
-func TestKeepingLinesOnThisMacAddsNoLinesTheCompanionEndsWith(t *testing.T) {
-	home := t.TempDir()
-	componenttest.Write(t, home+"/.zshrc", "source ~/.zshrc.local\nexport A=1\n")
-	componenttest.Write(t, home+"/source", "source ~/.zshrc.local\n")
-	item := component.Item{Key: "dotfile:~/.zshrc", Source: home + "/source"}
-	for range 2 {
-		if _, _, err := New().(*Component).Record(nil, &component.Env{Home: home}, moving(item)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got, _ := os.ReadFile(home + "/.zshrc.local"); string(got) != "export A=1\n" {
+	if got, _ := os.ReadFile(home + "/.zshrc.local"); string(got) != "export A=1\nexport LATER=1\n" {
 		t.Errorf("the companion is %q", got)
 	}
 }
-
-func ptr(s string) *string { return &s }
 
 func TestDeployedKeepsOnlyManagedTargetsOfPathsUnderTheSourceDirectory(t *testing.T) {
 	home, root := t.TempDir(), t.TempDir()
@@ -174,19 +122,19 @@ func TestDeployedKeepsOnlyManagedTargetsOfPathsUnderTheSourceDirectory(t *testin
 	componenttest.Stub(t, "chezmoi", `echo "$*" >>"`+root+`/calls"
 case $1 in
 target-path) shift; for s in "$@"; do echo "`+home+`/${s#`+root+`/home/}" | sed 's/dot_/./'; done ;;
-managed) printf '.config\n.config/mise\n.config/mise/config.toml\n' ;;
+managed) printf '.config\n.config/mise\n.config/mise/config.toml\nrun_once_setup.sh\n' ;;
 esac`)
-	for _, p := range []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "macos.sh"} {
+	for _, p := range []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "home/run_once_setup.sh", "macos.sh"} {
 		componenttest.Write(t, filepath.Join(root, p), "x\n")
 	}
 	// home/dot_gone is a source the change set deleted.
-	got, err := Deployed(&component.Env{Home: home}, root, []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "home/dot_gone", "macos.sh"})
-	want := []string{filepath.Join(home, ".config/mise/config.toml")}
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("Deployed = %v, %v; want %v", got, err, want)
+	got, scripts, err := Deployed(&component.Env{Home: home}, root, []string{"Brewfile", "home/.chezmoidata.toml", "home/dot_config/mise/config.toml", "home/dot_gone", "home/run_once_setup.sh", "macos.sh"})
+	want, wantScripts := []string{filepath.Join(home, ".config/mise/config.toml")}, []string{filepath.Join(home, "run_once_setup.sh")}
+	if err != nil || !slices.Equal(got, want) || !slices.Equal(scripts, wantScripts) {
+		t.Errorf("Deployed = %v, %v, %v; want %v, %v", got, scripts, err, want, wantScripts)
 	}
 	calls, _ := os.ReadFile(filepath.Join(root, "calls"))
-	if want := "target-path " + root + "/home/.chezmoidata.toml " + root + "/home/dot_config/mise/config.toml\nmanaged\n"; string(calls) != want {
+	if want := "target-path " + root + "/home/.chezmoidata.toml " + root + "/home/dot_config/mise/config.toml " + root + "/home/run_once_setup.sh\nmanaged\n"; string(calls) != want {
 		t.Errorf("calls %q, want %q", calls, want)
 	}
 }
@@ -195,8 +143,8 @@ func TestDeployedRunsNoChezmoiForNoPathUnderTheSourceDirectory(t *testing.T) {
 	root := t.TempDir()
 	componenttest.Write(t, filepath.Join(root, ".chezmoiroot"), "home\n")
 	componenttest.Stub(t, "chezmoi", "exit 1")
-	if got, err := Deployed(&component.Env{Home: t.TempDir()}, root, []string{"Brewfile", "apps/x/adopt"}); err != nil || got != nil {
-		t.Errorf("Deployed = %v, %v", got, err)
+	if got, scripts, err := Deployed(&component.Env{Home: t.TempDir()}, root, []string{"Brewfile", "apps/x/adopt"}); err != nil || got != nil || scripts != nil {
+		t.Errorf("Deployed = %v, %v, %v", got, scripts, err)
 	}
 }
 

@@ -293,8 +293,10 @@ type Executor interface {
 	Failed(name, why string)
 	// NotRun records a step not run because one it needs failed.
 	NotRun(name string)
-	// Failures returns the names of the failures recorded.
+	// Failures returns the names of the failures recorded, and NotRunSteps
+	// those of the steps not run.
 	Failures() []string
+	NotRunSteps() []string
 }
 
 // Component is one kind of state macelium manages. A session has its own
@@ -322,6 +324,14 @@ type Component interface {
 type Section struct {
 	Title string
 	Lines []string
+}
+
+// Tilde returns path with the home directory home as ~.
+func Tilde(home, path string) string {
+	if rest, ok := strings.CutPrefix(path, home+"/"); ok && home != "" {
+		return "~/" + rest
+	}
+	return path
 }
 
 // Indent indents each line of s two spaces.
@@ -375,9 +385,8 @@ type Recorder interface {
 
 // Merger is a component whose items edited on both sides can be resolved
 // by merging the two sides' edits (RepoMerged). Merge writes each item's
-// merge into the state repo through w, leaving this Mac's file for
-// FinishAdopting to write once that is published, and returns those it
-// merged and those it refused.
+// merge into the state repo through w, leaving this Mac's file to be written
+// once that is published, and returns those it merged and those it refused.
 type Merger interface {
 	Merge(w StateWriter, env *Env, decisions []Decision) (merged []Decision, refused []Refusal, err error)
 }
@@ -428,7 +437,7 @@ type IgnoredProtector interface {
 
 // AdoptFinisher is a component whose adopted items may need something more
 // on this Mac for the next check to find them as declared, such as the tool
-// that check reads them with, or a merged file. FinishAdopting does it, among
+// that check reads them with. FinishAdopting does it, among
 // the changes to this Mac, for decisions written into this Mac's records,
 // or into the state repo and published. It records a step that fails.
 type AdoptFinisher interface {

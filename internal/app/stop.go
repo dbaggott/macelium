@@ -118,10 +118,7 @@ func (s *Session) printFailures() {
 
 // tilde shortens a path under the home directory.
 func (s *Session) tilde(path string) string {
-	if rest, ok := strings.CutPrefix(path, s.home+"/"); ok {
-		return "~/" + rest
-	}
-	return path
+	return component.Tilde(s.home, path)
 }
 
 // unwritten names the file an error could not write, and returns the error
