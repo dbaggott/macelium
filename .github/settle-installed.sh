@@ -22,11 +22,11 @@ for app in /Applications/*.app; do
 done >"$local_files/ignored"
 
 # Those of the dotfiles macelium looks for that the state repo lacks.
-for file in .zshrc .gitconfig .config/mise/config.toml; do
-  if [[ -f ~/$file ]] && ! chezmoi source-path ~/"$file" >/dev/null 2>&1; then
+while IFS=$'\t' read -r file _; do
+  if [[ -f ~/$file ]] && ! chezmoi source-path ~/"$file" </dev/null >/dev/null 2>&1; then
     echo "file:$file" >>"$local_files/ignored"
   fi
-done
+done <"$(dirname "${BASH_SOURCE[0]}")/../internal/component/dotfiles/testdata/sources.tsv"
 
 brew bundle dump --vscode --file=- | { grep '^vscode ' || true; } >>"$local_files/Brewfile.local"
 

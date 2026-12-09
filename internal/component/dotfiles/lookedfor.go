@@ -38,10 +38,80 @@ type dotLocal struct {
 	syntax      syntax
 }
 
+// lookedFor is the catalog: files that hold settings someone would want on every
+// Mac, and neither credentials nor one Mac's state. testdata/sources.tsv says
+// where each path was checked.
 var lookedFor = []app{
-	{"zsh", []dotfile{{".zshrc", dotLocal{".zshrc.local", "[[ -r ~/.zshrc.local ]] && source ~/.zshrc.local", shellSyntax}}}},
-	{"git", []dotfile{{gitconfigPath, dotLocal{".gitconfig.local", "[include]\n\tpath = ~/.gitconfig.local", gitconfigSyntax}}}},
-	{"mise", []dotfile{{path: ".config/mise/config.toml"}}},
+	{"zsh", []dotfile{startup(".zshenv"), startup(".zprofile"), startup(".zshrc"), startup(".zlogin"), startup(".zlogout")}},
+	{"bash", []dotfile{
+		startup(".bashrc"), startup(".bash_profile"), startup(".bash_login"), startup(".bash_logout"),
+		// Other shells read it too.
+		{".profile", dotLocal{".profile.local", "[ -r ~/.profile.local ] && . ~/.profile.local", shellSyntax}},
+	}},
+	{"Readline", plain(".inputrc")},
+	{"fish", plain(".config/fish/config.fish")},
+	{"git", append(
+		[]dotfile{{gitconfigPath, dotLocal{".gitconfig.local", "[include]\n\tpath = ~/.gitconfig.local", gitconfigSyntax}}},
+		plain(".config/git/ignore", ".config/git/attributes")...,
+	)},
+	{"Tig", plain(".tigrc")},
+	{"lazygit", plain("Library/Application Support/lazygit/config.yml", ".config/lazygit/config.yml")},
+	{"GitHub CLI", plain(".config/gh/config.yml")},
+	{"ssh", plain(".ssh/config")},
+	{"Ghostty", plain(
+		".config/ghostty/config.ghostty", ".config/ghostty/config",
+		"Library/Application Support/com.mitchellh.ghostty/config.ghostty", "Library/Application Support/com.mitchellh.ghostty/config",
+	)},
+	{"kitty", plain(".config/kitty/kitty.conf", ".config/kitty/current-theme.conf")},
+	{"Alacritty", plain(".config/alacritty/alacritty.toml", ".alacritty.toml")},
+	{"WezTerm", plain(".wezterm.lua", ".config/wezterm/wezterm.lua")},
+	{"tmux", plain(".tmux.conf", ".config/tmux/tmux.conf")},
+	{"Zellij", plain(".config/zellij/config.kdl")},
+	{"Starship", plain(".config/starship.toml")},
+	{"Powerlevel10k", plain(".p10k.zsh")},
+	{"mise", plain(".config/mise/config.toml")},
+	{"direnv", plain(".config/direnv/direnv.toml", ".config/direnv/direnvrc")},
+	{"btop", plain(".config/btop/btop.conf")},
+	{"bat", plain(".config/bat/config")},
+	{"fd", plain(".config/fd/ignore")},
+	{"lsd", plain(".config/lsd/config.yaml", ".config/lsd/colors.yaml", ".config/lsd/icons.yaml")},
+	{"Yazi", plain(".config/yazi/yazi.toml", ".config/yazi/keymap.toml", ".config/yazi/theme.toml")},
+	{"fastfetch", plain(".config/fastfetch/config.jsonc")},
+	{"Vim", plain(".vimrc", ".vim/vimrc")},
+	{"nano", plain(".nanorc", ".config/nano/nanorc")},
+	{"Helix", plain(".config/helix/config.toml", ".config/helix/languages.toml")},
+	{"micro", plain(".config/micro/settings.json", ".config/micro/bindings.json")},
+	{"EditorConfig", plain(".editorconfig")},
+	{"IdeaVim", plain(".ideavimrc")},
+	{"VS Code", plain("Library/Application Support/Code/User/settings.json", "Library/Application Support/Code/User/keybindings.json")},
+	{"VSCodium", plain("Library/Application Support/VSCodium/User/settings.json", "Library/Application Support/VSCodium/User/keybindings.json")},
+	{"Zed", plain(".config/zed/keymap.json")},
+	{"Claude Code", plain(".claude/CLAUDE.md")},
+	{"Codex", plain(".codex/AGENTS.md")},
+	{"Gemini CLI", plain(".gemini/GEMINI.md")},
+	{"OpenCode", plain(".config/opencode/AGENTS.md")},
+	{"AeroSpace", plain(".aerospace.toml", ".config/aerospace/aerospace.toml")},
+	{"yabai", plain(".config/yabai/yabairc", ".yabairc")},
+	{"skhd", plain(".config/skhd/skhdrc", ".skhdrc")},
+	{"Karabiner-Elements", plain(".config/karabiner/karabiner.json")},
+	{"psql", plain(".psqlrc")},
+	{"IRB", plain(".irbrc", ".config/irb/irbrc")},
+	{"LLDB", plain(".lldbinit")},
+}
+
+// startup returns a startup file of zsh or bash, with its .local file.
+func startup(path string) dotfile {
+	local := path + ".local"
+	return dotfile{path, dotLocal{local, "[[ -r ~/" + local + " ]] && source ~/" + local, shellSyntax}}
+}
+
+// plain returns files with no .local file.
+func plain(paths ...string) []dotfile {
+	files := make([]dotfile, len(paths))
+	for i, path := range paths {
+		files[i].path = path
+	}
+	return files
 }
 
 // localOf returns the .local file of the file rel, with no path when it has

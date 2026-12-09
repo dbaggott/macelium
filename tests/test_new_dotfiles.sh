@@ -527,3 +527,58 @@ test_new_dotfiles_a_declined_commit_leaves_chezmois_records_and_no_copy() {
   [[ -z $(git -C "$state" status --porcelain --ignored) ]] || fail "left: $(git -C "$state" status --porcelain --ignored)"
   [[ -z $(find "$TMPDIR" -name 'macelium-add-*') ]] || fail "left: $(find "$TMPDIR")"
 }
+
+test_new_dotfiles_adds_catalog_files_with_the_modes_they_have() {
+  new_mac
+  local code="Library/Application Support/Code/User/settings.json" file modes
+  home_file .ssh/config $'Host *\n  ServerAliveInterval 60\n'
+  home_file .config/ghostty/config $'theme = nord\n'
+  home_file "$code" $'{\n  "editor.fontSize": 13\n}\n'
+  chmod 700 "$HOME/.ssh" "$HOME/Library" "$HOME/Library/Application Support"
+  chmod 600 "$HOME/.ssh/config"
+  modes=$(cd "$HOME" && find .ssh .config/ghostty Library -exec stat -f '%Lp %N' {} +)
+  run_tty m m m y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── 1 of 3 · ~/.ssh/config · Not in state" "── 2 of 3 · ~/.config/ghostty/config" "── 3 of 3 · ~/$code" "Changes applied"
+  assert_not_contains "$out" "Adding it puts"
+  assert_clean
+  [[ $(cd "$HOME" && find .ssh .config/ghostty Library -exec stat -f '%Lp %N' {} +) == "$modes" ]] || fail "the modes were $modes"
+  for file in "home/private_dot_ssh/private_config:.ssh/config" "home/dot_config/ghostty/config:.config/ghostty/config" \
+    "home/private_Library/private_Application Support/Code/User/settings.json:$code"; do
+    cmp <(in_repo "${file%%:*}") "$HOME/${file#*:}" || fail "the state repo's ${file%%:*} differs"
+  done
+}
+
+test_new_dotfiles_adds_an_empty_file() {
+  new_mac
+  home_file .config/ghostty/config ''
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "~/.config/ghostty/config"
+  in_repo home/dot_config/ghostty/empty_config >/dev/null || fail "added: $(git -C "$state" ls-files)"
+  [[ -f $HOME/.config/ghostty/config && ! -s $HOME/.config/ghostty/config ]] || fail "the file is not empty"
+  assert_clean
+}
+
+test_new_dotfiles_startup_files_load_the_secrets_moved_out_of_them() {
+  new_mac
+  home_file .zprofile $'a=1\nexport DB_PASSWORD=hunter2\n'
+  home_file .profile $'b=1\nexport OTHER_PASSWORD=hunter3\n'
+  run_tty s s -- "$tool" resolve
+  assert_order "$out" "with that line moved to ~/.zprofile.local" "with that line moved to ~/.profile.local"
+  run_tty m m y y -- "$tool" resolve
+  assert_status 0
+  [[ $(cat "$HOME/.zprofile.local") == "export DB_PASSWORD=hunter2" ]] || fail ".zprofile.local: $(cat "$HOME/.zprofile.local")"
+  [[ $(cat "$HOME/.profile.local") == "export OTHER_PASSWORD=hunter3" ]] || fail ".profile.local: $(cat "$HOME/.profile.local")"
+  assert_never_pushed hunter
+  assert_clean
+  [[ $(env -u ZDOTDIR zsh -l -c 'echo $a $DB_PASSWORD') == "1 hunter2" ]] || fail "a login zsh lacks the value"
+  [[ $(sh -c '. ~/.profile; echo $b $OTHER_PASSWORD') == "1 hunter3" ]] || fail "sh lacks the value"
+}
+
+test_new_dotfiles_names_a_startup_files_own_local_file() {
+  new_mac
+  home_file .zprofile $'a=1\n'
+  run_tty s -- "$tool" resolve
+  assert_order "$out" "  Adding it puts a line at the end that loads ~/.zprofile.local, for anything" "  that belongs only on this Mac."
+}

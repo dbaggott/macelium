@@ -311,7 +311,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		}
 	}
 	targets := len(shown)
-	found, err := findNew(env, differs)
+	found, err := findNew(env, differs, files)
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
 		return
