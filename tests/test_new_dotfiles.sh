@@ -528,6 +528,11 @@ test_new_dotfiles_a_declined_commit_leaves_chezmois_records_and_no_copy() {
   [[ -z $(find "$TMPDIR" -name 'macelium-add-*') ]] || fail "left: $(find "$TMPDIR")"
 }
 
+# Prints the modes of the files the next test adds, and of their folders.
+added_modes() {
+  (cd "$HOME" && stat -f '%Lp %N' Library .config && find .ssh .config/ghostty "Library/Application Support" -exec stat -f '%Lp %N' {} +)
+}
+
 test_new_dotfiles_adds_catalog_files_with_the_modes_they_have() {
   new_mac
   local code="Library/Application Support/Code/User/settings.json" file modes
@@ -536,13 +541,13 @@ test_new_dotfiles_adds_catalog_files_with_the_modes_they_have() {
   home_file "$code" $'{\n  "editor.fontSize": 13\n}\n'
   chmod 700 "$HOME/.ssh" "$HOME/Library" "$HOME/Library/Application Support"
   chmod 600 "$HOME/.ssh/config"
-  modes=$(cd "$HOME" && find .ssh .config/ghostty Library -exec stat -f '%Lp %N' {} +)
+  modes=$(added_modes)
   run_tty m m m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── 1 of 3 · ~/.ssh/config · Not in state" "── 2 of 3 · ~/.config/ghostty/config" "── 3 of 3 · ~/$code" "Changes applied"
   assert_not_contains "$out" "Adding it puts"
   assert_clean
-  [[ $(cd "$HOME" && find .ssh .config/ghostty Library -exec stat -f '%Lp %N' {} +) == "$modes" ]] || fail "the modes were $modes"
+  [[ $(added_modes) == "$modes" ]] || fail "the modes were $modes, and are $(added_modes)"
   for file in "home/private_dot_ssh/private_config:.ssh/config" "home/dot_config/ghostty/config:.config/ghostty/config" \
     "home/private_Library/private_Application Support/Code/User/settings.json:$code"; do
     cmp <(in_repo "${file%%:*}") "$HOME/${file#*:}" || fail "the state repo's ${file%%:*} differs"
