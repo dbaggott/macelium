@@ -129,8 +129,8 @@ func saveLocal(path, lines, last string) error {
 // NewFile is a file on this Mac that the state repo lacks, as the last full
 // Check read it.
 type NewFile struct {
-	// Content is the file's, without its trailing newlines.
-	Content string
+	// Shown is what its screen shows of it (shownText).
+	Shown string
 	// Loader names what adding it puts at its end to load its .local file, or
 	// is "" for nothing, and KeepsIdentity is whether that file gets this Mac's
 	// git name or email.
@@ -139,6 +139,8 @@ type NewFile struct {
 	// Unscanned is whether gitleaks could not scan it.
 	Unscanned bool
 
+	// The file's text, without its trailing newlines.
+	content string
 	state   string
 	secrets []int
 	// The targets to write once it is added.
@@ -175,20 +177,15 @@ func (c *Component) NewFile(target string) (NewFile, bool) {
 // isNew reports whether an item is a file the state repo lacks.
 func isNew(item component.Item) bool { return item.Kind == component.Unlisted }
 
-// findNew returns the files looked for that this Mac has and chezmoi neither
+// findUnmanaged returns those of rels, files from the home directory, that this Mac has and chezmoi neither
 // manages nor is told to ignore, as differs, the IDs chezmoi status lists,
 // managed, the files and symlinks it manages, and chezmoi itself say. What is in
-// a folder that is a symlink or an external of chezmoi's is not new either.
-func findNew(env *component.Env, differs map[string]bool, managed []string) ([]string, error) {
+// a folder that is a symlink or an external of chezmoi's is managed too.
+func findUnmanaged(env *component.Env, rels []string, differs map[string]bool, managed []string) ([]string, error) {
 	var found []string
-	if env.Repo == "" {
-		return nil, nil
-	}
-	for _, a := range lookedFor {
-		for _, f := range a.files {
-			if paths.IsFile(filepath.Join(env.Home, f.path)) && !differs[targetID(f.path)] && !within(managed, f.path) {
-				found = append(found, f.path)
-			}
+	for _, rel := range rels {
+		if paths.IsFile(filepath.Join(env.Home, rel)) && !differs[targetID(rel)] && !within(managed, rel) {
+			found = append(found, rel)
 		}
 	}
 	if len(found) == 0 {
@@ -253,7 +250,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 		it.Source = filepath.Join(in, source)
 	}
 	f.targets = targets
-	it.Secrets, it.SecretsMove = shortened(f.Content, f.secrets), movable
+	it.Secrets, it.SecretsMove = shortened(f.content, f.secrets), movable
 	c.newFiles[target], c.snapshot[target] = f, f.state
 	return it, mac, nil
 }
@@ -294,13 +291,14 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 	}
 	f.state = fileState(info.Mode(), live)
 	local := localOf(rel)
-	f.Content = strings.TrimRight(string(live), "\n")
-	move, fixed, scanErr := findSecrets(local.syntax, f.Content)
+	f.Shown = shownText(live)
+	f.content = strings.TrimRight(string(live), "\n")
+	move, fixed, scanErr := findSecrets(local.syntax, f.content)
 	f.Unscanned = scanErr != nil
 	f.secrets = append(move, fixed...)
 	slices.Sort(f.secrets)
 	movable = len(fixed) == 0 && local.path != ""
-	if local.loadedBy(f.Content) != f.Content {
+	if local.loadedBy(f.content) != f.content {
 		f.Loader = local.loader()
 	}
 
@@ -309,8 +307,8 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		content string
 		local   string
 	}{
-		{&f.whole, f.Content, ""},
-		{&f.moved, splitLines(true, f.secrets, local.syntax, f.Content), splitLines(false, f.secrets, local.syntax, f.Content)},
+		{&f.whole, f.content, ""},
+		{&f.moved, splitLines(true, f.secrets, local.syntax, f.content), splitLines(false, f.secrets, local.syntax, f.content)},
 	} {
 		source := local.loadedBy(v.content)
 		written, template := source, rel == gitconfigPath && identityData(env.Repo)

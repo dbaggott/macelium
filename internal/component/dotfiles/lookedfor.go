@@ -2,6 +2,7 @@ package dotfiles
 
 import (
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -38,21 +39,21 @@ type dotLocal struct {
 	syntax      syntax
 }
 
-// lookedFor is the catalog: files that hold settings someone would want on every
+// lookedFor is the built-in part of the catalog: files that hold settings someone would want on every
 // Mac, and neither credentials nor one Mac's state. testdata/sources.tsv says
 // where each path was checked.
 var lookedFor = []app{
-	{"zsh", []dotfile{startup(".zshenv"), startup(".zprofile"), startup(".zshrc"), startup(".zlogin"), startup(".zlogout")}},
-	{"bash", []dotfile{startup(".bashrc"), startup(".bash_profile"), startup(".bash_login"), startup(".profile"), startup(".bash_logout")}},
+	{"Zsh", []dotfile{startup(".zshenv"), startup(".zprofile"), startup(".zshrc"), startup(".zlogin"), startup(".zlogout")}},
+	{"Bash", []dotfile{startup(".bashrc"), startup(".bash_profile"), startup(".bash_login"), startup(".profile"), startup(".bash_logout")}},
 	{"Readline", plain(".inputrc")},
 	{"fish", plain(".config/fish/config.fish")},
-	{"git", append(
+	{"Git", append(
 		[]dotfile{{gitconfigPath, dotLocal{".gitconfig.local", "[include]\n\tpath = ~/.gitconfig.local", gitconfigSyntax}}},
 		plain(".config/git/ignore", ".config/git/attributes")...,
 	)},
 	{"Tig", plain(".tigrc")},
 	{"lazygit", plain("Library/Application Support/lazygit/config.yml", ".config/lazygit/config.yml")},
-	{"ssh", plain(".ssh/config")},
+	{"SSH", plain(".ssh/config")},
 	{"Ghostty", plain(
 		".config/ghostty/config.ghostty", ".config/ghostty/config",
 		"Library/Application Support/com.mitchellh.ghostty/config.ghostty", "Library/Application Support/com.mitchellh.ghostty/config",
@@ -109,6 +110,30 @@ func plain(paths ...string) []dotfile {
 		files[i].path = path
 	}
 	return files
+}
+
+// BuiltInApp is an app of the built-in catalog, with its files' paths from the
+// home directory.
+type BuiltInApp struct {
+	Name  string
+	Files []string
+}
+
+// BuiltIn returns the built-in catalog.
+func BuiltIn() []BuiltInApp {
+	apps := make([]BuiltInApp, len(lookedFor))
+	for i, a := range lookedFor {
+		apps[i].Name = a.name
+		for _, f := range a.files {
+			apps[i].Files = append(apps[i].Files, f.path)
+		}
+	}
+	return apps
+}
+
+// IsBuiltIn reports whether the built-in catalog has the file rel.
+func IsBuiltIn(rel string) bool {
+	return slices.ContainsFunc(BuiltIn(), func(a BuiltInApp) bool { return slices.Contains(a.Files, rel) })
 }
 
 // localOf returns the .local file of the file rel, with no path when it has

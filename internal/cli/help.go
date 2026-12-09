@@ -37,7 +37,7 @@ Commands:
   setup      Find or create your state repo, and connect this Mac to it
   diff       Show how this Mac differs from your state repo
   resolve    Resolve differences between this Mac and your state repo
-  config     Show or set this Mac's own settings
+  config     Show or change macelium's settings, and the files it looks for
   help       Show the help for macelium or one of its commands
 
 Options:
@@ -103,12 +103,15 @@ removes nothing you didn't choose to remove. It needs a terminal.
 Options:
   -h, --help  Show this help
 `,
-	"config": `Show or set this Mac's own settings, kept in ~/.config/macelium/config. With
-no arguments, list each setting, its value and where the value comes from.
-With <setting>, show that one; with <value> too, set it, or with default,
-remove it from the file so it takes its default. A bad line in the file is
-reported, and exits 1 unless a value was set. Settings for every Mac are in
-the state repo's macelium.conf.
+	"config": `Show or change macelium's settings. With no arguments, list this Mac's own
+settings, each with its value and where the value comes from, how much this Mac
+ignores, and how many files you added to the catalog, which is in the state
+repo.
+
+This Mac's settings are kept in ~/.config/macelium/config. With <setting>, show
+that one; with <value> too, set it, or with default, remove it from the file so
+it takes its default. A bad line in the file is reported, and exits 1 unless a
+value was set. The state repo's macelium.conf has settings of its own.
 
 Settings:
   schedule  When the background drift check runs: every <N>h, N from 1 to
@@ -119,6 +122,21 @@ macelium config ignored lists what this Mac ignores, kept in
 ~/.config/macelium/ignored, and the tools mise's config.local.toml disables.
 On a terminal it is a checklist: what you uncheck is shown again by diff and
 resolve.
+
+The catalog is the files macelium looks for, to offer those the state repo
+lacks:
+
+  macelium config catalog                 List the files you added, and the
+                                          built-in ones
+  macelium config catalog add <path>      Add a file to the catalog, and stop
+                                          ignoring it on this Mac
+  macelium config catalog remove <path>   Remove one you added
+
+add and remove commit and push the list of files you added, .macelium-catalog
+in the state repo, and nothing else: macelium resolve is what adds the files
+themselves. While the state repo has a file, it keeps syncing, whatever the
+catalog says. Once you have removed a file from both, resolve offers to remove
+it from each Mac that still has it.
 
 Options:
   -h, --help  Show this help

@@ -56,7 +56,7 @@ func TestLooksForTheSettingsOfCommonTools(t *testing.T) {
 	if len(names) < 40 || len(names) > 50 {
 		t.Errorf("%d tools", len(names))
 	}
-	for _, name := range []string{"zsh", "bash", "fish", "git", "ssh", "Ghostty", "Starship", "direnv", "btop", "VS Code", "Claude Code", "mise"} {
+	for _, name := range []string{"Zsh", "Bash", "fish", "Git", "SSH", "Ghostty", "Starship", "direnv", "btop", "VS Code", "Claude Code", "mise"} {
 		if !slices.Contains(names, name) {
 			t.Errorf("%s is missing", name)
 		}

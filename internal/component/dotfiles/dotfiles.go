@@ -68,6 +68,9 @@ type Component struct {
 	// that chezmoi never wrote has to keep, by target, once a full Check read them.
 	newFiles map[string]NewFile
 	taking   map[string]Taking
+	// The files no longer tracked, by target, with what their screens show once
+	// a full Check read them.
+	untracked map[string]string
 }
 
 var (
@@ -221,7 +224,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
 	c.unwritten = map[string]bool{}
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
-	c.snapshot = map[string]string{}
+	c.snapshot, c.untracked = map[string]string{}, map[string]string{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	c.withFiles, c.removableErr = map[string]bool{}, nil
 	ignoring, err := apps.IgnoredFiles(env)
@@ -346,13 +349,40 @@ func (c *Component) Check(env *component.Env, full bool) {
 		}
 	}
 	targets := len(shown)
-	found, err := findNew(env, differs, files)
+	// What the checkout has says what is shared, and the catalog only where else
+	// to look.
+	var looked, retired []string
+	if env.Repo != "" {
+		list, err := ReadList(env.Repo)
+		if err != nil {
+			c.chezmoi.Fail(err.Error())
+			return
+		}
+		for _, a := range BuiltIn() {
+			looked = append(looked, a.Files...)
+		}
+		looked, retired = append(looked, list.Added()...), list.retired()
+	}
+	found, err := findUnmanaged(env, slices.Concat(looked, retired), differs, files)
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
 		return
 	}
 	for _, rel := range found {
 		skip := ignoring[filepath.Join(env.Home, rel)]
+		if slices.Contains(retired, rel) {
+			it, here, there, err := c.inspectUntracked(env, rel, full && !skip)
+			if err != nil {
+				c.chezmoi.Fail(err.Error())
+				return
+			}
+			if skip {
+				here.Exception = &component.Exception{As: component.AsIgnored}
+			}
+			mac, repo = append(mac, here), append(repo, there)
+			shown = append(shown, component.Shown{ID: it.Key, Item: it})
+			continue
+		}
 		it, here, err := c.inspectNew(env, rel, full && !skip)
 		if err != nil {
 			c.chezmoi.Fail(err.Error())
