@@ -454,7 +454,7 @@ jobs:
       # Each bootstrap step's output goes to its log, not the job's.
       - name: Print the setup log
         if: failure()
-        run: cat ~/Library/Logs/macelium-setup.log
+        run: cat ~/Library/Logs/macelium/setup.log
 
   # install.sh, then install.sh with no argument, on one runner, since the
   # second starts from the chezmoi config the first leaves.
@@ -658,7 +658,7 @@ jobs:
       # Each bootstrap step's output goes to its log, not the job's.
       - name: Print the setup log
         if: failure()
-        run: cat ~/Library/Logs/macelium-setup.log
+        run: cat ~/Library/Logs/macelium/setup.log
 
   ci-required:
     needs: [static, go-tests, shell-tests, e2e-bootstrap, e2e-install]

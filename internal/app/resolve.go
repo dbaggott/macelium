@@ -19,7 +19,7 @@ import (
 )
 
 func (s *Session) resolveLog() string {
-	return filepath.Join(s.home, "Library/Logs/macelium-resolve.log")
+	return filepath.Join(s.logsDir(), "resolve.log")
 }
 
 // interactive runs a command on the terminal, which its prompts need, and

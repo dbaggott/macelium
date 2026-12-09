@@ -300,8 +300,8 @@ test_diff_notify_changes_nothing_macelium_writes() {
   local old_check
   old_check=$(date -u -v-3d +%Y-%m-%dT%H:%M:%SZ)
   echo "$old_check" >"$HOME/.local/state/macelium/last-check"
-  mkdir -p "$HOME/Library/Logs"
-  echo earlier >"$HOME/Library/Logs/macelium-resolve.log"
+  mkdir -p "$HOME/Library/Logs/macelium"
+  echo earlier >"$HOME/Library/Logs/macelium/resolve.log"
   # A hook missing and one changed, which the guard check reports.
   local hooks
   hooks=$(git -C "$state" rev-parse --path-format=absolute --git-common-dir)/hooks
@@ -358,7 +358,7 @@ test_triage_asks_a_sections_question_again_on_an_answer_it_does_not_know_then_as
   assert_order "$out" "1 file differs · 1 Homebrew upgrade" "choose one first: ↑↓ or a letter" "✔ Update this Mac from state" \
     "── Homebrew upgrades (1) " "Formulae:" "    hello" "✔ Upgrade it" \
     "Update this Mac from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Go ahead?" "Changes applied"
-  assert_order "$HOME/Library/Logs/macelium-resolve.log" "Homebrew upgrades (1): Upgrade it" "brew brew:formula:hello" "Decisions:" "Go ahead? yes"
+  assert_order "$HOME/Library/Logs/macelium/resolve.log" "Homebrew upgrades (1): Upgrade it" "brew brew:formula:hello" "Decisions:" "Go ahead? yes"
   assert_not_contains "$out" "upgrades run with"
 }
 
@@ -562,7 +562,7 @@ test_triage_asks_before_upgrading_when_every_item_offers_only_skip() {
   run_tty --after "Upgrade it" s -- "$tool" resolve
   assert_status 0
   assert_order "$out" "(skipped)" "✔ Skip for now" "No changes made."
-  assert_order "$HOME/Library/Logs/macelium-resolve.log" "Homebrew upgrades (1): Skip for now" "Outcome: no changes made."
+  assert_order "$HOME/Library/Logs/macelium/resolve.log" "Homebrew upgrades (1): Skip for now" "Outcome: no changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" " install"
@@ -583,7 +583,7 @@ test_triage_go_ahead_has_no_default_so_a_stray_enter_answers_nothing() {
   assert_order "$out" "✔ Update this Mac from state" "Go ahead?" "choose one first: ↑↓ or a letter" "No changes made."
   assert_not_contains "$out" "✔ Go ahead"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
-  assert_contains "$HOME/Library/Logs/macelium-resolve.log" "Go ahead? no answer"
+  assert_contains "$HOME/Library/Logs/macelium/resolve.log" "Go ahead? no answer"
 }
 
 # The upgrades are listed a line each, with the versions brew outdated
@@ -640,8 +640,8 @@ test_resolve_stops_before_anything_when_github_would_refuse_the_push() {
   head=$(git -C "$state" rev-list --count HEAD)
   [[ $head == 1 ]] || fail "the checkout has $head commits"
   [[ $(remote_commits) == 1 ]] || fail "it pushed"
-  assert_contains "$HOME/Library/Logs/macelium-resolve.log" "Stopped: github.com/example/state won't accept macelium's pushes to $branch"
-  assert_contains "$HOME/Library/Logs/macelium-resolve.log" "  • $branch requires a pull request (branch protection)."
+  assert_contains "$HOME/Library/Logs/macelium/resolve.log" "Stopped: github.com/example/state won't accept macelium's pushes to $branch"
+  assert_contains "$HOME/Library/Logs/macelium/resolve.log" "  • $branch requires a pull request (branch protection)."
 }
 
 test_resolve_says_nothing_of_a_push_check_that_cannot_run() {

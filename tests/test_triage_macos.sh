@@ -271,8 +271,8 @@ test_triage_macos_reports_a_local_value_it_cannot_remove_after_the_push() {
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac speed int 5\nsetting com.example.mac other int 1' ]] || fail "macos.sh: $(cat "$state/macos.sh")"
   assert_contains "$out" "left undecided: com.example.mac speed: 5 → 3"
   [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
-  assert_contains "$HOME/Library/Logs/macelium-resolve.log" "Not removed: macos macos:com.example.mac:speed — $(local_list): line 1 declares com.example.mac speed and more"
-  assert_not_contains "$HOME/Library/Logs/macelium-resolve.log" "5 → 3"
+  assert_contains "$HOME/Library/Logs/macelium/resolve.log" "Not removed: macos macos:com.example.mac:speed — $(local_list): line 1 declares com.example.mac speed and more"
+  assert_not_contains "$HOME/Library/Logs/macelium/resolve.log" "5 → 3"
   run diff
   assert_status 2
   assert_contains "$out" "com.example.mac speed: 5 → 3"
@@ -287,9 +287,9 @@ test_triage_macos_restores_nothing_for_a_local_value_it_cannot_remove_when_the_e
   assert_status 0
   assert_contains "$out" "Not removed: com.example.mac speed: 5 → 3"
   assert_contains "$out" "left undecided: com.example.mac speed: 5 → 3"
-  assert_order "$HOME/Library/Logs/macelium-resolve.log" "Not removed: macos macos:com.example.mac:speed — " \
+  assert_order "$HOME/Library/Logs/macelium/resolve.log" "Not removed: macos macos:com.example.mac:speed — " \
     "Left undecided: macos macos:com.example.mac:speed"
-  assert_not_contains "$HOME/Library/Logs/macelium-resolve.log" "5 → 3"
+  assert_not_contains "$HOME/Library/Logs/macelium/resolve.log" "5 → 3"
   assert_not_contains "$STUB_LOG" "defaults write com.example.mac speed"
   [[ $(cat "$(local_list)") == 'setting com.example.mac speed int 3; setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
 }

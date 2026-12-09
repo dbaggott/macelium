@@ -13,6 +13,18 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.70.0
+
+- `macelium config catalog add` refuses the files macelium keeps for this Mac:
+  everything in `~/.config/macelium/` except `config`, in
+  `~/.local/state/macelium/` and in `~/Library/Logs/macelium/`, and
+  `~/.config/mise/config.local.toml`. It also refuses a file in the state repo's
+  checkout, or in any clone in `~/.local/share/macelium/`.
+- The logs move into one folder: `~/Library/Logs/macelium-resolve.log`,
+  `macelium-setup.log` and `macelium-drift.log` are now `resolve.log`,
+  `setup.log` and `drift.log` in `~/Library/Logs/macelium/`. The old logs are
+  left where they are, and can be deleted.
+
 ## 0.69.0
 
 - Before macelium replaces, edits or removes a file in your home folder, it

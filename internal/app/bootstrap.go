@@ -16,8 +16,14 @@ import (
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
+// logsDir returns the folder of macelium's logs. The Homebrew formula's
+// service names the drift log in it separately.
+func (s *Session) logsDir() string {
+	return filepath.Join(s.home, "Library/Logs/macelium")
+}
+
 func (s *Session) setupLog() string {
-	return filepath.Join(s.home, "Library/Logs/macelium-setup.log")
+	return filepath.Join(s.logsDir(), "setup.log")
 }
 
 // loadSettings reads the settings lists, or returns why it can't.

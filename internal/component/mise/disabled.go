@@ -18,7 +18,7 @@ const disableTools = "settings.disable_tools"
 // Disabled returns the tools that disable_tools in this Mac's own config
 // turns off.
 func Disabled(home string) ([]string, error) {
-	path := localConfig(home)
+	path := LocalConfig(home)
 	if !paths.Exists(path) {
 		return nil, nil
 	}
@@ -49,7 +49,7 @@ func Enable(rec *history.Record, home string, tools []string) error {
 // setDisabled has mise edit disable_tools, how being its flag for the edit, in
 // this Mac's own config, which it creates, with LocalFileMode.
 func setDisabled(rec *history.Record, home, how string, tools []string) error {
-	path := localConfig(home)
+	path := LocalConfig(home)
 	if err := rec.SaveFile(path); err != nil {
 		return err
 	}

@@ -13,9 +13,9 @@ set_up_mac() {
   git init -q "$clone"
   git -C "$clone" remote add origin https://github.com/Me/macelium-state.git
   chezmoi_config "$clone/home"
-  mkdir -p "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs"
+  mkdir -p "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs/macelium"
   touch "$HOME/.config/chezmoi/chezmoistate.boltdb" "$HOME/.config/macelium/config" "$HOME/.local/state/macelium/last-check" \
-    "$HOME/Library/Logs/macelium-resolve.log" "$HOME/Library/Logs/other.log" "$HOME/.zshrc"
+    "$HOME/Library/Logs/macelium/resolve.log" "$HOME/Library/Logs/other.log" "$HOME/.zshrc"
 }
 
 # Takes the line to type, then the script's arguments.

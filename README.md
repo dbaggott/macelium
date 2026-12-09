@@ -184,7 +184,7 @@ None of these choices take effect until you confirm the summary at the end, and 
 
 Before macelium replaces, edits or removes a file in your home folder, it saves a copy on this Mac, in `~/.local/state/macelium/history/<date and time>/files/`, at the same path as in your home folder. That covers dotfiles and folders of them, `Brewfile.local`, `macos.local.sh`, what you ignore, `~/.config/macelium/config`, your mise config, and chezmoi's config when `resolve` regenerates it. A copy is kept only when the file then changed, and the command ends by saying where. To get one back, copy it from there. Copies are never committed, and are deleted after 30 days. If a copy can't be saved, the file is left as it is and listed as failed. What chezmoi scripts and app hooks change isn't copied, nor is what a tool keeps about its own work, such as chezmoi's state file.
 
-Before the summary, macelium checks that macOS lets your terminal change the apps you chose to have Homebrew take over. If not, grant it App Management, or skip those apps. One question can come after the summary: when this Mac's copy of an app looks like the same version as Homebrew's, `resolve` has Homebrew take it over without asking, and if Homebrew refuses, asks then whether to replace it, ignore it or skip it. Each run's decisions and output are logged to `~/Library/Logs/macelium-resolve.log`.
+Before the summary, macelium checks that macOS lets your terminal change the apps you chose to have Homebrew take over. If not, grant it App Management, or skip those apps. One question can come after the summary: when this Mac's copy of an app looks like the same version as Homebrew's, `resolve` has Homebrew take it over without asking, and if Homebrew refuses, asks then whether to replace it, ignore it or skip it. Each run's decisions and output are logged to `~/Library/Logs/macelium/resolve.log`.
 
 To undo an Ignore, run `macelium config ignored`, which lists everything this Mac ignores, uncheck what you want shown again, and run `macelium resolve`. Adding a package from this Mac also stops ignoring its tap.
 
@@ -199,7 +199,7 @@ macelium config catalog add ~/bin/backup.sh
 macelium resolve
 ```
 
-* **`add`** puts the file's path on a list in your state repo, so every Mac connected to it looks for the file, and stops ignoring the file on this Mac. `resolve` then offers the file as it does any other `macelium-state` doesn't have. Add files one at a time, not a folder. A file outside your home folder, a `.local` file such as `~/.zshrc.local`, and chezmoi's own config can't be added.
+* **`add`** puts the file's path on a list in your state repo, so every Mac connected to it looks for the file, and stops ignoring the file on this Mac. `resolve` then offers the file as it does any other `macelium-state` doesn't have. Add files one at a time, not a folder. A file outside your home folder, a `.local` file such as `~/.zshrc.local`, chezmoi's own config, and the files macelium keeps for this Mac can't be added: those in `~/.config/macelium/` other than `config`, `~/.local/state/macelium/` and `~/Library/Logs/macelium/`, and your mise `config.local.toml`. Nor can a file in the state repo's checkout, or in any clone in `~/.local/share/macelium/`, where `setup` puts them.
 * **`remove`** takes a path you added off the list. A file `macelium-state` has keeps syncing. Once it's gone from there too, `resolve` says the file is no longer tracked on each Mac that still has it, and offers to remove it from that Mac or ignore it. Built-in files can't be removed from the catalog: ignore one in `resolve` instead.
 
 Both commit and push the list alone, scanned for secrets but not shown for review. If the push fails, the commit is undone. With commits that aren't pushed yet, run `macelium resolve` first.
@@ -220,8 +220,8 @@ The background Homebrew service runs on the hour and triggers `macelium diff --n
 
 * **Change the schedule:** Run `macelium config schedule every 2h` (1–24 hours) or `macelium config schedule daily 9` (0–23 in local time). Reset with `macelium config schedule default`.
 * **Sync the schedule across Macs:** Run `macelium config catalog add ~/.config/macelium/config`, then add the file to your state repo in `macelium resolve`. A later change on one Mac shows up as a dotfile difference in `resolve`.
-* **Notifications:** They come from Macelium, and each replaces the last. macOS asks once whether to allow them, at the end of `macelium setup` or your next `macelium resolve`. Until then they come from Script Editor. Turn them on or off in **System Settings > Notifications > Macelium**. While they're off, macelium posts nothing, the log line in `~/Library/Logs/macelium-drift.log` has `notified=off`, and `diff`, `resolve` and `setup` tell you.
-* **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium-drift.log` without firing a notification. If nothing else failed, the check doesn't count as done, so macelium checks again at the next hour.
+* **Notifications:** They come from Macelium, and each replaces the last. macOS asks once whether to allow them, at the end of `macelium setup` or your next `macelium resolve`. Until then they come from Script Editor. Turn them on or off in **System Settings > Notifications > Macelium**. While they're off, macelium posts nothing, the log line in `~/Library/Logs/macelium/drift.log` has `notified=off`, and `diff`, `resolve` and `setup` tell you.
+* **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium/drift.log` without firing a notification. If nothing else failed, the check doesn't count as done, so macelium checks again at the next hour.
 
 ---
 

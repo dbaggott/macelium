@@ -11,6 +11,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
@@ -113,7 +114,7 @@ func Label(item component.Ignored) string {
 
 // File returns the path of the record.
 func File(home string) string {
-	return filepath.Join(home, ".config/macelium/ignored")
+	return filepath.Join(paths.MaceliumConfig(home), "ignored")
 }
 
 // Read returns the items the record holds, in its order, none without a

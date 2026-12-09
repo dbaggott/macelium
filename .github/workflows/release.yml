@@ -197,8 +197,8 @@ jobs:
               cron "@hourly"
               run_at_load false
               environment_variables PATH: std_service_path_env
-              log_path "#{Dir.home}/Library/Logs/macelium-drift.log"
-              error_log_path "#{Dir.home}/Library/Logs/macelium-drift.log"
+              log_path "#{Dir.home}/Library/Logs/macelium/drift.log"
+              error_log_path "#{Dir.home}/Library/Logs/macelium/drift.log"
             end
 
             test do

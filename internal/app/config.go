@@ -32,7 +32,7 @@ var configSettings = []localconfig.Setting{
 const resetWord = "default"
 
 func (s *Session) configFile() string {
-	return filepath.Join(s.home, ".config/macelium/config")
+	return filepath.Join(paths.MaceliumConfig(s.home), "config")
 }
 
 func (s *Session) lastCheckFile() string {
