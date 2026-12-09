@@ -167,7 +167,7 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 
 `macelium config catalog` lists every path. The built-in ones leave out files meant for credentials or for one Mac's state, and whole folders. For each file it finds, `resolve` offers:
 
-* **Add to `macelium-state`:** Commits it. `~/.gitconfig` and the startup files of zsh and bash then load their `.local` files last, such as `~/.zshrc.local`, for what belongs only on this Mac. `.gitconfig` becomes a template when the state repo has `git_name` and `git_email`, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, a file that other users would get more access to, or a `.gitconfig` whose git name or email can't be kept, can't be added.
+* **Add to `macelium-state`:** Commits it. `~/.gitconfig` and the startup files of zsh and bash then load their `.local` files last, such as `~/.zshrc.local`, for what belongs only on this Mac. When the state repo has `git_name` and `git_email`, the `.gitconfig` it adds has those as its name and email, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, a file that other users would get more access to, or a `.gitconfig` whose git name or email can't be kept, can't be added.
 * **Add to `macelium-state`, with those lines moved to `~/.zshrc.local`**, or the file's own `.local` file: Offered when lines look like secrets and can all be moved safely. They never enter the state repo.
 * **Add to `macelium-state`, including those lines:** The commit's review lists them, and defaults to no. Their gitleaks fingerprints go into `.gitleaksignore`.
 * **Ignore on this Mac:** Stops suggesting it.
@@ -240,7 +240,7 @@ apps/<app>/          Per-app hooks, file watches, manual steps, and drift script
 
 ### Shared values and local ones
 
-* **Shared across Macs:** Values every Mac shares — such as your git identity (`git_name` and `git_email`) — live in `home/.chezmoidata.toml` (populated by `macelium setup`) and render into templates like `dot_gitconfig.tmpl`.
+* **Shared across Macs:** Values every Mac shares — such as your git identity (`git_name` and `git_email`) — live in `home/.chezmoidata.toml` (populated by `macelium setup`). They are the author of macelium's commits to the state repo, and the name and email of the `~/.gitconfig` that `resolve` adds.
 * **Local dotfile lines:** Keep work identities or machine-specific shell tweaks out of git in a `.local` file, such as `~/.gitconfig.local` or `~/.zshrc.local`. `~/.gitconfig` has one, and so does each startup file of zsh (`.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout`) and bash (`.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.bash_logout`). Adding one of these files to the state repo with `resolve` makes it load its `.local` file.
 * **This Mac only:** Packages and settings unique to one machine live under `~/.config/macelium/` and never enter the state repo: `Brewfile.local` adds packages, `macos.local.sh` gives settings this Mac's own values, and `ignored` lists what macelium ignores on this Mac (see [Configuration reference](#configuration-reference)).
 

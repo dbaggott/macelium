@@ -25,20 +25,12 @@ var (
 	emailKey   = regexp.MustCompile(`^[[:space:]]*email[[:space:]]*=`)
 )
 
-// gitconfigTemplate returns a gitconfig as a chezmoi template: its [user]
-// name and email read the state repo's values, any {{ in it stays literal,
-// and it loads ~/.gitconfig.local last.
-func gitconfigTemplate(content string) string {
-	return gitconfigWith(content, "{{ .git_name }}", "{{ .git_email }}", `{{ "{{" }}`)
-}
-
-// gitconfigWith returns a gitconfig with its [user] name and email, and any {{,
-// replaced, and loading ~/.gitconfig.local last.
-func gitconfigWith(content, name, email, braces string) string {
+// gitconfigWith returns a gitconfig with its [user] name and email replaced,
+// and loading ~/.gitconfig.local last.
+func gitconfigWith(content, name, email string) string {
 	var out []string
 	user := false
 	for _, line := range strings.Split(content, "\n") {
-		line = strings.ReplaceAll(line, "{{", braces)
 		lower := strings.ToLower(line)
 		switch {
 		case sectionHeader.MatchString(line):
@@ -150,13 +142,10 @@ type NewFile struct {
 	whole   addedFile
 }
 
-// addedFile is a new file as it goes into the state repo, as a chezmoi template
-// or not, and what its .local file gets: the lines moved, and what keeps the git
-// identity.
+// addedFile is a new file as it goes into the state repo, and what its .local
+// file gets: the lines moved, and what keeps the git identity.
 type addedFile struct {
-	source          string
-	template        bool
-	local, identity string
+	source, local, identity string
 }
 
 // asFile returns text, what goes into the state repo, as a file: live, this
@@ -293,11 +282,12 @@ func closestSource(env *component.Env, rel string) (source, managed string) {
 	return sourceDir(env.Repo), ""
 }
 
-// identityData reports whether the state repo's chezmoi data has the git name
-// and email a gitconfig template reads.
-func identityData(repo string) bool {
+// identityData returns the git name and email in the state repo's chezmoi data,
+// which a gitconfig it adds gets, and whether it has both.
+func identityData(repo string) (name, email string, ok bool) {
 	data := staterepo.ChezmoiData(repo)
-	return staterepo.ChezmoiString(data, "git_name") != "" && staterepo.ChezmoiString(data, "git_email") != ""
+	name, email = staterepo.ChezmoiString(data, "git_name"), staterepo.ChezmoiString(data, "git_email")
+	return name, email, name != "" && email != ""
 }
 
 // readNew reads a file the state repo lacks, and works out how it goes into
@@ -337,23 +327,20 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		{&f.moved, splitLines(true, f.secrets, local.syntax, f.content), splitLines(false, f.secrets, local.syntax, f.content)},
 	} {
 		source := local.loadedBy(v.content)
-		written, template := source, rel == gitconfigPath && identityData(env.Repo)
-		if template {
-			source = gitconfigTemplate(v.content)
-			// This Mac's own chezmoi config can change the data.
-			data, _ := run.Output("chezmoi", "data", "--format", "json")
-			written = gitconfigWith(v.content, staterepo.ChezmoiString(data, "git_name"), staterepo.ChezmoiString(data, "git_email"), "{{")
-		}
-		*v.to = addedFile{source: asFile(source, live), template: template, local: v.local}
 		if rel != gitconfigPath {
+			*v.to = addedFile{source: asFile(source, live), local: v.local}
 			continue
 		}
+		if name, email, ok := identityData(env.Repo); ok {
+			source = gitconfigWith(v.content, name, email)
+		}
+		*v.to = addedFile{source: asFile(source, live), local: v.local}
 		text, err := component.ReadText(filepath.Join(env.Home, local.path))
 		if err != nil {
 			return f, false, false, err
 		}
 		var kept bool
-		if v.to.identity, kept, err = keepIdentity(env.Home, written, withLines(text, v.local)); err != nil {
+		if v.to.identity, kept, err = keepIdentity(env.Home, source, withLines(text, v.local)); err != nil {
 			return f, false, false, err
 		}
 		changesIdentity = changesIdentity || !kept
