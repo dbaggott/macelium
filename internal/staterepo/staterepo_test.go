@@ -460,6 +460,36 @@ func TestRunTakesWhatTheWriterChanged(t *testing.T) {
 	}
 }
 
+// A writer that commits stops the change set, which names its commit and says
+// whether the upstream has it.
+func TestRunStopsAWriterThatCommits(t *testing.T) {
+	for _, pushed := range []bool{false, true} {
+		root, _ := sandbox(t)
+		c, err := Open(&fakeUI{}, root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = c.Run(func(root string) error {
+			write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
+			git(t, root, "commit", "-qam", "the writer's commit")
+			if pushed {
+				git(t, root, "push", "-q")
+			}
+			return nil
+		})
+		var committed *CommittedError
+		if !errors.As(err, &committed) {
+			t.Fatalf("pushed %v: %v", pushed, err)
+		}
+		if len(committed.Commits) != 1 || !strings.HasSuffix(committed.Commits[0], " the writer's commit") || committed.Pushed != pushed {
+			t.Errorf("pushed %v: %+v", pushed, committed)
+		}
+		if got := c.Paths(); len(got) != 0 {
+			t.Errorf("pushed %v: paths %q", pushed, got)
+		}
+	}
+}
+
 // A finding stops the commit; the fingerprint remedy adds .gitleaksignore
 // to the same commit.
 func TestAFindingStopsTheCommitUntilItsFingerprintJoinsIt(t *testing.T) {

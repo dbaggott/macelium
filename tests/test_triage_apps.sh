@@ -276,7 +276,7 @@ test_triage_apps_adopts_a_listed_target_for_all_macs_with_the_apps_adopt() {
     "Update state from this Mac  m" "Skip for now  s"
   assert_contains "$STUB_LOG" "adopt ~/.config/app/greeting"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
-  assert_not_contains "$STUB_LOG" "re-add"
+  assert_not_contains "$STUB_LOG" "chezmoi add"
   [[ $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD) == config ]] ||
     fail "the commit holds: $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)"
 }
