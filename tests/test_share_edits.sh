@@ -281,5 +281,7 @@ test_share_edits_commits_nothing_when_an_edit_by_hand_is_declined() {
 }
 
 test_share_edits_no_code_runs_re_add() {
-  [[ -z $(grep -rn 're-add' "$root/internal" --include='*.go') ]] || fail "$(grep -rn 're-add' "$root/internal" --include='*.go')"
+  local found
+  found=$(grep -rn 're-add' "$root/internal" --include='*.go')
+  [[ -z $found ]] || fail "$found"
 }

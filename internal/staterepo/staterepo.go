@@ -198,25 +198,24 @@ func (c *ChangeSet) Run(write func(root string) error) error {
 	}
 	werr := write(c.Root)
 	after, err := changed(c.Root)
-	if err != nil {
-		return err
-	}
-	dirty := map[string]bool{}
-	for _, p := range before {
-		dirty[p] = true
-	}
-	var paths []string
-	for _, p := range after {
-		if !dirty[p] {
-			paths = append(paths, p)
+	if err == nil {
+		dirty := map[string]bool{}
+		for _, p := range before {
+			dirty[p] = true
 		}
+		var paths []string
+		for _, p := range after {
+			if !dirty[p] {
+				paths = append(paths, p)
+			}
+		}
+		c.edited = union(c.edited, paths)
+		c.paths = union(c.paths, paths)
 	}
-	c.edited = union(c.edited, paths)
-	c.paths = union(c.paths, paths)
 	if now := c.head(); now != head {
-		return errors.Join(c.committed(head, now), werr)
+		return errors.Join(c.committed(head, now), werr, err)
 	}
-	return werr
+	return errors.Join(err, werr)
 }
 
 // head returns the commit HEAD names, or "" for none.
