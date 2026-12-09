@@ -72,6 +72,10 @@ jobs:
           go-version-file: .tool-versions
           cache: true
 
+      # Some Go tests run the real chezmoi.
+      - name: Install chezmoi
+        run: brew install chezmoi
+
       - name: Run the Go tests
         timeout-minutes: 10
         run: make gotest

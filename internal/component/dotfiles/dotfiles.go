@@ -58,8 +58,8 @@ type Component struct {
 	unsaved map[string]bool
 	// Whether a stale config is left as it is (LeaveConfig).
 	configLeft bool
-	// The files the state repo lacks, and what each .zshrc or .gitconfig that
-	// chezmoi never wrote has to keep, by target, once a full Check read them.
+	// The files the state repo lacks, and what each file with a .local file
+	// that chezmoi never wrote has to keep, by target, once a full Check read them.
 	newFiles map[string]NewFile
 	taking   map[string]Taking
 }
@@ -122,7 +122,7 @@ func inspect(env *component.Env, line, source string, unwritten bool) (it compon
 	it = component.Item{
 		Component: name, Kind: kind, Key: targetID(target),
 		Current: lastWritten[line[0]], Declared: toApply[line[1]], Source: source,
-		Summary: line, Target: filepath.Join(env.Home, target), Noun: component.File, LocalFile: localFile(target),
+		Summary: line, Target: filepath.Join(env.Home, target), Noun: component.File, LocalFile: localOf(target).shown(),
 	}
 	mac = component.Entry{
 		ID: it.Key, Value: it.Current, Absent: line[1] == 'A', Drifted: true,
@@ -261,7 +261,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			differs[targetID(line[3:])] = true
 			c.differed[target] = true
 			unwritten := chezmoistate.NeverWritten(c.recorded, line[:2], target)
-			if unwritten && companions[line[3:]] != "" && !ignoring[target] && full && paths.IsFile(target) {
+			if unwritten && localOf(line[3:]).path != "" && !ignoring[target] && full && paths.IsFile(target) {
 				t, err := readTaking(env, line[3:], line[1] == 'D')
 				if err != nil {
 					c.chezmoi.Fail(err.Error())
@@ -361,5 +361,8 @@ func (c *Component) Diff(*component.Env) ([]component.Section, []string) {
 
 // targetPath returns the path of an item's target on this Mac.
 func targetPath(env *component.Env, item component.Item) string {
-	return filepath.Join(env.Home, strings.TrimPrefix(item.Key, "dotfile:~/"))
+	return filepath.Join(env.Home, homePath(item))
 }
+
+// homePath returns the path of an item's target from the home directory.
+func homePath(item component.Item) string { return strings.TrimPrefix(item.Key, "dotfile:~/") }

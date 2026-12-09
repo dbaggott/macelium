@@ -13,6 +13,14 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.64.0
+
+- chezmoi names the source of each new file, so an executable one stays so on
+  your other Macs. A file goes in byte for byte unless macelium changes it: it
+  used to always end in one newline.
+- A file of only blank space, which chezmoi doesn't keep, is no longer offered
+  for the state repo, and one that git ignores is refused.
+
 ## 0.63.0
 
 - `resolve` asks about a `mise` tool once, not once per version. With several
