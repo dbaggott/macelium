@@ -157,13 +157,13 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 
 **A file `macelium-state` doesn't have** is shown whole, or as its size if it isn't text. macelium looks for the files in its catalog: [those you added](#files-of-your-own), and the settings files of common tools:
 
-* **Shells and prompts:** zsh, bash, Readline, fish, Starship and Powerlevel10k.
+* **Shells and prompts:** zsh, bash, Readline, fish, Starship, Powerlevel10k and Atuin.
 * **git and ssh:** `~/.gitconfig`, git's global ignore and attributes files, Tig, lazygit and `~/.ssh/config`.
 * **Terminals:** Ghostty, kitty, Alacritty, WezTerm, tmux and Zellij.
-* **Editors:** Vim, nano, Helix, micro, VS Code, VSCodium, Zed's keymap, IdeaVim and `~/.editorconfig`.
-* **Agent instructions:** Claude Code's `~/.claude/CLAUDE.md`, and those of Codex, Gemini CLI and OpenCode.
-* **Keyboard and windows:** AeroSpace, yabai, skhd and Karabiner-Elements.
-* **Other command-line tools:** mise, direnv, btop, bat, fd, lsd, Yazi, fastfetch, psql, IRB and LLDB.
+* **Editors:** Vim, nano, Helix, micro, VS Code, VSCodium, Cursor, Zed's keymap, IdeaVim and `~/.editorconfig`.
+* **Coding agents:** The instructions of Claude Code (`~/.claude/CLAUDE.md`), Codex, Gemini CLI and OpenCode, and the keybindings of Claude Code and Gemini CLI.
+* **Keyboard and windows:** AeroSpace, yabai, skhd, JankyBorders, Karabiner-Elements and espanso's `default.yml` and `base.yml`.
+* **Other command-line tools:** mise, direnv, btop, bat, fd, ripgrep, eza, lsd, Yazi, fastfetch, Cargo, SQLite, psql, IRB and LLDB.
 
 `macelium config catalog` lists every path. The built-in ones leave out files meant for credentials or for one Mac's state, and whole folders. For each file it finds, `resolve` offers:
 

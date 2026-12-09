@@ -53,7 +53,7 @@ func TestLooksForTheSettingsOfCommonTools(t *testing.T) {
 			}
 		}
 	}
-	if len(names) < 40 || len(names) > 50 {
+	if len(names) < 40 {
 		t.Errorf("%d tools", len(names))
 	}
 	for _, name := range []string{"Zsh", "Bash", "fish", "Git", "SSH", "Ghostty", "Starship", "direnv", "btop", "VS Code", "Claude Code", "mise"} {
@@ -61,8 +61,11 @@ func TestLooksForTheSettingsOfCommonTools(t *testing.T) {
 			t.Errorf("%s is missing", name)
 		}
 	}
-	// One Mac's lines, a git identity nothing keeps, and one Mac's state.
-	never := append(local, ".config/git/config", ".claude/settings.json", ".codex/config.toml", ".claude.json")
+	// One Mac's lines, a git identity nothing keeps, and settings mixed with one
+	// Mac's state or with API keys.
+	never := append(local, ".config/git/config", ".claude/settings.json", ".codex/config.toml", ".claude.json",
+		".config/zed/settings.json", ".gemini/settings.json", ".config/opencode/opencode.json",
+		"Library/Application Support/k9s/config.yaml", ".config/k9s/config.yaml")
 	for _, a := range lookedFor {
 		for _, f := range a.files {
 			if slices.Contains(never, f.path) {
