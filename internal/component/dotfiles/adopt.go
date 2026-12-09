@@ -233,7 +233,18 @@ func sourcePath(env *component.Env, item component.Item) (string, error) {
 	return filepath.Rel(env.Repo, item.Source)
 }
 
-// Touches returns the sources adopting items writes, relative to the
+// committed reports whether HEAD has an item's source, so that discarding its
+// removal can put it back. It lacks one that git ignores.
+func committed(env *component.Env, item component.Item) bool {
+	rel, err := sourcePath(env, item)
+	if err != nil {
+		return false
+	}
+	_, status := run.Capture(nil, "git", "-C", env.Repo, "cat-file", "-e", "HEAD:"+rel)
+	return status == 0
+}
+
+// Touches returns the sources adopting items writes or deletes, relative to the
 // checkout.
 func (c *Component) Touches(env *component.Env, decisions []component.Decision) []string {
 	var paths []string
@@ -255,7 +266,7 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 // Adopt writes items' targets into their sources under w's root: a file the
 // state repo lacks as a new source, a plain file with chezmoi re-add, and a template or a modify_ script, which
 // re-add skips, by an edit by hand in $EDITOR, after which it checks
-// whether the target still differs.
+// whether the target still differs. It deletes the source of one to remove.
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var plain []string
 	var edited []component.Item
@@ -265,6 +276,10 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		switch {
 		case !inCheckout(env, item.Source):
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is outside the checkout"})
+		case d.Outcome.Repo == component.RepoRemove:
+			if err := removeSource(w, env, item); err != nil {
+				return nil, err
+			}
 		case isNew(item):
 			r, err := c.addNew(w, env, d)
 			if err != nil {
@@ -292,6 +307,26 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		refused = append(refused, r...)
 	}
 	return refused, nil
+}
+
+// removeSource deletes an item's source under w's root, with each folder that
+// leaves empty in the directory chezmoi reads.
+func removeSource(w component.StateWriter, env *component.Env, item component.Item) error {
+	rel, err := sourcePath(env, item)
+	if err != nil {
+		return err
+	}
+	return w.Edit(func(root string) ([]string, error) {
+		path := filepath.Join(root, rel)
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+		// os.Remove fails on a folder that is not empty.
+		for dir := filepath.Dir(path); dir != sourceDir(root) && os.Remove(dir) == nil; {
+			dir = filepath.Dir(dir)
+		}
+		return []string{rel}, nil
+	})
 }
 
 // reAdd writes targets, each a file on this Mac whose source is a plain

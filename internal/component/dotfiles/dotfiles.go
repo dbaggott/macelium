@@ -105,9 +105,9 @@ var kinds = map[byte]component.Kind{'A': component.Missing, 'R': component.Pendi
 // inspect returns the item of a status line, whose target's source is under
 // the directory source, and this Mac's and the state repo's entries for it.
 // Only a file edited on this Mac that chezmoi apply would change, MM, can be
-// adopted, and how depends on its source. Other codes are deletions, whose
-// adoption has no clear meaning, or, for " M", a source changed in the repo
-// that adopting would revert.
+// adopted, and how depends on its source. One this Mac lacks can be removed
+// from the state repo. For " M", the source changed in the repo, which adopting
+// would revert.
 //
 // A file chezmoi never wrote (unwritten) is this Mac's own, which chezmoi
 // status cannot tell from one it wrote: " M" for one the state repo has
@@ -133,7 +133,7 @@ func inspect(env *component.Env, line, source string, unwritten bool) (it compon
 		it.Alone = true
 		it.Destructive = line[1] == 'D'
 	}
-	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
+	if !mac.Absent && line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it, mac, repo
 	}
 	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
@@ -142,6 +142,10 @@ func inspect(env *component.Env, line, source string, unwritten bool) (it compon
 		return it, mac, repo
 	}
 	it.Source = out
+	if mac.Absent {
+		repo.CanRemove = sourceKind(it.Source) != otherSource && committed(env, it)
+		return it, mac, repo
+	}
 	// chezmoi re-add takes a file into a file's source only.
 	if unwritten && (!regular(it.Target) || !regular(it.Source)) {
 		return it, mac, repo
@@ -255,6 +259,12 @@ func (c *Component) Check(env *component.Env, full bool) {
 			here.Exception = &component.Exception{As: component.AsIgnored}
 		}
 	}
+	// A folder this Mac lacks is written with any of its files (ToWrite), and
+	// goes from the state repo with the last of them, so they are what is asked
+	// about.
+	followsFiles := func(line string) bool {
+		return line[1] == 'A' && slices.ContainsFunc(files, func(file string) bool { return strings.HasPrefix(file, line[3:]+"/") })
+	}
 	for _, line := range strings.Split(out, "\n") {
 		if statusLine.MatchString(line) {
 			target := filepath.Join(env.Home, line[3:])
@@ -271,6 +281,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 			}
 			if _, ok := listed[target]; ok {
 				c.appTargets = true
+				continue
+			}
+			if followsFiles(line) {
 				continue
 			}
 			// Without chezmoi's record, this Mac's own file would pass for

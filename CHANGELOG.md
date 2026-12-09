@@ -13,6 +13,13 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.64.0
+
+- `resolve` can remove a file this Mac lacks from the state repo. Other Macs keep
+  their copies.
+- Deleting a folder of managed files asks about its files, not about the folder
+  too.
+
 ## 0.63.0
 
 - `resolve` asks about a `mise` tool once, not once per version. With several
