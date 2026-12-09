@@ -197,9 +197,6 @@ func (c *ChangeSet) Run(write func(root string) error) error {
 		return err
 	}
 	werr := write(c.Root)
-	if now := c.head(); now != head {
-		return errors.Join(c.committed(head, now), werr)
-	}
 	after, err := changed(c.Root)
 	if err != nil {
 		return err
@@ -216,6 +213,9 @@ func (c *ChangeSet) Run(write func(root string) error) error {
 	}
 	c.edited = union(c.edited, paths)
 	c.paths = union(c.paths, paths)
+	if now := c.head(); now != head {
+		return errors.Join(c.committed(head, now), werr)
+	}
 	return werr
 }
 
@@ -239,7 +239,7 @@ type CommittedError struct {
 
 func (e *CommittedError) Error() string {
 	if len(e.Commits) == 0 {
-		return e.Root + " moved from commit " + e.was + " to " + cmp.Or(e.now, "none") + " while the change was written"
+		return e.Root + " moved from commit " + cmp.Or(e.was, "none") + " to " + cmp.Or(e.now, "none") + " while the change was written"
 	}
 	msg := "a commit was made in " + e.Root + " while the change was written, past the review and the scan for secrets:\n" +
 		component.Indent(strings.Join(e.Commits, "\n"))

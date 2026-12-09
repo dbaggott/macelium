@@ -475,6 +475,7 @@ func TestRunStopsAWriterThatCommits(t *testing.T) {
 			if pushed {
 				git(t, root, "push", "-q")
 			}
+			write(t, filepath.Join(root, "left"), "not committed\n")
 			return nil
 		})
 		var committed *CommittedError
@@ -484,8 +485,12 @@ func TestRunStopsAWriterThatCommits(t *testing.T) {
 		if len(committed.Commits) != 1 || !strings.HasSuffix(committed.Commits[0], " the writer's commit") || committed.Pushed != pushed {
 			t.Errorf("pushed %v: %+v", pushed, committed)
 		}
-		if got := c.Paths(); len(got) != 0 {
-			t.Errorf("pushed %v: paths %q", pushed, got)
+		// What it left uncommitted, a discard reverts.
+		if err := c.Discard(); err != nil {
+			t.Fatal(err)
+		}
+		if status := git(t, root, "status", "--porcelain"); status != "" {
+			t.Errorf("pushed %v: left %q", pushed, status)
 		}
 	}
 }
