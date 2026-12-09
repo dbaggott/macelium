@@ -3,6 +3,7 @@ package dotfiles
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -239,15 +240,18 @@ func sourcePath(env *component.Env, item component.Item) (string, error) {
 // template or a modify_ script in the checkout that HEAD has, so that a discard
 // can put it back. A file in an external has no source of its own, though
 // chezmoi source-path can name another file's for it.
-func removableSources(env *component.Env) map[string]string {
-	out, status := run.Output("chezmoi", "managed", "--include=files", "--exclude=externals", "--path-style=all")
-	var managed map[string]struct{ SourceAbsolute string }
-	if status != 0 || json.Unmarshal([]byte(out), &managed) != nil {
-		return nil
-	}
-	tree, status := run.Output("git", "-C", env.Repo, "ls-tree", "-r", "-z", "--name-only", "HEAD")
+func removableSources(env *component.Env) (map[string]string, error) {
+	out, errs, status := run.Split("chezmoi", "managed", "--include=files", "--exclude=externals", "--path-style=all")
 	if status != 0 {
-		return nil
+		return nil, errors.New(run.Failure("chezmoi managed --path-style=all", errs, status))
+	}
+	var managed map[string]struct{ SourceAbsolute string }
+	if err := json.Unmarshal([]byte(out), &managed); err != nil {
+		return nil, fmt.Errorf("`chezmoi managed --path-style=all` printed no JSON: %w", err)
+	}
+	tree, errs, status := run.Split("git", "-C", env.Repo, "ls-tree", "-r", "-z", "--name-only", "HEAD")
+	if status != 0 {
+		return nil, errors.New(run.Failure("git ls-tree", errs, status))
 	}
 	committed := map[string]bool{}
 	for _, rel := range strings.Split(tree, "\x00") {
@@ -259,7 +263,7 @@ func removableSources(env *component.Env) map[string]string {
 			sources[target] = source
 		}
 	}
-	return sources
+	return sources, nil
 }
 
 // Touches returns the sources adopting items writes or deletes, relative to the

@@ -57,6 +57,8 @@ type Component struct {
 	// The folders this Mac lacked then, which are written with any of their
 	// files rather than asked about.
 	withFiles map[string]bool
+	// Why removableSources failed, or nil.
+	removableErr error
 	// The targets edited before the lines they were to lose were copied to
 	// their .local files, which WriteFiles must leave.
 	unsaved map[string]bool
@@ -79,9 +81,17 @@ func New() component.Component { return &Component{} }
 
 func (*Component) Name() string           { return name }
 func (*Component) Stage() component.Stage { return component.Machine }
-func (c *Component) Warnings() []string   { return nil }
 func (c *Component) Checks() []*component.Check {
 	return []*component.Check{&c.chezmoi}
+}
+
+// Warnings warns that no file this Mac lacks can be removed from the state
+// repo, when their sources could not be looked up.
+func (c *Component) Warnings() []string {
+	if c.removableErr == nil {
+		return nil
+	}
+	return []string{"could not look up which files can be removed from the state repo, so resolve does not offer it: " + c.removableErr.Error()}
 }
 
 // lastWritten describes chezmoi status's first column: the target's change
@@ -213,7 +223,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
 	c.snapshot = map[string]string{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
-	c.withFiles = map[string]bool{}
+	c.withFiles, c.removableErr = map[string]bool{}, nil
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
@@ -266,7 +276,10 @@ func (c *Component) Check(env *component.Env, full bool) {
 			here.Exception = &component.Exception{As: component.AsIgnored}
 		}
 	}
-	removable := sync.OnceValue(func() map[string]string { return removableSources(env) })
+	removable := sync.OnceValue(func() (sources map[string]string) {
+		sources, c.removableErr = removableSources(env)
+		return sources
+	})
 	// A folder this Mac lacks is written with any of its files (ToWrite), and
 	// goes from the state repo with the last of them, so they are what is asked
 	// about.
