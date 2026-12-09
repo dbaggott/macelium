@@ -71,6 +71,61 @@ test_resolve_goes_on_past_a_brew_bundle_that_fails() {
   assert_not_contains "$out" "Changes applied"
 }
 
+# After a brew step, resolve reads the caveats of the formulae and casks it
+# installed, upgraded or reinstalled from brew info, and shows them.
+
+test_resolve_shows_the_caveats_of_what_brew_bundle_installed() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "me/tap/x"\nvscode "me.ext"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  export STUB_BREW_BUNDLE_OUTPUT=$'Installing hello\nInstalling x\nInstalling me.ext'
+  export STUB_BREW_CAVEATS=$'hello Add hello to your PATH.\nme/tap/x Restart your Mac.'
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Installing x" "Caveats for hello:" "  Add hello to your PATH." "Caveats for x:" "  Restart your Mac." "Changes applied"
+  assert_contains "$(resolve_log_path)" "Caveats for hello:"
+  assert_contains "$STUB_LOG" "brew info --formula hello"
+  assert_contains "$STUB_LOG" "brew info --cask me/tap/x"
+  grep -F "brew info" "$STUB_LOG" | grep -qF "me.ext" && fail "brew info was asked about the vscode entry"
+  return 0
+}
+
+test_resolve_shows_the_caveats_of_what_a_failed_brew_bundle_installed() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "tree"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  export STUB_BREW_BUNDLE_OUTPUT=$'Installing hello\nInstalling tree\nInstalling tree has failed!'
+  export STUB_BREW_BUNDLE_FAILS=1
+  export STUB_BREW_CAVEATS=$'hello Add hello to your PATH.\ntree Plant tree.'
+  run_tty r y -- "$tool" resolve
+  assert_status 1
+  assert_order "$out" "Caveats for hello:" "  Add hello to your PATH." "Failed, exit status 1:"
+  assert_not_contains "$out" "Plant tree."
+  assert_contains "$STUB_LOG" "brew info --formula hello"
+}
+
+test_resolve_reads_no_caveats_when_brew_bundle_installed_nothing() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  export STUB_BREW_BUNDLE_OUTPUT='Using hello'
+  export STUB_BREW_CAVEATS='hello Add hello to your PATH.'
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_not_contains "$STUB_LOG" "brew info --formula hello"
+  assert_not_contains "$out" "Caveats for"
+}
+
+test_resolve_warns_once_when_it_cannot_read_the_caveats() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  mkdir -p "$HOME/.config/macelium"
+  echo 'brew "tree"' >"$HOME/.config/macelium/Brewfile.local"
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
+  export STUB_BREW_BUNDLE_OUTPUT=$'Installing hello\nInstalling tree'
+  export STUB_BREW_INFO_ERROR='no network'
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "Changes applied"
+  [[ $(grep -cF "couldn't read the caveats" "$out") -eq 1 ]] || fail "not warned once"
+}
+
 test_resolve_says_what_to_do_when_macos_refuses_a_cask_upgrade() {
   make_state macelium.conf $'contract 1\n' Brewfile $'cask "shottr"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
