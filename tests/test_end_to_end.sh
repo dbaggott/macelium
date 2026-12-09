@@ -109,6 +109,17 @@ mas "From Store", id: 1234' ]] || fail "Brewfile: $(published)"
     fail "commits: $(git --git-dir="$sandbox/new.git" log)"
 }
 
+test_setup_on_a_first_mac_offers_a_catalog_file() {
+  macs
+  on_mac first
+  mkdir -p "$HOME/.config/ghostty"
+  echo 'theme = nord' >"$HOME/.config/ghostty/config"
+  run_tty "$down" "$url" '' '' '' --after "── Files ─" m y y -- "$harness" setup
+  assert_status 0
+  assert_order "$out" "── Files ─" "~/.config/ghostty/config" "Setup complete"
+  [[ $(published home/dot_config/ghostty/config) == 'theme = nord' ]] || fail "the state repo lacks it"
+}
+
 # Quitting at the first question leaves the rest to resolve, which asks the same.
 test_a1_quitting_at_the_first_question_leaves_the_same_questions_to_resolve() {
   macs

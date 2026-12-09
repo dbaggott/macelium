@@ -146,18 +146,28 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 
 **A file** shows its diff:
 
-* **Update this Mac from `macelium-state`:** Replaces this Mac's version with the state repo's. If this Mac's `~/.zshrc` or `~/.gitconfig` is one macelium never wrote, its lines that look like secrets, and a git name or email that differs, are first saved in `~/.zshrc.local` or `~/.gitconfig.local`. `resolve` warns about any that can't be moved safely.
+* **Update this Mac from `macelium-state`:** Replaces this Mac's version with the state repo's. If this Mac's version of a [file with a `.local` file](#shared-values-and-local-ones) is one macelium never wrote, its lines that look like secrets are first saved in that `.local` file, as are a git name or email that differs, in `~/.gitconfig.local`. `resolve` warns about any that can't be moved safely.
 * **Update `macelium-state` from this Mac:** Commits this Mac's version to the state repo.
 * **Add to this Mac**, or **Remove from this Mac:** For a file this Mac lacks, or one deleted from the state repo.
 * **Remove from `macelium-state`:** For a file this Mac lacks, deletes it from the state repo, with any folder that leaves empty there. Other Macs keep their copies, which macelium then no longer manages, unless the file is in a chezmoi `exact_` folder, where `resolve` offers to remove it. If it was the last file the state repo had in a subfolder there, `resolve` offers to remove that whole subfolder, including files macelium never managed. Not offered for a chezmoi `create_` file, a symlink, an encrypted file, a file from a chezmoi external, or one that isn't committed in the state repo.
-* **Move this Mac's added lines to `~/.zshrc.local`**, or **`~/.gitconfig.local`:** Offered when this Mac's version only adds lines, and the state repo's loads that file.
+* **Move this Mac's added lines to `~/.zshrc.local`**, or the file's own `.local` file: Offered when this Mac's version only adds lines, and the state repo's loads that file.
 * **Ignore on this Mac:** Keeps this Mac's version, or leaves the file out, whatever the state repo does with it. macelium never writes an ignored file, but a `chezmoi apply` you run by hand does.
 * **Merge both, and save the result in `macelium-state`:** Offered for a file edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
 
-**A file `macelium-state` doesn't have** is shown whole. macelium looks for `~/.zshrc`, `~/.gitconfig` and `~/.config/mise/config.toml`:
+**A file `macelium-state` doesn't have** is shown whole. macelium looks for the settings files of common tools:
 
-* **Add to `macelium-state`:** Commits it. `~/.zshrc` and `~/.gitconfig` then load `~/.zshrc.local` and `~/.gitconfig.local` last, for what belongs only on this Mac. `.gitconfig` becomes a template when the state repo has `git_name` and `git_email`, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, a file that other users would get more access to, or a `.gitconfig` whose git name or email can't be kept, can't be added.
-* **Add to `macelium-state`, with those lines moved to `~/.zshrc.local`:** Offered when lines look like secrets and can all be moved safely. They never enter the state repo.
+* **Shells and prompts:** zsh, bash, Readline, fish, Starship and Powerlevel10k.
+* **git and ssh:** `~/.gitconfig`, git's global ignore and attributes files, Tig, lazygit and `~/.ssh/config`.
+* **Terminals:** Ghostty, kitty, Alacritty, WezTerm, tmux and Zellij.
+* **Editors:** Vim, nano, Helix, micro, VS Code, VSCodium, Zed's keymap, IdeaVim and `~/.editorconfig`.
+* **Agent instructions:** Claude Code's `~/.claude/CLAUDE.md`, and those of Codex, Gemini CLI and OpenCode.
+* **Keyboard and windows:** AeroSpace, yabai, skhd and Karabiner-Elements.
+* **Other command-line tools:** mise, direnv, btop, bat, fd, lsd, Yazi, fastfetch, psql, IRB and LLDB.
+
+The [catalog](internal/component/dotfiles/lookedfor.go) lists every path. It leaves out files meant for credentials or for one Mac's state, and whole folders. For each file it finds, `resolve` offers:
+
+* **Add to `macelium-state`:** Commits it. `~/.gitconfig` and the startup files of zsh and bash then load their `.local` files last, such as `~/.zshrc.local`, for what belongs only on this Mac. `.gitconfig` becomes a template when the state repo has `git_name` and `git_email`, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, a file that other users would get more access to, or a `.gitconfig` whose git name or email can't be kept, can't be added.
+* **Add to `macelium-state`, with those lines moved to `~/.zshrc.local`**, or the file's own `.local` file: Offered when lines look like secrets and can all be moved safely. They never enter the state repo.
 * **Add to `macelium-state`, including those lines:** The commit's review lists them, and defaults to no. Their gitleaks fingerprints go into `.gitleaksignore`.
 * **Ignore on this Mac:** Stops suggesting it.
 
@@ -213,12 +223,12 @@ apps/<app>/          Per-app hooks, file watches, manual steps, and drift script
 ### Shared values and local ones
 
 * **Shared across Macs:** Values every Mac shares — such as your git identity (`git_name` and `git_email`) — live in `home/.chezmoidata.toml` (populated by `macelium setup`) and render into templates like `dot_gitconfig.tmpl`.
-* **Local dotfile lines:** Keep work identities or machine-specific shell tweaks out of git in `~/.gitconfig.local` and `~/.zshrc.local`. Adding a `~/.gitconfig` or `~/.zshrc` to the state repo makes it load that file.
+* **Local dotfile lines:** Keep work identities or machine-specific shell tweaks out of git in a `.local` file, such as `~/.gitconfig.local` or `~/.zshrc.local`. `~/.gitconfig` has one, and so does each startup file of zsh (`.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout`) and bash (`.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.bash_logout`). Adding one of these files to the state repo with `resolve` makes it load its `.local` file.
 * **This Mac only:** Packages and settings unique to one machine live under `~/.config/macelium/` and never enter the state repo: `Brewfile.local` adds packages, `macos.local.sh` gives settings this Mac's own values, and `ignored` lists what macelium ignores on this Mac (see [Configuration reference](#configuration-reference)).
 
 ### Secret scanning and guard hooks
 
-* **Every write is scanned:** macelium runs [gitleaks](https://github.com/gitleaks/gitleaks) before every commit and push, blocking the operation if a secret is found. Move real secrets to `~/.zshrc.local` or `~/.gitconfig.local`, or add false positives to `.gitleaksignore` (included in the staged review and rescanned).
+* **Every write is scanned:** macelium runs [gitleaks](https://github.com/gitleaks/gitleaks) before every commit and push, blocking the operation if a secret is found. Move real secrets to a `.local` file, such as `~/.zshrc.local` or `~/.gitconfig.local`, or add false positives to `.gitleaksignore` (included in the staged review and rescanned).
 * **Manual commits are scanned too:** `setup` installs `pre-commit` and `pre-push` guard hooks in your local clone (preserving existing hooks as `.local` so they run first). `macelium diff` reports a hook that is missing or changed, and `resolve` reinstalls it, asking first if you edited or replaced it. With `core.hooksPath` set in your global or system git config, macelium installs no hooks.
 * **Never commit secrets:** Even in a private repo, secrets propagate to every machine and backup. Resolve secrets at runtime via a password manager or macOS Keychain — never inside a `chezmoi` template, where non-interactive background checks (`diff --notify`) will hang or fail.
 

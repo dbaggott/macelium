@@ -251,8 +251,8 @@ func (e *execution) saveRecords() error {
 	return e.editLocal()
 }
 
-// keepLines saves what this Mac's .zshrc or .gitconfig has to keep in its
-// .local file, before the state repo's version replaces it.
+// keepLines saves what this Mac's version of a file has to keep in its .local
+// file, before the state repo's version replaces it.
 func (e *execution) keepLines() error {
 	for _, c := range e.components {
 		files, ok := c.(*dotfiles.Component)

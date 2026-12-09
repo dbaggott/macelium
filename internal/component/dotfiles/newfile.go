@@ -176,20 +176,17 @@ func (c *Component) NewFile(target string) (NewFile, bool) {
 func isNew(item component.Item) bool { return item.Kind == component.Unlisted }
 
 // findNew returns the files looked for that this Mac has and chezmoi neither
-// manages nor is told to ignore, as differs, the IDs chezmoi status lists, and
-// chezmoi itself say.
-func findNew(env *component.Env, differs map[string]bool) ([]string, error) {
+// manages nor is told to ignore, as differs, the IDs chezmoi status lists,
+// managed, the files and symlinks it manages, and chezmoi itself say. What is in
+// a folder that is a symlink or an external of chezmoi's is not new either.
+func findNew(env *component.Env, differs map[string]bool, managed []string) ([]string, error) {
 	var found []string
 	if env.Repo == "" {
 		return nil, nil
 	}
 	for _, a := range lookedFor {
 		for _, f := range a.files {
-			file := filepath.Join(env.Home, f.path)
-			if !paths.IsFile(file) || differs[targetID(f.path)] {
-				continue
-			}
-			if _, status := run.Output("chezmoi", "source-path", file); status != 0 {
+			if paths.IsFile(filepath.Join(env.Home, f.path)) && !differs[targetID(f.path)] && !within(managed, f.path) {
 				found = append(found, f.path)
 			}
 		}
@@ -197,15 +194,22 @@ func findNew(env *component.Env, differs map[string]bool) ([]string, error) {
 	if len(found) == 0 {
 		return nil, nil
 	}
-	out, errs, status := run.Split("chezmoi", "ignored")
-	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi ignored", errs, status))
+	// An ignored directory, and an external git repo, are listed without what
+	// they hold.
+	for _, args := range [][]string{{"ignored"}, {"managed", "--include=externals"}} {
+		out, errs, status := run.Split("chezmoi", args...)
+		if status != 0 {
+			return nil, errors.New(run.Failure("chezmoi "+strings.Join(args, " "), errs, status))
+		}
+		skip := strings.Split(out, "\n")
+		found = slices.DeleteFunc(found, func(rel string) bool { return within(skip, rel) })
 	}
-	// An ignored directory is listed without what it holds.
-	skip := strings.Split(out, "\n")
-	return slices.DeleteFunc(found, func(rel string) bool {
-		return slices.ContainsFunc(skip, func(s string) bool { return s != "" && strings.HasPrefix(rel+"/", s+"/") })
-	}), nil
+	return found, nil
+}
+
+// within reports whether rel is one of the paths listed, or in one of them.
+func within(listed []string, rel string) bool {
+	return slices.ContainsFunc(listed, func(p string) bool { return p != "" && strings.HasPrefix(rel+"/", p+"/") })
 }
 
 // inspectNew returns the item of a file the state repo lacks, and this Mac's
