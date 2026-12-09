@@ -47,14 +47,6 @@ func sourceKind(path string) kind {
 	return plainFile
 }
 
-// companions are the targets that can be adopted for this Mac only, each
-// with the file that holds this Mac's own lines, which the target's source
-// is to read.
-var companions = map[string]string{
-	".zshrc":     ".zshrc.local",
-	".gitconfig": ".gitconfig.local",
-}
-
 // lines splits text into its lines, with no line for a final newline.
 func lines(text string) []string {
 	if text == "" {
@@ -68,12 +60,12 @@ func isSection(line string) bool {
 	return strings.HasPrefix(strings.TrimSpace(line), "[")
 }
 
-// addedLines returns the lines an item's target has that its plain source
+// addedLines returns the lines an item's target, in syntax s, has that its plain source
 // does not, and whether the target only adds lines: the source's are all in
 // it, in order. In a gitconfig, a run of added lines inside a section
 // starts with that section's line, so it means the same on its own, and a
 // line added before the first section, which has none, is not only adding.
-func addedLines(env *component.Env, item component.Item) ([]string, bool) {
+func addedLines(env *component.Env, s syntax, item component.Item) ([]string, bool) {
 	target, err := os.ReadFile(targetPath(env, item))
 	if err != nil {
 		return nil, false
@@ -82,7 +74,7 @@ func addedLines(env *component.Env, item component.Item) ([]string, bool) {
 	if err != nil {
 		return nil, false
 	}
-	gitconfig := filepath.Base(targetPath(env, item)) == ".gitconfig"
+	gitconfig := s == gitconfigSyntax
 	want := lines(string(source))
 	matched, section, inRun := 0, "", false
 	var added []string
@@ -112,15 +104,16 @@ func addedLines(env *component.Env, item component.Item) ([]string, bool) {
 // companion, its source names the companion, so it reads it, the target
 // only adds lines, and none of them names the companion.
 func localLines(env *component.Env, item component.Item) ([]string, bool) {
-	companion, ok := companions[strings.TrimPrefix(item.Key, "dotfile:~/")]
-	if !ok {
+	local := localOf(homePath(item))
+	companion := local.path
+	if companion == "" {
 		return nil, false
 	}
 	source, err := os.ReadFile(item.Source)
 	if err != nil || !strings.Contains(string(source), companion) {
 		return nil, false
 	}
-	added, ok := addedLines(env, item)
+	added, ok := addedLines(env, local.syntax, item)
 	if !ok {
 		return nil, false
 	}
@@ -158,8 +151,8 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 			}
 			continue
 		}
-		companion, ok := companions[strings.TrimPrefix(item.Key, "dotfile:~/")]
-		if !ok || d.Outcome.Mac != component.MacLocal {
+		companion := localOf(homePath(item)).path
+		if companion == "" || d.Outcome.Mac != component.MacLocal {
 			continue
 		}
 		if !c.asShown(target) {

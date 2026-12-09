@@ -55,12 +55,8 @@ func (s *Session) printNewFile(item component.Item) {
 		s.println("  " + item.Description)
 		return
 	}
-	if len(item.Secrets) == 0 && f.LoadsLocal {
-		what := "a line"
-		if item.LocalFile == "~/.gitconfig.local" {
-			what = "a section"
-		}
-		s.println("  Adding it puts " + what + " at the end that loads " + item.LocalFile + ", for anything")
+	if len(item.Secrets) == 0 && f.Loader != "" {
+		s.println("  Adding it puts " + f.Loader + " at the end that loads " + item.LocalFile + ", for anything")
 		s.println("  that belongs only on this Mac.")
 	}
 	if f.KeepsIdentity {
@@ -77,7 +73,7 @@ func (s *Session) printLines(lines []string) {
 	}
 }
 
-// printTaking says what the state repo's version of a .zshrc or .gitconfig
+// printTaking says what the state repo's version of a file with a .local file
 // that chezmoi never wrote does with what only this Mac's has.
 func (s *Session) printTaking(item component.Item) {
 	files := s.files()

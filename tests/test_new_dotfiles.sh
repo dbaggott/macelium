@@ -433,3 +433,72 @@ test_new_dotfiles_moves_authorization_headers_out_of_the_repo() {
   [[ $(git config --get-all http.https://one.example.com/.extraHeader) == "Authorization: Basic bWU6aHVudGVyMg==" ]] || fail "the header is lost"
   assert_clean
 }
+
+test_new_dotfiles_adds_a_file_with_the_final_newlines_it_has() {
+  new_mac
+  local ending
+  for ending in '' $'\n\n'; do
+    home_file .config/mise/config.toml "[settings]"$'\n'"quiet = true$ending"
+    cp "$HOME/.config/mise/config.toml" "$sandbox/before"
+    run_tty m y y -- "$tool" resolve
+    assert_status 0
+    cmp "$HOME/.config/mise/config.toml" "$sandbox/before" || fail "this Mac's file changed"
+    cmp <(in_repo home/dot_config/mise/config.toml) "$sandbox/before" || fail "the state repo's file differs"
+    assert_clean
+    git -C "$state" rm -rq home/dot_config
+    git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m gone
+    git -C "$state" push -q
+  done
+}
+
+test_new_dotfiles_refuses_to_add_a_file_of_only_blank_space() {
+  new_mac
+  home_file .config/mise/config.toml $'\n'
+  run_tty s -- "$tool" resolve
+  assert_order "$out" "macelium can't add this file. It holds only blank space, which chezmoi doesn't keep." "Ignore on this Mac  i" "Skip for now  s"
+  assert_not_contains "$out" "Add to state"
+}
+
+test_new_dotfiles_adds_nothing_git_ignores() {
+  new_mac
+  home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
+  # Not ~/.gitconfig, which resolve would offer to add.
+  export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
+  echo '*zshrc' >"$sandbox/gitignore"
+  git config --global core.excludesFile "$sandbox/gitignore"
+  local before
+  before=$(remote_commits)
+  run_tty m y -- "$tool" resolve
+  assert_status 1
+  assert_contains "$out" "git ignores home/dot_zshrc, so it would never be committed"
+  [[ $(remote_commits) == "$before" && ! -e $HOME/.zshrc.local && ! -e $state/home/dot_zshrc ]] || fail "it changed something"
+}
+
+test_new_dotfiles_includes_secret_lines_whatever_chezmoi_does_about_secrets() {
+  new_mac home/.chezmoi.toml.tmpl $'sourceDir = {{ .chezmoi.workingTree | quote }}\n[add]\nsecrets = "error"\n'
+  home_file .zshrc "export GITHUB_TOKEN=$token"$'\n'
+  run_tty a y y -- "$tool" resolve
+  assert_status 0
+  assert_contains <(in_repo home/dot_zshrc) "$token"
+  assert_clean
+}
+
+# chezmoi's record of a file the state repo once had comes back too.
+test_new_dotfiles_a_declined_commit_leaves_chezmois_records_and_no_copy() {
+  new_mac home/dot_zshrc $'a=1\n'
+  chezmoi apply
+  git -C "$state" rm -q home/dot_zshrc
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m gone
+  git -C "$state" push -q
+  home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
+  local before
+  before=$(chezmoi state get-bucket --bucket=entryState)
+  [[ $before == *.zshrc* ]] || fail "chezmoi has no record of ~/.zshrc"
+  export TMPDIR=$sandbox/tmp
+  mkdir "$TMPDIR"
+  run_tty m y n -- "$tool" resolve
+  assert_status 1
+  [[ $(chezmoi state get-bucket --bucket=entryState) == "$before" ]] || fail "records: $(chezmoi state get-bucket --bucket=entryState)"
+  [[ -z $(git -C "$state" status --porcelain --ignored) ]] || fail "left: $(git -C "$state" status --porcelain --ignored)"
+  [[ -z $(find "$TMPDIR" -name 'macelium-add-*') ]] || fail "left: $(find "$TMPDIR")"
+}
