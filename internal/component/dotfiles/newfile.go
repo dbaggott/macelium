@@ -201,7 +201,27 @@ func findUnmanaged(env *component.Env, rels []string, differs map[string]bool, m
 		skip := strings.Split(out, "\n")
 		found = slices.DeleteFunc(found, func(rel string) bool { return within(skip, rel) })
 	}
-	return found, nil
+	return notRepeated(env.Home, found, managed), nil
+}
+
+// notRepeated returns those of rels, which are files, that are neither one of
+// managed nor an earlier one of rels by another name: in another letter case, or
+// through a folder that is a symlink.
+func notRepeated(home string, rels, managed []string) []string {
+	var seen []os.FileInfo
+	for _, rel := range managed {
+		if info, err := os.Lstat(filepath.Join(home, rel)); rel != "" && err == nil {
+			seen = append(seen, info)
+		}
+	}
+	return slices.DeleteFunc(rels, func(rel string) bool {
+		info, err := os.Lstat(filepath.Join(home, rel))
+		if err != nil || slices.ContainsFunc(seen, func(s os.FileInfo) bool { return os.SameFile(s, info) }) {
+			return true
+		}
+		seen = append(seen, info)
+		return false
+	})
 }
 
 // within reports whether rel is one of the paths listed, or in one of them.
@@ -229,6 +249,11 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 		refuse(why)
 	}
 	if !full {
+		return it, mac, nil
+	}
+	if _, err := os.ReadFile(target); errors.Is(err, os.ErrPermission) {
+		refuse("You don't have permission to read it.")
+		c.newFiles[target] = NewFile{Shown: unreadable, Unscanned: true}
 		return it, mac, nil
 	}
 	f, movable, changesIdentity, err := readNew(env, rel)

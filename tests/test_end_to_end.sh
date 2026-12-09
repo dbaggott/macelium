@@ -386,6 +386,13 @@ test_catalog_a1_a_listed_file_from_one_mac_to_the_other_and_away() {
   echo four >"$HOME/.foo/settings"
   run_tty s -- "$harness" resolve
   assert_order "$out" "── ~/.foo/settings · Not in new" "Add to new  m"
+  # Shared again, it is new to the Mac that removed it.
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  on_mac b
+  pull
+  run diff
+  assert_contains "$out" "~/.foo/settings   new in new"
 }
 
 test_catalog_a2_a_first_mac_adds_a_secret_free_zprofile_a_config_and_a_script() {

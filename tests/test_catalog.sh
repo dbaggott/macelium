@@ -365,3 +365,28 @@ test_catalog_leaves_alone_a_retired_path_chezmoi_ignores() {
   from_repo home/dot_foo/settings $'theirs\n' home/.chezmoiignore $'.foo/settings\n'
   assert_diff_is_clean
 }
+
+# By its name in another letter case, and through a symlink to its folder.
+test_catalog_leaves_alone_a_retired_path_that_is_another_files() {
+  catalog_mac home/bin/tracked $'x\n' .macelium-catalog $'removed ~/BIN/tracked\nremoved ~/link/tracked\nremoved ~/link/mine\nadded ~/bin/mine\n'
+  ln -s "$HOME/bin" "$HOME/link"
+  [[ -e $HOME/BIN/tracked ]] || fail "the disk tells letter cases apart"
+  home_file bin/mine $'mine\n'
+  run_tty s -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "── ~/bin/mine · Not in state"
+  assert_not_contains "$out" "no longer tracked"
+}
+
+test_catalog_asks_about_files_it_cannot_read_or_print() {
+  catalog_mac .macelium-catalog $'added ~/.new\nremoved ~/.old\nadded ~/.escapes\n'
+  home_file .new x
+  home_file .old x
+  home_file .escapes $'a\033[2Jb\n'
+  chmod 000 "$HOME/.new" "$HOME/.old"
+  run_tty s i i y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── 1 of 3 · ~/.escapes" "  │ a^[[2Jb" "── 2 of 3 · ~/.new" "  │ (no permission to read it)" \
+    "macelium can't add this file. You don't have permission to read it." "    Ignore on this Mac  i" "── 3 of 3 · ~/.old" "  │ (no permission to read it)" "    Remove from this Mac  r"
+  assert_not_contains "$out" "gitleaks could not scan"
+}

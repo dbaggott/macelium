@@ -125,6 +125,7 @@ test_the_completion_completes_commands_options_and_paths() {
     fail "config schedule every: not left without completions"
 }
 
+# shellcheck disable=SC2088 # a ~ in quotes is text the completion offers
 test_the_completion_completes_the_catalogs_commands() {
   make_state macelium.conf $'contract 1\n' .macelium-catalog $'added ~/.foo\nadded ~/bin/a b\nremoved ~/.gone\nadded ~/.zshrc\n'
   [[ $(offers config catalog '' | paste -sd ' ' -) == "add remove" ]] || fail "config catalog: $(offers config catalog '')"

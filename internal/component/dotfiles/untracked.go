@@ -1,18 +1,24 @@
 package dotfiles
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
+	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/ignored"
 )
 
 const untrackedLabel = "no longer tracked"
+
+// unreadable is what a screen shows of a file that can't be read.
+const unreadable = "(no permission to read it)"
 
 // inspectUntracked returns the item of a file on this Mac whose path is retired
 // and that the state repo lacks, with both sides' entries: the state repo's
@@ -33,6 +39,10 @@ func (c *Component) inspectUntracked(env *component.Env, rel string, full bool) 
 	// Before the contents, so that an edit made in between shows as one.
 	c.snapshot[target] = stateOf(target)
 	data, err := os.ReadFile(target)
+	if errors.Is(err, os.ErrPermission) {
+		c.untracked[target] = unreadable
+		return it, mac, repo, nil
+	}
 	c.untracked[target] = shownText(data)
 	return it, mac, repo, err
 }
@@ -51,10 +61,22 @@ func isText[T string | []byte](data T) bool {
 }
 
 // shownText returns what a screen shows of a file that holds data: its text,
-// without its trailing newlines, or its size when it is not text.
+// without its trailing newlines and with any control character, which a terminal
+// would act on, spelled out, or its size when it is not text.
 func shownText(data []byte) string {
 	if isText(data) {
-		return strings.TrimRight(string(data), "\n")
+		var b strings.Builder
+		for _, r := range strings.TrimRight(string(data), "\n") {
+			switch {
+			case !unicode.IsControl(r), r == '\n', r == '\t':
+				b.WriteRune(r)
+			case r < 0x80:
+				b.WriteString("^" + string(r^0x40))
+			default:
+				fmt.Fprintf(&b, "\\u%04x", r)
+			}
+		}
+		return b.String()
 	}
 	if len(data) == 1 {
 		return "(not text, 1 byte)"
@@ -78,6 +100,14 @@ func (c *Component) removeUntracked(x component.Executor, env *component.Env, de
 		x.UI().Step("Removing " + component.Tilde(env.Home, d.Target))
 		if err := os.Remove(d.Target); err != nil {
 			failed = append(failed, failure{d.Target, err.Error()})
+			continue
+		}
+		// Left with chezmoi's record of it, the file would read as deleted here by
+		// hand once the state repo has it again.
+		if _, ok := c.recorded[d.Target]; ok {
+			if err := chezmoistate.Forget(d.Target); err != nil {
+				x.Warn(err.Error())
+			}
 		}
 	}
 	return failed

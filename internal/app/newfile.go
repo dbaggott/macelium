@@ -48,7 +48,7 @@ func (s *Session) printNewFile(item component.Item) {
 		s.println("  " + p.Ticked("No secrets found."))
 	}
 	name := strings.TrimPrefix(item.Key, "dotfile:")
-	if f.Unscanned {
+	if f.Unscanned && item.Compared.Mac.CanShare {
 		s.println("  gitleaks could not scan " + name + " now; it is scanned again before anything is committed.")
 	}
 	if item.Description != "" {
