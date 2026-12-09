@@ -234,7 +234,7 @@ func sourcePath(env *component.Env, item component.Item) (string, error) {
 }
 
 // committed reports whether HEAD has an item's source, so that discarding its
-// removal can put it back. It lacks one that git ignores.
+// removal can put it back. It lacks one that git ignores or a submodule holds.
 func committed(env *component.Env, item component.Item) bool {
 	rel, err := sourcePath(env, item)
 	if err != nil {

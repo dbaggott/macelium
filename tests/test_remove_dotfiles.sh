@@ -86,13 +86,14 @@ test_remove_dotfile_is_not_offered_for_a_create_source() {
 }
 
 test_remove_dotfile_is_not_offered_for_a_source_outside_the_checkout() {
-  removing
-  mkdir "$sandbox/elsewhere"
-  echo x >"$sandbox/elsewhere/dot_file"
-  printf 'sourceDir = "%s"\n' "$sandbox/elsewhere" >"$HOME/.config/chezmoi/chezmoi.toml"
+  removing home/dot_file $'x\n'
+  # git names the checkout by its own path, and chezmoi the source by the link's.
+  ln -s "$state" "$sandbox/link"
+  printf 'sourceDir = "%s"\n' "$sandbox/link" >"$HOME/.config/chezmoi/chezmoi.toml"
+  rm "$HOME/.file"
+  [[ $(chezmoi source-path "$HOME/.file") == "$sandbox/link/home/dot_file" ]] || fail "source: $(chezmoi source-path "$HOME/.file")"
   run_tty s -- "$tool" resolve
-  assert_status 0
-  assert_contains "$out" "── ~/.file · new in state"
+  assert_contains "$out" "── ~/.file · deleted on this Mac"
   assert_not_contains "$out" "Remove from state"
 }
 
