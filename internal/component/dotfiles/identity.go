@@ -54,7 +54,7 @@ func (g gitFiles) events() ([]identityEvent, error) {
 		xdg = filepath.Join(g.home, ".config")
 	}
 	var out []identityEvent
-	for _, path := range []string{filepath.Join(xdg, "git/config"), filepath.Join(g.home, ".gitconfig")} {
+	for _, path := range []string{filepath.Join(xdg, "git/config"), filepath.Join(g.home, gitconfigPath)} {
 		events, err := g.eventsIn(path, 0)
 		if err != nil {
 			return nil, err
@@ -165,7 +165,7 @@ func keepIdentity(home, replacement, local string) (lines string, ok bool, err e
 	if err != nil {
 		return "", false, err
 	}
-	config, companion := filepath.Join(home, ".gitconfig"), filepath.Join(home, companions[".gitconfig"])
+	config, companion := filepath.Join(home, gitconfigPath), filepath.Join(home, localOf(gitconfigPath).path)
 	kept := func(lines string) (changed []string, err error) {
 		after, err := gitFiles{home, map[string]string{config: replacement, companion: joinText(local, lines)}}.events()
 		for _, key := range identityKeys {

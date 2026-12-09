@@ -18,17 +18,6 @@ import (
 	"github.com/dbaggott/macelium/internal/staterepo"
 )
 
-// lookedFor are the files, from the home directory, offered for the state repo
-// when it lacks them.
-var lookedFor = []string{".zshrc", ".gitconfig", ".config/mise/config.toml"}
-
-// The line a ~/.zshrc added to the state repo ends with, and the section a
-// ~/.gitconfig does, so that each Mac's own differences load last.
-const (
-	zshrcLocalLine        = "[[ -r ~/.zshrc.local ]] && source ~/.zshrc.local"
-	gitconfigLocalSection = "[include]\n\tpath = ~/.gitconfig.local"
-)
-
 var (
 	userHeader = regexp.MustCompile(`^[[:space:]]*\[user\][[:space:]]*$`)
 	nameKey    = regexp.MustCompile(`^[[:space:]]*name[[:space:]]*=`)
@@ -62,47 +51,7 @@ func gitconfigWith(content, name, email, braces string) string {
 			out = append(out, line)
 		}
 	}
-	return loadingLocal(".gitconfig", strings.Join(out, "\n"))
-}
-
-// loadingLocal returns the content of the file rel with what loads its .local
-// file at its end, when it has one and does not already.
-func loadingLocal(rel, content string) string {
-	content = strings.TrimRight(content, "\n")
-	last := func(n int) string {
-		var nonBlank []string
-		for _, l := range strings.Split(content, "\n") {
-			if strings.TrimSpace(l) != "" {
-				nonBlank = append(nonBlank, l)
-			}
-		}
-		return strings.Join(nonBlank[max(0, len(nonBlank)-n):], "\n")
-	}
-	switch {
-	case rel == ".zshrc" && last(1) != zshrcLocalLine:
-		return content + "\n" + zshrcLocalLine
-	case rel == ".gitconfig" && last(2) != gitconfigLocalSection:
-		return content + "\n\n" + gitconfigLocalSection
-	}
-	return content
-}
-
-// sourceName returns the path in chezmoi's source, under that of dir, of the
-// file rel under dir, marking private the file, and each directory it is in
-// there, that only its owner can read here, as chezmoi add does.
-func sourceName(dir, rel string) string {
-	var names []string
-	for _, name := range strings.Split(rel, "/") {
-		dir = filepath.Join(dir, name)
-		if rest, dotted := strings.CutPrefix(name, "."); dotted {
-			name = "dot_" + rest
-		}
-		if info, err := os.Stat(dir); err == nil && ownerOnly(info) {
-			name = "private_" + name
-		}
-		names = append(names, name)
-	}
-	return filepath.Join(names...)
+	return localOf(gitconfigPath).loadedBy(strings.Join(out, "\n"))
 }
 
 // ownerOnly reports whether a file or directory gives no one but its owner
@@ -129,9 +78,9 @@ func targetsFrom(home, managed, rel string) (targets []string, why string) {
 		if managed != "" && (rel == managed || strings.HasPrefix(managed, rel+"/")) {
 			continue
 		}
-		// What chezmoi gives a target not marked private (sourceName).
+		// What chezmoi gives a target marked private, and one not.
 		private, mode := os.FileMode(0o600), os.FileMode(0o644)
-		if info.IsDir() {
+		if info.IsDir() || info.Mode()&0o111 != 0 {
 			private, mode = 0o700, 0o755
 		}
 		if !ownerOnly(info) && mode&0o077&^info.Mode().Perm() != 0 {
@@ -182,9 +131,11 @@ func saveLocal(path, lines, last string) error {
 type NewFile struct {
 	// Content is the file's, without its trailing newlines.
 	Content string
-	// LoadsLocal is whether adding it makes it load its .local file, and
-	// KeepsIdentity whether that file gets this Mac's git name or email.
-	LoadsLocal, KeepsIdentity bool
+	// Loader names what adding it puts at its end to load its .local file, or
+	// is "" for nothing, and KeepsIdentity is whether that file gets this Mac's
+	// git name or email.
+	Loader        string
+	KeepsIdentity bool
 	// Unscanned is whether gitleaks could not scan it.
 	Unscanned bool
 
@@ -196,9 +147,24 @@ type NewFile struct {
 	whole   addedFile
 }
 
-// addedFile is a new file as it goes into the state repo, and what its .local
-// file gets: the lines moved, and what keeps the git identity.
-type addedFile struct{ source, local, identity string }
+// addedFile is a new file as it goes into the state repo, as a chezmoi template
+// or not, and what its .local file gets: the lines moved, and what keeps the git
+// identity.
+type addedFile struct {
+	source          string
+	template        bool
+	local, identity string
+}
+
+// asFile returns text, what goes into the state repo, as a file: live, this
+// Mac's own bytes, when text is all that live holds but its trailing newlines,
+// and else text and a newline.
+func asFile(text string, live []byte) string {
+	if text == strings.TrimRight(string(live), "\n") {
+		return string(live)
+	}
+	return text + "\n"
+}
 
 // NewFile returns the file of a new item, when the last Check was full.
 func (c *Component) NewFile(target string) (NewFile, bool) {
@@ -217,13 +183,15 @@ func findNew(env *component.Env, differs map[string]bool) ([]string, error) {
 	if env.Repo == "" {
 		return nil, nil
 	}
-	for _, rel := range lookedFor {
-		file := filepath.Join(env.Home, rel)
-		if !paths.IsFile(file) || differs[targetID(rel)] {
-			continue
-		}
-		if _, status := run.Output("chezmoi", "source-path", file); status != 0 {
-			found = append(found, rel)
+	for _, a := range lookedFor {
+		for _, f := range a.files {
+			file := filepath.Join(env.Home, f.path)
+			if !paths.IsFile(file) || differs[targetID(f.path)] {
+				continue
+			}
+			if _, status := run.Output("chezmoi", "source-path", file); status != 0 {
+				found = append(found, f.path)
+			}
 		}
 	}
 	if len(found) == 0 {
@@ -241,18 +209,23 @@ func findNew(env *component.Env, differs map[string]bool) ([]string, error) {
 }
 
 // inspectNew returns the item of a file the state repo lacks, and this Mac's
-// entry for it. With full, it reads what adding it would do.
+// entry for it. With full, it reads what adding it would do, and the item's
+// Source is the file's own. Otherwise it is that of a directory the file is in.
 func (c *Component) inspectNew(env *component.Env, rel string, full bool) (component.Item, component.Entry, error) {
 	target := filepath.Join(env.Home, rel)
-	source, targets, why := newSource(env, rel)
+	in, managed := closestSource(env, rel)
+	targets, why := targetsFrom(env.Home, managed, rel)
 	it := component.Item{
 		Component: name, Kind: component.Unlisted, Key: targetID(rel), Noun: component.File,
-		Current: "on this Mac", Declared: component.NotDeclared, Source: source, Target: target,
-		Summary: path.Join("~", rel) + " (not in the state repo)", Alone: true, LocalFile: localFile(rel),
+		Current: "on this Mac", Declared: component.NotDeclared, Source: in, Target: target,
+		Summary: path.Join("~", rel) + " (not in the state repo)", Alone: true, LocalFile: localOf(rel).shown(),
 	}
 	mac := component.Entry{ID: it.Key, Value: it.Current, Stays: true, CanShare: why == "", Ignore: ignored.Dotfile(rel)}
+	refuse := func(why string) {
+		mac.CanShare, it.Description = false, "macelium can't add this file. "+why
+	}
 	if why != "" {
-		it.Description = "macelium can't add this file. " + why
+		refuse(why)
 	}
 	if !full {
 		return it, mac, nil
@@ -261,9 +234,19 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	if err != nil {
 		return it, mac, err
 	}
-	if changesIdentity && why == "" {
-		mac.CanShare = false
-		it.Description = "macelium can't add this file. Adding it would change your git name or email on this Mac."
+	if why == "" {
+		// Moving lines out never leaves a file blank, as it then loads its
+		// .local file, so either version has this name.
+		source, err := sourceNameOf(env.Home, rel, managed, f.whole)
+		switch {
+		case err != nil:
+			return it, mac, err
+		case source == "":
+			refuse("It holds only blank space, which chezmoi doesn't keep.")
+		case changesIdentity:
+			refuse("Adding it would change your git name or email on this Mac.")
+		}
+		it.Source = filepath.Join(in, source)
 	}
 	f.targets = targets
 	it.Secrets, it.SecretsMove = shortened(f.Content, f.secrets), movable
@@ -271,27 +254,16 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	return it, mac, nil
 }
 
-// newSource returns where the source of a file the state repo lacks goes, in
-// the source of the closest directory it is in that the state repo has, and
-// the targets to write for it, or why it can't be added.
-func newSource(env *component.Env, rel string) (source string, targets []string, why string) {
-	in, managed := sourceDir(env.Repo), ""
+// closestSource returns the source of the closest directory the file rel is in
+// that the state repo has, and that directory, from the home directory, or ""
+// for the home directory itself.
+func closestSource(env *component.Env, rel string) (source, managed string) {
 	for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
 		if out, status := run.Output("chezmoi", "source-path", filepath.Join(env.Home, dir)); status == 0 {
-			in, managed = out, dir
-			break
+			return out, dir
 		}
 	}
-	below, err := filepath.Rel(filepath.Join(env.Home, managed), filepath.Join(env.Home, rel))
-	if err != nil {
-		return "", nil, err.Error()
-	}
-	source = filepath.Join(in, sourceName(filepath.Join(env.Home, managed), below))
-	targets, why = targetsFrom(env.Home, managed, rel)
-	if rel == ".gitconfig" && identityData(env.Repo) {
-		source += ".tmpl"
-	}
-	return source, targets, why
+	return sourceDir(env.Repo), ""
 }
 
 // identityData reports whether the state repo's chezmoi data has the git name
@@ -317,14 +289,16 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		return f, false, false, err
 	}
 	f.state = fileState(info.Mode(), live)
-	gitconfig := rel == ".gitconfig"
+	local := localOf(rel)
 	f.Content = strings.TrimRight(string(live), "\n")
-	move, fixed, scanErr := findSecrets(gitconfig, f.Content)
+	move, fixed, scanErr := findSecrets(local.syntax, f.Content)
 	f.Unscanned = scanErr != nil
 	f.secrets = append(move, fixed...)
 	slices.Sort(f.secrets)
-	movable = len(fixed) == 0 && companions[rel] != ""
-	f.LoadsLocal = loadingLocal(rel, f.Content) != f.Content
+	movable = len(fixed) == 0 && local.path != ""
+	if local.loadedBy(f.Content) != f.Content {
+		f.Loader = local.loader()
+	}
 
 	for _, v := range []struct {
 		to      *addedFile
@@ -332,20 +306,21 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		local   string
 	}{
 		{&f.whole, f.Content, ""},
-		{&f.moved, splitLines(true, f.secrets, gitconfig, f.Content), splitLines(false, f.secrets, gitconfig, f.Content)},
+		{&f.moved, splitLines(true, f.secrets, local.syntax, f.Content), splitLines(false, f.secrets, local.syntax, f.Content)},
 	} {
-		*v.to = addedFile{source: loadingLocal(rel, v.content), local: v.local}
-		if !gitconfig {
-			continue
-		}
-		written := v.to.source
-		if identityData(env.Repo) {
-			v.to.source = gitconfigTemplate(v.content)
+		source := local.loadedBy(v.content)
+		written, template := source, rel == gitconfigPath && identityData(env.Repo)
+		if template {
+			source = gitconfigTemplate(v.content)
 			// This Mac's own chezmoi config can change the data.
 			data, _ := run.Output("chezmoi", "data", "--format", "json")
 			written = gitconfigWith(v.content, staterepo.ChezmoiString(data, "git_name"), staterepo.ChezmoiString(data, "git_email"), "{{")
 		}
-		text, err := component.ReadText(filepath.Join(env.Home, companions[rel]))
+		*v.to = addedFile{source: asFile(source, live), template: template, local: v.local}
+		if rel != gitconfigPath {
+			continue
+		}
+		text, err := component.ReadText(filepath.Join(env.Home, local.path))
 		if err != nil {
 			return f, false, false, err
 		}
@@ -357,14 +332,6 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		f.KeepsIdentity = v.to.identity != ""
 	}
 	return f, movable, changesIdentity, nil
-}
-
-// localFile returns a file's .local file as the operator sees it, or "".
-func localFile(rel string) string {
-	if companion, ok := companions[rel]; ok {
-		return path.Join("~", companion)
-	}
-	return ""
 }
 
 // added returns a new item's file as d has it added.
@@ -392,6 +359,13 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 	if err != nil {
 		return nil, err
 	}
+	ignored, err := gitIgnores(env.Repo, rel)
+	if err != nil {
+		return nil, err
+	}
+	if ignored {
+		return []component.Refusal{{Item: d.Item, Why: "git ignores " + rel + ", so it would never be committed"}}, nil
+	}
 	// chezmoi's record of a file the state repo once had would have the next
 	// run take this Mac's for one chezmoi wrote (KeepLines). It stays deleted
 	// when the commit is kept, though not pushed.
@@ -410,7 +384,7 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 			return nil, err
 		}
 	}
-	source := f.added(d).source + "\n"
+	source := f.added(d).source
 	err = w.Edit(func(root string) ([]string, error) {
 		file := filepath.Join(root, rel)
 		// A directory left behind would be one chezmoi manages.
@@ -448,6 +422,16 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 	return nil, nil
 }
 
+// gitIgnores reports whether git ignores the file rel in the checkout repo.
+func gitIgnores(repo, rel string) (bool, error) {
+	// The ./ keeps git from reading a leading : as more than a name.
+	out, status := run.Capture(nil, "git", "-C", repo, "check-ignore", "--quiet", "--", "./"+rel)
+	if status != 0 && status != 1 {
+		return false, errors.New(run.Failure("git check-ignore", out, status))
+	}
+	return status == 0, nil
+}
+
 // saveNew adds to a new item's .local file what adding the file moves there,
 // for WriteFiles to write the file itself, and returns the .local file when
 // there is one to write. A file changed since it was shown is left, with its
@@ -461,13 +445,13 @@ func (c *Component) saveNew(env *component.Env, d component.Decision) (written s
 	if added.local == "" && added.identity == "" {
 		return "", nil
 	}
-	written = filepath.Join(env.Home, companions[strings.TrimPrefix(d.Key, "dotfile:~/")])
+	written = filepath.Join(env.Home, localOf(homePath(d.Item)).path)
 	return written, saveLocal(written, added.local, added.identity)
 }
 
-// Taking is what this Mac's .zshrc or .gitconfig, which chezmoi never wrote,
-// has that the state repo's version lacks and that its .local file gets before
-// the state repo's version replaces it.
+// Taking is what a file on this Mac that has a .local file, and that chezmoi
+// never wrote, has that the state repo's version lacks and that its .local file
+// gets before the state repo's version replaces it.
 type Taking struct {
 	// Local is the .local file, and Loaded whether the state repo's version
 	// names it.
@@ -507,16 +491,16 @@ func readTaking(env *component.Env, rel string, removes bool) (t Taking, err err
 		}
 		replacement = out
 	}
-	gitconfig := rel == ".gitconfig"
+	localFile := localOf(rel)
 	t.removes = removes
-	t.Local, t.Loaded = localFile(rel), strings.Contains(replacement, companions[rel])
-	local, err := component.ReadText(filepath.Join(env.Home, companions[rel]))
+	t.Local, t.Loaded = localFile.shown(), strings.Contains(replacement, localFile.path)
+	local, err := component.ReadText(filepath.Join(env.Home, localFile.path))
 	if err != nil {
 		return t, err
 	}
 	content := strings.TrimRight(string(data), "\n")
 	// What gitleaks would have found must not be lost for want of a scan.
-	move, fixed, err := findSecrets(gitconfig, content)
+	move, fixed, err := findSecrets(localFile.syntax, content)
 	if err != nil {
 		return t, err
 	}
@@ -524,11 +508,11 @@ func readTaking(env *component.Env, rel string, removes bool) (t Taking, err err
 	has := func(n int) bool { return slices.Contains(theirs, mine[n-1]) }
 	move, fixed = slices.DeleteFunc(move, has), slices.DeleteFunc(fixed, has)
 	t.Loses = shortened(content, fixed)
-	moved := splitLines(false, move, gitconfig, content)
+	moved := splitLines(false, move, localFile.syntax, content)
 	if moved != "" && !hasLines(local, moved) {
 		t.lines, t.Moves = moved, len(move)
 	}
-	if gitconfig {
+	if rel == gitconfigPath {
 		var kept bool
 		if t.identity, kept, err = keepIdentity(env.Home, replacement, withLines(local, moved)); err != nil {
 			return t, err
@@ -556,6 +540,6 @@ func (c *Component) KeepLines(env *component.Env, target string) (written string
 	if err != nil || t.lines == "" && t.identity == "" {
 		return "", err
 	}
-	written = filepath.Join(env.Home, companions[rel])
+	written = filepath.Join(env.Home, localOf(rel).path)
 	return written, saveLocal(written, t.lines, t.identity)
 }

@@ -108,7 +108,7 @@ func isReference(text string) bool {
 // that can be moved to another file apart from those that can't, such as a key
 // that spans lines. When gitleaks fails, it returns why, with what secretLines
 // found.
-func findSecrets(gitconfig bool, content string) (movable, fixed []int, err error) {
+func findSecrets(s syntax, content string) (movable, fixed []int, err error) {
 	found, err := staterepo.ScanText(content)
 	// Each suspect line, and whether a finding that spans lines covers it.
 	suspect := map[int]bool{}
@@ -124,7 +124,7 @@ func findSecrets(gitconfig bool, content string) (movable, fixed []int, err erro
 	for _, n := range slices.Sorted(maps.Keys(suspect)) {
 		switch {
 		case n < 1 || n > len(lines):
-		case !suspect[n] && standsAlone(gitconfig, lines, n):
+		case !suspect[n] && standsAlone(s, lines, n):
 			movable = append(movable, n)
 		default:
 			fixed = append(fixed, n)
@@ -133,32 +133,32 @@ func findSecrets(gitconfig bool, content string) (movable, fixed []int, err erro
 	return movable, fixed, err
 }
 
-// A line that stands on its own in a zshrc, when it closes what it opens and
+// A line that stands on its own in a shell's file, when it closes what it opens and
 // nothing continues it: an unindented assignment, export or alias, or a
 // comment. An indented one may be all a function or an if holds.
-var zshrcStatement = regexp.MustCompile(`^(export[ \t]+|alias[ \t]+)?[[:alnum:]_.-]+=|^[ \t]*#`)
+var shellStatement = regexp.MustCompile(`^(export[ \t]+|alias[ \t]+)?[[:alnum:]_.-]+=|^[ \t]*#`)
 
-// standsAlone reports whether line n of a zshrc or a gitconfig can be moved
+// standsAlone reports whether line n of a file in syntax s can be moved
 // to another file without breaking either.
-func standsAlone(gitconfig bool, lines []string, n int) bool {
+func standsAlone(s syntax, lines []string, n int) bool {
 	line := lines[n-1]
-	if continues(gitconfig, line) || (n > 1 && continues(gitconfig, lines[n-2])) {
+	if continues(s, line) || (n > 1 && continues(s, lines[n-2])) {
 		return false
 	}
-	return gitconfig || (zshrcStatement.MatchString(line) && closed(line))
+	return s == gitconfigSyntax || (shellStatement.MatchString(line) && closed(line))
 }
 
-// continues reports whether the line after this one in a zshrc or a
-// gitconfig goes on with it.
-func continues(gitconfig bool, line string) bool {
+// continues reports whether the line after this one in a file in syntax s
+// goes on with it.
+func continues(s syntax, line string) bool {
 	if strings.HasSuffix(line, `\`) {
 		return true
 	}
 	line = strings.TrimRight(line, " \t")
-	return !gitconfig && (strings.HasSuffix(line, "|") || strings.HasSuffix(line, "&&"))
+	return s == shellSyntax && (strings.HasSuffix(line, "|") || strings.HasSuffix(line, "&&"))
 }
 
-// closed reports whether a zshrc line closes every quote, substitution,
+// closed reports whether a shell line closes every quote, substitution,
 // array and block it opens, and starts no heredoc. It counts characters
 // without parsing them, so it also refuses a line with a quoted "(".
 func closed(line string) bool {
@@ -174,7 +174,8 @@ func closed(line string) bool {
 // splitLines returns the content without the lines numbered, or those lines
 // alone. In a gitconfig, a moved line comes with its section's header, and
 // a moved header takes its whole section with it.
-func splitLines(kept bool, numbers []int, gitconfig bool, content string) string {
+func splitLines(kept bool, numbers []int, s syntax, content string) string {
+	gitconfig := s == gitconfigSyntax
 	move := map[int]bool{}
 	for _, n := range numbers {
 		move[n] = true
