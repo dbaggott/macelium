@@ -1,7 +1,9 @@
 package dotfiles
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -226,7 +228,38 @@ func sourcePath(env *component.Env, item component.Item) (string, error) {
 	return filepath.Rel(env.Repo, item.Source)
 }
 
-// Touches returns the sources adopting items writes, relative to the
+// removableSources returns the source of each target that can be removed from
+// the state repo, by the target's path from the home directory: a plain file, a
+// template or a modify_ script in the checkout that HEAD has, so that a discard
+// can put it back. A file in an external has no source of its own, though
+// chezmoi source-path can name another file's for it.
+func removableSources(env *component.Env) (map[string]string, error) {
+	out, errs, status := run.Split("chezmoi", "managed", "--include=files", "--exclude=externals", "--path-style=all")
+	if status != 0 {
+		return nil, errors.New(run.Failure("chezmoi managed --path-style=all", errs, status))
+	}
+	var managed map[string]struct{ SourceAbsolute string }
+	if err := json.Unmarshal([]byte(out), &managed); err != nil {
+		return nil, fmt.Errorf("`chezmoi managed --path-style=all` printed no JSON: %w", err)
+	}
+	tree, errs, status := run.Split("git", "-C", env.Repo, "ls-tree", "-r", "-z", "--name-only", "HEAD")
+	if status != 0 {
+		return nil, errors.New(run.Failure("git ls-tree", errs, status))
+	}
+	committed := map[string]bool{}
+	for _, rel := range strings.Split(tree, "\x00") {
+		committed[filepath.Join(env.Repo, rel)] = true
+	}
+	sources := map[string]string{}
+	for target, paths := range managed {
+		if source := paths.SourceAbsolute; committed[source] && sourceKind(source) != otherSource {
+			sources[target] = source
+		}
+	}
+	return sources, nil
+}
+
+// Touches returns the sources adopting items writes or deletes, relative to the
 // checkout.
 func (c *Component) Touches(env *component.Env, decisions []component.Decision) []string {
 	var paths []string
@@ -248,7 +281,7 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 // Adopt writes items' targets into their sources under w's root: a file the
 // state repo lacks as a new source, a plain file with chezmoi re-add, and a template or a modify_ script, which
 // re-add skips, by an edit by hand in $EDITOR, after which it checks
-// whether the target still differs.
+// whether the target still differs. It deletes the source of one to remove.
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var plain []string
 	var edited []component.Item
@@ -258,6 +291,10 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		switch {
 		case !inCheckout(env, item.Source):
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is outside the checkout"})
+		case d.Outcome.Repo == component.RepoRemove:
+			if err := removeSource(w, env, item); err != nil {
+				return nil, err
+			}
 		case isNew(item):
 			r, err := c.addNew(w, env, d)
 			if err != nil {
@@ -285,6 +322,26 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		refused = append(refused, r...)
 	}
 	return refused, nil
+}
+
+// removeSource deletes an item's source under w's root, with each folder that
+// leaves empty in the directory chezmoi reads.
+func removeSource(w component.StateWriter, env *component.Env, item component.Item) error {
+	rel, err := sourcePath(env, item)
+	if err != nil {
+		return err
+	}
+	return w.Edit(func(root string) ([]string, error) {
+		path := filepath.Join(root, rel)
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+		// os.Remove fails on a folder that is not empty.
+		for dir := filepath.Dir(path); dir != sourceDir(root) && os.Remove(dir) == nil; {
+			dir = filepath.Dir(dir)
+		}
+		return []string{rel}, nil
+	})
 }
 
 // reAdd writes targets, each a file on this Mac whose source is a plain
