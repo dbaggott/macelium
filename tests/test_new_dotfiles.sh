@@ -89,7 +89,8 @@ test_new_dotfiles_each_file_is_skipped_then_added_then_clean() {
   [[ ! -e $HOME/.zshrc.local ]] || fail "wrote ~/.zshrc.local with nothing to move"
   in_repo home/private_dot_config/mise/config.toml >/dev/null || fail "~/.config is not private"
   assert_mode "$HOME/.config" 700
-  assert_contains <(in_repo home/dot_gitconfig.tmpl) "email = {{ .git_email }}"
+  assert_contains <(in_repo home/dot_gitconfig) "email = repo@example.com"
+  in_repo home/dot_gitconfig.tmpl >/dev/null 2>&1 && fail "added ~/.gitconfig as a template"
   assert_never_pushed me@example.com
   [[ $(identity) == "$before" ]] || fail "the identity was $before, and is $(identity)"
   [[ $(git config --get alias.ps) == "!docker ps --format '{{.Names}}'" ]] || fail "alias: $(git config --get alias.ps)"
@@ -195,6 +196,26 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
   [[ $(in_repo .gitleaksignore) == home/dot_zshrc:github-pat:2 ]] || fail ".gitleaksignore: $(in_repo .gitleaksignore)"
   assert_contains <(in_repo home/dot_zshrc) "$token"
   [[ ! -e $HOME/.zshrc.local ]] || fail "wrote ~/.zshrc.local"
+}
+
+# A tool's change to an added ~/.gitconfig is adopted with re-add, no editor.
+test_new_dotfiles_adopts_a_tools_change_to_an_added_gitconfig() {
+  new_mac
+  work_gitconfig
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  printf '#!/bin/sh\necho "$1" >>"%s/edited"\n' "$sandbox" >"$sandbox/bin/editor"
+  chmod +x "$sandbox/bin/editor"
+  export EDITOR=$sandbox/bin/editor
+  git config --global tidy.remote.branchScope all
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "Changes applied"
+  [[ ! -e $sandbox/edited ]] || fail "opened an editor on $(cat "$sandbox/edited")"
+  assert_contains <(in_repo home/dot_gitconfig) "branchScope = all"
+  assert_contains <(in_repo home/dot_gitconfig) "email = repo@example.com"
+  assert_never_pushed me@example.com
+  assert_clean
 }
 
 test_new_dotfiles_adds_a_plain_gitconfig_without_an_identity_in_the_data() {

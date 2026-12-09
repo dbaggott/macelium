@@ -57,9 +57,6 @@ func sourceNameOf(home, rel, under string, a addedFile) (name string, err error)
 	}
 	// macelium's own scan decides about secrets.
 	args := []string{"add", "--secrets", "ignore"}
-	if a.template {
-		args = append(args, "--template")
-	}
 	if out, status := run.Capture(nil, "chezmoi", append(args, flags...)...); status != 0 {
 		return "", errors.New(run.Failure("chezmoi add", out, status))
 	}
