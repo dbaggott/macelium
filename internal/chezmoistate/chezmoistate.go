@@ -54,12 +54,19 @@ func Snapshot(targets []string) (restore func() error, err error) {
 			if entries[i] == "" {
 				_, err = entryState("delete", target)
 			} else {
-				_, err = entryState("set", target, "--value="+entries[i])
+				err = Set(target, entries[i])
 			}
 			failed = append(failed, err)
 		}
 		return errors.Join(failed...)
 	}, nil
+}
+
+// Set records entry, as chezmoi state get prints one, as chezmoi's entry of
+// target, an absolute path.
+func Set(target, entry string) error {
+	_, err := entryState("set", target, "--value="+entry)
+	return err
 }
 
 // Forget deletes chezmoi's entry of target, an absolute path.

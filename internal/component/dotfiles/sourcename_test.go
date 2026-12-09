@@ -161,7 +161,7 @@ func TestNamingLeavesNoCopy(t *testing.T) {
 		if fails {
 			componenttest.Stub(t, "chezmoi", "exit 1")
 		}
-		if name, err := sourceNameOf(env.Home, ".locked/file", "", addedFile{source: "x\n"}); (err != nil) != fails || !fails && name != "readonly_dot_locked/file" {
+		if name, _, err := sourceNameOf(env.Home, ".locked/file", "", addedFile{source: "x\n"}); (err != nil) != fails || !fails && name != "readonly_dot_locked/file" {
 			t.Errorf("named %q, %v", name, err)
 		}
 		assertNoneLeft(t, temp)

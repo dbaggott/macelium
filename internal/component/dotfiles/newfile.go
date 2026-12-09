@@ -253,7 +253,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	if why == "" {
 		// Moving lines out never leaves a file blank, as it then loads its
 		// .local file, so either version has this name.
-		source, err := sourceNameOf(env.Home, rel, managed, f.whole)
+		source, _, err := sourceNameOf(env.Home, rel, managed, f.whole)
 		switch {
 		case err != nil:
 			return it, mac, err
