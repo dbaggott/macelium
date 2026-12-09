@@ -116,13 +116,33 @@ test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers help res) == resolve ]] || fail "help res: $(offers help res)"
   [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
     fail "setup me/state a-: not left to the shell's path completion"
-  [[ $(offers config '' | paste -sd ' ' -) == "schedule ignored" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
+  [[ $(offers config '' | paste -sd ' ' -) == "schedule ignored catalog" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
   [[ $(offers config schedule '' | paste -sd ' ' -) == "every daily default" && $(directive config schedule '') == :4 ]] ||
     fail "config schedule: $(offers config schedule '')"
   [[ $(offers config schedule d | paste -sd ' ' -) == "daily default" ]] || fail "config schedule d: $(offers config schedule d)"
   [[ -z $(offers config ignored '') ]] || fail "config ignored: $(offers config ignored '')"
   [[ -z $(offers config schedule every '') && $(directive config schedule every '') == :4 ]] ||
     fail "config schedule every: not left without completions"
+}
+
+test_the_completion_completes_the_catalogs_commands() {
+  make_state macelium.conf $'contract 1\n' .macelium-catalog $'added ~/.foo\nadded ~/bin/a b\nremoved ~/.gone\nadded ~/.zshrc\n'
+  [[ $(offers config catalog '' | paste -sd ' ' -) == "add remove" ]] || fail "config catalog: $(offers config catalog '')"
+  [[ -z $(offers config catalog add a) && $(directive config catalog add a) == :0 ]] || fail "add: not left to the shell's path completion"
+  [[ $(offers config catalog remove '') == $'~/.foo\n~/bin/a b' && $(directive config catalog remove '') == :4 ]] ||
+    fail "remove: $(offers config catalog remove '')"
+  # The shell expands a ~ it passes on.
+  [[ $(offers config catalog remove "$HOME/b") == '~/bin/a b' && $(offers config catalog remove '~/.f') == '~/.foo' ]] ||
+    fail "remove with a path typed: $(offers config catalog remove "$HOME/b")"
+  [[ -z $(offers config catalog remove x '') ]] || fail "remove x: $(offers config catalog remove x '')"
+}
+
+test_the_help_never_says_retired() {
+  local command
+  for command in '' config resolve diff setup; do
+    run help ${command:+"$command"}
+    assert_not_contains "$out" retired
+  done
 }
 
 test_the_generated_completions_parse() {

@@ -1,0 +1,367 @@
+# shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, tool, sandbox, state, out, err and status
+# shellcheck disable=SC2088,SC2016 # a ~ or ` in quotes is text macelium prints
+# macelium config catalog, and the files resolve finds no longer tracked, with
+# the real chezmoi and gitleaks.
+
+# Takes the state repo's files, as mac does.
+catalog_mac() {
+  # shellcheck source=/dev/null
+  source "$root/tests/test_write_files.sh"
+  mac "$@"
+}
+
+# Takes a file under the home directory and its content.
+home_file() {
+  mkdir -p "$(dirname "$HOME/$1")"
+  printf '%s' "$2" >"$HOME/$1"
+}
+
+remote() { git --git-dir="$sandbox/state.git" "$@"; }
+
+# Prints the entries of the list as pushed.
+pushed_list() { remote show HEAD:.macelium-catalog | grep -v '^#'; }
+
+# Takes what the command that just ran printed, all of it.
+assert_says() {
+  assert_status 0
+  [[ $(cat "$out") == "$1" && ! -s $err ]] || fail "expected: $1"
+}
+
+# Sets before to the checkout and the remote as they are.
+snapshot() { before=$(at_now); }
+at_now() {
+  git -C "$state" rev-parse HEAD
+  git -C "$state" status --porcelain --untracked-files=all
+  cat "$state/.macelium-catalog" 2>&1
+  remote rev-parse HEAD
+}
+
+# Takes the refusal's text, then the arguments of config catalog. Checks that it
+# changed neither the checkout nor the remote.
+assert_refuses() {
+  local text=$1
+  shift
+  snapshot
+  run config catalog "$@"
+  assert_status 1
+  assert_contains "$err" "macelium config: $text"
+  [[ ! -s $out ]] || fail "printed to stdout"
+  [[ $(at_now) == "$before" ]] || fail "changed: $before"$'\n'"to: $(at_now)"
+}
+
+record() { echo "$HOME/.config/macelium/ignored"; }
+
+# Takes paths from the home directory, which this Mac then ignores.
+ignore() {
+  mkdir -p "$HOME/.config/macelium"
+  printf 'file:%s\n' "$@" >"$(record)"
+}
+
+assert_ignored() { grep -q "^file:$1" "$(record)" || fail "~/$1 is not ignored"; }
+assert_not_ignored() { ! grep -q "^file:$1" "$(record)" || fail "~/$1 is ignored"; }
+
+assert_diff_is_clean() {
+  run diff
+  assert_status 0
+}
+
+test_catalog_lists_the_users_files_then_the_built_in_ones() {
+  catalog_mac
+  run config catalog
+  assert_status 0
+  [[ $(head -n 1 "$out") == "Built in:" ]] || fail "it does not start at the built-in files"
+  assert_order "$out" "  Bash                 ~/.bashrc, ~/.bash_profile" "  Ghostty   "
+  from_repo .macelium-catalog $'# c\n\nadded ~/bin/backup.sh\nremoved ~/.gone\nadded ~/.zshrc\n'
+  run config catalog
+  assert_status 0
+  [[ $(head -n 3 "$out") == $'Added by you:\n  ~/bin/backup.sh\nBuilt in:' ]] || fail "the user's files"
+  run config
+  assert_says $'This Mac:\n  schedule  every 4h  (default)\n  ignored   0 items   (macelium config ignored)\nstate:\n  catalog   1 added   (macelium config catalog)'
+}
+
+test_catalog_add_and_remove_push_the_list_alone() {
+  catalog_mac home/dot_file $'x\n'
+  home_file .foo/settings $'a\n'
+  echo edited >"$state/home/dot_file"
+  echo untracked >"$state/home/dot_new"
+  run config catalog add "$HOME/.foo/settings"
+  assert_says 'Added ~/.foo/settings to the catalog. Run `macelium resolve` to add the file to state.'
+  [[ $(remote show --format=%s --name-status HEAD) == $'macelium: add ~/.foo/settings to the catalog\n\nA\t.macelium-catalog' ]] || fail "pushed: $(remote show HEAD)"
+  assert_contains <(remote show HEAD:.macelium-catalog | head -n 2) "Don't edit this by hand"
+  assert_contains <(remote show HEAD:.macelium-catalog | head -n 2) "macelium config catalog add <path>"
+  [[ $(pushed_list) == "added ~/.foo/settings" ]] || fail "list: $(pushed_list)"
+  run config catalog remove "$HOME/.foo/settings"
+  assert_says "Removed ~/.foo/settings from the catalog."
+  [[ $(pushed_list) == "removed ~/.foo/settings" ]] || fail "list: $(pushed_list)"
+  [[ $(git -C "$state" status --porcelain) == $' M home/dot_file\n?? home/dot_new' ]] || fail "status: $(git -C "$state" status --porcelain)"
+  snapshot
+  assert_refuses "~/.foo/settings isn't in the catalog." remove "$HOME/.foo/settings"
+  run config catalog add "$HOME/.foo/settings"
+  assert_status 0
+  [[ $(pushed_list) == "added ~/.foo/settings" ]] || fail "list: $(pushed_list)"
+}
+
+test_catalog_takes_a_path_however_it_is_given_as_one_entry() {
+  catalog_mac
+  home_file "dir/a b" x
+  mkdir "$HOME/other"
+  cd "$HOME/other" || fail "no folder"
+  run config catalog add "../dir/a b"
+  assert_status 0
+  snapshot
+  local path
+  for path in "~/dir/a b" "$HOME/dir//a b" "$HOME/other/../dir/a b"; do
+    run config catalog add "$path"
+    assert_says "~/dir/a b is already in the catalog."
+  done
+  [[ $(at_now) == "$before" && $(pushed_list) == "added ~/dir/a b" ]] || fail "list: $(pushed_list)"
+}
+
+test_catalog_add_says_what_the_file_is_here_and_in_the_state_repo() {
+  catalog_mac home/dot_shared $'x\n'
+  run config catalog add "~/.absent"
+  assert_says "Added ~/.absent to the catalog. The file isn't on this Mac."
+  run config catalog add "~/.shared"
+  assert_says "Added ~/.shared to the catalog. state already has the file."
+  run config catalog remove "~/.shared"
+  assert_says "Removed ~/.shared from the catalog. state still has the file, so it keeps syncing."
+  # A retired path has no effect while the state repo has the file.
+  assert_diff_is_clean
+  echo edited >"$HOME/.shared"
+  run diff
+  assert_contains "$out" "edited on this Mac"
+  assert_not_contains "$out" "no longer tracked"
+}
+
+test_catalog_add_says_when_the_state_repo_is_public() {
+  catalog_mac
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/example/state
+  git -C "$state" remote set-url origin https://github.com/example/state
+  github_api repos/example/state '{"full_name": "example/state", "visibility": "public", "private": false, "permissions": {"push": true}, "default_branch": "main"}'
+  export STUB_GH_VISIBILITY=PUBLIC
+  ignore .absent
+  run config catalog add "~/.absent"
+  assert_says $'Added ~/.absent to the catalog. The file isn\'t on this Mac.\nIt is no longer ignored on this Mac.\nstate is public: anyone can read this path.'
+}
+
+test_catalog_refusals_change_nothing() {
+  catalog_mac
+  mkdir -p "$HOME/.config/foo"
+  ln -s "$HOME/.config/foo" "$HOME/link"
+  assert_refuses "~/.config/foo is a folder. Add the files in it one at a time." add "~/.config/foo"
+  assert_refuses "~/link is a folder." add "~/link"
+  assert_refuses "/etc/hosts is outside your home folder." add /etc/hosts
+  assert_refuses "$sandbox/x is outside your home folder." add "~/../x"
+  assert_refuses "~/.zshrc.local is for this Mac only, so it can't be added." add "~/.zshrc.local"
+  assert_refuses "chezmoi can't manage its own config, ~/.config/chezmoi/chezmoi.toml." add "~/.config/chezmoi/chezmoi.toml"
+  assert_refuses '"~/a\nb" can'"'"'t be added: its path has a tab, a line break, or a space at its start or end.' add "~/a"$'\n'b
+  assert_refuses '~/.zshrc is built in, so it can'"'"'t be removed. To ignore it on this Mac, run `macelium resolve`.' remove "~/.zshrc"
+  assert_refuses "~/.foo isn't in the catalog." remove "~/.foo"
+  assert_refuses "catalog takes add <path> or remove <path>, not 'list'" list
+  assert_refuses "catalog add takes one path." add
+  assert_refuses "catalog remove takes one path." remove a b
+}
+
+test_catalog_add_of_a_built_in_path_leaves_the_list() {
+  catalog_mac .macelium-catalog $'removed ~/.zshrc\n'
+  snapshot
+  run config catalog add "~/.zshrc"
+  assert_says "~/.zshrc is already in the catalog."
+  [[ $(at_now) == "$before" ]] || fail "it changed something"
+  # Nor does the retired entry: the file is offered as new.
+  home_file .zshrc $'a=1\n'
+  run_tty s -- "$tool" resolve
+  assert_order "$out" "── ~/.zshrc · Not in state" "Add to state  m"
+  assert_not_contains "$out" "no longer tracked"
+}
+
+test_catalog_add_stops_ignoring_the_file() {
+  catalog_mac .macelium-catalog $'added ~/.active\n' home/dot_appfile $'x\n' apps/one/targets $'~/.appfile\n' apps/one/adopt $'true\n'
+  ignore .new .active .zshrc .other
+  echo 'app-item:one:~/.appfile' >>"$(record)"
+  local rel
+  for rel in .new .active .zshrc .appfile; do
+    run config catalog add "~/$rel"
+    assert_status 0
+    [[ $(tail -n 1 "$out") == "It is no longer ignored on this Mac." ]] || fail "~/$rel: it does not say so"
+    assert_not_ignored "$rel"
+  done
+  [[ $(cut -f 1 "$(record)") == file:.other ]] || fail "ignored: $(cat "$(record)")"
+}
+
+# Pushes a commit from another clone, with the file and content it takes.
+another_mac_pushes() {
+  git clone -q "$sandbox/state.git" "$sandbox/theirs"
+  printf '%s' "$2" >"$sandbox/theirs/$1"
+  git -C "$sandbox/theirs" add -A
+  git -C "$sandbox/theirs" -c user.name=test -c user.email=test@example.com commit -q -m theirs
+  git -C "$sandbox/theirs" push -q
+}
+
+test_catalog_updates_a_clone_that_is_behind() {
+  catalog_mac
+  another_mac_pushes .macelium-catalog $'added ~/.theirs\n'
+  run config catalog add "~/.mine"
+  assert_status 0
+  [[ $(pushed_list) == $'added ~/.mine\nadded ~/.theirs' ]] || fail "list: $(pushed_list)"
+  [[ $(remote rev-list --count HEAD) == 3 ]] || fail "commits: $(remote log --oneline)"
+}
+
+test_catalog_refuses_with_commits_not_pushed() {
+  catalog_mac .macelium-catalog $'added ~/.active\n'
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m mine
+  local refusal='state has commits that aren'"'"'t pushed yet. Run `macelium resolve` first.'
+  assert_refuses "$refusal" add "~/.foo"
+  assert_refuses "$refusal" remove "~/.active"
+  another_mac_pushes other x
+  assert_refuses "$refusal" add "~/.foo"
+}
+
+test_catalog_undoes_the_commit_when_the_push_fails() {
+  catalog_mac home/dot_file $'x\n'
+  echo edited >"$state/home/dot_file"
+  ignore .foo
+  on_push 'echo "not today" >&2; exit 1'
+  assert_refuses "Could not push to state, so nothing was changed." add "~/.foo"
+  assert_contains "$err" "not today"
+  assert_not_contains "$err" "==>"
+  assert_ignored .foo
+  [[ $(cat "$state/home/dot_file") == edited ]] || fail "lost an edit"
+}
+
+test_catalog_changes_nothing_when_offline_or_the_list_has_edits() {
+  catalog_mac .macelium-catalog $'added ~/.active\n'
+  mv "$sandbox/state.git" "$sandbox/away.git"
+  run config catalog add "~/.foo"
+  assert_status 1
+  assert_contains "$err" "macelium config: couldn't fetch state, so nothing was changed."
+  mv "$sandbox/away.git" "$sandbox/state.git"
+  echo 'added ~/.byhand' >>"$state/.macelium-catalog"
+  assert_refuses "nothing was changed." add "~/.foo"
+  assert_contains "$err" "has uncommitted changes to what this change touches: .macelium-catalog"
+}
+
+# What gitleaks finds is shown, with how to go on, and nothing is committed.
+test_catalog_stops_at_a_path_that_looks_like_a_secret() {
+  catalog_mac
+  local token
+  token=ghp_aB3$(openssl rand -hex 40 | cut -c 1-33)
+  assert_refuses "nothing was changed." add "~/$token"
+  assert_contains "$err" "gitleaks found what look like secrets"
+  assert_contains "$err" "add these lines to $state/.gitleaksignore"
+}
+
+test_catalog_without_a_state_repo() {
+  unset STUB_SOURCE_PATH
+  run config
+  assert_says $'This Mac:\n  schedule  every 4h  (default)\n  ignored   0 items   (macelium config ignored)'
+  run config catalog
+  assert_status 0
+  [[ $(head -n 1 "$out") == "Built in:" ]] || fail "it does not start at the built-in files"
+  local change
+  for change in add remove; do
+    run config catalog "$change" "~/.foo"
+    assert_status 1
+    assert_contains "$err" 'macelium config: macelium isn'"'"'t set up: no state repo on this Mac. Run `macelium setup`.'
+  done
+}
+
+test_catalog_a_line_that_cannot_be_read_stops_everything() {
+  catalog_mac
+  home_file .foo x
+  local line
+  for line in "add ~/.foo" "added .foo" "added ~/../foo" "added ~/a//b" "added ~/" $'added ~/.foo\nremoved ~/.foo'; do
+    from_repo .macelium-catalog "$line"$'\n'
+    run diff
+    assert_status 1
+    assert_contains "$err" "$state/.macelium-catalog:$(wc -l <<<"$line" | tr -d ' '): not a line macelium wrote: ${line##*$'\n'}"
+  done
+  local bad="$state/.macelium-catalog:2: not a line macelium wrote: removed ~/.foo"
+  assert_refuses "couldn't read the catalog: $bad" add "~/.bar"
+  assert_refuses "couldn't read the catalog: $bad"
+  run config
+  assert_status 1
+  assert_contains "$err" "$bad"
+  run_tty y -- "$tool" resolve
+  assert_status 1
+  assert_order "$out" "stopped: couldn't check Files" "$bad" "Nothing was changed."
+  run_tty y -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$out" "stopped: couldn't check Files" "$bad"
+}
+
+test_catalog_offers_an_active_path_as_a_built_in_one() {
+  catalog_mac .macelium-catalog $'added ~/bin/tool\nadded ~/.foo\nadded ~/.binary\n'
+  home_file bin/tool $'#!/bin/sh\necho hi'
+  chmod 755 "$HOME/bin/tool"
+  home_file .foo $'password\n'
+  printf 'a\0b\033[31m\377\n\n' >"$HOME/.binary"
+  local binary
+  binary=$(shasum "$HOME/.binary")
+  run diff
+  assert_status 2
+  assert_contains "$out" "~/bin/tool"
+  run_tty m i m y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "~/.binary · Not in state" "  │ (not text, 11 bytes)" "~/.foo · Not in state" "~/bin/tool · Not in state" "  │ echo hi" "Add to state  m" "Ignore on this Mac  i" "Skip for now  s"
+  remote cat-file -e HEAD:home/bin/executable_tool || fail "the state repo lacks the script"
+  [[ $(stat -f %Lp "$HOME/bin/tool") == 755 && $(cat "$HOME/bin/tool") == $'#!/bin/sh\necho hi' ]] || fail "~/bin/tool changed"
+  [[ $(shasum "$HOME/.binary") == "$binary" ]] || fail "~/.binary changed"
+  [[ $(remote show HEAD:home/dot_binary | shasum | cut -c 1-40) == "${binary:0:40}" ]] || fail "the state repo's differs"
+  assert_diff_is_clean
+}
+
+# A file whose path is retired, with another to keep.
+leftover() {
+  catalog_mac .macelium-catalog $'removed ~/.foo/settings\nremoved ~/.absent\n'
+  home_file .foo/settings $'one\ntwo\n'
+}
+
+test_catalog_removes_a_file_no_longer_tracked() {
+  leftover
+  run diff
+  assert_status 2
+  assert_contains "$out" "~/.foo/settings   no longer tracked"
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── ~/.foo/settings · no longer tracked" "  │ one" "  │ two" "    Remove from this Mac  r" "    Ignore on this Mac  i" "    Skip for now  s" \
+    "── Ready to apply" "  Remove from this Mac" "    ~/.foo/settings" "==> Removing ~/.foo/settings" "Changes applied"
+  [[ $(sed -n '/^── ~/,/^── Ready/p' "$out" | grep -cE '^    [A-Z].*  [a-z]$') == 3 ]] || fail "it offers other than three choices"
+  [[ -d $HOME/.foo && ! -e $HOME/.foo/settings ]] || fail "~/.foo: $(ls -a "$HOME/.foo")"
+  assert_diff_is_clean
+}
+
+test_catalog_ignores_a_file_no_longer_tracked() {
+  leftover
+  run_tty i y -- "$tool" resolve
+  assert_status 0
+  assert_file .foo/settings $'one\ntwo'
+  assert_diff_is_clean
+}
+
+test_catalog_leaves_a_file_no_longer_tracked_that_was_edited_since() {
+  leftover
+  # An edit made while the go-ahead waits, beside an addition that pushes.
+  home_file .zshrc $'a=1\n'
+  on_push 'echo three >>"$HOME/.foo/settings"'
+  run_tty m r y y -- "$tool" resolve
+  assert_status 1
+  assert_order "$out" "── Failed (1)" "Remove ~/.foo/settings: it was edited while resolve ran, so it is left as it is"
+  assert_file .foo/settings $'one\ntwo\nthree'
+}
+
+test_catalog_removes_a_symlink_and_not_what_it_leads_to() {
+  leftover
+  home_file real $'one\n'
+  ln -sf "$HOME/real" "$HOME/.foo/settings"
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_file real one
+  [[ ! -L $HOME/.foo/settings ]] || fail "the symlink is there"
+}
+
+test_catalog_leaves_alone_a_retired_path_chezmoi_ignores() {
+  leftover
+  from_repo home/dot_foo/settings $'theirs\n' home/.chezmoiignore $'.foo/settings\n'
+  assert_diff_is_clean
+}

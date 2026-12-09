@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -147,7 +148,7 @@ func (s *Session) cannotCatalog(rel string) error {
 	case strings.HasPrefix(target, filepath.Clean(s.chezmoiConfigDir())+"/"):
 		return errors.New("chezmoi can't manage its own config, " + shown + ".")
 	case !dotfiles.CanList(rel):
-		return fmt.Errorf("%q can't be added: its path has a tab, a line break, or a space at its start or end.", shown) //nolint:staticcheck // a sentence for the user
+		return errors.New(strconv.Quote(shown) + " can't be added: its path has a tab, a line break, or a space at its start or end.")
 	}
 	return nil
 }
