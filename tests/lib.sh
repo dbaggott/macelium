@@ -205,6 +205,9 @@ run_tty_raw() {
   status=${PIPESTATUS[1]}
 }
 
+# Takes a path from home, and prints the one run's copy of it.
+kept_copy() { cat "$HOME"/.local/state/macelium/history/*/files/"$1"; }
+
 # Takes n. Prints what the nth resolve step's `brew bundle --file=-` read on
 # stdin.
 brew_bundle_stdin() {

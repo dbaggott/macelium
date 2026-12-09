@@ -79,6 +79,8 @@ test_triage_brew_keeps_a_replaced_entrys_link_on_all_macs_and_removes_the_local_
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(last_diff) == $'-brew "node" # shared\n+brew "node", link: true # shared' ]] || fail "the commit's diff: $(last_diff)"
   [[ $(cat "$(local_brewfile)") == '# Mine' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
+  [[ $(kept_copy .config/macelium/Brewfile.local) == $'# Mine\nbrew "node", link: false # local' ]] ||
+    fail "the copy of Brewfile.local: $(kept_copy .config/macelium/Brewfile.local)"
   assert_order "$out" "Commit this and push it" "Removing this Mac's own values: brew" "Wrote $(local_brewfile)"
 }
 

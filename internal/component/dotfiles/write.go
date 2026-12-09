@@ -403,7 +403,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	}
 	inner := slices.DeleteFunc(slices.Clone(targets), func(target string) bool {
 		outer := outerOf(slices.Collect(maps.Keys(links)), target)
-		return outer == "" || outer == target
+		return outer == ""
 	})
 	if len(inner) > 0 {
 		outer := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return links[target] == "" })

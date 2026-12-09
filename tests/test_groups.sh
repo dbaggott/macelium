@@ -29,9 +29,6 @@ four_groups() {
   rm -rf "$HOME/.local/state/macelium/history"
 }
 
-# Takes a path from home, and prints the one run's copy of it.
-kept_copy() { cat "$HOME"/.local/state/macelium/history/*/files/"$1"; }
-
 installed() { sort "$HOMEBREW_MAC/formulae" "$HOMEBREW_MAC/casks" | tr '\n' ' '; }
 published() { git --git-dir="$sandbox/state.git" show "HEAD:${1:-Brewfile}"; }
 
