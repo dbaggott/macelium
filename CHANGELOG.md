@@ -13,6 +13,22 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.72.0
+
+- Sharing an edit to a plain file the state repo already has
+  (**Update `macelium-state` from this Mac**) no longer runs `chezmoi re-add`:
+  macelium writes the file into the state repo itself. With `autoCommit` or
+  `autoPush` on in your chezmoi config, chezmoi committed, and could push, the
+  edit before `resolve` showed it to you or scanned it for secrets. Now nothing
+  is committed until you have reviewed it, and no `re-add` hook runs.
+- For everyone, sharing one file in a chezmoi `exact_` folder no longer takes in
+  the folder's other files, and a file that now holds only blank space is
+  refused, where it used to be deleted from the state repo. A file that is now
+  a folder is no longer offered for sharing.
+- If anything else commits to the state repo while `resolve` writes a change,
+  such as an editor or a git hook, `resolve` stops and names the commit, without
+  committing anything of its own. The next `resolve` offers to push it.
+
 ## 0.71.0
 
 - `resolve` adds `~/.gitconfig` as a plain file, not a template, and the state

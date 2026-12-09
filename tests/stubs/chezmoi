@@ -17,11 +17,11 @@
 # $STUB_CHEZMOI_SOURCES maps targets to sources, a line each: the target
 # relative to $HOME, a tab, then its source relative to the source
 # directory, which is --source's, else $STUB_SOURCE_PATH and its
-# .chezmoiroot. source-path <target> names a mapped target's source, re-add
-# copies each target to its source, and --source <dir> status <target>
-# prints $STUB_CHEZMOI_RECHECK. target-path <source>... names each source's
-# target: a mapped one's, else the path under $HOME that the source's path
-# under the source directory names, failing for a source outside it. With
+# .chezmoiroot. source-path <target> names a mapped target's source, and
+# --source <dir> status <target> prints $STUB_CHEZMOI_RECHECK. target-path
+# <source>... names each source's target: a mapped one's, else the path under
+# $HOME that the source's path under the source directory names, failing for a
+# source outside it. With
 # $STUB_CHEZMOI_APPLY_COPIES set, apply copies each mapped target's source
 # over it, and with $STUB_CHEZMOI_APPLY_FAILS set, apply fails. With
 # $STUB_CHEZMOI_APPLY_BUNDLES set, apply runs brew bundle, as a state repo's
@@ -83,13 +83,6 @@ case ${1:-} in
     else
       printf '%s\n' "$STUB_SOURCE_PATH"
     fi
-    ;;
-  re-add)
-    shift
-    for target in "$@"; do
-      source=$(source_of "$target") || exit 1
-      cp "$target" "$source"
-    done
     ;;
   status)
     if [[ -n $recheck ]]; then printf '%s' "${STUB_CHEZMOI_RECHECK:-}"; else printf '%s' "${STUB_CHEZMOI_STATUS:-}"; fi

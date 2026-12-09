@@ -216,8 +216,17 @@ func (e *execution) stopUnpublished(err error, cs *staterepo.ChangeSet) {
 			detail = strings.TrimSpace(detail + "\n" + derr.Error())
 		}
 	}
-	first = "nothing was committed: " + first
 	// The log, which anyone on this Mac can read, gets no item's values.
+	if committed := (*staterepo.CommittedError)(nil); errors.As(err, &committed) {
+		e.recordEnd("Stopped: a writer committed to the state repo")
+		next := "Run `macelium resolve` to push it, or undo it with git."
+		if committed.Pushed || len(committed.Commits) == 0 {
+			next = "Run `macelium resolve` to start again."
+		}
+		e.printStop(first, detail, "macelium made no commit of its own, and nothing on this Mac was changed. "+next)
+		return
+	}
+	first = "nothing was committed: " + first
 	e.recordEnd("Stopped: nothing was committed")
 	e.printStop(first, detail, "Nothing on this Mac was changed. Run `macelium resolve` to start again.")
 }

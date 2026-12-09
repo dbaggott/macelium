@@ -165,8 +165,8 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 		return it, mac, repo
 	}
 	it.Source = out
-	// chezmoi re-add takes a file into a file's source only.
-	if unwritten && (!regular(it.Target) || !regular(it.Source)) {
+	// Only a file on this Mac goes into a file's source.
+	if !regular(it.Target) || !regular(it.Source) {
 		return it, mac, repo
 	}
 	switch sourceKind(it.Source) {

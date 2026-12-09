@@ -185,32 +185,87 @@ func (c *ChangeSet) Edit(write func(root string) ([]string, error)) error {
 	return err
 }
 
-// Run runs an external writer, such as chezmoi re-add or an app's adopt,
-// which edits under the root it is given. What it changed is every path
-// that was clean before it ran and is changed after.
+// Run runs an external writer, such as an app's adopt or $EDITOR, which
+// edits under the root it is given. What it changed is every path that was
+// clean before it ran and is changed after. A writer that commits, as a git
+// hook or a chezmoi config can have it do, fails with a *CommittedError, so
+// that nothing more is committed past the review.
 func (c *ChangeSet) Run(write func(root string) error) error {
+	head := c.head()
 	before, err := changed(c.Root)
 	if err != nil {
 		return err
 	}
 	werr := write(c.Root)
 	after, err := changed(c.Root)
-	if err != nil {
-		return err
-	}
-	dirty := map[string]bool{}
-	for _, p := range before {
-		dirty[p] = true
-	}
-	var paths []string
-	for _, p := range after {
-		if !dirty[p] {
-			paths = append(paths, p)
+	if err == nil {
+		dirty := map[string]bool{}
+		for _, p := range before {
+			dirty[p] = true
 		}
+		var paths []string
+		for _, p := range after {
+			if !dirty[p] {
+				paths = append(paths, p)
+			}
+		}
+		c.edited = union(c.edited, paths)
+		c.paths = union(c.paths, paths)
 	}
-	c.edited = union(c.edited, paths)
-	c.paths = union(c.paths, paths)
-	return werr
+	if now := c.head(); now != head {
+		return errors.Join(c.committed(head, now), werr, err)
+	}
+	return errors.Join(err, werr)
+}
+
+// head returns the commit HEAD names, or "" for none.
+func (c *ChangeSet) head() string {
+	head, _ := run.Output("git", "-C", c.Root, "rev-parse", "-q", "--verify", "HEAD")
+	return head
+}
+
+// CommittedError is a writer that moved the checkout's HEAD, from was to now,
+// committing outside the change set.
+type CommittedError struct {
+	Root string
+	// Commits are those now has and was lacks, as git log --oneline shows
+	// them, and Pushed is whether the upstream has now.
+	Commits []string
+	Pushed  bool
+	was     string
+	now     string
+}
+
+func (e *CommittedError) Error() string {
+	if len(e.Commits) == 0 {
+		return e.Root + " moved from commit " + cmp.Or(e.was, "none") + " to " + cmp.Or(e.now, "none") + " while the change was written"
+	}
+	msg := "a commit was made in " + e.Root + " while the change was written, past the review and the scan for secrets:\n" +
+		component.Indent(strings.Join(e.Commits, "\n"))
+	if e.Pushed {
+		msg += "\nIt is pushed already."
+	}
+	return msg
+}
+
+// committed returns the error of a writer that moved HEAD from was to now.
+func (c *ChangeSet) committed(was, now string) *CommittedError {
+	e := &CommittedError{Root: c.Root, was: was, now: now}
+	if now == "" {
+		return e
+	}
+	span := now
+	if was != "" {
+		span = was + ".." + now
+	}
+	if out, status := run.Output("git", "-C", c.Root, "log", "--no-show-signature", "--format=%h %s", span); status == 0 && out != "" {
+		e.Commits = strings.Split(out, "\n")
+	}
+	if _, status := run.Output("git", "-C", c.Root, "rev-parse", "-q", "--verify", "@{upstream}"); status == 0 {
+		_, status := run.Output("git", "-C", c.Root, "merge-base", "--is-ancestor", now, "@{upstream}")
+		e.Pushed = status == 0
+	}
+	return e
 }
 
 // Paths returns what the change set commits, relative to the root.

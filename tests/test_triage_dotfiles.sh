@@ -1,8 +1,9 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, tool, sandbox, state and out
 # Triage's dotfile resolutions: what a target offers depends on its source.
-# A plain file is adopted for all Macs with chezmoi re-add, a template or a
-# modify_ script by an edit of its source, and ~/.zshrc or ~/.gitconfig for
-# this Mac only by moving its added lines into the .local companion.
+# A template or a modify_ script is adopted for all Macs by an edit of its
+# source, and ~/.zshrc or ~/.gitconfig for this Mac only by moving its added
+# lines into the .local companion. test_share_edits.sh adopts a plain file, with
+# the real chezmoi.
 
 export_author() {
   export STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
@@ -34,56 +35,6 @@ EOF
   export EDITOR=$sandbox/bin/editor
 }
 
-test_triage_dotfiles_adopts_a_plain_file_for_all_macs_with_re_add_in_one_commit() {
-  dotfile .config/app/plain dot_config/app/plain $'shared\n' $'shared\nmine\n'
-  export_author
-  local before
-  before=$(remote_commits)
-  run_tty m y y -- "$tool" resolve
-  assert_status 0
-  assert_order "$out" "Update state from this Mac  m" \
-    "── Ready to apply" "Update state from this Mac" "    ~/.config/app/plain" "Changes applied"
-  assert_not_contains "$out" "added lines"
-  assert_contains "$STUB_LOG" "chezmoi --source $state/home re-add $HOME/.config/app/plain"
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
-  [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
-  local files
-  files=$(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)
-  [[ $files == home/dot_config/app/plain ]] || fail "the commit holds: $files"
-  [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain) == $'shared\nmine' ]] ||
-    fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain)"
-}
-
-# The stub keeps no state, so these check the calls. CI's A2 run checks the
-# effect of state get and state set with the real chezmoi, not of state
-# delete.
-test_triage_dotfiles_puts_chezmois_entry_back_when_a_secret_stops_the_adoption() {
-  dotfile .config/app/plain dot_config/app/plain $'shared\n' $'shared\nmine\n'
-  export_author
-  export STUB_GITLEAKS_FINDS=1 STUB_CHEZMOI_ENTRY_STATE='{"type": "file", "contentsSHA256": "abc"}'
-  local entry="--bucket=entryState --key=$HOME/.config/app/plain"
-  run_tty m y "$down" -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "stopped: nothing was committed"
-  assert_order "$STUB_LOG" "chezmoi state get $entry" "chezmoi --source $state/home re-add $HOME/.config/app/plain" \
-    "chezmoi state set $entry --value=$STUB_CHEZMOI_ENTRY_STATE"
-  assert_not_contains "$STUB_LOG" "chezmoi state delete"
-}
-
-test_triage_dotfiles_deletes_the_entry_re_add_made_when_a_secret_stops_the_adoption() {
-  dotfile .config/app/plain dot_config/app/plain $'shared\n' $'mine\n'
-  export STUB_CHEZMOI_STATUS=$' M .config/app/plain\n'
-  export_author
-  export STUB_GITLEAKS_FINDS=1
-  local entry="--bucket=entryState --key=$HOME/.config/app/plain"
-  run_tty m y "$down" -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "stopped: nothing was committed"
-  assert_order "$STUB_LOG" "chezmoi state get $entry" "chezmoi --source $state/home re-add $HOME/.config/app/plain" \
-    "chezmoi state delete $entry"
-  assert_not_contains "$STUB_LOG" "chezmoi state set"
-}
-
 test_triage_dotfiles_adopts_a_template_for_all_macs_by_editing_its_source_then_re_checking() {
   dotfile .config/app/greeting dot_config/app/greeting.tmpl $'{{ .greeting }}\n' $'hi there\n'
   export_author
@@ -93,7 +44,7 @@ test_triage_dotfiles_adopts_a_template_for_all_macs_by_editing_its_source_then_r
   assert_contains "$out" "Changes applied"
   [[ $(cat "$sandbox/edited") == "$state/home/dot_config/app/greeting.tmpl" ]] || fail "the editor got: $(cat "$sandbox/edited")"
   assert_contains "$STUB_LOG" "chezmoi --source $state/home status $HOME/.config/app/greeting"
-  assert_not_contains "$STUB_LOG" "re-add"
+  assert_not_contains "$STUB_LOG" "chezmoi add"
   [[ $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD) == home/dot_config/app/greeting.tmpl ]] ||
     fail "the commit holds: $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)"
 }
@@ -112,28 +63,6 @@ test_triage_dotfiles_offers_to_edit_a_modify_script_again_while_its_target_still
   assert_order "$out" "Not adopted: MM .config/app/merged" "$HOME/.config/app/merged still differs from its edited source." \
     "stopped: nothing was committed"
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
-}
-
-test_triage_dotfiles_commits_nothing_when_one_of_the_edits_is_declined() {
-  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_config/app/greeting.tmpl $'{{ .greeting }}\n' \
-    home/dot_config/app/plain $'shared\n'
-  mkdir -p "$HOME/.config/app"
-  printf 'hi there\n' >"$HOME/.config/app/greeting"
-  printf 'shared\nmine\n' >"$HOME/.config/app/plain"
-  export STUB_CHEZMOI_STATUS=$'MM .config/app/greeting\nMM .config/app/plain\n' STUB_CHEZMOI_RECHECK='MM .config/app/greeting' \
-    STUB_CHEZMOI_SOURCES=$'.config/app/greeting\tdot_config/app/greeting.tmpl\n.config/app/plain\tdot_config/app/plain'
-  export_author
-  editor_stub
-  local before
-  before=$(remote_commits)
-  # Both adopted for all Macs (e, m, m), then, after the go-ahead, the
-  # template's edit not made again (n).
-  run_tty e m m y n -- "$tool" resolve
-  assert_status 1
-  [[ $(cat "$sandbox/edited") == "$state/home/dot_config/app/greeting.tmpl" ]] || fail "the editor got: $(cat "$sandbox/edited")"
-  assert_order "$out" "Not adopted: MM .config/app/greeting" "The edit was undone." "stopped: nothing was committed"
-  [[ $(remote_commits) == "$before" ]] || fail "it pushed"
-  [[ -z $(git -C "$state" status --porcelain) ]] || fail "uncommitted: $(git -C "$state" status --porcelain)"
 }
 
 test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_mac_only() {
@@ -256,7 +185,7 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   assert_contains "$sandbox/typescript" $'~/.config/app/plain \033[1m\033[33m⚠\033[0m loses edits on this Mac'
   assert_contains "$sandbox/typescript" $'\033[1m── ~/.config/app/plain · \033[1m\033[33m⚠\033[0m\033[1m edited on both sides'
 
-  assert_not_contains "$STUB_LOG" "re-add"
+  assert_not_contains "$STUB_LOG" "chezmoi add"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
@@ -405,18 +334,3 @@ test_triage_dotfiles_keeps_a_merge_that_is_the_state_repos_version() {
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
 }
 
-test_triage_dotfiles_asks_about_a_file_chezmoi_never_wrote_on_its_own_and_keeps_this_macs_for_all_macs() {
-  dotfile .zshrc dot_zshrc $'repo\n' $'mine\n'
-  export STUB_CHEZMOI_STATUS=$' M .zshrc\n' STUB_CHEZMOI_STATE='{"entryState": {}}'
-  export_author
-  run_tty m y y -- "$tool" resolve
-  assert_status 0
-  assert_order "$out" "── Files ─" "1.   ~/.zshrc   already on this Mac, differs from state" \
-    "── ~/.zshrc · already on this Mac, differs from state" "Update this Mac from state  r" "Update state from this Mac  m" \
-    "── Ready to apply" "Update state from this Mac" "    ~/.zshrc" "Changes applied"
-  assert_not_contains "$out" "changed in state"
-  assert_contains "$STUB_LOG" "re-add $HOME/.zshrc"
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
-  [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_zshrc) == mine ]] ||
-    fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_zshrc)"
-}

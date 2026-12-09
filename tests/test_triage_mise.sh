@@ -60,7 +60,7 @@ test_triage_mise_adopts_a_missing_runtime_for_all_macs_in_its_source_then_conver
     "Remove from state" "mise: go" "Commit this and push it" "chezmoi apply" "Changes applied"
   assert_order "$STUB_LOG" "mise -C $HOME unuse --no-prune --path" \
     "chezmoi apply --force --recursive=false $(shared_config)"
-  assert_not_contains "$STUB_LOG" "re-add"
+  assert_not_contains "$STUB_LOG" "chezmoi add"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   local files

@@ -12,6 +12,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 )
@@ -24,10 +25,9 @@ const (
 	// otherSource is a source adopting cannot write: a script, an external,
 	// an encrypted file, a symlink, a directory, a create_ file.
 	otherSource kind = iota
-	// plainFile is a file chezmoi re-add updates.
+	// plainFile is a file that is its target's contents as they are.
 	plainFile
-	// editedFile is a template or a modify_ script, which re-add skips, so
-	// it is edited by hand.
+	// editedFile is a template or a modify_ script, which is edited by hand.
 	editedFile
 )
 
@@ -283,12 +283,12 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 }
 
 // Adopt writes items' targets into their sources under w's root: a file the
-// state repo lacks as a new source, a plain file with chezmoi re-add, and a template or a modify_ script, which
-// re-add skips, by an edit by hand in $EDITOR, after which it checks
-// whether the target still differs. It deletes the source of one to remove.
+// state repo lacks as a new source, a plain file as it is (writePlain), and a
+// template or a modify_ script by an edit by hand in $EDITOR, after which it
+// checks whether the target still differs. It deletes the source of one to
+// remove.
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
-	var plain []string
-	var edited []component.Item
+	var plain, edited []component.Item
 	var refused []component.Refusal
 	for _, d := range decisions {
 		item := d.Item
@@ -306,7 +306,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 			}
 			refused = append(refused, r...)
 		case sourceKind(item.Source) == plainFile:
-			plain = append(plain, targetPath(env, item))
+			plain = append(plain, item)
 		case sourceKind(item.Source) == editedFile:
 			edited = append(edited, item)
 		default:
@@ -314,9 +314,11 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		}
 	}
 	if len(plain) > 0 {
-		if err := reAdd(w, plain); err != nil {
+		r, err := writePlain(w, env, plain)
+		if err != nil {
 			return nil, err
 		}
+		refused = append(refused, r...)
 	}
 	for _, item := range edited {
 		r, err := editSource(x, w, env, item)
@@ -348,24 +350,95 @@ func removeSource(w component.StateWriter, env *component.Env, item component.It
 	})
 }
 
-// reAdd writes targets, each a file on this Mac whose source is a plain
-// file in the checkout, into their sources under w's root with chezmoi
-// re-add. That also records each target in chezmoi's state as chezmoi last
-// wrote it, which a discard undoes, so that the target still shows as edited
-// on this Mac.
-func reAdd(w component.StateWriter, targets []string) error {
+// writePlain writes the target of each of items, a file on this Mac whose
+// source is a plain file in the checkout, into its source under w's root, under
+// the name chezmoi would give that source now, and records the target in
+// chezmoi's state as chezmoi would on writing it, so that it no longer shows as
+// edited on this Mac. A discard puts back both the sources and the records.
+// Nothing but chezmoi's answers comes from chezmoi, which writes nothing of the
+// user's: the user's chezmoi config can commit what chezmoi writes.
+func writePlain(w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
+	targets := make([]string, len(items))
+	for i, item := range items {
+		targets[i] = targetPath(env, item)
+	}
 	restore, err := chezmoistate.Snapshot(targets)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	w.OnDiscard(restore)
-	return w.Run(func(root string) error {
-		args := append([]string{"--source", sourceDir(root), "re-add"}, targets...)
-		if out, status := run.Capture(nil, "chezmoi", args...); status != 0 {
-			return errors.New(run.Failure("chezmoi re-add", out, status))
+	var refused []component.Refusal
+	for i, item := range items {
+		why, err := writeOnePlain(w, env, item, targets[i])
+		if err != nil {
+			return nil, err
 		}
-		return nil
+		if why != "" {
+			refused = append(refused, component.Refusal{Item: item, Why: why})
+		}
+	}
+	return refused, nil
+}
+
+// writeOnePlain writes target, item's, into its source under w's root, and
+// records it in chezmoi's state, returning why not when it can't.
+func writeOnePlain(w component.StateWriter, env *component.Env, item component.Item, target string) (why string, err error) {
+	info, err := os.Lstat(target)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case info.IsDir():
+		return target + " is now a folder", nil
+	case !info.Mode().IsRegular():
+		return target + " is no longer a file", nil
+	}
+	live, err := os.ReadFile(target)
+	if err != nil {
+		return "", err
+	}
+	old, err := sourcePath(env, item)
+	if err != nil {
+		return "", err
+	}
+	rel := homePath(item)
+	under := filepath.Dir(rel)
+	if under == "." {
+		under = ""
+	}
+	name, entry, err := sourceNameOf(env.Home, rel, under, addedFile{source: string(live)})
+	switch {
+	case err != nil:
+		return "", err
+	case name == "":
+		return target + " holds only blank space, which chezmoi doesn't keep", nil
+	}
+	source := filepath.Join(filepath.Dir(old), name)
+	if source != old {
+		if paths.Exists(filepath.Join(env.Repo, source)) {
+			return source + ", the name chezmoi gives its source now, already exists", nil
+		}
+		ignored, err := gitIgnores(env.Repo, source)
+		if err != nil {
+			return "", err
+		}
+		if ignored {
+			return "git ignores " + source + ", the name chezmoi gives its source now, so it would never be committed", nil
+		}
+	}
+	err = w.Edit(func(root string) ([]string, error) {
+		if err := os.WriteFile(filepath.Join(root, source), live, 0o644); err != nil {
+			return nil, err
+		}
+		if source == old {
+			return []string{source}, nil
+		}
+		return []string{source, old}, os.Remove(filepath.Join(root, old))
 	})
+	if err != nil {
+		return "", err
+	}
+	return "", chezmoistate.Set(target, entry)
 }
 
 // PlainSource returns the source of target, a file on this Mac, when it is
