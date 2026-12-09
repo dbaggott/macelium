@@ -13,6 +13,16 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.65.0
+
+- macelium looks for the settings files of 45 common tools, not only
+  `~/.zshrc`, `~/.gitconfig` and `mise`'s config: shells, git, ssh, terminals,
+  prompts, editors, agent instructions and more. After upgrading, `diff` and the
+  drift check's notification report those this Mac has and the state repo
+  lacks. `resolve` adds or ignores each.
+- Each startup file of zsh and bash has a `.local` file, as `.zshrc` does: lines
+  that look like secrets in `~/.zprofile` can be moved to `~/.zprofile.local`.
+
 ## 0.64.0
 
 - chezmoi names the source of each new file, so an executable one stays so on
