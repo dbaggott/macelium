@@ -35,12 +35,17 @@ Library/Application Support/com.mitchellh.ghostty/config	https://github.com/ghos
 .config/zellij/config.kdl	https://github.com/zellij-org/zellij-org.github.io/blob/main/docs/src/configuration.md
 .config/starship.toml	https://starship.rs/config/
 .p10k.zsh	https://github.com/romkatv/powerlevel10k/blob/master/README.md
+.atuin/config.toml	https://github.com/atuinsh/atuin/blob/main/crates/atuin-common/src/dirs.rs
+.config/atuin/config.toml	https://github.com/atuinsh/atuin/blob/main/crates/atuin-common/src/dirs.rs
 .config/mise/config.toml	https://github.com/jdx/mise/blob/main/docs/configuration.md
 .config/direnv/direnv.toml	https://github.com/direnv/direnv/blob/master/man/direnv.toml.1.md
 .config/direnv/direnvrc	https://github.com/direnv/direnv/blob/master/man/direnv-stdlib.1.md
 .config/btop/btop.conf	https://github.com/aristocratos/btop/blob/main/README.md
 .config/bat/config	https://github.com/sharkdp/bat/blob/master/src/bin/bat/directories.rs
 .config/fd/ignore	https://github.com/sharkdp/fd/blob/master/README.md
+.ripgreprc	https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md
+Library/Application Support/eza/theme.yml	https://github.com/eza-community/eza/blob/main/src/options/config.rs
+.config/eza/theme.yml	https://github.com/eza-community/eza/blob/main/man/eza_colors-explanation.5.md
 .config/lsd/config.yaml	https://github.com/lsd-rs/lsd/blob/main/README.md
 .config/lsd/colors.yaml	https://github.com/lsd-rs/lsd/blob/main/README.md
 .config/lsd/icons.yaml	https://github.com/lsd-rs/lsd/blob/main/README.md
@@ -48,6 +53,14 @@ Library/Application Support/com.mitchellh.ghostty/config	https://github.com/ghos
 .config/yazi/keymap.toml	https://github.com/yazi-rs/yazi-rs.github.io/blob/main/docs/configuration/overview.md
 .config/yazi/theme.toml	https://github.com/yazi-rs/yazi-rs.github.io/blob/main/docs/configuration/overview.md
 .config/fastfetch/config.jsonc	https://github.com/fastfetch-cli/fastfetch/blob/dev/README.md
+Library/Application Support/k9s/aliases.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
+Library/Application Support/k9s/hotkeys.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
+Library/Application Support/k9s/plugins.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
+Library/Application Support/k9s/views.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
+.config/k9s/aliases.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
+.config/k9s/hotkeys.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
+.config/k9s/plugins.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
+.config/k9s/views.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
 .vimrc	https://vimhelp.org/starting.txt.html
 .vim/vimrc	https://vimhelp.org/starting.txt.html
 .nanorc	https://www.nano-editor.org/dist/latest/nanorc.5.html
@@ -62,10 +75,14 @@ Library/Application Support/Code/User/settings.json	https://code.visualstudio.co
 Library/Application Support/Code/User/keybindings.json	https://github.com/microsoft/vscode/blob/main/src/vs/platform/userDataProfile/common/userDataProfile.ts
 Library/Application Support/VSCodium/User/settings.json	https://github.com/VSCodium/vscodium/blob/master/docs/migration.md
 Library/Application Support/VSCodium/User/keybindings.json	https://github.com/VSCodium/vscodium/blob/master/docs/migration.md
+Library/Application Support/Cursor/User/settings.json	https://forum.cursor.com/t/import-settings-from-another-machine/114438/2
+Library/Application Support/Cursor/User/keybindings.json	https://forum.cursor.com/t/import-settings-from-another-machine/114438/2
 .config/zed/keymap.json	https://zed.dev/docs/key-bindings
 .claude/CLAUDE.md	https://code.claude.com/docs/en/memory
+.claude/keybindings.json	https://code.claude.com/docs/en/keybindings
 .codex/AGENTS.md	https://developers.openai.com/codex/guides/agents-md
 .gemini/GEMINI.md	https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md
+.gemini/keybindings.json	https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/keyboard-shortcuts.md
 .config/opencode/AGENTS.md	https://opencode.ai/docs/rules/
 .aerospace.toml	https://nikitabobko.github.io/AeroSpace/guide
 .config/aerospace/aerospace.toml	https://nikitabobko.github.io/AeroSpace/guide
@@ -73,7 +90,13 @@ Library/Application Support/VSCodium/User/keybindings.json	https://github.com/VS
 .yabairc	https://github.com/asmvik/yabai/wiki/Configuration
 .config/skhd/skhdrc	https://github.com/koekeishiya/skhd/blob/master/README.md
 .skhdrc	https://github.com/koekeishiya/skhd/blob/master/README.md
+.config/borders/bordersrc	https://github.com/FelixKratz/JankyBorders/blob/main/README.md
 .config/karabiner/karabiner.json	https://karabiner-elements.pqrs.org/docs/manual/misc/configuration-file-path/
+Library/Application Support/espanso/config/default.yml	https://github.com/espanso/website/blob/master/docs/configuration/basics.md
+Library/Application Support/espanso/match/base.yml	https://github.com/espanso/website/blob/master/docs/configuration/basics.md
+.cargo/config.toml	https://doc.rust-lang.org/cargo/reference/config.html
+.sqliterc	https://github.com/sqlite/sqlite/blob/master/src/shell.c.in
+.config/sqlite3/sqliterc	https://github.com/sqlite/sqlite/blob/master/src/shell.c.in
 .psqlrc	https://www.postgresql.org/docs/current/app-psql.html
 .irbrc	https://github.com/ruby/irb/blob/master/doc/Configurations.md
 .config/irb/irbrc	https://github.com/ruby/irb/blob/master/doc/Configurations.md
