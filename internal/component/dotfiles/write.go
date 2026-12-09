@@ -18,7 +18,8 @@ import (
 // Mac's records, wherever their contents came from. It writes a target only
 // when nothing of this Mac's is lost: it matched the state repo when the last
 // Check ran, or replacing it was agreed to (Replaces), and it was not edited
-// since. Any other difference is left for the next diff.
+// since. Any other difference is left for the next diff. Before it changes or
+// removes what is at a path, it saves a copy (saveCopies).
 
 // absent is the state of a target that is not on this Mac.
 const absent = "absent"
@@ -191,15 +192,16 @@ const editedSince = "it was edited while resolve ran, so it is left as it is"
 type failure struct{ target, why string }
 
 // ToWrite returns the targets for chezmoi to write, given the decisions that
-// replace theirs, and those that can't be.
-func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (targets []string, failed []failure, err error) {
+// replace theirs, those of them where that changes or removes what this Mac
+// has, and those that can't be written.
+func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (targets, replaced []string, failed []failure, err error) {
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	managed, err := managedTargets(env, onlyFiles)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	manages := map[string]bool{}
 	var agreed []string
@@ -247,6 +249,11 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			}
 		default:
 			targets = append(targets, target)
+			// A folder that stays one has no contents of its own.
+			staysFolder := code[1] != 'D' && isFolder(target) && repoHasDirectory(target)
+			if stateOf(target) != absent && !staysFolder {
+				replaced = append(replaced, target)
+			}
 		}
 	}
 	// chezmoi fails on a file whose directory is neither there nor named, and
@@ -259,15 +266,17 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			}
 		}
 	}
-	return targets, failed, nil
+	return targets, replaced, failed, nil
 }
 
 // WriteFiles writes the targets ToWrite returns with one chezmoi apply, after
-// deleting the files no longer tracked that replacing removes, and returns, by path, those that have something to write to them and were not
-// written, each recorded as failed.
-func (c *Component) WriteFiles(x component.Executor, env *component.Env, replacing []component.Decision) map[string]bool {
-	unwritten := map[string]bool{}
-	targets, failed, err := c.ToWrite(env, replacing)
+// deleting the files no longer tracked that replacing removes. It returns, by
+// path, those that have something to write to them and were not written, each
+// recorded as failed, and the copies it saved of what it replaced or removed.
+// What can't be copied is left as it is.
+func (c *Component) WriteFiles(x component.Executor, env *component.Env, replacing []component.Decision) (unwritten map[string]bool, copies Copies) {
+	unwritten = map[string]bool{}
+	targets, replaced, failed, err := c.ToWrite(env, replacing)
 	if err != nil {
 		x.FailedStep(filesStep, err.Error())
 		// Which of the rest have something to write to them is unknown.
@@ -276,23 +285,35 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 			x.NotRun(FileStep(env, d.Target))
 			unwritten[d.Target] = true
 		}
-		return unwritten
+		return unwritten, copies
 	}
+	removing, notRemoved := c.untrackedToRemove(replacing)
+	copies, uncopied := saveCopies(env, slices.Concat(replaced, removing))
+	copied := func(paths []string, failed *[]failure) []string {
+		return slices.DeleteFunc(paths, func(path string) bool {
+			err := uncopied.why(path)
+			if err != nil {
+				*failed = append(*failed, failure{path, "no copy of it could be saved, so it is left as it is: " + err.Error()})
+			}
+			return err != nil
+		})
+	}
+	targets, removing = copied(targets, &failed), copied(removing, &notRemoved)
 	for _, f := range failed {
 		x.FailedStep(FileStep(env, f.target), f.why)
 		unwritten[f.target] = true
 	}
-	for _, f := range c.removeUntracked(x, env, replacing) {
+	for _, f := range append(notRemoved, c.removeUntracked(x, env, removing)...) {
 		x.FailedStep("Remove "+component.Tilde(env.Home, f.target), f.why)
 		unwritten[f.target] = true
 	}
 	if len(targets) == 0 {
-		return unwritten
+		return unwritten, copies
 	}
 	x.UI().Step(filesStep)
 	// Not recursive: what a directory holds can be skipped or ignored.
 	if x.Interactive("chezmoi", append(append([]string{"apply", "--force", "--recursive=false"}, targets...), "--keep-going")...) == 0 {
-		return unwritten
+		return unwritten, copies
 	}
 	if managed, err := managedTargets(env, onlyFiles); err == nil {
 		// What it deleted, it no longer manages.
@@ -309,7 +330,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	if !shown {
 		x.Failed(filesStep, "it failed, though every file is as it should be")
 	}
-	return unwritten
+	return unwritten, copies
 }
 
 // filesStep is the step that writes the files.

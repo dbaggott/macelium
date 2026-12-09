@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
@@ -66,6 +67,9 @@ func (s *Session) resolve() int {
 	}
 	if err := s.reachRepo(); err != nil {
 		return s.stopBefore(err)
+	}
+	if err := dotfiles.RemoveOldCopies(s.env(), time.Now()); err != nil {
+		s.warn("could not delete old copies of replaced files: " + err.Error())
 	}
 	end := s.reconcile()
 	switch {

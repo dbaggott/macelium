@@ -13,6 +13,13 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.69.0
+
+- Before `resolve` or `setup` replaces or removes one of your files, it saves a
+  copy in `~/.local/state/macelium/replaced`, and says so at the end. `resolve`
+  deletes copies after 30 days. A file that can't be copied is left as it is, and
+  listed as failed.
+
 ## 0.68.0
 
 - macelium also looks for the settings files of Cursor, Atuin, ripgrep, eza,
