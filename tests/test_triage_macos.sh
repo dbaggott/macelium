@@ -162,6 +162,8 @@ test_triage_macos_keeps_a_replaced_keys_value_on_all_macs_and_removes_the_local_
   [[ $(last_diff) == $'-setting com.example.mac speed int 2 # shared\n+setting com.example.mac speed int 5 # shared' ]] ||
     fail "the commit's diff: $(last_diff)"
   [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
+  [[ $(kept_copy .config/macelium/macos.local.sh) == $'# Mine\nsetting com.example.mac speed int 3 # local' ]] ||
+    fail "the copy of macos.local.sh: $(kept_copy .config/macelium/macos.local.sh)"
   assert_order "$out" "Commit this and push it" "Removing this Mac's own values: macos" "Wrote $(local_list)"
   run diff
   assert_status 0

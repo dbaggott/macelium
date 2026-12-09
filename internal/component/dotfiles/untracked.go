@@ -84,28 +84,20 @@ func shownText(data []byte) string {
 	return fmt.Sprintf("(not text, %d bytes)", len(data))
 }
 
-// removeUntracked deletes from this Mac those of decisions' files that are no
-// longer tracked, which chezmoi does not manage, and returns those it did not.
+// removeUntracked deletes targets from this Mac, and returns those it did not.
 // One that is a symlink is deleted, not what it leads to.
-func (c *Component) removeUntracked(x component.Executor, env *component.Env, decisions []component.Decision) []failure {
+func (c *Component) removeUntracked(x component.Executor, env *component.Env, targets []string) []failure {
 	var failed []failure
-	for _, d := range decisions {
-		if _, ok := c.untracked[d.Target]; !ok || stateOf(d.Target) == absent {
-			continue
-		}
-		if !c.asShown(d.Target) {
-			failed = append(failed, failure{d.Target, editedSince})
-			continue
-		}
-		x.UI().Step("Removing " + component.Tilde(env.Home, d.Target))
-		if err := os.Remove(d.Target); err != nil {
-			failed = append(failed, failure{d.Target, err.Error()})
+	for _, target := range targets {
+		x.UI().Step("Removing " + component.Tilde(env.Home, target))
+		if err := os.Remove(target); err != nil {
+			failed = append(failed, failure{target, err.Error()})
 			continue
 		}
 		// Left with chezmoi's record of it, the file would read as deleted here by
 		// hand once the state repo has it again.
-		if _, ok := c.recorded[d.Target]; ok {
-			if err := chezmoistate.Forget(d.Target); err != nil {
+		if _, ok := c.recorded[target]; ok {
+			if err := chezmoistate.Forget(target); err != nil {
 				x.Warn(err.Error())
 			}
 		}

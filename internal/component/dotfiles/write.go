@@ -3,6 +3,7 @@ package dotfiles
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,7 +19,8 @@ import (
 // Mac's records, wherever their contents came from. It writes a target only
 // when nothing of this Mac's is lost: it matched the state repo when the last
 // Check ran, or replacing it was agreed to (Replaces), and it was not edited
-// since. Any other difference is left for the next diff.
+// since. Any other difference is left for the next diff. Before it changes or
+// removes what is at a path, it saves a copy (component.Executor's History).
 
 // absent is the state of a target that is not on this Mac.
 const absent = "absent"
@@ -190,9 +192,48 @@ const editedSince = "it was edited while resolve ran, so it is left as it is"
 // failure is a target that has something to write to it, and why it was not.
 type failure struct{ target, why string }
 
-// ToWrite returns the targets for chezmoi to write, given the decisions that
-// replace theirs, and those that can't be.
-func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (targets []string, failed []failure, err error) {
+// effect is what writing a target does to what this Mac has at it.
+type effect int
+
+const (
+	// recordOnly changes nothing this Mac has, but has chezmoi record the
+	// target as written. A folder that stays one is this too, since it has no
+	// contents of its own.
+	recordOnly effect = iota
+	create
+	replace
+	remove
+)
+
+// write is a target to write, and what that does.
+type write struct {
+	target string
+	effect effect
+	// untracked is a file chezmoi no longer manages, which macelium deletes.
+	untracked bool
+}
+
+// changes reports whether w changes or removes what this Mac has at its
+// target, which is saved first.
+func (w write) changes() bool { return w.effect == replace || w.effect == remove }
+
+// Plan is what writing the files does, a write per target.
+type Plan []write
+
+// Targets returns the targets for chezmoi to write.
+func (p Plan) Targets() []string {
+	var targets []string
+	for _, w := range p {
+		if !w.untracked {
+			targets = append(targets, w.target)
+		}
+	}
+	return targets
+}
+
+// ToWrite returns what writing the files does, given the decisions that
+// replace theirs, and the targets that can't be written.
+func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (plan Plan, failed []failure, err error) {
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
 		return nil, nil, err
@@ -205,6 +246,13 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	var agreed []string
 	for _, d := range replacing {
 		if _, ok := c.untracked[d.Target]; ok {
+			switch {
+			case stateOf(d.Target) == absent:
+			case !c.asShown(d.Target):
+				failed = append(failed, failure{d.Target, editedSince})
+			default:
+				plan = append(plan, write{d.Target, remove, true})
+			}
 			continue
 		}
 		agreed = append(agreed, d.Target)
@@ -224,7 +272,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 		isAgreed := slices.Contains(agreed, target)
 		code, differs := codes[target]
 		switch {
-		case slices.Contains(targets, target):
+		case slices.Contains(plan.Targets(), target):
 		case !manages[target]:
 			// chezmoi no longer manages what it was to delete, once it is gone.
 			if paths.Exists(target) || c.snapshot[target] == absent {
@@ -237,7 +285,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			// written, without which its next change in the state repo reads as
 			// a conflict with this Mac's own file.
 			if isAgreed || !c.matched[target] {
-				targets = append(targets, target)
+				plan = append(plan, write{target: target, effect: recordOnly})
 			}
 		case !isAgreed && (!c.matched[target] && stateOf(target) != absent || code[1] == 'D' || isFolder(target) && !repoHasDirectory(target)):
 			// This Mac's own version, or a deletion, that no one was asked about.
@@ -246,28 +294,51 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 				failed = append(failed, failure{target, editedSince})
 			}
 		default:
-			targets = append(targets, target)
+			plan = append(plan, write{target: target, effect: effectOf(target, code)})
 		}
 	}
 	// chezmoi fails on a file whose directory is neither there nor named, and
 	// gives one made since the last Check its mode only when it is named.
-	for _, target := range slices.Clone(targets) {
+	for _, target := range plan.Targets() {
 		for dir := filepath.Dir(target); strings.HasPrefix(dir, env.Home+"/"); dir = filepath.Dir(dir) {
 			write := stateOf(dir) == absent || c.withFiles[dir] && isFolder(dir)
-			if write && manages[dir] && !slices.Contains(targets, dir) {
-				targets = append(targets, dir)
+			if write && manages[dir] && !slices.Contains(plan.Targets(), dir) {
+				plan = append(plan, writeOf(dir))
 			}
 		}
 	}
-	return targets, failed, nil
+	return plan, failed, nil
 }
 
-// WriteFiles writes the targets ToWrite returns with one chezmoi apply, after
-// deleting the files no longer tracked that replacing removes, and returns, by path, those that have something to write to them and were not
-// written, each recorded as failed.
+// effectOf returns what writing target does, given chezmoi status's code for it.
+func effectOf(target, code string) effect {
+	switch {
+	case stateOf(target) == absent:
+		return create
+	case code[1] == 'D':
+		return remove
+	case isFolder(target) && repoHasDirectory(target):
+		return recordOnly
+	}
+	return replace
+}
+
+// writeOf returns the write of a directory that is absent or stays one.
+func writeOf(dir string) write {
+	if stateOf(dir) == absent {
+		return write{target: dir, effect: create}
+	}
+	return write{target: dir, effect: recordOnly}
+}
+
+// WriteFiles carries out the plan ToWrite returns: it saves what each write
+// changes or removes (component.Executor's History), deletes the files no
+// longer tracked, then has chezmoi write the rest. It returns, by path, those
+// that have something to write to them and were not written, each recorded as
+// failed. What can't be saved is left as it is.
 func (c *Component) WriteFiles(x component.Executor, env *component.Env, replacing []component.Decision) map[string]bool {
 	unwritten := map[string]bool{}
-	targets, failed, err := c.ToWrite(env, replacing)
+	plan, failed, err := c.ToWrite(env, replacing)
 	if err != nil {
 		x.FailedStep(filesStep, err.Error())
 		// Which of the rest have something to write to them is unknown.
@@ -278,25 +349,116 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		}
 		return unwritten
 	}
+	var saving []string
+	// The symlinks to be replaced or removed, as they are: chezmoi writes a
+	// target inside one it failed to replace through it, over a file elsewhere.
+	links := map[string]string{}
+	for _, w := range plan {
+		if w.changes() {
+			saving = append(saving, w.target)
+			if state := stateOf(w.target); strings.HasPrefix(state, "symlink ") {
+				links[w.target] = state
+			}
+		}
+	}
+	unsaved := x.History().Save(saving...)
+	// Files no longer tracked inside what is replaced or removed go with it:
+	// deleted on their own, through a symlink, they could be files elsewhere.
+	var goWithOuter []string
+	plan = slices.DeleteFunc(plan, func(w write) bool {
+		why := ""
+		switch err := unsaved.Why(w.target); {
+		case err != nil:
+			why = "no copy of it could be saved, so it is left as it is: " + err.Error()
+		// Checked after the copy, so the copy is what was shown, and an edit made
+		// while copies were saved is not overwritten.
+		case w.changes() && c.edited(w.target), w.effect == create && stateOf(w.target) != absent:
+			why = editedSince
+		case w.untracked && outerOf(saving, w.target) != "":
+			goWithOuter = append(goWithOuter, w.target)
+			return true
+		default:
+			return false
+		}
+		failed = append(failed, failure{w.target, why})
+		return true
+	})
 	for _, f := range failed {
-		x.FailedStep(FileStep(env, f.target), f.why)
+		x.FailedStep(c.stepOf(env, f.target), f.why)
 		unwritten[f.target] = true
 	}
-	for _, f := range c.removeUntracked(x, env, replacing) {
-		x.FailedStep("Remove "+component.Tilde(env.Home, f.target), f.why)
+	var removing []string
+	for _, w := range plan {
+		if w.untracked {
+			removing = append(removing, w.target)
+		}
+	}
+	for _, f := range c.removeUntracked(x, env, removing) {
+		x.FailedStep(c.stepOf(env, f.target), f.why)
 		unwritten[f.target] = true
 	}
+	targets := plan.Targets()
+	if len(targets) > 0 {
+		x.UI().Step(filesStep)
+	}
+	inner := slices.DeleteFunc(slices.Clone(targets), func(target string) bool {
+		outer := outerOf(slices.Collect(maps.Keys(links)), target)
+		return outer == ""
+	})
+	if len(inner) > 0 {
+		outer := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return links[target] == "" })
+		c.apply(x, env, outer, unwritten)
+		targets = slices.DeleteFunc(targets, func(target string) bool {
+			if links[target] != "" {
+				return true
+			}
+			if link := outerOf(slices.Collect(maps.Keys(links)), target); link != "" && stateOf(link) == links[link] {
+				x.FailedStep(FileStep(env, target), leftWith(env, link))
+				unwritten[target] = true
+				return true
+			}
+			return false
+		})
+	}
+	c.apply(x, env, targets, unwritten)
+	for _, target := range goWithOuter {
+		if stateOf(target) != absent {
+			x.FailedStep(c.stepOf(env, target), leftWith(env, outerOf(saving, target)))
+			unwritten[target] = true
+		}
+	}
+	return unwritten
+}
+
+// outerOf returns the path among paths that holds path, other than path
+// itself, or "".
+func outerOf(paths []string, path string) string {
+	for _, outer := range paths {
+		if outer != path && within([]string{outer}, path) {
+			return outer
+		}
+	}
+	return ""
+}
+
+// leftWith is why a target inside outer, which is left as it is, is too.
+func leftWith(env *component.Env, outer string) string {
+	return "it is inside " + component.Tilde(env.Home, outer) + ", which is left as it is, so it is too"
+}
+
+// apply has chezmoi write targets, adding those it did not to unwritten, each
+// recorded as failed.
+func (c *Component) apply(x component.Executor, env *component.Env, targets []string, unwritten map[string]bool) {
 	if len(targets) == 0 {
-		return unwritten
+		return
 	}
-	x.UI().Step(filesStep)
 	// Not recursive: what a directory holds can be skipped or ignored.
 	if x.Interactive("chezmoi", append(append([]string{"apply", "--force", "--recursive=false"}, targets...), "--keep-going")...) == 0 {
-		return unwritten
+		return
 	}
 	if managed, err := managedTargets(env, onlyFiles); err == nil {
 		// What it deleted, it no longer manages.
-		targets = slices.DeleteFunc(targets, func(target string) bool { return !slices.Contains(managed, target) })
+		targets = slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return !slices.Contains(managed, target) })
 	}
 	_, codes, unknown := statuses(env, onlyFiles, targets)
 	shown := false
@@ -309,7 +471,15 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	if !shown {
 		x.Failed(filesStep, "it failed, though every file is as it should be")
 	}
-	return unwritten
+}
+
+// stepOf names the step that writes target, or removes it when it is a file no
+// longer tracked.
+func (c *Component) stepOf(env *component.Env, target string) string {
+	if _, ok := c.untracked[target]; ok {
+		return "Remove " + component.Tilde(env.Home, target)
+	}
+	return FileStep(env, target)
 }
 
 // filesStep is the step that writes the files.

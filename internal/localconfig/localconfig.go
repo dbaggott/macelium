@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/paths"
 )
 
@@ -128,17 +129,20 @@ func (f *File) Reset(key string) {
 	f.parse()
 }
 
-// Write writes the file whole, or removes it when it holds nothing but
-// comments and blank lines. A file that is a symlink, as a dotfile manager
+// Write writes the file whole, after rec saves what it holds, or removes it
+// when it holds nothing but comments and blank lines. A file that is a symlink, as a dotfile manager
 // may make it, is written or removed where the link points, keeping its
 // mode.
-func (f *File) Write() error {
+func (f *File) Write(rec *history.Record) error {
 	path, mode := f.path, os.FileMode(0o644)
 	if target, err := filepath.EvalSymlinks(f.path); err == nil {
 		path = target
 		if info, err := os.Stat(target); err == nil {
 			mode = info.Mode().Perm()
 		}
+	}
+	if err := rec.SaveFile(f.path); err != nil {
+		return err
 	}
 	for _, l := range f.lines {
 		if _, _, ok := split(l); ok {

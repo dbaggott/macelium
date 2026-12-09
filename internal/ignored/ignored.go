@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/settings"
 )
 
@@ -181,7 +182,7 @@ func Keys(home string) ([]string, error) {
 
 // Add records each of items whose key is not recorded, and reports whether
 // it wrote the record.
-func Add(home string, items []component.Ignored) (bool, error) {
+func Add(rec *history.Record, home string, items []component.Ignored) (bool, error) {
 	have, err := Read(home)
 	if err != nil {
 		return false, err
@@ -195,32 +196,32 @@ func Add(home string, items []component.Ignored) (bool, error) {
 	if len(have) == n {
 		return false, nil
 	}
-	return true, write(home, have)
+	return true, write(rec, home, have)
 }
 
 // Remove removes what is recorded under keys.
-func Remove(home string, keys []string) error {
+func Remove(rec *history.Record, home string, keys []string) error {
 	have, err := Read(home)
 	if err != nil {
 		return err
 	}
-	return write(home, slices.DeleteFunc(have, func(h component.Ignored) bool { return slices.Contains(keys, h.Key) }))
+	return write(rec, home, slices.DeleteFunc(have, func(h component.Ignored) bool { return slices.Contains(keys, h.Key) }))
 }
 
 // oneField keeps a name from ending its line or its field.
 var oneField = strings.NewReplacer("\t", " ", "\n", " ")
 
-func write(home string, items []component.Ignored) error {
+func write(rec *history.Record, home string, items []component.Ignored) error {
 	var b strings.Builder
 	for _, item := range items {
 		b.WriteString(item.Key + "\t" + oneField.Replace(item.Name) + "\n")
 	}
-	return component.WriteLocalFile(File(home), b.String())
+	return component.WriteLocalFile(rec, File(home), b.String())
 }
 
 // Settle brings the record in line with decisions, adding what they ignore and
 // deleting what they ignore no more, and reports whether it wrote it.
-func Settle(home string, decisions []component.Decision) (wrote bool, err error) {
+func Settle(rec *history.Record, home string, decisions []component.Decision) (wrote bool, err error) {
 	var add []component.Ignored
 	var remove []string
 	for _, d := range decisions {
@@ -231,10 +232,10 @@ func Settle(home string, decisions []component.Decision) (wrote bool, err error)
 		}
 	}
 	if len(remove) > 0 {
-		if err := Remove(home, remove); err != nil {
+		if err := Remove(rec, home, remove); err != nil {
 			return false, err
 		}
 	}
-	added, err := Add(home, add)
+	added, err := Add(rec, home, add)
 	return added || len(remove) > 0, err
 }

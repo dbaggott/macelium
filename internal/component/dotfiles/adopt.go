@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -132,10 +133,10 @@ func localLines(env *component.Env, item component.Item) ([]string, bool) {
 // keep on this Mac only adds to its source. It leaves the target as it is:
 // WriteFiles takes the lines out of it. A target edited since it was shown is
 // left, with its companion, for the next run.
-func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+func (c *Component) Record(x component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
 	var written []string
 	var refused []component.Refusal
-	if wrote, err := ignored.Settle(env.Home, decisions); err != nil {
+	if wrote, err := ignored.Settle(x.History(), env.Home, decisions); err != nil {
 		return nil, nil, err
 	} else if wrote {
 		written = append(written, ignored.File(env.Home))
@@ -144,7 +145,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 		item := d.Item
 		target := targetPath(env, item)
 		if adds(d) {
-			local, err := c.saveNew(env, d)
+			local, err := c.saveNew(x.History(), env, d)
 			if err != nil {
 				return written, refused, err
 			}
@@ -172,7 +173,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 			return written, refused, err
 		}
 		if !hasLines(text, strings.Join(added, "\n")) {
-			if err := appendLines(path, added, false); err != nil {
+			if err := appendLines(x.History(), path, added, false); err != nil {
 				return written, refused, err
 			}
 			written = append(written, path)
@@ -184,7 +185,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 // appendLines appends lines to the file at path, unless it already ends with
 // them. It creates the file with mode 0600, which private also gives one that
 // exists, before the lines are in it.
-func appendLines(path string, added []string, private bool) error {
+func appendLines(rec *history.Record, path string, added []string, private bool) error {
 	text, err := os.ReadFile(path)
 	created := errors.Is(err, os.ErrNotExist)
 	if err != nil && !created {
@@ -193,6 +194,9 @@ func appendLines(path string, added []string, private bool) error {
 	block := strings.Join(added, "\n") + "\n"
 	if strings.HasSuffix("\n"+string(text), "\n"+block) {
 		return nil
+	}
+	if err := rec.SaveFile(path); err != nil {
+		return err
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {

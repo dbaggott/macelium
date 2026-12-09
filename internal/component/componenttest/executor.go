@@ -4,8 +4,11 @@ package componenttest
 import (
 	"bytes"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
@@ -22,6 +25,16 @@ type Executor struct {
 	Warnings []string
 	// Failed steps, each "<name>: <why>", and the steps not run.
 	Failure, Unrun []string
+	// Record is History's, made on first use for $HOME, as a session's is.
+	Record *history.Record
+}
+
+func (x *Executor) History() *history.Record {
+	if x.Record == nil {
+		home := os.Getenv("HOME")
+		x.Record = history.New(home, filepath.Join(home, ".local/state/macelium"))
+	}
+	return x.Record
 }
 
 func (x *Executor) Out() io.Writer { return &x.Output }

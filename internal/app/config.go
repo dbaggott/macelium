@@ -70,7 +70,9 @@ func badLine(b localconfig.BadLine) string {
 // Config prints this Mac's settings, how much it ignores and how much the user
 // added to the catalog, or with a key that one, or with a key and a value sets
 // it, and returns config's exit status.
-func (s *Session) Config(args []string) int {
+func (s *Session) Config(args []string) int { return s.endHistory(s.config(args)) }
+
+func (s *Session) config(args []string) int {
 	if len(args) > 0 && args[0] == ignoredWord {
 		if len(args) > 1 {
 			s.printError(ignoredWord + " takes no value: run `macelium config " + ignoredWord + "` to change what is ignored")
@@ -109,7 +111,7 @@ func (s *Session) Config(args []string) int {
 		s.printError("'" + value + "' is not a " + key + ": " + err.Error())
 		return 1
 	}
-	if err := f.Write(); err != nil {
+	if err := f.Write(s.history); err != nil {
 		s.printError("could not write " + configName + ": " + err.Error())
 		return 1
 	}

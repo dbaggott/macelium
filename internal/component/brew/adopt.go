@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
 )
 
@@ -93,14 +94,14 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 		}
 	}
 	// First, since an app just added can be ignored.
-	written, err := c.unignore(env, unignoring)
+	written, err := c.unignore(x.History(), env, unignoring)
 	if err != nil {
 		return written, refused, err
 	}
 	// Before Brewfile.local, so a write that fails leaves nothing to install
 	// that was ignored.
 	ignore := func(records []component.Ignored) error {
-		wrote, err := ignored.Add(env.Home, records)
+		wrote, err := ignored.Add(x.History(), env.Home, records)
 		if err == nil && wrote && !slices.Contains(written, ignored.File(env.Home)) {
 			written = append(written, ignored.File(env.Home))
 		}
@@ -111,7 +112,7 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 	}
 	c.skipIgnored(entriesOf(ignoring))
 	if text := local.String(); text != parseBrewfile(localText).String() {
-		if err := component.WriteLocalFile(localPath, text); err != nil {
+		if err := component.WriteLocalFile(x.History(), localPath, text); err != nil {
 			return written, refused, err
 		}
 		written = append(written, localPath)
@@ -160,7 +161,7 @@ func dropEntry(local *brewfile, e entryRef) string {
 // more, and, for those a Brewfile now lists, of their entries, of the taps they
 // come from, of mas for an App Store app, and of the apps an unlisted cask
 // provides.
-func (c *Component) unignore(env *component.Env, decisions []component.Decision) ([]string, error) {
+func (c *Component) unignore(rec *history.Record, env *component.Env, decisions []component.Decision) ([]string, error) {
 	var listed []entryRef
 	var keys []string
 	for _, d := range decisions {
@@ -199,7 +200,7 @@ func (c *Component) unignore(env *component.Env, decisions []component.Decision)
 	for _, r := range recorded {
 		keys = append(keys, r.Key)
 	}
-	if err := ignored.Remove(env.Home, keys); err != nil {
+	if err := ignored.Remove(rec, env.Home, keys); err != nil {
 		return nil, err
 	}
 	// Any other entry now listed is skipped for another reason, such as an

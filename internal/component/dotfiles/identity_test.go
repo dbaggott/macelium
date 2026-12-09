@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/history"
 )
 
 // Each case replaces ~/.gitconfig, adds what keepIdentity returns to
@@ -72,7 +73,7 @@ func TestKeepIdentity(t *testing.T) {
 				t.Fatalf("keepIdentity = %q, %v, %v", lines, ok, err)
 			}
 			write(".gitconfig", c.replacement)
-			if err := saveLocal(filepath.Join(home, ".gitconfig.local"), "", lines); err != nil {
+			if err := saveLocal(history.New(t.TempDir(), t.TempDir()), filepath.Join(home, ".gitconfig.local"), "", lines); err != nil {
 				t.Fatal(err)
 			}
 			if after := identity(); (after == before) == c.changes {

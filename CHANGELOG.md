@@ -13,6 +13,14 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.69.0
+
+- Before macelium replaces, edits or removes a file in your home folder, it
+  saves a copy in `~/.local/state/macelium/history`, and says so at the end. That
+  covers dotfiles, this Mac's own lists, your mise config and chezmoi's config.
+  A copy is kept only when the file then changed, for 30 days. A file that can't
+  be copied is left as it is, and listed as failed.
+
 ## 0.68.0
 
 - macelium also looks for the settings files of Cursor, Atuin, ripgrep, eza,

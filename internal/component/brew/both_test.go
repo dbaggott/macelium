@@ -108,7 +108,7 @@ func TestFollowingTheStateRepoDeletesTheLocalEntry(t *testing.T) {
 	home := t.TempDir()
 	env := &component.Env{Home: home}
 	componenttest.Write(t, LocalBrewfile(home), "# mine\nbrew \"node\", pin: true\nif OS.mac?\n  brew \"pg\"\nend\n")
-	written, refused, err := New().(*Component).Record(nil, env, []component.Decision{
+	written, refused, err := New().(*Component).Record(&componenttest.Executor{}, env, []component.Decision{
 		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:formula-pin:node"}, componenttest.LocalEntry(), &component.Entry{}),
 		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:service:pg"}, componenttest.LocalEntry(), &component.Entry{}),
 	})
@@ -132,7 +132,7 @@ func TestIgnoringAReplacedEntryNotInstalledIgnoresTheSharedOne(t *testing.T) {
 	env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
 	componenttest.Write(t, env.Brewfile, "brew \"node\"\n")
 	componenttest.Write(t, LocalBrewfile(home), "brew \"node\", link: false\n")
-	_, refused, err := New().(*Component).Record(nil, env, []component.Decision{componenttest.Decided(reconcile.Ignore, component.Item{Kind: component.Missing, Key: "brew:formula:node"},
+	_, refused, err := New().(*Component).Record(&componenttest.Executor{}, env, []component.Decision{componenttest.Decided(reconcile.Ignore, component.Item{Kind: component.Missing, Key: "brew:formula:node"},
 		componenttest.LocalEntry(), &component.Entry{Ignore: ignored.Entry("brew", "node")})})
 	if err != nil || len(refused) != 0 {
 		t.Fatal(err, refused)
@@ -151,7 +151,7 @@ func TestIgnoringAnEntryInARubyBlockDropsTheLocalOneAndRecordsIt(t *testing.T) {
 		env := &component.Env{Home: home, Brewfile: filepath.Join(home, "Brewfile")}
 		componenttest.Write(t, env.Brewfile, shared)
 		componenttest.Write(t, LocalBrewfile(home), "brew \"node\", link: false\n")
-		_, refused, err := New().(*Component).Record(nil, env, []component.Decision{componenttest.Decided(reconcile.Ignore, component.Item{Kind: component.Missing, Key: "brew:formula:node"},
+		_, refused, err := New().(*Component).Record(&componenttest.Executor{}, env, []component.Decision{componenttest.Decided(reconcile.Ignore, component.Item{Kind: component.Missing, Key: "brew:formula:node"},
 			componenttest.LocalEntry(), &component.Entry{Ignore: ignored.Entry("brew", "node")})})
 		local, _ := os.ReadFile(LocalBrewfile(home))
 		keys, _ := ignored.Keys(home)
@@ -169,7 +169,7 @@ func TestAdoptingForThisMacRefusesBesideALocalEntryItCannotEdit(t *testing.T) {
 	componenttest.Write(t, LocalBrewfile(home), "if OS.mac?\n  brew \"node\"\nend\n")
 	c := New().(*Component)
 	c.edits = map[string]optionEdit{"brew:formula-pin:node": unpinEdit}
-	_, refused, err := c.Record(nil, env, []component.Decision{componenttest.Decided(reconcile.Local, component.Item{Kind: component.Modified, Key: "brew:formula-pin:node"}, &component.Entry{}, &component.Entry{})})
+	_, refused, err := c.Record(&componenttest.Executor{}, env, []component.Decision{componenttest.Decided(reconcile.Local, component.Item{Kind: component.Modified, Key: "brew:formula-pin:node"}, &component.Entry{}, &component.Entry{})})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -276,7 +277,7 @@ func (c *Component) sharedFile(item component.Item) string {
 // dropOwn removes an item's requests from this Mac's own files, and returns
 // those it changed, or why it would not: for one this run added to the state
 // repo, which chezmoi would put the request back in.
-func (c *Component) dropOwn(env *component.Env, item component.Item) (written []string, refused *component.Refusal, err error) {
+func (c *Component) dropOwn(rec *history.Record, env *component.Env, item component.Item) (written []string, refused *component.Refusal, err error) {
 	own := c.ownFiles(item)
 	now, err := files(env)
 	if err != nil {
@@ -288,6 +289,9 @@ func (c *Component) dropOwn(env *component.Env, item component.Item) (written []
 		}
 	}
 	for _, path := range own {
+		if err := rec.SaveFile(path); err != nil {
+			return written, nil, err
+		}
 		changed, err := unuse(env, path, spec(item))
 		why := ""
 		switch {
@@ -328,7 +332,7 @@ func stillRequests(env *component.Env, path string, item component.Item) (bool, 
 // there of what follows the state repo, and adds a tool that is ignored to
 // disable_tools, or takes one ignored no more out of it. An ignored tool's
 // requests stay, for when it is ignored no more.
-func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+func (c *Component) Record(x component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
 	var written, enabling, disabling []string
 	var refused []component.Refusal
 	wrote := func(paths ...string) {
@@ -345,7 +349,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 		case d.Compared.Treatment() == component.AsIgnored:
 			enabling = append(enabling, tool(d.Item))
 		case d.Local && d.Outcome.Mac == component.MacFollow:
-			changed, refusal, err := c.dropOwn(env, d.Item)
+			changed, refusal, err := c.dropOwn(x.History(), env, d.Item)
 			wrote(changed...)
 			if err != nil {
 				return written, refused, err
@@ -357,12 +361,12 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 	}
 	for _, edit := range []struct {
 		tools []string
-		make  func(string, []string) error
+		make  func(*history.Record, string, []string) error
 	}{{enabling, Enable}, {disabling, disable}} {
 		if len(edit.tools) == 0 {
 			continue
 		}
-		if err := edit.make(env.Home, edit.tools); err != nil {
+		if err := edit.make(x.History(), env.Home, edit.tools); err != nil {
 			return written, refused, err
 		}
 		wrote(localConfig(env.Home))

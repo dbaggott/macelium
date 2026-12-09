@@ -43,7 +43,7 @@ func commit(t *testing.T, repo, name, content string) {
 func mergeSetup(t *testing.T, mac, repo string) (*Component, *component.Env, component.Item) {
 	t.Helper()
 	home, checkout := t.TempDir(), t.TempDir()
-	env := &component.Env{Home: home, Repo: checkout}
+	env := &component.Env{Home: home, Repo: checkout, StateDir: filepath.Join(home, "state")}
 	target, source := filepath.Join(home, ".plain"), filepath.Join(checkout, "dot_plain")
 	componenttest.Write(t, target, mac)
 	git(t, checkout, "init", "-q", "-b", "main")

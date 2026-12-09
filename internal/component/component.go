@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )
@@ -326,6 +327,9 @@ type Executor interface {
 	NotRun(name string)
 	// Failures returns the names of the failures recorded.
 	Failures() []string
+	// History is the run's record, which saves what is at a path before a
+	// resolution changes or removes it.
+	History() *history.Record
 }
 
 // Component is one kind of state macelium manages. A session has its own

@@ -141,7 +141,11 @@ test_catalog_add_says_when_the_state_repo_is_public() {
   export STUB_GH_VISIBILITY=PUBLIC
   ignore .absent
   run config catalog add "~/.absent"
-  assert_says $'Added ~/.absent to the catalog. The file isn\'t on this Mac.\nIt is no longer ignored on this Mac.\nstate is public: anyone can read this path.'
+  assert_status 0
+  [[ $(head -n 3 "$out") == $'Added ~/.absent to the catalog. The file isn\'t on this Mac.\nIt is no longer ignored on this Mac.\nstate is public: anyone can read this path.' && ! -s $err ]] ||
+    fail "it does not say so"
+  # The ignored list's.
+  assert_contains "$out" "A copy of 1 replaced or removed file is in ~/.local/state/macelium/history/"
 }
 
 test_catalog_refusals_change_nothing() {
@@ -183,7 +187,7 @@ test_catalog_add_stops_ignoring_the_file() {
   for rel in .new .active .zshrc .appfile; do
     run config catalog add "~/$rel"
     assert_status 0
-    [[ $(tail -n 1 "$out") == "It is no longer ignored on this Mac." ]] || fail "~/$rel: it does not say so"
+    [[ $(head -n 2 "$out" | tail -n 1) == "It is no longer ignored on this Mac." ]] || fail "~/$rel: it does not say so"
     assert_not_ignored "$rel"
   done
   [[ $(cut -f 1 "$(record)") == file:.other ]] || fail "ignored: $(cat "$(record)")"

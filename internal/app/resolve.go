@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
@@ -36,7 +38,7 @@ func (s *Session) interactive(name string, args ...string) int {
 // in line (reconcile). A run that exits 0 ends by asking to allow
 // notifications.
 func (s *Session) Resolve() int {
-	status := s.resolve()
+	status := s.endHistory(s.resolve())
 	if status == 0 {
 		s.askToNotify()
 	}
@@ -66,6 +68,9 @@ func (s *Session) resolve() int {
 	}
 	if err := s.reachRepo(); err != nil {
 		return s.stopBefore(err)
+	}
+	if err := history.Prune(s.stateDir(), time.Now()); err != nil {
+		s.warn("could not delete old copies of replaced files: " + err.Error())
 	}
 	end := s.reconcile()
 	switch {
@@ -162,6 +167,13 @@ func (s *Session) offerConfig() bool {
 		return true
 	}
 	s.ui().Step("chezmoi init")
+	// The config file, whatever its format. chezmoi's state file beside it is
+	// not configuration.
+	configs, _ := filepath.Glob(filepath.Join(s.chezmoiConfigDir(), "chezmoi.*"))
+	if err := s.history.Save(configs...).Err(); err != nil {
+		s.recordFailure("chezmoi init", err.Error()+". Files were compared using the old config")
+		return true
+	}
 	if s.interactive("chezmoi", "init") != 0 {
 		s.recordFailure("chezmoi init", "it failed, so files were compared using the old config")
 		return true

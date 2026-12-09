@@ -107,7 +107,7 @@ func TestKeepingLinesOnThisMacAddsNoLinesTheCompanionHas(t *testing.T) {
 	componenttest.Write(t, home+"/.zshrc.local", "export A=1\nexport LATER=1\n")
 	c := New().(*Component)
 	c.snapshot = map[string]string{home + "/.zshrc": stateOf(home + "/.zshrc")}
-	if _, _, err := c.Record(nil, &component.Env{Home: home}, moving(item)); err != nil {
+	if _, _, err := c.Record(&componenttest.Executor{}, &component.Env{Home: home}, moving(item)); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(home + "/.zshrc.local"); string(got) != "export A=1\nexport LATER=1\n" {

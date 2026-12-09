@@ -263,7 +263,7 @@ func (e *execution) keepLines() error {
 			if d.Target == "" || d.Outcome != reconcile.Follow {
 				continue
 			}
-			written, err := files.KeepLines(e.env(), d.Target)
+			written, err := files.KeepLines(e.history, e.env(), d.Target)
 			if err != nil {
 				return err
 			}
@@ -558,8 +558,8 @@ func (e *execution) left() []string {
 		return names
 	}
 	if files, replacing := e.files(); files != nil && !e.changing {
-		targets, _, _ := files.ToWrite(e.env(), replacing)
-		for _, target := range targets {
+		plan, _, _ := files.ToWrite(e.env(), replacing)
+		for _, target := range plan.Targets() {
 			if !slices.ContainsFunc(replacing, func(d component.Decision) bool { return d.Target == target }) {
 				names = append(names, dotfiles.FileStep(e.env(), target))
 			}
