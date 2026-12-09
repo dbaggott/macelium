@@ -90,7 +90,7 @@ func starterFiles(author staterepo.Author) []starterFile {
 		{"Brewfile", brew.SelfLine + "\n"},
 		{"macos.sh", "# The macOS settings every machine has, a declaration a line:\n# https://github.com/dbaggott/macelium#configuration-reference\n"},
 		{"home/.chezmoi.toml.tmpl", "{{- /* macelium finds the state repo through chezmoi source-path, so the\n       config names this checkout as chezmoi's source. */ -}}\nsourceDir = {{ .chezmoi.workingTree | quote }}\n"},
-		{"home/.chezmoidata.toml", "# Values every machine shares: the author of macelium's commits, and the\n# name and email of the ~/.gitconfig it adds. Templates read them as\n# {{ .git_name }} and {{ .git_email }}. One machine's differences go in ~/.gitconfig.local and\n# ~/.zshrc.local, never here.\ngit_name = " + settings.Quote(author.Name) + "\ngit_email = " + settings.Quote(author.Email) + "\n"},
+		{"home/.chezmoidata.toml", "# Values every machine shares: the author of macelium's commits, and the\n# name and email of the ~/.gitconfig it adds. Templates read them as\n# {{ .git_name }} and {{ .git_email }}. One machine's differences go in\n# ~/.gitconfig.local and ~/.zshrc.local, never here.\ngit_name = " + settings.Quote(author.Name) + "\ngit_email = " + settings.Quote(author.Email) + "\n"},
 		{"macelium.conf", fmt.Sprintf("# The manifest: https://github.com/dbaggott/macelium#configuration-reference\ncontract %d\n", KnownContract)},
 	}
 }
