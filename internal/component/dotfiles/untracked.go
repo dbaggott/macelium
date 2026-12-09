@@ -106,6 +106,11 @@ func (c *Component) untrackedToRemove(decisions []component.Decision) (targets [
 func (c *Component) removeUntracked(x component.Executor, env *component.Env, targets []string) []failure {
 	var failed []failure
 	for _, target := range targets {
+		// Saving the copies can take a while.
+		if !c.asShown(target) {
+			failed = append(failed, failure{target, editedSince})
+			continue
+		}
 		x.UI().Step("Removing " + component.Tilde(env.Home, target))
 		if err := os.Remove(target); err != nil {
 			failed = append(failed, failure{target, err.Error()})

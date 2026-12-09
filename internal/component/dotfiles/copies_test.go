@@ -59,3 +59,32 @@ func TestCopyBytesKeepsTheMode(t *testing.T) {
 		t.Errorf("copied as %s, from %s", stateOf(to), stateOf(from))
 	}
 }
+
+func TestSaveCopiesRefusesAFolderThatHoldsThemThroughASymlink(t *testing.T) {
+	home := t.TempDir()
+	env := &component.Env{Home: home, StateDir: filepath.Join(home, ".local/state/macelium")}
+	dots := filepath.Join(home, "dots")
+	componenttest.Write(t, filepath.Join(dots, "local/file"), "x")
+	if err := os.Symlink("dots/local", filepath.Join(home, ".local")); err != nil {
+		t.Fatal(err)
+	}
+	if copies, failed := saveCopies(env, []string{dots}); copies.Files != 0 || failed.why(dots) == nil {
+		t.Errorf("saved %d files, failed %v", copies.Files, failed)
+	}
+}
+
+func TestSaveCopiesKeepsThoseOfARunInTheSameSecond(t *testing.T) {
+	home := t.TempDir()
+	env := &component.Env{Home: home, StateDir: filepath.Join(home, "state")}
+	file := filepath.Join(home, "file")
+	for _, data := range []string{"one", "two", "three"} {
+		componenttest.Write(t, file, data)
+		copies, failed := saveCopies(env, []string{file})
+		if got, _ := os.ReadFile(filepath.Join(copies.Folder, "file")); string(got) != data || len(failed) != 0 {
+			t.Errorf("the copy of %q holds %q, failed %v", data, got, failed)
+		}
+	}
+	if runs, _ := os.ReadDir(copiesDir(env)); len(runs) != 3 {
+		t.Errorf("the runs' folders: %v", runs)
+	}
+}

@@ -61,12 +61,39 @@ func (n notCopied) why(path string) error {
 	return nil
 }
 
+// newCopiesFolder makes a run's folder of copies, named for the time, or for the
+// next second no other run's is.
+func newCopiesFolder(env *component.Env) (string, error) {
+	if err := os.MkdirAll(env.StateDir, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(copiesDir(env), 0o700); err != nil {
+		return "", err
+	}
+	for at := time.Now(); ; at = at.Add(time.Second) {
+		folder := filepath.Join(copiesDir(env), at.Format(copiesName))
+		if err := os.Mkdir(folder, 0o700); !errors.Is(err, os.ErrExist) {
+			return folder, err
+		}
+	}
+}
+
 // saveCopies copies what is at each of paths to a folder of this run's. A path
 // inside another is part of that one's copy, or of its failure: when the outer
 // one is a symlink, the inner one is a file elsewhere, which stays.
 func saveCopies(env *component.Env, paths []string) (Copies, notCopied) {
-	copies := Copies{Folder: filepath.Join(copiesDir(env), time.Now().Format(copiesName))}
 	failed := notCopied{}
+	if len(paths) == 0 {
+		return Copies{}, failed
+	}
+	folder, err := newCopiesFolder(env)
+	if err != nil {
+		for _, path := range paths {
+			failed[path] = err
+		}
+		return Copies{}, failed
+	}
+	copies := Copies{Folder: folder}
 	outer := ""
 	// Compared by their parts, a path's contents come right after it.
 	for _, path := range slices.SortedFunc(slices.Values(paths), func(a, b string) int {
@@ -91,14 +118,11 @@ func saveCopies(env *component.Env, paths []string) (Copies, notCopied) {
 // saveCopy copies what is at path into folder, and returns how many files that
 // is. On an error it leaves no part of the copy.
 func saveCopy(env *component.Env, path, folder string) (files int, err error) {
-	if within([]string{path}, env.StateDir) {
+	if holds(path, folder) {
 		return 0, errors.New("macelium keeps its copies inside it")
 	}
 	rel, err := filepath.Rel(env.Home, path)
 	if err != nil {
-		return 0, err
-	}
-	if err := os.MkdirAll(env.StateDir, 0o755); err != nil {
 		return 0, err
 	}
 	to := filepath.Join(folder, rel)
@@ -110,6 +134,25 @@ func saveCopy(env *component.Env, path, folder string) (files int, err error) {
 		return 0, err
 	}
 	return files, nil
+}
+
+// holds reports whether path is dir or on the way to it, as dir is written or
+// with its symlinks followed.
+func holds(path, dir string) bool {
+	if within([]string{path}, dir) {
+		return true
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	for ; err == nil && real != "/"; real = filepath.Dir(real) {
+		if parent, err := os.Lstat(real); err == nil && os.SameFile(parent, info) {
+			return true
+		}
+	}
+	return false
 }
 
 // copyTree copies the file, symlink or folder from to to, and returns how many

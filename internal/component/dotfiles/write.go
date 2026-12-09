@@ -288,6 +288,9 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		return unwritten, copies
 	}
 	removing, notRemoved := c.untrackedToRemove(replacing)
+	// What is inside a folder or symlink to be replaced or removed goes with it,
+	// and deleting it through the symlink would delete a file elsewhere.
+	removing = slices.DeleteFunc(removing, func(path string) bool { return within(replaced, path) })
 	copies, uncopied := saveCopies(env, slices.Concat(replaced, removing))
 	copied := func(paths []string, failed *[]failure) []string {
 		return slices.DeleteFunc(paths, func(path string) bool {

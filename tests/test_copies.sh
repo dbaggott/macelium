@@ -101,6 +101,19 @@ test_copies_of_a_symlink_replaced_by_a_folder() {
   assert_names_copies "A copy of 1 replaced or removed file is"
 }
 
+# The file is found through the symlink, and is no longer at that path once the
+# symlink is replaced.
+test_copies_a_file_no_longer_tracked_behind_a_replaced_symlink_stays() {
+  linked_folder
+  echo old >"$HOME/dots/nvim/old.lua"
+  from_repo .macelium-catalog $'removed ~/.nvim/old.lua\n'
+  run_tty r r r y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "~/.nvim/old.lua · no longer tracked"
+  [[ ! -L $HOME/.nvim && ! -e $HOME/.nvim/old.lua ]] || fail "~/.nvim: $(ls -la "$HOME/.nvim")"
+  assert_file dots/nvim/old.lua old
+}
+
 # Makes every copy fail.
 unwritable() {
   mkdir -p "$(replaced)"
