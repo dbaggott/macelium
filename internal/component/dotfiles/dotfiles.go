@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
@@ -53,6 +54,11 @@ type Component struct {
 	// Of the targets chezmoi managed then, those that matched the state repo,
 	// and those that differed, scripts to run among them.
 	matched, differed map[string]bool
+	// The folders this Mac lacked then, which are written with any of their
+	// files rather than asked about.
+	withFiles map[string]bool
+	// Why removableSources failed, or nil.
+	removableErr error
 	// The targets edited before the lines they were to lose were copied to
 	// their .local files, which WriteFiles must leave.
 	unsaved map[string]bool
@@ -75,9 +81,17 @@ func New() component.Component { return &Component{} }
 
 func (*Component) Name() string           { return name }
 func (*Component) Stage() component.Stage { return component.Machine }
-func (c *Component) Warnings() []string   { return nil }
 func (c *Component) Checks() []*component.Check {
 	return []*component.Check{&c.chezmoi}
+}
+
+// Warnings warns that no file this Mac lacks can be removed from the state
+// repo, when their sources could not be looked up.
+func (c *Component) Warnings() []string {
+	if c.removableErr == nil {
+		return nil
+	}
+	return []string{"could not look up which files can be removed from the state repo, so resolve does not offer it: " + c.removableErr.Error()}
 }
 
 // lastWritten describes chezmoi status's first column: the target's change
@@ -105,15 +119,15 @@ var kinds = map[byte]component.Kind{'A': component.Missing, 'R': component.Pendi
 // inspect returns the item of a status line, whose target's source is under
 // the directory source, and this Mac's and the state repo's entries for it.
 // Only a file edited on this Mac that chezmoi apply would change, MM, can be
-// adopted, and how depends on its source. Other codes are deletions, whose
-// adoption has no clear meaning, or, for " M", a source changed in the repo
-// that adopting would revert.
+// adopted, and how depends on its source. One this Mac lacks can be removed
+// from the state repo when removable, by target, has its source. For " M", the
+// source changed in the repo, which adopting would revert.
 //
 // A file chezmoi never wrote (unwritten) is this Mac's own, which chezmoi
 // status cannot tell from one it wrote: " M" for one the state repo has
 // another version of, adopted as MM is, and " D" for one it removes. Each
 // is asked about alone, since restoring it loses this Mac's version.
-func inspect(env *component.Env, line, source string, unwritten bool) (it component.Item, mac, repo component.Entry) {
+func inspect(env *component.Env, line, source string, unwritten bool, removable func() map[string]string) (it component.Item, mac, repo component.Entry) {
 	target := line[3:]
 	kind, ok := kinds[line[1]]
 	if !ok {
@@ -132,6 +146,12 @@ func inspect(env *component.Env, line, source string, unwritten bool) (it compon
 	if unwritten {
 		it.Alone = true
 		it.Destructive = line[1] == 'D'
+	}
+	if mac.Absent {
+		if from, ok := removable()[target]; ok {
+			it.Source, repo.CanRemove = from, true
+		}
+		return it, mac, repo
 	}
 	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it, mac, repo
@@ -203,6 +223,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
 	c.snapshot = map[string]string{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	c.withFiles, c.removableErr = map[string]bool{}, nil
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
@@ -255,6 +276,16 @@ func (c *Component) Check(env *component.Env, full bool) {
 			here.Exception = &component.Exception{As: component.AsIgnored}
 		}
 	}
+	removable := sync.OnceValue(func() (sources map[string]string) {
+		sources, c.removableErr = removableSources(env)
+		return sources
+	})
+	// A folder this Mac lacks is written with any of its files (ToWrite), and
+	// goes from the state repo with the last of them, so they are what is asked
+	// about.
+	followsFiles := func(line string) bool {
+		return line[1] == 'A' && slices.ContainsFunc(files, func(file string) bool { return strings.HasPrefix(file, line[3:]+"/") })
+	}
 	for _, line := range strings.Split(out, "\n") {
 		if statusLine.MatchString(line) {
 			target := filepath.Join(env.Home, line[3:])
@@ -273,6 +304,10 @@ func (c *Component) Check(env *component.Env, full bool) {
 				c.appTargets = true
 				continue
 			}
+			if followsFiles(line) {
+				c.withFiles[target] = true
+				continue
+			}
 			// Without chezmoi's record, this Mac's own file would pass for
 			// one to overwrite with the rest.
 			if unwritten && c.stateErr != nil {
@@ -282,7 +317,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			if unwritten {
 				c.unwritten[target] = true
 			}
-			it, here, there := inspect(env, line, source, unwritten)
+			it, here, there := inspect(env, line, source, unwritten, removable)
 			if it.Kind == component.Pending {
 				jobs = append(jobs, component.Job{ID: it.Key, Name: line[3:]})
 			} else {

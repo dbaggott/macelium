@@ -183,8 +183,8 @@ test_write_files_writes_no_skipped_or_ignored_file_in_a_folder_it_writes() {
   from_repo home/private_dot_dir/skipped $'new\n' home/private_dot_dir/ignored $'new\n' home/private_dot_dir/file $'new\n'
   mkdir -p "$HOME/.config/macelium"
   echo 'file:.dir/ignored' >"$HOME/.config/macelium/ignored"
-  # The folder, file, then skipped.
-  run_tty e r r s y -- "$tool" resolve
+  # file, then skipped.
+  run_tty e r s y -- "$tool" resolve
   assert_status 0
   [[ $(ls "$HOME/.dir") == file ]] || fail "wrote: $(ls "$HOME/.dir")"
   # Every other file.

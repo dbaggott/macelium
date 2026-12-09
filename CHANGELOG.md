@@ -13,6 +13,13 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.65.0
+
+- `resolve` can remove a file this Mac lacks from the state repo. Other Macs keep
+  their copies, unless it is in a chezmoi `exact_` folder.
+- Deleting a folder of managed files asks about its files, not about the folder
+  too.
+
 ## 0.64.0
 
 - chezmoi names the source of each new file, so an executable one stays so on
