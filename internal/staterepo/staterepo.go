@@ -22,6 +22,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/repo"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
@@ -497,7 +498,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	} else {
 		var ok bool
 		if name, email, ok = c.author(); !ok {
-			return ErrNoAnswer
+			return fmt.Errorf("%s: %w", noAuthor, ErrNoAnswer)
 		}
 	}
 	if staged, err := c.stagedTree(); err != nil {
@@ -833,6 +834,8 @@ func ChezmoiData(root string) string {
 	return data
 }
 
+const noAuthor = "The state repo's chezmoi data names no author for its commit"
+
 // author returns the name and email the state repo's chezmoi data gives
 // every machine, asking for either it lacks, offering git's global config.
 func (c *ChangeSet) author() (name, email string, ok bool) {
@@ -841,7 +844,8 @@ func (c *ChangeSet) author() (name, email string, ok bool) {
 	name = cmp.Or(ChezmoiString(data, "git_name"), ChezmoiString(data, "name"))
 	email = cmp.Or(ChezmoiString(data, "git_email"), ChezmoiString(data, "email"))
 	if name == "" || email == "" {
-		fmt.Fprintln(c.ui.Out(), "The state repo's chezmoi data names no author for its commit.")
+		// To the terminal, as the questions go, since the UI may hold back Out.
+		term.WriteTTY("\n" + noAuthor + ".\n")
 	}
 	for name == "" {
 		def, _ := run.Output("git", "config", "--global", "--includes", "user.name")

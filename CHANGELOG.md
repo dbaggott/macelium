@@ -24,7 +24,11 @@ macelium refuses a state repo written to a newer contract than its own.
   offers to remove it from this Mac or ignore it. A macelium older than this one
   ignores the list.
 - `macelium config` shows this Mac's settings and the state repo's catalog apart.
-- `resolve` shows the size of a new file that isn't text, not its contents.
+- `resolve` shows the size of a new file that isn't text, not its contents. In
+  one that is text, it spells out control characters, so a file with Windows line
+  endings shows `^M` on each line.
+- A file you have no permission to read no longer stops `diff` and `resolve`.
+  You can ignore or skip it.
 
 ## 0.66.0
 

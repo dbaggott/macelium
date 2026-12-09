@@ -266,6 +266,54 @@ test_catalog_without_a_state_repo() {
   done
 }
 
+test_catalog_with_the_state_repo_gone_says_why() {
+  chezmoi_config "$sandbox/gone"
+  local why="macelium config: checkout not found: \`git -C $sandbox/gone rev-parse --show-toplevel\` exited 128:"
+  run config
+  assert_status 1
+  assert_contains "$out" "This Mac:"
+  assert_contains "$err" "$why"
+  run config catalog
+  assert_status 1
+  assert_contains "$err" "$why"
+  [[ ! -s $out ]] || fail "it lists the catalog"
+}
+
+test_catalog_on_a_newer_contract_refuses_as_diff_does_and_offers_no_upgrade() {
+  catalog_mac macelium.conf $'contract 3\n' .macelium-catalog $'added ~/.active\n'
+  make_outdated_self_prefix
+  run diff
+  assert_status 1
+  local refusal change
+  refusal=$(grep -F "is written to contract 3" "$err") || fail "diff does not refuse"
+  snapshot
+  for change in "add ~/.foo" "remove ~/.active"; do
+    : >"$STUB_LOG"
+    run_tty -- "$tool" config catalog "${change% *}" "${change#* }"
+    assert_status 1
+    assert_contains "$out" "macelium config: ${refusal#macelium diff: }"
+    assert_not_contains "$out" "0.99.0"
+    assert_not_contains "$STUB_LOG" "brew "
+  done
+  [[ $(at_now) == "$before" ]] || fail "it changed something"
+}
+
+# With no name or email in the state repo's chezmoi data.
+test_catalog_says_why_it_asks_for_the_commits_author() {
+  catalog_mac home/.chezmoidata.toml $'x = 1\n'
+  snapshot
+  run_tty --after "Git name" "$eof" -- "$tool" config catalog add "~/.foo"
+  assert_status 1
+  assert_order "$out" "macelium config: nothing was changed." "  The state repo's chezmoi data names no author for its commit: no answer"
+  [[ $(at_now) == "$before" ]] || fail "it changed something"
+  run_tty Bo bo@example.com -- "$tool" config catalog add "~/.foo"
+  assert_status 0
+  assert_order "$out" "The state repo's chezmoi data names no author for its commit." "Git name" "Git email"
+  assert_contains "$out" "Added ~/.foo to the catalog."
+  assert_not_contains "$out" "==>"
+  [[ $(remote log -1 --format='%an <%ae>') == "Bo <bo@example.com>" ]] || fail "author: $(remote log -1 --format='%an <%ae>')"
+}
+
 test_catalog_a_line_that_cannot_be_read_stops_everything() {
   catalog_mac
   home_file .foo x
