@@ -237,10 +237,12 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			targets = append(targets, target)
 		}
 	}
-	// chezmoi fails on a file whose directory is neither there nor named.
+	// chezmoi fails on a file whose directory is neither there nor named, and
+	// gives one made since the last Check its mode only when it is named.
 	for _, target := range slices.Clone(targets) {
-		for dir := filepath.Dir(target); strings.HasPrefix(dir, env.Home+"/") && stateOf(dir) == absent; dir = filepath.Dir(dir) {
-			if manages[dir] && !slices.Contains(targets, dir) {
+		for dir := filepath.Dir(target); strings.HasPrefix(dir, env.Home+"/"); dir = filepath.Dir(dir) {
+			write := stateOf(dir) == absent || c.withFiles[dir] && isFolder(dir)
+			if write && manages[dir] && !slices.Contains(targets, dir) {
 				targets = append(targets, dir)
 			}
 		}

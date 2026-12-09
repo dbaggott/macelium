@@ -54,6 +54,9 @@ type Component struct {
 	// Of the targets chezmoi managed then, those that matched the state repo,
 	// and those that differed, scripts to run among them.
 	matched, differed map[string]bool
+	// The folders this Mac lacked then, which are written with any of their
+	// files rather than asked about.
+	withFiles map[string]bool
 	// The targets edited before the lines they were to lose were copied to
 	// their .local files, which WriteFiles must leave.
 	unsaved map[string]bool
@@ -210,6 +213,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
 	c.snapshot = map[string]string{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	c.withFiles = map[string]bool{}
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
@@ -288,6 +292,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 				continue
 			}
 			if followsFiles(line) {
+				c.withFiles[target] = true
 				continue
 			}
 			// Without chezmoi's record, this Mac's own file would pass for
