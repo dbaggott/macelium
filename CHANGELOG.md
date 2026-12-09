@@ -16,7 +16,7 @@ macelium refuses a state repo written to a newer contract than its own.
 ## 0.64.0
 
 - `resolve` can remove a file this Mac lacks from the state repo. Other Macs keep
-  their copies.
+  their copies, unless it is in a chezmoi `exact_` folder.
 - Deleting a folder of managed files asks about its files, not about the folder
   too.
 

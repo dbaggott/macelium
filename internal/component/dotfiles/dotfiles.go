@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
@@ -106,14 +107,14 @@ var kinds = map[byte]component.Kind{'A': component.Missing, 'R': component.Pendi
 // the directory source, and this Mac's and the state repo's entries for it.
 // Only a file edited on this Mac that chezmoi apply would change, MM, can be
 // adopted, and how depends on its source. One this Mac lacks can be removed
-// from the state repo. For " M", the source changed in the repo, which adopting
-// would revert.
+// from the state repo when removable, by target, has its source. For " M", the
+// source changed in the repo, which adopting would revert.
 //
 // A file chezmoi never wrote (unwritten) is this Mac's own, which chezmoi
 // status cannot tell from one it wrote: " M" for one the state repo has
 // another version of, adopted as MM is, and " D" for one it removes. Each
 // is asked about alone, since restoring it loses this Mac's version.
-func inspect(env *component.Env, line, source string, unwritten bool) (it component.Item, mac, repo component.Entry) {
+func inspect(env *component.Env, line, source string, unwritten bool, removable func() map[string]string) (it component.Item, mac, repo component.Entry) {
 	target := line[3:]
 	kind, ok := kinds[line[1]]
 	if !ok {
@@ -133,7 +134,13 @@ func inspect(env *component.Env, line, source string, unwritten bool) (it compon
 		it.Alone = true
 		it.Destructive = line[1] == 'D'
 	}
-	if !mac.Absent && line[:2] != "MM" && (!unwritten || line[:2] != " M") {
+	if mac.Absent {
+		if from, ok := removable()[target]; ok {
+			it.Source, repo.CanRemove = from, true
+		}
+		return it, mac, repo
+	}
+	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it, mac, repo
 	}
 	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
@@ -142,10 +149,6 @@ func inspect(env *component.Env, line, source string, unwritten bool) (it compon
 		return it, mac, repo
 	}
 	it.Source = out
-	if mac.Absent {
-		repo.CanRemove = sourceKind(it.Source) != otherSource && committed(env, it)
-		return it, mac, repo
-	}
 	// chezmoi re-add takes a file into a file's source only.
 	if unwritten && (!regular(it.Target) || !regular(it.Source)) {
 		return it, mac, repo
@@ -259,6 +262,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			here.Exception = &component.Exception{As: component.AsIgnored}
 		}
 	}
+	removable := sync.OnceValue(func() map[string]string { return removableSources(env) })
 	// A folder this Mac lacks is written with any of its files (ToWrite), and
 	// goes from the state repo with the last of them, so they are what is asked
 	// about.
@@ -295,7 +299,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			if unwritten {
 				c.unwritten[target] = true
 			}
-			it, here, there := inspect(env, line, source, unwritten)
+			it, here, there := inspect(env, line, source, unwritten, removable)
 			if it.Kind == component.Pending {
 				jobs = append(jobs, component.Job{ID: it.Key, Name: line[3:]})
 			} else {

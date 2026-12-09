@@ -1,6 +1,7 @@
 package dotfiles
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -233,15 +234,32 @@ func sourcePath(env *component.Env, item component.Item) (string, error) {
 	return filepath.Rel(env.Repo, item.Source)
 }
 
-// committed reports whether HEAD has an item's source, so that discarding its
-// removal can put it back. It lacks one that git ignores or a submodule holds.
-func committed(env *component.Env, item component.Item) bool {
-	rel, err := sourcePath(env, item)
-	if err != nil {
-		return false
+// removableSources returns the source of each target that can be removed from
+// the state repo, by the target's path from the home directory: a plain file, a
+// template or a modify_ script in the checkout that HEAD has, so that a discard
+// can put it back. A file in an external has no source of its own, though
+// chezmoi source-path can name another file's for it.
+func removableSources(env *component.Env) map[string]string {
+	out, status := run.Output("chezmoi", "managed", "--include=files", "--exclude=externals", "--path-style=all")
+	var managed map[string]struct{ SourceAbsolute string }
+	if status != 0 || json.Unmarshal([]byte(out), &managed) != nil {
+		return nil
 	}
-	_, status := run.Capture(nil, "git", "-C", env.Repo, "cat-file", "-e", "HEAD:"+rel)
-	return status == 0
+	tree, status := run.Output("git", "-C", env.Repo, "ls-tree", "-r", "-z", "--name-only", "HEAD")
+	if status != 0 {
+		return nil
+	}
+	committed := map[string]bool{}
+	for _, rel := range strings.Split(tree, "\x00") {
+		committed[filepath.Join(env.Repo, rel)] = true
+	}
+	sources := map[string]string{}
+	for target, paths := range managed {
+		if source := paths.SourceAbsolute; committed[source] && sourceKind(source) != otherSource {
+			sources[target] = source
+		}
+	}
+	return sources
 }
 
 // Touches returns the sources adopting items writes or deletes, relative to the

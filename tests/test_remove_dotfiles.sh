@@ -107,6 +107,21 @@ test_remove_dotfile_is_not_offered_for_a_source_git_ignores() {
   assert_not_contains "$out" "Remove from state"
 }
 
+# chezmoi source-path names the state repo's own README.md for the archive's.
+test_remove_dotfile_is_not_offered_for_a_file_in_an_external() {
+  mkdir -p "$sandbox/archive/nest"
+  echo theirs >"$sandbox/archive/nest/README.md"
+  tar -C "$sandbox/archive" -czf "$sandbox/archive.tgz" nest
+  removing home/README.md $'ours\n' home/.chezmoiignore $'README.md\n' \
+    home/.chezmoiexternal.toml $'[".ext"]\ntype = "archive"\nurl = "file://'"$sandbox"$'/archive.tgz"\n'
+  rm "$HOME/.ext/nest/README.md"
+  [[ $(chezmoi source-path "$HOME/.ext/nest/README.md") == "$state/home/README.md" ]] || fail "source: $(chezmoi source-path "$HOME/.ext/nest/README.md")"
+  run_tty s -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "── ~/.ext/nest/README.md · deleted on this Mac"
+  assert_not_contains "$out" "Remove from state"
+}
+
 # A folder of two files, deleted on this Mac.
 deleted_folder() {
   removing home/dot_dir/one $'1\n' home/dot_dir/two $'2\n'
