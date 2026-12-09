@@ -13,6 +13,23 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.67.0
+
+- `macelium config catalog` lists the files macelium looks for, and
+  `macelium config catalog add <path>` adds one of your own, such as a script.
+  Your additions are in the state repo, in `.macelium-catalog`, so every Mac
+  connected to it looks for them. `resolve` then adds the files themselves.
+- Once you remove a file with `macelium config catalog remove <path>` and the
+  state repo no longer has it either, `resolve` says it is no longer tracked, and
+  offers to remove it from this Mac or ignore it. A macelium older than this one
+  ignores the list.
+- `macelium config` shows this Mac's settings and the state repo's catalog apart.
+- `resolve` shows the size of a new file that isn't text, not its contents. In
+  one that is text, it spells out control characters, so a file with Windows line
+  endings shows `^M` on each line.
+- A file you have no permission to read no longer stops `diff` and `resolve`.
+  You can ignore or skip it.
+
 ## 0.66.0
 
 - macelium looks for the settings files of 44 common tools, not only

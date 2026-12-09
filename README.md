@@ -52,6 +52,7 @@ brew install dbaggott/tap/macelium && macelium setup
 | `macelium diff [--notify]` | Shows how this Mac differs from your state repo without changing anything. With `--notify`, checks only when due on this Mac's schedule and posts a macOS notification if drift is found. |
 | `macelium resolve` | Walks through drift one section at a time, one group at a time, so you can update this Mac, adopt changes into the state repo for all Macs, keep something on this Mac only, ignore it, or skip it (see [Triage in `resolve`](#triage-in-resolve)). |
 | `macelium config [<setting> [<value>]]` | Shows or sets local settings for this Mac alone in `~/.config/macelium/config` (currently `schedule`). `macelium config ignored` shows what this Mac ignores, and undoes it. Shared settings for all Macs live in your state repo's `macelium.conf`. |
+| `macelium config catalog [add <path>\|remove <path>]` | Lists the files macelium looks for: those you added, and the built-in ones. `add` and `remove` change your part of that list, in the state repo (see [Files of your own](#files-of-your-own)). |
 
 > **Tip:** Run `chezmoi cd` from anywhere to open a shell directly inside your local state repo clone (stored in `~/.local/share/macelium/<repo>` by default).
 
@@ -148,13 +149,13 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 
 * **Update this Mac from `macelium-state`:** Replaces this Mac's version with the state repo's. If this Mac's version of a [file with a `.local` file](#shared-values-and-local-ones) is one macelium never wrote, its lines that look like secrets are first saved in that `.local` file, as are a git name or email that differs, in `~/.gitconfig.local`. `resolve` warns about any that can't be moved safely.
 * **Update `macelium-state` from this Mac:** Commits this Mac's version to the state repo.
-* **Add to this Mac**, or **Remove from this Mac:** For a file this Mac lacks, or one deleted from the state repo.
-* **Remove from `macelium-state`:** For a file this Mac lacks, deletes it from the state repo, with any folder that leaves empty there. Other Macs keep their copies, which macelium then no longer manages, unless the file is in a chezmoi `exact_` folder, where `resolve` offers to remove it. If it was the last file the state repo had in a subfolder there, `resolve` offers to remove that whole subfolder, including files macelium never managed. Not offered for a chezmoi `create_` file, a symlink, an encrypted file, a file from a chezmoi external, or one that isn't committed in the state repo.
+* **Add to this Mac**, or **Remove from this Mac:** For a file this Mac lacks, or one deleted from the state repo. A file that is "no longer tracked", which neither the [catalog](#files-of-your-own) nor the state repo has any more, is shown whole, and can only be removed, ignored or skipped.
+* **Remove from `macelium-state`:** For a file this Mac lacks, deletes it from the state repo, with any folder that leaves empty there. Other Macs keep their copies, which macelium then no longer manages, unless you removed the file from the [catalog](#files-of-your-own) or it is in a chezmoi `exact_` folder, where `resolve` offers to remove it. If it was the last file the state repo had in a subfolder there, `resolve` offers to remove that whole subfolder, including files macelium never managed. Not offered for a chezmoi `create_` file, a symlink, an encrypted file, a file from a chezmoi external, or one that isn't committed in the state repo.
 * **Move this Mac's added lines to `~/.zshrc.local`**, or the file's own `.local` file: Offered when this Mac's version only adds lines, and the state repo's loads that file.
 * **Ignore on this Mac:** Keeps this Mac's version, or leaves the file out, whatever the state repo does with it. macelium never writes an ignored file, but a `chezmoi apply` you run by hand does.
 * **Merge both, and save the result in `macelium-state`:** Offered for a file edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
 
-**A file `macelium-state` doesn't have** is shown whole. macelium looks for the settings files of common tools:
+**A file `macelium-state` doesn't have** is shown whole, or as its size if it isn't text. macelium looks for the files in its catalog: [those you added](#files-of-your-own), and the settings files of common tools:
 
 * **Shells and prompts:** zsh, bash, Readline, fish, Starship and Powerlevel10k.
 * **git and ssh:** `~/.gitconfig`, git's global ignore and attributes files, Tig, lazygit and `~/.ssh/config`.
@@ -164,7 +165,7 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 * **Keyboard and windows:** AeroSpace, yabai, skhd and Karabiner-Elements.
 * **Other command-line tools:** mise, direnv, btop, bat, fd, lsd, Yazi, fastfetch, psql, IRB and LLDB.
 
-The [catalog](internal/component/dotfiles/lookedfor.go) lists every path. It leaves out files meant for credentials or for one Mac's state, and whole folders. For each file it finds, `resolve` offers:
+`macelium config catalog` lists every path. The built-in ones leave out files meant for credentials or for one Mac's state, and whole folders. For each file it finds, `resolve` offers:
 
 * **Add to `macelium-state`:** Commits it. `~/.gitconfig` and the startup files of zsh and bash then load their `.local` files last, such as `~/.zshrc.local`, for what belongs only on this Mac. `.gitconfig` becomes a template when the state repo has `git_name` and `git_email`, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, a file that other users would get more access to, or a `.gitconfig` whose git name or email can't be kept, can't be added.
 * **Add to `macelium-state`, with those lines moved to `~/.zshrc.local`**, or the file's own `.local` file: Offered when lines look like secrets and can all be moved safely. They never enter the state repo.
@@ -187,6 +188,20 @@ To undo an Ignore, run `macelium config ignored`, which lists everything this Ma
 
 Use `↑` / `↓` and `Enter` (or press a choice's shortcut letter) to navigate prompts, and `Esc` to quit at any time.
 
+### Files of your own
+
+macelium looks for the settings files of common tools. To have it look for another file, such as a script of your own, add it to the catalog:
+
+```bash
+macelium config catalog add ~/bin/backup.sh
+macelium resolve
+```
+
+* **`add`** puts the file's path on a list in your state repo, so every Mac connected to it looks for the file, and stops ignoring the file on this Mac. `resolve` then offers the file as it does any other `macelium-state` doesn't have. Add files one at a time, not a folder. A file outside your home folder, a `.local` file such as `~/.zshrc.local`, and chezmoi's own config can't be added.
+* **`remove`** takes a path you added off the list. A file `macelium-state` has keeps syncing. Once it's gone from there too, `resolve` says the file is no longer tracked on each Mac that still has it, and offers to remove it from that Mac or ignore it. Built-in files can't be removed from the catalog: ignore one in `resolve` instead.
+
+Both commit and push the list alone, scanned for secrets but not shown for review. If the push fails, the commit is undone. With commits that aren't pushed yet, run `macelium resolve` first.
+
 ### What `diff` shows
 
 `macelium diff` previews everything `resolve` will ask about — by section (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`) and by the same groups, followed by what is waiting to run, available Homebrew upgrades and the line `resolve` starts with (`1 file differs · 1 Homebrew upgrade.`). Run `macelium resolve` to inspect each item and decide it.
@@ -202,7 +217,7 @@ Use `↑` / `↓` and `Enter` (or press a choice's shortcut letter) to navigate 
 The background Homebrew service runs on the hour and triggers `macelium diff --notify` whenever a check is due (every 4 hours by default). If your Mac was asleep during a scheduled check, it runs a single catch-up check on wake.
 
 * **Change the schedule:** Run `macelium config schedule every 2h` (1–24 hours) or `macelium config schedule daily 9` (0–23 in local time). Reset with `macelium config schedule default`.
-* **Sync the schedule across Macs:** Add `~/.config/macelium/config` to your state repo (`chezmoi add ~/.config/macelium/config`), then commit and push it. A later change on one Mac shows up as a dotfile difference in `resolve`.
+* **Sync the schedule across Macs:** Run `macelium config catalog add ~/.config/macelium/config`, then add the file to your state repo in `macelium resolve`. A later change on one Mac shows up as a dotfile difference in `resolve`.
 * **Notifications:** They come from Macelium, and each replaces the last. macOS asks once whether to allow them, at the end of `macelium setup` or your next `macelium resolve`. Until then they come from Script Editor. Turn them on or off in **System Settings > Notifications > Macelium**. While they're off, macelium posts nothing, the log line in `~/Library/Logs/macelium-drift.log` has `notified=off`, and `diff`, `resolve` and `setup` tell you.
 * **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium-drift.log` without firing a notification. If nothing else failed, the check doesn't count as done, so macelium checks again at the next hour.
 
@@ -216,6 +231,7 @@ A state repo is a standard git repository. Only `macelium.conf` is required; eve
 macelium.conf        Manifest configuring paths and contract version
 Brewfile             Homebrew formulas, casks, and services
 macos.sh             Declarative macOS defaults and hotkeys
+.macelium-catalog    The files you added to the catalog
 apps/<app>/          Per-app hooks, file watches, manual steps, and drift scripts
 <chezmoi source>     Your dotfiles (managed via chezmoi; optional .chezmoiroot)
 ```
@@ -251,6 +267,14 @@ apps/<app>/          Per-app hooks, file watches, manual steps, and drift script
 contract 1
 init_notes init-notes.txt
 ```
+</details>
+
+<details>
+<summary><strong><code>.macelium-catalog</code> (Files you added to the catalog)</strong></summary>
+
+Written by `macelium config catalog add` and `remove`: don't edit it by hand. It is always at the repo's root, and chezmoi never copies it to a Mac. It has a line per path, `added ~/bin/backup.sh` or `removed ~/.config/old/config`. A removed path stays in it, so that your other Macs can tell their copies are left over.
+
+A line macelium can't read makes `diff` exit 1, and stops `resolve`, `setup` and `macelium config catalog`.
 </details>
 
 <details>

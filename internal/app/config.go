@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/localconfig"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/schedule"
@@ -47,8 +48,11 @@ func ConfigCompletions(args []string) []string {
 		for _, s := range configSettings {
 			words = append(words, s.Key)
 		}
-		words = append(words, ignoredWord)
+		words = append(words, ignoredWord, catalogWord)
 	case 1:
+		if args[0] == catalogWord {
+			return []string{addWord, removeWord}
+		}
 		for _, s := range configSettings {
 			if s.Key == args[0] {
 				words = append(slices.Clone(s.Words), resetWord)
@@ -63,9 +67,9 @@ func badLine(b localconfig.BadLine) string {
 	return fmt.Sprintf("%s line %d: %q %s", configName, b.Number, b.Text, b.Problem)
 }
 
-// Config prints this Mac's settings and how much it ignores, or with a key
-// that one, or with a key and a value sets it, and returns config's exit
-// status.
+// Config prints this Mac's settings, how much it ignores and how much the user
+// added to the catalog, or with a key that one, or with a key and a value sets
+// it, and returns config's exit status.
 func (s *Session) Config(args []string) int {
 	if len(args) > 0 && args[0] == ignoredWord {
 		if len(args) > 1 {
@@ -73,6 +77,9 @@ func (s *Session) Config(args []string) int {
 			return 1
 		}
 		return s.configIgnored()
+	}
+	if len(args) > 0 && args[0] == catalogWord {
+		return s.configCatalog(args[1:])
 	}
 	f, err := localconfig.Read(s.configFile(), configSettings)
 	if err != nil {
@@ -114,9 +121,10 @@ func (s *Session) Config(args []string) int {
 	return 0
 }
 
-// printConfig prints every setting, then how much this Mac ignores, and
-// returns 1 when the settings file has a bad line or what is ignored can't
-// be read, having said so.
+// printConfig prints every setting and how much this Mac ignores, then, with a
+// state repo, how much the user added to the catalog there. It returns 1 when
+// the settings file has a bad line, or what is ignored or added can't be read,
+// having said so.
 func (s *Session) printConfig(f *localconfig.File) int {
 	rows := settingRows(f, f.Settings())
 	entries, err := s.ignoredEntries()
@@ -127,12 +135,23 @@ func (s *Session) printConfig(f *localconfig.File) int {
 		}
 		rows = append(rows, configRow{ignoredWord, count, "macelium config " + ignoredWord})
 	}
-	s.printRows(rows)
+	mac := len(rows)
+	list, connected, listErr := s.userList()
+	if connected && listErr == nil {
+		rows = append(rows, configRow{catalogWord, fmt.Sprintf("%d added", len(list.Added())), "macelium config " + catalogWord})
+	}
+	lines := rowLines(rows)
+	s.println("This Mac:\n" + component.Indent(strings.Join(lines[:mac], "\n")))
+	if len(lines) > mac {
+		s.println(s.stateRepoName() + ":\n" + component.Indent(strings.Join(lines[mac:], "\n")))
+	}
 	s.printWarnings()
 	status := s.printBadLines(f)
-	if err != nil {
-		s.printError(err.Error())
-		return 1
+	for _, err := range []error{err, listErr} {
+		if err != nil {
+			s.printError(err.Error())
+			status = 1
+		}
 	}
 	return status
 }
@@ -174,18 +193,20 @@ func settingRows(f *localconfig.File, settings []localconfig.Setting) []configRo
 
 // printSettingLines prints a line per setting.
 func (s *Session) printSettingLines(f *localconfig.File, settings []localconfig.Setting) {
-	s.printRows(settingRows(f, settings))
+	s.println(strings.Join(rowLines(settingRows(f, settings)), "\n"))
 }
 
-// printRows prints a line per row, in columns.
-func (s *Session) printRows(rows []configRow) {
+// rowLines returns a line per row, in columns.
+func rowLines(rows []configRow) []string {
 	keyWidth, valueWidth := 0, 0
 	for _, r := range rows {
 		keyWidth, valueWidth = max(keyWidth, len(r.key)), max(valueWidth, len(r.value))
 	}
-	for _, r := range rows {
-		s.printf("%-*s  %-*s  (%s)\n", keyWidth, r.key, valueWidth, r.value, r.from)
+	lines := make([]string, len(rows))
+	for i, r := range rows {
+		lines[i] = fmt.Sprintf("%-*s  %-*s  (%s)", keyWidth, r.key, valueWidth, r.value, r.from)
 	}
+	return lines
 }
 
 // checkDue reports whether diff --notify's check is due at now, as this

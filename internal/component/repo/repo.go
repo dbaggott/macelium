@@ -140,9 +140,18 @@ func (c *Component) Update(x component.Executor, env *component.Env) (bool, erro
 	if !x.Confirm("Pull them now?", true) {
 		return false, component.ErrDeclined
 	}
+	if err := c.FastForward(env); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// FastForward brings the checkout to its upstream, as the last check fetched
+// it, then checks it again.
+func (c *Component) FastForward(env *component.Env) error {
 	if out, status := run.Capture(nil, "git", "-C", env.Repo, "merge", "--ff-only", "@{upstream}"); status != 0 {
-		return false, errors.New(out)
+		return errors.New(out)
 	}
 	c.checkBehind(env)
-	return true, nil
+	return nil
 }

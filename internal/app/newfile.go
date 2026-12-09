@@ -34,7 +34,7 @@ func (s *Session) printNewFile(item component.Item) {
 		return
 	}
 	p := s.ui()
-	p.Text(f.Content, ui.Mac, 0)
+	p.Text(f.Shown, ui.Mac, 0)
 	s.println()
 	switch {
 	case len(item.Secrets) > 0:
@@ -48,7 +48,7 @@ func (s *Session) printNewFile(item component.Item) {
 		s.println("  " + p.Ticked("No secrets found."))
 	}
 	name := strings.TrimPrefix(item.Key, "dotfile:")
-	if f.Unscanned {
+	if f.Unscanned && item.Compared.Mac.CanShare {
 		s.println("  gitleaks could not scan " + name + " now; it is scanned again before anything is committed.")
 	}
 	if item.Description != "" {
@@ -64,6 +64,15 @@ func (s *Session) printNewFile(item component.Item) {
 	}
 	if s.isPublic() {
 		s.println("  " + s.stateRepoName() + " is public: anyone can read this file.")
+	}
+}
+
+// printUntracked shows a file that is no longer tracked.
+func (s *Session) printUntracked(item component.Item) {
+	if files := s.files(); files != nil {
+		if shown, ok := files.Untracked(item.Target); ok {
+			s.ui().Text(shown, ui.Mac, 0)
+		}
 	}
 }
 

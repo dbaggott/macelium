@@ -757,6 +757,7 @@ func (s *Session) pickItem(item component.Item, choices []component.Decision, at
 		truncated = s.ui().SidesDiff(d, s.stateRepoName(), ui.DiffLimit)
 	}
 	s.printNewFile(item)
+	s.printUntracked(item)
 	s.printTaking(item)
 	// A choice's line has four spaces before its label, and two and its letter
 	// after it.

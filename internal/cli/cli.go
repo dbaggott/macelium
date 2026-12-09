@@ -117,8 +117,16 @@ func newRoot() *cobra.Command {
 	}
 
 	config := &cobra.Command{
-		Use: "config", Short: "Show or set this Mac's own settings",
+		Use: "config", Short: "Show or change macelium's settings",
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			if len(args) == 2 && args[0] == "catalog" {
+				switch args[1] {
+				case "add":
+					return nil, cobra.ShellCompDirectiveDefault
+				case "remove":
+					return session(cmd).CatalogEntries(toComplete), cobra.ShellCompDirectiveNoFileComp
+				}
+			}
 			var offered []string
 			for _, w := range app.ConfigCompletions(args) {
 				if strings.HasPrefix(w, toComplete) {

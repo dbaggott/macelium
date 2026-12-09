@@ -1,6 +1,7 @@
 package dotfiles
 
 import (
+	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -225,12 +226,16 @@ func shorten(line string) string {
 	return line + "…"
 }
 
-// shortened returns the lines of content numbered, each up to its value.
+// shortened returns the lines of content numbered, each up to its value, or
+// only their numbers when content is not text.
 func shortened(content string, numbers []int) []string {
 	lines := strings.Split(content, "\n")
 	out := make([]string, len(numbers))
 	for i, n := range numbers {
 		out[i] = shorten(lines[n-1])
+		if !isText(content) {
+			out[i] = fmt.Sprintf("line %d", n)
+		}
 	}
 	return out
 }

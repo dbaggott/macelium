@@ -305,3 +305,135 @@ test_a5_an_app_ignored_on_the_first_mac_stays_so_when_the_second_shares_it() {
   assert_contains "$STUB_LOG" "bundle brew redis"
   assert_not_contains "$STUB_LOG" "bundle cask updates"
 }
+
+# A1 to A3 of https://github.com/dbaggott/macelium/issues/207.
+
+# Takes the names of two new Macs, and connects both to a state repo the first
+# creates with nothing of its own.
+two_macs() {
+  macs
+  on_mac "$1"
+  run_tty "$down" "$url" '' '' '' -- "$harness" setup
+  assert_status 0
+  on_mac "$2"
+  run_tty -- "$harness" setup "$url"
+  assert_status 0
+}
+
+# Pulls this Mac's clone, which diff does not.
+pull() { git -C "$HOME/.local/share/macelium/new" pull -q; }
+
+test_catalog_a1_a_listed_file_from_one_mac_to_the_other_and_away() {
+  two_macs a b
+  on_mac a
+  mkdir "$HOME/.foo"
+  echo one >"$HOME/.foo/settings"
+  run config catalog add "$HOME/.foo/settings"
+  assert_status 0
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  assert_diff_clean
+
+  on_mac b
+  run_tty y --after "── Files ─" r y -- "$harness" resolve
+  assert_status 0
+  [[ $(cat "$HOME/.foo/settings") == one ]] || fail "b lacks the file"
+  assert_diff_clean
+
+  # Removed from the catalog, it still syncs both ways.
+  on_mac a
+  run config catalog remove "$HOME/.foo/settings"
+  assert_status 0
+  assert_contains "$out" "new still has the file, so it keeps syncing."
+  echo two >"$HOME/.foo/settings"
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  on_mac b
+  run_tty y --after "── Files ─" r y -- "$harness" resolve
+  assert_status 0
+  [[ $(cat "$HOME/.foo/settings") == two ]] || fail "b has: $(cat "$HOME/.foo/settings")"
+  echo three >"$HOME/.foo/settings"
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  on_mac a
+  run_tty y --after "── Files ─" r y -- "$harness" resolve
+  assert_status 0
+  [[ $(cat "$HOME/.foo/settings") == three ]] || fail "a has: $(cat "$HOME/.foo/settings")"
+
+  rm -r "$HOME/.foo"
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  assert_contains "$out" "── ~/.foo/settings · deleted on this Mac"
+  assert_not_contains "$out" "── ~/.foo ·"
+  assert_not_contains "$out" "Failed"
+  assert_diff_clean
+
+  on_mac b
+  pull
+  run diff
+  assert_status 2
+  assert_contains "$out" "~/.foo/settings   no longer tracked"
+  run_tty r y -- "$harness" resolve
+  assert_status 0
+  [[ ! -e $HOME/.foo/settings ]] || fail "b still has the file"
+  assert_diff_clean
+  on_mac a
+  assert_diff_clean
+
+  run config catalog add "$HOME/.foo/settings"
+  assert_status 0
+  mkdir "$HOME/.foo"
+  echo four >"$HOME/.foo/settings"
+  run_tty s -- "$harness" resolve
+  assert_order "$out" "── ~/.foo/settings · Not in new" "Add to new  m"
+  # Shared again, it is new to the Mac that removed it.
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  on_mac b
+  pull
+  run diff
+  assert_contains "$out" "~/.foo/settings   new in new"
+}
+
+test_catalog_a2_a_first_mac_adds_a_secret_free_zprofile_a_config_and_a_script() {
+  macs
+  on_mac first
+  mkdir -p "$HOME/.config/ghostty" "$HOME/bin"
+  printf 'export A=1\nexport DB_PASSWORD=hunter2\n' >"$HOME/.zprofile"
+  echo 'theme = nord' >"$HOME/.config/ghostty/config"
+  printf '#!/bin/sh\n' >"$HOME/bin/backup.sh"
+  chmod 755 "$HOME/bin/backup.sh"
+  run_tty "$down" "$url" '' '' '' --after "── Files ─" m m y y -- "$harness" setup
+  assert_status 0
+  assert_order "$out" "~/.zprofile · Not in new" "~/.config/ghostty/config · Not in new" "Setup complete"
+  assert_not_contains "$out" backup.sh
+  run config catalog add "$HOME/bin/backup.sh"
+  assert_status 0
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  assert_contains "$out" "~/bin/backup.sh · Not in new"
+  [[ $(cat "$HOME/.zprofile.local") == 'export DB_PASSWORD=hunter2' ]] || fail ".zprofile.local: $(cat "$HOME/.zprofile.local")"
+  assert_not_contains "$HOME/.zprofile" hunter2
+  [[ -z $(git --git-dir="$sandbox/new.git" log --all --format=%h -S hunter2) ]] || fail "the state repo has had the secret"
+  published home/bin/executable_backup.sh >/dev/null || fail "the state repo lacks the script"
+  [[ -x $HOME/bin/backup.sh ]] || fail "the script is not executable"
+  assert_diff_clean
+}
+
+test_catalog_a3_macs_whose_folders_have_different_permissions() {
+  two_macs private open
+  chmod 755 "$HOME/.config"
+  on_mac private
+  mkdir -p "$HOME/.config/ghostty"
+  chmod 700 "$HOME/.config"
+  echo 'theme = nord' >"$HOME/.config/ghostty/config"
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  assert_diff_clean
+  on_mac open
+  run_tty y --after "── Files ─" r r y -- "$harness" resolve
+  assert_status 0
+  [[ $(cat "$HOME/.config/ghostty/config") == 'theme = nord' ]] || fail "it lacks the file"
+  assert_diff_clean
+  assert_diff_clean
+}

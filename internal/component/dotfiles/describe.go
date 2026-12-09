@@ -83,6 +83,9 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 	if repo == "" {
 		repo = "the state repo"
 	}
+	if _, ok := c.untracked[item.Target]; ok {
+		return strings.TrimPrefix(item.Key, "dotfile:"), untrackedLabel, true
+	}
 	if isNew(item) {
 		return strings.TrimPrefix(item.Key, "dotfile:"), "Not in " + repo, true
 	}

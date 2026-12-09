@@ -106,16 +106,45 @@ func IgnoredFiles(env *component.Env) (map[string]bool, error) {
 	out := map[string]bool{}
 	targets := Targets(env)
 	for _, r := range recorded {
-		if rel, ok := ignored.DotfileOf(r); ok {
-			out[filepath.Join(env.Home, rel)] = true
-		}
-		for path, t := range targets {
-			if ignored.AppItem(t.App, t.Listed).Key == r.Key {
-				out[path] = true
-			}
+		for _, path := range filesOf(env, targets, r) {
+			out[path] = true
 		}
 	}
 	return out, nil
+}
+
+// filesOf returns the files a record ignores, by path, targets being the apps'.
+func filesOf(env *component.Env, targets map[string]Target, r component.Ignored) []string {
+	var files []string
+	if rel, ok := ignored.DotfileOf(r); ok {
+		files = append(files, filepath.Join(env.Home, rel))
+	}
+	for path, t := range targets {
+		if ignored.AppItem(t.App, t.Listed).Key == r.Key {
+			files = append(files, path)
+		}
+	}
+	return files
+}
+
+// StopIgnoring stops ignoring the file at path on this Mac, however that is
+// recorded, and reports whether it was ignored.
+func StopIgnoring(env *component.Env, path string) (bool, error) {
+	recorded, err := ignored.Read(env.Home)
+	if err != nil {
+		return false, err
+	}
+	targets := Targets(env)
+	var keys []string
+	for _, r := range recorded {
+		if slices.Contains(filesOf(env, targets, r), path) {
+			keys = append(keys, r.Key)
+		}
+	}
+	if len(keys) == 0 {
+		return false, nil
+	}
+	return true, ignored.Remove(env.Home, keys)
 }
 
 // script returns the path of an app's script under the apps directory dir,

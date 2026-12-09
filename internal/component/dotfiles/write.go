@@ -97,6 +97,12 @@ const (
 // Managed returns the files chezmoi manages, as absolute paths.
 func Managed(env *component.Env) ([]string, error) { return managedTargets(env, onlyFiles) }
 
+// Manages reports whether chezmoi manages target, so that the state repo has it.
+func Manages(target string) bool {
+	_, status := run.Output("chezmoi", "source-path", target)
+	return status == 0
+}
+
 // Seeded reports whether chezmoi only creates target, which it manages, when it
 // is missing, and leaves what it holds to this Mac.
 func Seeded(target string) bool {
@@ -178,11 +184,14 @@ func adds(d component.Decision) bool {
 	return isNew(d.Item) && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow
 }
 
+// editedSince is why a file changed since the last full Check is not written.
+const editedSince = "it was edited while resolve ran, so it is left as it is"
+
 // failure is a target that has something to write to it, and why it was not.
 type failure struct{ target, why string }
 
-// ToWrite returns the targets to write, given the decisions that replace
-// theirs, and those that can't be.
+// ToWrite returns the targets for chezmoi to write, given the decisions that
+// replace theirs, and those that can't be.
 func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (targets []string, failed []failure, err error) {
 	ignoring, err := apps.IgnoredFiles(env)
 	if err != nil {
@@ -195,6 +204,9 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	manages := map[string]bool{}
 	var agreed []string
 	for _, d := range replacing {
+		if _, ok := c.untracked[d.Target]; ok {
+			continue
+		}
 		agreed = append(agreed, d.Target)
 		if adds(d) {
 			agreed = append(agreed, c.newFiles[d.Target].targets...)
@@ -231,7 +243,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			// This Mac's own version, or a deletion, that no one was asked about.
 		case c.unsaved[target] || c.edited(target):
 			if isAgreed || !c.repoUnchanged(target) {
-				failed = append(failed, failure{target, "it was edited while resolve ran, so it is left as it is"})
+				failed = append(failed, failure{target, editedSince})
 			}
 		default:
 			targets = append(targets, target)
@@ -250,8 +262,8 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	return targets, failed, nil
 }
 
-// WriteFiles writes the targets ToWrite returns with one chezmoi apply, and
-// returns, by path, those that have something to write to them and were not
+// WriteFiles writes the targets ToWrite returns with one chezmoi apply, after
+// deleting the files no longer tracked that replacing removes, and returns, by path, those that have something to write to them and were not
 // written, each recorded as failed.
 func (c *Component) WriteFiles(x component.Executor, env *component.Env, replacing []component.Decision) map[string]bool {
 	unwritten := map[string]bool{}
@@ -268,6 +280,10 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	}
 	for _, f := range failed {
 		x.FailedStep(FileStep(env, f.target), f.why)
+		unwritten[f.target] = true
+	}
+	for _, f := range c.removeUntracked(x, env, replacing) {
+		x.FailedStep("Remove "+component.Tilde(env.Home, f.target), f.why)
 		unwritten[f.target] = true
 	}
 	if len(targets) == 0 {
