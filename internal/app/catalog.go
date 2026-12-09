@@ -145,9 +145,31 @@ type catalogRefusal struct {
 	why func(shown string) string
 }
 
-// covers reports whether r is about target.
+// covers reports whether r is about target, both as comparablePath gives
+// them.
 func (r catalogRefusal) covers(target string) bool {
 	return target == r.path || r.folder && strings.HasPrefix(target, r.path+"/")
+}
+
+// comparablePath returns path in lower case, since the Mac's volume ignores
+// case, with the symlinks in it resolved, as git resolves the checkout's.
+// Without whole, its last element is not resolved: a file that is a symlink,
+// as chezmoi can make a dotfile, is compared by its own path.
+func comparablePath(path string, whole bool) string {
+	dir, rest := path, ""
+	if !whole {
+		dir, rest = filepath.Dir(path), filepath.Base(path)
+	}
+	for {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return strings.ToLower(filepath.Join(real, rest))
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return strings.ToLower(filepath.Join(dir, rest))
+		}
+		dir, rest = parent, filepath.Join(filepath.Base(dir), rest)
+	}
 }
 
 // catalogRefusals returns the paths the catalog can't take: macelium's own
@@ -177,7 +199,7 @@ func (s *Session) catalogRefusals() []catalogRefusal {
 		}})
 	}
 	for i := range refusals {
-		refusals[i].path = filepath.Clean(refusals[i].path)
+		refusals[i].path = comparablePath(refusals[i].path, refusals[i].folder)
 	}
 	return refusals
 }
@@ -186,8 +208,9 @@ func (s *Session) catalogRefusals() []catalogRefusal {
 // specific refusal about it, or "".
 func (s *Session) refusedFromCatalog(target string) string {
 	var match *catalogRefusal
+	compared := comparablePath(target, false)
 	for _, r := range s.catalogRefusals() {
-		if r.covers(target) && (match == nil || len(r.path) > len(match.path)) {
+		if r.covers(compared) && (match == nil || len(r.path) > len(match.path)) {
 			match = &r
 		}
 	}

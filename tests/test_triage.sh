@@ -300,7 +300,7 @@ test_diff_notify_changes_nothing_macelium_writes() {
   local old_check
   old_check=$(date -u -v-3d +%Y-%m-%dT%H:%M:%SZ)
   echo "$old_check" >"$HOME/.local/state/macelium/last-check"
-  mkdir -p "$HOME/Library/Logs"
+  mkdir -p "$HOME/Library/Logs/macelium"
   echo earlier >"$HOME/Library/Logs/macelium/resolve.log"
   # A hook missing and one changed, which the guard check reports.
   local hooks

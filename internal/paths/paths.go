@@ -1,5 +1,5 @@
 // Package paths answers what a path names on disk, writes a file whole, and
-// names the folder that holds macelium's own files for this Mac.
+// names the folder of macelium's config.
 package paths
 
 import (

@@ -166,8 +166,7 @@ test_catalog_refusals_change_nothing() {
   assert_refuses "catalog remove takes one path." remove a b
 }
 
-# Takes where to move the checkout to, under the home folder, and has chezmoi
-# name it there.
+# Takes where to move the checkout to, and has chezmoi name it there.
 move_checkout() {
   mkdir -p "$(dirname "$1")"
   mv "$state" "$1"
@@ -183,6 +182,7 @@ test_catalog_refuses_macelium_s_own_folders_and_files() {
     home_file "$path" x
     assert_refuses "~/$path$this_mac" add "~/$path"
   done
+  assert_refuses "~/.Config/Macelium/new-file$this_mac" add "~/.Config/Macelium/new-file"
   home_file .local/share/macelium/other/file x
   assert_refuses "~/.local/share/macelium/other/file is in a state repo's clone, so it can't be added." add "~/.local/share/macelium/other/file"
   home_file .config/mise/tasks.toml x
@@ -198,6 +198,12 @@ test_catalog_refuses_a_file_in_the_checkout_wherever_it_is() {
   catalog_mac
   move_checkout "$HOME/code/state"
   assert_refuses "~/code/state/home/dot_x is in state's checkout, so it can't be added." add "~/code/state/home/dot_x"
+  mkdir -p "$sandbox/volume"
+  move_checkout "$sandbox/volume/state"
+  ln -s "$sandbox/volume" "$HOME/linked"
+  state=$HOME/linked/state
+  chezmoi init --source "$state" || fail "chezmoi init failed"
+  assert_refuses "~/linked/state/home/dot_x is in state's checkout, so it can't be added." add "~/linked/state/home/dot_x"
   move_checkout "$HOME/.local/share/macelium/state"
   assert_refuses "~/.local/share/macelium/state/notes is in state's checkout, so it can't be added." add "~/.local/share/macelium/state/notes"
 }
