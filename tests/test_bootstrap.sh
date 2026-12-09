@@ -32,6 +32,12 @@ test_bootstrap_prints_init_notes_before_chezmoi_init() {
   assert_order "$out" "NOTES: chezmoi asks for your name." "==> Connecting this Mac to state" "STUB chezmoi init"
 }
 
+test_setup_logs_to_the_logs_folder() {
+  notes_state
+  run_tty -- "$harness" __bootstrap "$state"
+  assert_contains "$HOME/Library/Logs/macelium/setup.log" "Outcome: Setup complete."
+}
+
 test_bootstrap_skips_init_notes_with_a_chezmoi_config() {
   notes_state
   mkdir -p "$HOME/.config/chezmoi"
