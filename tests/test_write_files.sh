@@ -107,6 +107,7 @@ test_write_files_leaves_each_file_edited_after_it_was_shown() {
   for file in "${files[@]}"; do
     [[ $(tail -n 1 "$HOME/$file") == edit ]] || fail "~/$file: $(cat "$HOME/$file")"
     assert_contains "$out" "chezmoi apply ~/$file: it was edited while resolve ran, so it is left as it is"
+    ! compgen -G "$HOME/.local/state/macelium/history/*/files/$file" >/dev/null || fail "kept a copy of ~/$file"
   done
   assert_file .new/file new
   assert_contains "$HOME/.zshrc" moved=1

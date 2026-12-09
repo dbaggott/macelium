@@ -26,7 +26,11 @@ four_groups() {
   mkdir -p "$HOME/.config/macelium"
   echo 'brew "local"' >"$(local_brewfile)"
   printf 'brew:absent\tformula absent\n' >"$(record)"
+  rm -rf "$HOME/.local/state/macelium/history"
 }
+
+# Takes a path from home, and prints the one run's copy of it.
+kept_copy() { cat "$HOME"/.local/state/macelium/history/*/files/"$1"; }
 
 installed() { sort "$HOMEBREW_MAC/formulae" "$HOMEBREW_MAC/casks" | tr '\n' ' '; }
 published() { git --git-dir="$sandbox/state.git" show "HEAD:${1:-Brewfile}"; }
@@ -51,12 +55,14 @@ answers_one_group() {
   four_groups
   run_as s i s s s s y
   [[ $(tail -n +2 "$(record)") == $'app:com.example.second\tSecond\napp:com.example.updates\tUpdates' ]] || fail "ignored: $(cat "$(record)")"
+  [[ $(kept_copy .config/macelium/ignored) == $'brew:absent\tformula absent' ]] || fail "the copy of ignored: $(kept_copy .config/macelium/ignored)"
   [[ $(installed) == "hello jq shared wget yq " && $(published) == "$base" ]] || fail "installed: $(installed)"
 
   four_groups
   run_as s l s s s s y
   [[ $(installed) == "hello jq second shared updates wget yq " && $(published) == "$base" ]] || fail "installed: $(installed)"
   [[ $(cat "$(local_brewfile)") == $'brew "local"\ncask "second"\ncask "updates"' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
+  [[ $(kept_copy .config/macelium/Brewfile.local) == 'brew "local"' ]] || fail "the copy of Brewfile.local: $(kept_copy .config/macelium/Brewfile.local)"
 
   four_groups
   run_as s s r s s s y

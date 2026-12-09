@@ -1,6 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and the like
 # shellcheck disable=SC2088,SC2016 # a ~ or $ in quotes is text macelium prints or a file holds
 # resolve saves a copy of what it replaces or removes, with the real chezmoi.
+# What saves them is in internal/history, whose tests cover the copies' own rules.
 
 # mac, from_repo and the like, without test_write_files.sh's tests, which run
 # from that file.
@@ -9,18 +10,18 @@ source "$(dirname "${BASH_SOURCE[0]}")/test_write_files.sh"
 # shellcheck disable=SC2046 # one function name a word
 unset -f $(declare -F | awk '$3 ~ /^test_/ { print $3 }')
 
-replaced() { echo "$HOME/.local/state/macelium/replaced"; }
+replaced() { echo "$HOME/.local/state/macelium/history"; }
 
 # Prints the one run's folder of copies.
 copies() {
   local runs=("$(replaced)"/*)
-  [[ ${#runs[@]} == 1 && -d ${runs[0]} ]] || fail "the runs' folders: ${runs[*]}"
-  echo "${runs[0]}"
+  [[ ${#runs[@]} == 1 && -d ${runs[0]}/files ]] || fail "the runs' folders: ${runs[*]}"
+  echo "${runs[0]}/files"
 }
 
 # Takes how the run's last line about copies starts.
 assert_names_copies() {
-  assert_contains "$out" "$1 in ~/.local/state/macelium/replaced/$(basename "$(copies)"), for 30 days."
+  assert_contains "$out" "$1 in ~/.local/state/macelium/history/$(basename "$(dirname "$(copies)")")/files, for 30 days."
 }
 
 # Takes a path from home, and the mode and contents its copy has.
@@ -37,7 +38,7 @@ assert_private_folders() {
 }
 
 assert_no_copies() {
-  [[ ! -e $(replaced) ]] || fail "saved: $(find "$(replaced)")"
+  [[ -z $(find "$(replaced)" -mindepth 1 2>/dev/null) ]] || fail "saved: $(find "$(replaced)")"
   assert_not_contains "$out" "replaced or removed"
 }
 
@@ -183,8 +184,54 @@ test_copies_are_deleted_after_30_days() {
   old=$(date -v-31d +%Y-%m-%d-%H%M%S) new=$(date -v-29d +%Y-%m-%d-%H%M%S)
   mkdir -p "$(replaced)"/{"$old","$new",mine}
   echo x >"$(replaced)/$old/.file"
+  # A run that saves nothing.
   touch -t 200101010000 "$(replaced)/$new"
   run_tty -- "$tool" resolve
   assert_status 0
   [[ $(ls "$(replaced)") == "$new"$'\n'mine ]] || fail "left: $(ls "$(replaced)")"
+}
+
+test_copies_a_target_inside_a_symlink_that_cannot_be_replaced_stays() {
+  linked_folder
+  chflags -h uchg "$HOME/.nvim"
+  run_tty r r y -- "$tool" resolve
+  chflags -h nouchg "$HOME/.nvim"
+  assert_status 1
+  assert_contains "$out" "chezmoi apply ~/.nvim/init.lua: it is inside ~/.nvim, which could not be replaced, so it is left as it is"
+  [[ $(readlink "$HOME/.nvim") == dots/nvim ]] || fail "~/.nvim is not the symlink"
+  assert_file dots/nvim/init.lua mine
+  assert_no_copies
+}
+
+test_copies_none_of_a_file_chezmoi_fails_to_write() {
+  mac home/dot_edited $'old\n'
+  from_repo home/dot_edited $'new\n'
+  echo mine >"$HOME/.edited"
+  echo '[[ $1 != apply ]] || chflags uchg "$HOME/.edited"' >"$sandbox/on-chezmoi"
+  run_tty r y -- "$tool" resolve
+  chflags nouchg "$HOME/.edited"
+  assert_status 1
+  assert_file .edited mine
+  assert_no_copies
+}
+
+test_copies_of_mises_config_when_a_tool_is_ignored_no_more() {
+  real_mise
+  mkdir -p "$HOME/.config/mise"
+  printf '[settings]\ndisable_tools = ["node"]\n' >"$HOME/.config/mise/config.local.toml"
+  # The space unchecks the row, and Enter confirms.
+  run_tty " " -- "$tool" config ignored
+  assert_status 0
+  assert_copy .config/mise/config.local.toml 644 $'[settings]\ndisable_tools = ["node"]'
+  assert_names_copies "A copy of 1 replaced or removed file is"
+}
+
+test_copies_of_chezmois_config_when_it_is_regenerated() {
+  newer_config
+  local before
+  before=$(cat "$HOME/.config/chezmoi/chezmoi.toml")
+  run_tty y --after "1 file differs." r y -- "$tool" resolve
+  assert_status 0
+  [[ $(cat "$(copies)/.config/chezmoi/chezmoi.toml") == "$before" ]] || fail "the copy: $(cat "$(copies)/.config/chezmoi/chezmoi.toml")"
+  [[ ! -e $(copies)/.config/chezmoi/chezmoistate.boltdb ]] || fail "saved chezmoi's state"
 }
