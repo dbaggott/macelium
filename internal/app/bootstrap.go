@@ -189,7 +189,7 @@ func (s *Session) connect() bool {
 // (reconcile). setup has offered a newer macelium already. A run that
 // exits 0 ends by asking to allow notifications.
 func (s *Session) Bootstrap(checkout string) int {
-	status := s.bootstrap(checkout)
+	status := s.endHistory(s.bootstrap(checkout))
 	if status == 0 {
 		s.askToNotify()
 	}

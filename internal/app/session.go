@@ -3,6 +3,7 @@
 package app
 
 import (
+	"github.com/dbaggott/macelium/internal/history"
 	"fmt"
 	"io"
 	"os"
@@ -29,6 +30,9 @@ type Session struct {
 	Err     io.Writer
 
 	home string
+
+	// history is the run's record of what it saved before changing it.
+	history *history.Record
 
 	// warnings needs the operator's attention but stops nothing, a line
 	// each, which each command prints at its end.
@@ -99,9 +103,10 @@ type stepResult struct{ name, result, why string }
 // NewSession returns a session for the command sub, writing to stdout and
 // stderr.
 func NewSession(sub, version string) *Session {
+	home := os.Getenv("HOME")
 	return &Session{
 		Sub: sub, Version: version, Out: os.Stdout, Err: os.Stderr,
-		home: os.Getenv("HOME"), tick: 5 * time.Second,
+		home: home, history: history.New(home, stateDir(home)), tick: 5 * time.Second,
 		pick: term.Select, check: term.SelectMany, each: term.SelectEach, prompt: term.Prompt, hasTerminal: term.Usable,
 		components: newComponents(),
 	}
@@ -117,8 +122,29 @@ func (s *Session) child(w io.Writer) *Session {
 	return &c
 }
 
-func (s *Session) stateDir() string {
-	return filepath.Join(s.home, ".local/state/macelium")
+func (s *Session) stateDir() string { return stateDir(s.home) }
+
+func stateDir(home string) string { return filepath.Join(home, ".local/state/macelium") }
+
+// endHistory says where the copies the run kept are, if it kept any, and
+// returns status. Every command that can change a file in the home folder
+// ends through it.
+func (s *Session) endHistory(status int) int {
+	copies, err := s.history.End()
+	if err != nil {
+		fmt.Fprintln(s.Err, "Warning: could not delete the copies of files left as they were: "+err.Error())
+	}
+	if copies.Files == 0 {
+		return status
+	}
+	what := "A copy of 1 replaced or removed file is"
+	if copies.Files > 1 {
+		what = fmt.Sprintf("Copies of %d replaced or removed files are", copies.Files)
+	}
+	line := fmt.Sprintf("%s in %s, for %d days.", what, s.tilde(copies.Folder), history.Days)
+	s.println("\n" + line)
+	s.record(line)
+	return status
 }
 
 func (s *Session) printf(format string, a ...any) { fmt.Fprintf(s.Out, format, a...) }

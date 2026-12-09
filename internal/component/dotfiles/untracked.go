@@ -84,33 +84,11 @@ func shownText(data []byte) string {
 	return fmt.Sprintf("(not text, %d bytes)", len(data))
 }
 
-// untrackedToRemove returns those of decisions' files to delete from this Mac
-// that are no longer tracked, which chezmoi does not manage, and those edited
-// since they were shown.
-func (c *Component) untrackedToRemove(decisions []component.Decision) (targets []string, failed []failure) {
-	for _, d := range decisions {
-		if _, ok := c.untracked[d.Target]; !ok || stateOf(d.Target) == absent {
-			continue
-		}
-		if !c.asShown(d.Target) {
-			failed = append(failed, failure{d.Target, editedSince})
-			continue
-		}
-		targets = append(targets, d.Target)
-	}
-	return targets, failed
-}
-
 // removeUntracked deletes targets from this Mac, and returns those it did not.
 // One that is a symlink is deleted, not what it leads to.
 func (c *Component) removeUntracked(x component.Executor, env *component.Env, targets []string) []failure {
 	var failed []failure
 	for _, target := range targets {
-		// Saving the copies can take a while.
-		if !c.asShown(target) {
-			failed = append(failed, failure{target, editedSince})
-			continue
-		}
 		x.UI().Step("Removing " + component.Tilde(env.Home, target))
 		if err := os.Remove(target); err != nil {
 			failed = append(failed, failure{target, err.Error()})

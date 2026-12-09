@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/dbaggott/macelium/internal/history"
 	"errors"
 	"fmt"
 	"os"
@@ -37,7 +38,7 @@ func (s *Session) interactive(name string, args ...string) int {
 // in line (reconcile). A run that exits 0 ends by asking to allow
 // notifications.
 func (s *Session) Resolve() int {
-	status := s.resolve()
+	status := s.endHistory(s.resolve())
 	if status == 0 {
 		s.askToNotify()
 	}
@@ -68,7 +69,7 @@ func (s *Session) resolve() int {
 	if err := s.reachRepo(); err != nil {
 		return s.stopBefore(err)
 	}
-	if err := dotfiles.RemoveOldCopies(s.env(), time.Now()); err != nil {
+	if err := history.Prune(s.stateDir(), time.Now()); err != nil {
 		s.warn("could not delete old copies of replaced files: " + err.Error())
 	}
 	end := s.reconcile()

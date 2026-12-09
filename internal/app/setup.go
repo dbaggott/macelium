@@ -997,7 +997,9 @@ func (u *setup) clonePath() string {
 // Setup takes the state repo, as <owner>/<repo> on GitHub or a git URL, and
 // the path, or neither, for the guided form. The repo is one
 // NamesStateRepo takes.
-func (s *Session) Setup(args []string) int {
+func (s *Session) Setup(args []string) int { return s.endHistory(s.setUp(args)) }
+
+func (s *Session) setUp(args []string) int {
 	u := &setup{Session: s}
 	if len(args) > 0 {
 		u.stateRepo, _ = parseStateRepo(args[0])

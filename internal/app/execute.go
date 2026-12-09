@@ -39,8 +39,6 @@ type execution struct {
 	// are, and undecided those whose file's edit by hand was declined.
 	localFiles       []string
 	saved, undecided map[string]bool
-	// copies are those of the files replaced or removed.
-	copies dotfiles.Copies
 	// settled are the items taken over, or skipped once Homebrew refused to.
 	settled map[string]bool
 	// restored are the components whose restores are made, changed those whose
@@ -73,7 +71,6 @@ func (s *Session) execute(decisions []component.Decision) bool {
 		return false
 	}
 	e.printLocalFiles()
-	e.printCopies()
 	return true
 }
 
@@ -83,20 +80,6 @@ func (e *execution) printLocalFiles() {
 		e.println("\nWritten on this Mac only: " + strings.Join(e.localFiles, ", "))
 		e.record("Written on this Mac only: " + strings.Join(e.localFiles, ", "))
 	}
-}
-
-// printCopies says where the copies of the files replaced or removed are.
-func (e *execution) printCopies() {
-	if e.copies.Files == 0 {
-		return
-	}
-	what := "A copy of 1 replaced or removed file is"
-	if e.copies.Files > 1 {
-		what = fmt.Sprintf("Copies of %d replaced or removed files are", e.copies.Files)
-	}
-	line := fmt.Sprintf("%s in %s, for %d days.", what, component.Tilde(e.home, e.copies.Folder), dotfiles.CopyDays)
-	e.println("\n" + line)
-	e.record(line)
 }
 
 // publish writes what is for every Mac through one change set, then commits
@@ -531,7 +514,6 @@ func (e *execution) stopUnsaved(err error) {
 		state = e.stateRepoName() + " is pushed, but nothing was installed or changed on this Mac after that."
 	}
 	e.printLocalFiles()
-	e.printCopies()
 	left := e.left()
 	e.recordEnd("Stopped: "+first, fmt.Sprintf("Not run: %d", len(left)))
 	e.printStop(first, detail, state)
@@ -576,8 +558,8 @@ func (e *execution) left() []string {
 		return names
 	}
 	if files, replacing := e.files(); files != nil && !e.changing {
-		targets, _, _, _ := files.ToWrite(e.env(), replacing)
-		for _, target := range targets {
+		plan, _, _ := files.ToWrite(e.env(), replacing)
+		for _, target := range plan.Targets() {
 			if !slices.ContainsFunc(replacing, func(d component.Decision) bool { return d.Target == target }) {
 				names = append(names, dotfiles.FileStep(e.env(), target))
 			}
@@ -610,7 +592,7 @@ func (e *execution) writeFiles() {
 	if files == nil {
 		return
 	}
-	e.unwrittenFiles, e.copies = files.WriteFiles(e.executor(), e.env(), replacing)
+	e.unwrittenFiles = files.WriteFiles(e.executor(), e.env(), replacing)
 	maps.Copy(e.unwrittenFiles, files.RunScripts(e.executor(), e.env(), e.written(files)))
 }
 
