@@ -421,6 +421,31 @@ test_new_dotfiles_adds_nothing_chezmoi_is_told_to_ignore() {
   [[ $(remote_commits) == "$before" && ! -e $HOME/.zshrc.local && -z $(git -C "$state" status --porcelain) ]] || fail "it changed something"
 }
 
+# The folder has no source, so chezmoi does not list it as ignored.
+test_new_dotfiles_judges_an_ignored_folder_by_the_real_home_directory() {
+  new_mac home/.chezmoiignore $'{{ if stat (joinPath .chezmoi.destDir ".marker") }}.config/mise{{ end }}\n'
+  home_file .marker ''
+  home_file .config/mise/config.toml $'[tools]\n'
+  run_tty m y -- "$tool" resolve
+  assert_status 1
+  assert_contains "$out" "the state repo's .chezmoiignore leaves it out"
+  [[ ! -e $state/home/dot_config ]] || fail "left: $(find "$state/home/dot_config")"
+  rm "$HOME/.marker"
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  in_repo home/dot_config/mise/config.toml >/dev/null || fail "it was not added"
+}
+
+test_new_dotfiles_commits_nothing_before_the_review_whatever_chezmoi_does() {
+  new_mac home/.chezmoi.toml.tmpl $'sourceDir = {{ .chezmoi.workingTree | quote }}\n[git]\nautoCommit = true\nautoPush = true\n'
+  home_file .zshrc $'a=1\n'
+  local before
+  before=$(git -C "$state" rev-parse HEAD)
+  run_tty m y n -- "$tool" resolve
+  assert_status 1
+  [[ $(git -C "$state" rev-parse HEAD) == "$before" && $(git --git-dir="$sandbox/state.git" rev-parse HEAD) == "$before" ]] || fail "it committed"
+}
+
 # gitleaks finds neither.
 test_new_dotfiles_moves_authorization_headers_out_of_the_repo() {
   new_mac

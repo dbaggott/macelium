@@ -15,9 +15,9 @@ macelium refuses a state repo written to a newer contract than its own.
 
 ## 0.64.0
 
-- A new file is added to the state repo with `chezmoi add`, and byte for byte
-  unless macelium changes it: it used to always end in one newline. Nothing is
-  committed before you review it, even with chezmoi's `autoCommit` on.
+- chezmoi names the source of each new file, so an executable one stays so on
+  your other Macs. A file goes in byte for byte unless macelium changes it: it
+  used to always end in one newline.
 - A file of only blank space, which chezmoi doesn't keep, is no longer offered
   for the state repo, and one that git ignores is refused.
 

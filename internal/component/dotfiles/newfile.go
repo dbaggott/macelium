@@ -140,7 +140,6 @@ type NewFile struct {
 	Unscanned bool
 
 	state   string
-	modes   map[string]os.FileMode
 	secrets []int
 	// The targets to write once it is added.
 	targets []string
@@ -238,7 +237,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	if why == "" {
 		// Moving lines out never leaves a file blank, as it then loads its
 		// .local file, so either version has this name.
-		source, err := stagedFile{rel, f.modes, f.whole}.name(managed)
+		source, err := sourceNameOf(env.Home, rel, managed, f.whole)
 		switch {
 		case err != nil:
 			return it, mac, err
@@ -290,9 +289,6 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		return f, false, false, err
 	}
 	f.state = fileState(info.Mode(), live)
-	if f.modes, err = modesOf(env.Home, rel); err != nil {
-		return f, false, false, err
-	}
 	local := localOf(rel)
 	f.Content = strings.TrimRight(string(live), "\n")
 	move, fixed, scanErr := findSecrets(local.syntax, f.Content)
@@ -346,9 +342,9 @@ func (f NewFile) added(d component.Decision) addedFile {
 	return f.moved
 }
 
-// addNew has chezmoi add a new item's file, as it was shown, to the state repo
-// under w's root, having w accept the lines that look like secrets when d
-// includes them.
+// addNew writes a new item's file, as it was shown, into the state repo under
+// w's root, having w accept the lines that look like secrets when d includes
+// them.
 func (c *Component) addNew(w component.StateWriter, env *component.Env, d component.Decision) ([]component.Refusal, error) {
 	f, ok := c.newFiles[d.Target]
 	switch {
@@ -370,10 +366,6 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 	if ignored {
 		return []component.Refusal{{Item: d.Item, Why: "git ignores " + rel + ", so it would never be committed"}}, nil
 	}
-	config, err := configForAdding()
-	if err != nil {
-		return nil, err
-	}
 	// chezmoi's record of a file the state repo once had would have the next
 	// run take this Mac's for one chezmoi wrote (KeepLines). It stays deleted
 	// when the commit is kept, though not pushed.
@@ -392,7 +384,7 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 			return nil, err
 		}
 	}
-	added := ""
+	source := f.added(d).source
 	err = w.Edit(func(root string) ([]string, error) {
 		file := filepath.Join(root, rel)
 		// A directory left behind would be one chezmoi manages.
@@ -407,23 +399,16 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 			}
 			return nil
 		})
-		source := sourceDir(root)
-		var err error
-		added, err = stagedFile{homePath(d.Item), f.modes, f.added(d)}.add(source, "", config)
-		if err != nil || added == "" {
-			return []string{rel}, err
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return nil, err
 		}
-		if got := filepath.Join(source, added); got != file {
-			other, err := filepath.Rel(root, got)
-			return []string{other}, errors.Join(err, fmt.Errorf("chezmoi added %s as %s, not %s", d.Target, got, file))
-		}
-		return []string{rel}, nil
+		return []string{rel}, os.WriteFile(file, []byte(source), 0o644)
 	})
 	if err != nil {
 		return nil, err
 	}
 	// A .chezmoiignore can name a file that had no source.
-	if added == "" {
+	if _, status := run.Output("chezmoi", "source-path", d.Target); status != 0 {
 		_, err := w.Revert(rel)
 		return []component.Refusal{{Item: d.Item, Why: "the state repo's .chezmoiignore leaves it out, so chezmoi would never write it"}}, err
 	}

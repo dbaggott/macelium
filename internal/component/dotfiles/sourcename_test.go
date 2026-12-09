@@ -148,22 +148,23 @@ command = "false"
 	}
 }
 
-func TestAnAddThatFailsLeavesNothing(t *testing.T) {
-	env, temp := stateRepo(t, "[data]\nignore = \"nothing\"\n", ".locked/file")
-	locked := env.Home + "/.locked"
-	componenttest.Write(t, locked+"/file", "x\n")
-	if err := os.Chmod(locked, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
-	c, decisions := checked(t, env)
-	componenttest.Write(t, env.Repo+"/home/.chezmoiignore", "{{ fail }}\n")
-	if _, err := c.Adopt(&componenttest.Executor{}, editWriter{root: env.Repo}, env, decisions); err == nil || !strings.Contains(err.Error(), "chezmoi add") {
-		t.Errorf("err %v", err)
-	}
-	assertNoneLeft(t, temp)
-	if status := gitOutput(t, env.Repo, "status", "--porcelain"); status != " M home/.chezmoiignore\n" {
-		t.Errorf("git status: %s", status)
+// A folder its owner can't write to is no harder to delete.
+func TestNamingLeavesNoCopy(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		env, temp := stateRepo(t, "")
+		locked := env.Home + "/.locked"
+		componenttest.Write(t, locked+"/file", "x\n")
+		if err := os.Chmod(locked, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+		if fails {
+			componenttest.Stub(t, "chezmoi", "exit 1")
+		}
+		if name, err := sourceNameOf(env.Home, ".locked/file", "", addedFile{source: "x\n"}); (err != nil) != fails || !fails && name != "readonly_dot_locked/file" {
+			t.Errorf("named %q, %v", name, err)
+		}
+		assertNoneLeft(t, temp)
 	}
 }
 
