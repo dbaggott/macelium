@@ -1,4 +1,5 @@
-// Package paths answers what a path names on disk, and writes a file whole.
+// Package paths answers what a path names on disk, writes a file whole, and
+// names the folder that holds macelium's own files for this Mac.
 package paths
 
 import (
@@ -56,4 +57,10 @@ func WriteAtomic(path string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// MaceliumConfig returns the folder of macelium's config and the files it
+// keeps for this Mac only.
+func MaceliumConfig(home string) string {
+	return filepath.Join(home, ".config/macelium")
 }

@@ -60,7 +60,7 @@ func CheckEntries(path string) error {
 // LocalBrewfile returns this Mac's own Brewfile, which macelium reads after
 // the state repo's.
 func LocalBrewfile(home string) string {
-	return filepath.Join(home, ".config/macelium/Brewfile.local")
+	return filepath.Join(paths.MaceliumConfig(home), "Brewfile.local")
 }
 
 type Component struct {

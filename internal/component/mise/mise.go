@@ -35,9 +35,9 @@ func (*Component) Stage() component.Stage       { return component.Machine }
 func (c *Component) Checks() []*component.Check { return []*component.Check{&c.mise} }
 func (c *Component) Warnings() []string         { return nil }
 
-// localConfig is this Mac's own config, whose disable_tools is what this Mac
+// LocalConfig is this Mac's own config, whose disable_tools is what this Mac
 // ignores.
-func localConfig(home string) string { return filepath.Join(home, ".config/mise/config.local.toml") }
+func LocalConfig(home string) string { return filepath.Join(home, ".config/mise/config.local.toml") }
 
 // tool returns the tool of an item, which is a tool or one of its versions.
 func tool(item component.Item) string {
@@ -369,7 +369,7 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 		if err := edit.make(x.History(), env.Home, edit.tools); err != nil {
 			return written, refused, err
 		}
-		wrote(localConfig(env.Home))
+		wrote(LocalConfig(env.Home))
 	}
 	return written, refused, nil
 }

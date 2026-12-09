@@ -50,6 +50,7 @@ import (
 	"howett.net/plist"
 
 	"github.com/dbaggott/macelium/internal/declare"
+	"github.com/dbaggott/macelium/internal/paths"
 )
 
 // FallbackRestarts is what a write to a domain no restart_on_change names
@@ -61,7 +62,7 @@ var declarations = []string{"setting", "disabled_hotkey", "restart_on_change", "
 // LocalList returns this Mac's own settings list, which Load reads after the
 // state repo's.
 func LocalList(home string) string {
-	return filepath.Join(home, ".config/macelium/macos.local.sh")
+	return filepath.Join(paths.MaceliumConfig(home), "macos.local.sh")
 }
 
 // Setting is one setting the list declares. A disabled hotkey is a setting
