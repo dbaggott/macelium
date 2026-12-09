@@ -95,10 +95,10 @@ func (s *Session) configIgnored() int {
 		return 0
 	}
 	if len(recorded) > 0 {
-		err = ignored.Remove(s.home, recorded)
+		err = ignored.Remove(s.history, s.home, recorded)
 	}
 	if err == nil && len(tools) > 0 {
-		err = mise.Enable(s.home, tools)
+		err = mise.Enable(s.history, s.home, tools)
 	}
 	if err != nil {
 		s.printError(err.Error())

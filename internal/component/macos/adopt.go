@@ -60,7 +60,7 @@ func inspectSetting(setting settings.Setting, d settings.Domain, adoptions map[s
 // deletes every declaration of an item that follows the state repo or is
 // ignored. What is ignored is recorded first, so the state repo's value never
 // applies in between.
-func (c *Component) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+func (c *Component) Record(x component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
 	path := settings.LocalList(env.Home)
 	before, err := component.ReadText(path)
 	if err != nil {
@@ -86,7 +86,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 		settled = append(settled, d)
 	}
 	var written []string
-	if wrote, err := ignored.Settle(env.Home, settled); err != nil {
+	if wrote, err := ignored.Settle(x.History(), env.Home, settled); err != nil {
 		return nil, refused, err
 	} else if wrote {
 		written = append(written, ignored.File(env.Home))
@@ -94,7 +94,7 @@ func (c *Component) Record(_ component.Executor, env *component.Env, decisions [
 	if text == before {
 		return written, refused, nil
 	}
-	if err := component.WriteLocalFile(path, text); err != nil {
+	if err := component.WriteLocalFile(x.History(), path, text); err != nil {
 		return written, refused, err
 	}
 	return append(written, path), refused, nil

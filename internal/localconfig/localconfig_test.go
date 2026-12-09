@@ -3,6 +3,7 @@ package localconfig
 import (
 	"errors"
 	"fmt"
+	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -96,7 +97,7 @@ func TestSetReplacesTheFirstLineAndRemovesTheOthers(t *testing.T) {
 	if err := f.Set("color", "red"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Write(); err != nil {
+	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(path)
@@ -117,7 +118,7 @@ func TestSetAppendsALineAndCreatesTheDirectory(t *testing.T) {
 	if err := f.Set("color", "blue"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Write(); err != nil {
+	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "color BLUE\n" {
@@ -141,7 +142,7 @@ func TestSetRefusesABadValueOrKeyAndChangesNothing(t *testing.T) {
 func TestResetRemovesEveryLineOfTheKey(t *testing.T) {
 	f, path := read(t, "# mine\ncolor blue\ncolor x\nother y\n")
 	f.Reset("color")
-	if err := f.Write(); err != nil {
+	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "# mine\nother y\n" {
@@ -152,14 +153,14 @@ func TestResetRemovesEveryLineOfTheKey(t *testing.T) {
 func TestWriteRemovesAFileLeftWithOnlyCommentsAndBlankLines(t *testing.T) {
 	f, path := read(t, "# mine\n\ncolor blue\n")
 	f.Reset("color")
-	if err := f.Write(); err != nil {
+	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the file is still there: %v", err)
 	}
 	// With no file, there is nothing to remove.
-	if err := f.Write(); err != nil {
+	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Error(err)
 	}
 }
@@ -181,7 +182,7 @@ func TestWriteKeepsTheModeAndWritesThroughASymlink(t *testing.T) {
 	if err := f.Set("color", "red"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Write(); err != nil {
+	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {

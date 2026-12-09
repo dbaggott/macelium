@@ -263,7 +263,7 @@ func (e *execution) keepLines() error {
 			if d.Target == "" || d.Outcome != reconcile.Follow {
 				continue
 			}
-			written, err := files.KeepLines(e.env(), d.Target)
+			written, err := files.KeepLines(e.history, e.env(), d.Target)
 			if err != nil {
 				return err
 			}

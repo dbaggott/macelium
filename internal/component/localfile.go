@@ -2,6 +2,7 @@ package component
 
 import (
 	"errors"
+	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
 )
@@ -19,8 +20,11 @@ func ReadText(path string) (string, error) {
 }
 
 // WriteLocalFile writes one of this Mac's own files with LocalFileMode, creating its
-// directory.
-func WriteLocalFile(path, text string) error {
+// directory, after rec saves what it holds.
+func WriteLocalFile(rec *history.Record, path, text string) error {
+	if err := rec.SaveFile(path); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}

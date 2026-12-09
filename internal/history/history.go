@@ -126,6 +126,15 @@ func (r *Record) save(path string) error {
 	return nil
 }
 
+// SaveFile is Save for the file a write to path lands on, through any symlink
+// on the way. It returns why that could not be saved, or nil.
+func (r *Record) SaveFile(path string) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	return r.Save(path).Err()
+}
+
 // copyOf returns where the copy of path is.
 func (r *Record) copyOf(path string) string {
 	return filepath.Join(r.folder, "files", strings.TrimPrefix(path, r.home+"/"))

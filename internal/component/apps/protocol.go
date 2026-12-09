@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"os/exec"
 	"path"
@@ -129,7 +130,7 @@ func filesOf(env *component.Env, targets map[string]Target, r component.Ignored)
 
 // StopIgnoring stops ignoring the file at path on this Mac, however that is
 // recorded, and reports whether it was ignored.
-func StopIgnoring(env *component.Env, path string) (bool, error) {
+func StopIgnoring(rec *history.Record, env *component.Env, path string) (bool, error) {
 	recorded, err := ignored.Read(env.Home)
 	if err != nil {
 		return false, err
@@ -144,7 +145,7 @@ func StopIgnoring(env *component.Env, path string) (bool, error) {
 	if len(keys) == 0 {
 		return false, nil
 	}
-	return true, ignored.Remove(env.Home, keys)
+	return true, ignored.Remove(rec, env.Home, keys)
 }
 
 // script returns the path of an app's script under the apps directory dir,
@@ -488,7 +489,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 // its value was not saved.
 func (c *Component) Record(x component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
 	var written []string
-	if wrote, err := ignored.Settle(env.Home, decisions); err != nil {
+	if wrote, err := ignored.Settle(x.History(), env.Home, decisions); err != nil {
 		return nil, nil, err
 	} else if wrote {
 		written = append(written, ignored.File(env.Home))

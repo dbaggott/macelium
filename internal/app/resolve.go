@@ -1,9 +1,9 @@
 package app
 
 import (
-	"github.com/dbaggott/macelium/internal/history"
 	"errors"
 	"fmt"
+	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -167,6 +167,13 @@ func (s *Session) offerConfig() bool {
 		return true
 	}
 	s.ui().Step("chezmoi init")
+	// The config file, whatever its format. chezmoi's state file beside it is
+	// not configuration.
+	configs, _ := filepath.Glob(filepath.Join(s.chezmoiConfigDir(), "chezmoi.*"))
+	if err := s.history.Save(configs...).Err(); err != nil {
+		s.recordFailure("chezmoi init", err.Error()+", so files were compared using the old config")
+		return true
+	}
 	if s.interactive("chezmoi", "init") != 0 {
 		s.recordFailure("chezmoi init", "it failed, so files were compared using the old config")
 		return true

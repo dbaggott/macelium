@@ -223,7 +223,7 @@ func (s *Session) removeFromCatalog(given string) error {
 // stopIgnoring stops ignoring the file rel on this Mac, and says so when it was
 // ignored.
 func (s *Session) stopIgnoring(rel string) error {
-	was, err := apps.StopIgnoring(s.env(), filepath.Join(s.home, rel))
+	was, err := apps.StopIgnoring(s.history, s.env(), filepath.Join(s.home, rel))
 	if was && err == nil {
 		s.println("It is no longer ignored on this Mac.")
 	}

@@ -2,11 +2,11 @@
 package componenttest
 
 import (
+	"bytes"
+	"github.com/dbaggott/macelium/internal/history"
+	"io"
 	"os"
 	"path/filepath"
-	"github.com/dbaggott/macelium/internal/history"
-	"bytes"
-	"io"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/run"

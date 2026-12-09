@@ -2,6 +2,7 @@ package brew
 
 import (
 	"encoding/json"
+	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
 	"slices"
@@ -451,13 +452,13 @@ func TestUnignoringWhatWasAdded(t *testing.T) {
 		componenttest.Decided(reconcile.Share, component.Item{Kind: component.Missing, Key: "brew:formula:wget"}, nil, nil))
 	// PrepareRestore skips it so as not to upgrade it.
 	t.Setenv(caskSkip, "example-app")
-	if written, err := c.unignore(env, added); err != nil || len(written) != 1 || os.Getenv(caskSkip) != "example-app" {
+	if written, err := c.unignore(history.New(t.TempDir(), t.TempDir()), env, added); err != nil || len(written) != 1 || os.Getenv(caskSkip) != "example-app" {
 		t.Fatal(written, err)
 	}
 	if keys, _ := ignored.Keys(env.Home); !slices.Equal(keys, []string{"brew:wget", "brew:mas", "app:com.example.other"}) {
 		t.Errorf("left %q", keys)
 	}
-	if written, err := c.unignore(env, added); err != nil || len(written) != 0 {
+	if written, err := c.unignore(history.New(t.TempDir(), t.TempDir()), env, added); err != nil || len(written) != 0 {
 		t.Errorf("again: wrote %q, %v", written, err)
 	}
 }

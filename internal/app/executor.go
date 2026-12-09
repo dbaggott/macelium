@@ -43,8 +43,8 @@ func (x executor) FailedStep(name, why string) {
 	x.s.println("Failed: " + why)
 	x.s.recordFailure(name, why)
 }
-func (x executor) Failed(name, why string) { x.s.recordFailure(name, why) }
-func (x executor) NotRun(name string)      { x.s.notRun = append(x.s.notRun, name) }
+func (x executor) Failed(name, why string)  { x.s.recordFailure(name, why) }
+func (x executor) NotRun(name string)       { x.s.notRun = append(x.s.notRun, name) }
 func (x executor) History() *history.Record { return x.s.history }
 func (x executor) Failures() []string {
 	var names []string

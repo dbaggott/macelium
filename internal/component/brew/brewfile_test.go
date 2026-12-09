@@ -189,7 +189,7 @@ func TestEachBrewfilesOwnNameOfAnEntryIsEdited(t *testing.T) {
 			t.Errorf("%s: refused %+v, %v", name, refused, err)
 		}
 		componenttest.Write(t, LocalBrewfile(home), "brew \"python@3.13\"\nbrew \"tree\"\n")
-		if _, refused, err := c.Record(nil, env, d); err != nil || len(refused) > 0 {
+		if _, refused, err := c.Record(&componenttest.Executor{}, env, d); err != nil || len(refused) > 0 {
 			t.Errorf("%s: refused %+v, %v", name, refused, err)
 		}
 		shared, _ := os.ReadFile(filepath.Join(root, "Brewfile"))

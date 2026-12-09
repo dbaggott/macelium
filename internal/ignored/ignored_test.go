@@ -1,6 +1,7 @@
 package ignored
 
 import (
+	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"slices"
 	"strings"
@@ -12,20 +13,20 @@ import (
 func TestAddAndRemove(t *testing.T) {
 	home := t.TempDir()
 	one, two := App("one", "One App"), App("two", "Two\tnames\n")
-	if wrote, err := Add(home, nil); wrote || err != nil {
+	if wrote, err := Add(history.New(t.TempDir(), t.TempDir()), home, nil); wrote || err != nil {
 		t.Errorf("adding nothing: %v, %v", wrote, err)
 	}
-	if wrote, err := Add(home, []component.Ignored{one, two, one}); !wrote || err != nil {
+	if wrote, err := Add(history.New(t.TempDir(), t.TempDir()), home, []component.Ignored{one, two, one}); !wrote || err != nil {
 		t.Fatalf("adding: %v, %v", wrote, err)
 	}
-	if wrote, err := Add(home, []component.Ignored{one}); wrote || err != nil {
+	if wrote, err := Add(history.New(t.TempDir(), t.TempDir()), home, []component.Ignored{one}); wrote || err != nil {
 		t.Errorf("adding again: %v, %v", wrote, err)
 	}
 	data, _ := os.ReadFile(File(home))
 	if want := "app:one\tOne App\napp:two\tTwo names \n"; string(data) != want {
 		t.Errorf("record %q, want %q", data, want)
 	}
-	if err := Remove(home, []string{one.Key}); err != nil {
+	if err := Remove(history.New(t.TempDir(), t.TempDir()), home, []string{one.Key}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := Read(home)
@@ -38,7 +39,7 @@ func TestLabelsOfLinesWithAndWithoutAName(t *testing.T) {
 	home := t.TempDir()
 	text := "\napp:com.example.one\napp:com.example.two\tTwo\nbrew:wget\ncask:iterm2\ntap:me/tap\nmas:Example App\nvscode:me.ext\n" +
 		"macos:com.apple.dock:autohide\nmacos:touch_id_sudo\nmacos:d:k\tsetting d k (mine)\n"
-	if err := component.WriteLocalFile(File(home), text); err != nil {
+	if err := component.WriteLocalFile(history.New(t.TempDir(), t.TempDir()), File(home), text); err != nil {
 		t.Fatal(err)
 	}
 	items, err := Read(home)
@@ -61,14 +62,14 @@ func TestLabelsOfLinesWithAndWithoutAName(t *testing.T) {
 func TestALineOfAnUnknownKindIsAnError(t *testing.T) {
 	for _, line := range []string{"npm:x\tx", "wget", "brew:", "brew \"wget\"", "macos:autohide", "# mine"} {
 		home := t.TempDir()
-		if err := component.WriteLocalFile(File(home), "brew:hello\n"+line+"\n"); err != nil {
+		if err := component.WriteLocalFile(history.New(t.TempDir(), t.TempDir()), File(home), "brew:hello\n"+line+"\n"); err != nil {
 			t.Fatal(err)
 		}
 		_, err := Read(home)
 		if err == nil || !strings.HasPrefix(err.Error(), "couldn't read what this Mac ignores: ") || !strings.HasSuffix(err.Error(), ":2: not an item macelium can ignore: "+line) {
 			t.Errorf("%s: %v", line, err)
 		}
-		if err := Remove(home, []string{"brew:hello"}); err == nil {
+		if err := Remove(history.New(t.TempDir(), t.TempDir()), home, []string{"brew:hello"}); err == nil {
 			t.Errorf("%s: rewrote a record it can't read", line)
 		}
 	}

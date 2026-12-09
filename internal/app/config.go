@@ -111,7 +111,7 @@ func (s *Session) config(args []string) int {
 		s.printError("'" + value + "' is not a " + key + ": " + err.Error())
 		return 1
 	}
-	if err := f.Write(); err != nil {
+	if err := f.Write(s.history); err != nil {
 		s.printError("could not write " + configName + ": " + err.Error())
 		return 1
 	}

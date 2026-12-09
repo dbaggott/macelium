@@ -196,7 +196,7 @@ func TestANewLineKeepsItsOptionsAndASharedTapTrustsNothingLocal(t *testing.T) {
 	if !slices.Equal(keysOf(items), []string{"brew:formula:me/tap/tool", "brew:tap:me/tap"}) {
 		t.Fatalf("%q", keysOf(items))
 	}
-	if _, _, err := c.Record(nil, env, componenttest.Decide(reconcile.Local, items[0])); err != nil {
+	if _, _, err := c.Record(&componenttest.Executor{}, env, componenttest.Decide(reconcile.Local, items[0])); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(LocalBrewfile(env.Home)); string(data) != "tap \"me/tap\", trusted: { formulae: [\"tool\", \"other\"] }\n"+tool {

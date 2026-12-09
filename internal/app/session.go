@@ -3,8 +3,8 @@
 package app
 
 import (
-	"github.com/dbaggott/macelium/internal/history"
 	"fmt"
+	"github.com/dbaggott/macelium/internal/history"
 	"io"
 	"os"
 	"path/filepath"

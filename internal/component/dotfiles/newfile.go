@@ -3,6 +3,7 @@ package dotfiles
 import (
 	"errors"
 	"fmt"
+	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path"
 	"path/filepath"
@@ -107,7 +108,7 @@ func withLines(text, lines string) string {
 
 // saveLocal adds lines, which can hold secrets, to a .local file that does not
 // have them, then last at its end, leaving it mode 0600.
-func saveLocal(path, lines, last string) error {
+func saveLocal(rec *history.Record, path, lines, last string) error {
 	if lines == "" && last == "" {
 		return nil
 	}
@@ -119,7 +120,7 @@ func saveLocal(path, lines, last string) error {
 		lines = ""
 	}
 	if add := joinText(lines, last); add != "" {
-		if err := appendLines(path, strings.Split(add, "\n"), true); err != nil {
+		if err := appendLines(rec, path, strings.Split(add, "\n"), true); err != nil {
 			return err
 		}
 	}
@@ -463,7 +464,7 @@ func gitIgnores(repo, rel string) (bool, error) {
 // for WriteFiles to write the file itself, and returns the .local file when
 // there is one to write. A file changed since it was shown is left, with its
 // .local file, for the next run.
-func (c *Component) saveNew(env *component.Env, d component.Decision) (written string, err error) {
+func (c *Component) saveNew(rec *history.Record, env *component.Env, d component.Decision) (written string, err error) {
 	if !c.asShown(d.Target) {
 		c.unsaved[d.Target] = true
 		return "", nil
@@ -473,7 +474,7 @@ func (c *Component) saveNew(env *component.Env, d component.Decision) (written s
 		return "", nil
 	}
 	written = filepath.Join(env.Home, localOf(homePath(d.Item)).path)
-	return written, saveLocal(written, added.local, added.identity)
+	return written, saveLocal(rec, written, added.local, added.identity)
 }
 
 // Taking is what a file on this Mac that has a .local file, and that chezmoi
@@ -553,7 +554,7 @@ func readTaking(env *component.Env, rel string, removes bool) (t Taking, err err
 // the state repo's version replaces it, and returns the .local file when it
 // has anything to write there. A target edited since it was shown is left,
 // with its .local file, for the next run.
-func (c *Component) KeepLines(env *component.Env, target string) (written string, err error) {
+func (c *Component) KeepLines(rec *history.Record, env *component.Env, target string) (written string, err error) {
 	was, ok := c.taking[target]
 	if !ok {
 		return "", nil
@@ -568,5 +569,5 @@ func (c *Component) KeepLines(env *component.Env, target string) (written string
 		return "", err
 	}
 	written = filepath.Join(env.Home, localOf(rel).path)
-	return written, saveLocal(written, t.lines, t.identity)
+	return written, saveLocal(rec, written, t.lines, t.identity)
 }

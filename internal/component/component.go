@@ -5,8 +5,8 @@
 package component
 
 import (
-	"github.com/dbaggott/macelium/internal/history"
 	"errors"
+	"github.com/dbaggott/macelium/internal/history"
 	"io"
 	"strings"
 
