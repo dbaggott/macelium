@@ -15,10 +15,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 ## 0.71.0
 
-- `resolve` adds `~/.gitconfig` as a plain file, not a template, and the state repo's
-  `git_name` and `git_email` replace its `[user]` name and email. A tool's later change
-  to it, such as `git config --global`, is then adopted like any other file's,
-  with no editor. A state repo that already has `dot_gitconfig.tmpl` keeps it;
+- `resolve` adds `~/.gitconfig` as a plain file, not a template, and the state
+  repo's `git_name` and `git_email` replace its `[user]` name and email. A
+  tool's later change to it, such as `git config --global`, is then adopted like
+  any other file's, with no editor. A state repo that already has `dot_gitconfig.tmpl` keeps it;
   to convert it, run `chezmoi chattr -- -template ~/.gitconfig`, then
   `chezmoi re-add ~/.gitconfig`, then commit and push.
 
