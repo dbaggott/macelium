@@ -40,7 +40,7 @@ func stateRepo(t *testing.T, config string, files ...string) (env *component.Env
 	gitOutput(t, repo, "init", "-q")
 	gitOutput(t, repo, "config", "user.name", "Test")
 	gitOutput(t, repo, "config", "user.email", "test@example.com")
-	gitOutput(t, repo, "add", "-A")
+	gitOutput(t, repo, "add", ".chezmoiroot", "home/.chezmoiignore")
 	gitOutput(t, repo, "commit", "-q", "-m", "first")
 	was := lookedFor
 	t.Cleanup(func() { lookedFor = was })
