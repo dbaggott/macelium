@@ -161,7 +161,7 @@ func (s *Session) notification() (title, message string) {
 	case 0:
 		return "", ""
 	case 1:
-		return checkFailed, s.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium-drift.log."
+		return checkFailed, s.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log."
 	default:
 		secs, jobs, silent := sections(s.triageItems())
 		return "Macelium drift", s.overview(secs, jobs, silent, 0) + " Run `macelium resolve`."

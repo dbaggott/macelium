@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/component/mise"
 	"github.com/dbaggott/macelium/internal/component/repo"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -136,17 +136,77 @@ func (s *Session) pathFromHome(given string) (string, error) {
 	return rel, nil
 }
 
+// catalogRefusal is a path the catalog can't take, or, with why nil, one it
+// takes although it is in a refused folder.
+type catalogRefusal struct {
+	path   string
+	folder bool
+	// why returns the refusal of the path shown.
+	why func(shown string) string
+}
+
+// covers reports whether r is about target.
+func (r catalogRefusal) covers(target string) bool {
+	return target == r.path || r.folder && strings.HasPrefix(target, r.path+"/")
+}
+
+// catalogRefusals returns the paths the catalog can't take: macelium's own
+// folders, whole, and the files it writes in other tools' folders.
+func (s *Session) catalogRefusals() []catalogRefusal {
+	thisMac := func(shown string) string { return shown + " is for this Mac only, so it can't be added." }
+	refusals := []catalogRefusal{
+		{path: paths.MaceliumConfig(s.home), folder: true, why: thisMac},
+		// What syncing the schedule takes.
+		{path: s.configFile()},
+		{path: s.stateDir(), folder: true, why: thisMac},
+		{path: s.logsDir(), folder: true, why: thisMac},
+		{path: mise.LocalConfig(s.home), why: thisMac},
+		{path: s.reposDir(), folder: true, why: func(shown string) string {
+			return shown + " is in a state repo's clone, so it can't be added."
+		}},
+		{path: s.chezmoiConfigDir(), folder: true, why: func(shown string) string {
+			return "chezmoi can't manage its own config, " + shown + "."
+		}},
+	}
+	for _, local := range dotfiles.LocalFiles() {
+		refusals = append(refusals, catalogRefusal{path: filepath.Join(s.home, strings.TrimPrefix(local, "~/")), why: thisMac})
+	}
+	if s.repo != "" {
+		refusals = append(refusals, catalogRefusal{path: s.repo, folder: true, why: func(shown string) string {
+			return shown + " is in " + s.stateRepoName() + "'s checkout, so it can't be added."
+		}})
+	}
+	for i := range refusals {
+		refusals[i].path = filepath.Clean(refusals[i].path)
+	}
+	return refusals
+}
+
+// refusedFromCatalog returns why the catalog can't take target, from the most
+// specific refusal about it, or "".
+func (s *Session) refusedFromCatalog(target string) string {
+	var match *catalogRefusal
+	for _, r := range s.catalogRefusals() {
+		if r.covers(target) && (match == nil || len(r.path) > len(match.path)) {
+			match = &r
+		}
+	}
+	if match == nil || match.why == nil {
+		return ""
+	}
+	return match.why(s.tilde(target))
+}
+
 // cannotCatalog returns why the file rel can't be added to the catalog, or nil.
 func (s *Session) cannotCatalog(rel string) error {
 	target := filepath.Join(s.home, rel)
 	shown := s.tilde(target)
+	refused := s.refusedFromCatalog(target)
 	switch {
 	case paths.IsDir(target):
 		return errors.New(shown + " is a folder. Add the files in it one at a time.")
-	case slices.Contains(dotfiles.LocalFiles(), shown):
-		return errors.New(shown + " is for this Mac only, so it can't be added.")
-	case strings.HasPrefix(target, filepath.Clean(s.chezmoiConfigDir())+"/"):
-		return errors.New("chezmoi can't manage its own config, " + shown + ".")
+	case refused != "":
+		return errors.New(refused)
 	case !dotfiles.CanList(rel):
 		return errors.New(strconv.Quote(shown) + " can't be added: its path has a tab, a line break, or a space at its start or end.")
 	}

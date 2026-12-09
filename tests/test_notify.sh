@@ -100,7 +100,7 @@ test_notify_names_the_state_repo_too_when_the_fetch_and_another_check_failed() {
   make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo yes\n'
   run_notify_with_the_fetch_failing
   assert_status 1
-  assert_notified "Macelium check failed" 'Couldn'\''t check State repo, macOS settings. Run `macelium diff`, or see ~/Library/Logs/macelium-drift.log.'
+  assert_notified "Macelium check failed" 'Couldn'\''t check State repo, macOS settings. Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log.'
 }
 
 test_notify_on_a_branch_with_no_upstream_names_the_state_repo() {
@@ -109,7 +109,7 @@ test_notify_on_a_branch_with_no_upstream_names_the_state_repo() {
   run_due_notify
   assert_status 1
   assert_contains "$out" " behind=error "
-  assert_notified "Macelium check failed" 'Couldn'\''t check State repo. Run `macelium diff`, or see ~/Library/Logs/macelium-drift.log.'
+  assert_notified "Macelium check failed" 'Couldn'\''t check State repo. Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log.'
 }
 
 test_notify_names_each_component_that_failed_once_whatever_drifted() {
@@ -119,7 +119,7 @@ test_notify_names_each_component_that_failed_once_whatever_drifted() {
   run_due_notify
   assert_status 1
   assert_contains "$out" " chezmoi=drift brew=error missing=error "
-  assert_notified "Macelium check failed" 'Couldn'\''t check Homebrew, macOS settings. Run `macelium diff`, or see ~/Library/Logs/macelium-drift.log.'
+  assert_notified "Macelium check failed" 'Couldn'\''t check Homebrew, macOS settings. Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log.'
 }
 
 test_notify_on_drift_says_what_differs_and_to_run_resolve() {

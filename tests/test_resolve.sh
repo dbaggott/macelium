@@ -29,11 +29,11 @@ test_resolve_runs_steps_in_order() {
 }
 
 # resolve's brew bundle and mise install steps run as logged steps: their
-# output goes to macelium-resolve.log, and the terminal shows only Homebrew's
-# progress lines.
+# output goes to ~/Library/Logs/macelium/resolve.log, and the terminal shows
+# only Homebrew's progress lines.
 
 resolve_log_path() {
-  echo "$HOME/Library/Logs/macelium-resolve.log"
+  echo "$HOME/Library/Logs/macelium/resolve.log"
 }
 
 test_resolve_logs_its_brew_bundle_and_mise_install_steps() {

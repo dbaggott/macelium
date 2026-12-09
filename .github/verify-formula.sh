@@ -45,7 +45,7 @@ case $plist in
     ;;
 esac
 prefix=$(brew --prefix)
-log=$HOME/Library/Logs/macelium-drift.log
+log=$HOME/Library/Logs/macelium/drift.log
 json=$(plutil -convert json -o - "$plist")
 echo "$json" | jq .
 

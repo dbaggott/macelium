@@ -1,12 +1,12 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and err
-# What resolve records in macelium-resolve.log besides its steps' output: a
-# header for the run, the decisions as soon as they are made, the answers to
-# the questions after them, each refusal, editor offer and stop, and how the
-# run ended. Items are named by their component and key, never by their
-# summaries, which can hold the values that differ.
+# What resolve records in ~/Library/Logs/macelium/resolve.log besides its
+# steps' output: a header for the run, the decisions as soon as they are made,
+# the answers to the questions after them, each refusal, editor offer and
+# stop, and how the run ended. Items are named by their component and key,
+# never by their summaries, which can hold the values that differ.
 
 resolve_log() {
-  echo "$HOME/Library/Logs/macelium-resolve.log"
+  echo "$HOME/Library/Logs/macelium/resolve.log"
 }
 
 export_author() {
