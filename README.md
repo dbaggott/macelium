@@ -163,7 +163,7 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 * **Editors:** Vim, nano, Helix, micro, VS Code, VSCodium, Cursor, Zed's keymap, IdeaVim and `~/.editorconfig`.
 * **Coding agents:** The instructions of Claude Code (`~/.claude/CLAUDE.md`), Codex, Gemini CLI and OpenCode, and the keybindings of Claude Code and Gemini CLI.
 * **Keyboard and windows:** AeroSpace, yabai, skhd, JankyBorders, Karabiner-Elements and espanso's `default.yml` and `base.yml`.
-* **Other command-line tools:** mise, direnv, btop, bat, fd, ripgrep, eza, lsd, Yazi, fastfetch, Cargo, SQLite, psql, IRB, LLDB, and k9s's aliases, hotkeys, plugins and views.
+* **Other command-line tools:** mise, direnv, btop, bat, fd, ripgrep, eza, lsd, Yazi, fastfetch, Cargo, SQLite, psql, IRB and LLDB.
 
 `macelium config catalog` lists every path. The built-in ones leave out files meant for credentials or for one Mac's state, and whole folders. For each file it finds, `resolve` offers:
 

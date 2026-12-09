@@ -76,11 +76,6 @@ var lookedFor = []app{
 	{"lsd", plain(".config/lsd/config.yaml", ".config/lsd/colors.yaml", ".config/lsd/icons.yaml")},
 	{"Yazi", plain(".config/yazi/yazi.toml", ".config/yazi/keymap.toml", ".config/yazi/theme.toml")},
 	{"fastfetch", plain(".config/fastfetch/config.jsonc")},
-	{"k9s", plain(
-		"Library/Application Support/k9s/aliases.yaml", "Library/Application Support/k9s/hotkeys.yaml",
-		"Library/Application Support/k9s/plugins.yaml", "Library/Application Support/k9s/views.yaml",
-		".config/k9s/aliases.yaml", ".config/k9s/hotkeys.yaml", ".config/k9s/plugins.yaml", ".config/k9s/views.yaml",
-	)},
 	{"Vim", plain(".vimrc", ".vim/vimrc")},
 	{"nano", plain(".nanorc", ".config/nano/nanorc")},
 	{"Helix", plain(".config/helix/config.toml", ".config/helix/languages.toml")},

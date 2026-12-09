@@ -16,10 +16,9 @@ macelium refuses a state repo written to a newer contract than its own.
 ## 0.68.0
 
 - macelium also looks for the settings files of Cursor, Atuin, ripgrep, eza,
-  JankyBorders, espanso, Cargo and SQLite, k9s's aliases, hotkeys, plugins and
-  views, and the keybindings of Claude Code and Gemini CLI. After upgrading,
-  `diff` and the drift check's notification report those this Mac has and the
-  state repo lacks. `resolve` adds or ignores each.
+  JankyBorders, espanso, Cargo and SQLite, and the keybindings of Claude Code and
+  Gemini CLI. After upgrading, `diff` and the drift check's notification report
+  those this Mac has and the state repo lacks. `resolve` adds or ignores each.
 
 ## 0.67.0
 

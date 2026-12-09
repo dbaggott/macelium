@@ -53,14 +53,6 @@ Library/Application Support/eza/theme.yml	https://github.com/eza-community/eza/b
 .config/yazi/keymap.toml	https://github.com/yazi-rs/yazi-rs.github.io/blob/main/docs/configuration/overview.md
 .config/yazi/theme.toml	https://github.com/yazi-rs/yazi-rs.github.io/blob/main/docs/configuration/overview.md
 .config/fastfetch/config.jsonc	https://github.com/fastfetch-cli/fastfetch/blob/dev/README.md
-Library/Application Support/k9s/aliases.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
-Library/Application Support/k9s/hotkeys.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
-Library/Application Support/k9s/plugins.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
-Library/Application Support/k9s/views.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
-.config/k9s/aliases.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
-.config/k9s/hotkeys.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
-.config/k9s/plugins.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
-.config/k9s/views.yaml	https://github.com/derailed/k9s/blob/master/internal/config/files.go
 .vimrc	https://vimhelp.org/starting.txt.html
 .vim/vimrc	https://vimhelp.org/starting.txt.html
 .nanorc	https://www.nano-editor.org/dist/latest/nanorc.5.html
