@@ -246,7 +246,10 @@ func (s *Session) runStep(name string, st step) (status int, text, why string) {
 }
 
 // showCaveats prints the caveats brew info gives for formulae and casks, on
-// the terminal and in log, the step log, warning when it cannot read them.
+// the terminal and in log, the step log. A package brew info cannot read
+// leaves the others' caveats shown, its errors in log and a warning.
+// HOMEBREW_NO_ANALYTICS keeps brew info from fetching each package's install
+// counts over the network.
 func (s *Session) showCaveats(log *os.File, formulae, casks []string) {
 	out := io.MultiWriter(logOrDiscard(log), s.Out)
 	for _, kind := range []struct {
@@ -256,12 +259,15 @@ func (s *Session) showCaveats(log *os.File, formulae, casks []string) {
 		if len(kind.names) == 0 {
 			continue
 		}
-		info, status := run.Output("brew", append([]string{"info", kind.flag}, kind.names...)...)
-		if status != 0 {
-			s.warn("macelium couldn't read the caveats of what Homebrew installed: brew info exited " + fmt.Sprint(status))
-			continue
+		cmd := run.Command("brew", append([]string{"info", kind.flag}, kind.names...)...)
+		cmd.Env = append(cmd.Environ(), "HOMEBREW_NO_ANALYTICS=1")
+		var info, errs bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &info, &errs
+		if run.Status(cmd.Run()) != 0 {
+			_, _ = logOrDiscard(log).Write(errs.Bytes())
+			s.warn("macelium couldn't read the caveats of everything Homebrew installed; brew info's errors are in " + s.stepLog)
 		}
-		for _, c := range brew.Caveats(info) {
+		for _, c := range brew.Caveats(info.String()) {
 			fmt.Fprintf(out, "Caveats for %s:\n", c.Name)
 			for _, line := range c.Text {
 				fmt.Fprintln(out, strings.TrimRight("  "+line, " "))

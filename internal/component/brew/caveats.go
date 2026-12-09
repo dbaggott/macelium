@@ -10,12 +10,15 @@ import (
 // entry, and the entry's name. It reinstalls a package whose tap changed.
 var entryStarted = regexp.MustCompile(`^(?:Installing|Upgrading|Reinstalling) (\S+)`)
 
-// StepPackages returns the formulae and casks that a brew command, argv, which
-// exited status, installed, upgraded or reinstalled, as brew info takes
-// their names. For brew bundle --file=- they are the top-level brew and cask
-// entries of brewfile, what it read on stdin, that output, its output, says
-// it went on to and did not fail; for brew install or reinstall, the
-// packages it names, when it succeeded.
+// A heading in brew info's output.
+var infoHeading = regexp.MustCompile(`^==>\s+(.+)$`)
+
+// StepPackages returns the formulae and casks that a brew command, argv,
+// which exited status, installed, upgraded or reinstalled, as brew info takes
+// their names. For brew bundle --file=- they are the brew and cask entries of
+// brewfile, what it read on stdin, that output, its output, says it went on
+// to and did not fail; for brew install or reinstall, the packages it names,
+// when it succeeded.
 func StepPackages(argv []string, brewfile, output string, status int) (formulae, casks []string) {
 	if len(argv) < 2 || argv[0] != "brew" {
 		return nil, nil
@@ -33,9 +36,11 @@ func StepPackages(argv []string, brewfile, output string, status int) (formulae,
 	return nil, nil
 }
 
-// bundleInstalled is StepPackages for brew bundle. Bundle names a cask without
-// its tap and a formula's tap without homebrew-, so an entry is matched by
-// the name bundle knows it by.
+// bundleInstalled is StepPackages for brew bundle. Bundle names a cask
+// without its tap and a formula's tap without homebrew-, so an entry is
+// matched by the name bundle knows it by. An entry of another kind with the
+// same name, such as vscode "jq" beside brew "jq", is taken for the brew or
+// cask entry.
 func bundleInstalled(brewfile, output string) (formulae, casks []string) {
 	lines := strings.Split(output, "\n")
 	failed := map[string]bool{}
@@ -48,20 +53,15 @@ func bundleInstalled(brewfile, output string) (formulae, casks []string) {
 			started = append(started, m[1])
 		}
 	}
-	b := parseBrewfile(brewfile)
-	for i, line := range b.lines {
-		word, name, ok := simpleEntry(line)
-		if !ok || b.depth[i] > 0 || (word != "brew" && word != "cask") {
+	for _, e := range listedEntries(brewfile) {
+		if e.word != "brew" && e.word != "cask" ||
+			!slices.ContainsFunc(started, func(n string) bool { return e.skippedAs(entryRef{e.word, n}) }) {
 			continue
 		}
-		e := entryRef{word, name}
-		if !slices.ContainsFunc(started, func(n string) bool { return e.skippedAs(entryRef{word, n}) }) {
-			continue
-		}
-		if word == "brew" && !slices.Contains(formulae, name) {
-			formulae = append(formulae, name)
-		} else if word == "cask" && !slices.Contains(casks, name) {
-			casks = append(casks, name)
+		if e.word == "brew" && !slices.Contains(formulae, e.name) {
+			formulae = append(formulae, e.name)
+		} else if e.word == "cask" && !slices.Contains(casks, e.name) {
+			casks = append(casks, e.name)
 		}
 	}
 	return formulae, casks
@@ -97,7 +97,8 @@ func Caveats(info string) []Caveat {
 	var found []Caveat
 	name, in := "", false
 	for _, line := range strings.Split(info, "\n") {
-		if heading, ok := strings.CutPrefix(line, "==> "); ok {
+		if m := infoHeading.FindStringSubmatch(line); m != nil {
+			heading := m[1]
 			in = false
 			if heading == "Caveats" && name != "" {
 				found = append(found, Caveat{Name: name})

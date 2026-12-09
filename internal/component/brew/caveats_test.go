@@ -27,7 +27,7 @@ Installing jq
 Installing nested
 `
 	formulae, casks := StepPackages([]string{"brew", "bundle", "--file=-"}, brewfile, output, 1)
-	if want := []string{"jq", "Me/homebrew-tap/tool"}; !slices.Equal(formulae, want) {
+	if want := []string{"jq", "Me/homebrew-tap/tool", "nested"}; !slices.Equal(formulae, want) {
 		t.Errorf("formulae %q, want %q", formulae, want)
 	}
 	if want := []string{"me/tap/viewer", "firefox"}; !slices.Equal(casks, want) {
