@@ -43,11 +43,7 @@ type dotLocal struct {
 // where each path was checked.
 var lookedFor = []app{
 	{"zsh", []dotfile{startup(".zshenv"), startup(".zprofile"), startup(".zshrc"), startup(".zlogin"), startup(".zlogout")}},
-	{"bash", []dotfile{
-		startup(".bashrc"), startup(".bash_profile"), startup(".bash_login"), startup(".bash_logout"),
-		// Other shells read it too.
-		{".profile", dotLocal{".profile.local", "[ -r ~/.profile.local ] && . ~/.profile.local", shellSyntax}},
-	}},
+	{"bash", []dotfile{startup(".bashrc"), startup(".bash_profile"), startup(".bash_login"), startup(".profile"), startup(".bash_logout")}},
 	{"Readline", plain(".inputrc")},
 	{"fish", plain(".config/fish/config.fish")},
 	{"git", append(
@@ -56,7 +52,6 @@ var lookedFor = []app{
 	)},
 	{"Tig", plain(".tigrc")},
 	{"lazygit", plain("Library/Application Support/lazygit/config.yml", ".config/lazygit/config.yml")},
-	{"GitHub CLI", plain(".config/gh/config.yml")},
 	{"ssh", plain(".ssh/config")},
 	{"Ghostty", plain(
 		".config/ghostty/config.ghostty", ".config/ghostty/config",
@@ -99,10 +94,12 @@ var lookedFor = []app{
 	{"LLDB", plain(".lldbinit")},
 }
 
-// startup returns a startup file of zsh or bash, with its .local file.
+// startup returns a startup file of zsh or bash, with its .local file. Any POSIX
+// shell can read the line that loads it, which succeeds without one, so a script
+// with set -e can source the startup file.
 func startup(path string) dotfile {
 	local := path + ".local"
-	return dotfile{path, dotLocal{local, "[[ -r ~/" + local + " ]] && source ~/" + local, shellSyntax}}
+	return dotfile{path, dotLocal{local, "[ ! -r ~/" + local + " ] || . ~/" + local, shellSyntax}}
 }
 
 // plain returns files with no .local file.

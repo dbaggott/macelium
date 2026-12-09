@@ -156,7 +156,7 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 **A file `macelium-state` doesn't have** is shown whole. macelium looks for the settings files of common tools:
 
 * **Shells and prompts:** zsh, bash, Readline, fish, Starship and Powerlevel10k.
-* **git and ssh:** `~/.gitconfig`, git's global ignore and attributes files, Tig, lazygit, the GitHub CLI and `~/.ssh/config`.
+* **git and ssh:** `~/.gitconfig`, git's global ignore and attributes files, Tig, lazygit and `~/.ssh/config`.
 * **Terminals:** Ghostty, kitty, Alacritty, WezTerm, tmux and Zellij.
 * **Editors:** Vim, nano, Helix, micro, VS Code, VSCodium, Zed's keymap, IdeaVim and `~/.editorconfig`.
 * **Agent instructions:** Claude Code's `~/.claude/CLAUDE.md`, and those of Codex, Gemini CLI and OpenCode.

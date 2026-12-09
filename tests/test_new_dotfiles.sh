@@ -85,7 +85,7 @@ test_new_dotfiles_each_file_is_skipped_then_added_then_clean() {
   assert_status 0
   assert_order "$out" "Add to state" "    ~/.zshrc" "    ~/.gitconfig" "    ~/.config/mise/config.toml" "Changes applied"
   assert_clean
-  [[ $(tail -n 1 "$HOME/.zshrc") == '[[ -r ~/.zshrc.local ]] && source ~/.zshrc.local' ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
+  [[ $(tail -n 1 "$HOME/.zshrc") == '[ ! -r ~/.zshrc.local ] || . ~/.zshrc.local' ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
   [[ ! -e $HOME/.zshrc.local ]] || fail "wrote ~/.zshrc.local with nothing to move"
   in_repo home/private_dot_config/mise/config.toml >/dev/null || fail "~/.config is not private"
   assert_mode "$HOME/.config" 700
@@ -586,4 +586,28 @@ test_new_dotfiles_names_a_startup_files_own_local_file() {
   home_file .zprofile $'a=1\n'
   run_tty s -- "$tool" resolve
   assert_order "$out" "  Adding it puts a line at the end that loads ~/.zprofile.local, for anything" "  that belongs only on this Mac."
+}
+
+test_new_dotfiles_a_startup_file_with_no_local_file_can_be_sourced_under_set_e() {
+  new_mac
+  home_file .bashrc $'a=1\n'
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  [[ ! -e $HOME/.bashrc.local ]] || fail "wrote ~/.bashrc.local with nothing to move"
+  [[ $(bash -c 'set -e; source ~/.bashrc; echo $a') == 1 ]] || fail "sourcing ~/.bashrc failed"
+}
+
+# chezmoi lists neither's files as managed.
+test_new_dotfiles_leaves_out_what_is_in_a_symlink_or_an_external_of_the_repos() {
+  git init -q "$sandbox/vim"
+  echo 'set number' >"$sandbox/vim/vimrc"
+  git -C "$sandbox/vim" add vimrc
+  git -C "$sandbox/vim" -c user.name=test -c user.email=test@example.com commit -q -m vim
+  mkdir "$sandbox/ghostty"
+  echo 'theme = nord' >"$sandbox/ghostty/config"
+  new_mac home/dot_config/symlink_ghostty "$sandbox/ghostty" \
+    home/.chezmoiexternal.toml "[\".vim\"]"$'\n'"type = \"git-repo\""$'\n'"url = \"$sandbox/vim\""$'\n'
+  chezmoi apply
+  [[ -f $HOME/.vim/vimrc && -f $HOME/.config/ghostty/config ]] || fail "chezmoi apply did not write them"
+  assert_clean
 }

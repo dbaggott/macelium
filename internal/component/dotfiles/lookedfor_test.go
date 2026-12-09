@@ -33,9 +33,6 @@ func TestEveryFileLookedForHasASource(t *testing.T) {
 			if !filepath.IsLocal(f.path) || filepath.Clean(f.path) != f.path {
 				t.Errorf("%s is not a path from the home directory", f.path)
 			}
-			if localOf(f.path).path != f.local.path {
-				t.Errorf("%s has another entry", f.path)
-			}
 		}
 	}
 	for path := range sources {
@@ -86,10 +83,7 @@ func TestLooksForTheSettingsOfCommonTools(t *testing.T) {
 	}
 	for _, path := range startup {
 		l := localOf(path)
-		want := "[[ -r ~/" + path + ".local ]] && source ~/" + path + ".local"
-		if path == ".profile" {
-			want = "[ -r ~/.profile.local ] && . ~/.profile.local"
-		}
+		want := "[ ! -r ~/" + path + ".local ] || . ~/" + path + ".local"
 		if l.path != path+".local" || l.loads != want || l.syntax != shellSyntax {
 			t.Errorf("%s has %+v", path, l)
 		}

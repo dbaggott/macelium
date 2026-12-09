@@ -19,7 +19,6 @@ path	source
 .tigrc	https://github.com/jonas/tig/blob/master/doc/tigrc.5.adoc
 Library/Application Support/lazygit/config.yml	https://github.com/jesseduffield/lazygit/blob/master/docs/Config.md
 .config/lazygit/config.yml	https://github.com/jesseduffield/lazygit/blob/master/docs/Config.md
-.config/gh/config.yml	https://github.com/cli/go-gh/blob/trunk/pkg/config/config.go
 .ssh/config	https://man.openbsd.org/ssh_config
 .config/ghostty/config.ghostty	https://github.com/ghostty-org/website/blob/main/docs/config/index.mdx
 .config/ghostty/config	https://github.com/ghostty-org/website/blob/main/docs/config/index.mdx
