@@ -197,7 +197,7 @@ test_copies_a_target_inside_a_symlink_that_cannot_be_replaced_stays() {
   run_tty r r y -- "$tool" resolve
   chflags -h nouchg "$HOME/.nvim"
   assert_status 1
-  assert_contains "$out" "chezmoi apply ~/.nvim/init.lua: it is inside ~/.nvim, which could not be replaced, so it is left as it is"
+  assert_contains "$out" "chezmoi apply ~/.nvim/init.lua: it is inside ~/.nvim, which is left as it is, so it is too"
   [[ $(readlink "$HOME/.nvim") == dots/nvim ]] || fail "~/.nvim is not the symlink"
   assert_file dots/nvim/init.lua mine
   assert_no_copies

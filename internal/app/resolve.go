@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
@@ -171,7 +171,7 @@ func (s *Session) offerConfig() bool {
 	// not configuration.
 	configs, _ := filepath.Glob(filepath.Join(s.chezmoiConfigDir(), "chezmoi.*"))
 	if err := s.history.Save(configs...).Err(); err != nil {
-		s.recordFailure("chezmoi init", err.Error()+", so files were compared using the old config")
+		s.recordFailure("chezmoi init", err.Error()+". Files were compared using the old config")
 		return true
 	}
 	if s.interactive("chezmoi", "init") != 0 {

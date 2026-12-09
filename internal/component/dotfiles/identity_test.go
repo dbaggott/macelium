@@ -1,7 +1,6 @@
 package dotfiles
 
 import (
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/history"
 )
 
 // Each case replaces ~/.gitconfig, adds what keepIdentity returns to

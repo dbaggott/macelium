@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -194,6 +194,9 @@ func appendLines(rec *history.Record, path string, added []string, private bool)
 	block := strings.Join(added, "\n") + "\n"
 	if strings.HasSuffix("\n"+string(text), "\n"+block) {
 		return nil
+	}
+	if err := rec.SaveFile(path); err != nil {
+		return err
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {

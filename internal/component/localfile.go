@@ -2,9 +2,10 @@ package component
 
 import (
 	"errors"
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
+
+	"github.com/dbaggott/macelium/internal/history"
 )
 
 // LocalFileMode is the mode macelium writes this Mac's own files with.

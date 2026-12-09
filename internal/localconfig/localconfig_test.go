@@ -3,12 +3,13 @@ package localconfig
 import (
 	"errors"
 	"fmt"
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/dbaggott/macelium/internal/history"
 )
 
 // settings is one setting, color, whose values are red and blue in either

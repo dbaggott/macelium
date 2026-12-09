@@ -1,13 +1,13 @@
 package ignored
 
 import (
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/history"
 )
 
 func TestAddAndRemove(t *testing.T) {

@@ -4,7 +4,6 @@ package app
 
 import (
 	"bytes"
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,8 +53,8 @@ func (c *ignorableComponent) Check(env *component.Env, _ bool) {
 	c.check.Compare(mac, repo, nil, shown)
 }
 
-func (*ignorableComponent) Record(_ component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
-	_, err := ignored.Settle(history.New(env.Home, filepath.Join(env.Home, ".local/state/macelium")), env.Home, decisions)
+func (*ignorableComponent) Record(x component.Executor, env *component.Env, decisions []component.Decision) ([]string, []component.Refusal, error) {
+	_, err := ignored.Settle(x.History(), env.Home, decisions)
 	return nil, nil, err
 }
 

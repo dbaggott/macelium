@@ -1,13 +1,13 @@
 package brew
 
 import (
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
 )
 

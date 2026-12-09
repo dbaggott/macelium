@@ -5,12 +5,12 @@ package ignored
 
 import (
 	"fmt"
-	"github.com/dbaggott/macelium/internal/history"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/settings"
 )
 

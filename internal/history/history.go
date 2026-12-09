@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,7 +32,8 @@ func Dir(stateDir string) string { return filepath.Join(stateDir, "history") }
 
 // Record is one run's copies.
 type Record struct {
-	home, dir string
+	// home is the home folder as given, and real with its symlinks followed.
+	home, real, dir string
 	// folder is the run's, once something is saved; saved are the paths
 	// copied into its files folder.
 	folder string
@@ -40,7 +42,13 @@ type Record struct {
 
 // New returns the record of a run whose home folder is home, keeping its
 // copies in stateDir.
-func New(home, stateDir string) *Record { return &Record{home: home, dir: Dir(stateDir)} }
+func New(home, stateDir string) *Record {
+	real, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		real = home
+	}
+	return &Record{home: home, real: real, dir: Dir(stateDir)}
+}
 
 // Unsaved are the paths whose copies could not be saved, and why.
 type Unsaved struct {
@@ -62,13 +70,7 @@ func (u Unsaved) Why(path string) error {
 // left as it is, or nil.
 func (u Unsaved) Err() error {
 	var errs []error
-	for _, path := range slices.Sorted(func(yield func(string) bool) {
-		for path := range u.why {
-			if !yield(path) {
-				return
-			}
-		}
-	}) {
+	for _, path := range slices.Sorted(maps.Keys(u.why)) {
 		errs = append(errs, fmt.Errorf("no copy of %s could be saved, so it is left as it is: %w", tilde(u.home, path), u.why[path]))
 	}
 	return errors.Join(errs...)
@@ -83,8 +85,9 @@ func (u Unsaved) Err() error {
 func (r *Record) Save(paths ...string) Unsaved {
 	unsaved := Unsaved{home: r.home, why: map[string]error{}}
 	// Compared by their parts, a path's contents come right after it.
-	slices.SortFunc(paths, func(a, b string) int { return slices.Compare(strings.Split(a, "/"), strings.Split(b, "/")) })
-	for _, path := range paths {
+	for _, path := range slices.SortedFunc(slices.Values(paths), func(a, b string) int {
+		return slices.Compare(strings.Split(a, "/"), strings.Split(b, "/"))
+	}) {
 		if !inside(path, r.home) || path == r.home || slices.ContainsFunc(r.saved, func(s string) bool { return inside(path, s) }) {
 			continue
 		}
@@ -131,6 +134,10 @@ func (r *Record) save(path string) error {
 func (r *Record) SaveFile(path string) error {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
+		// The home folder's own symlinks lead to its real path.
+		if rel, ok := strings.CutPrefix(real, r.real+"/"); ok {
+			path = filepath.Join(r.home, rel)
+		}
 	}
 	return r.Save(path).Err()
 }
@@ -159,6 +166,11 @@ func (r *Record) End() (Copies, error) {
 		copy := r.copyOf(path)
 		if same(copy, path) {
 			errs = append(errs, os.RemoveAll(copy))
+			// And the folders made only to hold it.
+			dir := filepath.Dir(copy)
+			for dir != copies.Folder && os.Remove(dir) == nil {
+				dir = filepath.Dir(dir)
+			}
 			continue
 		}
 		files, err := count(copy)
@@ -194,9 +206,8 @@ func Prune(stateDir string, now time.Time) error {
 // or for the next second no other run's is.
 func newRunFolder(dir string) (string, error) {
 	now := time.Now()
-	if err := Prune(filepath.Dir(dir), now); err != nil {
-		return "", err
-	}
+	// resolve prunes too, and says when it can't.
+	_ = Prune(filepath.Dir(dir), now)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", err
 	}
@@ -224,7 +235,13 @@ func holds(path, dir string) bool {
 	if err != nil {
 		return false
 	}
+	// Before the first run, dir doesn't exist yet: what it will be is the
+	// nearest folder on its way that does.
 	real, err := filepath.EvalSymlinks(dir)
+	for at := dir; err != nil && at != "/"; {
+		at = filepath.Dir(at)
+		real, err = filepath.EvalSymlinks(at)
+	}
 	for ; err == nil && real != "/"; real = filepath.Dir(real) {
 		if parent, err := os.Lstat(real); err == nil && os.SameFile(parent, info) {
 			return true

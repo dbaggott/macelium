@@ -3,6 +3,7 @@ package dotfiles
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -348,16 +349,22 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		}
 		return unwritten
 	}
-	var saving, links []string
+	var saving []string
+	// The symlinks to be replaced or removed, as they are: chezmoi writes a
+	// target inside one it failed to replace through it, over a file elsewhere.
+	links := map[string]string{}
 	for _, w := range plan {
 		if w.changes() {
 			saving = append(saving, w.target)
-			if strings.HasPrefix(stateOf(w.target), "symlink ") {
-				links = append(links, w.target)
+			if state := stateOf(w.target); strings.HasPrefix(state, "symlink ") {
+				links[w.target] = state
 			}
 		}
 	}
 	unsaved := x.History().Save(saving...)
+	// Files no longer tracked inside what is replaced or removed go with it:
+	// deleted on their own, through a symlink, they could be files elsewhere.
+	var goWithOuter []string
 	plan = slices.DeleteFunc(plan, func(w write) bool {
 		why := ""
 		switch err := unsaved.Why(w.target); {
@@ -365,11 +372,10 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 			why = "no copy of it could be saved, so it is left as it is: " + err.Error()
 		// Checked after the copy, so the copy is what was shown, and an edit made
 		// while copies were saved is not overwritten.
-		case w.changes() && c.edited(w.target):
+		case w.changes() && c.edited(w.target), w.effect == create && stateOf(w.target) != absent:
 			why = editedSince
-		case w.untracked && slices.ContainsFunc(saving, func(outer string) bool { return outer != w.target && within([]string{outer}, w.target) }):
-			// It goes with what holds it. Deleting it on its own could delete,
-			// through a symlink, a file elsewhere.
+		case w.untracked && outerOf(saving, w.target) != "":
+			goWithOuter = append(goWithOuter, w.target)
 			return true
 		default:
 			return false
@@ -392,37 +398,52 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		unwritten[f.target] = true
 	}
 	targets := plan.Targets()
-	// chezmoi writes a target inside a symlink it failed to replace through the
-	// symlink, over a file elsewhere, so the symlinks go first.
+	if len(targets) > 0 {
+		x.UI().Step(filesStep)
+	}
 	inner := slices.DeleteFunc(slices.Clone(targets), func(target string) bool {
-		return slices.Contains(links, target) || !within(links, target)
+		outer := outerOf(slices.Collect(maps.Keys(links)), target)
+		return outer == "" || outer == target
 	})
 	if len(inner) > 0 {
-		outer := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return !slices.Contains(links, target) })
-		x.UI().Step(filesStep)
+		outer := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return links[target] == "" })
 		c.apply(x, env, outer, unwritten)
 		targets = slices.DeleteFunc(targets, func(target string) bool {
-			if slices.Contains(outer, target) {
+			if links[target] != "" {
 				return true
 			}
-			for _, link := range links {
-				if within([]string{link}, target) && strings.HasPrefix(stateOf(link), "symlink ") {
-					x.FailedStep(FileStep(env, target), "it is inside "+component.Tilde(env.Home, link)+", which could not be replaced, so it is left as it is")
-					unwritten[target] = true
-					return true
-				}
+			if link := outerOf(slices.Collect(maps.Keys(links)), target); link != "" && stateOf(link) == links[link] {
+				x.FailedStep(FileStep(env, target), leftWith(env, link))
+				unwritten[target] = true
+				return true
 			}
 			return false
 		})
 	}
-	if len(targets) == 0 {
-		return unwritten
-	}
-	if len(inner) == 0 {
-		x.UI().Step(filesStep)
-	}
 	c.apply(x, env, targets, unwritten)
+	for _, target := range goWithOuter {
+		if stateOf(target) != absent {
+			x.FailedStep(c.stepOf(env, target), leftWith(env, outerOf(saving, target)))
+			unwritten[target] = true
+		}
+	}
 	return unwritten
+}
+
+// outerOf returns the path among paths that holds path, other than path
+// itself, or "".
+func outerOf(paths []string, path string) string {
+	for _, outer := range paths {
+		if outer != path && within([]string{outer}, path) {
+			return outer
+		}
+	}
+	return ""
+}
+
+// leftWith is why a target inside outer, which is left as it is, is too.
+func leftWith(env *component.Env, outer string) string {
+	return "it is inside " + component.Tilde(env.Home, outer) + ", which is left as it is, so it is too"
 }
 
 // apply has chezmoi write targets, adding those it did not to unwritten, each

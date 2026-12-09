@@ -6,10 +6,10 @@ package component
 
 import (
 	"errors"
-	"github.com/dbaggott/macelium/internal/history"
 	"io"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )

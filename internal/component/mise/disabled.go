@@ -3,12 +3,12 @@ package mise
 import (
 	"encoding/json"
 	"errors"
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )

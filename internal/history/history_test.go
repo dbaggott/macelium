@@ -118,8 +118,8 @@ func TestSaveRefusesAFolderThatHoldsTheCopiesThroughASymlink(t *testing.T) {
 	if err := os.Symlink("dots/local", filepath.Join(home, ".local")); err != nil {
 		t.Fatal(err)
 	}
-	if u := r.Save(dots); u.Why(dots) == nil {
-		t.Errorf("saved %v", r.saved)
+	if err := r.Save(dots).Why(dots); err == nil || err.Error() != "macelium keeps its copies inside it" {
+		t.Errorf("saved %v: %v", r.saved, err)
 	}
 }
 
@@ -169,5 +169,35 @@ func TestPruneDeletesRunsOlderThanTheDays(t *testing.T) {
 	runs, _ := os.ReadDir(Dir(stateDir))
 	if len(runs) != 1 || runs[0].Name() != recent {
 		t.Errorf("the runs' folders: %v", runs)
+	}
+}
+
+func TestSaveFileThroughAHomeFolderThatIsASymlink(t *testing.T) {
+	real := t.TempDir()
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(real, home); err != nil {
+		t.Fatal(err)
+	}
+	r := New(home, filepath.Join(home, ".local/state/macelium"))
+	write(t, filepath.Join(real, ".list"), "old")
+	if err := r.SaveFile(filepath.Join(home, ".list")); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(real, ".list"), "new")
+	if copies, err := r.End(); err != nil || copies.Files != 1 {
+		t.Errorf("kept %d files, %v", copies.Files, err)
+	}
+}
+
+func TestEndLeavesNoEmptyFoldersOfCopiesItDeleted(t *testing.T) {
+	r, home := newRecord(t)
+	same, changed := filepath.Join(home, ".config/a/x"), filepath.Join(home, ".zshrc")
+	write(t, same, "x")
+	write(t, changed, "old")
+	r.Save(same, changed)
+	write(t, changed, "new")
+	copies, _ := r.End()
+	if _, err := os.Lstat(filepath.Join(copies.Folder, ".config")); !os.IsNotExist(err) {
+		t.Errorf("left .config: %v", err)
 	}
 }

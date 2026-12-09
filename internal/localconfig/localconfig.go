@@ -9,11 +9,11 @@ package localconfig
 import (
 	"errors"
 	"fmt"
-	"github.com/dbaggott/macelium/internal/history"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/paths"
 )
 
@@ -141,7 +141,7 @@ func (f *File) Write(rec *history.Record) error {
 			mode = info.Mode().Perm()
 		}
 	}
-	if err := rec.Save(path).Err(); err != nil {
+	if err := rec.SaveFile(f.path); err != nil {
 		return err
 	}
 	for _, l := range f.lines {
