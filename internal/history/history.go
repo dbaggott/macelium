@@ -134,13 +134,10 @@ func (r *Record) Save(changes ...Change) Unsaved {
 	if len(r.entries) == recorded {
 		return unsaved
 	}
-	// A change goes ahead only once its entry is on disk.
+	// A record that can't be written loses nothing a copy would keep, so End
+	// says so rather than the change waiting on it.
 	if err := r.write(nil); err != nil {
-		for _, e := range r.entries[recorded:] {
-			if unsaved.why[r.path(e)] == nil {
-				unsaved.why[r.path(e)] = fmt.Errorf("the run's record could not be written: %w", err)
-			}
-		}
+		r.err = err
 	}
 	return unsaved
 }
@@ -235,7 +232,9 @@ type Copies struct {
 // goes in a new folder.
 func (r *Record) End(status Status) (Copies, error) {
 	if r.folder == "" {
-		return Copies{}, nil
+		err := r.err
+		r.entries, r.err = nil, nil
+		return Copies{}, err
 	}
 	errs := []error{r.err}
 	files := filepath.Join(r.folder, "files")

@@ -195,7 +195,7 @@ func appendLines(rec *history.Record, path string, added []string, private bool)
 	if strings.HasSuffix("\n"+string(text), "\n"+block) {
 		return nil
 	}
-	if err := rec.SaveFile(path); err != nil {
+	if err := rec.SaveFile(history.Change{Path: path, Effect: history.Edit, By: "dotfiles", Why: history.Followed}); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)

@@ -141,7 +141,7 @@ func (f *File) Write(rec *history.Record) error {
 			mode = info.Mode().Perm()
 		}
 	}
-	if err := rec.SaveFile(f.path); err != nil {
+	if err := rec.SaveFile(history.Change{Path: f.path, Effect: history.Edit, By: "macelium-config", Why: history.Asked}); err != nil {
 		return err
 	}
 	for _, l := range f.lines {

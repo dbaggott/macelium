@@ -720,6 +720,7 @@ func (u *setup) commitAndPublish(create bool, author *staterepo.Author) (int, bo
 		u.printStopped(err.Error())
 		return 1, false
 	}
+	u.recordPushed(c.Root)
 	return 0, true
 }
 

@@ -170,7 +170,11 @@ func (s *Session) offerConfig() bool {
 	// The config file, whatever its format. chezmoi's state file beside it is
 	// not configuration.
 	configs, _ := filepath.Glob(filepath.Join(s.chezmoiConfigDir(), "chezmoi.*"))
-	if err := s.history.Save(configs...).Err(); err != nil {
+	var changes []history.Change
+	for _, c := range configs {
+		changes = append(changes, history.Change{Path: c, Effect: history.Replace, By: "chezmoi-config", Why: history.Asked})
+	}
+	if err := s.history.Save(changes...).Err(); err != nil {
 		s.recordFailure("chezmoi init", err.Error()+". Files were compared using the old config")
 		return true
 	}
@@ -228,6 +232,7 @@ func (s *Session) settleUnpushed() (status int, ok bool) {
 			if err := u.Push(s.changeSetUI(), s.stateRepoName(), "run `macelium resolve` again"); err != nil {
 				return s.stopBefore(s.pushFailure(err)), false
 			}
+			s.recordPushed(s.repo)
 			// The fetch that found them predates the push.
 			s.runChecks(true, component.Checkout)
 			s.useMovedCheckout()

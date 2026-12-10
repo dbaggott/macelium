@@ -11,6 +11,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -211,11 +212,24 @@ type write struct {
 	effect effect
 	// untracked is a file chezmoi no longer manages, which macelium deletes.
 	untracked bool
+	// asked is a write the user chose in this run.
+	asked bool
 }
 
 // changes reports whether w changes or removes what this Mac has at its
 // target, which is saved first.
 func (w write) changes() bool { return w.effect == replace || w.effect == remove }
+
+// change returns what w does, for the run's record, or false when it changes
+// nothing this Mac has.
+func (w write) change() (history.Change, bool) {
+	effect, ok := map[effect]history.Effect{create: history.Create, replace: history.Replace, remove: history.Remove}[w.effect]
+	why := history.Followed
+	if w.asked {
+		why = history.Asked
+	}
+	return history.Change{Path: w.target, Effect: effect, By: name, Why: why}, ok
+}
 
 // Plan is what writing the files does, a write per target.
 type Plan []write
@@ -251,7 +265,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			case !c.asShown(d.Target):
 				failed = append(failed, failure{d.Target, editedSince})
 			default:
-				plan = append(plan, write{d.Target, remove, true})
+				plan = append(plan, write{d.Target, remove, true, true})
 			}
 			continue
 		}
@@ -294,7 +308,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 				failed = append(failed, failure{target, editedSince})
 			}
 		default:
-			plan = append(plan, write{target: target, effect: effectOf(target, code)})
+			plan = append(plan, write{target: target, effect: effectOf(target, code), asked: isAgreed})
 		}
 	}
 	// chezmoi fails on a file whose directory is neither there nor named, and
@@ -350,10 +364,14 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		return unwritten
 	}
 	var saving []string
+	var changes []history.Change
 	// The symlinks to be replaced or removed, as they are: chezmoi writes a
 	// target inside one it failed to replace through it, over a file elsewhere.
 	links := map[string]string{}
 	for _, w := range plan {
+		if change, ok := w.change(); ok {
+			changes = append(changes, change)
+		}
 		if w.changes() {
 			saving = append(saving, w.target)
 			if state := stateOf(w.target); strings.HasPrefix(state, "symlink ") {
@@ -361,7 +379,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 			}
 		}
 	}
-	unsaved := x.History().Save(saving...)
+	unsaved := x.History().Save(changes...)
 	// Files no longer tracked inside what is replaced or removed go with it:
 	// deleted on their own, through a symlink, they could be files elsewhere.
 	var goWithOuter []string
@@ -383,9 +401,13 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		failed = append(failed, failure{w.target, why})
 		return true
 	})
-	for _, f := range failed {
+	fail := func(f failure) {
 		x.FailedStep(c.stepOf(env, f.target), f.why)
+		x.History().Left(f.target, f.why)
 		unwritten[f.target] = true
+	}
+	for _, f := range failed {
+		fail(f)
 	}
 	var removing []string
 	for _, w := range plan {
@@ -394,8 +416,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		}
 	}
 	for _, f := range c.removeUntracked(x, env, removing) {
-		x.FailedStep(c.stepOf(env, f.target), f.why)
-		unwritten[f.target] = true
+		fail(f)
 	}
 	targets := plan.Targets()
 	if len(targets) > 0 {
@@ -414,6 +435,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 			}
 			if link := outerOf(slices.Collect(maps.Keys(links)), target); link != "" && stateOf(link) == links[link] {
 				x.FailedStep(FileStep(env, target), leftWith(env, link))
+				x.History().Left(target, leftWith(env, link))
 				unwritten[target] = true
 				return true
 			}
@@ -423,8 +445,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	c.apply(x, env, targets, unwritten)
 	for _, target := range goWithOuter {
 		if stateOf(target) != absent {
-			x.FailedStep(c.stepOf(env, target), leftWith(env, outerOf(saving, target)))
-			unwritten[target] = true
+			fail(failure{target, leftWith(env, outerOf(saving, target))})
 		}
 	}
 	return unwritten
@@ -465,6 +486,7 @@ func (c *Component) apply(x component.Executor, env *component.Env, targets []st
 	for _, target := range targets {
 		if codes[target] != "" || unknown[target] != "" {
 			x.Failed(FileStep(env, target), "it failed")
+			x.History().Left(target, "chezmoi apply failed")
 			unwritten[target], shown = true, true
 		}
 	}

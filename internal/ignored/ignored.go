@@ -217,7 +217,7 @@ func write(rec *history.Record, home string, items []component.Ignored) error {
 	for _, item := range items {
 		b.WriteString(item.Key + "\t" + oneField.Replace(item.Name) + "\n")
 	}
-	return component.WriteLocalFile(rec, File(home), b.String())
+	return component.WriteLocalFile(rec, "ignored-list", history.Asked, File(home), b.String())
 }
 
 // Settle brings the record in line with decisions, adding what they ignore and

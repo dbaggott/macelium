@@ -21,9 +21,9 @@ func ReadText(path string) (string, error) {
 }
 
 // WriteLocalFile writes one of this Mac's own files with LocalFileMode, creating its
-// directory, after rec saves what it holds.
-func WriteLocalFile(rec *history.Record, path, text string) error {
-	if err := rec.SaveFile(path); err != nil {
+// directory, after rec saves what it holds as an edit by the writer by, for why.
+func WriteLocalFile(rec *history.Record, by string, why history.Why, path, text string) error {
+	if err := rec.SaveFile(history.Change{Path: path, Effect: history.Edit, By: by, Why: why}); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

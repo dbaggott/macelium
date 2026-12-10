@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/settings"
 )
@@ -94,7 +95,7 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 	if text == before {
 		return written, refused, nil
 	}
-	if err := component.WriteLocalFile(x.History(), path, text); err != nil {
+	if err := component.WriteLocalFile(x.History(), "macos-local", history.Followed, path, text); err != nil {
 		return written, refused, err
 	}
 	return append(written, path), refused, nil
