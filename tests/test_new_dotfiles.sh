@@ -1,18 +1,18 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, out, status and the like
 # shellcheck disable=SC2088,SC2016 # a ~ or $ in quotes is text macelium prints or a file holds
 # The dotfiles resolve looks for, added, ignored and replaced, with the real
-# chezmoi and gitleaks.
+# chezmoi.
 
 # Takes the state repo's files after its manifest. Connects this Mac to it,
 # with a Brewfile whose hello is missing, so that an install would show.
 new_mac() {
-  rm "$sandbox/bin/chezmoi" "$sandbox/bin/gitleaks"
+  rm "$sandbox/bin/chezmoi"
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' \
     home/.chezmoi.toml.tmpl $'sourceDir = {{ .chezmoi.workingTree | quote }}\n' \
     home/.chezmoidata.toml $'git_name = "Repo Name"\ngit_email = "repo@example.com"\n' "$@"
   chezmoi init --source "$state" || fail "chezmoi init failed"
   # A random token, so none is in this repo, with a digit and a letter of
-  # each case, which gitleaks' entropy check needs.
+  # each case, which betterleaks' entropy check needs.
   token=ghp_aB3$(openssl rand -hex 40 | cut -c 1-33)
 }
 
@@ -172,7 +172,7 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
   assert_status 1
   assert_order "$out" "    ~/.zshrc ⚠ includes 2 lines that look like secrets" "⚠ You chose to include 2 lines that look like secrets:" \
     "    ~/.zshrc: export GITHUB_TOKEN=…" "    ~/.zshrc: export DB_PASSWORD=…" "Commit this and push it to" "❯ No"
-  assert_not_contains "$out" "gitleaks found no secrets"
+  assert_not_contains "$out" "betterleaks found no secrets"
   assert_not_contains "$out" "Include these lines?"
   [[ $(remote_commits) == "$before" && -z $(git -C "$state" status --porcelain) ]] || fail "declining left something"
 
@@ -467,7 +467,7 @@ test_new_dotfiles_commits_nothing_before_the_review_whatever_chezmoi_does() {
   [[ $(git -C "$state" rev-parse HEAD) == "$before" && $(git --git-dir="$sandbox/state.git" rev-parse HEAD) == "$before" ]] || fail "it committed"
 }
 
-# gitleaks finds neither.
+# macelium's own rule finds them, which betterleaks's lack.
 test_new_dotfiles_moves_authorization_headers_out_of_the_repo() {
   new_mac
   home_file .gitconfig $'[http "https://one.example.com/"]\n\textraHeader = Authorization: Basic bWU6aHVudGVyMg==\n[http "https://two.example.com/"]\n\textraHeader = Authorization: Bearer 8f3kQ9zLm2\n'

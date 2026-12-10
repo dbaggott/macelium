@@ -198,8 +198,9 @@ func TestTheAuthorIsTheGitIdentityInTheChezmoiData(t *testing.T) {
 // what one has already.
 func TestGate2ScansWhatNoRemoteBranchHas(t *testing.T) {
 	root, _ := sandbox(t)
+	u := &fakeUI{}
 	publish := func() error {
-		c, err := Open(&fakeUI{}, root, nil)
+		c, err := Open(u, root, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -211,6 +212,19 @@ func TestGate2ScansWhatNoRemoteBranchHas(t *testing.T) {
 	git(t, root, "commit", "-q", "-m", "secret")
 	if err := publish(); !errors.Is(err, ErrFound) {
 		t.Errorf("unpushed: err %v", err)
+	}
+	// A finding there is shown with how to go on, its secret masked.
+	for _, want := range []string{
+		"Finding:     export DB_PASSWORD=REDACTED\n",
+		"If it is no secret, add these lines to " + root + "/.gitleaksignore, commit it, then ",
+		"       home/dot_zshrc:macelium-password-variable:1\n",
+	} {
+		if !strings.Contains(u.Output.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, u.Output.String())
+		}
+	}
+	if strings.Contains(u.Output.String(), "hunter2") {
+		t.Errorf("output shows the secret:\n%s", u.Output.String())
 	}
 	git(t, root, "push", "-q")
 	write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")

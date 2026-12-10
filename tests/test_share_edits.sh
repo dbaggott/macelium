@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and the like
 # shellcheck disable=SC2088,SC2016 # a ~ or $ in quotes is text macelium prints or a file holds
 # resolve shares an edit to a plain dotfile the state repo has, writing its
-# source itself, with the real chezmoi and gitleaks.
+# source itself, with the real chezmoi.
 
 # mac, from_repo and the like, without test_write_files.sh's tests, which run
 # from that file.

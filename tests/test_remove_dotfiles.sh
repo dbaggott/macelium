@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, tool, sandbox, state and out
 # shellcheck disable=SC2088,SC2016 # a ~ or ` in quotes is text macelium prints, and a $ is for a stub to expand
 # Removing a file this Mac lacks from the state repo in resolve, with the real
-# chezmoi and gitleaks.
+# chezmoi.
 
 # Takes the state repo's files, as mac does.
 removing() {

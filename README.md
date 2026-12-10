@@ -10,7 +10,7 @@ Use your Mac normally; macelium picks up what changes, lets you decide what stay
 * **Change your Mac normally:** Install apps, edit configs, or flip system settings as you always do. Background checks notice when your Mac drifts from your state repo.
 * **Keep local quirks local:** Decide whether each change becomes part of your standard setup or stays on one machine alone — ideal for a work/personal split.
 * **Ready for your next Mac:** Your setup evolves with you in a personal Git repo, so your next machine picks up right where your current one left off.
-* **More than dotfiles:** Tracks Homebrew packages, macOS settings, global `mise` tools, and per-app preferences alongside your dotfiles — all scanned for secrets with [gitleaks](https://github.com/gitleaks/gitleaks) before anything is pushed.
+* **More than dotfiles:** Tracks Homebrew packages, macOS settings, global `mise` tools, and per-app preferences alongside your dotfiles — all scanned for secrets with [betterleaks](https://github.com/betterleaks/betterleaks), built into macelium, before anything is pushed.
 * **Zero lock-in:** Backed by a plain Git repo, `chezmoi`, and a `Brewfile`. If you uninstall macelium, your repo still works on its own.
 
 ## Install
@@ -169,12 +169,12 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 
 * **Add to `macelium-state`:** Commits it. `~/.gitconfig` and the startup files of zsh and bash then load their `.local` files last, such as `~/.zshrc.local`, for what belongs only on this Mac. When the state repo has `git_name` and `git_email`, they replace the `[user]` name and email of the `.gitconfig` it adds, and if yours differ, your own go to `~/.gitconfig.local`, followed by any `[includeIf]` that sets another name or email for a folder. A symlink, a file that other users would get more access to, or a `.gitconfig` whose git name or email can't be kept, can't be added.
 * **Add to `macelium-state`, with those lines moved to `~/.zshrc.local`**, or the file's own `.local` file: Offered when lines look like secrets and can all be moved safely. They never enter the state repo.
-* **Add to `macelium-state`, including those lines:** The commit's review lists them, and defaults to no. Their gitleaks fingerprints go into `.gitleaksignore`.
+* **Add to `macelium-state`, including those lines:** The commit's review lists them, and defaults to no. Their fingerprints go into `.gitleaksignore`.
 * **Ignore on this Mac:** Stops suggesting it.
 
-What looks like a secret is whatever [gitleaks](https://github.com/gitleaks/gitleaks) finds, a value given to a name with `PASSWORD` in it, a URL with a password, such as `https://me:secret@example.com`, and a git `extraHeader` with an `Authorization:` value. One that is only a variable or a command, such as `$(security find-generic-password …)`, isn't one.
+What looks like a secret is whatever [betterleaks](https://github.com/betterleaks/betterleaks) finds, a value given to a name with `PASSWORD` in it, a URL with a password, such as `https://me:secret@example.com`, and a git `extraHeader` with an `Authorization:` value. One that is only a variable or a command, such as `$(security find-generic-password …)`, isn't one.
 
-**Skip for now** leaves any item as it is, to show again next time. Whatever goes to `macelium-state` is scanned for secrets with gitleaks, committed and pushed.
+**Skip for now** leaves any item as it is, to show again next time. Whatever goes to `macelium-state` is scanned for secrets, committed and pushed.
 
 None of these choices take effect until you confirm the summary at the end, and any problem found before that stops the run. `setup` asks the same questions as `resolve`, and both then work in this order:
 
@@ -246,8 +246,8 @@ apps/<app>/          Per-app hooks, file watches, manual steps, and drift script
 
 ### Secret scanning and guard hooks
 
-* **Every write is scanned:** macelium runs [gitleaks](https://github.com/gitleaks/gitleaks) before every commit and push, blocking the operation if a secret is found. Move real secrets to a `.local` file, such as `~/.zshrc.local` or `~/.gitconfig.local`, or add false positives to `.gitleaksignore` (included in the staged review and rescanned).
-* **Manual commits are scanned too:** `setup` installs `pre-commit` and `pre-push` guard hooks in your local clone (preserving existing hooks as `.local` so they run first). `macelium diff` reports a hook that is missing or changed, and `resolve` reinstalls it, asking first if you edited or replaced it. With `core.hooksPath` set in your global or system git config, macelium installs no hooks.
+* **Every write is scanned:** macelium scans with [betterleaks](https://github.com/betterleaks/betterleaks), which it has built in, before every commit and push, blocking the operation if a secret is found. Move real secrets to a `.local` file, such as `~/.zshrc.local` or `~/.gitconfig.local`, or add false positives to `.gitleaksignore`, a fingerprint a line as gitleaks writes them (`file:rule:line`), or mark the line with a `betterleaks:allow` or `gitleaks:allow` comment. The scan reads the `.gitleaksignore` the commit holds, and the review shows a change to it.
+* **Manual commits are scanned too:** `setup` installs `pre-commit` and `pre-push` guard hooks in your local clone (preserving existing hooks as `.local` so they run first), which run `macelium` to scan. `macelium diff` reports a hook that is missing or changed, and `resolve` reinstalls it, asking first if you edited or replaced it. With `core.hooksPath` set in your global or system git config, macelium installs no hooks.
 * **Never commit secrets:** Even in a private repo, secrets propagate to every machine and backup. Resolve secrets at runtime via a password manager or macOS Keychain — never inside a `chezmoi` template, where non-interactive background checks (`diff --notify`) will hang or fail.
 
 ## Configuration reference

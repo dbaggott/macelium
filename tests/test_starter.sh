@@ -70,9 +70,7 @@ test_starter_a_run_ended_before_the_push_is_picked_up_with_no_review() {
     rm -rf "$repo" "$sandbox/new.git"
     git init -q --bare -b main "$sandbox/new.git"
     if [[ $ended == scan ]]; then
-      cp "$sandbox/bin/gitleaks" "$sandbox/gitleaks"
-      # shellcheck disable=SC2016 # expanded when gitleaks runs
-      printf '#!/bin/bash\nkill -9 $PPID\n' >"$sandbox/bin/gitleaks"
+      export MACELIUM_HARNESS_SCAN_FAILS=1
     else
       printf '#!/bin/bash\nexit 1\n' >"$sandbox/new.git/hooks/pre-receive"
       chmod +x "$sandbox/new.git/hooks/pre-receive"
@@ -80,7 +78,7 @@ test_starter_a_run_ended_before_the_push_is_picked_up_with_no_review() {
     start '' ''
     [[ $status != 0 ]] || fail "it was not stopped at the $ended"
     [[ -z $(git --git-dir="$sandbox/new.git" for-each-ref) ]] || fail "it pushed"
-    [[ $ended == push ]] || cp "$sandbox/gitleaks" "$sandbox/bin/gitleaks"
+    unset MACELIUM_HARNESS_SCAN_FAILS
     rm -f "$sandbox/new.git/hooks/pre-receive"
     run_tty "$down" "$url" -- macelium-setup
     assert_status 0
@@ -100,7 +98,7 @@ test_starter_picked_up_with_anything_more_is_reviewed() {
   local change
   for change in "echo x >notes" "echo 'host = \"work\"' >>home/.chezmoidata.toml" "echo 'brew \"jq\"' >>Brewfile"; do
     rm -rf "$repo"
-    STUB_GITLEAKS_FAILS=1 start '' ''
+    MACELIUM_HARNESS_SCAN_FAILS=1 start '' ''
     assert_status 1
     (cd "$repo" && eval "$change")
     run_tty "$down" "$url" --after "Commit this and push it" n -- macelium-setup
@@ -114,7 +112,7 @@ test_starter_picked_up_with_anything_more_is_reviewed() {
 test_starter_goes_into_an_empty_repo_named_as_an_argument_and_is_picked_up_there() {
   starter_mac
   git_user
-  STUB_GITLEAKS_FAILS=1 run_tty '' '' -- macelium-setup "$url"
+  MACELIUM_HARNESS_SCAN_FAILS=1 run_tty '' '' -- macelium-setup "$url"
   assert_status 1
   export STUB_CHEZMOI_DATA='{"git_name": "Git Name", "git_email": "git@example.com"}'
   run_tty -- macelium-setup "$url"

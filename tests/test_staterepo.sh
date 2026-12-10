@@ -10,23 +10,18 @@ source "$(dirname "${BASH_SOURCE[0]}")/test_setup.sh"
 # shellcheck disable=SC2046 # one function name a word
 unset -f $(declare -F | awk '$3 ~ /^test_setup/ { print $3 }')
 
-# Takes the state repo's path. Fails the test unless every gitleaks call,
-# but the scans of a dotfile's text, scans it, reading its allowlist, with no dir or detect scan.
-assert_gitleaks_scans() {
-  local line n=0
-  while IFS= read -r line; do
-    [[ $line == "gitleaks git "* ]] || fail "not a gitleaks git scan: $line"
-    [[ $line == *" --gitleaks-ignore-path $1 "* && $line == *" $1" ]] || fail "not of $1: $line"
-    ((++n))
-  done < <(grep '^gitleaks ' "$STUB_LOG" | grep -v '^gitleaks stdin ')
-  ((n > 0)) || fail "no gitleaks call"
+# Takes the checkout of a new state repo. Puts a line that looks like a
+# secret in it, as secret.sh.
+plant_secret() {
+  echo 'export DB_PASSWORD=hunter2' >"$1/secret.sh"
 }
 
 test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
   guided_mac
-  export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
+  export STUB_GH_LOGIN=me
   local answer
   macelium-setup --init "$HOME/.local/share/macelium/macelium-state"
+  plant_secret "$HOME/.local/share/macelium/macelium-state"
   for answer in "$down" "$eof"; do
     rm -f "$STUB_LOG.signed-in"
     : >"$STUB_LOG"
@@ -37,34 +32,34 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
       run_tty '' me '' '' "$answer" -- macelium-setup
     fi
     assert_status 1
-    assert_order "$out" "Finding:     export API_TOKEN=REDACTED" "Include these lines?" \
+    assert_order "$out" "Finding:     export DB_PASSWORD=REDACTED" "Include these lines?" \
       "Stop here" "Include them anyway, and add their fingerprints to .gitleaksignore"
-    assert_not_contains "$out" "API_TOKEN=abc"
+    assert_not_contains "$out" hunter2
     assert_not_contains "$out" "==> Committing"
     [[ -z $(git -C "$HOME/.local/share/macelium/macelium-state" rev-list --all) ]] || fail "it committed on $answer"
     [[ ! -e $HOME/.local/share/macelium/macelium-state/.gitleaksignore ]] || fail "it wrote .gitleaksignore on $answer"
     assert_not_contains "$STUB_LOG" "gh repo create"
-    assert_gitleaks_scans "$HOME/.local/share/macelium/macelium-state"
   done
 }
 
 test_staterepo_setup_takes_the_fingerprint_remedy_into_the_same_commit() {
   guided_mac
-  export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
+  export STUB_GH_LOGIN=me
   macelium-setup --init "$HOME/.local/share/macelium/macelium-state"
+  plant_secret "$HOME/.local/share/macelium/macelium-state"
   # The visibility, the fingerprint remedy, then the review's yes.
   run_tty '' me '' '' "$down$down" '' -- macelium-setup
   assert_status 0
   local repo=$HOME/.local/share/macelium/macelium-state
-  [[ $(cat "$repo/.gitleaksignore") == home/dot_zshrc:generic-api-key:1 ]] || fail ".gitleaksignore: $(cat "$repo/.gitleaksignore")"
+  [[ $(cat "$repo/.gitleaksignore") == secret.sh:macelium-password-variable:1 ]] ||
+    fail ".gitleaksignore: $(cat "$repo/.gitleaksignore")"
   [[ $(git -C "$repo" rev-list --count HEAD) == 1 ]] || fail "more than one commit"
-  [[ $(git -C "$repo" show --format= --name-only HEAD) == $'.gitleaksignore\nmacelium.conf' ]] ||
+  [[ $(git -C "$repo" show --format= --name-only HEAD) == $'.gitleaksignore\nmacelium.conf\nsecret.sh' ]] ||
     fail "committed: $(git -C "$repo" show --format= --name-only HEAD)"
   [[ $(grep -A 2 -F "This change edits the secret scan's allowlist: .gitleaksignore." "$out" | tail -n 1) == \
     "Commit this and push it to me/macelium-state?"* ]] || fail "the allowlist line is not above the prompt"
-  assert_order "$out" "  │ home/dot_zshrc:generic-api-key:1" "This change edits the secret scan's allowlist"
-  [[ $(grep -c '^gitleaks git --pre-commit --staged' "$STUB_LOG") == 2 ]] || fail "the staged changes were not scanned again"
-  assert_gitleaks_scans "$repo"
+  assert_order "$out" "  │ secret.sh:macelium-password-variable:1" "This change edits the secret scan's allowlist"
+  [[ $(grep -c '==> Scanning the staged changes' "$out") == 2 ]] || fail "the staged changes were not scanned again"
   assert_pushed "$sandbox/github/me/macelium-state.git"
 }
 
@@ -75,24 +70,8 @@ test_staterepo_setup_scans_the_whole_history_before_the_first_push() {
   mkdir -p "$HOME/.local/share/macelium/empty"
   run_tty "$down" https://git.example.org/me/empty '' '' '' -- macelium-setup
   assert_status 0
-  assert_contains "$STUB_LOG" "gitleaks git --log-opts=HEAD --no-banner"
-  assert_not_contains "$STUB_LOG" "--not --remotes"
-  assert_gitleaks_scans "$HOME/.local/share/macelium/empty"
+  assert_contains "$out" "No secrets detected in the commits to push."
   assert_pushed "$sandbox/empty.git"
-}
-
-test_staterepo_setup_commits_no_new_state_repo_on_a_finding() {
-  guided_mac
-  export STUB_GH_LOGIN=me STUB_GITLEAKS_FINDS=1
-  local repo=$HOME/.local/share/macelium/macelium-state
-  run_tty '' me '' '' '' '' '' -- macelium-setup
-  assert_status 1
-  assert_order "$out" "Finding:     export API_TOKEN=REDACTED" \
-    "If it is no secret, add these lines to $repo/.gitleaksignore, commit it, then run macelium setup again:" \
-    "       home/dot_zshrc:generic-api-key:1" "stopped: gitleaks found what look like secrets in $repo, so nothing was committed or pushed"
-  [[ -z $(git -C "$repo" rev-list --all) ]] || fail "it committed"
-  assert_not_contains "$STUB_LOG" "gh repo create"
-  assert_gitleaks_scans "$repo"
 }
 
 test_staterepo_no_code_bypasses_the_hooks_or_stages_everything() {
