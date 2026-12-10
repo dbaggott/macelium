@@ -179,10 +179,10 @@ test_copies_nothing_of_a_file_added_as_it_is() {
   assert_no_copies
 }
 
-test_copies_are_deleted_after_30_days_and_records_after_365() {
+test_copies_are_deleted_after_180_days_and_records_after_365() {
   mac
   local gone old new
-  gone=$(date -v-366d +%Y-%m-%d-%H%M%S) old=$(date -v-31d +%Y-%m-%d-%H%M%S) new=$(date -v-29d +%Y-%m-%d-%H%M%S)
+  gone=$(date -v-366d +%Y-%m-%d-%H%M%S) old=$(date -v-181d +%Y-%m-%d-%H%M%S) new=$(date -v-179d +%Y-%m-%d-%H%M%S)
   for run in "$gone" "$old" "$new"; do
     mkdir -p "$(replaced)/$run/files"
     echo x >"$(replaced)/$run/files/.file"

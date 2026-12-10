@@ -264,28 +264,62 @@ func TestRunsInTheSameSecondKeepTheirOwnCopies(t *testing.T) {
 }
 
 func TestPruneDeletesCopiesAfterTheDaysAndRecordsAfterTheRecordDays(t *testing.T) {
-	stateDir := t.TempDir()
-	now := time.Now()
-	gone, expired, recent := now.AddDate(0, 0, -RecordDays-1).Format(runName), now.AddDate(0, 0, -Days-1).Format(runName), now.AddDate(0, 0, -Days+1).Format(runName)
-	for _, name := range []string{gone, expired, recent} {
-		write(t, filepath.Join(Dir(stateDir), name, "files/x"), "x")
-		write(t, filepath.Join(Dir(stateDir), name, recordFile), "{}")
+	for _, days := range []int{30, 400} {
+		stateDir := t.TempDir()
+		now := time.Now()
+		gone, expired, recent := now.AddDate(0, 0, -RecordDays(days)-2).Format(runName), now.AddDate(0, 0, -days-1).Format(runName), now.AddDate(0, 0, -days+1).Format(runName)
+		for _, name := range []string{gone, expired, recent} {
+			write(t, filepath.Join(Dir(stateDir), name, "files/x"), "x")
+			write(t, filepath.Join(Dir(stateDir), name, recordFile), "{}")
+		}
+		if err := Prune(stateDir, now, days); err != nil {
+			t.Fatal(err)
+		}
+		runs, _ := os.ReadDir(Dir(stateDir))
+		want := []string{expired, recent}
+		if days > MinRecordDays {
+			// The record is kept as long as the copies, so the expired run is
+			// gone with its record.
+			want = []string{recent}
+		}
+		var got []string
+		for _, run := range runs {
+			got = append(got, run.Name())
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%d days: the runs' folders: %v", days, got)
+		}
+		if days > MinRecordDays {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(Dir(stateDir), expired, "files")); !os.IsNotExist(err) {
+			t.Errorf("kept the expired copies: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(Dir(stateDir), expired, recordFile)); err != nil {
+			t.Errorf("deleted the record: %v", err)
+		}
+		if _, err := os.Lstat(filepath.Join(Dir(stateDir), recent, "files/x")); err != nil {
+			t.Errorf("deleted recent copies: %v", err)
+		}
 	}
-	if err := Prune(stateDir, now); err != nil {
-		t.Fatal(err)
-	}
-	runs, _ := os.ReadDir(Dir(stateDir))
-	if len(runs) != 2 || runs[0].Name() != expired || runs[1].Name() != recent {
-		t.Fatalf("the runs' folders: %v", runs)
-	}
-	if _, err := os.Lstat(filepath.Join(Dir(stateDir), expired, "files")); !os.IsNotExist(err) {
-		t.Errorf("kept the expired copies: %v", err)
-	}
-	if _, err := os.Lstat(filepath.Join(Dir(stateDir), expired, recordFile)); err != nil {
-		t.Errorf("deleted the record: %v", err)
-	}
-	if _, err := os.Lstat(filepath.Join(Dir(stateDir), recent, "files/x")); err != nil {
-		t.Errorf("deleted recent copies: %v", err)
+}
+
+func TestARunsFirstEntryPrunesOnlyWhenTheDaysAreKnown(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		home := t.TempDir()
+		stateDir := filepath.Join(home, ".local/state/macelium")
+		old := time.Now().AddDate(0, 0, -100).Format(runName)
+		write(t, filepath.Join(Dir(stateDir), old, "files/x"), "x")
+		r := New(home, stateDir)
+		r.Days = func() (int, bool) { return 90, known }
+		write(t, filepath.Join(home, ".list"), "old")
+		if err := r.SaveFile(Change{Path: filepath.Join(home, ".list"), Effect: Edit, By: "test", Why: Followed}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Lstat(filepath.Join(Dir(stateDir), old, "files/x"))
+		if pruned := os.IsNotExist(err); pruned != known {
+			t.Errorf("days known %v: pruned %v", known, pruned)
+		}
 	}
 }
 

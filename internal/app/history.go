@@ -316,7 +316,10 @@ func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (
 		// Only restores kept one.
 		return history.Run{}, history.Copy{}, fmt.Errorf("only restores kept a copy of %s, which a run must be named to put back: %s", shown, strings.Join(had, ", "))
 	case expired:
-		return history.Run{}, history.Copy{}, fmt.Errorf("the copy of %s expired: copies are kept for %d days", shown, history.Days)
+		if days, ok := s.historyDays(); ok {
+			return history.Run{}, history.Copy{}, fmt.Errorf("the copy of %s expired: copies are kept for %d days (macelium config %s)", shown, days, historyDaysKey)
+		}
+		return history.Run{}, history.Copy{}, fmt.Errorf("the copy of %s expired", shown)
 	}
 	return history.Run{}, history.Copy{}, errors.New("macelium kept no copy of " + shown)
 }

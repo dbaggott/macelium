@@ -123,6 +123,7 @@ func newRoot() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Resolve()) },
 	}
 
+	var shared bool
 	config := &cobra.Command{
 		Use: "config", Short: "Show or change macelium's settings",
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
@@ -135,15 +136,16 @@ func newRoot() *cobra.Command {
 				}
 			}
 			var offered []string
-			for _, w := range app.ConfigCompletions(args) {
+			for _, w := range app.ConfigCompletions(args, shared) {
 				if strings.HasPrefix(w, toComplete) {
 					offered = append(offered, w)
 				}
 			}
 			return offered, cobra.ShellCompDirectiveNoFileComp
 		},
-		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Config(args)) },
+		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Config(args, shared)) },
 	}
+	config.Flags().BoolVar(&shared, "shared", false, "Set the setting for every Mac, in the state repo")
 
 	// A path is completed from the history's record, or else as a file.
 	recorded := func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

@@ -18,7 +18,7 @@ import (
 )
 
 // KnownContract is the newest manifest contract this macelium reads.
-const KnownContract = 1
+const KnownContract = sharedContract
 
 // Session is one run of a command: where it writes, the state repo it
 // found, its components, and the warnings it gives at its end.
@@ -51,6 +51,9 @@ type Session struct {
 	// repoName is stateRepoName's answer, once it has been worked out.
 	repoName                                       string
 	manifestFailed, newerContract, missingManifest bool
+	// shared is the state repo's settings for every Mac, once read
+	// (sharedSettings).
+	shared *sharedLayer
 	// The parts of the state repo the manifest names, each an absolute path
 	// that may not exist. A missing one skips its part.
 	stateBrewfile, stateSettings, stateApps, stateInitNotes string
@@ -109,12 +112,14 @@ func NewSession(sub, version string) *Session {
 	home := os.Getenv("HOME")
 	rec := history.New(home, stateDir(home))
 	rec.Command, rec.Version = sub, version
-	return &Session{
+	s := &Session{
 		Sub: sub, Version: version, Out: os.Stdout, Err: os.Stderr,
 		home: home, history: rec, tick: 5 * time.Second,
 		pick: term.Select, check: term.SelectMany, each: term.SelectEach, prompt: term.Prompt, hasTerminal: term.Usable,
 		components: newComponents(),
 	}
+	rec.Days = s.historyDays
+	return s
 }
 
 // child returns a copy of the session writing to w, as a subshell would

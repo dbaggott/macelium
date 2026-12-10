@@ -1,8 +1,8 @@
 // Package history keeps, for each run that changes the home folder, a record
 // of each path it changed, how and why, with a copy of what was at the path
 // before, in a folder of the run's own under macelium's state folder. A copy
-// stays only when what is at its path changed. Copies are deleted after Days
-// days, and the record after RecordDays.
+// stays only when what is at its path changed. Copies are deleted after the
+// days a Record's Days gives, and the record after RecordDays of those.
 package history
 
 import (
@@ -24,12 +24,13 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 )
 
-// Days is how many days copies are kept, and RecordDays how many a run's
-// record is.
-const (
-	Days       = 30
-	RecordDays = 365
-)
+// MinRecordDays is the fewest days a run's record is kept, however few its
+// copies are.
+const MinRecordDays = 365
+
+// RecordDays returns how many days a run's record is kept when its copies are
+// kept for days: never fewer, so the record lasts at least as long as they do.
+func RecordDays(days int) int { return max(MinRecordDays, days) }
 
 // runName is the name of a run's folder, as a time layout.
 const runName = "2006-01-02-150405"
@@ -44,6 +45,9 @@ type Record struct {
 	// as the run's record has them.
 	Command, Version string
 	Repo             Repo
+	// Days returns how many days copies are kept, or false when that can't be
+	// known, which skips the prune a run's first entry makes. Nil is false.
+	Days func() (int, bool)
 
 	// home is the home folder as given, and real with its symlinks followed.
 	home, real, dir string
@@ -196,7 +200,7 @@ func (r *Record) makeFolder() error {
 	if r.folder != "" {
 		return nil
 	}
-	folder, err := newRunFolder(r.dir)
+	folder, err := newRunFolder(r.dir, r.Days)
 	if err != nil {
 		return err
 	}
@@ -397,9 +401,9 @@ type runEnd struct {
 	status Status
 }
 
-// Prune deletes the copies of runs more than Days days before now, and the
-// runs' folders more than RecordDays days before, by their names.
-func Prune(stateDir string, now time.Time) error {
+// Prune deletes the copies of runs more than days days before now, and the
+// runs' folders more than RecordDays(days) days before, by their names.
+func Prune(stateDir string, now time.Time, days int) error {
 	dir := Dir(stateDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -410,21 +414,26 @@ func Prune(stateDir string, now time.Time) error {
 		made, err := time.ParseInLocation(runName, entry.Name(), time.Local)
 		switch {
 		case err != nil:
-		case made.Before(now.AddDate(0, 0, -RecordDays)):
+		case made.Before(now.AddDate(0, 0, -RecordDays(days))):
 			errs = append(errs, os.RemoveAll(filepath.Join(dir, entry.Name())))
-		case made.Before(now.AddDate(0, 0, -Days)):
+		case made.Before(now.AddDate(0, 0, -days)):
 			errs = append(errs, os.RemoveAll(filepath.Join(dir, entry.Name(), "files")))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// newRunFolder prunes dir, then makes a run's folder in it named for the time,
-// or for the next second no other run's is.
-func newRunFolder(dir string) (string, error) {
+// newRunFolder prunes dir, when days gives how many days copies are kept,
+// then makes a run's folder in it named for the time, or for the next second
+// no other run's is.
+func newRunFolder(dir string, days func() (int, bool)) (string, error) {
 	now := time.Now()
-	// resolve prunes too, and says when it can't.
-	_ = Prune(filepath.Dir(dir), now)
+	if days != nil {
+		// resolve prunes too, and says when it can't.
+		if n, ok := days(); ok {
+			_ = Prune(filepath.Dir(dir), now, n)
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", err
 	}

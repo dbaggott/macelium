@@ -226,7 +226,7 @@ test_history_restore_refuses_an_expired_copy() {
   rm -rf "$(replaced)/2026-12-08-153012/files"
   run history restore "~/.edited"
   assert_status 1
-  assert_contains "$err" "the copy of ~/.edited expired: copies are kept for 30 days"
+  assert_contains "$err" "the copy of ~/.edited expired: copies are kept for 180 days (macelium config history-days)"
 }
 
 test_history_lists_runs_in_the_order_they_started_whatever_their_names() {
@@ -265,4 +265,49 @@ test_history_restore_skips_a_restore_recorded_by_the_old_command() {
   run history restore "~/.edited"
   assert_status 0
   assert_file .edited 2026-12-08-153012
+}
+
+# Prints the name of a run started days ago.
+days_ago() { date -v-"$1"d +%Y-%m-%d-%H%M%S; }
+
+test_history_days_keeps_copies_and_records_that_long() {
+  mkdir -p "$HOME/.config/macelium"
+  echo "history-days 400" >"$HOME/.config/macelium/config"
+  local kept gone
+  kept=$(days_ago 380) gone=$(days_ago 402)
+  past_run "$kept" resolve "[$(changed .a replace asked true)]"
+  past_run "$gone" resolve "[$(changed .b replace asked true)]"
+  # A run's first entry prunes.
+  run config schedule every 2h
+  assert_status 0
+  [[ -e $(replaced)/$kept/files/.a ]] || fail "a copy 380 days old was deleted"
+  [[ ! -e $(replaced)/$gone ]] || fail "a run 402 days old was kept"
+
+  rm -rf "$(replaced)/$kept/files"
+  run history restore "~/.a"
+  assert_status 1
+  assert_contains "$err" "the copy of ~/.a expired: copies are kept for 400 days (macelium config history-days)"
+}
+
+test_history_days_deletes_no_copy_when_this_macs_history_days_line_is_bad() {
+  mkdir -p "$HOME/.config/macelium"
+  echo "history-days 400d" >"$HOME/.config/macelium/config"
+  local old
+  old=$(days_ago 200)
+  past_run "$old" resolve "[$(changed .a replace asked true)]"
+  run config schedule every 2h
+  assert_status 0
+  [[ -e $(replaced)/$old/files/.a ]] || fail "a copy 200 days old was deleted"
+}
+
+test_history_restore_deletes_no_copy_when_the_state_repos_history_days_cannot_be_read() {
+  make_state macelium.conf $'contract 3\nhistory-days 400\n'
+  chezmoi_config "$state"
+  local old
+  old=$(days_ago 200)
+  past_run "$old" resolve "[$(changed .a replace asked true)]"
+  echo now >"$HOME/.a"
+  run history restore "~/.a"
+  assert_status 0
+  [[ -e $(replaced)/$old/files/.a ]] || fail "a copy 200 days old was deleted"
 }

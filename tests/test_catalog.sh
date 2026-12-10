@@ -76,7 +76,8 @@ test_catalog_lists_the_users_files_then_the_built_in_ones() {
   assert_status 0
   [[ $(head -n 3 "$out") == $'Added by you:\n  ~/bin/backup.sh\nBuilt in:' ]] || fail "the user's files"
   run config
-  assert_says $'This Mac:\n  schedule  every 4h  (default)\n  ignored   0 items   (macelium config ignored)\nstate:\n  catalog   1 added   (macelium config catalog)'
+  assert_status 0
+  [[ $(head -n 7 "$out") == $'Settings:\n  schedule      every 4h  (default)\n  history-days  180       (default)\nThis Mac:\n  ignored       0 items   (macelium config ignored)\nstate:\n  catalog       1 added   (macelium config catalog)' ]] || fail "config: $(cat "$out")"
 }
 
 test_catalog_add_and_remove_push_the_list_alone() {
@@ -300,7 +301,9 @@ test_catalog_stops_at_a_path_that_looks_like_a_secret() {
 test_catalog_without_a_state_repo() {
   unset STUB_SOURCE_PATH
   run config
-  assert_says $'This Mac:\n  schedule  every 4h  (default)\n  ignored   0 items   (macelium config ignored)'
+  assert_status 0
+  [[ $(head -n 5 "$out") == $'Settings:\n  schedule      every 4h  (default)\n  history-days  180       (default)\nThis Mac:\n  ignored       0 items   (macelium config ignored)' ]] || fail "config: $(cat "$out")"
+  [[ $(sed -n 6p "$out") == "Fixed:" ]] || fail "config: $(cat "$out")"
   run config catalog
   assert_status 0
   [[ $(head -n 1 "$out") == "Built in:" ]] || fail "it does not start at the built-in files"

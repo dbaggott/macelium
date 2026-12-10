@@ -69,7 +69,9 @@ func (s *Session) resolve() int {
 	if err := s.reachRepo(); err != nil {
 		return s.stopBefore(err)
 	}
-	if err := history.Prune(s.stateDir(), time.Now()); err != nil {
+	if days, ok := s.historyDays(); !ok {
+		s.warn("could not delete old copies of replaced files: how many days to keep them can't be read")
+	} else if err := history.Prune(s.stateDir(), time.Now(), days); err != nil {
 		s.warn("could not delete old copies of replaced files: " + err.Error())
 	}
 	end := s.reconcile()

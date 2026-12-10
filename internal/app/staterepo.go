@@ -70,11 +70,11 @@ func validateStateFiles(root string, paths []string) error {
 			continue
 		}
 		switch abs {
-		case filepath.Clean(parts["brewfile"]):
+		case filepath.Clean(parts.paths["brewfile"]):
 			if err := brew.CheckEntries(abs); err != nil {
 				return err
 			}
-		case filepath.Clean(parts["settings"]):
+		case filepath.Clean(parts.paths["settings"]):
 			if _, why := settings.Load(abs, "", nil); why != "" {
 				return errors.New(why)
 			}
