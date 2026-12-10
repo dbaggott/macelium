@@ -52,14 +52,20 @@ func status(code int) error {
 func maxArgs(n int) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		if len(args) > n {
-			return unexpected(cmd.Name(), args[n])
+			return unexpected(name(cmd), args[n])
 		}
 		return nil
 	}
 }
 
 func session(cmd *cobra.Command) *app.Session {
-	return app.NewSession(cmd.Name(), Version)
+	return app.NewSession(name(cmd), Version)
+}
+
+// name returns the command's name after `macelium`, as its help and usage
+// name it: "" for macelium itself.
+func name(cmd *cobra.Command) string {
+	return strings.TrimPrefix(strings.TrimPrefix(cmd.CommandPath(), "macelium"), " ")
 }
 
 // newRoot returns macelium's command tree.
@@ -139,60 +145,70 @@ func newRoot() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Config(args)) },
 	}
 
-	// A path is completed as a file, and nothing else is.
-	paths := func(n int) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
-		return func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-			if len(args) < n {
-				return nil, cobra.ShellCompDirectiveDefault
-			}
+	// A path is completed from the history's record, or else as a file.
+	recorded := func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		if len(args) > 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
+		if paths := session(cmd).RecordedPaths(toComplete); len(paths) > 0 {
+			return paths, cobra.ShellCompDirectiveNoFileComp
+		}
+		return nil, cobra.ShellCompDirectiveDefault
 	}
 
 	history := &cobra.Command{
-		Use: "history", Short: "List what macelium changed in your home folder", Args: maxArgs(1),
-		ValidArgsFunction: paths(1),
+		Use: "history", Short: "See what macelium changed in your home folder, and put it back",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return &usageError{"history", "unknown command '" + args[0] + "'"}
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			printHelp(os.Stdout, "history")
+			return nil
+		},
+	}
+	local := &cobra.Command{
+		Use: "local", Short: "List what macelium changed in your home folder", Args: maxArgs(1),
+		ValidArgsFunction: recorded,
 		RunE:              func(cmd *cobra.Command, args []string) error { return status(session(cmd).History(args)) },
 	}
-
 	restore := &cobra.Command{
 		Use: "restore", Short: "Put back a file macelium changed",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
-				return &usageError{"restore", "no path given"}
+				return &usageError{"history restore", "no path given"}
 			}
 			return maxArgs(2)(cmd, args)
 		},
-		ValidArgsFunction: paths(1),
+		ValidArgsFunction: recorded,
 		RunE:              func(cmd *cobra.Command, args []string) error { return status(session(cmd).Restore(args)) },
 	}
+	history.AddCommand(local, restore)
 
 	help := &cobra.Command{
 		Use: "help", Short: "Show the help for macelium or one of its commands",
 		Args: func(cmd *cobra.Command, args []string) error {
-			if len(args) > 1 {
-				return unexpected("help", args[1])
+			if len(args) > 2 {
+				return unexpected("help", args[2])
 			}
-			if len(args) == 1 && synopsis(args[0]) == "" {
-				return &usageError{"help", "unknown command '" + args[0] + "'"}
+			if len(args) > 0 && synopsis(strings.Join(args, " ")) == "" {
+				return &usageError{"help", "unknown command '" + strings.Join(args, " ") + "'"}
 			}
 			return nil
 		},
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			var offered []string
-			for _, c := range commands {
-				if len(args) == 0 && strings.HasPrefix(c, toComplete) {
+			for _, c := range commands[strings.Join(args, " ")] {
+				if strings.HasPrefix(c, toComplete) {
 					offered = append(offered, c)
 				}
 			}
 			return offered, cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			name := ""
-			if len(args) > 0 {
-				name = args[0]
-			}
-			printHelp(os.Stdout, name)
+			printHelp(os.Stdout, strings.Join(args, " "))
 			return nil
 		},
 	}
@@ -210,23 +226,14 @@ func newRoot() *cobra.Command {
 			c.ValidArgsFunction = filesFor(c)
 		}
 	}
-	root.AddCommand(setup, diff, resolve, config, history, restore, help, guardScan)
+	root.AddCommand(setup, diff, resolve, config, history, help, guardScan)
 	if harnessCommands != nil {
 		root.AddCommand(harnessCommands()...)
 	}
 	root.SetHelpCommand(help)
-	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
-		name := cmd.Name()
-		if cmd == root {
-			name = ""
-		}
-		printHelp(os.Stdout, name)
-	})
+	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) { printHelp(os.Stdout, name(cmd)) })
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		name := cmd.Name()
-		if cmd == root {
-			name = ""
-		}
+		name := name(cmd)
 		msg := err.Error()
 		switch {
 		case strings.HasPrefix(msg, "unknown flag: "):

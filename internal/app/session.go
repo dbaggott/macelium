@@ -129,17 +129,34 @@ func (s *Session) child(w io.Writer) *Session {
 
 func (s *Session) stateDir() string { return stateDir(s.home) }
 
-func stateDir(home string) string { return filepath.Join(home, ".local/state/macelium") }
+// stateDir returns macelium's state folder, in the XDG state directory. The
+// XDG spec has a relative $XDG_STATE_HOME ignored.
+func stateDir(home string) string {
+	if dir := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "macelium")
+	}
+	return filepath.Join(home, ".local/state/macelium")
+}
 
 // withArgs adds args to the command the run's record names.
 func (s *Session) withArgs(args []string) {
 	s.history.Command = strings.Join(append([]string{s.Sub}, args...), " ")
 }
 
-// endHistory ends the run's record with how the run ended, says where the
-// copies the run kept are, if it kept any, and returns status. Every command
-// that can change a file in the home folder ends through it.
+// endHistory ends the run's record with how the run ended, points at the
+// history when the run kept copies, and returns status. Every command that
+// can change a file in the home folder ends through it, or, when it says what
+// it did itself, through endRecord.
 func (s *Session) endHistory(status int) int {
+	if copies := s.endRecord(status); copies.Files > 0 {
+		s.println("\n" + s.ui().Paint("(Run `macelium history` to see or recover replaced files.)", ui.Dim))
+	}
+	return status
+}
+
+// endRecord ends the run's record with how the run ended, and returns the
+// copies it kept, which the step log names.
+func (s *Session) endRecord(status int) history.Copies {
 	end := history.Status{State: history.Finished}
 	for _, r := range s.stepResults {
 		if r.result == "failed" {
@@ -154,17 +171,10 @@ func (s *Session) endHistory(status int) int {
 	if err != nil {
 		fmt.Fprintln(s.Err, "Warning: could not record what the run changed: "+err.Error())
 	}
-	if copies.Files == 0 {
-		return status
+	if copies.Files > 0 {
+		s.record(fmt.Sprintf("Copies kept: %d replaced or removed files, in %s", copies.Files, s.tilde(copies.Folder)))
 	}
-	what := "A copy of 1 replaced or removed file is"
-	if copies.Files > 1 {
-		what = fmt.Sprintf("Copies of %d replaced or removed files are", copies.Files)
-	}
-	line := fmt.Sprintf("%s in %s, for %d days.", what, s.tilde(copies.Folder), history.Days)
-	s.println("\n" + line + "\nSee macelium history.")
-	s.record(line)
-	return status
+	return copies
 }
 
 func (s *Session) printf(format string, a ...any) { fmt.Fprintf(s.Out, format, a...) }

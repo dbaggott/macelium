@@ -125,8 +125,9 @@ func Runs(stateDir string) ([]Run, error) {
 		}
 		runs = append(runs, run)
 	}
-	// Names sort as their times do.
-	slices.Reverse(runs)
+	// By when they started, which a name, in the time zone of its run,
+	// doesn't always sort as.
+	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
 	return runs, errors.Join(errs...)
 }
 
