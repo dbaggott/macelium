@@ -44,7 +44,7 @@ assert_refuses() {
   snapshot
   run config catalog "$@"
   assert_status 1
-  assert_contains "$err" "macelium config: $text"
+  assert_contains "$err" "macelium config catalog: $text"
   [[ ! -s $out ]] || fail "printed to stdout"
   [[ $(at_now) == "$before" ]] || fail "changed: $before"$'\n'"to: $(at_now)"
 }
@@ -77,7 +77,8 @@ test_catalog_lists_the_users_files_then_the_built_in_ones() {
   [[ $(head -n 3 "$out") == $'Added by you:\n  ~/bin/backup.sh\nBuilt in:' ]] || fail "the user's files"
   run config
   assert_status 0
-  [[ $(head -n 7 "$out") == $'Settings:\n  schedule      every 4h  (default)\n  history-days  180       (default)\nThis Mac:\n  ignored       0 items   (macelium config ignored)\nstate:\n  catalog       1 added   (macelium config catalog)' ]] || fail "config: $(cat "$out")"
+  assert_contains "$out" $'Lists\n  Ignored on this Mac   0 items   macelium config ignored\n  Catalog in state      1 added   macelium config catalog\n'
+
 }
 
 test_catalog_add_and_remove_push_the_list_alone() {
@@ -162,9 +163,9 @@ test_catalog_refusals_change_nothing() {
   assert_refuses '"~/a\nb" can'"'"'t be added: its path has a tab, a line break, or a space at its start or end.' add "~/a"$'\n'b
   assert_refuses '~/.zshrc is built in, so it can'"'"'t be removed. To ignore it on this Mac, run `macelium resolve`.' remove "~/.zshrc"
   assert_refuses "~/.foo isn't in the catalog." remove "~/.foo"
-  assert_refuses "catalog takes add <path> or remove <path>, not 'list'" list
-  assert_refuses "catalog add takes one path." add
-  assert_refuses "catalog remove takes one path." remove a b
+  assert_refuses "unknown command 'list': catalog takes add <path> or remove <path>" list
+  assert_refuses "add takes one path." add
+  assert_refuses "remove takes one path." remove a b
 }
 
 # Takes where to move the checkout to, and has chezmoi name it there.
@@ -281,7 +282,7 @@ test_catalog_changes_nothing_when_offline_or_the_list_has_edits() {
   mv "$sandbox/state.git" "$sandbox/away.git"
   run config catalog add "~/.foo"
   assert_status 1
-  assert_contains "$err" "macelium config: couldn't fetch state, so nothing was changed."
+  assert_contains "$err" "macelium config catalog: couldn't fetch state, so nothing was changed."
   mv "$sandbox/away.git" "$sandbox/state.git"
   echo 'added ~/.byhand' >>"$state/.macelium-catalog"
   assert_refuses "nothing was changed." add "~/.foo"
@@ -302,8 +303,8 @@ test_catalog_without_a_state_repo() {
   unset STUB_SOURCE_PATH
   run config
   assert_status 0
-  [[ $(head -n 5 "$out") == $'Settings:\n  schedule      every 4h  (default)\n  history-days  180       (default)\nThis Mac:\n  ignored       0 items   (macelium config ignored)' ]] || fail "config: $(cat "$out")"
-  [[ $(sed -n 6p "$out") == "Fixed:" ]] || fail "config: $(cat "$out")"
+  assert_contains "$out" $'Lists\n  Ignored on this Mac   0 items   macelium config ignored\n\nWhere macelium keeps things'
+  assert_not_contains "$out" "Catalog"
   run config catalog
   assert_status 0
   [[ $(head -n 1 "$out") == "Built in:" ]] || fail "it does not start at the built-in files"
@@ -311,20 +312,20 @@ test_catalog_without_a_state_repo() {
   for change in add remove; do
     run config catalog "$change" "~/.foo"
     assert_status 1
-    assert_contains "$err" 'macelium config: macelium isn'"'"'t set up: no state repo on this Mac. Run `macelium setup`.'
+    assert_contains "$err" 'macelium config catalog: macelium isn'"'"'t set up: no state repo on this Mac. Run `macelium setup`.'
   done
 }
 
 test_catalog_with_the_state_repo_gone_says_why() {
   chezmoi_config "$sandbox/gone"
-  local why="macelium config: checkout not found: \`git -C $sandbox/gone rev-parse --show-toplevel\` exited 128:"
+  local why="checkout not found: \`git -C $sandbox/gone rev-parse --show-toplevel\` exited 128:"
   run config
   assert_status 1
-  assert_contains "$out" "This Mac:"
-  assert_contains "$err" "$why"
+  assert_contains "$out" "Ignored on this Mac"
+  assert_contains "$err" "macelium config: $why"
   run config catalog
   assert_status 1
-  assert_contains "$err" "$why"
+  assert_contains "$err" "macelium config catalog: $why"
   [[ ! -s $out ]] || fail "it lists the catalog"
 }
 
@@ -340,7 +341,7 @@ test_catalog_on_a_newer_contract_refuses_as_diff_does_and_offers_no_upgrade() {
     : >"$STUB_LOG"
     run_tty -- "$tool" config catalog "${change% *}" "${change#* }"
     assert_status 1
-    assert_contains "$out" "macelium config: ${refusal#macelium diff: }"
+    assert_contains "$out" "macelium config catalog: ${refusal#macelium diff: }"
     assert_not_contains "$out" "0.99.0"
     assert_not_contains "$STUB_LOG" "brew "
   done
@@ -353,7 +354,7 @@ test_catalog_says_why_it_asks_for_the_commits_author() {
   snapshot
   run_tty --after "Git name" "$eof" -- "$tool" config catalog add "~/.foo"
   assert_status 1
-  assert_order "$out" "macelium config: nothing was changed." "  The state repo's chezmoi data names no author for its commit: no answer"
+  assert_order "$out" "macelium config catalog: nothing was changed." "  The state repo's chezmoi data names no author for its commit: no answer"
   [[ $(at_now) == "$before" ]] || fail "it changed something"
   run_tty Bo bo@example.com -- "$tool" config catalog add "~/.foo"
   assert_status 0

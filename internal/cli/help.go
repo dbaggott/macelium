@@ -9,6 +9,7 @@ import (
 // commands its help lists, in its order.
 var commands = map[string][]string{
 	"":        {"setup", "diff", "resolve", "config", "history", "help"},
+	"config":  {"get", "set", "unset", "ignored", "catalog"},
 	"history": {"local", "restore"},
 }
 
@@ -25,7 +26,17 @@ func synopsis(command string) string {
 	case "resolve":
 		return "resolve"
 	case "config":
-		return "config [--shared] [<setting> [<value>]]"
+		return "config [<command>]"
+	case "config get":
+		return "config get <setting>"
+	case "config set":
+		return "config set <setting> <value> [--state-repo]"
+	case "config unset":
+		return "config unset <setting> [--state-repo]"
+	case "config ignored":
+		return "config ignored"
+	case "config catalog":
+		return "config catalog [add <path>|remove <path>]"
 	case "history":
 		return "history <command>"
 	case "history local":
@@ -96,7 +107,7 @@ Options:
               notification saying what is wrong and what to run when the
               exit status is not 0, unless the only check that failed is the
               state repo's git fetch, as when offline. Only when a check is
-              due on this Mac's schedule (macelium config schedule):
+              due on this Mac's schedule (macelium config get schedule):
               otherwise it prints nothing and exits 0. Records when it ran,
               unless only the fetch failed. The notification comes from
               Macelium: turn those on or off in System Settings >
@@ -114,42 +125,74 @@ removes nothing you didn't choose to remove. It needs a terminal.
 Options:
   -h, --help  Show this help
 `,
-	"config": `Show or change macelium's settings. With no arguments, list each setting
-with its value and where the value comes from, how much this Mac ignores, how
-many files you added to the catalog, which is in the state repo, and where
-macelium keeps things, which no setting changes.
+	"config": `Show macelium's settings, and change them. With no command, list each
+setting's value in effect and what this Mac, the state repo and macelium
+itself set it to, the lists config keeps, and where macelium keeps things,
+which nothing changes. A bad line in this Mac's settings file is reported,
+and exits 1.
 
 A setting's value is this Mac's own, kept in ~/.config/macelium/config, else
-the state repo's, kept in its macelium.conf for every Mac, else its default.
-With <setting>, show that one; with <value> too, set it on this Mac, or with
-default, remove it from this Mac's file so it takes the state repo's value or
-the default. A bad line in the file is reported, and exits 1 unless a value
-was set.
+the state repo's, kept in its macelium.conf, else macelium's built-in one.
 
-With --shared, <setting> and <value> set it for every Mac: macelium.conf is
-committed and pushed, and a Mac that sets its own value keeps it. default
-removes it from macelium.conf. The first setting written there needs every
-Mac to have a macelium that reads it.
+Commands:
+  get      Show a setting, and where its value comes from
+  set      Set a setting on this Mac, or in the state repo
+  unset    Remove a setting from this Mac, or from the state repo
+  ignored  List what this Mac ignores, and stop ignoring some of it
+  catalog  List the files macelium looks for, and add or remove your own
 
 Settings:
   schedule      When the background drift check runs: every <N>h, N from 1
-                to 24, or daily <H>, H from 0 to 23 in local time. Default
+                to 24, or daily <H>, H from 0 to 23 in local time. Built in:
                 every 4h. A Mac that slept through checks runs one when it
                 wakes.
   history-days  How many days copies of replaced files are kept, up to
-                36500. Default 180. The record of each run is kept as long,
-                and at least 365 days.
+                36500. Built in: 180. The record of each run is kept as
+                long, and at least 365 days.
 
-macelium config ignored lists what this Mac ignores, kept in
-~/.config/macelium/ignored, and the tools mise's config.local.toml disables.
-On a terminal it is a checklist: what you uncheck is shown again by diff and
-resolve.
+Options:
+  -h, --help  Show this help
+`,
+	"config get": `Show <setting>'s value in effect, and what this Mac, the state repo and
+macelium itself set it to. A bad line in this Mac's settings file is
+reported, and exits 1.
 
-The catalog is the files macelium looks for, to offer those the state repo
-lacks:
+Options:
+  -h, --help  Show this help
+`,
+	"config set": `Set <setting> to <value> on this Mac, in ~/.config/macelium/config, where
+it overrides the state repo's value. A bad line in the file is reported as a
+warning. macelium help config lists the settings and their values.
 
-  macelium config catalog                 List the files you added, and the
-                                          built-in ones
+With --state-repo, set it in the state repo's macelium.conf, then commit and
+push that. A Mac set up from the state repo takes it unless it sets its own.
+The first setting written there needs each of those Macs to have a macelium
+that reads it.
+
+Options:
+      --state-repo  Set it in the state repo's macelium.conf
+  -h, --help        Show this help
+`,
+	"config unset": `Remove <setting> from this Mac's ~/.config/macelium/config, so it takes the
+state repo's value, else macelium's built-in one.
+
+With --state-repo, remove it from the state repo's macelium.conf, then commit
+and push that.
+
+Options:
+      --state-repo  Remove it from the state repo's macelium.conf
+  -h, --help        Show this help
+`,
+	"config ignored": `List what this Mac ignores, kept in ~/.config/macelium/ignored, and the
+tools mise's config.local.toml disables. On a terminal it is a checklist:
+what you uncheck is shown again by diff and resolve.
+
+Options:
+  -h, --help  Show this help
+`,
+	"config catalog": `List the files macelium looks for, to offer those the state repo lacks:
+the ones you added, and the built-in ones.
+
   macelium config catalog add <path>      Add a file to the catalog, and stop
                                           ignoring it on this Mac
   macelium config catalog remove <path>   Remove one you added
@@ -161,8 +204,7 @@ catalog says. Once you have removed a file from both, resolve offers to remove
 it from each Mac that still has it.
 
 Options:
-      --shared  Set the setting for every Mac, in the state repo
-  -h, --help    Show this help
+  -h, --help  Show this help
 `,
 	"history": `See what macelium changed in your home folder, and put back what was
 there before.
@@ -179,7 +221,7 @@ first: each run's name, its command, and what it changed. With <path>, list
 each run that changed that file, how, who decided it, and whether a copy of
 what was there is kept.
 
-Copies are kept for the days macelium config history-days shows, and the
+Copies are kept for the days macelium config get history-days shows, and the
 record of each run for as long, and at least a year.
 
 Options:

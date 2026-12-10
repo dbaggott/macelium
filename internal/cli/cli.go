@@ -123,29 +123,109 @@ func newRoot() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Resolve()) },
 	}
 
-	var shared bool
 	config := &cobra.Command{
 		Use: "config", Short: "Show or change macelium's settings",
-		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-			if len(args) == 2 && args[0] == "catalog" {
-				switch args[1] {
-				case "add":
-					return nil, cobra.ShellCompDirectiveDefault
-				case "remove":
-					return session(cmd).CatalogEntries(toComplete), cobra.ShellCompDirectiveNoFileComp
-				}
+		Args: func(cmd *cobra.Command, args []string) error {
+			switch {
+			case len(args) == 0:
+				return nil
+			case app.IsSetting(args[0]):
+				return &usageError{"config", "'" + args[0] + "' is a setting: run `macelium config get " + args[0] +
+					"` to see it, or `macelium config set " + args[0] + " <value>` to change it"}
 			}
+			return &usageError{"config", "unknown command '" + args[0] + "'"}
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error { return status(session(cmd).ConfigList()) },
+	}
+	// A setting is completed, then the first word of its value as far as
+	// values is, which is 1 for a command that takes none.
+	settingArgs := func(values int) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+		return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			var offered []string
-			for _, w := range app.ConfigCompletions(args, shared) {
-				if strings.HasPrefix(w, toComplete) {
-					offered = append(offered, w)
+			if len(args) < values {
+				for _, w := range app.SettingCompletions(args) {
+					if strings.HasPrefix(w, toComplete) {
+						offered = append(offered, w)
+					}
 				}
 			}
 			return offered, cobra.ShellCompDirectiveNoFileComp
-		},
-		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Config(args, shared)) },
+		}
 	}
-	config.Flags().BoolVar(&shared, "shared", false, "Set the setting for every Mac, in the state repo")
+	// A setting, refused when missing, and naming it when it is not one is
+	// left to the command, which knows macelium.conf's declarations.
+	needSetting := func(command string) error {
+		return &usageError{command, "no setting given. The settings are: " + strings.Join(app.SettingKeys(), ", ")}
+	}
+	get := &cobra.Command{
+		Use: "get", Short: "Show a setting, and where its value comes from",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return needSetting("config get")
+			}
+			return maxArgs(1)(cmd, args)
+		},
+		ValidArgsFunction: settingArgs(1),
+		RunE:              func(cmd *cobra.Command, args []string) error { return status(session(cmd).ConfigGet(args[0])) },
+	}
+	var setInStateRepo, unsetInStateRepo bool
+	set := &cobra.Command{
+		Use: "set", Short: "Set a setting on this Mac, or in the state repo",
+		Args: func(cmd *cobra.Command, args []string) error {
+			switch len(args) {
+			case 0:
+				return needSetting("config set")
+			case 1:
+				return &usageError{"config set", "no value given for " + args[0]}
+			}
+			return nil
+		},
+		ValidArgsFunction: settingArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return status(session(cmd).ConfigSet(args[0], strings.Join(args[1:], " "), setInStateRepo))
+		},
+	}
+	set.Flags().BoolVar(&setInStateRepo, "state-repo", false, "Set it in the state repo's macelium.conf")
+	unset := &cobra.Command{
+		Use: "unset", Short: "Remove a setting from this Mac, or from the state repo",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return needSetting("config unset")
+			}
+			return maxArgs(1)(cmd, args)
+		},
+		ValidArgsFunction: settingArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return status(session(cmd).ConfigUnset(args[0], unsetInStateRepo))
+		},
+	}
+	unset.Flags().BoolVar(&unsetInStateRepo, "state-repo", false, "Remove it from the state repo's macelium.conf")
+	ignored := &cobra.Command{
+		Use: "ignored", Short: "List what this Mac ignores, and stop ignoring some of it", Args: maxArgs(0),
+		RunE: func(cmd *cobra.Command, _ []string) error { return status(session(cmd).ConfigIgnored()) },
+	}
+	catalog := &cobra.Command{
+		Use: "catalog", Short: "List the files macelium looks for, and add or remove your own",
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			switch {
+			case len(args) == 0:
+				var offered []string
+				for _, w := range []string{"add", "remove"} {
+					if strings.HasPrefix(w, toComplete) {
+						offered = append(offered, w)
+					}
+				}
+				return offered, cobra.ShellCompDirectiveNoFileComp
+			case len(args) == 1 && args[0] == "add":
+				return nil, cobra.ShellCompDirectiveDefault
+			case len(args) == 1 && args[0] == "remove":
+				return session(cmd).CatalogEntries(toComplete), cobra.ShellCompDirectiveNoFileComp
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		},
+		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).ConfigCatalog(args)) },
+	}
+	config.AddCommand(get, set, unset, ignored, catalog)
 
 	// A path is completed from the history's record, or else as a file.
 	recorded := func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

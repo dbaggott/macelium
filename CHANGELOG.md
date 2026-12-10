@@ -12,8 +12,23 @@ macelium refuses a state repo written to a newer contract than its own.
   `setup [<owner>/<repo>|<git URL>] [<path>]`, `diff [--notify]`, `resolve`
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
-- **2**: contract 1, and the manifest's settings for every Mac, a
-  `<setting> <value>` declaration each, for `schedule` and `history-days`.
+- **2**: contract 1, and the manifest's settings, a `<setting> <value>`
+  declaration each, for `schedule` and `history-days`.
+
+## 0.79.0
+
+- `macelium config` takes commands: `get <setting>`, `set <setting> <value>`
+  and `unset <setting>`, alongside `ignored` and `catalog`. `set` and `unset`
+  change this Mac's settings file, or with `--state-repo` the state repo's
+  `macelium.conf`, in place of `--shared`. `unset` replaces the value
+  `default`. `macelium config <setting>` says to use `get` or `set`.
+- `macelium config` lists the settings as a table: the value in effect, and
+  what this Mac, the state repo, by its name, and macelium itself (`Built
+  in`) set it to, with the commands that change them. Then the lists, and
+  where macelium keeps things, which can't be changed.
+- `set` and `unset` say what they changed, and no longer point at
+  `macelium history`. The commit to the state repo is `macelium: set
+  <setting> to <value>` or `macelium: remove <setting>`.
 
 ## 0.78.0
 

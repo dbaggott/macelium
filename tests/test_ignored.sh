@@ -145,10 +145,10 @@ test_config_ignored_without_a_terminal_lists_every_kind() {
   [[ $(cat "$out") == "$each_label" ]] || fail "config ignored: $(cat "$out")"
   run config
   assert_status 0
-  assert_contains "$out" "ignored       10 items  (macelium config ignored)"
+  assert_contains "$out" "  Ignored on this Mac   10 items   macelium config ignored"
   run config ignored x
   assert_status 1
-  assert_contains "$err" "macelium config: ignored takes no value"
+  assert_contains "$err" "macelium config ignored: unexpected argument 'x'"
 }
 
 test_config_ignored_lists_the_record_when_it_cannot_read_mises() {
