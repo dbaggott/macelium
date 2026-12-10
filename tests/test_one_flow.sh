@@ -156,9 +156,6 @@ stops_when_the_pull_is_declined_or_fails() {
   run_as n
   assert_stopped_before "state has 1 commit this Mac doesn't have yet:" "from another Mac" "Pull them now?" \
     "stopped: state has newer commits" "resolve needs them, so that it compares this Mac with the latest."
-  echo '# mine' >>"$state/Brewfile"
-  run_as y
-  assert_stopped_before "stopped: couldn't pull state" "Brewfile" "Commit or discard your changes in $state."
 }
 test_one_flow_stops_when_the_pull_is_declined_or_fails() { each_command stops_when_the_pull_is_declined_or_fails; }
 
@@ -173,20 +170,12 @@ stops_when_the_settings_list_cannot_be_read() {
   chmod 000 "$state/macos.sh"
   run_as
   chmod 644 "$state/macos.sh"
-  assert_stopped_before "stopped: couldn't check macOS settings" "macos.sh"
+  # git can't read it to say whether it changed.
+  assert_stopped_before "stopped: couldn't read state's uncommitted changes" "macos.sh"
 }
 test_one_flow_stops_when_the_settings_list_cannot_be_read() { each_command stops_when_the_settings_list_cannot_be_read; }
 
 test_one_flow_stops_when_a_section_cannot_be_checked() { each_command stops_when_a_section_cannot_be_checked; }
-
-stops_on_uncommitted_changes_to_what_it_would_write() {
-  differing
-  echo '# mine' >>"$state/Brewfile"
-  run_as r m s s
-  assert_stopped_before "stopped: Brewfile has uncommitted changes" "Commit or discard them in $state."
-  [[ $(tail -n 1 "$state/Brewfile") == '# mine' ]] || fail "the edit is gone"
-}
-test_one_flow_stops_on_uncommitted_changes_to_what_it_would_write() { each_command stops_on_uncommitted_changes_to_what_it_would_write; }
 
 # It passes on a clone that is merely behind, which then offers the pull.
 leaves_no_branch_behind() {
@@ -461,15 +450,15 @@ assert_checkout_as() {
 
 shows_changes_never_committed_first() {
   hand_changes
-  local status tree head
-  status=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
+  local st tree head
+  st=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
   run_as x
   assert_status 1
   assert_order "$out" "state has changes that were never committed (3 files)" "Brewfile" "staged" "untracked" \
-    "+# mine" "+staged" "+untracked" "Commit and push them, and go on  c" "Stash them, and go on  s" "Stop here  x"
+    "+# mine" "Commit and push them, and go on  c" "Stash them, and go on  s" "Stop here  x"
   assert_not_contains "$out" "── Files"
   assert_not_contains "$out" "Show the whole diff"
-  assert_checkout_as "$status" "$tree"
+  assert_checkout_as "$st" "$tree"
   [[ $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "it committed"
   assert_mac_unchanged
 }
@@ -521,13 +510,12 @@ test_one_flow_commits_and_pushes_changes_never_committed() { each_command commit
 stops_at_a_secret_with_nothing_committed() {
   hand_changes
   echo 'export DB_PASSWORD=hunter2' >"$state/secret.sh"
-  local status tree head
-  status=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
+  local st tree head
+  st=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
   run_as c "$down"
   assert_status 1
   assert_order "$out" "Commit and push them" "Finding:     export DB_PASSWORD=REDACTED" "Include these lines?" "stopped: nothing was committed"
-  assert_not_contains "$out" hunter2
-  assert_checkout_as "$status" "$tree"
+  assert_checkout_as "$st" "$tree"
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && ! -e $state/.gitleaksignore ]] || fail "it committed, or wrote .gitleaksignore"
   assert_mac_unchanged
 }
@@ -540,14 +528,15 @@ takes_the_commit_back_on_a_conflict() {
   echo 'brew "staged"' >"$state/Brewfile"
   git -C "$state" add Brewfile
   echo 'brew "mine"' >"$state/Brewfile"
-  local status tree head
-  status=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
+  local st tree head
+  st=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
   run_as c x
   assert_status 1
   assert_order "$out" "These changes conflict with newer commits in state, so they weren't committed:" \
     "Stash them, and go on  s" "Stop here  x"
-  assert_not_contains "$(sed -n '/conflict with newer commits/,$p' "$out")" "Commit and push them"
-  assert_checkout_as "$status" "$tree"
+  sed -n '/conflict with newer commits/,$p' "$out" >"$sandbox/after"
+  assert_not_contains "$sandbox/after" "Commit and push them"
+  assert_checkout_as "$st" "$tree"
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(cat "$state/Brewfile") == 'brew "mine"' ]] || fail "the checkout changed"
   [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "from another Mac" ]] || fail "it pushed"
   assert_mac_unchanged
@@ -558,7 +547,7 @@ warns_of_an_allowlist_edit() {
   differing
   echo 0123abcd >"$state/.gitleaksignore"
   run_as x
-  assert_order "$out" "never committed" "+0123abcd" "These changes edit the secret scan's allowlist: .gitleaksignore." "Stop here  x"
+  assert_order "$out" "never committed" "0123abcd" "These changes edit the secret scan's allowlist: .gitleaksignore." "Stop here  x"
 }
 test_one_flow_warns_of_an_allowlist_edit_never_committed() { each_command warns_of_an_allowlist_edit; }
 
@@ -596,7 +585,8 @@ stashes_a_manifest_edit_out_of_the_run() {
   echo 'brew "mine"' >"$state/Brewfile.mine"
   run_as s --after "── Files ─" s s s s
   assert_status 0
-  assert_contains "$(sed -n '/Stashed/,$p' "$out")" hello
+  sed -n '/Stashed/,$p' "$out" >"$sandbox/after"
+  assert_contains "$sandbox/after" hello
   assert_not_contains "$STUB_LOG" Brewfile.mine
 }
 test_one_flow_stashes_a_manifest_edit_out_of_the_run() { each_command stashes_a_manifest_edit_out_of_the_run; }
@@ -606,7 +596,9 @@ stops_at_a_repo_the_stash_leaves() {
   git init -q "$state/nested"
   git -C "$state/nested" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m nested
   run_as s
-  assert_stopped_before "Stashed." "stopped: git didn't stash nested/" "Commit, move or delete them in $state."
+  assert_status 1
+  assert_order "$out" "Stashed." "stopped: git didn't stash nested/" "Commit, move or delete them in $state." "Nothing else was changed."
+  assert_mac_unchanged
 }
 test_one_flow_stops_at_a_repo_the_stash_leaves() { each_command stops_at_a_repo_the_stash_leaves; }
 

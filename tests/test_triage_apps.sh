@@ -222,10 +222,13 @@ test_triage_apps_leaves_the_output_of_adopt_on_the_terminal_and_gives_it_no_list
   assert_not_contains "$out" "Wrote "
 }
 
+# The check edits the file, as an edit made while resolve runs would, after
+# the changes never committed are settled.
 test_triage_apps_refuses_to_adopt_for_all_macs_over_an_uncommitted_change() {
-  adopting_app
+  apps_state apps/one/check $'echo edited >config/one\nprintf \'thing\\tthe thing differs\\n\'\nexit 2\n' \
+    apps/one/adopt $'echo "adopt $1 in $PWD with $MACELIUM_REPO" >>"$STUB_LOG"\necho mine >config/one\n' \
+    config/one $'shared\n'
   export_author
-  echo edited >"$state/config/one"
   run_tty m -- "$tool" resolve
   assert_status 1
   assert_order "$out" "stopped: config/one has uncommitted changes" "Commit or discard them in $state."

@@ -44,6 +44,9 @@ test_hooks_rerun_after_a_watched_file_changes() {
   run diff
   assert_status 2
   assert_contains "$out" "run one (a hook, or a file one watches, changed since they last ran)"
+  # resolve works from what is committed.
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am second
+  git -C "$state" push -q
   run_tty r y -- "$tool" resolve
   assert_status 0
   [[ $(hook_runs) == 2 ]] || fail "hook ran $(hook_runs) times, expected 2"

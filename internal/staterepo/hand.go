@@ -39,7 +39,7 @@ func FindHandChanges(root string) (*HandChanges, error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	git := func(args ...string) (string, error) {
-		cmd := run.Command("git", append([]string{"-C", root}, args...)...)
+		cmd := run.Command("git", append([]string{"--literal-pathspecs", "-C", root}, args...)...)
 		cmd.Env = append(os.Environ(), "GIT_INDEX_FILE="+filepath.Join(dir, "index"))
 		var out, errs bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errs
@@ -51,7 +51,9 @@ func FindHandChanges(root string) (*HandChanges, error) {
 	if _, err := git("read-tree", "HEAD"); err != nil {
 		return nil, err
 	}
-	if _, err := git("add", "-A"); err != nil {
+	// Only the changed paths, which leaves unchanged files unread. Each is in
+	// HEAD's index or the working tree, so git add stages a deletion too.
+	if _, err := git(append([]string{"add", "--"}, paths...)...); err != nil {
 		return nil, err
 	}
 	tree, err := git("write-tree")
@@ -78,7 +80,10 @@ func (h *HandChanges) Show(p ui.Printer, limit int) bool { return showFiles(p, h
 func (h *HandChanges) Allowlist() []string { return allowlistChanges(h.Files) }
 
 // IndexCopy is a copy of a checkout's index, which Restore puts back.
-type IndexCopy struct{ index, copy string }
+type IndexCopy struct {
+	index, copy string
+	dropped     bool
+}
 
 // CopyIndex copies the index of the checkout at root.
 func CopyIndex(root string) (*IndexCopy, error) {
@@ -105,6 +110,9 @@ func CopyIndex(root string) (*IndexCopy, error) {
 
 // Restore puts the index back as it was copied, then removes the copy.
 func (c *IndexCopy) Restore() error {
+	if c.dropped {
+		return nil
+	}
 	if c.copy == "" {
 		if err := os.Remove(c.index); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -122,11 +130,12 @@ func (c *IndexCopy) Restore() error {
 	return nil
 }
 
-// Drop removes the copy.
+// Drop removes the copy, after which Restore does nothing.
 func (c *IndexCopy) Drop() {
 	if c.copy != "" {
 		_ = os.Remove(c.copy)
 	}
+	c.dropped = true
 }
 
 // TakeBack takes the checkout at root back to commit was, keeping its files

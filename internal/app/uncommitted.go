@@ -150,7 +150,7 @@ func (s *Session) commitHand(h *staterepo.HandChanges, review *staterepo.Review)
 		case readErr == nil:
 			err = os.WriteFile(allowlist, before, 0o644)
 		}
-		return errors.Join(err, index.Restore())
+		return err
 	}
 	cs, err := staterepo.OpenBehind(s.changeSetUI(), s.repo)
 	if err != nil {
@@ -162,7 +162,7 @@ func (s *Session) commitHand(h *staterepo.HandChanges, review *staterepo.Review)
 		Resume: "run macelium resolve again",
 	})
 	if err != nil {
-		return stop(errors.Join(err, putBack()))
+		return stop(errors.Join(err, putBack(), index.Restore()))
 	}
 	s.checkoutMoved = true
 	s.record("Committed the changes never committed")
