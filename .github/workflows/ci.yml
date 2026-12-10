@@ -134,6 +134,14 @@ jobs:
       - name: Build macelium
         run: make build
 
+      # The example's Brewfile installs the tap's macelium, and the guard
+      # hooks run the macelium on PATH, so this branch's goes first.
+      - name: Put this branch's macelium first on PATH
+        run: |
+          mkdir -p "$RUNNER_TEMP/branch-bin"
+          ln -s "$GITHUB_WORKSPACE/macelium" "$RUNNER_TEMP/branch-bin/macelium"
+          echo "$RUNNER_TEMP/branch-bin" >>"$GITHUB_PATH"
+
       # The steps below run the ./macelium built above.
       # setup needs a terminal and answers to its menus, so it runs under
       # .github/setup.exp, which updates it from the state repo. The example becomes a
