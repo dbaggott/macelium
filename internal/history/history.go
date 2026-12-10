@@ -1,10 +1,12 @@
-// Package history keeps, for each run, a copy of what was at each path in the
-// home folder before the run changed it, in a folder of the run's own under
-// macelium's state folder. A copy stays only when what is at its path changed.
-// Copies are deleted after Days days.
+// Package history keeps, for each run that changes the home folder, a record
+// of each path it changed, how and why, with a copy of what was at the path
+// before, in a folder of the run's own under macelium's state folder. A copy
+// stays only when what is at its path changed. Copies are deleted after Days
+// days, and the record after RecordDays.
 package history
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,10 +20,16 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/dbaggott/macelium/internal/paths"
 )
 
-// Days is how many days copies are kept.
-const Days = 30
+// Days is how many days copies are kept, and RecordDays how many a run's
+// record is.
+const (
+	Days       = 30
+	RecordDays = 365
+)
 
 // runName is the name of a run's folder, as a time layout.
 const runName = "2006-01-02-150405"
@@ -30,24 +38,41 @@ const runName = "2006-01-02-150405"
 // folder.
 func Dir(stateDir string) string { return filepath.Join(stateDir, "history") }
 
-// Record is one run's copies.
+// Record is one run's record and copies.
 type Record struct {
+	// Command and Version are the run's, and Repo the state repo's commits,
+	// as the run's record has them.
+	Command, Version string
+	Repo             Repo
+
 	// home is the home folder as given, and real with its symlinks followed.
 	home, real, dir string
-	// folder is the run's, once something is saved; saved are the paths
-	// copied into its files folder.
-	folder string
-	saved  []string
+	started         time.Time
+	// folder is the run's, once it has an entry; saved are the paths copied
+	// into its files folder.
+	folder  string
+	saved   []string
+	entries []Entry
+	// err is why the record could not be written since End last returned.
+	err error
 }
 
-// New returns the record of a run whose home folder is home, keeping its
-// copies in stateDir.
+// New returns the record of a run whose home folder is home, keeping it in
+// stateDir.
 func New(home, stateDir string) *Record {
 	real, err := filepath.EvalSymlinks(home)
 	if err != nil {
 		real = home
 	}
-	return &Record{home: home, real: real, dir: Dir(stateDir)}
+	return &Record{home: home, real: real, dir: Dir(stateDir), started: time.Now()}
+}
+
+// Change is what a writer is about to do at Path, and who it is and why.
+type Change struct {
+	Path   string
+	Effect Effect
+	By     string
+	Why    Why
 }
 
 // Unsaved are the paths whose copies could not be saved, and why.
@@ -76,31 +101,61 @@ func (u Unsaved) Err() error {
 	return errors.Join(errs...)
 }
 
-// Save copies what is at each of paths, before the caller changes it. Nothing
-// at a path, or a path outside the home folder, has nothing to save. A path
-// that this run already saved, or that is inside one it saved, was saved as
-// it was before the run changed it, so it isn't saved again. When the outer
-// one is a symlink, a path inside it is a file elsewhere, which stays. The
-// caller changes nothing that Unsaved names.
-func (r *Record) Save(paths ...string) Unsaved {
+// Save records each change as pending, with a copy of what is at its path,
+// before the caller makes it. A path with nothing at it is recorded as a
+// create, with nothing to copy. A path outside the home folder isn't
+// recorded. A path that this run already recorded, or that is inside one it
+// recorded, is as it was before the run changed it, so it isn't recorded
+// again. When the outer one is a symlink, a path inside it is a file
+// elsewhere, which stays. The caller changes nothing that Unsaved names.
+func (r *Record) Save(changes ...Change) Unsaved {
 	unsaved := Unsaved{home: r.home, why: map[string]error{}}
 	// Compared by their parts, a path's contents come right after it.
-	for _, path := range slices.SortedFunc(slices.Values(paths), func(a, b string) int {
-		return slices.Compare(strings.Split(a, "/"), strings.Split(b, "/"))
-	}) {
-		if !inside(path, r.home) || path == r.home || slices.ContainsFunc(r.saved, func(s string) bool { return inside(path, s) }) {
+	changes = slices.SortedFunc(slices.Values(changes), func(a, b Change) int {
+		return slices.Compare(strings.Split(a.Path, "/"), strings.Split(b.Path, "/"))
+	})
+	recorded := len(r.entries)
+	for _, c := range changes {
+		if !inside(c.Path, r.home) || c.Path == r.home || slices.ContainsFunc(r.entries, func(e Entry) bool { return inside(c.Path, r.path(e)) }) {
 			continue
 		}
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			continue
+		e := Entry{Path: strings.TrimPrefix(c.Path, r.home+"/"), Effect: c.Effect, By: c.By, Why: c.Why, Outcome: Pending}
+		if _, err := os.Lstat(c.Path); errors.Is(err, os.ErrNotExist) {
+			e.Effect = Create
+		} else if err := r.save(c.Path); err != nil {
+			unsaved.why[c.Path] = err
+			e.Outcome, e.Reason = Left, "no copy could be saved: "+err.Error()
+		} else {
+			e.Copy = true
+			r.saved = append(r.saved, c.Path)
 		}
-		if err := r.save(path); err != nil {
-			unsaved.why[path] = err
-			continue
+		r.entries = append(r.entries, e)
+	}
+	if len(r.entries) == recorded {
+		return unsaved
+	}
+	// A change goes ahead only once its entry is on disk.
+	if err := r.write(nil); err != nil {
+		for _, e := range r.entries[recorded:] {
+			if unsaved.why[r.path(e)] == nil {
+				unsaved.why[r.path(e)] = fmt.Errorf("the run's record could not be written: %w", err)
+			}
 		}
-		r.saved = append(r.saved, path)
 	}
 	return unsaved
+}
+
+// Left records that the change at path was not made, for reason. A path the
+// run didn't record has nothing to update.
+func (r *Record) Left(path, reason string) {
+	i := slices.IndexFunc(r.entries, func(e Entry) bool { return r.path(e) == path })
+	if i < 0 {
+		return
+	}
+	r.entries[i].Outcome, r.entries[i].Reason = Left, reason
+	if err := r.write(nil); err != nil {
+		r.err = err
+	}
 }
 
 // save copies what is at path into the run's folder. On an error it leaves no
@@ -112,12 +167,8 @@ func (r *Record) save(path string) error {
 	if slices.ContainsFunc(r.saved, func(s string) bool { return inside(s, path) }) {
 		return errors.New("this run already saved part of it, and has changed it since")
 	}
-	if r.folder == "" {
-		folder, err := newRunFolder(r.dir)
-		if err != nil {
-			return err
-		}
-		r.folder = folder
+	if err := r.makeFolder(); err != nil {
+		return err
 	}
 	to := r.copyOf(path)
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
@@ -129,18 +180,42 @@ func (r *Record) save(path string) error {
 	return nil
 }
 
-// SaveFile is Save for the file a write to path lands on, through any symlink
-// on the way. It returns why that could not be saved, or nil.
-func (r *Record) SaveFile(path string) error {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
-		// The home folder's own symlinks lead to its real path.
-		if rel, ok := strings.CutPrefix(real, r.real+"/"); ok {
-			path = filepath.Join(r.home, rel)
-		}
+// makeFolder makes the run's folder, if it has none yet.
+func (r *Record) makeFolder() error {
+	if r.folder != "" {
+		return nil
 	}
-	return r.Save(path).Err()
+	folder, err := newRunFolder(r.dir)
+	if err != nil {
+		return err
+	}
+	r.folder = folder
+	return nil
 }
+
+// SaveFile is Save for the file a write to c's path lands on, through any
+// symlink on the way. It returns why that could not be saved, or nil.
+func (r *Record) SaveFile(c Change) error {
+	c.Path = r.LandsOn(c.Path)
+	return r.Save(c).Err()
+}
+
+// LandsOn returns the file a write to path lands on, through any symlink on
+// the way, in the home folder as it is given where it is in it.
+func (r *Record) LandsOn(path string) string {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return path
+	}
+	// The home folder's own symlinks lead to its real path.
+	if rel, ok := strings.CutPrefix(real, r.real+"/"); ok {
+		return filepath.Join(r.home, rel)
+	}
+	return real
+}
+
+// path returns the path e is of.
+func (r *Record) path(e Entry) string { return filepath.Join(r.home, e.Path) }
 
 // copyOf returns where the copy of path is.
 func (r *Record) copyOf(path string) string {
@@ -154,38 +229,84 @@ type Copies struct {
 	Files  int
 }
 
-// End deletes each copy of what is still as it was, and a run folder left with
-// none, and returns what is kept. What is saved after it goes in a new folder.
-func (r *Record) End() (Copies, error) {
+// End settles each pending entry: changed when what is at its path changed,
+// left otherwise. It deletes the copy of what is still as it was, records
+// the run's end with status, and returns what is kept. What is saved after it
+// goes in a new folder.
+func (r *Record) End(status Status) (Copies, error) {
 	if r.folder == "" {
 		return Copies{}, nil
 	}
-	var errs []error
-	copies := Copies{Folder: filepath.Join(r.folder, "files")}
-	for _, path := range r.saved {
-		copy := r.copyOf(path)
-		if same(copy, path) {
-			errs = append(errs, os.RemoveAll(copy))
-			// And the folders made only to hold it.
-			dir := filepath.Dir(copy)
-			for dir != copies.Folder && os.Remove(dir) == nil {
-				dir = filepath.Dir(dir)
+	errs := []error{r.err}
+	files := filepath.Join(r.folder, "files")
+	copies := Copies{Folder: files}
+	for i := range r.entries {
+		e := &r.entries[i]
+		path := r.path(*e)
+		if !e.Copy {
+			if e.Outcome == Pending {
+				_, err := os.Lstat(path)
+				e.Outcome = map[bool]Outcome{true: Changed, false: Left}[err == nil]
 			}
 			continue
 		}
-		files, err := count(copy)
-		copies.Files += files
-		errs = append(errs, err)
+		copy := r.copyOf(path)
+		if !same(copy, path) {
+			if e.Outcome == Pending {
+				e.Outcome = Changed
+			}
+			n, err := count(copy)
+			copies.Files += n
+			errs = append(errs, err)
+			continue
+		}
+		if e.Outcome == Pending {
+			e.Outcome = Left
+		}
+		e.Copy = false
+		errs = append(errs, os.RemoveAll(copy))
+		// And the folders made only to hold it.
+		dir := filepath.Dir(copy)
+		for dir != r.folder && os.Remove(dir) == nil {
+			dir = filepath.Dir(dir)
+		}
 	}
+	ended := time.Now()
+	errs = append(errs, r.write(&runEnd{ended, status}))
 	if copies.Files == 0 {
-		errs = append(errs, os.RemoveAll(r.folder))
 		copies = Copies{}
 	}
-	r.folder, r.saved = "", nil
+	r.folder, r.saved, r.entries, r.err = "", nil, nil, nil
+	r.started = ended
 	return copies, errors.Join(errs...)
 }
 
-// Prune deletes the run folders more than Days days before now, by their names.
+// write writes the run's record, with its end once it has one.
+func (r *Record) write(end *runEnd) error {
+	if err := r.makeFolder(); err != nil {
+		return err
+	}
+	run := Run{
+		Command: r.Command, Version: r.Version, Started: r.started, Repo: r.Repo,
+		Entries: r.entries,
+	}
+	if end != nil {
+		run.Ended, run.Status = &end.at, &end.status
+	}
+	data, err := json.MarshalIndent(run, "", "  ")
+	if err != nil {
+		return err
+	}
+	return paths.WriteAtomic(filepath.Join(r.folder, recordFile), append(data, '\n'), 0o600)
+}
+
+type runEnd struct {
+	at     time.Time
+	status Status
+}
+
+// Prune deletes the copies of runs more than Days days before now, and the
+// runs' folders more than RecordDays days before, by their names.
 func Prune(stateDir string, now time.Time) error {
 	dir := Dir(stateDir)
 	entries, err := os.ReadDir(dir)
@@ -195,8 +316,12 @@ func Prune(stateDir string, now time.Time) error {
 	var errs []error
 	for _, entry := range entries {
 		made, err := time.ParseInLocation(runName, entry.Name(), time.Local)
-		if err == nil && made.Before(now.AddDate(0, 0, -Days)) {
+		switch {
+		case err != nil:
+		case made.Before(now.AddDate(0, 0, -RecordDays)):
 			errs = append(errs, os.RemoveAll(filepath.Join(dir, entry.Name())))
+		case made.Before(now.AddDate(0, 0, -Days)):
+			errs = append(errs, os.RemoveAll(filepath.Join(dir, entry.Name(), "files")))
 		}
 	}
 	return errors.Join(errs...)

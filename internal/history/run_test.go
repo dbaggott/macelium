@@ -1,0 +1,159 @@
+package history
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// onlyRun returns the one run with a record in home's state folder.
+func onlyRun(t *testing.T, home string) Run {
+	t.Helper()
+	runs, err := Runs(filepath.Join(home, ".local/state/macelium"))
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs %+v, %v", runs, err)
+	}
+	return runs[0]
+}
+
+func TestTheRecordHasAnEntryForEachChange(t *testing.T) {
+	r, home := newRecord(t)
+	r.Command, r.Version, r.Repo.Before = "resolve", "1.2.3", "abc"
+	replaced, removed, created := filepath.Join(home, ".replaced"), filepath.Join(home, ".removed"), filepath.Join(home, ".created")
+	write(t, replaced, "old")
+	write(t, removed, "old")
+	u := r.Save(
+		Change{Path: replaced, Effect: Replace, By: "dotfiles", Why: Asked},
+		Change{Path: removed, Effect: Remove, By: "dotfiles", Why: Followed},
+		Change{Path: created, Effect: Replace, By: "dotfiles", Why: Followed},
+	)
+	if u.Err() != nil {
+		t.Fatal(u.Err())
+	}
+	write(t, replaced, "new")
+	write(t, created, "new")
+	if err := os.Remove(removed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.End(Status{State: Finished}); err != nil {
+		t.Fatal(err)
+	}
+	run := onlyRun(t, home)
+	if run.Command != "resolve" || run.Version != "1.2.3" || run.Repo.Before != "abc" || run.Ended == nil || run.Status.State != Finished || run.Interrupted() || run.Failed() {
+		t.Errorf("the run is %+v", run)
+	}
+	want := []Entry{
+		{Path: ".created", Effect: Create, By: "dotfiles", Why: Followed, Outcome: Changed},
+		{Path: ".removed", Effect: Remove, By: "dotfiles", Why: Followed, Outcome: Changed, Copy: true},
+		{Path: ".replaced", Effect: Replace, By: "dotfiles", Why: Asked, Outcome: Changed, Copy: true},
+	}
+	if len(run.Entries) != len(want) {
+		t.Fatalf("the entries are %+v", run.Entries)
+	}
+	for i, e := range run.Entries {
+		if e != want[i] {
+			t.Errorf("entry %d is %+v, not %+v", i, e, want[i])
+		}
+	}
+}
+
+func TestARunThatOnlyCreatesHasARecordAndNoCopies(t *testing.T) {
+	r, home := newRecord(t)
+	created := filepath.Join(home, ".created")
+	r.Save(changes(created)...)
+	write(t, created, "new")
+	if copies, err := r.End(Status{State: Finished}); err != nil || copies != (Copies{}) {
+		t.Fatalf("kept %+v, %v", copies, err)
+	}
+	run := onlyRun(t, home)
+	if len(run.Entries) != 1 || run.Entries[0].Effect != Create || run.Entries[0].Outcome != Changed {
+		t.Errorf("the entries are %+v", run.Entries)
+	}
+	if _, err := os.Lstat(filepath.Join(run.folder, "files")); !os.IsNotExist(err) {
+		t.Errorf("made files/: %v", err)
+	}
+}
+
+func TestAKilledRunLeavesItsEntriesPending(t *testing.T) {
+	r, home := newRecord(t)
+	file := filepath.Join(home, ".file")
+	write(t, file, "old")
+	r.Save(changes(file)...)
+	// Killed here: End never runs.
+	run := onlyRun(t, home)
+	if !run.Interrupted() || run.Entries[0].Outcome != Pending || !run.Entries[0].Copy {
+		t.Errorf("the run is %+v", run)
+	}
+	if got := run.CopyOf(run.Entries[0], ".file"); got.Path == "" {
+		t.Errorf("no copy: %+v", got)
+	}
+}
+
+func TestASavedFileLeftForAReasonKeepsItsEntryAndNoCopy(t *testing.T) {
+	r, home := newRecord(t)
+	file := filepath.Join(home, ".file")
+	write(t, file, "old")
+	r.Save(changes(file)...)
+	r.Left(file, "chezmoi apply failed")
+	if _, err := r.End(Status{State: Failed, Failed: []string{"Write files"}}); err != nil {
+		t.Fatal(err)
+	}
+	run := onlyRun(t, home)
+	if e := run.Entries[0]; e.Outcome != Left || e.Reason != "chezmoi apply failed" || e.Copy {
+		t.Errorf("the entry is %+v", e)
+	}
+	if !run.Failed() || run.Interrupted() {
+		t.Errorf("the run is %+v", run)
+	}
+}
+
+func TestAnUnsavedPathIsLeftWithItsReason(t *testing.T) {
+	r, home := newRecord(t)
+	local := filepath.Join(home, ".local")
+	write(t, filepath.Join(local, "file"), "x")
+	if r.Save(changes(local)...).Err() == nil {
+		t.Fatal("saved the folder the copies are in")
+	}
+	r.End(Status{State: Finished})
+	if e := onlyRun(t, home).Entries[0]; e.Outcome != Left || e.Copy || e.Reason != "no copy could be saved: macelium keeps its copies inside it" {
+		t.Errorf("the entry is %+v", e)
+	}
+}
+
+func TestCopyOfAPathInsideASavedFolderOrSymlink(t *testing.T) {
+	r, home := newRecord(t)
+	dir, link := filepath.Join(home, ".config/app"), filepath.Join(home, ".nvim")
+	write(t, filepath.Join(dir, "a"), "a")
+	if err := os.Symlink("elsewhere", link); err != nil {
+		t.Fatal(err)
+	}
+	r.Save(changes(dir, link)...)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	r.End(Status{State: Finished})
+	run := onlyRun(t, home)
+	e, ok := run.Holding(".config/app/a")
+	if !ok || e.Path != ".config/app" {
+		t.Fatalf("held by %+v, %v", e, ok)
+	}
+	if got := run.CopyOf(e, ".config/app/a"); got.Path != filepath.Join(run.folder, "files/.config/app/a") {
+		t.Errorf("the copy is %+v", got)
+	}
+	if got := run.CopyOf(e, ".config/app/b"); got != (Copy{}) {
+		t.Errorf("a file the folder didn't hold has a copy: %+v", got)
+	}
+	e, _ = run.Holding(".nvim/init.lua")
+	if got := run.CopyOf(e, ".nvim/init.lua"); !got.Link {
+		t.Errorf("the copy is %+v", got)
+	}
+	if err := os.RemoveAll(filepath.Join(run.folder, "files")); err != nil {
+		t.Fatal(err)
+	}
+	if got := run.CopyOf(e, ".nvim"); !got.Expired {
+		t.Errorf("the copy is %+v", got)
+	}
+}
