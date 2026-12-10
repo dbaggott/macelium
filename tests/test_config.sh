@@ -317,7 +317,7 @@ test_config_shared_refuses_a_bad_value_or_no_value_and_changes_nothing() {
   before=$(git --git-dir="$sandbox/state.git" rev-parse HEAD)
   run config --shared history-days 0
   assert_status 1
-  assert_contains "$err" "macelium config: '0' is not a history-days: a whole number of days, at least 1"
+  assert_contains "$err" "macelium config: '0' is not a history-days: a whole number of days, from 1 to 36500"
   run config --shared history-days
   assert_status 1
   assert_contains "$err" "macelium config: --shared takes a setting and a value: schedule, history-days"

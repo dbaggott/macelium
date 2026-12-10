@@ -136,7 +136,7 @@ func newRoot() *cobra.Command {
 				}
 			}
 			var offered []string
-			for _, w := range app.ConfigCompletions(args) {
+			for _, w := range app.ConfigCompletions(args, shared) {
 				if strings.HasPrefix(w, toComplete) {
 					offered = append(offered, w)
 				}

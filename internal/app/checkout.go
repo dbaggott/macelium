@@ -32,14 +32,19 @@ import (
 // manifestDeclarations holds the declarations each contract takes, by
 // contract.
 var manifestDeclarations = map[int][]string{
-	1:              pathDeclarations,
+	baseContract:   pathDeclarations,
 	sharedContract: append(slices.Clone(pathDeclarations), settingKeys()...),
 }
 
 var pathDeclarations = []string{"contract", "brewfile", "settings", "apps", "init_notes"}
 
-// sharedContract is the first contract whose manifest takes settings.
-const sharedContract = 2
+// baseContract is the first contract, which a new state repo is written to
+// until it sets a setting; sharedContract is the first whose manifest takes
+// settings.
+const (
+	baseContract   = 1
+	sharedContract = 2
+)
 
 // manifest is what a checkout's macelium.conf declares: the state repo's
 // paths, by declaration, and the settings it sets for every Mac, by key.
@@ -187,7 +192,7 @@ func (s *Session) refuseForeignChezmoi() bool {
 func (s *Session) loadManifest(checkout string) bool {
 	m, err := readManifest(checkout)
 	if err != nil {
-		s.repoDetail = err.Error()
+		s.repoDetail, s.shared = err.Error(), nil
 		s.newerContract = errors.As(err, new(newerContractError))
 		s.missingManifest = errors.As(err, new(missingManifestError))
 		return false

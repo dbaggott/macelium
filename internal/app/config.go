@@ -43,17 +43,18 @@ func (s *Session) lastCheckFile() string {
 }
 
 // ConfigCompletions returns what completes a config command's next
-// argument, after args.
-func ConfigCompletions(args []string) []string {
+// argument, after args, with shared when it has --shared, which takes
+// settings alone.
+func ConfigCompletions(args []string, shared bool) []string {
 	var words []string
 	switch len(args) {
 	case 0:
-		for _, s := range configSettings {
-			words = append(words, s.Key)
+		words = settingKeys()
+		if !shared {
+			words = append(words, ignoredWord, catalogWord)
 		}
-		words = append(words, ignoredWord, catalogWord)
 	case 1:
-		if args[0] == catalogWord {
+		if args[0] == catalogWord && !shared {
 			return []string{addWord, removeWord}
 		}
 		for _, s := range configSettings {
@@ -115,7 +116,7 @@ func (s *Session) config(args []string, shared bool) int {
 		if slices.Contains(manifestDeclarations[KnownContract], key) {
 			s.printError(key + " is set for every Mac in macelium.conf in the state repo, not here")
 		} else {
-			s.printError("'" + key + "' is not a setting. The settings are: " + strings.Join(ConfigCompletions(nil), ", "))
+			s.printError("'" + key + "' is not a setting. The settings are: " + strings.Join(ConfigCompletions(nil, false), ", "))
 		}
 		return 1
 	}
@@ -133,12 +134,12 @@ func (s *Session) config(args []string, shared bool) int {
 		s.printError("could not write " + configName + ": " + err.Error())
 		return 1
 	}
-	s.printSettingLines(f, []localconfig.Setting{setting})
+	status := s.printSettingLines(f, []localconfig.Setting{setting})
 	for _, b := range f.Bad {
 		s.warn(badLine(b))
 	}
 	s.printWarnings()
-	return 0
+	return status
 }
 
 // printConfig prints every setting, how much this Mac ignores, then, with a

@@ -29,7 +29,7 @@ import (
 const MinRecordDays = 365
 
 // RecordDays returns how many days a run's record is kept when its copies are
-// kept for days: never fewer, so the record outlives its copies.
+// kept for days: never fewer, so the record lasts at least as long as they do.
 func RecordDays(days int) int { return max(MinRecordDays, days) }
 
 // runName is the name of a run's folder, as a time layout.

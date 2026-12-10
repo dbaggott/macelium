@@ -267,7 +267,7 @@ func TestPruneDeletesCopiesAfterTheDaysAndRecordsAfterTheRecordDays(t *testing.T
 	for _, days := range []int{30, 400} {
 		stateDir := t.TempDir()
 		now := time.Now()
-		gone, expired, recent := now.AddDate(0, 0, -RecordDays(days)-1).Format(runName), now.AddDate(0, 0, -days-1).Format(runName), now.AddDate(0, 0, -days+1).Format(runName)
+		gone, expired, recent := now.AddDate(0, 0, -RecordDays(days)-2).Format(runName), now.AddDate(0, 0, -days-1).Format(runName), now.AddDate(0, 0, -days+1).Format(runName)
 		for _, name := range []string{gone, expired, recent} {
 			write(t, filepath.Join(Dir(stateDir), name, "files/x"), "x")
 			write(t, filepath.Join(Dir(stateDir), name, recordFile), "{}")
@@ -278,8 +278,8 @@ func TestPruneDeletesCopiesAfterTheDaysAndRecordsAfterTheRecordDays(t *testing.T
 		runs, _ := os.ReadDir(Dir(stateDir))
 		want := []string{expired, recent}
 		if days > MinRecordDays {
-			// The record outlives its copies by a day at most, so the expired
-			// run is gone with its record.
+			// The record is kept as long as the copies, so the expired run is
+			// gone with its record.
 			want = []string{recent}
 		}
 		var got []string

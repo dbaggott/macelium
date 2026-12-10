@@ -61,11 +61,12 @@ func (s *Session) sharedSettings() (map[string]string, error) {
 }
 
 func (s *Session) readSharedSettings() (map[string]string, error) {
-	if s.chezmoiConfigFile() == "" {
-		return nil, nil
-	}
 	checkout, err := chezmoiCheckout()
-	if err != nil {
+	switch {
+	case err != nil && s.chezmoiConfigFile() == "":
+		// This Mac was never set up.
+		return nil, nil
+	case err != nil:
 		return nil, errors.New("checkout not found: " + err.Error())
 	}
 	m, err := readManifest(checkout)
@@ -110,11 +111,16 @@ func (s *Session) historyDays() (int, bool) {
 	return days, err == nil
 }
 
-// checkHistoryDays returns value as a number of days, at least 1.
+// maxHistoryDays is the most days history-days takes: a century, well
+// short of where a date that many days back overflows.
+const maxHistoryDays = 36500
+
+// checkHistoryDays returns value as a number of days, from 1 to
+// maxHistoryDays.
 func checkHistoryDays(value string) (string, error) {
 	days, err := strconv.Atoi(value)
-	if err != nil || days < 1 {
-		return value, errors.New("a whole number of days, at least 1")
+	if err != nil || days < 1 || days > maxHistoryDays {
+		return value, fmt.Errorf("a whole number of days, from 1 to %d", maxHistoryDays)
 	}
 	return strconv.Itoa(days), nil
 }
@@ -157,9 +163,6 @@ func (s *Session) setShared(key, value string) int {
 			s.printError(err.Error())
 			return 1
 		}
-		if raised {
-			s.println(fmt.Sprintf("macelium.conf now names contract %d, which takes settings: a Mac with an older macelium asks to upgrade it.", sharedContract))
-		}
 		change := "set " + key + " to " + value + " for every Mac"
 		if value == "" {
 			change = "remove " + key + " for every Mac"
@@ -171,66 +174,74 @@ func (s *Session) setShared(key, value string) int {
 			s.printError(s.repoDetail)
 			return 1
 		}
+		if raised {
+			s.println(fmt.Sprintf("macelium.conf now names contract %d, which takes settings: a Mac with an older macelium asks to upgrade it.", sharedContract))
+		}
 	}
 	f, err := localconfig.Read(s.configFile(), configSettings)
 	if err != nil {
 		s.printError("could not read " + configName + ": " + err.Error())
 		return 1
 	}
-	s.printSettingLines(f, []localconfig.Setting{setting})
+	status := s.printSettingLines(f, []localconfig.Setting{setting})
 	if _, set := f.Get(key); set {
 		s.println("This Mac's own value overrides it here. Run `macelium config " + key + " " + resetWord + "` to take it.")
 	}
-	return 0
+	return status
 }
 
 // withShared returns text, the manifest at path, with the setting key set to
 // value, or with value "" removed, and whether that raised its contract to
-// sharedContract, the first that takes settings.
+// sharedContract, the first that takes settings. Only a declaration's own
+// text changes, so what shares its line stays; one it removes takes its line
+// with it, which it refuses when anything but a comment shares that line.
 func withShared(path string, text []byte, key, value string) (string, bool, error) {
 	f, _, err := declare.Parse(path, text, manifestDeclarations[KnownContract])
 	if err != nil {
 		return "", false, errors.New(path + " does not parse: " + err.Error())
 	}
-	lines := strings.Split(strings.TrimSuffix(string(text), "\n"), "\n")
-	// The new text of the first line of each declaration it changes, ""
-	// for one it removes, and the further lines those take up.
-	replaced := map[int]string{}
-	dropped := map[int]bool{}
-	change := func(d declare.Declaration, line string) {
-		replaced[d.Line] = line
-		for n := d.Line + 1; n <= d.EndLine; n++ {
-			dropped[n] = true
-		}
+	type edit struct {
+		start, end int
+		to         string
 	}
+	var edits []edit
 	set, raised := value == "", false
 	for _, d := range f.Declarations {
+		// A statement's end takes in the ; that ends it.
+		d.End = d.Start + len(strings.TrimRight(string(text[d.Start:d.End]), "; \t"))
 		switch {
 		case d.Name == key && !set:
-			change(d, key+" "+value)
+			edits = append(edits, edit{d.Start, d.End, key + " " + value})
 			set = true
 		case d.Name == key:
-			change(d, "")
+			start := strings.LastIndexByte(string(text[:d.Start]), '\n') + 1
+			end := len(text)
+			if n := strings.IndexByte(string(text[d.End:]), '\n'); n >= 0 {
+				end = d.End + n + 1
+			}
+			before, after := strings.TrimSpace(string(text[start:d.Start])), strings.TrimSpace(string(text[d.End:end]))
+			if before != "" || after != "" && !strings.HasPrefix(after, "#") {
+				return "", false, fmt.Errorf("%s:%d holds more than %s: put it on a line of its own", path, d.Line, key)
+			}
+			edits = append(edits, edit{start, end, ""})
 		case d.Name == "contract" && value != "":
 			if n, err := strconv.Atoi(strings.Join(d.Args, " ")); err == nil && n < sharedContract {
-				change(d, fmt.Sprintf("contract %d", sharedContract))
+				edits = append(edits, edit{d.Start, d.End, fmt.Sprintf("contract %d", sharedContract)})
 				raised = true
 			}
 		}
 	}
-	var out []string
-	for i, line := range lines {
-		n := i + 1
-		switch new, ok := replaced[n]; {
-		case dropped[n], ok && new == "":
-		case ok:
-			out = append(out, new)
-		default:
-			out = append(out, line)
-		}
+	out := string(text)
+	// From the end, so each edit's offsets still hold.
+	for i := len(edits) - 1; i >= 0; i-- {
+		e := edits[i]
+		out = out[:e.start] + e.to + out[e.end:]
 	}
 	if !set {
-		out = append(out, key+" "+value)
+		if out != "" && !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		out += key + " " + value + "\n"
 	}
-	return strings.Join(out, "\n") + "\n", raised, nil
+	return out, raised, nil
 }

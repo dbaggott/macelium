@@ -118,11 +118,12 @@ test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers history '') == $'local\nrestore' ]] || fail "history: $(offers history '')"
   [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
     fail "setup me/state a-: not left to the shell's path completion"
-  [[ $(offers config '' | paste -sd ' ' -) == "schedule ignored catalog" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
+  [[ $(offers config '' | paste -sd ' ' -) == "schedule history-days ignored catalog" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
   [[ $(offers config schedule '' | paste -sd ' ' -) == "every daily default" && $(directive config schedule '') == :4 ]] ||
     fail "config schedule: $(offers config schedule '')"
   [[ $(offers config schedule d | paste -sd ' ' -) == "daily default" ]] || fail "config schedule d: $(offers config schedule d)"
   [[ -z $(offers config ignored '') ]] || fail "config ignored: $(offers config ignored '')"
+  [[ $(offers config --shared '' | paste -sd ' ' -) == "schedule history-days" ]] || fail "config --shared: $(offers config --shared '')"
   [[ -z $(offers config schedule every '') && $(directive config schedule every '') == :4 ]] ||
     fail "config schedule every: not left without completions"
 }
