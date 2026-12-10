@@ -113,7 +113,8 @@ test_diff_notify_checks_when_due_and_otherwise_prints_nothing() {
   run diff --notify
   assert_status 0
   [[ ! -s $out && ! -s $err ]] || fail "a tick with no check due printed"
-  [[ ! -s $STUB_LOG ]] || fail "a tick with no check due ran something: $(cat "$STUB_LOG")"
+  # The schedule may be the state repo's, so finding the checkout is all it runs.
+  [[ $(cat "$STUB_LOG") == "chezmoi source-path" ]] || fail "a tick with no check due ran more than the checkout lookup: $(cat "$STUB_LOG")"
 
   # every 4h less the slack.
   checked_ago 3H
