@@ -114,7 +114,9 @@ func TestAnUnsavedPathIsLeftWithItsReason(t *testing.T) {
 	if r.Save(changes(local)...).Err() == nil {
 		t.Fatal("saved the folder the copies are in")
 	}
-	r.End(Status{State: Finished})
+	if _, err := r.End(Status{State: Finished}); err != nil {
+		t.Fatal(err)
+	}
 	if e := onlyRun(t, home).Entries[0]; e.Outcome != Left || e.Copy || e.Reason != "no copy could be saved: macelium keeps its copies inside it" {
 		t.Errorf("the entry is %+v", e)
 	}
@@ -134,7 +136,9 @@ func TestCopyOfAPathInsideASavedFolderOrSymlink(t *testing.T) {
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
-	r.End(Status{State: Finished})
+	if _, err := r.End(Status{State: Finished}); err != nil {
+		t.Fatal(err)
+	}
 	run := onlyRun(t, home)
 	e, ok := run.Holding(".config/app/a")
 	if !ok || e.Path != ".config/app" {

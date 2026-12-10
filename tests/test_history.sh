@@ -137,7 +137,8 @@ test_history_of_a_path_lists_its_entries_including_inside_a_replaced_symlink() {
 test_history_restore_puts_back_a_file_a_symlink_and_a_folder() {
   mac home/dot_edited $'old\n'
   past_run 2026-12-08-153012 resolve "[$(changed .edited replace asked true), $(changed .link replace asked true), $(changed .dir replace asked true)]"
-  local files=$(replaced)/2026-12-08-153012/files
+  local files
+  files=$(replaced)/2026-12-08-153012/files
   chmod 640 "$files/.edited"
   rm "$files/.link" && ln -s elsewhere "$files/.link"
   rm "$files/.dir" && mkdir -p "$files/.dir/sub" && echo a >"$files/.dir/sub/a"
