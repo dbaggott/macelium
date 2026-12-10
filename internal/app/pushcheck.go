@@ -13,6 +13,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/forge"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/staterepo"
 )
 
 // forgeOf returns the forge a git URL is on, nil for none, and the repo's
@@ -73,8 +74,15 @@ func lowerFirst(s string) string {
 
 // reachRepo fetches the checkout's upstream, and checks that git, then its
 // forge, would take a push of the checkout's branch. Its error is the
-// problem to stop for.
+// problem to stop for. A checkout in the middle of a git operation, such as
+// a rebase, which detaches HEAD, is one too.
 func (s *Session) reachRepo() (err error) {
+	if op := staterepo.InProgress(s.repo); op != "" {
+		return &stopError{
+			first: s.stateRepoName() + " is in the middle of a " + op,
+			fix:   "Finish it with `git -C " + s.repo + " " + op + " --continue`, or abort it with `git -C " + s.repo + " " + op + " --abort`.",
+		}
+	}
 	s.withSpinner("Fetching the state repo", func() { err = s.reach() })
 	return err
 }

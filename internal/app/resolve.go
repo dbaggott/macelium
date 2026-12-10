@@ -103,12 +103,16 @@ type ending struct {
 }
 
 // reconcile brings this Mac and the state repo, once reached, in line. It
-// settles the commits never pushed and those the checkout lacks, offers a
+// settles the changes never committed, the commits never pushed and those
+// the checkout lacks, offers a
 // newer macelium and to regenerate a stale chezmoi config, then compares the
 // two and goes through what differs (triage). Nothing else changes before the go-ahead, and any problem found
 // before it stops the run. Then it carries out the decisions (execute).
 func (s *Session) reconcile() ending {
-	if status, ok := s.settleUnpushed(); !ok {
+	if status, ok := s.settleUncommitted(); !ok {
+		return ending{status: status, quit: s.unanswered}
+	}
+	if status, ok, _ := s.settleUnpushed(""); !ok {
 		return ending{status: status, quit: s.unanswered}
 	}
 	if err := s.updateCheckout(); err != nil {
@@ -187,16 +191,23 @@ func (s *Session) offerConfig() bool {
 }
 
 // settleUnpushed asks what to do with the commits the upstream lacks, if
-// any: push them, replayed on top of any it gained, undo them, or stop. ok is
-// false when the run stops, with its exit status.
-func (s *Session) settleUnpushed() (status int, ok bool) {
+// any: push them, replayed on top of any it gained, undo them, or stop. made
+// is the commit of changes made by hand this run just made, or "". When it
+// is the only one, it is pushed with no question, and when the commits can't
+// be replayed, they are left as they were and that is returned as the
+// conflict, with nothing said. ok is false when the run stops, with its
+// exit status.
+func (s *Session) settleUnpushed(made string) (status int, ok bool, c *conflict) {
 	u, err := staterepo.FindUnpushed(s.repo)
 	if err != nil {
-		return s.stopBefore(&stopError{first: "couldn't read " + s.stateRepoName() + "'s commits", detail: err.Error()}), false
+		return s.stopBefore(&stopError{first: "couldn't read " + s.stateRepoName() + "'s commits", detail: err.Error()}), false, nil
 	}
 	n := len(u.Commits)
 	if n == 0 {
-		return 0, true
+		return 0, true, nil
+	}
+	if made != "" && n == 1 {
+		return s.pushUnpushed(u, "it", made)
 	}
 	commits, were, them := "1 commit", "was", "it"
 	if n > 1 {
@@ -217,41 +228,60 @@ func (s *Session) settleUnpushed() (status int, ok bool) {
 	for {
 		i, ok := s.pickOrStop(term.Menu{Choices: choices, Default: term.NoDefault})
 		if !ok {
-			return 1, false
+			return 1, false, nil
 		}
 		s.record("Commits never pushed: " + choices[i].Label)
 		switch choices[i].Key {
 		case 'p':
-			if err := u.Replay(); err != nil {
-				s.println("\nCouldn't put " + them + " on top of " + s.stateRepoName() + "'s newer commits, so nothing was changed:")
-				s.println(component.Indent(err.Error()) + "\n")
+			status, ok, c := s.pushUnpushed(u, them, made)
+			if status == pushConflict {
 				choices = choices[1:]
 				continue
 			}
-			s.checkoutMoved = true
-			if err := u.Push(s.changeSetUI(), s.stateRepoName(), "run `macelium resolve` again"); err != nil {
-				return s.stopBefore(s.pushFailure(err)), false
-			}
-			s.recordPushed(s.repo)
-			// The fetch that found them predates the push.
-			s.runChecks(true, component.Checkout)
-			s.useMovedCheckout()
-			return 0, true
+			return status, ok, c
 		case 'u':
 			if err := u.Undo(); err != nil {
-				return s.stopBefore(&stopError{first: "couldn't undo " + them, detail: err.Error()}), false
+				return s.stopBefore(&stopError{first: "couldn't undo " + them, detail: err.Error()}), false, nil
 			}
 			for _, c := range u.Commits {
 				s.println("Undid " + c.ID)
 				s.record("Undid " + c.ID)
 			}
 			s.useMovedCheckout()
-			return 0, true
+			return 0, true, nil
 		}
 		s.println(s.nothingChanged())
 		s.recordEnd("Outcome: no changes made.")
-		return 1, false
+		return 1, false, nil
 	}
+}
+
+// pushConflict is pushUnpushed's status for commits that conflict, which it
+// has said, so that the question is asked again without Push.
+const pushConflict = -1
+
+// pushUnpushed replays the commits never pushed on top of any the upstream
+// gained, and pushes them. When they conflict, they are left as they were:
+// with made, the commit of changes made by hand, not "", that is returned
+// as the conflict; without, it says so and returns pushConflict.
+func (s *Session) pushUnpushed(u *staterepo.Unpushed, them, made string) (status int, ok bool, c *conflict) {
+	if err := u.Replay(); err != nil {
+		if made != "" {
+			return 1, false, &conflict{err: err, others: len(u.Commits) > 1}
+		}
+		s.println("\nCouldn't put " + them + " on top of " + s.stateRepoName() + "'s newer commits, so nothing was changed:")
+		s.println(component.Indent(err.Error()) + "\n")
+		return pushConflict, false, nil
+	}
+	s.checkoutMoved = true
+	if err := u.Push(s.changeSetUI(), s.stateRepoName(), "run `macelium resolve` again"); err != nil {
+		return s.stopBefore(s.pushFailure(err)), false, nil
+	}
+	s.recordPushed(s.repo)
+	// The fetch that found them predates the push.
+	s.runChecks(true, component.Checkout)
+	s.useMovedCheckout()
+	return 0, true, nil
 }
 
 // useMovedCheckout loads the manifest again, which what moved the checkout

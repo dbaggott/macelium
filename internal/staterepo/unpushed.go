@@ -10,8 +10,9 @@ import (
 	"github.com/dbaggott/macelium/internal/run"
 )
 
-// macTrailer is the trailer of every commit macelium makes: the Mac it came
-// from.
+// macTrailer is the trailer naming the Mac a commit came from, on every
+// commit macelium makes of its own changes. A commit of changes made by hand
+// lacks it, so that Undo is never offered for one.
 const macTrailer = "Macelium-Mac"
 
 // computerName returns this Mac's name, as System Settings shows it, else
