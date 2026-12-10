@@ -3,6 +3,7 @@
 package brew
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -1512,6 +1513,91 @@ func (c *Component) HoldBack(items []component.Item) {
 			c.held = append(c.held, checkEntry(item.Summary))
 		}
 	}
+}
+
+// UpgradedAnyway returns the formulae among held that Homebrew upgrades
+// anyway when brew bundle upgrades the formulae among upgrading, which their
+// place in the skip lists does not stop: a dependency older than the one a
+// formula's bottle was built with, and an outdated dependent. brew upgrade
+// --dry-run names both, and is asked only when upgrading and held each have
+// a formula. It does not name the dependencies a dependent it names needs
+// upgraded in turn. The dry run names a tap's formula by its full name, and
+// homebrew/core's by its short one (namedIn).
+func (c *Component) UpgradedAnyway(upgrading, held []component.Item) ([]component.Item, error) {
+	asked, back := formulae(upgrading), formulae(held)
+	if len(asked) == 0 || len(back) == 0 {
+		return nil, nil
+	}
+	argv := append([]string{"upgrade", "--dry-run", "--formula"}, asked...)
+	cmd := run.Command("brew", argv...)
+	// HOMEBREW_COLOR would color the headings even through a pipe.
+	cmd.Env = append(cmd.Environ(), "HOMEBREW_NO_COLOR=1")
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	if status := run.Status(cmd.Run()); status != 0 {
+		return nil, errors.New(run.Failure("brew "+strings.Join(argv, " "), strings.TrimRight(errs.String(), "\n"), status))
+	}
+	named := wouldUpgrade(out.String())
+	var anyway []component.Item
+	for _, item := range held {
+		if e := checkEntry(item.Summary); e.kind == "Formula" && namedIn(named, e.name) {
+			anyway = append(anyway, item)
+		}
+	}
+	return anyway, nil
+}
+
+// namedIn reports whether the formula a Brewfile names name is among the
+// names brew upgrade --dry-run gave: a homebrew/core formula by its short
+// name, a tap's by its full name. A short name also matches a tap's formula
+// of that name, which a Brewfile may write short when no core formula has it.
+func namedIn(named map[string]bool, name string) bool {
+	name = strings.TrimPrefix(name, "homebrew/core/")
+	if named[name] {
+		return true
+	}
+	if strings.Contains(name, "/") {
+		return false
+	}
+	for n := range named {
+		if strings.HasSuffix(n, "/"+name) {
+			return true
+		}
+	}
+	return false
+}
+
+// formulae are the names of the formulae among items.
+func formulae(items []component.Item) []string {
+	var names []string
+	for _, item := range items {
+		if e := checkEntry(item.Summary); e.kind == "Formula" {
+			names = append(names, e.name)
+		}
+	}
+	return names
+}
+
+// dryRunHeading is a heading of brew upgrade --dry-run's, such as
+// "==> Would upgrade 1 dependent", with its words after the arrow.
+var dryRunHeading = regexp.MustCompile(`^==>\s+(.*)$`)
+
+// wouldUpgrade returns the packages brew upgrade --dry-run names under its
+// "Would upgrade" headings, a row each, "<name> <old> -> <new>", with
+// spaces lining up its columns.
+func wouldUpgrade(out string) map[string]bool {
+	named := map[string]bool{}
+	upgrading := false
+	for _, line := range strings.Split(out, "\n") {
+		if m := dryRunHeading.FindStringSubmatch(line); m != nil {
+			upgrading = strings.HasPrefix(m[1], "Would upgrade")
+			continue
+		}
+		if f := strings.Fields(line); upgrading && len(f) >= 4 && f[2] == "->" {
+			named[f[0]] = true
+		}
+	}
+	return named
 }
 
 // selfName is macelium's formula's short name, which a Brewfile may write

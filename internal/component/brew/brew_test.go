@@ -147,3 +147,43 @@ func TestAnItemsNounIsItsEntrys(t *testing.T) {
 		}
 	}
 }
+
+func TestWouldUpgradeNamesOnlyTheRowsUnderAnUpgradeHeading(t *testing.T) {
+	out := strings.Join([]string{
+		"==> Would install 1 dependency:",
+		"zlib 1.3",
+		"==> Would upgrade 1 dependency:",
+		"acme/tap/widget 1.0 -> 1.1",
+		"==> Would upgrade 1 requested outdated package",
+		"hello           2.12 -> 2.13 (1MB)",
+		"==> Would upgrade 2 dependents",
+		"libgit2         1.9.7_2 -> 1.9.7_3 (2MB)",
+		"wget            1.24 -> 1.25",
+	}, "\n")
+	got := wouldUpgrade(out)
+	for _, name := range []string{"acme/tap/widget", "hello", "libgit2", "wget"} {
+		if !got[name] {
+			t.Errorf("wouldUpgrade does not name %s: %v", name, got)
+		}
+	}
+	if len(got) != 4 {
+		t.Errorf("wouldUpgrade = %v, want the 4 rows under upgrade headings", got)
+	}
+}
+
+// The dry run names a tap's formula by its full name and homebrew/core's by
+// its short one, so a held tap formula is not taken for a core one of the
+// same short name, and one a Brewfile names short matches its full name.
+// The dry run is asked for uncolored headings.
+func TestUpgradedAnywayMatchesTheNamesTheDryRunGives(t *testing.T) {
+	componenttest.Stub(t, "brew", `[ "$HOMEBREW_NO_COLOR" = 1 ] || exit 1
+printf '==> Would upgrade 3 dependencies:\njq 1.7 -> 1.8\nhello 2.12 -> 2.13\nacme/tap/widget 1.0 -> 1.1\n==> Would upgrade 1 requested outdated package\nwget 1.24 -> 1.25\n'`)
+	held := []component.Item{{Summary: "Formula acme/tap/jq"}, {Summary: "Formula homebrew/core/hello"}, {Summary: "Formula widget"}, {Summary: "Cask zen"}}
+	got, err := (&Component{}).UpgradedAnyway([]component.Item{{Summary: "Formula wget"}}, held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Summary != "Formula homebrew/core/hello" || got[1].Summary != "Formula widget" {
+		t.Errorf("UpgradedAnyway = %v, want homebrew/core/hello and widget", got)
+	}
+}

@@ -460,9 +460,57 @@ test_resolve_choosing_which_upgrades_holds_back_the_unchecked_ones() {
     "✔ 1 of 2 checked" "Upgrade 1" "hello" "Hold back 1" "zen" "Go ahead?" "Changes applied"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_CASK_SKIP=zen"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP"
+  assert_not_contains "$STUB_LOG" "--dry-run"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
   assert_order "$(resolve_log_path)" "Homebrew upgrades (2): Decide each" "brew brew:cask:zen" "brew brew:formula:hello" \
     "Upgrade:" "  brew brew:formula:hello" "Hold back:" "  brew brew:cask:zen" "Go ahead? yes"
+}
+
+# An unchecked formula Homebrew's dry run of the checked ones names, as a
+# dependency or a dependent, is upgraded anyway: the go-ahead and the log
+# list it under Upgrade with a note, and it stays in the skip list, which
+# keeps its own dependents from being upgraded too.
+test_resolve_lists_a_held_back_formula_homebrew_upgrades_anyway_under_upgrade() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "acme/tap/widget"\nbrew "hello"\nbrew "jq"\nbrew "libgit2"\n'
+  export STUB_BREW_OUTDATED=$'Formula acme/tap/widget\nFormula hello\nFormula jq\nFormula libgit2' \
+    STUB_BREW_DRY_RUN=$'==> Would upgrade 1 dependency:\nacme/tap/widget 1.0 -> 1.1\n==> Would upgrade 1 requested outdated package\nhello           2.12 -> 2.13 (1MB)\n==> Would upgrade 1 dependent\nlibgit2         1.9.7_2 -> 1.9.7_3 (2MB)'
+  run_tty e " $down$down $down " y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "✔ 1 of 4 checked" "Upgrade 3" "widget (Homebrew upgrades it with the others), hello," \
+    "libgit2 (Homebrew upgrades it with the others)" "Hold back 1" "jq" "Go ahead?" "Changes applied"
+  assert_contains "$STUB_LOG" "brew upgrade --dry-run --formula hello"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=acme/tap/widget jq libgit2"
+  assert_order "$(resolve_log_path)" "Homebrew upgrades (4): Decide each" "Upgrade:" \
+    "  brew brew:formula:acme/tap/widget (Homebrew upgrades it with the others)" "  brew brew:formula:hello" \
+    "  brew brew:formula:libgit2 (Homebrew upgrades it with the others)" "Hold back:" "  brew brew:formula:jq" "Go ahead? yes"
+}
+
+# With every unchecked formula upgraded anyway, nothing is left under Hold
+# back, and the go-ahead still names the upgrades, to show the note.
+test_resolve_names_the_upgrades_when_homebrew_upgrades_every_held_back_one() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "libgit2"\nbrew "llhttp"\n'
+  export STUB_BREW_OUTDATED=$'Formula libgit2\nFormula llhttp' \
+    STUB_BREW_DRY_RUN=$'==> Would upgrade 1 requested outdated package\nllhttp 9.4.4 -> 9.5.0 (38.5KB)\n==> Would upgrade 1 dependent\nlibgit2 1.9.7_2 -> 1.9.7_3 (2MB)'
+  run_tty e ' ' y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "✔ 1 of 2 checked" "Upgrade 2" "libgit2 (Homebrew upgrades it with the others), llhttp" "Go ahead?" "Changes applied"
+  assert_not_contains "$out" "Hold back"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=libgit2"
+  assert_order "$(resolve_log_path)" "Homebrew upgrades (2): Decide each" "Upgrade:" \
+    "  brew brew:formula:libgit2 (Homebrew upgrades it with the others)" "  brew brew:formula:llhttp" "Go ahead? yes"
+  assert_not_contains "$(resolve_log_path)" "Hold back:"
+}
+
+# When the dry run fails, resolve warns and holds back what was unchecked.
+test_resolve_warns_and_holds_back_when_homebrew_cant_say_what_it_upgrades_anyway() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "jq"\n'
+  export STUB_BREW_OUTDATED=$'Formula hello\nFormula jq' STUB_BREW_DRY_RUN_FAILS=1
+  run_tty e "$down " y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "✔ 1 of 2 checked" "Couldn't tell which upgrades you held back run anyway, so one may" \
+    "Upgrade 1" "hello" "Hold back 1" "jq" "Go ahead?" "Changes applied"
+  assert_contains "$out" "the dry run failed"
+  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=jq"
 }
 
 # With every one left checked, the run is the same as Upgrade all.
@@ -475,6 +523,7 @@ test_resolve_choosing_every_upgrade_upgrades_them_all() {
   assert_not_contains "$out" "Hold back"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
   assert_not_contains "$STUB_LOG" "_SKIP="
+  assert_not_contains "$STUB_LOG" "--dry-run"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
 
@@ -486,6 +535,7 @@ test_resolve_choosing_no_upgrade_upgrades_none() {
   assert_status 0
   assert_order "$out" "✔ 0 of 2 checked" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Changes applied"
   assert_not_contains "$out" "Hold back"
+  assert_not_contains "$STUB_LOG" "--dry-run"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
   assert_order "$(resolve_log_path)" "Homebrew upgrades (2): Decide each" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello" "  brew brew:formula:jq"
   assert_not_contains "$(resolve_log_path)" "Upgrade:"

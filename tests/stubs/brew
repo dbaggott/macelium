@@ -10,7 +10,8 @@
 # named as in $STUB_BREW_MISSING, as having an upgrade; every other check finds nothing. `list --pinned
 # --formula` prints $STUB_BREW_PINNED, and `list --pinned --cask` $STUB_BREW_PINNED_CASKS. A plain `bundle
 # --file=<path>` or `bundle --file=-` prints $STUB_BREW_BUNDLE_OUTPUT, then fails when $STUB_BREW_BUNDLE_FAILS
-# is set. `upgrade` fails when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--cache`
+# is set. `upgrade --dry-run` prints $STUB_BREW_DRY_RUN, and fails when $STUB_BREW_DRY_RUN_FAILS is set; any
+# other `upgrade` fails when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--cache`
 # prints $STUB_BREW_CACHE, and `bundle dump` prints $STUB_BREW_DUMP first. `update` fails when $STUB_BREW_UPDATE_FAILS
 # is set. `outdated <formula>` prints its JSON, listing the formula as outdated when $STUB_BREW_SELF_OUTDATED
 # holds its installed and newest versions, "<installed> <newest>", and then exits 1, as Homebrew does for a
@@ -178,6 +179,14 @@ case ${1:-} in
     fi
     ;;
   upgrade)
+    if [[ ${2:-} == --dry-run ]]; then
+      if [[ -n ${STUB_BREW_DRY_RUN_FAILS:-} ]]; then
+        echo "Error: the dry run failed" >&2
+        exit 1
+      fi
+      [[ -z ${STUB_BREW_DRY_RUN:-} ]] || echo "$STUB_BREW_DRY_RUN"
+      exit 0
+    fi
     if [[ -n ${STUB_BREW_UPGRADE_FAILS:-} ]]; then
       echo "Error: $2: the upgrade failed" >&2
       exit 1

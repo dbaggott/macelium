@@ -512,9 +512,13 @@ type Preparer interface {
 // while it runs the rest. HoldBack keeps items, upgrades the component
 // found, out of this run's restores, a state repo's chezmoi script that
 // runs brew bundle included; CanHoldBack reports whether it can for item.
+// UpgradedAnyway returns those of held that running the upgrades of
+// upgrading makes anyway, which HoldBack does not stop, or an error when it
+// can't tell.
 type UpgradeHolder interface {
 	CanHoldBack(item Item) bool
 	HoldBack(items []Item)
+	UpgradedAnyway(upgrading, held []Item) ([]Item, error)
 }
 
 // Describer is a component that names its items in resolve on a short line

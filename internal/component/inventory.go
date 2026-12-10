@@ -339,6 +339,10 @@ type Decision struct {
 	// Each is the choice to decide each of a tool's versions (Item.Several) on
 	// its own, which decides nothing itself.
 	Each bool
+	// Anyway is an upgrade held back that running the others makes anyway
+	// (UpgradeHolder.UpgradedAnyway). It stays held back, and resolve lists it
+	// with the upgrades that run.
+	Anyway bool
 }
 
 // Undecided reports whether nothing is to be done about the item.

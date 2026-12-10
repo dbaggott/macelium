@@ -886,7 +886,8 @@ var decideEach = term.Choice{Label: "Decide each", Key: 'e'}
 
 // askUpgrades lists the upgrades (printUpgrades) and asks whether to run them, defaulting
 // to upgrading them all, or which of several to run, in a checklist. It
-// returns whether to run each, and the label of the choice made. ok is false at end-of-file, having said the run stopped.
+// returns whether to run each, those unchecked that run anyway marked so
+// (markUpgradedAnyway), and the label of the choice made. ok is false at end-of-file, having said the run stopped.
 func (s *Session) askUpgrades(items []component.Item) (decisions []component.Decision, answer string, ok bool) {
 	s.printUpgrades(items)
 	upgrade := "Upgrade all " + strconv.Itoa(len(items))
@@ -914,7 +915,48 @@ func (s *Session) askUpgrades(items []component.Item) (decisions []component.Dec
 	for j, item := range items {
 		decisions = append(decisions, component.Decision{Item: item, Run: run[j]})
 	}
+	if answer == decideEach.Label {
+		s.markUpgradedAnyway(decisions)
+	}
 	return decisions, answer, true
+}
+
+// anywayNote follows the name of an upgrade held back that runs anyway in
+// the go-ahead summary and the log.
+const anywayNote = "(Homebrew upgrades it with the others)"
+
+// markUpgradedAnyway marks the upgrades held back among decisions that the
+// components that hold them back make anyway with the ones that run
+// (Decision.Anyway). When one can't tell, it warns that some may be.
+func (s *Session) markUpgradedAnyway(decisions []component.Decision) {
+	for _, c := range s.components {
+		h, ok := c.(component.UpgradeHolder)
+		if !ok {
+			continue
+		}
+		var upgrading, held []component.Item
+		for _, d := range of(c, decisions) {
+			if d.Run {
+				upgrading = append(upgrading, d.Item)
+			} else {
+				held = append(held, d.Item)
+			}
+		}
+		var anyway []component.Item
+		var err error
+		s.withSpinner("Checking what the chosen upgrades bring with them", func() { anyway, err = h.UpgradedAnyway(upgrading, held) })
+		if err != nil {
+			s.ui().Warn("Couldn't tell which upgrades you held back run anyway, so one may: " + detailLine(err.Error()))
+			continue
+		}
+		for _, item := range anyway {
+			for i := range decisions {
+				if itemRef(decisions[i].Item) == itemRef(item) {
+					decisions[i].Anyway = true
+				}
+			}
+		}
+	}
 }
 
 // printUpgrades prints the upgrades' rule and their list, a line each with
@@ -1069,10 +1111,12 @@ func (s *Session) groupLabel(g string) string {
 // its decisions under it a line each, each file edited on both sides
 // saying whose edits on this Mac it loses, then the upgrades, when they
 // run: when some are held back, their names wrapped under Upgrade and Hold
-// back, and otherwise their count, on Upgrade's line. A heading says where
-// its group's commits go when its label does not.
+// back, one held back that runs anyway under Upgrade with anywayNote, and
+// otherwise their count, on Upgrade's line. A heading says where its
+// group's commits go when its label does not.
 func (s *Session) printReady(decisions []component.Decision) {
-	decisions, upgrades, held := splitUpgrades(decisions)
+	upgrades, held := readyUpgrades(decisions)
+	decisions, _, _ = splitUpgrades(decisions)
 	headings := map[string]string{}
 	groups := map[string][]string{}
 	for g, ds := range grouped(decisions) {
@@ -1089,11 +1133,22 @@ func (s *Session) printReady(decisions []component.Decision) {
 	}
 	_, cols := term.Size()
 	switch {
-	case len(upgrades) > 0 && len(held) > 0:
+	case len(upgrades) > 0 && (len(held) > 0 || slices.ContainsFunc(upgrades, runsAnyway)):
 		headings[reconcile.Upgrades] = reconcile.Upgrades + " " + strconv.Itoa(len(upgrades))
-		headings[reconcile.HoldsBack] = reconcile.HoldsBack + " " + strconv.Itoa(len(held))
+		if len(held) > 0 {
+			headings[reconcile.HoldsBack] = reconcile.HoldsBack + " " + strconv.Itoa(len(held))
+		}
+		var items []component.Item
+		for _, d := range append(slices.Clone(upgrades), held...) {
+			items = append(items, d.Item)
+		}
+		names := upgradeNames(items)
+		for i, d := range upgrades {
+			if d.Anyway {
+				names[i] += " " + anywayNote
+			}
+		}
 		// A spare column, since some terminals wrap a line that fills them.
-		names := upgradeNames(append(slices.Clone(upgrades), held...))
 		groups[reconcile.Upgrades] = wrapNames(names[:len(upgrades)], cols-5)
 		groups[reconcile.HoldsBack] = wrapNames(names[len(upgrades):], cols-5)
 	case len(upgrades) == 1:
@@ -1119,6 +1174,27 @@ func (s *Session) printReady(decisions []component.Decision) {
 		}
 	}
 }
+
+// readyUpgrades returns the upgrades among decisions that run, with those
+// held back that run anyway, and, when any runs, the rest, held back.
+func readyUpgrades(decisions []component.Decision) (upgrades, held []component.Decision) {
+	for _, d := range decisions {
+		switch {
+		case d.Kind != component.Outdated:
+		case d.Run || d.Anyway:
+			upgrades = append(upgrades, d)
+		default:
+			held = append(held, d)
+		}
+	}
+	if len(upgrades) == 0 {
+		held = nil
+	}
+	return upgrades, held
+}
+
+// runsAnyway reports whether d is an upgrade held back that runs anyway.
+func runsAnyway(d component.Decision) bool { return d.Anyway }
 
 // upgradeNames are the upgrades' names, as their keys give them, a tap's
 // formula by its short name unless another of them shares it.
@@ -1222,13 +1298,15 @@ func (s *Session) recordDecisions(decisions []component.Decision) {
 
 // recordUpgrades records the choice made at the upgrades' question, with
 // each upgrade's component and key, and, when some were unchecked in the
-// checklist, the upgrades run and those held back.
+// checklist, the upgrades run, those held back that run anyway among them
+// with anywayNote, and those held back.
 func (s *Session) recordUpgrades(decisions []component.Decision, answer string) {
-	var run, held []component.Item
+	var run []component.Decision
+	var held []component.Item
 	for _, d := range decisions {
 		switch {
-		case d.Run:
-			run = append(run, d.Item)
+		case d.Run || d.Anyway:
+			run = append(run, d)
 		case answer == decideEach.Label:
 			held = append(held, d.Item)
 		}
@@ -1237,14 +1315,20 @@ func (s *Session) recordUpgrades(decisions []component.Decision, answer string) 
 	for _, d := range decisions {
 		lines = append(lines, itemRef(d.Item))
 	}
-	if len(held) > 0 {
+	if len(held) > 0 || slices.ContainsFunc(run, runsAnyway) {
 		if len(run) > 0 {
 			lines = append(lines, s.groupLabel(reconcile.Upgrades)+":")
 		}
-		for _, item := range run {
-			lines = append(lines, "  "+itemRef(item))
+		for _, d := range run {
+			line := "  " + itemRef(d.Item)
+			if d.Anyway {
+				line += " " + anywayNote
+			}
+			lines = append(lines, line)
 		}
-		lines = append(lines, s.groupLabel(reconcile.HoldsBack)+":")
+		if len(held) > 0 {
+			lines = append(lines, s.groupLabel(reconcile.HoldsBack)+":")
+		}
 		for _, item := range held {
 			lines = append(lines, "  "+itemRef(item))
 		}
