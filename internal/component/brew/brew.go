@@ -1514,6 +1514,63 @@ func (c *Component) HoldBack(items []component.Item) {
 	}
 }
 
+// UpgradedAnyway returns the formulae among held that Homebrew upgrades
+// anyway when brew bundle upgrades the formulae among upgrading, which their
+// place in the skip lists does not stop: a dependency older than the one a
+// formula's bottle was built with, and an outdated dependent. brew upgrade
+// --dry-run names both, and is asked only when upgrading and held each have
+// a formula. It does not name the dependencies a dependent it names needs
+// upgraded in turn.
+func (c *Component) UpgradedAnyway(upgrading, held []component.Item) ([]component.Item, error) {
+	asked, back := formulae(upgrading), formulae(held)
+	if len(asked) == 0 || len(back) == 0 {
+		return nil, nil
+	}
+	argv := append([]string{"upgrade", "--dry-run", "--formula"}, asked...)
+	out, errs, status := run.Split("brew", argv...)
+	if status != 0 {
+		return nil, errors.New(run.Failure("brew "+strings.Join(argv, " "), errs, status))
+	}
+	named := wouldUpgrade(out)
+	var anyway []component.Item
+	for _, item := range held {
+		e := checkEntry(item.Summary)
+		if e.kind == "Formula" && (named[e.name] || named[e.name[strings.LastIndex(e.name, "/")+1:]]) {
+			anyway = append(anyway, item)
+		}
+	}
+	return anyway, nil
+}
+
+// formulae are the names of the formulae among items.
+func formulae(items []component.Item) []string {
+	var names []string
+	for _, item := range items {
+		if e := checkEntry(item.Summary); e.kind == "Formula" {
+			names = append(names, e.name)
+		}
+	}
+	return names
+}
+
+// wouldUpgrade returns the packages brew upgrade --dry-run names under its
+// "==> Would upgrade" headings, a row each, "<name> <old> -> <new>", with
+// spaces lining up its columns.
+func wouldUpgrade(out string) map[string]bool {
+	named := map[string]bool{}
+	upgrading := false
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "==> ") {
+			upgrading = strings.HasPrefix(line, "==> Would upgrade")
+			continue
+		}
+		if f := strings.Fields(line); upgrading && len(f) >= 4 && f[2] == "->" {
+			named[f[0]] = true
+		}
+	}
+	return named
+}
+
 // selfName is macelium's formula's short name, which a Brewfile may write
 // in place of SelfFormula.
 const selfName = "macelium"

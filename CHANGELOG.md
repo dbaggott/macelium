@@ -13,6 +13,17 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.73.1
+
+- In `resolve`'s and `setup`'s upgrade checklist, a formula you uncheck that
+  Homebrew upgrades anyway, as a dependency of one you left checked or as a
+  dependent of one, is now listed under **Upgrade** in the summary before
+  "Go ahead?" and in the resolve log, as
+  `<name> (Homebrew upgrades it with the others)`, instead of under
+  **Hold back**. macelium asks `brew upgrade --dry-run` which ones these are,
+  and warns when it can't. A dependency that only a dependent found this way
+  needs upgraded is not caught.
+
 ## 0.73.0
 
 - `resolve` and `setup` now show the caveats of the Homebrew packages they

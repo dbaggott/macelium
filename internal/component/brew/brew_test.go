@@ -147,3 +147,26 @@ func TestAnItemsNounIsItsEntrys(t *testing.T) {
 		}
 	}
 }
+
+func TestWouldUpgradeNamesOnlyTheRowsUnderAnUpgradeHeading(t *testing.T) {
+	out := strings.Join([]string{
+		"==> Would install 1 dependency:",
+		"zlib 1.3",
+		"==> Would upgrade 1 dependency:",
+		"acme/tap/widget 1.0 -> 1.1",
+		"==> Would upgrade 1 requested outdated package",
+		"hello           2.12 -> 2.13 (1MB)",
+		"==> Would upgrade 2 dependents",
+		"libgit2         1.9.7_2 -> 1.9.7_3 (2MB)",
+		"wget            1.24 -> 1.25",
+	}, "\n")
+	got := wouldUpgrade(out)
+	for _, name := range []string{"acme/tap/widget", "hello", "libgit2", "wget"} {
+		if !got[name] {
+			t.Errorf("wouldUpgrade does not name %s: %v", name, got)
+		}
+	}
+	if len(got) != 4 {
+		t.Errorf("wouldUpgrade = %v, want the 4 rows under upgrade headings", got)
+	}
+}
