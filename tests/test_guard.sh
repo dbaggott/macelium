@@ -7,8 +7,13 @@ hooks_dir() {
   git -C "$state" rev-parse --path-format=absolute --git-path hooks
 }
 
-# Takes a message. Commits a new file in the checkout by hand, setting
-# status.
+# A line that looks like a secret, and the fingerprints of what it is found as
+# on the first line of secret.sh.
+secret='export DB_PASSWORD=hunter2'
+fingerprints=$'secret.sh:macelium-password-variable:1\nsecret.sh:generic-password:1'
+
+# Takes a message. Commits a new file in the checkout by hand, holding the
+# message, setting status.
 commit_by_hand() {
   echo "$1" >"$state/by-hand-$RANDOM"
   git -C "$state" add -A
@@ -37,10 +42,11 @@ test_guard_bootstrap_installs_both_hooks_and_diff_reports_no_drift() {
 test_guard_hooks_refuse_a_commit_and_a_push_made_by_hand_with_a_secret() {
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out
-  export STUB_GITLEAKS_FINDS=1
-  commit_by_hand secret
+  commit_by_hand "$secret"
   assert_status 1
-  assert_contains "$out" "macelium-guard: gitleaks found what look like secrets, so the commit is refused"
+  assert_contains "$out" "RuleID:      macelium-password-variable"
+  assert_not_contains "$out" hunter2
+  assert_contains "$out" "macelium-guard: betterleaks found what look like secrets, so the commit is refused"
   [[ $(git -C "$state" rev-list --count HEAD) == 1 ]] || fail "it committed"
   # A commit the hook does not run on, then the push.
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --no-verify -m secret
@@ -48,8 +54,8 @@ test_guard_hooks_refuse_a_commit_and_a_push_made_by_hand_with_a_secret() {
   git -C "$state" push -q origin HEAD >"$out" 2>&1
   status=$?
   assert_status 1
-  assert_contains "$out" "macelium-guard: gitleaks found what look like secrets, so the push is refused"
-  assert_contains "$STUB_LOG" "gitleaks git --log-opts=$(git -C "$state" rev-parse HEAD) --not --remotes=origin "
+  assert_contains "$out" "macelium-guard: betterleaks found what look like secrets, so the push is refused"
+  assert_contains "$STUB_LOG" "macelium guard-scan $state pushed $(git -C "$state" rev-parse HEAD) origin"
   [[ $(git -C "$state" rev-parse HEAD) != $(git --git-dir="$sandbox/state.git" rev-parse HEAD) ]] || fail "it pushed"
 }
 
@@ -58,20 +64,30 @@ test_guard_hooks_let_a_clean_commit_and_push_through() {
   out=$sandbox/out
   commit_by_hand clean
   assert_status 0
-  assert_contains "$STUB_LOG" "gitleaks git --pre-commit --staged --no-banner --redact --verbose --log-level warn --exit-code 3 --gitleaks-ignore-path $state $state"
+  assert_contains "$STUB_LOG" "macelium guard-scan $state staged"
   git -C "$state" push -q origin HEAD 2>"$out" || fail "the push failed: $(cat "$out")"
 }
 
-test_guard_hook_refuses_an_allowlist_it_would_read_but_the_commit_does_not_take() {
+# The allowlist the hooks read is the one the commit takes, or the pushed
+# commit holds, not the working tree's.
+test_guard_hooks_read_the_allowlist_the_commit_takes() {
   make_state macelium.conf $'contract 1\n'
   out=$sandbox/out
-  echo staged >"$state/staged"
-  git -C "$state" add staged
-  echo home/dot_zshrc:generic-api-key:1 >"$state/.gitleaksignore"
-  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m staged >"$out" 2>&1
+  echo "$secret" >"$state/secret.sh"
+  git -C "$state" add secret.sh
+  echo "$fingerprints" >"$state/.gitleaksignore"
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m secret >"$out" 2>&1
   status=$?
   assert_status 1
-  assert_contains "$out" "has changes to the secret scan's allowlist that are not staged, which gitleaks would read: .gitleaksignore; the commit is refused"
+  assert_contains "$out" "so the commit is refused"
+  git -C "$state" add .gitleaksignore
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m secret >"$out" 2>&1 || fail "the commit failed: $(cat "$out")"
+  git -C "$state" rm -q --cached .gitleaksignore
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --no-verify -m unlisted
+  git -C "$state" push -q origin HEAD >"$out" 2>&1
+  status=$?
+  assert_status 1
+  assert_contains "$out" "so the push is refused"
 }
 
 test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
@@ -103,7 +119,7 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   : >"$STUB_LOG"
   commit_by_hand chained
   assert_status 0
-  assert_order "$STUB_LOG" "own pre-commit 0" "gitleaks git --pre-commit --staged"
+  assert_order "$STUB_LOG" "own pre-commit 0" "macelium guard-scan $state staged"
   export OWN_FAILS=1
   commit_by_hand refused
   assert_status 1
@@ -113,7 +129,7 @@ test_guard_chains_a_hook_it_replaces_with_the_same_arguments_and_input() {
   local head
   head=$(git -C "$state" rev-parse HEAD)
   assert_order "$STUB_LOG" "own pre-push origin $sandbox/state.git" "own pre-push read HEAD $head refs/heads/" \
-    "gitleaks git --log-opts=$head --not --remotes=origin"
+    "macelium guard-scan $state pushed $head origin"
 }
 
 # A hook whose reinstall loses and moves nothing (deleted, an older version,
@@ -213,15 +229,15 @@ test_guard_hooks_scan_the_linked_worktree_they_run_in() {
   out=$sandbox/out
   local tree=$sandbox/linked
   git -C "$state" worktree add -q -b linked "$tree"
-  echo other:generic-api-key:1 >"$tree/.gitleaksignore"
-  git -C "$tree" add .gitleaksignore
+  echo "$secret" >"$tree/secret.sh"
+  echo "$fingerprints" >"$tree/.gitleaksignore"
+  git -C "$tree" add secret.sh .gitleaksignore
   : >"$STUB_LOG"
   git -C "$tree" -c user.name=test -c user.email=test@example.com commit -q -m linked 2>"$out" || fail "the commit failed: $(cat "$out")"
-  assert_contains "$STUB_LOG" "gitleaks git --pre-commit --staged --no-banner --redact --verbose --log-level warn --exit-code 3 --gitleaks-ignore-path $tree $tree"
+  assert_contains "$STUB_LOG" "macelium guard-scan $tree staged"
   : >"$STUB_LOG"
   git -C "$tree" push -q origin linked 2>"$out" || fail "the push failed: $(cat "$out")"
-  assert_contains "$STUB_LOG" "--gitleaks-ignore-path $tree $tree"
-  assert_not_contains "$STUB_LOG" "--gitleaks-ignore-path $state "
+  assert_contains "$STUB_LOG" "macelium guard-scan $tree pushed"
 }
 
 # A hook that is not macelium's while <hook>.local exists too cannot be
