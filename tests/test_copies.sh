@@ -19,9 +19,10 @@ copies() {
   echo "${runs[0]}/files"
 }
 
-# Takes how the run's last line about copies starts.
-assert_names_copies() {
-  assert_contains "$out" "$1 in ~/.local/state/macelium/history/$(basename "$(dirname "$(copies)")")/files, for 30 days."
+# The run kept copies, and ends pointing at the history.
+assert_points_at_history() {
+  copies >/dev/null
+  assert_contains "$out" '(Run `macelium history` to see or recover replaced files.)'
 }
 
 # Takes a path from home, and the mode and contents its copy has.
@@ -58,7 +59,7 @@ test_copies_of_files_removed_replaced_and_merged() {
   assert_copy .own 640 own
   assert_copy .edited 600 mine
   assert_copy .merged 644 $'one\n2\n3\n4\n5'
-  assert_names_copies "Copies of 3 replaced or removed files are"
+  assert_points_at_history
   assert_private_folders
 }
 
@@ -78,7 +79,7 @@ test_copies_of_a_removed_symlink_and_folder() {
   [[ $(readlink "$(copies)/.link") == real ]] || fail "the copy of ~/.link is not a symlink"
   assert_file real real
   assert_copy .old/sub/a 644 a
-  assert_names_copies "Copies of 2 replaced or removed files are"
+  assert_points_at_history
   assert_private_folders
 }
 
@@ -99,7 +100,7 @@ test_copies_of_a_symlink_replaced_by_a_folder() {
   [[ ! -L $HOME/.nvim ]] || fail "~/.nvim is still a symlink"
   assert_file .nvim/init.lua repo
   assert_file dots/nvim/init.lua mine
-  assert_names_copies "A copy of 1 replaced or removed file is"
+  assert_points_at_history
 }
 
 # The file is found through the symlink, and is no longer at that path once the
@@ -227,7 +228,7 @@ test_copies_of_mises_config_when_a_tool_is_ignored_no_more() {
   run_tty " " -- "$tool" config ignored
   assert_status 0
   assert_copy .config/mise/config.local.toml 644 $'[settings]\ndisable_tools = ["node"]'
-  assert_names_copies "A copy of 1 replaced or removed file is"
+  assert_points_at_history
 }
 
 test_copies_of_chezmois_config_when_it_is_regenerated() {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -127,7 +128,12 @@ func Runs(stateDir string) ([]Run, error) {
 	}
 	// By when they started, which a name, in the time zone of its run,
 	// doesn't always sort as.
-	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
+	slices.SortFunc(runs, func(a, b Run) int {
+		if c := b.Started.Compare(a.Started); c != 0 {
+			return c
+		}
+		return strings.Compare(b.Name, a.Name)
+	})
 	return runs, errors.Join(errs...)
 }
 

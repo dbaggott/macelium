@@ -217,7 +217,8 @@ func pastTense(effect history.Effect) string {
 // Restore puts back the copy of a path from a run, or from the newest run
 // with one that isn't a restore, and returns restore's exit status.
 func (s *Session) Restore(args []string) int {
-	s.withArgs(args)
+	// As typed before the shell expanded a ~.
+	s.withArgs(append([]string{s.tilde(args[0])}, args[1:]...))
 	status := s.restore(args)
 	s.endRecord(status)
 	return status
