@@ -90,6 +90,20 @@ func notify(title, message string) (notified, failure string) {
 	return "failed", failure + detailLine(run.Failure("osascript", out, status))
 }
 
+// clearNotifications removes the notifications Macelium.app posted, which a
+// check that finds nothing has made stale. It returns what failed, on one
+// line, or "". Those osascript posted are Script Editor's to remove.
+func clearNotifications() (failure string) {
+	app := notifierApp()
+	if app == "" {
+		return ""
+	}
+	if _, err := runNotifier(app, "clear"); err != nil {
+		return detailLine(err.Error())
+	}
+	return ""
+}
+
 // noteNotificationsOff says so when notifications are denied, which
 // dismissing macOS's prompt can do unnoticed. It returns the app and its
 // permission, each "" when unknown: why is in the drift check's log.

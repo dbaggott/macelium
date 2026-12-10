@@ -3,11 +3,11 @@
 # The notification diff --notify posts for each thing it can find.
 
 # Takes the notification's title and message. Checks that the last run
-# posted it, and no other.
+# posted it, and no other. The stub logs a message's lines as lines of its own.
 assert_notified() {
   local posted
-  posted=$(grep '^osascript ' "$STUB_LOG")
-  [[ $posted == *" end run $1 $2" && $(wc -l <<<"$posted") -eq 1 ]] || fail "posted: $posted"
+  posted=$(sed -n '/^osascript /,$p' "$STUB_LOG")
+  [[ $posted == *" end run $1 $2" && $(grep -c '^osascript ' "$STUB_LOG") -eq 1 ]] || fail "posted: $posted"
   assert_contains "$out" " notified=yes"
 }
 
@@ -128,7 +128,7 @@ test_notify_on_drift_says_what_differs_and_to_run_resolve() {
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n M .c\n'
   run_due_notify
   assert_status 2
-  assert_notified "Macelium drift" '3 files differ · 1 macOS setting differs. Run `macelium resolve`.'
+  assert_notified "This Mac has drifted from state" $'3 files differ · 1 macOS setting differs.\nRun `macelium resolve`'
 }
 
 test_notify_on_a_checkout_that_is_behind_says_by_how_much() {
@@ -141,5 +141,5 @@ test_notify_on_a_checkout_that_is_behind_says_by_how_much() {
   git -C "$state" reset -q --hard HEAD~2
   run_due_notify
   assert_status 2
-  assert_notified "Macelium drift" "Behind $upstream by 2 commits. Run \`macelium resolve\`."
+  assert_notified "This Mac has drifted from state" "Behind $upstream by 2 commits."$'\nRun `macelium resolve`'
 }
