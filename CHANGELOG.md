@@ -15,7 +15,7 @@ macelium refuses a state repo written to a newer contract than its own.
 - **2**: contract 1, and the manifest's settings for every Mac, a
   `<setting> <value>` declaration each, for `schedule` and `history-days`.
 
-## 0.77.0
+## 0.78.0
 
 - Settings can be set for every Mac: `macelium config --shared <setting>
   <value>` writes the setting to the state repo's `macelium.conf`, and commits
