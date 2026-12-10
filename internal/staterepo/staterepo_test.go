@@ -69,8 +69,8 @@ const (
 )
 
 // sandbox puts a git that records each git add and each scan, which alone
-// passes -U0, first on PATH, with $STUB_LOG their log, and returns a checkout with one
-// commit, pushed to the bare repo it clones, and the log.
+// passes -U0, first on PATH, with $STUB_LOG their log, and returns a
+// checkout with one commit, pushed to the bare repo it clones, and the log.
 func sandbox(t *testing.T) (root, log string) {
 	t.Helper()
 	dir, _ := filepath.EvalSymlinks(t.TempDir())

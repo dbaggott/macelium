@@ -3,6 +3,7 @@
 package secrets
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"fmt"
@@ -21,8 +22,8 @@ import (
 //go:embed rules.toml
 var rules string
 
-// scanner is built once, on first use: parsing betterleaks's rules is most
-// of a scan's cost.
+// scanner is built once, on first use: loading betterleaks's rules costs
+// several times what scanning a dotfile does.
 var scanner = sync.OnceValues(func() (*scan.Scanner, error) {
 	cfg, err := config.ParseTOMLString(rules, "rules.toml")
 	if err != nil {
@@ -82,8 +83,8 @@ func find(source sources.Source) ([]Finding, error) {
 	}
 	// Scan finds them in no set order.
 	slices.SortFunc(found, func(a, b Finding) int {
-		return strings.Compare(fmt.Sprintf("%s\x00%s\x00%09d\x00%s", a.Commit, a.File, a.First, a.Rule),
-			fmt.Sprintf("%s\x00%s\x00%09d\x00%s", b.Commit, b.File, b.First, b.Rule))
+		return cmp.Or(strings.Compare(a.Commit, b.Commit), strings.Compare(a.File, b.File),
+			cmp.Compare(a.First, b.First), strings.Compare(a.Rule, b.Rule))
 	})
 	return found, nil
 }
