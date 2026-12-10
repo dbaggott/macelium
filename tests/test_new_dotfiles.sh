@@ -193,7 +193,8 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
 
   run_tty s a y y -- "$tool" resolve
   assert_status 0
-  [[ $(in_repo .gitleaksignore) == home/dot_zshrc:github-pat:2 ]] || fail ".gitleaksignore: $(in_repo .gitleaksignore)"
+  [[ $(in_repo .gitleaksignore) == $'home/dot_zshrc:github-pat:2\nhome/dot_zshrc:macelium-password-variable:3' ]] ||
+    fail ".gitleaksignore: $(in_repo .gitleaksignore)"
   assert_contains <(in_repo home/dot_zshrc) "$token"
   [[ ! -e $HOME/.zshrc.local ]] || fail "wrote ~/.zshrc.local"
 }
