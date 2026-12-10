@@ -12,6 +12,24 @@ macelium refuses a state repo written to a newer contract than its own.
   `setup [<owner>/<repo>|<git URL>] [<path>]`, `diff [--notify]`, `resolve`
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
+- **2**: contract 1, and the manifest's settings for every Mac, a
+  `<setting> <value>` declaration each, for `schedule` and `history-days`.
+
+## 0.77.0
+
+- Settings can be set for every Mac: `macelium config --shared <setting>
+  <value>` writes the setting to the state repo's `macelium.conf`, and commits
+  and pushes it. A Mac's own value overrides it there. The first one written
+  raises `macelium.conf` to contract 2, which a Mac with an older macelium asks
+  to upgrade for.
+- `macelium config` shows where each setting's value comes from: `this Mac`,
+  `state repo` or `default`. It also lists, as fixed, where macelium keeps
+  things: the state folder, the history folder, this Mac's settings file and
+  the state repo's checkout.
+- A new setting, `history-days`, is how many days copies of replaced files are
+  kept, 180 by default rather than 30. The record of each run is kept as long,
+  and at least a year. A command that can't read the state repo's value, when
+  this Mac sets none of its own, deletes no copies.
 
 ## 0.76.0
 
