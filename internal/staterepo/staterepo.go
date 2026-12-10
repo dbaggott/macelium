@@ -22,6 +22,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/repo"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/secrets"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )
@@ -34,7 +35,7 @@ var (
 	// ErrFound is a secret a gate found, which stops the commit or the push
 	// whatever the operator answers. The findings and their remedies have
 	// been shown.
-	ErrFound = errors.New("gitleaks found what look like secrets")
+	ErrFound = errors.New("betterleaks found what look like secrets")
 )
 
 // PushError is a git push that failed, with what git printed.
@@ -277,10 +278,6 @@ func (c *ChangeSet) OnDiscard(undo func() error) {
 	c.undos = append(c.undos, undo)
 }
 
-// IgnoreFile is the file, at the root, that names the findings gitleaks is to
-// pass over, by their fingerprints.
-const IgnoreFile = ".gitleaksignore"
-
 // acceptedLines are lines of the file at path, by number, as they were
 // accepted, with what the review lists for them.
 type acceptedLines struct {
@@ -291,7 +288,7 @@ type acceptedLines struct {
 
 // Accept records that the operator chose to include the lines numbered of the
 // file at path, relative to the root, which look like secrets. The commit then
-// adds the fingerprint of a finding on those lines alone to IgnoreFile, and its
+// adds the fingerprint of a finding on those lines alone to secrets.IgnoreFile, and its
 // review lists them, as shown has them, and defaults to no.
 func (c *ChangeSet) Accept(path string, numbers []int, shown []string) {
 	a := acceptedLines{path: path, text: map[int]string{}, shown: shown}
@@ -313,9 +310,9 @@ func (c *ChangeSet) fileLines(path string) []string {
 // accepted lines, unchanged since, are in.
 func (c *ChangeSet) acceptedFingerprints(f *Findings) []string {
 	var out []string
-	for _, l := range f.located {
+	for _, l := range f.found {
 		for _, a := range c.accepted {
-			if a.path != l.file {
+			if a.path != l.File {
 				continue
 			}
 			lines := c.fileLines(a.path)
@@ -324,19 +321,19 @@ func (c *ChangeSet) acceptedFingerprints(f *Findings) []string {
 				text, ok := a.text[n]
 				all = ok && n <= len(lines) && lines[n-1] == text
 			}
-			if all && !slices.Contains(out, l.fingerprint) {
-				out = append(out, l.fingerprint)
+			if fp := l.Fingerprint(); all && !slices.Contains(out, fp) {
+				out = append(out, fp)
 			}
 		}
 	}
 	return out
 }
 
-// includeAnyway adds fingerprints to the root's IgnoreFile, which joins the
-// change set.
+// includeAnyway adds fingerprints to the root's secrets.IgnoreFile, which
+// joins the change set.
 func (c *ChangeSet) includeAnyway(fingerprints []string) error {
 	return c.Edit(func(root string) ([]string, error) {
-		return []string{IgnoreFile}, appendLines(filepath.Join(root, IgnoreFile), fingerprints)
+		return []string{secrets.IgnoreFile}, appendLines(filepath.Join(root, secrets.IgnoreFile), fingerprints)
 	})
 }
 
@@ -499,10 +496,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"--literal-pathspecs", "-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
 			return fmt.Errorf("git add in %s failed", c.Root)
 		}
-		if err := c.allowlistStaged(); err != nil {
-			return err
-		}
-		c.ui.UI().Step("Scanning the staged changes in " + c.Root + " for secrets (gitleaks)")
+		c.ui.UI().Step("Scanning the staged changes in " + c.Root + " for secrets (betterleaks)")
 		tree, err := c.stagedTree()
 		if err != nil {
 			return err
@@ -510,7 +504,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 		scanned = tree
 		f, err := c.gate1(tree, opts.Amend)
 		if err != nil {
-			return c.showFailure(err)
+			return err
 		}
 		if f == nil {
 			c.ui.UI().StepDone("No secrets detected in the staged changes.")
@@ -708,7 +702,7 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 			p.Note("Branch " + c.Branch + ".")
 		}
 		if len(accepted) == 0 {
-			p.Done("gitleaks found no secrets in these changes.")
+			p.Done("betterleaks found no secrets in these changes.")
 		}
 		if found := allowlistChanges(files); len(found) > 0 {
 			p.Warn("This change edits the secret scan's allowlist: " + strings.Join(found, ", ") + ".")
@@ -763,71 +757,44 @@ func (c *ChangeSet) amendBase() (string, error) {
 	return tree, nil
 }
 
-// The files gitleaks reads its allowlist from, at the scanned tree's root.
-var allowlistFiles = []string{IgnoreFile, ".gitleaks.toml"}
+// The markers that keep betterleaks from reporting a finding on their line.
+var allowSignatures = []string{"betterleaks:allow", "gitleaks:allow"}
 
 // allowlistChanges returns what in a diff changes the secret scan's
-// allowlist: each allowlist file it touches, and "a gitleaks:allow comment"
-// when a line it adds or removes holds one.
+// allowlist: secrets.IgnoreFile, when it touches it, and "a <signature>
+// comment" for each allow signature a line it adds or removes holds.
 func allowlistChanges(files []gitdiff.File) []string {
 	var found []string
-	comment := false
+	comments := map[string]bool{}
 	for _, f := range files {
-		if slices.Contains(allowlistFiles, filepath.Base(f.Path)) {
+		if filepath.Base(f.Path) == secrets.IgnoreFile {
 			found = append(found, f.Name())
 		}
-		comment = comment || slices.ContainsFunc(f.Lines, func(line string) bool {
-			return (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) && strings.Contains(line, "gitleaks:allow")
-		})
+		for _, line := range f.Lines {
+			if strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-") {
+				for _, sig := range allowSignatures {
+					comments[sig] = comments[sig] || strings.Contains(line, sig)
+				}
+			}
+		}
 	}
-	if comment {
-		found = append(found, "a gitleaks:allow comment")
+	for _, sig := range allowSignatures {
+		if comments[sig] {
+			found = append(found, "a "+sig+" comment")
+		}
 	}
 	return found
 }
 
-// allowlistStaged fails when an allowlist file in the working tree differs
-// from the index: gitleaks reads the working tree's, so gate 1 would scan
-// with an allowlist the commit does not hold.
-func (c *ChangeSet) allowlistStaged() error {
-	out, status := run.Output("git", append([]string{"-C", c.Root, "status", "--porcelain", "--ignored", "--"}, allowlistFiles...)...)
-	if status != 0 {
-		return fmt.Errorf("git status in %s failed", c.Root)
-	}
-	var unstaged []string
-	for _, line := range strings.Split(out, "\n") {
-		if len(line) > 3 && line[1] != ' ' {
-			unstaged = append(unstaged, line[3:])
-		}
-	}
-	if len(unstaged) > 0 {
-		return fmt.Errorf("%s has changes to the secret scan's allowlist that are not staged, which gitleaks would read: %s", c.Root, strings.Join(unstaged, ", "))
-	}
-	return nil
-}
-
-// allowlistCommitted fails when an allowlist file in the working tree
-// differs from HEAD, for gate 2, which scans what is committed.
-func (c *ChangeSet) allowlistCommitted() error {
-	out, status := run.Output("git", append([]string{"-C", c.Root, "status", "--porcelain", "--ignored", "--"}, allowlistFiles...)...)
-	if status != 0 {
-		return fmt.Errorf("git status in %s failed", c.Root)
-	}
-	if out != "" {
-		return fmt.Errorf("%s has changes to the secret scan's allowlist that are not committed, which gitleaks would read: %s", c.Root, strings.ReplaceAll(out, "\n", ", "))
-	}
-	return nil
-}
-
 // remedy shows a finding. With offer, it asks whether to stop or to include
 // the lines anyway, which adds each finding's fingerprint to the root's
-// .gitleaksignore, joining it to the change set, and reports again. Without,
+// secrets.IgnoreFile, joining it to the change set, and reports again. Without,
 // it says how to go on.
 func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	out := c.ui.Out()
 	fmt.Fprintf(out, "%s\n\n", f.Report)
-	fmt.Fprintln(c.ui.Err(), "gitleaks found what look like secrets, shown above redacted. Nothing is committed or pushed while a finding stands.")
-	ignore := filepath.Join(c.Root, IgnoreFile)
+	fmt.Fprintln(c.ui.Err(), "betterleaks found what look like secrets, shown above redacted. Nothing is committed or pushed while a finding stands.")
+	ignore := filepath.Join(c.Root, secrets.IgnoreFile)
 	if !offer {
 		fmt.Fprintln(out, "To go on, either:")
 		fmt.Fprintf(out, "  1) Take the secret out, such as into ~/.zshrc.local or ~/.gitconfig.local, which stay on this Mac, then %s.\n", c.resume)
@@ -839,7 +806,7 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	}
 	choice, ok := c.ui.Choose("Include these lines?", []string{
 		"Stop here",
-		"Include them anyway, and add their fingerprints to .gitleaksignore",
+		"Include them anyway, and add their fingerprints to " + secrets.IgnoreFile,
 	})
 	if !ok {
 		return false, ErrNoAnswer
@@ -849,15 +816,6 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	}
 	err = c.includeAnyway(f.Fingerprints)
 	return err == nil, err
-}
-
-// showFailure prints what a failed scan printed, and returns its error.
-func (c *ChangeSet) showFailure(err error) error {
-	var failure *ScanFailure
-	if errors.As(err, &failure) && failure.Output != "" {
-		fmt.Fprintln(c.ui.Err(), failure.Output)
-	}
-	return err
 }
 
 // appendLines appends lines to a file, after a newline when it lacks a
@@ -934,13 +892,10 @@ func (c *ChangeSet) Publish(before func() error) error {
 }
 
 func (c *ChangeSet) publish(before func() error) error {
-	if err := c.allowlistCommitted(); err != nil {
-		return err
-	}
-	c.ui.UI().Step("Scanning the commits " + c.target + " lacks for secrets (gitleaks)")
+	c.ui.UI().Step("Scanning the commits " + c.target + " lacks for secrets (betterleaks)")
 	f, err := ScanUnpushed(c.Root, c.Remote)
 	if err != nil {
-		return c.showFailure(err)
+		return err
 	}
 	if f != nil {
 		_, _ = c.remedy(f, false)

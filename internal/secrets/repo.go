@@ -1,0 +1,76 @@
+package secrets
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/dbaggott/macelium/internal/run"
+)
+
+// IgnoreFile is the file, at a repo's root, that names the findings to pass
+// over, a fingerprint a line, as gitleaks writes them: file:rule:line, or
+// commit:file:rule:line for one commit's alone.
+const IgnoreFile = ".gitleaksignore"
+
+// The patch options every scan gives git, so that no config of the user's
+// changes what it prints: color, an external diff, a textconv filter, other
+// prefixes, or renames, which would leave a renamed file's lines unscanned.
+var patchOptions = []string{"-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
+	"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"}
+
+// Staged returns what look like secrets in what the index of the repo at
+// root adds, passing over those its staged IgnoreFile names.
+func Staged(root string) ([]Finding, error) {
+	return inRepo(root, ":", append([]string{"diff", "--cached"}, patchOptions...))
+}
+
+// Commits returns what look like secrets in what the commits revs select,
+// as git log takes them, add, passing over those the IgnoreFile in commit
+// or tree at names. A merge's own changes are not scanned: its parents'
+// commits hold what it brings.
+func Commits(root, at string, revs ...string) ([]Finding, error) {
+	args := append([]string{"log", "-p", "--pretty=medium", "--no-show-signature", "--diff-merges=off"}, patchOptions...)
+	return inRepo(root, at+":", append(append(args, revs...), "--"))
+}
+
+func inRepo(root, ignoreAt string, gitArgs []string) ([]Finding, error) {
+	ignored, err := ignoreList(root, ignoreAt)
+	if err != nil {
+		return nil, err
+	}
+	patch, errs, status := run.Split("git", append([]string{"-C", root}, gitArgs...)...)
+	if status != 0 {
+		return nil, errors.New(run.Failure("git "+strings.Join(gitArgs, " "), errs, status))
+	}
+	found, err := InPatch(strings.NewReader(patch + "\n"))
+	if err != nil {
+		return nil, err
+	}
+	var kept []Finding
+	for _, f := range found {
+		if !ignored[f.Fingerprint()] && !ignored[f.Commit+":"+f.Fingerprint()] {
+			kept = append(kept, f)
+		}
+	}
+	return kept, nil
+}
+
+// ignoreList returns the fingerprints the IgnoreFile at prefix, a tree-ish
+// and a colon, or a colon alone for the index's, names.
+func ignoreList(root, prefix string) (map[string]bool, error) {
+	object := prefix + IgnoreFile
+	if _, status := run.Output("git", "-C", root, "cat-file", "-e", object); status != 0 {
+		return nil, nil
+	}
+	text, errs, status := run.Split("git", "-C", root, "cat-file", "blob", object)
+	if status != 0 {
+		return nil, errors.New(run.Failure("git cat-file blob "+object, errs, status))
+	}
+	ignored := map[string]bool{}
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			ignored[line] = true
+		}
+	}
+	return ignored, nil
+}

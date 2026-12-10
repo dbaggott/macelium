@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/dbaggott/macelium/internal/app"
+	"github.com/dbaggott/macelium/internal/component/guard"
 )
 
 // Version is macelium's version, set at build time.
@@ -168,12 +169,20 @@ func newRoot() *cobra.Command {
 		},
 	}
 
+	// What the guard's hooks run.
+	guardScan := &cobra.Command{
+		Use: "guard-scan <tree> staged | guard-scan <tree> pushed <commit> <remote>", Hidden: true, Args: cobra.RangeArgs(2, 4),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return status(guard.Scan(os.Stderr, args[0], args[1:]))
+		},
+	}
+
 	for _, c := range []*cobra.Command{setup, diff, resolve} {
 		if c.ValidArgsFunction == nil {
 			c.ValidArgsFunction = filesFor(c)
 		}
 	}
-	root.AddCommand(setup, diff, resolve, config, help)
+	root.AddCommand(setup, diff, resolve, config, help, guardScan)
 	if harnessCommands != nil {
 		root.AddCommand(harnessCommands()...)
 	}

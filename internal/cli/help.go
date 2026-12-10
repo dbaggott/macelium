@@ -56,7 +56,7 @@ repo on GitHub, as <you>/macelium-state, or on another git host, and clones
 it, or, when there is none, creates it.
 
 A new state repo starts with almost nothing in it, scanned for secrets with
-gitleaks and pushed. setup then starts macelium's background drift check, shows
+betterleaks and pushed. setup then starts macelium's background drift check, shows
 what differs, asks what to do about it and about Homebrew upgrades, and changes
 no dotfile, package or macOS setting until you confirm. If you quit during
 those questions, macelium resolve goes on. Running setup again goes on from

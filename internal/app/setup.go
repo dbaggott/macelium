@@ -694,7 +694,7 @@ func (u *setup) commitAndPublish(create bool, author *staterepo.Author) (int, bo
 	case errors.Is(err, staterepo.ErrNoAnswer):
 		return 1, false
 	case errors.Is(err, staterepo.ErrFound):
-		u.printStopped("gitleaks found what look like secrets in " + u.path + ", so nothing was committed or pushed")
+		u.printStopped("betterleaks found what look like secrets in " + u.path + ", so nothing was committed or pushed")
 		return 1, false
 	case err != nil:
 		u.printStopped(err.Error() + ", so nothing was committed or pushed")
@@ -714,7 +714,7 @@ func (u *setup) commitAndPublish(create bool, author *staterepo.Author) (int, bo
 		u.stopBlocked(blocked, "The repo was created but nothing was pushed. Fix the repo, then run macelium setup again.")
 		return 1, false
 	case errors.Is(err, staterepo.ErrFound):
-		u.printStopped("gitleaks found what look like secrets in the commits to push, so nothing was pushed")
+		u.printStopped("betterleaks found what look like secrets in the commits to push, so nothing was pushed")
 		return 1, false
 	case err != nil:
 		u.printStopped(err.Error())
@@ -1008,12 +1008,8 @@ func (s *Session) setUp(args []string) int {
 		return 1
 	}
 	term.Banner(s.Out, s.Version)
-	// The formula depends on gitleaks and chezmoi. setup checks first, so it
-	// never stops partway for want of either.
-	if !run.Lookable("gitleaks") {
-		s.printError("needs gitleaks to scan the state repo for secrets: brew install gitleaks")
-		return 1
-	}
+	// The formula depends on chezmoi. setup checks first, so it never stops
+	// partway for want of it.
 	if !run.Lookable("chezmoi") {
 		s.printError("needs chezmoi to manage your dotfiles: brew install chezmoi")
 		return 1

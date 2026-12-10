@@ -14,7 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
-	"github.com/dbaggott/macelium/internal/staterepo"
+	"github.com/dbaggott/macelium/internal/secrets"
 )
 
 // The kinds of source a target can have, as adopting it for every Mac
@@ -276,7 +276,7 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 			paths = append(paths, rel)
 		}
 		if d.WithSecrets {
-			paths = append(paths, staterepo.IgnoreFile)
+			paths = append(paths, secrets.IgnoreFile)
 		}
 	}
 	return paths
