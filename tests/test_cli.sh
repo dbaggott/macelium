@@ -162,5 +162,7 @@ test_the_completion_completes_the_paths_the_history_has_a_record_of() {
   [[ $(offers history restore '~/.z') == '~/.zshrc' && $(directive history restore '~/.z') == :4 ]] || fail "restore ~/.z: $(offers history restore '~/.z')"
   [[ $(offers history local '' | paste -sd ' ' -) == '~/.gone ~/.zshrc' ]] || fail "local: $(offers history local '')"
   [[ -z $(offers history local '~/x') && $(directive history local '~/x') == :0 ]] || fail "local ~/x: not left to the shell's path completion"
+  [[ $(offers history local "$HOME/.z") == "$HOME/.zshrc" ]] || fail "local \$HOME/.z: $(offers history local "$HOME/.z")"
+  [[ -z $(offers history local .z) && $(directive history local .z) == :0 ]] || fail "local .z: not left to the shell's path completion"
   [[ -z $(offers history restore '~/.zshrc' '') ]] || fail "restore's run: $(offers history restore '~/.zshrc' '')"
 }

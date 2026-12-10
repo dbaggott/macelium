@@ -172,8 +172,8 @@ test_history_restore_puts_back_a_file_a_symlink_and_a_folder() {
   assert_status 0
   [[ $(newest .command) == '"history restore ~/.link 2026-12-08-153012"' ]] || fail "the run: $(newest .)"
   [[ $(readlink "$HOME/.link") == elsewhere ]] || fail "~/.link is not the symlink"
-  run history restore "~/.dir/sub/a"
-  assert_status 0
+  (cd "$HOME" && "$tool" history restore .dir/sub/a >/dev/null) || fail "restore from a folder"
+  [[ $(newest .command) == '"history restore ~/.dir/sub/a"' ]] || fail "the run: $(newest .)"
   assert_file .dir/sub/a a
   run history restore "~/.dir"
   assert_status 0

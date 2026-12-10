@@ -29,7 +29,6 @@ macelium refuses a state repo written to a newer contract than its own.
   place of the folder and how long copies are kept.
 - Runs are listed in the order they started, even across a time zone or
   daylight saving change.
-- The state folder honours `$XDG_STATE_HOME`.
 
 ## 0.75.0
 

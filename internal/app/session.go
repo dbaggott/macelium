@@ -129,14 +129,7 @@ func (s *Session) child(w io.Writer) *Session {
 
 func (s *Session) stateDir() string { return stateDir(s.home) }
 
-// stateDir returns macelium's state folder, in the XDG state directory. The
-// XDG spec has a relative $XDG_STATE_HOME ignored.
-func stateDir(home string) string {
-	if dir := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(dir) {
-		return filepath.Join(dir, "macelium")
-	}
-	return filepath.Join(home, ".local/state/macelium")
-}
+func stateDir(home string) string { return filepath.Join(home, ".local/state/macelium") }
 
 // withArgs adds args to the command the run's record names.
 func (s *Session) withArgs(args []string) {

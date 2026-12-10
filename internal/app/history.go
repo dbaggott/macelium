@@ -97,7 +97,11 @@ func (s *Session) listEntries(runs []history.Run, rel string) {
 		case c.Path != "":
 			copy = "kept"
 		}
-		line := fmt.Sprintf("%s\t%s\t%s\t%s\t%s", run.Name, run.Command, what, decidedBy[e.Why], copy)
+		who, ok := decidedBy[e.Why]
+		if !ok {
+			who = string(e.Why)
+		}
+		line := fmt.Sprintf("%s\t%s\t%s\t%s\t%s", run.Name, run.Command, what, who, copy)
 		if e.Reason != "" {
 			line += "\t" + e.Reason
 			noted = true
@@ -154,12 +158,20 @@ func recorded(runs []history.Run) []string {
 }
 
 // RecordedPaths returns the paths the history has a record of that start
-// with typed, as ~/ paths, for the completion.
+// with typed, written as typed is: from / or from ~. A relative path has
+// none.
 func (s *Session) RecordedPaths(typed string) []string {
+	from := "~/"
+	switch {
+	case strings.HasPrefix(typed, "/"):
+		from = s.home + "/"
+	case typed != "" && !strings.HasPrefix(typed, "~"):
+		return nil
+	}
 	runs, _ := history.Runs(s.stateDir())
 	var matched []string
 	for _, rel := range recorded(runs) {
-		if path := "~/" + rel; strings.HasPrefix(path, s.tilde(typed)) {
+		if path := from + rel; strings.HasPrefix(path, typed) {
 			matched = append(matched, path)
 		}
 	}
@@ -217,8 +229,12 @@ func pastTense(effect history.Effect) string {
 // Restore puts back the copy of a path from a run, or from the newest run
 // with one that isn't a restore, and returns restore's exit status.
 func (s *Session) Restore(args []string) int {
-	// As typed before the shell expanded a ~.
-	s.withArgs(append([]string{s.tilde(args[0])}, args[1:]...))
+	// Named from the home folder, wherever it was typed from.
+	if rel, err := s.fromHome(args[0]); err == nil {
+		s.withArgs(append([]string{s.tilde(filepath.Join(s.home, rel))}, args[1:]...))
+	} else {
+		s.withArgs(args)
+	}
 	status := s.restore(args)
 	s.endRecord(status)
 	return status
