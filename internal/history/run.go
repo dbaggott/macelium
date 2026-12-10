@@ -185,3 +185,29 @@ func (run Run) CopyOf(e Entry, path string) Copy {
 	}
 	return Copy{Path: copy}
 }
+
+// Put puts what copy holds, a file with its mode, a symlink or a folder, at
+// path in place of what is there. Each folder it makes has mode 700, as the
+// copy's does. On an error it leaves what was at path.
+func Put(copy, path string) error {
+	tmp := path + ".macelium-restore"
+	if err := os.RemoveAll(tmp); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := copyTree(copy, tmp); err != nil {
+		return errors.Join(err, os.RemoveAll(tmp))
+	}
+	// A folder can't be renamed over one that holds anything.
+	if info, err := os.Lstat(path); err == nil && info.IsDir() {
+		if err := os.RemoveAll(path); err != nil {
+			return errors.Join(err, os.RemoveAll(tmp))
+		}
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return errors.Join(err, os.RemoveAll(tmp))
+	}
+	return nil
+}

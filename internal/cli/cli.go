@@ -139,6 +139,34 @@ func newRoot() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Config(args)) },
 	}
 
+	// A path is completed as a file, and nothing else is.
+	paths := func(n int) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+		return func(_ *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
+			if len(args) < n {
+				return nil, cobra.ShellCompDirectiveDefault
+			}
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+	}
+
+	history := &cobra.Command{
+		Use: "history", Short: "List what macelium changed in your home folder", Args: maxArgs(1),
+		ValidArgsFunction: paths(1),
+		RunE:              func(cmd *cobra.Command, args []string) error { return status(session(cmd).History(args)) },
+	}
+
+	restore := &cobra.Command{
+		Use: "restore", Short: "Put back a file macelium changed",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return &usageError{"restore", "no path given"}
+			}
+			return maxArgs(2)(cmd, args)
+		},
+		ValidArgsFunction: paths(1),
+		RunE:              func(cmd *cobra.Command, args []string) error { return status(session(cmd).Restore(args)) },
+	}
+
 	help := &cobra.Command{
 		Use: "help", Short: "Show the help for macelium or one of its commands",
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -182,7 +210,7 @@ func newRoot() *cobra.Command {
 			c.ValidArgsFunction = filesFor(c)
 		}
 	}
-	root.AddCommand(setup, diff, resolve, config, help, guardScan)
+	root.AddCommand(setup, diff, resolve, config, history, restore, help, guardScan)
 	if harnessCommands != nil {
 		root.AddCommand(harnessCommands()...)
 	}

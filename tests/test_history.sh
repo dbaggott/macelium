@@ -1,0 +1,202 @@
+# shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and the like
+# shellcheck disable=SC2088,SC2016 # a ~ or $ in quotes is text macelium prints or a file holds
+# Each run's record of what it changed, macelium history and macelium restore,
+# with the real chezmoi and mise. The record's own rules are internal/history's
+# tests.
+
+# mac, from_repo, linked_folder and the like, without the tests of the files
+# they are in.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/test_copies.sh"
+# shellcheck disable=SC2046 # one function name a word
+unset -f $(declare -F | awk '$3 ~ /^test_/ { print $3 }')
+
+# Prints the runs' folders, oldest first, a line each.
+runs() { ls "$(replaced)"; }
+
+# Takes a jq filter, and prints what it makes of the newest run's record.
+newest() { jq -c "$1" "$(replaced)/$(runs | tail -1)/run.json"; }
+
+# Takes a path from home, and prints the newest run's entry for it, as
+# "<effect> <why> <outcome> <copy>[ <reason>]".
+entry() {
+  newest ".entries[] | select(.path == \"$1\") | [.effect, .why, .outcome, (.copy | tostring), .reason // empty] | join(\" \")" | tr -d '"'
+}
+
+assert_entry() {
+  local got
+  got=$(entry "$1")
+  [[ $got == "$2" ]] || fail "the entry for ~/$1 is '$got', not '$2': $(newest .)"
+}
+
+test_history_records_a_replace_a_remove_and_a_create() {
+  mac home/dot_edited $'old\n' .macelium-catalog $'removed ~/.foo\n'
+  from_repo home/dot_edited $'new\n' home/dot_new $'new\n'
+  echo mine >"$HOME/.edited"
+  echo foo >"$HOME/.foo"
+  run_tty r r r y -- "$tool" resolve
+  assert_status 0
+  assert_entry .edited "replace asked changed true"
+  assert_entry .foo "remove asked changed true"
+  assert_entry .new "create asked changed false"
+  [[ $(newest '[.command, .status.state, (.ended != null), (.repo.before | length)]') == '["resolve","finished",true,40]' ]] || fail "the run: $(newest .)"
+  assert_contains "$out" "See macelium history."
+}
+
+test_history_records_a_file_updated_with_no_question_as_followed() {
+  pushing 'echo "shared = 2" >>home/.chezmoidata/more.toml' home/.chezmoidata/more.toml $'\n' \
+    home/modify_dot_part $'{{- /* chezmoi:modify-template */ -}}\n{{ .chezmoi.stdin }}{{ if hasKey . "shared" }}shared{{ end }}'
+  printf 'mine\n' >"$HOME/.part"
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  assert_entry .part "replace followed changed true"
+  [[ $(newest '.repo.after | length') == 40 && $(newest .repo.after) != $(newest .repo.before) ]] || fail "the repo: $(newest .repo)"
+}
+
+test_history_records_a_failed_apply_as_left_with_its_reason() {
+  mac home/dot_edited $'old\n'
+  from_repo home/dot_edited $'new\n'
+  echo mine >"$HOME/.edited"
+  echo '[[ $1 != apply ]] || chflags uchg "$HOME/.edited"' >"$sandbox/on-chezmoi"
+  run_tty r y -- "$tool" resolve
+  chflags nouchg "$HOME/.edited"
+  assert_status 1
+  assert_entry .edited "replace asked left false chezmoi apply failed"
+  [[ $(newest '.status | [.state, .failed[0]]') == '["failed","chezmoi apply ~/.edited"]' ]] || fail "the run: $(newest .)"
+  run history
+  assert_contains "$out" "resolve  nothing changed   failed"
+}
+
+test_history_a_run_that_only_creates_has_a_record_and_no_copies() {
+  mac
+  from_repo home/dot_new $'new\n'
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_entry .new "create asked changed false"
+  [[ ! -e $(replaced)/$(runs)/files ]] || fail "made files/: $(ls -R "$(replaced)")"
+}
+
+test_history_a_killed_run_leaves_a_pending_entry_and_shows_as_interrupted() {
+  mac home/dot_edited $'old\n'
+  from_repo home/dot_edited $'new\n'
+  echo mine >"$HOME/.edited"
+  # Killed after the copy, before chezmoi changes the file.
+  echo '[[ $1 != apply ]] || kill -9 $PPID' >"$sandbox/on-chezmoi"
+  run_tty r y -- "$tool" resolve
+  assert_file .edited mine
+  assert_entry .edited "replace asked pending true"
+  [[ $(newest .ended) == null ]] || fail "the run ended: $(newest .)"
+  run history
+  assert_contains "$out" "resolve  nothing changed   interrupted"
+}
+
+test_history_unignoring_a_mise_tool_records_an_edit_by_mise() {
+  real_mise
+  mkdir -p "$HOME/.config/mise"
+  printf '[settings]\ndisable_tools = ["node"]\n' >"$HOME/.config/mise/config.local.toml"
+  run_tty " " -- "$tool" config ignored
+  assert_status 0
+  [[ $(newest '[.command, .entries[0].path, .entries[0].effect, .entries[0].by, .entries[0].why]') == '["config ignored",".config/mise/config.local.toml","edit","mise","asked"]' ]] || fail "the run: $(newest .)"
+}
+
+# Takes a run's name, its command and its entries as JSON, and writes its
+# record, with a copy of each path whose entry has one, holding "<run>".
+past_run() {
+  local folder
+  folder=$(replaced)/$1
+  mkdir -p "$folder"
+  printf '{"command": "%s", "version": "1.0.0", "started": "2026-01-01T00:00:00Z", "ended": "2026-01-01T00:00:01Z", "entries": %s}\n' "$2" "$3" >"$folder/run.json"
+  for path in $(jq -r '.[] | select(.copy) | .path' <<<"$3"); do
+    mkdir -p "$(dirname "$folder/files/$path")"
+    echo "$1" >"$folder/files/$path"
+  done
+}
+
+changed() { printf '{"path": "%s", "effect": "%s", "by": "dotfiles", "why": "%s", "outcome": "changed", "copy": %s}' "$@"; }
+
+test_history_lists_runs_newest_first_with_their_counts() {
+  past_run 2026-11-02-184033 resolve "[$(changed .a replace asked true), $(changed .b replace followed true), $(changed .c remove asked true), $(changed .d create followed false)]"
+  past_run 2026-12-08-091205 "config ignored" "[$(changed .config/macelium/ignored edit asked true)]"
+  run history
+  assert_status 0
+  [[ $(cat "$out") == $'2026-12-08-091205  config ignored  1 edited\n2026-11-02-184033  resolve         2 replaced · 1 removed · 1 created' ]] || fail "printed: $(cat "$out")"
+}
+
+test_history_of_a_path_lists_its_entries_including_inside_a_replaced_symlink() {
+  linked_folder
+  run_tty r r y -- "$tool" resolve
+  assert_status 0
+  past_run 2026-10-01-110244 resolve "[$(changed .nvim/init.lua replace followed true)]"
+  rm -rf "$(replaced)/2026-10-01-110244/files"
+  run history "~/.nvim/init.lua"
+  assert_status 0
+  [[ $(sed -n 1p "$out") == "$(runs | tail -1)  resolve  replaced  asked     inside ~/.nvim (symlink)" ]] || fail "printed: $(cat "$out")"
+  [[ $(sed -n 2p "$out") == "2026-10-01-110244  resolve  replaced  followed  copy expired" ]] || fail "printed: $(cat "$out")"
+}
+
+test_history_restore_puts_back_a_file_a_symlink_and_a_folder() {
+  mac home/dot_edited $'old\n'
+  past_run 2026-12-08-153012 resolve "[$(changed .edited replace asked true), $(changed .link replace asked true), $(changed .dir replace asked true)]"
+  local files=$(replaced)/2026-12-08-153012/files
+  chmod 640 "$files/.edited"
+  rm "$files/.link" && ln -s elsewhere "$files/.link"
+  rm "$files/.dir" && mkdir -p "$files/.dir/sub" && echo a >"$files/.dir/sub/a"
+  echo now >"$HOME/.link"
+  run restore "~/.edited"
+  assert_status 0
+  assert_contains "$out" "Restored ~/.edited from 2026-12-08-153012."
+  assert_file .edited 2026-12-08-153012
+  [[ $(stat -f %Lp "$HOME/.edited") == 640 ]] || fail "~/.edited: $(ls -l "$HOME/.edited")"
+  # Saved first, as a run of its own.
+  assert_entry .edited "replace asked changed true"
+  [[ $(newest .command) == '"restore ~/.edited"' ]] || fail "the run: $(newest .)"
+  [[ $(cat "$(replaced)/$(runs | tail -1)/files/.edited") == old ]] || fail "the copy of what was there"
+  run restore "$HOME/.link" 2026-12-08-153012
+  assert_status 0
+  [[ $(readlink "$HOME/.link") == elsewhere ]] || fail "~/.link is not the symlink"
+  run restore "~/.dir/sub/a"
+  assert_status 0
+  assert_file .dir/sub/a a
+  run restore "~/.dir"
+  assert_status 0
+  assert_file .dir/sub/a a
+  # A restore's own copy is put back only when the run is named.
+  run restore "~/.edited"
+  assert_file .edited 2026-12-08-153012
+}
+
+test_history_the_next_resolve_shows_a_restored_dotfile_as_edited() {
+  mac home/dot_edited $'old\n'
+  past_run 2026-12-08-153012 resolve "[$(changed .edited replace asked true)]"
+  run restore "~/.edited"
+  assert_status 0
+  run diff
+  assert_contains "$out" "~/.edited   edited on this Mac"
+}
+
+test_history_restore_refuses_a_path_inside_a_saved_symlink() {
+  past_run 2026-12-08-153012 resolve "[$(changed .nvim replace asked true)]"
+  rm "$(replaced)/2026-12-08-153012/files/.nvim"
+  ln -s dots/nvim "$(replaced)/2026-12-08-153012/files/.nvim"
+  run restore "~/.nvim/init.lua"
+  assert_status 1
+  assert_contains "$err" "~/.nvim was a symlink in 2026-12-08-153012, so its copy holds the symlink and not ~/.nvim/init.lua: restore ~/.nvim instead"
+}
+
+test_history_restore_refuses_a_path_that_leads_into_the_checkout() {
+  mac home/dot_edited $'old\n'
+  past_run 2026-12-08-153012 resolve "[$(changed .linked/dot_edited replace asked true)]"
+  ln -s "$state/home" "$HOME/.linked"
+  run restore "~/.linked/dot_edited"
+  assert_status 1
+  assert_contains "$err" "which is in the state repo's checkout"
+  [[ $(cat "$state/home/dot_edited") == old ]] || fail "changed the checkout"
+}
+
+test_history_restore_refuses_an_expired_copy() {
+  past_run 2026-12-08-153012 resolve "[$(changed .edited replace asked true)]"
+  rm -rf "$(replaced)/2026-12-08-153012/files"
+  run restore "~/.edited"
+  assert_status 1
+  assert_contains "$err" "the copy of ~/.edited expired: copies are kept for 30 days"
+}

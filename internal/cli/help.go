@@ -6,7 +6,7 @@ import (
 )
 
 // commands is the commands macelium --help lists, in its order.
-var commands = []string{"setup", "diff", "resolve", "config", "help"}
+var commands = []string{"setup", "diff", "resolve", "config", "history", "restore", "help"}
 
 // synopsis returns a command's synopsis, the arguments after `macelium`, or
 // "" when there is no such command; "" names macelium itself.
@@ -22,6 +22,10 @@ func synopsis(command string) string {
 		return "resolve"
 	case "config":
 		return "config [<setting> [<value>]]"
+	case "history":
+		return "history [<path>]"
+	case "restore":
+		return "restore <path> [<run>]"
 	case "help":
 		return "help [<command>]"
 	}
@@ -38,6 +42,8 @@ Commands:
   diff       Show how this Mac differs from your state repo
   resolve    Resolve differences between this Mac and your state repo
   config     Show or change macelium's settings, and the files it looks for
+  history    List what macelium changed in your home folder
+  restore    Put back a file macelium changed
   help       Show the help for macelium or one of its commands
 
 Options:
@@ -137,6 +143,26 @@ in the state repo, and nothing else: macelium resolve is what adds the files
 themselves. While the state repo has a file, it keeps syncing, whatever the
 catalog says. Once you have removed a file from both, resolve offers to remove
 it from each Mac that still has it.
+
+Options:
+  -h, --help  Show this help
+`,
+	"history": `List the runs that changed files in your home folder, newest first: each
+run's name, its command, and what it changed. With <path>, list each run
+that changed that file, how and why, and whether a copy of what was there is
+kept.
+
+Copies are kept for 30 days, and the record of each run for a year.
+
+Options:
+  -h, --help  Show this help
+`,
+	"restore": `Put back the copy of <path> from <run>, a name macelium history prints, or
+from the newest run that kept one. What is there now is copied first, so a
+restore can be undone the same way.
+
+It changes this Mac only, never the state repo. The next macelium resolve
+shows a restored dotfile as edited on this Mac.
 
 Options:
   -h, --help  Show this help
