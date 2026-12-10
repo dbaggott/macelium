@@ -695,7 +695,7 @@ stops_mid_rebase_or_merge() {
   git -C "$state" add extra
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m extra
   git -C "$state" reset -q --hard origin/HEAD
-  git -C "$state" -c user.name=test -c user.email=test@example.com cherry-pick "$mine" HEAD@{1} >/dev/null 2>&1 && fail "the cherry-pick did not stop"
+  git -C "$state" -c user.name=test -c user.email=test@example.com cherry-pick "$mine" "HEAD@{1}" >/dev/null 2>&1 && fail "the cherry-pick did not stop"
   echo 'brew "both"' >"$state/Brewfile"
   git -C "$state" add Brewfile
   git -C "$state" -c user.name=test -c user.email=test@example.com -c core.editor=true commit -q --no-edit
