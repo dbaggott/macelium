@@ -15,7 +15,7 @@ macelium refuses a state repo written to a newer contract than its own.
 - **2**: contract 1, and the manifest's settings, a `<setting> <value>`
   declaration each, for `schedule` and `history-days`.
 
-## 0.79.0
+## 0.80.0
 
 - `macelium config` takes commands: `get <setting>`, `set <setting> <value>`
   and `unset <setting>`, alongside `ignored` and `catalog`. `set` and `unset`
@@ -29,6 +29,16 @@ macelium refuses a state repo written to a newer contract than its own.
 - `set` and `unset` say what they changed, and no longer point at
   `macelium history`. The commit to the state repo is `macelium: set
   <setting> to <value>` or `macelium: remove <setting>`.
+
+## 0.79.0
+
+- A drift check that finds nothing removes the notification Macelium posted
+  before, which it has shown to be out of date. One that came from Script
+  Editor, before notifications from Macelium were allowed, stays.
+  A check whose only failure is the state repo's fetch leaves it.
+- The drift notification is titled `This Mac has drifted from <state repo>`,
+  and says what differs on one line and ``Run `macelium resolve` `` on
+  the next.
 
 ## 0.78.0
 

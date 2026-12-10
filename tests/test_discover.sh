@@ -43,7 +43,7 @@ test_diff_reports_an_unlisted_store_app_and_extension_as_the_service_does() {
   service_path
   run_due_notify
   assert_status 2
-  assert_contains "$STUB_LOG" "2 Homebrew items differ. Run"
+  assert_contains "$STUB_LOG" "2 Homebrew items differ."$'\nRun'
 }
 
 test_diff_reports_no_listed_ignored_or_apple_app_or_extension() {
