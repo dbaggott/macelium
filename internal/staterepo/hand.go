@@ -68,10 +68,17 @@ func FindHandChanges(root string) (*HandChanges, error) {
 	if _, err := git("read-tree", "HEAD"); err != nil {
 		return nil, err
 	}
-	// Only the changed paths, which leaves unchanged files unread. Each is in
-	// HEAD's index or the working tree, so git add stages a deletion too.
-	if _, err := git(append([]string{"add", "--"}, paths...)...); err != nil {
+	// Only the changed paths, which leaves unchanged files unread. A path in
+	// neither HEAD nor the working tree, staged as new and then deleted, is
+	// as HEAD has it.
+	indexed, err := git(append([]string{"ls-files", "-z", "--"}, paths...)...)
+	if err != nil {
 		return nil, err
+	}
+	if stage := addable(root, indexed, paths); len(stage) > 0 {
+		if _, err := git(append([]string{"add", "--"}, stage...)...); err != nil {
+			return nil, err
+		}
 	}
 	tree, err := git("write-tree")
 	if err != nil {

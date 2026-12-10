@@ -614,17 +614,24 @@ func (c *ChangeSet) stageable() ([]string, error) {
 	if status != 0 {
 		return nil, fmt.Errorf("git ls-files in %s failed", c.Root)
 	}
-	indexed := map[string]bool{}
-	for _, p := range strings.Split(out, "\x00") {
-		indexed[p] = true
+	return addable(c.Root, out, c.paths), nil
+}
+
+// addable returns the paths under root that are in the working tree or in
+// indexed, git ls-files -z's output for them against an index: those git
+// add can stage in that index.
+func addable(root, indexed string, paths []string) []string {
+	in := map[string]bool{}
+	for _, p := range strings.Split(indexed, "\x00") {
+		in[p] = true
 	}
-	var paths []string
-	for _, p := range c.paths {
-		if _, err := os.Lstat(filepath.Join(c.Root, p)); err == nil || indexed[p] {
-			paths = append(paths, p)
+	var stage []string
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(root, p)); err == nil || in[p] {
+			stage = append(stage, p)
 		}
 	}
-	return paths, nil
+	return stage
 }
 
 // nothingElseStaged fails when the index holds changes to paths outside

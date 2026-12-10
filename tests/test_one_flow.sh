@@ -572,6 +572,7 @@ stashes_them() {
   run_as s --after "── Files ─" s s s s
   assert_status 0
   assert_contains "$out" "Stashed. To get them back, run: git -C $state stash pop --index"
+  assert_contains "$HOME/Library/Logs/macelium/$as.log" "Stashed the changes never committed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "left: $(git -C "$state" status --porcelain)"
   git -C "$state" stash pop -q --index
   [[ $(git -C "$state" diff --cached --name-only) == staged && $(tail -n 1 "$state/Brewfile") == '# mine' && -e $state/untracked ]] ||
@@ -651,6 +652,22 @@ offers_no_commit_of_staged_changes_alone() {
 }
 test_one_flow_offers_no_commit_of_staged_changes_alone() { each_command offers_no_commit_of_staged_changes_alone; }
 
+# A file staged as new, then deleted, is in neither HEAD nor the files. git
+# stashes the staged file, and pop puts it back in the files too.
+stashes_a_file_staged_then_deleted() {
+  differing
+  echo new >"$state/new"
+  git -C "$state" add new
+  rm "$state/new"
+  run_as s --after "── Files ─" s s s s
+  assert_status 0
+  assert_order "$out" "state has staged changes that were never committed (1 file)" \
+    "only what is staged differs, so there is nothing to commit." "Stash them, and go on  s"
+  git -C "$state" stash pop -q --index
+  [[ $(git -C "$state" status --porcelain) == "A  new" ]] || fail "not got back: $(git -C "$state" status --porcelain)"
+}
+test_one_flow_stashes_a_file_staged_then_deleted() { each_command stashes_a_file_staged_then_deleted; }
+
 stops_mid_rebase_or_merge() {
   differing
   from_another_mac Brewfile $'brew "theirs"\n'
@@ -664,5 +681,26 @@ stops_mid_rebase_or_merge() {
   git -C "$state" -c user.name=test -c user.email=test@example.com pull -q --no-rebase >/dev/null 2>&1 && fail "the merge did not stop"
   run_as
   unconnected=1 assert_stopped_before "stopped: state is in the middle of a merge" "or abort it with \`git -C $state merge --abort\`"
+  git -C "$state" merge --abort
+  git -C "$state" bisect start >/dev/null
+  run_as
+  unconnected=1 assert_stopped_before "stopped: state is in the middle of a bisect" "End it with \`git -C $state bisect reset\`."
+  git -C "$state" bisect reset >/dev/null 2>&1
+  # Two commits cherry-picked, paused after the first, whose conflict was
+  # resolved and committed.
+  local mine
+  mine=$(git -C "$state" rev-parse HEAD)
+  git -C "$state" reset -q --hard HEAD~1
+  echo extra >"$state/extra"
+  git -C "$state" add extra
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m extra
+  git -C "$state" reset -q --hard origin/HEAD
+  git -C "$state" -c user.name=test -c user.email=test@example.com cherry-pick "$mine" HEAD@{1} >/dev/null 2>&1 && fail "the cherry-pick did not stop"
+  echo 'brew "both"' >"$state/Brewfile"
+  git -C "$state" add Brewfile
+  git -C "$state" -c user.name=test -c user.email=test@example.com -c core.editor=true commit -q --no-edit
+  [[ -f $state/.git/sequencer/todo && ! -e $state/.git/CHERRY_PICK_HEAD ]] || fail "the cherry-pick is not paused between commits"
+  run_as
+  unconnected=1 assert_stopped_before "stopped: state is in the middle of a cherry-pick" "Finish it with \`git -C $state cherry-pick --continue\`"
 }
 test_one_flow_stops_mid_rebase_or_merge() { each_command stops_mid_rebase_or_merge; }

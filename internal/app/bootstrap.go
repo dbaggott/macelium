@@ -155,8 +155,6 @@ func (s *Session) openCheckout(checkout string) bool {
 // or settings. It fails, having said why, when chezmoi's config does not
 // come to name the checkout; hooks it can't install are only recorded.
 func (s *Session) connect() bool {
-	s.useStepLog(s.setupLog())
-	s.runHeader = "macelium " + s.Version + " setup"
 	s.printInitNotes()
 	s.ui().Step("Connecting this Mac to " + s.stateRepoName())
 	step := "Connect this Mac to " + s.stateRepoName()
@@ -214,7 +212,10 @@ func (s *Session) bootstrap(checkout string) int {
 	if err := s.reachOrSignIn(); err != nil {
 		return s.stopBefore(err)
 	}
-	// Before connecting, whose chezmoi init reads the checkout's files.
+	// Before connecting, whose chezmoi init reads the checkout's files, and
+	// recorded in setup's log.
+	s.useStepLog(s.setupLog())
+	s.runHeader = "macelium " + s.Version + " setup"
 	if status, ok := s.settleUncommitted(); !ok {
 		return status
 	}
