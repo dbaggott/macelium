@@ -71,10 +71,16 @@ case ("post", 3):
 
 case ("clear", 1):
     let center = UNUserNotificationCenter.current()
-    center.removeAllDeliveredNotifications()
-    // The removal has no completion handler; this call's, which comes after
-    // it, keeps the process alive until macOS has had it.
-    center.getDeliveredNotifications { _ in exit(0) }
+    center.getNotificationSettings { settings in
+        // Without permission the app has posted nothing to remove.
+        guard settings.authorizationStatus == .authorized else { exit(0) }
+        center.removeAllDeliveredNotifications()
+        // The removal has no completion handler, so this checks it took.
+        center.getDeliveredNotifications { left in
+            if !left.isEmpty { fail("\(left.count) notifications left after removing them") }
+            exit(0)
+        }
+    }
 
 default:
     FileHandle.standardError.write(Data("usage: Macelium [status | request | post <title> <message> | clear]\n".utf8))
