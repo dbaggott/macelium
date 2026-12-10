@@ -1522,7 +1522,7 @@ func (c *Component) HoldBack(items []component.Item) {
 // --dry-run names both, and is asked only when upgrading and held each have
 // a formula. It does not name the dependencies a dependent it names needs
 // upgraded in turn. The dry run names a tap's formula by its full name, and
-// homebrew/core's by its short one.
+// homebrew/core's by its short one (namedIn).
 func (c *Component) UpgradedAnyway(upgrading, held []component.Item) ([]component.Item, error) {
 	asked, back := formulae(upgrading), formulae(held)
 	if len(asked) == 0 || len(back) == 0 {
@@ -1540,11 +1540,31 @@ func (c *Component) UpgradedAnyway(upgrading, held []component.Item) ([]componen
 	named := wouldUpgrade(out.String())
 	var anyway []component.Item
 	for _, item := range held {
-		if e := checkEntry(item.Summary); e.kind == "Formula" && named[strings.TrimPrefix(e.name, "homebrew/core/")] {
+		if e := checkEntry(item.Summary); e.kind == "Formula" && namedIn(named, e.name) {
 			anyway = append(anyway, item)
 		}
 	}
 	return anyway, nil
+}
+
+// namedIn reports whether the formula a Brewfile names name is among the
+// names brew upgrade --dry-run gave: a homebrew/core formula by its short
+// name, a tap's by its full name. A short name also matches a tap's formula
+// of that name, which a Brewfile may write short when no core formula has it.
+func namedIn(named map[string]bool, name string) bool {
+	name = strings.TrimPrefix(name, "homebrew/core/")
+	if named[name] {
+		return true
+	}
+	if strings.Contains(name, "/") {
+		return false
+	}
+	for n := range named {
+		if strings.HasSuffix(n, "/"+name) {
+			return true
+		}
+	}
+	return false
 }
 
 // formulae are the names of the formulae among items.

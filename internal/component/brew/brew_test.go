@@ -173,16 +173,17 @@ func TestWouldUpgradeNamesOnlyTheRowsUnderAnUpgradeHeading(t *testing.T) {
 
 // The dry run names a tap's formula by its full name and homebrew/core's by
 // its short one, so a held tap formula is not taken for a core one of the
-// same short name. The dry run is asked for uncolored headings.
+// same short name, and one a Brewfile names short matches its full name.
+// The dry run is asked for uncolored headings.
 func TestUpgradedAnywayMatchesTheNamesTheDryRunGives(t *testing.T) {
 	componenttest.Stub(t, "brew", `[ "$HOMEBREW_NO_COLOR" = 1 ] || exit 1
-printf '==> Would upgrade 2 dependencies:\njq 1.7 -> 1.8\nhello 2.12 -> 2.13\n==> Would upgrade 1 requested outdated package\nwget 1.24 -> 1.25\n'`)
-	held := []component.Item{{Summary: "Formula acme/tap/jq"}, {Summary: "Formula homebrew/core/hello"}, {Summary: "Cask zen"}}
+printf '==> Would upgrade 3 dependencies:\njq 1.7 -> 1.8\nhello 2.12 -> 2.13\nacme/tap/widget 1.0 -> 1.1\n==> Would upgrade 1 requested outdated package\nwget 1.24 -> 1.25\n'`)
+	held := []component.Item{{Summary: "Formula acme/tap/jq"}, {Summary: "Formula homebrew/core/hello"}, {Summary: "Formula widget"}, {Summary: "Cask zen"}}
 	got, err := (&Component{}).UpgradedAnyway([]component.Item{{Summary: "Formula wget"}}, held)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Summary != "Formula homebrew/core/hello" {
-		t.Errorf("UpgradedAnyway = %v, want only homebrew/core/hello", got)
+	if len(got) != 2 || got[0].Summary != "Formula homebrew/core/hello" || got[1].Summary != "Formula widget" {
+		t.Errorf("UpgradedAnyway = %v, want homebrew/core/hello and widget", got)
 	}
 }
