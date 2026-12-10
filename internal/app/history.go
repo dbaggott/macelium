@@ -40,6 +40,7 @@ func (s *Session) listRuns(runs []history.Run) {
 		return
 	}
 	w := tabwriter.NewWriter(s.Out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "RUN\tCOMMAND\tCHANGED")
 	for _, run := range runs {
 		counts := map[history.Effect]int{}
 		for _, e := range run.Entries {
@@ -73,14 +74,13 @@ func (s *Session) listRuns(runs []history.Run) {
 // listEntries prints each run's entry for rel, a path from the home folder,
 // or for a folder or symlink that holds it.
 func (s *Session) listEntries(runs []history.Run, rel string) {
-	w := tabwriter.NewWriter(s.Out, 0, 0, 2, ' ', 0)
-	found := false
+	var lines []string
+	noted := false
 	for _, run := range runs {
 		e, ok := run.Holding(rel)
 		if !ok {
 			continue
 		}
-		found = true
 		what := pastTense(e.Effect)
 		switch e.Outcome {
 		case history.Pending:
@@ -88,25 +88,137 @@ func (s *Session) listEntries(runs []history.Run, rel string) {
 		case history.Left:
 			what = "left"
 		}
-		copy := "no copy"
+		copy := "none"
 		switch c := run.CopyOf(rel); {
 		case c.Link:
 			copy = "inside " + s.tilde(filepath.Join(s.home, c.Of)) + " (symlink)"
 		case c.Expired:
-			copy = "copy expired"
+			copy = "expired"
 		case c.Path != "":
-			copy = "copy kept"
+			copy = "kept"
 		}
-		line := fmt.Sprintf("%s\t%s\t%s\t%s\t%s", run.Name, run.Command, what, e.Why, copy)
+		who, ok := decidedBy[e.Why]
+		if !ok {
+			who = string(e.Why)
+		}
+		line := fmt.Sprintf("%s\t%s\t%s\t%s\t%s", run.Name, run.Command, what, who, copy)
 		if e.Reason != "" {
 			line += "\t" + e.Reason
+			noted = true
 		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		s.println(s.noRecord(runs, rel))
+		return
+	}
+	header := "RUN\tCOMMAND\tCHANGE\tDECIDED BY\tCOPY"
+	if noted {
+		header += "\tNOTE"
+	}
+	w := tabwriter.NewWriter(s.Out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, header)
+	for _, line := range lines {
 		fmt.Fprintln(w, line)
 	}
 	_ = w.Flush()
-	if !found {
-		s.println("macelium has no record of changing " + s.tilde(filepath.Join(s.home, rel)) + ".")
+}
+
+// decidedBy is who history says made the decision to change a file.
+var decidedBy = map[history.Why]string{history.Asked: "you", history.Followed: "macelium"}
+
+// noRecord returns that macelium has no record of rel, a path from the home
+// folder, naming the recorded paths closest to it, since that is often a typo.
+func (s *Session) noRecord(runs []history.Run, rel string) string {
+	path := filepath.Join(s.home, rel)
+	lines := []string{"macelium has no record of changing " + s.tilde(path) + "."}
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		lines[0] = s.tilde(path) + " doesn't exist, and macelium has no record of changing it."
 	}
+	if near := nearest(recorded(runs), rel); len(near) > 0 {
+		for i, p := range near {
+			near[i] = "~/" + p
+		}
+		lines = append(lines, "Did you mean "+strings.Join(near, " or ")+"?")
+	}
+	return strings.Join(append(lines, "Run `macelium history local` to list every run."), "\n")
+}
+
+// recorded returns the paths the runs have an entry for, from the home
+// folder, sorted.
+func recorded(runs []history.Run) []string {
+	var paths []string
+	for _, run := range runs {
+		for _, e := range run.Entries {
+			paths = append(paths, e.Path)
+		}
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths)
+}
+
+// RecordedPaths returns the paths the history has a record of that start
+// with typed, written from ~ and from the home folder. The shell's completion
+// script expands a ~ before macelium sees it, so typed can't say which form
+// is on the command line, and the shell keeps the one that matches. A
+// relative path has none.
+func (s *Session) RecordedPaths(typed string) []string {
+	if typed != "" && !strings.HasPrefix(typed, "/") && !strings.HasPrefix(typed, "~") {
+		return nil
+	}
+	runs, _ := history.Runs(s.stateDir())
+	var matched []string
+	for _, rel := range recorded(runs) {
+		for _, path := range []string{"~/" + rel, s.home + "/" + rel} {
+			if strings.HasPrefix(path, typed) || strings.HasPrefix(path, s.tilde(typed)) {
+				matched = append(matched, path)
+			}
+		}
+	}
+	return matched
+}
+
+// nearest returns the up to three paths closest to rel by edit distance,
+// closest first, leaving out those too far from it to be a typo of it.
+func nearest(paths []string, rel string) []string {
+	most := max(2, len(rel)/3)
+	type scored struct {
+		path     string
+		distance int
+	}
+	var close []scored
+	for _, p := range paths {
+		if d := distance(p, rel); d <= most {
+			close = append(close, scored{p, d})
+		}
+	}
+	slices.SortStableFunc(close, func(a, b scored) int { return a.distance - b.distance })
+	var near []string
+	for _, c := range close[:min(3, len(close))] {
+		near = append(near, c.path)
+	}
+	return near
+}
+
+// distance returns the Levenshtein distance between a and b, by bytes.
+func distance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
 
 // pastTense is how history says a change was made.
@@ -117,8 +229,15 @@ func pastTense(effect history.Effect) string {
 // Restore puts back the copy of a path from a run, or from the newest run
 // with one that isn't a restore, and returns restore's exit status.
 func (s *Session) Restore(args []string) int {
-	s.withArgs(args)
-	return s.endHistory(s.restore(args))
+	// Named from the home folder, wherever it was typed from.
+	if rel, err := s.fromHome(args[0]); err == nil {
+		s.withArgs(append([]string{s.tilde(filepath.Join(s.home, rel))}, args[1:]...))
+	} else {
+		s.withArgs(args)
+	}
+	status := s.restore(args)
+	s.endRecord(status)
+	return status
 }
 
 func (s *Session) restore(args []string) int {
@@ -132,6 +251,10 @@ func (s *Session) restore(args []string) int {
 	if err != nil {
 		fmt.Fprintln(s.Err, "Warning: "+err.Error())
 	}
+	if !slices.ContainsFunc(runs, func(run history.Run) bool { _, ok := run.Holding(rel); return ok }) {
+		s.printError(s.noRecord(runs, rel))
+		return 1
+	}
 	run, copy, err := s.copyToRestore(runs, rel, args[1:])
 	if err != nil {
 		s.printError(err.Error())
@@ -142,7 +265,7 @@ func (s *Session) restore(args []string) int {
 		s.printError(err.Error())
 		return 1
 	}
-	if err := s.history.Save(history.Change{Path: path, Effect: history.Replace, By: "restore", Why: history.Asked}).Err(); err != nil {
+	if err := s.history.Save(history.Change{Path: path, Effect: history.Replace, By: restoreWriter, Why: history.Asked}).Err(); err != nil {
 		s.printError(err.Error())
 		return 1
 	}
@@ -151,24 +274,33 @@ func (s *Session) restore(args []string) int {
 		s.printError("could not restore " + shown + ": " + err.Error())
 		return 1
 	}
-	s.println("Restored " + shown + " from " + run + ".")
+	s.println("Restored " + shown + " as it was before " + run.Command + " on " + run.Started.Local().Format("2006-01-02 15:04") + ".")
 	return 0
+}
+
+// restoreWriter is the writer a restore's entries name.
+const restoreWriter = "restore"
+
+// isRestore reports whether the run was a restore: one whose every entry is
+// the restore's.
+func isRestore(run history.Run) bool {
+	return len(run.Entries) > 0 && !slices.ContainsFunc(run.Entries, func(e history.Entry) bool { return e.By != restoreWriter })
 }
 
 // copyToRestore returns the run and its copy of rel to restore: from the run
 // named in args, or the newest with one that isn't a restore.
-func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (string, history.Copy, error) {
+func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (history.Run, history.Copy, error) {
 	shown := s.tilde(filepath.Join(s.home, rel))
 	var had []string
 	expired := false
 	for _, run := range runs {
 		c := run.CopyOf(rel)
-		chosen := len(args) == 0 && !strings.HasPrefix(run.Command, "restore") || len(args) > 0 && run.Name == args[0]
+		chosen := len(args) == 0 && !isRestore(run) || len(args) > 0 && run.Name == args[0]
 		switch {
 		case chosen && c.Link:
-			return "", c, fmt.Errorf("%s was a symlink in %s, so its copy holds the symlink and not %s: restore %s instead", s.tilde(filepath.Join(s.home, c.Of)), run.Name, shown, s.tilde(filepath.Join(s.home, c.Of)))
+			return history.Run{}, c, fmt.Errorf("%s was a symlink in %s, so its copy holds the symlink and not %s: restore %s instead", s.tilde(filepath.Join(s.home, c.Of)), run.Name, shown, s.tilde(filepath.Join(s.home, c.Of)))
 		case chosen && c.Path != "":
-			return run.Name, c, nil
+			return run, c, nil
 		case c.Path != "":
 			had = append(had, run.Name)
 		case c.Expired:
@@ -177,16 +309,16 @@ func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (
 	}
 	switch {
 	case len(args) > 0 && !slices.ContainsFunc(runs, func(r history.Run) bool { return r.Name == args[0] }):
-		return "", history.Copy{}, fmt.Errorf("no run %s: `macelium history %s` lists the runs with a copy", args[0], shown)
+		return history.Run{}, history.Copy{}, fmt.Errorf("no run %s: `macelium history local %s` lists the runs with a copy", args[0], shown)
 	case len(args) > 0 && len(had) > 0:
-		return "", history.Copy{}, fmt.Errorf("%s has no copy of %s. These do: %s", args[0], shown, strings.Join(had, ", "))
+		return history.Run{}, history.Copy{}, fmt.Errorf("%s has no copy of %s. These do: %s", args[0], shown, strings.Join(had, ", "))
 	case len(had) > 0:
 		// Only restores kept one.
-		return "", history.Copy{}, fmt.Errorf("only restores kept a copy of %s, which a run must be named to put back: %s", shown, strings.Join(had, ", "))
+		return history.Run{}, history.Copy{}, fmt.Errorf("only restores kept a copy of %s, which a run must be named to put back: %s", shown, strings.Join(had, ", "))
 	case expired:
-		return "", history.Copy{}, fmt.Errorf("the copy of %s expired: copies are kept for %d days", shown, history.Days)
+		return history.Run{}, history.Copy{}, fmt.Errorf("the copy of %s expired: copies are kept for %d days", shown, history.Days)
 	}
-	return "", history.Copy{}, errors.New("macelium kept no copy of " + shown)
+	return history.Run{}, history.Copy{}, errors.New("macelium kept no copy of " + shown)
 }
 
 // restoreTo returns where the copy of path goes: what is at path, through any

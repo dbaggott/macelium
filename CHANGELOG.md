@@ -13,6 +13,23 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.76.0
+
+- `macelium restore` is now `macelium history restore`, and the list is
+  `macelium history local`. `macelium history` on its own shows the two.
+- `history local` heads its columns, and says who decided a change: you, or
+  macelium. Copies show as kept, none or expired.
+- `history local` and `history restore` complete the paths the history has a
+  record of, including files that no longer exist. For a path with no record,
+  they say whether it exists and suggest the closest recorded paths.
+- `history restore` says which run's copy it put back: `Restored ~/.zshrc as
+  it was before resolve on 2026-12-10 07:25.` A restore no longer ends with a
+  note about the copy it kept.
+- A command that keeps copies ends with a pointer to `macelium history` in
+  place of the folder and how long copies are kept.
+- Runs are listed in the order they started, even across a time zone or
+  daylight saving change.
+
 ## 0.75.0
 
 - `macelium history` lists the runs that changed files in your home folder,

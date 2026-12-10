@@ -113,7 +113,9 @@ test_the_completion_offers_every_command_and_option_the_help_lists() {
 test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers di) == diff ]] || fail "macelium di: $(offers di)"
   [[ $(offers diff --n) == --notify ]] || fail "diff --n: $(offers diff --n)"
-  [[ $(offers help res) == $'resolve\nrestore' ]] || fail "help res: $(offers help res)"
+  [[ $(offers help res) == resolve ]] || fail "help res: $(offers help res)"
+  [[ $(offers help history '') == $'local\nrestore' ]] || fail "help history: $(offers help history '')"
+  [[ $(offers history '') == $'local\nrestore' ]] || fail "history: $(offers history '')"
   [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
     fail "setup me/state a-: not left to the shell's path completion"
   [[ $(offers config '' | paste -sd ' ' -) == "schedule ignored catalog" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
@@ -140,8 +142,9 @@ test_the_completion_completes_the_catalogs_commands() {
 
 test_the_help_never_says_retired() {
   local command
-  for command in '' config resolve diff setup history restore; do
-    run help ${command:+"$command"}
+  for command in '' config resolve diff setup history 'history local' 'history restore'; do
+    # shellcheck disable=SC2086 # a command and its subcommand, two words
+    run help $command
     assert_not_contains "$out" retired
   done
 }
@@ -149,4 +152,19 @@ test_the_help_never_says_retired() {
 test_the_generated_completions_parse() {
   "$tool" completion bash | bash -n || fail "the bash completion does not parse"
   "$tool" completion zsh | zsh -n || fail "the zsh completion does not parse"
+}
+
+# shellcheck disable=SC2088 # a ~ in quotes is text the completion offers
+test_the_completion_completes_the_paths_the_history_has_a_record_of() {
+  local run=$HOME/.local/state/macelium/history/2026-12-08-153012
+  mkdir -p "$run"
+  printf '{"command": "resolve", "started": "2026-12-08T15:30:12Z", "entries": [{"path": ".zshrc"}, {"path": ".gone"}, {"path": ".zshrc"}]}\n' >"$run/run.json"
+  # The shell's completion script expands a ~ before macelium sees it, so both
+  # forms come back, and the shell keeps the one its word matches.
+  [[ $(offers history restore "$HOME/.z") == $'~/.zshrc\n'"$HOME/.zshrc" && $(directive history restore "$HOME/.z") == :4 ]] ||
+    fail "restore ~/.z: $(offers history restore "$HOME/.z")"
+  [[ $(offers history local "$HOME/" | paste -sd ' ' -) == "~/.gone $HOME/.gone ~/.zshrc $HOME/.zshrc" ]] || fail "local ~/: $(offers history local "$HOME/")"
+  [[ -z $(offers history local "$HOME/x") && $(directive history local "$HOME/x") == :0 ]] || fail "local ~/x: not left to the shell's path completion"
+  [[ -z $(offers history local .z) && $(directive history local .z) == :0 ]] || fail "local .z: not left to the shell's path completion"
+  [[ -z $(offers history restore '~/.zshrc' '') ]] || fail "restore's run: $(offers history restore '~/.zshrc' '')"
 }

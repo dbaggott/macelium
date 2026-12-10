@@ -40,7 +40,7 @@ test_history_records_a_replace_a_remove_and_a_create() {
   assert_entry .foo "remove asked changed true"
   assert_entry .new "create asked changed false"
   [[ $(newest '[.command, .status.state, (.ended != null), (.repo.before | length)]') == '["resolve","finished",true,40]' ]] || fail "the run: $(newest .)"
-  assert_contains "$out" "See macelium history."
+  assert_contains "$out" '(Run `macelium history` to see or recover replaced files.)'
 }
 
 test_history_records_a_file_updated_with_no_question_as_followed() {
@@ -63,7 +63,7 @@ test_history_records_a_failed_apply_as_left_with_its_reason() {
   assert_status 1
   assert_entry .edited "replace asked left false chezmoi apply failed"
   [[ $(newest '.status | [.state, .failed[0]]') == '["failed","chezmoi apply ~/.edited"]' ]] || fail "the run: $(newest .)"
-  run history
+  run history local
   assert_contains "$out" "resolve  nothing changed   failed"
 }
 
@@ -98,7 +98,7 @@ test_history_a_killed_run_leaves_a_pending_entry_and_shows_as_interrupted() {
   assert_file .edited mine
   assert_entry .edited "replace asked pending true"
   [[ $(newest .ended) == null ]] || fail "the run ended: $(newest .)"
-  run history
+  run history local
   assert_contains "$out" "resolve  nothing changed   interrupted"
 }
 
@@ -112,12 +112,14 @@ test_history_unignoring_a_mise_tool_records_an_edit_by_mise() {
 }
 
 # Takes a run's name, its command and its entries as JSON, and writes its
-# record, with a copy of each path whose entry has one, holding "<run>".
+# record, started when its name says or at $started, with a copy of each path
+# whose entry has one, holding "<run>".
 past_run() {
-  local folder
+  local folder at
   folder=$(replaced)/$1
   mkdir -p "$folder"
-  printf '{"command": "%s", "version": "1.0.0", "started": "2026-01-01T00:00:00Z", "ended": "2026-01-01T00:00:01Z", "entries": %s}\n' "$2" "$3" >"$folder/run.json"
+  at=${started:-$(date -j -f %Y-%m-%d-%H%M%S "$1" +%Y-%m-%dT%H:%M:%S%z | sed -E 's/([0-9]{2})$/:\1/')}
+  printf '{"command": "%s", "version": "1.0.0", "started": "%s", "ended": "%s", "entries": %s}\n' "$2" "$at" "$at" "$3" >"$folder/run.json"
   for path in $(jq -r '.[] | select(.copy) | .path' <<<"$3"); do
     mkdir -p "$(dirname "$folder/files/$path")"
     echo "$1" >"$folder/files/$path"
@@ -129,9 +131,9 @@ changed() { printf '{"path": "%s", "effect": "%s", "by": "dotfiles", "why": "%s"
 test_history_lists_runs_newest_first_with_their_counts() {
   past_run 2026-11-02-184033 resolve "[$(changed .a replace asked true), $(changed .b replace followed true), $(changed .c remove asked true), $(changed .d create followed false)]"
   past_run 2026-12-08-091205 "config ignored" "[$(changed .config/macelium/ignored edit asked true)]"
-  run history
+  run history local
   assert_status 0
-  [[ $(cat "$out") == $'2026-12-08-091205  config ignored  1 edited\n2026-11-02-184033  resolve         2 replaced · 1 removed · 1 created' ]] || fail "printed: $(cat "$out")"
+  [[ $(cat "$out") == $'RUN                COMMAND         CHANGED\n2026-12-08-091205  config ignored  1 edited\n2026-11-02-184033  resolve         2 replaced · 1 removed · 1 created' ]] || fail "printed: $(cat "$out")"
 }
 
 test_history_of_a_path_lists_its_entries_including_inside_a_replaced_symlink() {
@@ -140,10 +142,11 @@ test_history_of_a_path_lists_its_entries_including_inside_a_replaced_symlink() {
   assert_status 0
   past_run 2026-10-01-110244 resolve "[$(changed .nvim/init.lua replace followed true)]"
   rm -rf "$(replaced)/2026-10-01-110244/files"
-  run history "~/.nvim/init.lua"
+  run history local "~/.nvim/init.lua"
   assert_status 0
-  [[ $(sed -n 1p "$out") == "$(runs | tail -1)  resolve  replaced  asked     inside ~/.nvim (symlink)" ]] || fail "printed: $(cat "$out")"
-  [[ $(sed -n 2p "$out") == "2026-10-01-110244  resolve  replaced  followed  copy expired" ]] || fail "printed: $(cat "$out")"
+  [[ $(sed -n 1p "$out") == "RUN                COMMAND  CHANGE    DECIDED BY  COPY" ]] || fail "printed: $(cat "$out")"
+  [[ $(sed -n 2p "$out") == "$(runs | tail -1)  resolve  replaced  you         inside ~/.nvim (symlink)" ]] || fail "printed: $(cat "$out")"
+  [[ $(sed -n 3p "$out") == "2026-10-01-110244  resolve  replaced  macelium    expired" ]] || fail "printed: $(cat "$out")"
 }
 
 test_history_restore_puts_back_a_file_a_symlink_and_a_folder() {
@@ -155,33 +158,35 @@ test_history_restore_puts_back_a_file_a_symlink_and_a_folder() {
   rm "$files/.link" && ln -s elsewhere "$files/.link"
   rm "$files/.dir" && mkdir -p "$files/.dir/sub" && echo a >"$files/.dir/sub/a"
   echo now >"$HOME/.link"
-  run restore "~/.edited"
+  run history restore "~/.edited"
   assert_status 0
-  assert_contains "$out" "Restored ~/.edited from 2026-12-08-153012."
+  assert_contains "$out" "Restored ~/.edited as it was before resolve on 2026-12-08 15:30."
+  assert_not_contains "$out" "macelium history"
   assert_file .edited 2026-12-08-153012
   [[ $(stat -f %Lp "$HOME/.edited") == 640 ]] || fail "~/.edited: $(ls -l "$HOME/.edited")"
   # Saved first, as a run of its own.
   assert_entry .edited "replace asked changed true"
-  [[ $(newest .command) == '"restore ~/.edited"' ]] || fail "the run: $(newest .)"
+  [[ $(newest .command) == '"history restore ~/.edited"' ]] || fail "the run: $(newest .)"
   [[ $(cat "$(replaced)/$(runs | tail -1)/files/.edited") == old ]] || fail "the copy of what was there"
-  run restore "$HOME/.link" 2026-12-08-153012
+  run history restore "$HOME/.link" 2026-12-08-153012
   assert_status 0
+  [[ $(newest .command) == '"history restore ~/.link 2026-12-08-153012"' ]] || fail "the run: $(newest .)"
   [[ $(readlink "$HOME/.link") == elsewhere ]] || fail "~/.link is not the symlink"
-  run restore "~/.dir/sub/a"
-  assert_status 0
+  (cd "$HOME" && "$tool" history restore .dir/sub/a >/dev/null) || fail "restore from a folder"
+  [[ $(newest .command) == '"history restore ~/.dir/sub/a"' ]] || fail "the run: $(newest .)"
   assert_file .dir/sub/a a
-  run restore "~/.dir"
+  run history restore "~/.dir"
   assert_status 0
   assert_file .dir/sub/a a
   # A restore's own copy is put back only when the run is named.
-  run restore "~/.edited"
+  run history restore "~/.edited"
   assert_file .edited 2026-12-08-153012
 }
 
 test_history_the_next_resolve_shows_a_restored_dotfile_as_edited() {
   mac home/dot_edited $'old\n'
   past_run 2026-12-08-153012 resolve "[$(changed .edited replace asked true)]"
-  run restore "~/.edited"
+  run history restore "~/.edited"
   assert_status 0
   run diff
   assert_contains "$out" "~/.edited   edited on this Mac"
@@ -191,7 +196,7 @@ test_history_restore_refuses_a_path_inside_a_saved_symlink() {
   past_run 2026-12-08-153012 resolve "[$(changed .nvim replace asked true)]"
   rm "$(replaced)/2026-12-08-153012/files/.nvim"
   ln -s dots/nvim "$(replaced)/2026-12-08-153012/files/.nvim"
-  run restore "~/.nvim/init.lua"
+  run history restore "~/.nvim/init.lua"
   assert_status 1
   assert_contains "$err" "~/.nvim was a symlink in 2026-12-08-153012, so its copy holds the symlink and not ~/.nvim/init.lua: restore ~/.nvim instead"
 }
@@ -200,7 +205,7 @@ test_history_restore_refuses_a_path_that_leads_into_the_checkout() {
   mac home/dot_edited $'old\n'
   past_run 2026-12-08-153012 resolve "[$(changed .linked/dot_edited replace asked true)]"
   ln -s "$state/home" "$HOME/.linked"
-  run restore "~/.linked/dot_edited"
+  run history restore "~/.linked/dot_edited"
   assert_status 1
   assert_contains "$err" "which is in the state repo's checkout"
   [[ $(cat "$state/home/dot_edited") == old ]] || fail "changed the checkout"
@@ -210,7 +215,7 @@ test_history_restore_refuses_a_path_through_a_missing_folder_into_the_checkout()
   mac home/dot_edited $'old\n'
   past_run 2026-12-08-153012 resolve "[$(changed .linked/sub/dot_edited replace asked true)]"
   ln -s "$state/home" "$HOME/.linked"
-  run restore "~/.linked/sub/dot_edited"
+  run history restore "~/.linked/sub/dot_edited"
   assert_status 1
   assert_contains "$err" "which is in the state repo's checkout"
   [[ ! -e $state/home/sub ]] || fail "wrote into the checkout"
@@ -219,7 +224,45 @@ test_history_restore_refuses_a_path_through_a_missing_folder_into_the_checkout()
 test_history_restore_refuses_an_expired_copy() {
   past_run 2026-12-08-153012 resolve "[$(changed .edited replace asked true)]"
   rm -rf "$(replaced)/2026-12-08-153012/files"
-  run restore "~/.edited"
+  run history restore "~/.edited"
   assert_status 1
   assert_contains "$err" "the copy of ~/.edited expired: copies are kept for 30 days"
+}
+
+test_history_lists_runs_in_the_order_they_started_whatever_their_names() {
+  # Named after the clocks fell back an hour, and started after the other.
+  started=2026-11-01T01:30:00-08:00 past_run 2026-11-01-013000 resolve "[$(changed .a replace asked true)]"
+  started=2026-11-01T01:45:00-07:00 past_run 2026-11-01-014500 resolve "[$(changed .b replace asked true)]"
+  run history local
+  [[ $(sed -n 2p "$out") == "2026-11-01-013000"* ]] || fail "printed: $(cat "$out")"
+}
+
+test_history_alone_lists_its_commands() {
+  run history
+  assert_status 0
+  assert_contains "$out" "Usage: macelium history <command>"
+  assert_contains "$out" "  restore  Put back a file macelium changed"
+}
+
+test_history_of_a_path_with_no_record_suggests_the_closest_recorded_ones() {
+  past_run 2026-12-08-153012 resolve "[$(changed .zshrc replace asked true), $(changed .config/git/config edit asked true)]"
+  run history local "~/.zshr"
+  assert_status 0
+  [[ $(cat "$out") == $'~/.zshr doesn\'t exist, and macelium has no record of changing it.\nDid you mean ~/.zshrc?\nRun `macelium history local` to list every run.' ]] || fail "printed: $(cat "$out")"
+  touch "$HOME/.asdf"
+  run history local "~/.asdf"
+  [[ $(cat "$out") == $'macelium has no record of changing ~/.asdf.\nRun `macelium history local` to list every run.' ]] || fail "printed: $(cat "$out")"
+  run history restore "~/.zshr"
+  assert_status 1
+  assert_contains "$err" "macelium history restore: ~/.zshr doesn't exist, and macelium has no record of changing it."
+  assert_contains "$err" "Did you mean ~/.zshrc?"
+}
+
+test_history_restore_skips_a_restore_recorded_by_the_old_command() {
+  mac home/dot_edited $'old\n'
+  past_run 2026-12-08-153012 resolve "[$(changed .edited replace asked true)]"
+  past_run 2026-12-09-101500 "restore ~/.edited" '[{"path": ".edited", "effect": "replace", "by": "restore", "why": "asked", "outcome": "changed", "copy": true}]'
+  run history restore "~/.edited"
+  assert_status 0
+  assert_file .edited 2026-12-08-153012
 }

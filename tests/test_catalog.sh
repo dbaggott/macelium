@@ -145,7 +145,7 @@ test_catalog_add_says_when_the_state_repo_is_public() {
   [[ $(head -n 3 "$out") == $'Added ~/.absent to the catalog. The file isn\'t on this Mac.\nIt is no longer ignored on this Mac.\nstate is public: anyone can read this path.' && ! -s $err ]] ||
     fail "it does not say so"
   # The ignored list's.
-  assert_contains "$out" "A copy of 1 replaced or removed file is in ~/.local/state/macelium/history/"
+  assert_contains "$out" '(Run `macelium history` to see or recover replaced files.)'
 }
 
 test_catalog_refusals_change_nothing() {
