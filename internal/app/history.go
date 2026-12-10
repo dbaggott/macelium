@@ -60,8 +60,10 @@ func (s *Session) listRuns(runs []history.Run) {
 		switch {
 		case run.Interrupted():
 			line += "   interrupted"
-		case run.Failed():
+		case run.Failed() || run.Status != nil && run.Status.State == history.Failed:
 			line += "   failed"
+		case run.Status != nil && run.Status.State == history.Stopped:
+			line += "   stopped"
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\n", run.Name, run.Command, line)
 	}

@@ -116,7 +116,7 @@ func (r *Record) Save(changes ...Change) Unsaved {
 	})
 	recorded := len(r.entries)
 	for _, c := range changes {
-		if !inside(c.Path, r.home) || c.Path == r.home || slices.ContainsFunc(r.entries, func(e Entry) bool { return inside(c.Path, r.path(e)) }) {
+		if !inside(c.Path, r.home) || c.Path == r.home || slices.ContainsFunc(r.entries, func(e Entry) bool { return r.holds(e, c.Path) }) {
 			continue
 		}
 		e := Entry{Path: strings.TrimPrefix(c.Path, r.home+"/"), Effect: c.Effect, By: c.By, Why: c.Why, Outcome: Pending}
@@ -209,6 +209,12 @@ func (r *Record) LandsOn(path string) string {
 		return filepath.Join(r.home, rel)
 	}
 	return real
+}
+
+// holds reports whether e records what was at path before the run: e has a
+// copy, or there was nothing, at path or a folder holding it.
+func (r *Record) holds(e Entry, path string) bool {
+	return (e.Copy || e.Effect == Create) && inside(path, r.path(e))
 }
 
 // path returns the path e is of.

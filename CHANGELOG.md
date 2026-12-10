@@ -24,7 +24,9 @@ macelium refuses a state repo written to a newer contract than its own.
 - Each run's folder in `~/.local/state/macelium/history/` now holds a record
   of what the run changed, `run.json`. Copies are still deleted after 30 days,
   and the record after a year. A run that changed nothing it saved keeps its
-  folder, for the record.
+  folder, for the record. Copies made before 0.75.0 have no record, so
+  `history` and `restore` don't list them; they stay in that folder for their
+  30 days.
 
 ## 0.74.0
 

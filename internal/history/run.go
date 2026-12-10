@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -173,8 +174,10 @@ func (run Run) CopyOf(e Entry, path string) Copy {
 	if _, err := os.Lstat(files); errors.Is(err, os.ErrNotExist) {
 		return Copy{Expired: true}
 	}
-	if path != e.Path {
-		if info, err := os.Lstat(filepath.Join(files, e.Path)); err == nil && info.Mode().Type() == os.ModeSymlink {
+	// A symlink on the way, the saved one or one inside it, holds the link
+	// and not path.
+	for at := e.Path; at != path; at = filepath.Join(at, strings.Split(strings.TrimPrefix(path, at+"/"), "/")[0]) {
+		if info, err := os.Lstat(filepath.Join(files, at)); err == nil && info.Mode().Type() == os.ModeSymlink {
 			return Copy{Link: true}
 		}
 	}
@@ -190,24 +193,27 @@ func (run Run) CopyOf(e Entry, path string) Copy {
 // path in place of what is there. Each folder it makes has mode 700, as the
 // copy's does. On an error it leaves what was at path.
 func Put(copy, path string) error {
-	tmp := path + ".macelium-restore"
-	if err := os.RemoveAll(tmp); err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := copyTree(copy, tmp); err != nil {
-		return errors.Join(err, os.RemoveAll(tmp))
+	work, err := os.MkdirTemp(filepath.Dir(path), ".macelium-restore-")
+	if err != nil {
+		return err
 	}
-	// A folder can't be renamed over one that holds anything.
-	if info, err := os.Lstat(path); err == nil && info.IsDir() {
-		if err := os.RemoveAll(path); err != nil {
-			return errors.Join(err, os.RemoveAll(tmp))
+	defer func() { _ = os.RemoveAll(work) }()
+	put, was := filepath.Join(work, "put"), filepath.Join(work, "was")
+	if err := copyTree(copy, put); err != nil {
+		return err
+	}
+	// Moved aside whole, since rename replaces only a file with a file.
+	if err := os.Rename(path, was); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(put, path); err != nil {
+		if errBack := os.Rename(was, path); errBack != nil && !errors.Is(errBack, os.ErrNotExist) {
+			return errors.Join(err, errBack)
 		}
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return errors.Join(err, os.RemoveAll(tmp))
+		return err
 	}
 	return nil
 }

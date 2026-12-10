@@ -52,9 +52,9 @@ brew install dbaggott/tap/macelium && macelium setup
 | `macelium diff [--notify]` | Shows how this Mac differs from your state repo without changing anything. With `--notify`, checks only when due on this Mac's schedule and posts a macOS notification if drift is found. |
 | `macelium resolve` | Walks through drift one section at a time, one group at a time, so you can update this Mac, adopt changes into the state repo for all Macs, keep something on this Mac only, ignore it, or skip it (see [Triage in `resolve`](#triage-in-resolve)). |
 | `macelium config [<setting> [<value>]]` | Shows or sets local settings for this Mac alone in `~/.config/macelium/config` (currently `schedule`). `macelium config ignored` shows what this Mac ignores, and undoes it. Shared settings for all Macs live in your state repo's `macelium.conf`. |
+| `macelium config catalog [add <path>\|remove <path>]` | Lists the files macelium looks for: those you added, and the built-in ones. `add` and `remove` change your part of that list, in the state repo (see [Files of your own](#files-of-your-own)). |
 | `macelium history [<path>]` | Lists the runs that changed files in your home folder, newest first, and what each changed. With a path, lists each run that changed that file, and whether a copy of it is kept. |
 | `macelium restore <path> [<run>]` | Puts back a saved copy of a file, from the run you name or the newest one with a copy. It saves what is there first, so a restore can be undone too. It changes this Mac only. |
-| `macelium config catalog [add <path>\|remove <path>]` | Lists the files macelium looks for: those you added, and the built-in ones. `add` and `remove` change your part of that list, in the state repo (see [Files of your own](#files-of-your-own)). |
 
 > **Tip:** Run `chezmoi cd` from anywhere to open a shell directly inside your local state repo clone (stored in `~/.local/share/macelium/<repo>` by default).
 
