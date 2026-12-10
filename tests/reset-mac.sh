@@ -6,7 +6,7 @@
 # This Mac's own files in ~/.config/macelium, such as Brewfile.local, go too.
 # It leaves what macelium shares with the rest of the Mac: your dotfiles and
 # their .local files, the packages and macOS settings macelium applied, Touch
-# ID for sudo, chezmoi, gh, gitleaks and mise, gh's sign-in, and the
+# ID for sudo, chezmoi, gh and mise, gh's sign-in, and the
 # dbaggott/tap tap. Testing a Mac that never had those takes a VM; there,
 # --repo-only, run anywhere gh is signed in, is the rest of the reset.
 #

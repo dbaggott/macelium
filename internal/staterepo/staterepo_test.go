@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -62,9 +61,16 @@ func read(t *testing.T, path string) string {
 	return string(data)
 }
 
-// sandbox puts the gitleaks stub, and a git that records each git add,
-// first on PATH, with $STUB_LOG their log, and returns a checkout with one
-// commit, pushed to the bare repo it clones, and the log.
+// A line that looks like a secret, and the fingerprints of what it is found as
+// on the first line of home/dot_zshrc.
+const (
+	secretLine   = "export DB_PASSWORD=hunter2\n"
+	fingerprints = "home/dot_zshrc:macelium-password-variable:1\nhome/dot_zshrc:generic-password:1\n"
+)
+
+// sandbox puts a git that records each git add and each scan, which alone
+// passes -U0, first on PATH, with $STUB_LOG their log, and returns a
+// checkout with one commit, pushed to the bare repo it clones, and the log.
 func sandbox(t *testing.T) (root, log string) {
 	t.Helper()
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
@@ -72,21 +78,13 @@ func sandbox(t *testing.T) (root, log string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stub, err := filepath.Abs("../../tests/stubs/gitleaks")
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := filepath.Join(dir, "bin")
-	write(t, filepath.Join(bin, "gitleaks"), read(t, stub))
-	write(t, filepath.Join(bin, "git"), "#!/bin/bash\nfor a; do [[ $a != add ]] || echo \"git $*\" >>\"$STUB_LOG\"; done\nexec "+realGit+" \"$@\"\n")
-	for _, f := range []string{"gitleaks", "git"} {
-		if err := os.Chmod(filepath.Join(bin, f), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	write(t, filepath.Join(bin, "git"), "#!/bin/bash\nfor a; do [[ $a != add && $a != -U0 ]] || echo \"git $*\" >>\"$STUB_LOG\"; done\nexec "+realGit+" \"$@\"\n")
+	if err := os.Chmod(filepath.Join(bin, "git"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	log = filepath.Join(dir, "calls.log")
 	t.Setenv("STUB_LOG", log)
-	t.Setenv("STUB_GITLEAKS_FINDS", "")
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, "gitconfig"))
 	bare, root := filepath.Join(dir, "state.git"), filepath.Join(dir, "state")
@@ -134,7 +132,7 @@ func TestAnEditDuringTheReviewStaysOutOfTheCommit(t *testing.T) {
 		t.Errorf("status %q", got)
 	}
 	calls := strings.Split(strings.TrimSpace(read(t, log)), "\n")
-	scan := slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "gitleaks git --pre-commit --staged ") })
+	scan := slices.IndexFunc(calls, func(c string) bool { return strings.HasPrefix(c, "git -C "+root+" diff --cached -U0 ") })
 	review := slices.Index(calls, "review")
 	if calls[0] != "git --literal-pathspecs -C "+root+" add -- Brewfile" || scan < 1 || review < scan {
 		t.Errorf("calls %q", calls)
@@ -159,18 +157,19 @@ func TestStagingDuringTheReviewStopsTheCommit(t *testing.T) {
 	}
 }
 
-// An amend's scan covers what HEAD's commit holds already.
+// An amend's scan covers what HEAD's commit holds already, where the
+// commit after it scans only what it adds.
 func TestAnAmendIsScannedWhole(t *testing.T) {
-	root, log := sandbox(t)
-	if err := edited(t, root, &fakeUI{}).Commit(Commit{Message: "m", Author: author(), Amend: true}); err != nil {
-		t.Fatal(err)
+	root, _ := sandbox(t)
+	write(t, filepath.Join(root, "home/dot_zshrc"), secretLine)
+	git(t, root, "add", "home/dot_zshrc")
+	git(t, root, "commit", "-q", "-m", "secret")
+	if err := edited(t, root, &fakeUI{}).Commit(Commit{Message: "m", Author: author(), Amend: true}); !errors.Is(err, ErrFound) {
+		t.Errorf("amend: err %v", err)
 	}
-	m := regexp.MustCompile(`gitleaks git --log-opts=-1 (\w+) `).FindStringSubmatch(read(t, log))
-	if m == nil {
-		t.Fatalf("calls %s", read(t, log))
-	}
-	if got := git(t, root, "show", "--format=", "--name-only", m[1]); got != "Brewfile\nmacelium.conf" {
-		t.Errorf("scanned %q", got)
+	git(t, root, "reset", "-q", "--hard")
+	if err := edited(t, root, &fakeUI{}).Commit(Commit{Message: "m", Author: author()}); err != nil {
+		t.Errorf("commit: %v", err)
 	}
 }
 
@@ -195,22 +194,47 @@ func TestTheAuthorIsTheGitIdentityInTheChezmoiData(t *testing.T) {
 	}
 }
 
+// Gate 2 scans the commits no branch of the remote has, and passes over
+// what one has already.
 func TestGate2ScansWhatNoRemoteBranchHas(t *testing.T) {
-	root, log := sandbox(t)
-	c, err := Open(&fakeUI{}, root, nil)
-	if err != nil {
-		t.Fatal(err)
+	root, _ := sandbox(t)
+	u := &fakeUI{}
+	publish := func() error {
+		c, err := Open(u, root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// before stops the push once the scan passes.
+		return c.Publish(func() error { return errStop })
 	}
-	// before stops the push, so the scan is all the log holds.
-	stop := errors.New("stop")
-	if err := c.Publish(func() error { return stop }); !errors.Is(err, stop) {
-		t.Fatal(err)
+	write(t, filepath.Join(root, "home/dot_zshrc"), secretLine)
+	git(t, root, "add", "home/dot_zshrc")
+	git(t, root, "commit", "-q", "-m", "secret")
+	if err := publish(); !errors.Is(err, ErrFound) {
+		t.Errorf("unpushed: err %v", err)
 	}
-	want := "gitleaks git --log-opts=HEAD --not --remotes=origin --no-banner --redact --verbose --log-level warn --exit-code 3 --gitleaks-ignore-path " + root + " "
-	if got := read(t, log); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, " "+root+"\n") {
-		t.Errorf("calls %q", got)
+	// A finding there is shown with how to go on, its secret masked.
+	for _, want := range []string{
+		"Finding:     export DB_PASSWORD=REDACTED\n",
+		"If it is no secret, add these lines to " + root + "/.gitleaksignore, commit it, then ",
+		"       home/dot_zshrc:macelium-password-variable:1\n",
+	} {
+		if !strings.Contains(u.Output.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, u.Output.String())
+		}
+	}
+	if strings.Contains(u.Output.String(), "hunter2") {
+		t.Errorf("output shows the secret:\n%s", u.Output.String())
+	}
+	git(t, root, "push", "-q")
+	write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
+	git(t, root, "commit", "-q", "-am", "tree")
+	if err := publish(); !errors.Is(err, errStop) {
+		t.Errorf("pushed: err %v", err)
 	}
 }
+
+var errStop = errors.New("stop")
 
 func TestOpenRefusesUncommittedChangesToWhatItTouches(t *testing.T) {
 	root, _ := sandbox(t)
@@ -499,10 +523,9 @@ func TestRunStopsAWriterThatCommits(t *testing.T) {
 // to the same commit.
 func TestAFindingStopsTheCommitUntilItsFingerprintJoinsIt(t *testing.T) {
 	root, _ := sandbox(t)
-	t.Setenv("STUB_GITLEAKS_FINDS", "1")
 	edit := func(c *ChangeSet) {
 		_ = c.Edit(func(root string) ([]string, error) {
-			write(t, filepath.Join(root, "home/dot_zshrc"), "export API_TOKEN=abc\n")
+			write(t, filepath.Join(root, "home/dot_zshrc"), secretLine)
 			return []string{"home/dot_zshrc"}, nil
 		})
 	}
@@ -542,8 +565,14 @@ func TestADeclinedFingerprintIsDiscarded(t *testing.T) {
 			git(t, root, "commit", "-q", "-m", "allowlist")
 			git(t, root, "push", "-q")
 		}
-		t.Setenv("STUB_GITLEAKS_FINDS", "1")
-		c := edited(t, root, &fakeUI{choice: 1, no: true})
+		c, err := Open(&fakeUI{choice: 1, no: true}, root, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.Edit(func(root string) ([]string, error) {
+			write(t, filepath.Join(root, "home/dot_zshrc"), secretLine)
+			return []string{"home/dot_zshrc"}, nil
+		})
 		if err := c.Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); !errors.Is(err, ErrDeclined) {
 			t.Fatalf("err %v", err)
 		}
@@ -557,7 +586,6 @@ func TestADeclinedFingerprintIsDiscarded(t *testing.T) {
 			t.Errorf(".gitleaksignore %q", read(t, ignore))
 		}
 
-		t.Setenv("STUB_GITLEAKS_FINDS", "")
 		if err := edited(t, root, &fakeUI{}).Commit(Commit{Message: "m", Author: author(), Review: &Review{Target: "me/state"}}); err != nil {
 			t.Errorf("a later commit: %v", err)
 		}
@@ -697,22 +725,24 @@ func TestTheCommitRefusesWhatElseIsStaged(t *testing.T) {
 	}
 }
 
-// gitleaks reads an ignored .gitleaksignore too, which the commit would
-// not hold.
-func TestGate1RefusesAnAllowlistTheCommitDoesNotHold(t *testing.T) {
-	root, log := sandbox(t)
+// Gate 1 reads the allowlist the commit holds, not one in the working tree
+// alone.
+func TestGate1ReadsTheAllowlistTheCommitHolds(t *testing.T) {
+	root, _ := sandbox(t)
 	write(t, filepath.Join(root, ".gitignore"), ".gitleaks*\n")
 	git(t, root, "add", ".gitignore")
 	git(t, root, "commit", "-q", "-m", "ignore")
-	write(t, filepath.Join(root, ".gitleaksignore"), "home/dot_zshrc:generic-api-key:1\n")
-	write(t, log, "")
-	c := edited(t, root, &fakeUI{})
-	err := c.Commit(Commit{Message: "m", Author: author()})
-	if err == nil || !strings.Contains(err.Error(), "allowlist that are not staged") {
-		t.Errorf("err %v", err)
+	write(t, filepath.Join(root, ".gitleaksignore"), fingerprints)
+	c, err := Open(&fakeUI{}, root, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(read(t, log), "gitleaks") {
-		t.Errorf("scanned: %s", read(t, log))
+	_ = c.Edit(func(root string) ([]string, error) {
+		write(t, filepath.Join(root, "home/dot_zshrc"), secretLine)
+		return []string{"home/dot_zshrc"}, nil
+	})
+	if err := c.Commit(Commit{Message: "m", Author: author()}); !errors.Is(err, ErrFound) {
+		t.Errorf("err %v", err)
 	}
 }
 

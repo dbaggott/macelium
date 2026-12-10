@@ -2,12 +2,15 @@ package guard
 
 import (
 	"fmt"
+	"io"
 	"strings"
+
+	"github.com/dbaggott/macelium/internal/secrets"
 )
 
 // Version is the version of the hooks this macelium writes, in each one's
 // marker line. Raise it whenever a hook's text changes.
-const Version = 1
+const Version = 2
 
 // markerPrefix starts the line that marks a hook as macelium's.
 const markerPrefix = "# macelium-guard v"
@@ -16,11 +19,9 @@ const markerPrefix = "# macelium-guard v"
 var Hooks = []string{"pre-commit", "pre-push"}
 
 // The text the two hooks share: the marker, then what runs the hook the
-// guard replaced and checks the allowlist. A hook calls gitleaks itself,
-// so it keeps working without macelium. It takes the tree from where git
-// runs it, so a commit or push from a linked worktree scans that worktree
-// and reads its .gitleaksignore. gitleaks exits 3 for a finding, so a
-// failure to scan says so.
+// guard replaced, and scan, which runs macelium's scan. It takes the tree
+// from where git runs it, so a commit or push from a linked worktree scans
+// that worktree.
 const header = `#!/bin/bash
 ` + markerPrefix + `%d
 # macelium installs this hook, and reinstalls it when it differs from what
@@ -31,36 +32,20 @@ set -u
 PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
 here=$(dirname "$0")
 root=$(git rev-parse --show-toplevel) || exit
-if ! command -v gitleaks >/dev/null; then
-  echo "macelium-guard: gitleaks is not installed, or not on PATH, so the %[4]s is refused: brew install gitleaks" >&2
+if ! command -v macelium >/dev/null; then
+  echo "macelium-guard: macelium is not installed, or not on PATH, so the %[4]s is refused. To go on without its secret scan, delete macelium's pre-commit and pre-push hooks in $here." >&2
   exit 1
 fi
 
-# Takes gitleaks's arguments. Scans the tree, reading its allowlist, and
-# exits when gitleaks finds a secret or fails.
+# Takes guard-scan's arguments after the tree, and exits when the scan finds
+# a secret or fails.
 scan() {
-  gitleaks git "$@" --no-banner --redact --verbose --log-level warn --exit-code 3 --gitleaks-ignore-path "$root" "$root"
+  macelium guard-scan "$root" "$@"
   case $? in
     0) ;;
-    3) echo "macelium-guard: gitleaks found what look like secrets, so the %[4]s is refused" >&2; exit 1 ;;
-    *) echo "macelium-guard: gitleaks failed to scan $root, so the %[4]s is refused" >&2; exit 1 ;;
+    3) echo "macelium-guard: betterleaks found what look like secrets, so the %[4]s is refused" >&2; exit 1 ;;
+    *) echo "macelium-guard: macelium failed to scan $root, so the %[4]s is refused" >&2; exit 1 ;;
   esac
-}
-
-# Takes what the %[4]s takes of the allowlist: staged, or committed. Exits
-# when an allowlist file differs from that, since gitleaks reads the one in
-# the working tree.
-allowlist() {
-  local changes
-  changes=$(git -C "$root" status --porcelain --ignored -- .gitleaksignore .gitleaks.toml) || exit
-  if [[ $1 == staged ]]; then
-    changes=$(grep -v '^[MTADRC] ' <<<"$changes")
-  fi
-  changes=$(cut -c 4- <<<"$changes" | paste -sd , -)
-  if [[ -n $changes ]]; then
-    echo "macelium-guard: $root has changes to the secret scan's allowlist that are not $1, which gitleaks would read: $changes; the %[4]s is refused" >&2
-    exit 1
-  fi
 }
 `
 
@@ -68,8 +53,7 @@ const preCommit = `
 if [[ -x $here/pre-commit.local ]]; then
   "$here/pre-commit.local" "$@" || exit
 fi
-allowlist staged
-scan --pre-commit --staged
+scan staged
 `
 
 // pre-push reads the refs pushed on stdin, a line each: the local ref and
@@ -80,12 +64,44 @@ input=$(cat)
 if [[ -x $here/pre-push.local ]]; then
   if [[ -n $input ]]; then printf '%s\n' "$input"; fi | "$here/pre-push.local" "$@" || exit
 fi
-allowlist committed
 while read -r _ sha _ _; do
   [[ -z $sha || $sha =~ ^0+$ ]] && continue
-  scan "--log-opts=$sha --not --remotes=$1"
+  scan pushed "$sha" "$1"
 done <<<"$input"
 `
+
+// The exit status of a scan that finds a secret, apart from the 1 of one
+// that fails.
+const foundStatus = 3
+
+// Scan is what the hooks run, as `macelium guard-scan <tree> <what>`: it
+// scans the repo at tree for secrets, in what args name, "staged" for what
+// its index adds, or "pushed <commit> <remote>" for the commits from commit
+// that the remote lacks, each passing over what that index's or commit's
+// secrets.IgnoreFile names. It prints what it finds, or why it could not
+// scan, to w, and returns 0 for nothing found, 3 for something, and 1 when
+// it could not scan.
+func Scan(w io.Writer, tree string, args []string) int {
+	var found []secrets.Finding
+	var err error
+	switch {
+	case len(args) == 1 && args[0] == "staged":
+		found, err = secrets.Staged(tree)
+	case len(args) == 3 && args[0] == "pushed":
+		found, err = secrets.Commits(tree, args[1], args[1], "--not", "--remotes="+args[2])
+	default:
+		err = fmt.Errorf("guard-scan takes staged, or pushed <commit> <remote>, not %q", strings.Join(args, " "))
+	}
+	if err != nil {
+		fmt.Fprintln(w, err)
+		return 1
+	}
+	if len(found) == 0 {
+		return 0
+	}
+	fmt.Fprintln(w, secrets.Report(found))
+	return foundStatus
+}
 
 // Script returns the text this macelium writes for the hook name.
 func Script(name string) string {

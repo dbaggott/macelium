@@ -13,6 +13,29 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.74.0
+
+- macelium scans for secrets with [betterleaks](https://github.com/betterleaks/betterleaks),
+  built into macelium, in place of the gitleaks command. The formula no longer
+  depends on gitleaks, and `setup` no longer needs it.
+- What looks like a secret is what betterleaks's rules find, and macelium's
+  own: a value given to a name with `PASSWORD` in it, a URL with a password,
+  and a git `extraHeader` with an `Authorization:` value. The commit and push
+  scans now look for those three too, where before only a new dotfile's check
+  did. A value that is only a variable or a command is no secret to any rule.
+- The guard hooks run `macelium guard-scan` in place of gitleaks, so a commit
+  or push in the state repo's checkout is refused when macelium is not on
+  `PATH`. Their version is 2, which `diff` reports and `resolve` reinstalls.
+  Until then the old hooks still run gitleaks, and refuse a commit or push
+  made by hand once gitleaks is uninstalled.
+- `.gitleaksignore` keeps gitleaks's fingerprints, `file:rule:line` or
+  `commit:file:rule:line`, and `betterleaks:allow` and `gitleaks:allow` mark a
+  line as no secret. The scans read the `.gitleaksignore` the commit holds,
+  or the pushed commit, so one that is not staged or committed no longer stops
+  a commit or a push. `.gitleaks.toml` is no longer read.
+- A finding's report shows its line with the secret masked, its rule, file,
+  line, commit and fingerprint.
+
 ## 0.73.1
 
 - In `resolve`'s and `setup`'s upgrade checklist, a formula you uncheck that

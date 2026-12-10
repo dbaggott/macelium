@@ -129,7 +129,7 @@ type NewFile struct {
 	// git name or email.
 	Loader        string
 	KeepsIdentity bool
-	// Unscanned is whether gitleaks could not scan it.
+	// Unscanned is whether it could not be scanned for secrets.
 	Unscanned bool
 
 	// The file's text, without its trailing newlines.
@@ -514,7 +514,7 @@ func readTaking(env *component.Env, rel string, removes bool) (t Taking, err err
 		return t, err
 	}
 	content := strings.TrimRight(string(data), "\n")
-	// What gitleaks would have found must not be lost for want of a scan.
+	// What a scan would have found must not be lost for want of one.
 	move, fixed, err := findSecrets(localFile.syntax, content)
 	if err != nil {
 		return t, err

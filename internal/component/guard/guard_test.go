@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,7 +67,7 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 	for change, want := range map[string]string{
 		"unmarked":       Replaced,
 		"version":        "macelium-guard v0",
-		"damaged marker": "macelium-guard v1-local",
+		"damaged marker": fmt.Sprintf("macelium-guard v%d-local", Version),
 		"content":        Edited,
 		"mode":           "not executable",
 	} {
@@ -75,9 +76,9 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 		case "unmarked":
 			text = "#!/bin/sh\nexit 0\n"
 		case "version":
-			text = strings.Replace(text, markerPrefix+"1", markerPrefix+"0", 1)
+			text = strings.Replace(text, fmt.Sprint(markerPrefix, Version), markerPrefix+"0", 1)
 		case "damaged marker":
-			text = strings.Replace(text, markerPrefix+"1", markerPrefix+"1-local", 1)
+			text = strings.Replace(text, fmt.Sprint(markerPrefix, Version), fmt.Sprint(markerPrefix, Version, "-local"), 1)
 		case "content":
 			text += "exit 0\n"
 		}

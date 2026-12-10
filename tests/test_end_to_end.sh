@@ -1,8 +1,8 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, harness, sandbox, down, out and status
 # shellcheck disable=SC2088 # a ~ in quotes is text macelium prints
 # A1 to A5 of https://github.com/dbaggott/macelium/issues/176: setup on a first
-# Mac, a second and a new one, and resolve between them, with the real chezmoi
-# and gitleaks, and the Homebrew and the defaults that keep state. A6 is
+# Mac, a second and a new one, and resolve between them, with the real chezmoi,
+# and the Homebrew and the defaults that keep state. A6 is
 # tests/test_one_flow.sh.
 
 # The Homebrew that keeps state, and its apps, without their tests, which run
@@ -25,11 +25,8 @@ on_mac() {
 # The Macs' shared world: an empty repo on a host other than GitHub, and the
 # real tools.
 macs() {
-  local tool
-  for tool in chezmoi gitleaks; do
-    rm "$sandbox/bin/$tool"
-    ln -s "$(command -v "$tool")" "$sandbox/bin/$tool"
-  done
+  rm "$sandbox/bin/chezmoi"
+  ln -s "$(command -v chezmoi)" "$sandbox/bin/chezmoi"
   mv "$sandbox/bin/defaults" "$sandbox/bin/read-defaults"
   cat >"$sandbox/bin/defaults" <<'STUB'
 #!/bin/bash

@@ -266,14 +266,15 @@ test_triage_shows_a_skipped_item_at_the_next_diff() {
 test_triage_commits_nothing_on_a_secret_and_changes_nothing_on_this_mac() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export_author
-  export STUB_BREW_UNLISTED=extra STUB_BREW_UNLISTED_CASKS=firefox
-  export STUB_GITLEAKS_FINDS=1
+  # A formula whose Brewfile line looks like a secret.
+  export STUB_BREW_UNLISTED=DB_PASSWORD=hunter2 STUB_BREW_UNLISTED_CASKS=firefox
   local head remote
   head=$(git -C "$state" rev-parse HEAD) remote=$(remote_commits)
   # firefox for this Mac, extra for all; then the go-ahead, then stop.
   run_tty e ljm y "$down" -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" "Finding:     export API_TOKEN=REDACTED"
+  assert_contains "$out" 'Finding:     brew "DB_PASSWORD=REDACTED'
+  assert_contains "$out" "RuleID:      macelium-password-variable"
   assert_order "$out" "Include these lines?" "stopped: nothing was committed" "Nothing on this Mac was changed."
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(remote_commits) == "$remote" ]] || fail "it committed or pushed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the Brewfile edit stayed: $(git -C "$state" status --porcelain)"

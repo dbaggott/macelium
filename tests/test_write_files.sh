@@ -1,14 +1,14 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and the like
 # shellcheck disable=SC2088,SC2016 # a ~ or $ in quotes is text macelium prints or a file holds
 # resolve writes every file in one step, before any script, with the real
-# chezmoi and gitleaks.
+# chezmoi.
 
 # Takes the state repo's files after its manifest. Connects this Mac to it, as
 # chezmoi last wrote it. Every chezmoi call is logged, after running
 # $sandbox/on-chezmoi, when there is one, with the call's arguments. What
 # $sandbox/after-chezmoi holds runs after the call instead.
 mac() {
-  rm "$sandbox/bin/chezmoi" "$sandbox/bin/gitleaks"
+  rm "$sandbox/bin/chezmoi"
   local real
   real=$(command -v chezmoi)
   printf '#!/bin/bash\necho "chezmoi $*" >>"$STUB_LOG"\n[[ ! -e "%s/on-chezmoi" ]] || . "%s/on-chezmoi"\n"%s" "$@"\nstatus=$?\n[[ ! -e "%s/after-chezmoi" ]] || . "%s/after-chezmoi"\nexit $status\n' "$sandbox" "$sandbox" "$real" "$sandbox" "$sandbox" >"$sandbox/bin/chezmoi"

@@ -104,9 +104,9 @@ jobs:
           go-version-file: .tool-versions
           cache: true
 
-      # Some shell tests run the real chezmoi, gitleaks and mise.
-      - name: Install chezmoi, gitleaks and mise
-        run: brew install chezmoi gitleaks mise
+      # Some shell tests run the real chezmoi and mise.
+      - name: Install chezmoi and mise
+        run: brew install chezmoi mise
 
       - name: Run the shell tests
         timeout-minutes: 15
@@ -128,11 +128,19 @@ jobs:
           cache: true
 
       # What macelium needs from Homebrew.
-      - name: Install chezmoi, mise and gitleaks
-        run: brew install chezmoi mise gitleaks
+      - name: Install chezmoi and mise
+        run: brew install chezmoi mise
 
       - name: Build macelium
         run: make build
+
+      # The example's Brewfile installs the tap's macelium, and the guard
+      # hooks run the macelium on PATH, so this branch's goes first.
+      - name: Put this branch's macelium first on PATH
+        run: |
+          mkdir -p "$RUNNER_TEMP/branch-bin"
+          ln -s "$GITHUB_WORKSPACE/macelium" "$RUNNER_TEMP/branch-bin/macelium"
+          echo "$RUNNER_TEMP/branch-bin" >>"$GITHUB_PATH"
 
       # The steps below run the ./macelium built above.
       # setup needs a terminal and answers to its menus, so it runs under
@@ -226,7 +234,7 @@ jobs:
           # the last heading above its choices, or its row in the group's
           # list. The upgrades are skipped. $REMEDY
           # is the place in the menu, from 1, of the remedy to choose on a
-          # gitleaks finding, after $AT_REMEDY, when set, succeeds; with no
+          # secret scan's finding, after $AT_REMEDY, when set, succeeds; with no
           # $REMEDY, a finding fails the run. A menu is answered once its hint
           # line is drawn, by its question, the line above its choices, or by
           # its choices: a group's offers "Decide each", the
@@ -306,7 +314,7 @@ jobs:
                   } elseif {[regexp {^Commit this and push it to .*\?$} $question]} {
                     send "y"
                   } elseif {[regexp {^Include these lines\?$} $question]} {
-                    if {![info exists env(REMEDY)]} { puts "\nexpect: gitleaks found a secret where none was planted"; exit 1 }
+                    if {![info exists env(REMEDY)]} { puts "\nexpect: the secret scan found a secret where none was planted"; exit 1 }
                     if {[info exists env(AT_REMEDY)] && [catch {exec bash -c $env(AT_REMEDY)}]} {
                       puts "\nexpect: at the remedy, the commit or the push was made"
                       exit 1
@@ -344,25 +352,10 @@ jobs:
             echo "$status"
           }
 
-          # Prints a line planting a token, in gitleaks' generic-api-key
-          # form, that gitleaks finds: a random one once passed the guard
-          # hook unfound (observed, cause not confirmed).
+          # Prints a line that looks like a secret, to plant: a random
+          # password, so none is committed to this repo.
           token() {
-            local line attempt found
-            for attempt in 1 2 3 4 5; do
-              line="api_key = \"$(openssl rand -base64 33 | tr -dc 'A-Za-z0-9')\""
-              found=0
-              gitleaks stdin --no-banner --log-level error --exit-code 3 <<<"$line" >/dev/null || found=$?
-              case $found in
-                3)
-                  echo "$line"
-                  return
-                  ;;
-                0) ;;
-                *) fail "gitleaks stdin exited $found" ;;
-              esac
-            done
-            fail "gitleaks found none of $attempt tokens"
+            echo "export CI_PASSWORD=$(openssl rand -hex 20)"
           }
 
           mkdir -p "$local_files"
@@ -421,15 +414,15 @@ jobs:
           grep -qF "stopped: nothing was committed" "$RUNNER_TEMP/a2-remedy1.log" || fail "A2: the first remedy did not stop resolve"
           [[ $(git --git-dir="$remote" rev-parse main) == "$head" ]] || fail "A2: the first remedy pushed"
           RULES=$rules AT_REMEDY=$at_remedy REMEDY=2 resolve_with "$RUNNER_TEMP/a2.log"
-          grep -q '^Secret: *REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
-          grep -qF "Fingerprint: $plain_source:generic-api-key:$line" "$RUNNER_TEMP/a2.log" || fail "A2: the finding's fingerprint is not shown"
-          if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -qF "$(tail -n 1 "$plain" | cut -d'"' -f2)"; then
+          grep -q '^Finding: *export CI_PASSWORD=REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
+          grep -qF "Fingerprint: $plain_source:macelium-password-variable:$line" "$RUNNER_TEMP/a2.log" || fail "A2: the finding's fingerprint is not shown"
+          if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -F "$(tail -n 1 "$plain" | cut -d= -f2)" >/dev/null; then
             fail "A2: the finding was shown unredacted"
           fi
           [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] || fail "A2: the remedy's commit did not reach the remote"
           changed=$(git --git-dir="$remote" diff --name-only "$head" main)
           [[ $changed == $'.gitleaksignore\n'"$plain_source" ]] || fail "A2: the commit changes: $changed"
-          [[ $(git --git-dir="$remote" show main:.gitleaksignore) == "$plain_source:generic-api-key:$line" ]] ||
+          git --git-dir="$remote" show main:.gitleaksignore | grep -qxF "$plain_source:macelium-password-variable:$line" ||
             fail "A2: .gitleaksignore: $(git --git-dir="$remote" show main:.gitleaksignore)"
 
           token >"$state/planted"
@@ -438,7 +431,7 @@ jobs:
             cat "$RUNNER_TEMP/a2-hook.log"
             fail "A2: the guard hook let a commit of a token through"
           fi
-          grep -qF "macelium-guard: gitleaks found what look like secrets, so the commit is refused" "$RUNNER_TEMP/a2-hook.log" ||
+          grep -qF "macelium-guard: betterleaks found what look like secrets, so the commit is refused" "$RUNNER_TEMP/a2-hook.log" ||
             fail "A2: the commit failed, but not by the guard hook: $(cat "$RUNNER_TEMP/a2-hook.log")"
           git -C "$state" rm -q --cached planted
           rm "$state/planted"
@@ -472,8 +465,8 @@ jobs:
           cache: true
 
       # What macelium needs from Homebrew.
-      - name: Install chezmoi, mise and gitleaks
-        run: brew install chezmoi mise gitleaks
+      - name: Install chezmoi and mise
+        run: brew install chezmoi mise
 
       - name: Build macelium
         run: make build
@@ -616,8 +609,8 @@ jobs:
           a1="$RUNNER_TEMP/a1.log"
           ADD=1 HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 2 | tee "$a1"
           assert_lines "$a1" \
-            "Scanning the staged changes in $HOME/.local/share/macelium/state for secrets (gitleaks)" \
-            "Committing $HOME/.local/share/macelium/state" "Scanning the commits $url lacks for secrets (gitleaks)" "Pushing $HOME/.local/share/macelium/state to $url" \
+            "Scanning the staged changes in $HOME/.local/share/macelium/state for secrets (betterleaks)" \
+            "Committing $HOME/.local/share/macelium/state" "Scanning the commits $url lacks for secrets (betterleaks)" "Pushing $HOME/.local/share/macelium/state to $url" \
             "Connecting this Mac to a1" "Starting macelium's drift check"
           grep -qF "Next, choose what goes in it." "$a1" && grep -q "^Setup complete" "$a1" || {
             echo "A1: setup did not go on from the new repo to its end"

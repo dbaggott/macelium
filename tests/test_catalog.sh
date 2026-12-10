@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, tool, sandbox, state, out, err and status
 # shellcheck disable=SC2088,SC2016 # a ~ or ` in quotes is text macelium prints
 # macelium config catalog, and the files resolve finds no longer tracked, with
-# the real chezmoi and gitleaks.
+# the real chezmoi.
 
 # Takes the state repo's files, as mac does.
 catalog_mac() {
@@ -287,13 +287,13 @@ test_catalog_changes_nothing_when_offline_or_the_list_has_edits() {
   assert_contains "$err" "has uncommitted changes to what this change touches: .macelium-catalog"
 }
 
-# What gitleaks finds is shown, with how to go on, and nothing is committed.
+# What the secret scan finds is shown, with how to go on, and nothing is committed.
 test_catalog_stops_at_a_path_that_looks_like_a_secret() {
   catalog_mac
   local token
   token=ghp_aB3$(openssl rand -hex 40 | cut -c 1-33)
   assert_refuses "nothing was changed." add "~/$token"
-  assert_contains "$err" "gitleaks found what look like secrets"
+  assert_contains "$err" "betterleaks found what look like secrets"
   assert_contains "$err" "add these lines to $state/.gitleaksignore"
 }
 
@@ -482,5 +482,5 @@ test_catalog_asks_about_files_it_cannot_read_or_print() {
   assert_status 0
   assert_order "$out" "── 1 of 3 · ~/.escapes" "  │ a^[[2Jb" "── 2 of 3 · ~/.new" "  │ (no permission to read it)" \
     "macelium can't add this file. You don't have permission to read it." "    Ignore on this Mac  i" "── 3 of 3 · ~/.old" "  │ (no permission to read it)" "    Remove from this Mac  r"
-  assert_not_contains "$out" "gitleaks could not scan"
+  assert_not_contains "$out" "macelium could not scan"
 }

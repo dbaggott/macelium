@@ -1,0 +1,6 @@
+#!/bin/bash
+# The macelium the guard's hooks run. Records the call, then runs the test
+# build in $STUB_MACELIUM, or, unset, as in the Go tests, finds nothing.
+echo "macelium $*" >>"$STUB_LOG"
+[[ -n ${STUB_MACELIUM:-} ]] || exit 0
+exec "$STUB_MACELIUM" "$@"

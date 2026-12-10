@@ -173,7 +173,6 @@ jobs:
             depends_on :macos
             depends_on "chezmoi"
             depends_on "gh"
-            depends_on "gitleaks"
             depends_on "mise"
 
             on_arm do
