@@ -95,6 +95,9 @@ func (s *Session) record(lines ...string) {
 // recordEnd records how resolve ended, as line and the lines after it, with
 // the logged steps that failed.
 func (s *Session) recordEnd(line string, more ...string) {
+	if why, ok := strings.CutPrefix(line, "Stopped: "); ok {
+		s.stopped = why
+	}
 	lines := append([]string{line}, more...)
 	for _, r := range s.stepResults {
 		if r.result == "failed" {

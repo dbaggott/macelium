@@ -734,8 +734,18 @@ func (s *Session) offerEditor(lead string, r component.Refusal, root string, cs 
 
 // recordPublished records the commit an adoption for every Mac published.
 func (s *Session) recordPublished(cs *staterepo.ChangeSet) {
-	head, _ := run.Output("git", "-C", cs.Root, "rev-parse", "HEAD")
-	s.record("Published: commit " + strings.TrimSpace(head) + " pushed to " + cs.Remote + "/" + cs.Branch)
+	s.recordPushed(cs.Root)
+	s.record("Published: commit " + s.history.Repo.After + " pushed to " + cs.Remote + "/" + cs.Branch)
+}
+
+// recordPushed records, in the run's record, the commit the run pushed the
+// checkout at root to.
+func (s *Session) recordPushed(root string) { s.history.Repo.After = head(root) }
+
+// head returns the commit the checkout at root is at, or "".
+func head(root string) string {
+	out, _ := run.Output("git", "-C", root, "rev-parse", "-q", "--verify", "HEAD")
+	return strings.TrimSpace(out)
 }
 
 // adoptMessage is the commit message of an adoption: how many items, from

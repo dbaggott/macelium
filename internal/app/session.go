@@ -34,6 +34,9 @@ type Session struct {
 	// history is the run's record of what it saved before changing it.
 	history *history.Record
 
+	// stopped is why the run stopped, once it has.
+	stopped string
+
 	// warnings needs the operator's attention but stops nothing, a line
 	// each, which each command prints at its end.
 	warnings []string
@@ -104,9 +107,11 @@ type stepResult struct{ name, result, why string }
 // stderr.
 func NewSession(sub, version string) *Session {
 	home := os.Getenv("HOME")
+	rec := history.New(home, stateDir(home))
+	rec.Command, rec.Version = sub, version
 	return &Session{
 		Sub: sub, Version: version, Out: os.Stdout, Err: os.Stderr,
-		home: home, history: history.New(home, stateDir(home)), tick: 5 * time.Second,
+		home: home, history: rec, tick: 5 * time.Second,
 		pick: term.Select, check: term.SelectMany, each: term.SelectEach, prompt: term.Prompt, hasTerminal: term.Usable,
 		components: newComponents(),
 	}
@@ -126,13 +131,28 @@ func (s *Session) stateDir() string { return stateDir(s.home) }
 
 func stateDir(home string) string { return filepath.Join(home, ".local/state/macelium") }
 
-// endHistory says where the copies the run kept are, if it kept any, and
-// returns status. Every command that can change a file in the home folder
-// ends through it.
+// withArgs adds args to the command the run's record names.
+func (s *Session) withArgs(args []string) {
+	s.history.Command = strings.Join(append([]string{s.Sub}, args...), " ")
+}
+
+// endHistory ends the run's record with how the run ended, says where the
+// copies the run kept are, if it kept any, and returns status. Every command
+// that can change a file in the home folder ends through it.
 func (s *Session) endHistory(status int) int {
-	copies, err := s.history.End()
+	end := history.Status{State: history.Finished}
+	for _, r := range s.stepResults {
+		if r.result == "failed" {
+			end.State = history.Failed
+			end.Failed = append(end.Failed, r.name)
+		}
+	}
+	if s.stopped != "" || status != 0 && end.State == history.Finished {
+		end.State, end.Reason = history.Stopped, s.stopped
+	}
+	copies, err := s.history.End(end)
 	if err != nil {
-		fmt.Fprintln(s.Err, "Warning: could not delete the copies of files left as they were: "+err.Error())
+		fmt.Fprintln(s.Err, "Warning: could not record what the run changed: "+err.Error())
 	}
 	if copies.Files == 0 {
 		return status
@@ -142,7 +162,7 @@ func (s *Session) endHistory(status int) int {
 		what = fmt.Sprintf("Copies of %d replaced or removed files are", copies.Files)
 	}
 	line := fmt.Sprintf("%s in %s, for %d days.", what, s.tilde(copies.Folder), history.Days)
-	s.println("\n" + line)
+	s.println("\n" + line + "\nSee macelium history.")
 	s.record(line)
 	return status
 }

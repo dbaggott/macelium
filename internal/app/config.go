@@ -70,7 +70,10 @@ func badLine(b localconfig.BadLine) string {
 // Config prints this Mac's settings, how much it ignores and how much the user
 // added to the catalog, or with a key that one, or with a key and a value sets
 // it, and returns config's exit status.
-func (s *Session) Config(args []string) int { return s.endHistory(s.config(args)) }
+func (s *Session) Config(args []string) int {
+	s.withArgs(args)
+	return s.endHistory(s.config(args))
+}
 
 func (s *Session) config(args []string) int {
 	if len(args) > 0 && args[0] == ignoredWord {

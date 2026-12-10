@@ -289,7 +289,7 @@ func (c *Component) dropOwn(rec *history.Record, env *component.Env, item compon
 		}
 	}
 	for _, path := range own {
-		if err := rec.SaveFile(path); err != nil {
+		if err := rec.SaveFile(history.Change{Path: path, Effect: history.Edit, By: "mise", Why: history.Followed}); err != nil {
 			return written, nil, err
 		}
 		changed, err := unuse(env, path, spec(item))

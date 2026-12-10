@@ -77,6 +77,9 @@ func (s *Session) findCheckout() {
 func (s *Session) useCheckout(checkout string) {
 	if s.loadManifest(checkout) {
 		s.repo = checkout
+		if s.history.Repo.Before == "" {
+			s.history.Repo.Before = head(checkout)
+		}
 	} else {
 		s.repo, s.manifestFailed = "", true
 	}

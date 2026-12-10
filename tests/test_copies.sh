@@ -38,7 +38,7 @@ assert_private_folders() {
 }
 
 assert_no_copies() {
-  [[ -z $(find "$(replaced)" -mindepth 1 2>/dev/null) ]] || fail "saved: $(find "$(replaced)")"
+  [[ -z $(find "$(replaced)" -path '*/files/*' 2>/dev/null) ]] || fail "saved: $(find "$(replaced)")"
   assert_not_contains "$out" "replaced or removed"
 }
 
@@ -178,17 +178,21 @@ test_copies_nothing_of_a_file_added_as_it_is() {
   assert_no_copies
 }
 
-test_copies_are_deleted_after_30_days() {
+test_copies_are_deleted_after_30_days_and_records_after_365() {
   mac
-  local old new
-  old=$(date -v-31d +%Y-%m-%d-%H%M%S) new=$(date -v-29d +%Y-%m-%d-%H%M%S)
-  mkdir -p "$(replaced)"/{"$old","$new",mine}
-  echo x >"$(replaced)/$old/.file"
-  # A run that saves nothing.
-  touch -t 200101010000 "$(replaced)/$new"
+  local gone old new
+  gone=$(date -v-366d +%Y-%m-%d-%H%M%S) old=$(date -v-31d +%Y-%m-%d-%H%M%S) new=$(date -v-29d +%Y-%m-%d-%H%M%S)
+  for run in "$gone" "$old" "$new"; do
+    mkdir -p "$(replaced)/$run/files"
+    echo x >"$(replaced)/$run/files/.file"
+    echo '{}' >"$(replaced)/$run/run.json"
+  done
+  mkdir "$(replaced)/mine"
   run_tty -- "$tool" resolve
   assert_status 0
-  [[ $(ls "$(replaced)") == "$new"$'\n'mine ]] || fail "left: $(ls "$(replaced)")"
+  [[ $(ls "$(replaced)") == "$old"$'\n'"$new"$'\n'mine ]] || fail "left: $(ls "$(replaced)")"
+  [[ ! -e $(replaced)/$old/files && -e $(replaced)/$old/run.json ]] || fail "$old holds: $(ls "$(replaced)/$old")"
+  [[ -e $(replaced)/$new/files/.file ]] || fail "$new holds: $(ls "$(replaced)/$new")"
 }
 
 test_copies_a_target_inside_a_symlink_that_cannot_be_replaced_stays() {

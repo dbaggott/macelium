@@ -113,7 +113,7 @@ test_the_completion_offers_every_command_and_option_the_help_lists() {
 test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers di) == diff ]] || fail "macelium di: $(offers di)"
   [[ $(offers diff --n) == --notify ]] || fail "diff --n: $(offers diff --n)"
-  [[ $(offers help res) == resolve ]] || fail "help res: $(offers help res)"
+  [[ $(offers help res) == $'resolve\nrestore' ]] || fail "help res: $(offers help res)"
   [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
     fail "setup me/state a-: not left to the shell's path completion"
   [[ $(offers config '' | paste -sd ' ' -) == "schedule ignored catalog" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
@@ -140,7 +140,7 @@ test_the_completion_completes_the_catalogs_commands() {
 
 test_the_help_never_says_retired() {
   local command
-  for command in '' config resolve diff setup; do
+  for command in '' config resolve diff setup history restore; do
     run help ${command:+"$command"}
     assert_not_contains "$out" retired
   done

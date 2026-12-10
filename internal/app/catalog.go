@@ -363,6 +363,7 @@ func (s *Session) pushList(list dotfiles.UserList, change string) error {
 	}
 	s.withSpinner("Pushing to "+s.stateRepoName(), func() { err = cs.Publish(nil) })
 	if err == nil {
+		s.recordPushed(cs.Root)
 		return nil
 	}
 	u, undoErr := staterepo.FindUnpushed(s.repo)

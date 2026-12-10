@@ -50,7 +50,8 @@ func Enable(rec *history.Record, home string, tools []string) error {
 // this Mac's own config, which it creates, with LocalFileMode.
 func setDisabled(rec *history.Record, home, how string, tools []string) error {
 	path := LocalConfig(home)
-	if err := rec.SaveFile(path); err != nil {
+	// Whether a tool is disabled is the user's choice.
+	if err := rec.SaveFile(history.Change{Path: path, Effect: history.Edit, By: "mise", Why: history.Asked}); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
