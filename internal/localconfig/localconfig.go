@@ -30,8 +30,10 @@ type Setting struct {
 
 // BadLine is a line the file's reader ignored, and why.
 type BadLine struct {
-	Number  int
-	Text    string
+	Number int
+	Text   string
+	// Key is the line's first word.
+	Key     string
 	Problem string
 }
 
@@ -203,6 +205,6 @@ func (f *File) parse() {
 			_, err := s.Check(value)
 			problem = "is not a " + key + ": " + err.Error()
 		}
-		f.Bad = append(f.Bad, BadLine{Number: i + 1, Text: l, Problem: problem})
+		f.Bad = append(f.Bad, BadLine{Number: i + 1, Text: l, Key: key, Problem: problem})
 	}
 }

@@ -289,6 +289,17 @@ test_history_days_keeps_copies_and_records_that_long() {
   assert_contains "$err" "the copy of ~/.a expired: copies are kept for 400 days (macelium config history-days)"
 }
 
+test_history_days_deletes_no_copy_when_this_macs_history_days_line_is_bad() {
+  mkdir -p "$HOME/.config/macelium"
+  echo "history-days 400d" >"$HOME/.config/macelium/config"
+  local old
+  old=$(days_ago 200)
+  past_run "$old" resolve "[$(changed .a replace asked true)]"
+  run config schedule every 2h
+  assert_status 0
+  [[ -e $(replaced)/$old/files/.a ]] || fail "a copy 200 days old was deleted"
+}
+
 test_history_restore_deletes_no_copy_when_the_state_repos_history_days_cannot_be_read() {
   make_state macelium.conf $'contract 3\nhistory-days 400\n'
   chezmoi_config "$state"

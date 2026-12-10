@@ -96,12 +96,20 @@ func (s *Session) settingIn(f *localconfig.File, key string) (value, from string
 	return value, fromDefault, nil
 }
 
-// historyDays returns how many days copies are kept, or false when this Mac
-// sets none and the state repo's settings, or this Mac's file, can't be read.
+// historyDays returns how many days copies are kept, or false when this
+// Mac's file can't be read, sets history-days only on bad lines, or sets
+// none and the state repo's settings can't be read.
 func (s *Session) historyDays() (int, bool) {
 	f, err := localconfig.Read(s.configFile(), configSettings)
 	if err != nil {
 		return 0, false
+	}
+	if _, set := f.Get(historyDaysKey); !set {
+		for _, b := range f.Bad {
+			if b.Key == historyDaysKey {
+				return 0, false
+			}
+		}
 	}
 	value, _, err := s.settingIn(f, historyDaysKey)
 	if err != nil {
