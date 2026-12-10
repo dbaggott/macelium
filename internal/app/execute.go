@@ -639,9 +639,13 @@ func (s *Session) wrote(localFiles, written []string) []string {
 // insteadOf rewrites it, and, on a forge, its visibility as the forge
 // reports it. Off a forge, or when the forge can't say, it shows none and
 // defaults to no.
-func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review {
-	remote := pushURL(cs.Root, cs.Remote)
-	return &staterepo.Review{Target: remote, KnownOnly: true, Visibility: visibility(remote)}
+func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review { return reviewOf(cs.Root, cs.Remote) }
+
+// reviewOf returns the review of a commit in the checkout at root pushed to
+// remote, as adoptReview describes it.
+func reviewOf(root, remote string) *staterepo.Review {
+	url := pushURL(root, remote)
+	return &staterepo.Review{Target: url, KnownOnly: true, Visibility: visibility(url)}
 }
 
 // visibility returns the visibility of the repo at url as its forge reports

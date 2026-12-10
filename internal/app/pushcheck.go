@@ -13,6 +13,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/forge"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/staterepo"
 )
 
 // forgeOf returns the forge a git URL is on, nil for none, and the repo's
@@ -73,18 +74,24 @@ func lowerFirst(s string) string {
 
 // reachRepo fetches the checkout's upstream, and checks that git, then its
 // forge, would take a push of the checkout's branch. Its error is the
-// problem to stop for.
+// problem to stop for. A checkout in the middle of a git operation, such as
+// a rebase, which detaches HEAD, is one too.
 func (s *Session) reachRepo() (err error) {
+	if op := staterepo.InProgress(s.repo); op != "" {
+		git := "git -C " + shellQuote(s.repo) + " " + op
+		fix := "Finish it with `" + git + " --continue`, or abort it with `" + git + " --abort`."
+		if op == "bisect" {
+			fix = "End it with `" + git + " reset`."
+		}
+		return &stopError{first: s.stateRepoName() + " is in the middle of a " + op, fix: fix}
+	}
 	s.withSpinner("Fetching the state repo", func() { err = s.reach() })
 	return err
 }
 
 func (s *Session) reach() error {
 	branch, onBranch := run.Output("git", "-C", s.repo, "symbolic-ref", "-q", "--short", "HEAD")
-	remote, _ := run.Output("git", "-C", s.repo, "config", "--get", "branch."+branch+".remote")
-	if remote == "" {
-		remote = "origin"
-	}
+	remote := checkoutRemote(s.repo)
 	url := pushURL(s.repo, remote)
 	// First, since it never asks for a GitHub password, which GitHub would
 	// refuse, as the fetch would.

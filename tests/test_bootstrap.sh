@@ -596,6 +596,9 @@ test_bootstrap_promises_no_drift_check_it_did_not_start() {
   assert_contains "$out" "Starting macelium's drift check: the bundle failed"
   assert_not_contains "$out" "check for drift in the background"
   printf 'brew "hello"\n' >"$state/Brewfile"
+  # setup works from what is committed.
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am hello
+  git -C "$state" push -q
   run_tty -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_not_contains "$out" "check for drift in the background"

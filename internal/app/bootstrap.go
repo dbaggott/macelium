@@ -155,8 +155,6 @@ func (s *Session) openCheckout(checkout string) bool {
 // or settings. It fails, having said why, when chezmoi's config does not
 // come to name the checkout; hooks it can't install are only recorded.
 func (s *Session) connect() bool {
-	s.useStepLog(s.setupLog())
-	s.runHeader = "macelium " + s.Version + " setup"
 	s.printInitNotes()
 	s.ui().Step("Connecting this Mac to " + s.stateRepoName())
 	step := "Connect this Mac to " + s.stateRepoName()
@@ -190,8 +188,8 @@ func (s *Session) connect() bool {
 }
 
 // Bootstrap sets up this Mac from the checkout of an existing state repo: it
-// reaches the repo, signing in to GitHub when pushing needs that, connects
-// this Mac to it, starts the drift check, then runs what resolve runs
+// reaches the repo, signing in to GitHub when pushing needs that, settles
+// the changes never committed in it, connects this Mac to it, starts the drift check, then runs what resolve runs
 // (reconcile). setup has offered a newer macelium already. A run that
 // exits 0 ends by asking to allow notifications.
 func (s *Session) Bootstrap(checkout string) int {
@@ -213,6 +211,13 @@ func (s *Session) bootstrap(checkout string) int {
 	}
 	if err := s.reachOrSignIn(); err != nil {
 		return s.stopBefore(err)
+	}
+	// Before connecting, whose chezmoi init reads the checkout's files, and
+	// recorded in setup's log.
+	s.useStepLog(s.setupLog())
+	s.runHeader = "macelium " + s.Version + " setup"
+	if status, ok := s.settleUncommitted(); !ok {
+		return status
 	}
 	s.checkFileVault()
 	if !s.connect() {

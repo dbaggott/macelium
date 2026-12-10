@@ -83,6 +83,16 @@ type ChangeSet struct {
 // none of the paths has uncommitted changes. A branch with no upstream yet,
 // as a new state repo's, skips the upstream checks.
 func Open(ui UI, root string, touches []string) (*ChangeSet, error) {
+	return open(ui, root, touches, false)
+}
+
+// OpenBehind is Open for a commit that is put on top of the upstream's newer
+// commits before it is pushed, so a branch that is behind is no problem.
+func OpenBehind(ui UI, root string) (*ChangeSet, error) {
+	return open(ui, root, nil, true)
+}
+
+func open(ui UI, root string, touches []string, behind bool) (*ChangeSet, error) {
 	branch, status := run.Output("git", "-C", root, "symbolic-ref", "-q", "--short", "HEAD")
 	if status != 0 {
 		return nil, fmt.Errorf("%s is not on a branch", root)
@@ -93,7 +103,7 @@ func Open(ui UI, root string, touches []string) (*ChangeSet, error) {
 		if remote != "" {
 			c.Remote = remote
 		}
-		if err := upToDate(root); err != nil {
+		if err := upToDate(root, behind); err != nil {
 			return nil, err
 		}
 	}
@@ -127,15 +137,16 @@ func Uncommitted(root string, paths []string) ([]string, error) {
 	return changed(root, paths...)
 }
 
-// upToDate fetches the checkout, failing when it is behind its upstream:
-// what it lacks was not there when the changes were decided.
-func upToDate(root string) error {
+// upToDate fetches the checkout, failing, unless behind allows it, when it is
+// behind its upstream: what it lacks was not there when the changes were
+// decided.
+func upToDate(root string, behind bool) error {
 	r := repo.New().(*repo.Component)
 	r.Check(&component.Env{Repo: root}, false)
 	if check := r.Checks()[0]; check.Result == component.Error {
 		return errors.New(check.Detail)
 	}
-	if r.Behind() {
+	if r.Behind() && !behind {
 		return fmt.Errorf("%s is behind its upstream", root)
 	}
 	return nil
@@ -157,9 +168,13 @@ func changed(root string, paths ...string) ([]string, error) {
 			continue
 		}
 		names = append(names, e[3:])
-		// A rename's entry is followed by the name it had.
+		// A rename's entry is followed by the name it had, which changed
+		// too, as a copy's is by the name it was copied from, which did not.
 		if e[0] == 'R' || e[0] == 'C' || e[1] == 'R' || e[1] == 'C' {
 			i++
+			if (e[0] == 'R' || e[1] == 'R') && i < len(entries) && entries[i] != "" {
+				names = append(names, entries[i])
+			}
 		}
 	}
 	sort.Strings(names)
@@ -448,6 +463,13 @@ type Commit struct {
 	Validate func(root string, paths []string) error
 	// Review nil commits with no review.
 	Review *Review
+	// Shown is the tree the operator has already seen the diff of, whose
+	// commit then takes no review. What is staged differing from it, as when
+	// an accepted secret's fingerprint joins it, is reviewed.
+	Shown string
+	// NoTrailer leaves off the Macelium-Mac trailer, for a commit of changes
+	// macelium did not write, which undoing would destroy.
+	NoTrailer bool
 	// Target names where the commit goes, with no review to.
 	Target string
 	// Resume says how to go on once a remedy is made, such as "run macelium
@@ -493,7 +515,9 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	var scanned string
 	included := map[string]bool{}
 	for {
-		if len(c.paths) > 0 && c.ui.Interactive("git", append([]string{"--literal-pathspecs", "-C", c.Root, "add", "--"}, c.paths...)...) != 0 {
+		if paths, err := c.stageable(); err != nil {
+			return err
+		} else if len(paths) > 0 && c.ui.Interactive("git", append([]string{"--literal-pathspecs", "-C", c.Root, "add", "--"}, paths...)...) != 0 {
 			return fmt.Errorf("git add in %s failed", c.Root)
 		}
 		c.ui.UI().Step("Scanning the staged changes in " + c.Root + " for secrets (betterleaks)")
@@ -530,7 +554,7 @@ func (c *ChangeSet) Commit(opts Commit) error {
 			return ErrFound
 		}
 	}
-	if opts.Review != nil {
+	if opts.Review != nil && scanned != opts.Shown {
 		yes, ok, err := c.review(opts)
 		switch {
 		case err != nil:
@@ -567,12 +591,47 @@ func (c *ChangeSet) Commit(opts Commit) error {
 	if opts.Amend {
 		args = append(args, "--amend", "--reset-author")
 	}
-	args = append(args, "-m", opts.Message+"\n\n"+macTrailer+": "+computerName())
+	message := opts.Message
+	if !opts.NoTrailer {
+		message += "\n\n" + macTrailer + ": " + computerName()
+	}
+	args = append(args, "-m", message)
 	if c.ui.Interactive("git", args...) != 0 {
 		return fmt.Errorf("git commit in %s failed", c.Root)
 	}
 	committed = true
 	return nil
+}
+
+// stageable returns the change set's paths that git add can stage: those
+// in the working tree or the index. A path in neither has its deletion
+// staged already, and git add fails on it.
+func (c *ChangeSet) stageable() ([]string, error) {
+	if len(c.paths) == 0 {
+		return nil, nil
+	}
+	out, status := run.Output("git", append([]string{"--literal-pathspecs", "-C", c.Root, "ls-files", "-z", "--"}, c.paths...)...)
+	if status != 0 {
+		return nil, fmt.Errorf("git ls-files in %s failed", c.Root)
+	}
+	return addable(c.Root, out, c.paths), nil
+}
+
+// addable returns the paths under root that are in the working tree or in
+// indexed, git ls-files -z's output for them against an index: those git
+// add can stage in that index.
+func addable(root, indexed string, paths []string) []string {
+	in := map[string]bool{}
+	for _, p := range strings.Split(indexed, "\x00") {
+		in[p] = true
+	}
+	var stage []string
+	for _, p := range paths {
+		if _, err := os.Lstat(filepath.Join(root, p)); err == nil || in[p] {
+			stage = append(stage, p)
+		}
+	}
+	return stage
 }
 
 // nothingElseStaged fails when the index holds changes to paths outside
@@ -663,23 +722,8 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 	}
 	r := opts.Review
 	p, files := c.ui.UI(), gitdiff.Parse(diff)
-	count := strconv.Itoa(len(files)) + " files"
-	if len(files) == 1 {
-		count = "1 file"
-	}
-	p.Rule("Ready to push to " + r.Target + " (" + count + ")")
-	rows := make([][]string, len(files))
-	for i, f := range files {
-		rows[i] = []string{strconv.Itoa(i+1) + ".", f.Name(), fileChange(f), p.Paint(fmt.Sprintf("+%d −%d", f.Added, f.Removed), ui.Repo)}
-	}
-	p.Rows(rows)
-	show := func(limit int) (cut bool) {
-		for i, f := range files {
-			p.Rule(fmt.Sprintf("%d of %d · %s · %s", i+1, len(files), f.Name(), fileChange(f)))
-			cut = p.CommitDiff(f, limit) || cut
-		}
-		return cut
-	}
+	listFiles(p, "Ready to push to "+r.Target, files)
+	show := func(limit int) bool { return showFiles(p, files, limit) }
 	var accepted []string
 	for _, a := range c.accepted {
 		accepted = append(accepted, a.shown...)
@@ -723,6 +767,31 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 	def := len(accepted) == 0 && !public && (r.Visibility != "" || !r.KnownOnly)
 	yes, ok = c.ui.Ask("Commit this and push it to "+r.Target+"?", def, whole)
 	return yes, ok, nil
+}
+
+// listFiles draws a rule titled heading, with the count of files, then a
+// row for each file.
+func listFiles(p ui.Printer, heading string, files []gitdiff.File) {
+	count := strconv.Itoa(len(files)) + " files"
+	if len(files) == 1 {
+		count = "1 file"
+	}
+	p.Rule(heading + " (" + count + ")")
+	rows := make([][]string, len(files))
+	for i, f := range files {
+		rows[i] = []string{strconv.Itoa(i+1) + ".", f.Name(), fileChange(f), p.Paint(fmt.Sprintf("+%d −%d", f.Added, f.Removed), ui.Repo)}
+	}
+	p.Rows(rows)
+}
+
+// showFiles shows each file's part of a diff, at most limit lines of each
+// when limit is not 0, and reports whether it cut any short.
+func showFiles(p ui.Printer, files []gitdiff.File, limit int) (cut bool) {
+	for i, f := range files {
+		p.Rule(fmt.Sprintf("%d of %d · %s · %s", i+1, len(files), f.Name(), fileChange(f)))
+		cut = p.CommitDiff(f, limit) || cut
+	}
+	return cut
 }
 
 // SecretsPhrase counts n lines that look like secrets.

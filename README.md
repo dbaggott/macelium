@@ -78,7 +78,31 @@ Next it connects this Mac, starts the drift check, and asks about your packages,
 
 macelium pushes commits directly to your state repo's branch rather than opening pull requests. Both commands check first that git can push, with a dry run that creates nothing: `resolve` as it fetches, and `setup` before it connects this Mac, offering to sign in to GitHub if that is what's missing. On GitHub, they also check that the repo isn't archived, or protected by rules requiring pull requests, status checks, or signed commits, as `setup` does before it uses an existing empty repo, or right after creating a new one. If a check fails, macelium stops and says how to fix it.
 
-If a push still fails, your commit is kept. The next `resolve` or `setup` offers to push it, on top of any newer commits, or to undo it. Only commits macelium made can be undone, and each ends with a `Macelium-Mac:` line naming the Mac it came from.
+If a push still fails, your commit is kept. The next `resolve` or `setup` offers to push it, on top of any newer commits, or to undo it. Only commits macelium made of its own changes can be undone, and each ends with a `Macelium-Mac:` line naming the Mac it came from. The commit of changes you made by hand has no such line (see [Changes never committed](#changes-never-committed)).
+
+### Changes never committed
+
+`resolve` and `setup` work from what is committed in your state repo's checkout, so this Mac never picks up something your other Macs can't see. If you have changed files there and not committed them, they show those changes first, before any other question, with the diff of each file, staged or not, and each new file:
+
+```
+macelium-state has changes that were never committed (2 files)
+
+  <the files, then their diffs>
+
+    Commit and push them, and go on
+    Stash them, and go on
+    Stop here
+```
+
+* **Commit and push them** commits every change, deletions included, as `Commit changes made by hand`, and pushes it, on top of any newer commits. The screen is the review, so they aren't shown again unless they change first. They are scanned for secrets as every commit is. If they conflict with newer commits, nothing is committed, your files and what you staged are as they were, and you can stash them or stop. With other commits never pushed, you are asked about them all together, and stopping there takes this commit back too.
+* **Stash them** puts them aside with `git stash`, new files included. To get them back, run `git -C <checkout> stash pop --index`. If git refuses that because the run changed the same lines of a staged file, run it without `--index`: the stash is kept until it applies.
+* **Stop here** changes nothing.
+
+When the files are as last committed and only what you staged differs, there is nothing to commit, so only Stash and Stop are offered.
+
+A merge, rebase, cherry-pick, revert or bisect you have not finished stops the run before any question, as does a folder in the checkout that is a git repo of its own, which git can neither commit nor stash. Finish, abort or move it first.
+
+To try an edit, such as to your `Brewfile`, before committing it, run `macelium diff`, which compares this Mac with the files as they are.
 
 ### Triage in `resolve`
 
@@ -208,7 +232,7 @@ Both commit and push the list alone, scanned for secrets but not shown for revie
 
 ### What `diff` shows
 
-`macelium diff` previews everything `resolve` will ask about — by section (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`) and by the same groups, followed by what is waiting to run, available Homebrew upgrades and the line `resolve` starts with (`1 file differs · 1 Homebrew upgrade.`). Run `macelium resolve` to inspect each item and decide it.
+`macelium diff` previews everything `resolve` will ask about — by section (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`) and by the same groups, followed by what is waiting to run, available Homebrew upgrades and the line `resolve` starts with (`1 file differs · 1 Homebrew upgrade.`). Run `macelium resolve` to inspect each item and decide it. Unlike `resolve`, it compares with your state repo's files as they are, including changes you haven't committed.
 
 * **Apps you installed by hand:** The `Homebrew` section lists each app in `/Applications` that you downloaded yourself and Homebrew has a cask for, as `app Example App (cask example-app)`. macelium never deletes one unless you choose to replace it. To match them, macelium fetches Homebrew's [public cask list](https://formulae.brew.sh/api/cask.json), at most once a day, and sends nothing about this Mac. Offline, it uses its last copy, and tries again after an hour.
 * **Homebrew packages:** The `Homebrew` section lists each cask, tap and formula that isn't in your `Brewfile` or `Brewfile.local`, however those name it: by an alias, an old name or with its tap. A formula you installed yourself is listed even when another package needs it, and then can't be uninstalled from `resolve`. One that Homebrew installed only as a dependency never is. A line added for a package keeps the options it is installed with, such as `args:`, `link:` and `restart_service:`.

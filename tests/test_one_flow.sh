@@ -156,9 +156,6 @@ stops_when_the_pull_is_declined_or_fails() {
   run_as n
   assert_stopped_before "state has 1 commit this Mac doesn't have yet:" "from another Mac" "Pull them now?" \
     "stopped: state has newer commits" "resolve needs them, so that it compares this Mac with the latest."
-  echo '# mine' >>"$state/Brewfile"
-  run_as y
-  assert_stopped_before "stopped: couldn't pull state" "Brewfile" "Commit or discard your changes in $state."
 }
 test_one_flow_stops_when_the_pull_is_declined_or_fails() { each_command stops_when_the_pull_is_declined_or_fails; }
 
@@ -173,20 +170,13 @@ stops_when_the_settings_list_cannot_be_read() {
   chmod 000 "$state/macos.sh"
   run_as
   chmod 644 "$state/macos.sh"
-  assert_stopped_before "stopped: couldn't check macOS settings" "macos.sh"
+  # git can't read it to say whether it changed, and setup reads that before
+  # it connects this Mac.
+  unconnected=1 assert_stopped_before "stopped: couldn't read state's uncommitted changes" "macos.sh"
 }
 test_one_flow_stops_when_the_settings_list_cannot_be_read() { each_command stops_when_the_settings_list_cannot_be_read; }
 
 test_one_flow_stops_when_a_section_cannot_be_checked() { each_command stops_when_a_section_cannot_be_checked; }
-
-stops_on_uncommitted_changes_to_what_it_would_write() {
-  differing
-  echo '# mine' >>"$state/Brewfile"
-  run_as r m s s
-  assert_stopped_before "stopped: Brewfile has uncommitted changes" "Commit or discard them in $state."
-  [[ $(tail -n 1 "$state/Brewfile") == '# mine' ]] || fail "the edit is gone"
-}
-test_one_flow_stops_on_uncommitted_changes_to_what_it_would_write() { each_command stops_on_uncommitted_changes_to_what_it_would_write; }
 
 # It passes on a clone that is merely behind, which then offers the pull.
 leaves_no_branch_behind() {
@@ -442,3 +432,275 @@ test_one_flow_reads_a_manifest_that_a_replay_brought() {
   assert_contains "$out" "is written to contract 99"
   assert_not_contains "$out" "── Files"
 }
+
+# Changes never committed in the checkout: an edited, a staged and an
+# untracked file.
+hand_changes() {
+  differing
+  echo '# mine' >>"$state/Brewfile"
+  echo staged >"$state/staged"
+  git -C "$state" add staged
+  echo untracked >"$state/untracked"
+}
+
+# Takes what the checkout's status and index were. Checks they still are.
+assert_checkout_as() {
+  [[ $(git -C "$state" status --porcelain) == "$1" ]] || fail "the status changed: $(git -C "$state" status --porcelain)"
+  [[ $(git -C "$state" write-tree 2>/dev/null) == "$2" ]] || fail "the index changed"
+}
+
+shows_changes_never_committed_first() {
+  hand_changes
+  local st tree head
+  st=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
+  run_as x
+  assert_status 1
+  assert_order "$out" "state has changes that were never committed (3 files)" "Brewfile" "staged" "untracked" \
+    "+# mine" "Commit and push them, and go on  c" "Stash them, and go on  s" "Stop here  x"
+  assert_not_contains "$out" "── Files"
+  assert_not_contains "$out" "Show the whole diff"
+  assert_checkout_as "$st" "$tree"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "it committed"
+  assert_mac_unchanged
+}
+test_one_flow_shows_changes_never_committed_first_and_stops() { each_command shows_changes_never_committed_first; }
+
+ignores_what_git_ignores() {
+  differing
+  echo ignored >>"$state/.git/info/exclude"
+  echo x >"$state/ignored"
+  run_as --after "── Files ─" s s s s
+  assert_status 0
+  assert_not_contains "$out" "never committed"
+}
+test_one_flow_has_no_screen_for_what_git_ignores() { each_command ignores_what_git_ignores; }
+
+# Two more files, committed and pushed, to delete.
+with_files_to_delete() {
+  echo one >"$state/gone-staged"
+  echo two >"$state/gone"
+  git -C "$state" add gone-staged gone
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m "files to delete"
+  git -C "$state" push -q
+}
+
+commits_and_pushes_them() {
+  differing
+  with_files_to_delete
+  from_another_mac more x
+  echo '# mine' >>"$state/Brewfile"
+  echo staged >"$state/staged"
+  git -C "$state" add staged
+  echo untracked >"$state/untracked"
+  git -C "$state" rm -q gone-staged
+  rm "$state/gone"
+  run_as c --after "── Files ─" s s s s
+  assert_status 0
+  assert_not_contains "$out" "Commit this and push it to"
+  assert_not_contains "$out" "never pushed"
+  local remote=$sandbox/state.git
+  [[ $(git --git-dir="$remote" log -1 --format=%B) == "Commit changes made by hand" ]] || fail "pushed: $(git --git-dir="$remote" log -1 --format=%B)"
+  [[ $(git --git-dir="$remote" log -1 --skip=1 --format=%s) == "from another Mac" ]] || fail "not on top of the newer commit"
+  [[ $(git --git-dir="$remote" ls-tree --name-only HEAD | tr '\n' ' ') == "Brewfile macelium.conf macos.sh more staged untracked " ]] ||
+    fail "the commit has $(git --git-dir="$remote" ls-tree --name-only HEAD | tr '\n' ' ')"
+  [[ $(git --git-dir="$remote" show HEAD:Brewfile) == *'# mine' ]] || fail "the edit is not in it"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "left: $(git -C "$state" status --porcelain)"
+}
+test_one_flow_commits_and_pushes_changes_never_committed() { each_command commits_and_pushes_them; }
+
+stops_at_a_secret_with_nothing_committed() {
+  hand_changes
+  echo 'export DB_PASSWORD=hunter2' >"$state/secret.sh"
+  local st tree head
+  st=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
+  run_as c "$down"
+  assert_status 1
+  assert_order "$out" "Commit and push them" "Finding:     export DB_PASSWORD=REDACTED" "Include these lines?" "stopped: nothing was committed"
+  assert_checkout_as "$st" "$tree"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" && ! -e $state/.gitleaksignore ]] || fail "it committed, or wrote .gitleaksignore"
+  assert_mac_unchanged
+}
+test_one_flow_stops_at_a_secret_in_changes_never_committed() { each_command stops_at_a_secret_with_nothing_committed; }
+
+# The Brewfile staged, then edited again, conflicting with another Mac's.
+takes_the_commit_back_on_a_conflict() {
+  differing
+  from_another_mac Brewfile $'brew "theirs"\n'
+  echo 'brew "staged"' >"$state/Brewfile"
+  git -C "$state" add Brewfile
+  echo 'brew "mine"' >"$state/Brewfile"
+  local st tree head
+  st=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
+  run_as c x
+  assert_status 1
+  assert_order "$out" "These changes conflict with newer commits in state, so they weren't committed:" \
+    "Stash them, and go on  s" "Stop here  x"
+  sed -n '/conflict with newer commits/,$p' "$out" >"$sandbox/after"
+  assert_not_contains "$sandbox/after" "Commit and push them"
+  assert_checkout_as "$st" "$tree"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(cat "$state/Brewfile") == 'brew "mine"' ]] || fail "the checkout changed"
+  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "from another Mac" ]] || fail "it pushed"
+  assert_mac_unchanged
+}
+test_one_flow_takes_the_commit_back_when_changes_never_committed_conflict() { each_command takes_the_commit_back_on_a_conflict; }
+
+warns_of_an_allowlist_edit() {
+  differing
+  echo 0123abcd >"$state/.gitleaksignore"
+  run_as x
+  assert_order "$out" "never committed" "0123abcd" "These changes edit the secret scan's allowlist: .gitleaksignore." "Stop here  x"
+}
+test_one_flow_warns_of_an_allowlist_edit_never_committed() { each_command warns_of_an_allowlist_edit; }
+
+keeps_the_commit_when_the_push_fails() {
+  hand_changes
+  refuse_pushes
+  run_as c
+  assert_status 1
+  assert_order "$out" "stopped: couldn't push to state" "no pushes today"
+  [[ $(git -C "$state" log -1 --format=%B) == "Commit changes made by hand" ]] || fail "the commit is gone"
+  assert_mac_unchanged
+  rm "$sandbox/refuse"
+  run_as x
+  assert_order "$out" "state has 1 commit that was never pushed:" "Commit changes made by hand" "Push it, and go on  p" "Stop here  x"
+  assert_not_contains "$out" "Undo it"
+}
+test_one_flow_keeps_the_commit_of_changes_never_committed_when_the_push_fails() { each_command keeps_the_commit_when_the_push_fails; }
+
+stashes_them() {
+  hand_changes
+  run_as s --after "── Files ─" s s s s
+  assert_status 0
+  assert_contains "$out" "Stashed. To get them back, run: git -C $state stash pop --index"
+  assert_contains "$HOME/Library/Logs/macelium/$as.log" "Stashed the changes never committed"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "left: $(git -C "$state" status --porcelain)"
+  git -C "$state" stash pop -q --index
+  [[ $(git -C "$state" diff --cached --name-only) == staged && $(tail -n 1 "$state/Brewfile") == '# mine' && -e $state/untracked ]] ||
+    fail "not got back: $(git -C "$state" status --porcelain)"
+}
+test_one_flow_stashes_changes_never_committed() { each_command stashes_them; }
+
+# The manifest, edited to name another Brewfile, is stashed with it.
+stashes_a_manifest_edit_out_of_the_run() {
+  differing
+  printf 'contract 1\nbrewfile Brewfile.mine\n' >"$state/macelium.conf"
+  echo 'brew "mine"' >"$state/Brewfile.mine"
+  run_as s --after "── Files ─" s s s s
+  assert_status 0
+  sed -n '/Stashed/,$p' "$out" >"$sandbox/after"
+  assert_contains "$sandbox/after" hello
+  assert_not_contains "$STUB_LOG" Brewfile.mine
+}
+test_one_flow_stashes_a_manifest_edit_out_of_the_run() { each_command stashes_a_manifest_edit_out_of_the_run; }
+
+# One with a commit, which git add would take as a broken gitlink, and one
+# with none, which git add refuses.
+stops_at_a_repo_inside_the_checkout() {
+  differing
+  git init -q "$state/nested"
+  git -C "$state/nested" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m nested
+  git init -q "$state/empty"
+  run_as
+  unconnected=1 assert_stopped_before "stopped: empty, nested in state are git repos of their own" \
+    "macelium can neither commit nor stash them. Move them out of $state, or delete them."
+  assert_not_contains "$out" "Commit and push them"
+}
+test_one_flow_stops_at_a_git_repo_inside_the_checkout() { each_command stops_at_a_repo_inside_the_checkout; }
+
+# A commit never pushed, then the changes committed, and a stop at the
+# question about both.
+takes_the_commit_back_on_a_stop_before_the_push() {
+  hand_changes
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m "by hand"
+  local st tree head
+  st=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
+  run_as c x
+  assert_status 1
+  assert_order "$out" "Commit and push them" "state has 2 commits that were never pushed:" "Commit changes made by hand" "by hand" "Stop here  x" "Nothing was changed."
+  assert_checkout_as "$st" "$tree"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "the commit stayed"
+  assert_mac_unchanged
+}
+test_one_flow_takes_the_commit_back_on_a_stop_before_the_push() { each_command takes_the_commit_back_on_a_stop_before_the_push; }
+
+shows_and_commits_a_rename() {
+  differing
+  with_files_to_delete
+  git -C "$state" mv gone renamed
+  run_as c --after "── Files ─" s s s s
+  assert_status 0
+  assert_order "$out" "never committed (2 files)" "1 of 2 · gone · removed" "2 of 2 · renamed · new"
+  assert_not_contains "$out" "Commit this and push it to"
+  [[ $(git --git-dir="$sandbox/state.git" ls-tree --name-only HEAD | tr '\n' ' ') == "Brewfile gone-staged macelium.conf macos.sh renamed " ]] ||
+    fail "the commit has $(git --git-dir="$sandbox/state.git" ls-tree --name-only HEAD | tr '\n' ' ')"
+}
+test_one_flow_shows_and_commits_a_rename() { each_command shows_and_commits_a_rename; }
+
+# The Brewfile edited and staged, then put back as it was.
+offers_no_commit_of_staged_changes_alone() {
+  differing
+  echo '# mine' >>"$state/Brewfile"
+  git -C "$state" add Brewfile
+  git -C "$state" show HEAD:Brewfile >"$state/Brewfile"
+  run_as s --after "── Files ─" s s s s
+  assert_status 0
+  assert_order "$out" "state has staged changes that were never committed (1 file)" "+# mine" \
+    "only what is staged differs, so there is nothing to commit." "Stash them, and go on  s" "Stop here  x"
+  assert_not_contains "$out" "Commit and push them"
+  git -C "$state" stash pop -q --index
+  [[ $(git -C "$state" show :Brewfile) == *'# mine' ]] || fail "the staged edit is not got back"
+}
+test_one_flow_offers_no_commit_of_staged_changes_alone() { each_command offers_no_commit_of_staged_changes_alone; }
+
+# A file staged as new, then deleted, is in neither HEAD nor the files. git
+# stashes the staged file, and pop puts it back in the files too.
+stashes_a_file_staged_then_deleted() {
+  differing
+  echo new >"$state/new"
+  git -C "$state" add new
+  rm "$state/new"
+  run_as s --after "── Files ─" s s s s
+  assert_status 0
+  assert_order "$out" "state has staged changes that were never committed (1 file)" \
+    "only what is staged differs, so there is nothing to commit." "Stash them, and go on  s"
+  git -C "$state" stash pop -q --index
+  [[ $(git -C "$state" status --porcelain) == "A  new" ]] || fail "not got back: $(git -C "$state" status --porcelain)"
+}
+test_one_flow_stashes_a_file_staged_then_deleted() { each_command stashes_a_file_staged_then_deleted; }
+
+stops_mid_rebase_or_merge() {
+  differing
+  from_another_mac Brewfile $'brew "theirs"\n'
+  echo 'brew "mine"' >"$state/Brewfile"
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am mine
+  git -C "$state" -c user.name=test -c user.email=test@example.com pull -q --rebase >/dev/null 2>&1 && fail "the rebase did not stop"
+  run_as
+  unconnected=1 assert_stopped_before "stopped: state is in the middle of a rebase" "Finish it with \`git -C $state rebase --continue\`"
+  assert_not_contains "$out" "never committed"
+  git -C "$state" rebase --abort
+  git -C "$state" -c user.name=test -c user.email=test@example.com pull -q --no-rebase >/dev/null 2>&1 && fail "the merge did not stop"
+  run_as
+  unconnected=1 assert_stopped_before "stopped: state is in the middle of a merge" "or abort it with \`git -C $state merge --abort\`"
+  git -C "$state" merge --abort
+  git -C "$state" bisect start >/dev/null
+  run_as
+  unconnected=1 assert_stopped_before "stopped: state is in the middle of a bisect" "End it with \`git -C $state bisect reset\`."
+  git -C "$state" bisect reset >/dev/null 2>&1
+  # Two commits cherry-picked, paused after the first, whose conflict was
+  # resolved and committed.
+  local mine
+  mine=$(git -C "$state" rev-parse HEAD)
+  git -C "$state" reset -q --hard HEAD~1
+  echo extra >"$state/extra"
+  git -C "$state" add extra
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m extra
+  git -C "$state" reset -q --hard origin/HEAD
+  git -C "$state" -c user.name=test -c user.email=test@example.com cherry-pick "$mine" "HEAD@{1}" >/dev/null 2>&1 && fail "the cherry-pick did not stop"
+  echo 'brew "both"' >"$state/Brewfile"
+  git -C "$state" add Brewfile
+  git -C "$state" -c user.name=test -c user.email=test@example.com -c core.editor=true commit -q --no-edit
+  [[ -f $state/.git/sequencer/todo && ! -e $state/.git/CHERRY_PICK_HEAD ]] || fail "the cherry-pick is not paused between commits"
+  run_as
+  unconnected=1 assert_stopped_before "stopped: state is in the middle of a cherry-pick" "Finish it with \`git -C $state cherry-pick --continue\`"
+}
+test_one_flow_stops_mid_rebase_or_merge() { each_command stops_mid_rebase_or_merge; }
