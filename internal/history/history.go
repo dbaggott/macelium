@@ -244,8 +244,11 @@ func (r *Record) End(status Status) (Copies, error) {
 		path := r.path(*e)
 		if !e.Copy {
 			if e.Outcome == Pending {
-				_, err := os.Lstat(path)
-				e.Outcome = map[bool]Outcome{true: Changed, false: Left}[err == nil]
+				// A create, which changed something once there is something.
+				e.Outcome = Left
+				if _, err := os.Lstat(path); err == nil {
+					e.Outcome = Changed
+				}
 			}
 			continue
 		}

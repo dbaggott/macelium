@@ -13,6 +13,19 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.75.0
+
+- `macelium history` lists the runs that changed files in your home folder,
+  newest first, and what each changed. `macelium history <path>` lists each
+  run that changed one file, how and why, and whether a copy is kept.
+- `macelium restore <path> [<run>]` puts back a saved copy, from the run you
+  name or the newest one with a copy. It saves what is there first, and
+  changes this Mac only.
+- Each run's folder in `~/.local/state/macelium/history/` now holds a record
+  of what the run changed, `run.json`. Copies are still deleted after 30 days,
+  and the record after a year. A run that changed nothing it saved keeps its
+  folder, for the record.
+
 ## 0.74.0
 
 - macelium scans for secrets with [betterleaks](https://github.com/betterleaks/betterleaks),
