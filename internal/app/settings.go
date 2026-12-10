@@ -97,10 +97,10 @@ func (l settingLayers) inEffect() string {
 	return l.builtIn
 }
 
-// settingLayers returns key's value in each place, with f this Mac's
+// layersOf returns key's value in each place, with f this Mac's
 // settings file, and why the state repo's settings can't be read, if they
 // can't.
-func (s *Session) settingLayers(f *localconfig.File, key string) (settingLayers, error) {
+func (s *Session) layersOf(f *localconfig.File, key string) (settingLayers, error) {
 	var l settingLayers
 	setting, _ := findSetting(key)
 	l.builtIn = setting.Default
@@ -131,7 +131,7 @@ func (s *Session) historyDays() (int, bool) {
 			}
 		}
 	}
-	l, err := s.settingLayers(f, historyDaysKey)
+	l, err := s.layersOf(f, historyDaysKey)
 	if err != nil && l.thisMac == "" {
 		return 0, false
 	}
@@ -210,6 +210,10 @@ func (s *Session) changeInStateRepo(key, value string) int {
 	if _, set := f.Get(key); set {
 		s.println("\nThis Mac's own value overrides " + name + "'s. Run `macelium config unset " + key + "` to take it.")
 	}
+	for _, b := range f.Bad {
+		s.warn(badLine(b))
+	}
+	s.printWarnings()
 	return status
 }
 

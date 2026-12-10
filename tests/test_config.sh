@@ -31,9 +31,8 @@ Settings         In effect   This Mac   State repo   Built in
   schedule       every 4h    –          –            every 4h
   history-days   180         –          –            180
 
-  Set on this Mac         macelium config set <setting> <value>
-  Set in the state repo   macelium config set <setting> <value> --state-repo
-  Remove a value          macelium config unset <setting> [--state-repo]
+  Set on this Mac   macelium config set <setting> <value>
+  Remove a value    macelium config unset <setting>
 
 Lists
   Ignored on this Mac   0 items   macelium config ignored
@@ -77,6 +76,10 @@ test_config_sets_and_unsets_the_schedule_keeping_other_lines() {
   run config unset schedule
   assert_status 0
   assert_contains "$out" "schedule isn't set on this Mac."
+  printf '# mine\n' >"$(config_file)"
+  run config unset schedule
+  assert_status 0
+  assert_file "$(config_file)" "# mine"
 }
 
 test_config_refuses_a_bad_value_and_leaves_the_file() {
@@ -113,7 +116,13 @@ test_config_refuses_unknown_settings_and_commands_and_missing_arguments() {
   assert_contains "$err" "macelium config: unknown command 'frobnicate'"
   run config set schedule
   assert_status 1
-  assert_contains "$err" "macelium config set: no value given for schedule"
+  assert_contains "$err" "macelium config set: no value given for schedule. Run \`macelium config unset schedule\` to remove it"
+  run config set schedule ''
+  assert_status 1
+  assert_contains "$err" "macelium config set: no value given for schedule."
+  run config set shedule
+  assert_status 1
+  assert_contains "$err" "macelium config set: 'shedule' is not a setting."
   run config unset
   assert_status 1
   assert_contains "$err" "macelium config unset: no setting given. The settings are: schedule, history-days"

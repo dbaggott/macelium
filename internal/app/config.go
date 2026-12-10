@@ -83,6 +83,13 @@ func (s *Session) ConfigGet(key string) int {
 // in the state repo's macelium.conf.
 func (s *Session) ConfigSet(key, value string, inStateRepo bool) int {
 	s.withArgs(withStateRepoFlag([]string{key, value}, inStateRepo))
+	if _, ok := s.knownSetting(key); !ok {
+		return s.endConfig(1)
+	}
+	if strings.TrimSpace(value) == "" {
+		s.printError("no value given for " + key + ". Run `macelium config unset " + key + "` to remove it")
+		return s.endConfig(1)
+	}
 	return s.endConfig(s.configChange(key, value, inStateRepo))
 }
 
@@ -145,6 +152,7 @@ func (s *Session) configGet(key string) int {
 	if _, ok := s.knownSetting(key); !ok {
 		return 1
 	}
+	s.findCheckout()
 	f, ok := s.readConfig()
 	if !ok {
 		return 1
@@ -170,6 +178,7 @@ func (s *Session) configChange(key, value string, inStateRepo bool) int {
 	if inStateRepo {
 		return s.changeInStateRepo(key, value)
 	}
+	s.findCheckout()
 	f, ok := s.readConfig()
 	if !ok {
 		return 1
@@ -227,17 +236,20 @@ func (s *Session) configList() int {
 	}
 	// First, so that the settings are read from the checkout it takes.
 	list, connected, listErr := s.userList()
-	inRepo := "the state repo"
-	if s.repo != "" {
-		inRepo = s.stateRepoName()
-	}
+	inRepo := s.stateRepoColumn()
 	settingsErr := s.printSettings(f, SettingKeys(), "Settings")
 	p := s.ui()
-	s.println("\n" + p.Paint(strings.Join(indented(ui.Columns([][]string{
+	hints := [][]string{
 		{"Set on this Mac", "macelium config set <setting> <value>"},
-		{"Set in " + inRepo, "macelium config set <setting> <value> --state-repo"},
-		{"Remove a value", "macelium config unset <setting> [--state-repo]"},
-	})), "\n"), ui.Dim))
+		{"Remove a value", "macelium config unset <setting>"},
+	}
+	if s.repo != "" {
+		hints = [][]string{hints[0],
+			{"Set in " + inRepo, "macelium config set <setting> <value> --state-repo"},
+			{"Remove a value", "macelium config unset <setting> [--state-repo]"},
+		}
+	}
+	s.println("\n" + p.Paint(strings.Join(indented(ui.Columns(hints)), "\n"), ui.Dim))
 
 	lists := [][]string{{"Lists"}}
 	entries, ignoredErr := s.ignoredEntries()
@@ -282,10 +294,9 @@ func (s *Session) locationRows() [][]string {
 	return rows
 }
 
-// stateRepoColumn is how config names the state repo: by its name, once this
-// Mac has one.
+// stateRepoColumn is how config names the state repo: by its name, once the
+// session has found its checkout.
 func (s *Session) stateRepoColumn() string {
-	s.findCheckout()
 	if s.repo == "" {
 		return "State repo"
 	}
@@ -311,7 +322,7 @@ func (s *Session) printSettings(f *localconfig.File, keys []string, heading stri
 	}
 	var failed error
 	for _, key := range keys {
-		l, err := s.settingLayers(f, key)
+		l, err := s.layersOf(f, key)
 		if err != nil {
 			failed = err
 		}
@@ -362,7 +373,7 @@ func (s *Session) checkDue(now time.Time) bool {
 	if f, err := localconfig.Read(s.configFile(), configSettings); err != nil {
 		s.configError = "could not read " + configName + ": " + err.Error()
 	} else {
-		if l, err := s.settingLayers(f, "schedule"); err == nil || l.thisMac != "" {
+		if l, err := s.layersOf(f, "schedule"); err == nil || l.thisMac != "" {
 			value = l.inEffect()
 		}
 		var bad []string

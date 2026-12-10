@@ -137,12 +137,12 @@ func newRoot() *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, _ []string) error { return status(session(cmd).ConfigList()) },
 	}
-	// A setting is completed, then the first word of its value as far as
-	// values is, which is 1 for a command that takes none.
-	settingArgs := func(values int) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+	// settingArgs completes a command's first n arguments: a setting, then
+	// the first word of its value.
+	settingArgs := func(n int) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			var offered []string
-			if len(args) < values {
+			if len(args) < n {
 				for _, w := range app.SettingCompletions(args) {
 					if strings.HasPrefix(w, toComplete) {
 						offered = append(offered, w)
@@ -152,8 +152,8 @@ func newRoot() *cobra.Command {
 			return offered, cobra.ShellCompDirectiveNoFileComp
 		}
 	}
-	// A setting, refused when missing, and naming it when it is not one is
-	// left to the command, which knows macelium.conf's declarations.
+	// The command, which knows macelium.conf's declarations, says why a
+	// setting it is given is not one.
 	needSetting := func(command string) error {
 		return &usageError{command, "no setting given. The settings are: " + strings.Join(app.SettingKeys(), ", ")}
 	}
@@ -172,11 +172,8 @@ func newRoot() *cobra.Command {
 	set := &cobra.Command{
 		Use: "set", Short: "Set a setting on this Mac, or in the state repo",
 		Args: func(cmd *cobra.Command, args []string) error {
-			switch len(args) {
-			case 0:
+			if len(args) == 0 {
 				return needSetting("config set")
-			case 1:
-				return &usageError{"config set", "no value given for " + args[0]}
 			}
 			return nil
 		},
