@@ -170,3 +170,19 @@ func TestWouldUpgradeNamesOnlyTheRowsUnderAnUpgradeHeading(t *testing.T) {
 		t.Errorf("wouldUpgrade = %v, want the 4 rows under upgrade headings", got)
 	}
 }
+
+// The dry run names a tap's formula by its full name and homebrew/core's by
+// its short one, so a held tap formula is not taken for a core one of the
+// same short name. The dry run is asked for uncolored headings.
+func TestUpgradedAnywayMatchesTheNamesTheDryRunGives(t *testing.T) {
+	componenttest.Stub(t, "brew", `[ "$HOMEBREW_NO_COLOR" = 1 ] || exit 1
+printf '==> Would upgrade 2 dependencies:\njq 1.7 -> 1.8\nhello 2.12 -> 2.13\n==> Would upgrade 1 requested outdated package\nwget 1.24 -> 1.25\n'`)
+	held := []component.Item{{Summary: "Formula acme/tap/jq"}, {Summary: "Formula homebrew/core/hello"}, {Summary: "Cask zen"}}
+	got, err := (&Component{}).UpgradedAnyway([]component.Item{{Summary: "Formula wget"}}, held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Summary != "Formula homebrew/core/hello" {
+		t.Errorf("UpgradedAnyway = %v, want only homebrew/core/hello", got)
+	}
+}

@@ -507,7 +507,7 @@ test_resolve_warns_and_holds_back_when_homebrew_cant_say_what_it_upgrades_anyway
   export STUB_BREW_OUTDATED=$'Formula hello\nFormula jq' STUB_BREW_DRY_RUN_FAILS=1
   run_tty e "$down " y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "✔ 1 of 2 checked" "Couldn't ask Homebrew which held-back formulae it upgrades anyway" \
+  assert_order "$out" "✔ 1 of 2 checked" "Couldn't tell which upgrades you held back run anyway, so one may" \
     "Upgrade 1" "hello" "Hold back 1" "jq" "Go ahead?" "Changes applied"
   assert_contains "$out" "the dry run failed"
   assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=jq"

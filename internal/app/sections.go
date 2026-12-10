@@ -942,9 +942,11 @@ func (s *Session) markUpgradedAnyway(decisions []component.Decision) {
 				held = append(held, d.Item)
 			}
 		}
-		anyway, err := h.UpgradedAnyway(upgrading, held)
+		var anyway []component.Item
+		var err error
+		s.withSpinner("Checking what the chosen upgrades bring with them", func() { anyway, err = h.UpgradedAnyway(upgrading, held) })
 		if err != nil {
-			s.ui().Warn("Couldn't ask Homebrew which held-back formulae it upgrades anyway, so it may upgrade one: " + detailLine(err.Error()))
+			s.ui().Warn("Couldn't tell which upgrades you held back run anyway, so one may: " + detailLine(err.Error()))
 			continue
 		}
 		for _, item := range anyway {

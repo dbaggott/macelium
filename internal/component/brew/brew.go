@@ -3,6 +3,7 @@
 package brew
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -1520,22 +1521,26 @@ func (c *Component) HoldBack(items []component.Item) {
 // formula's bottle was built with, and an outdated dependent. brew upgrade
 // --dry-run names both, and is asked only when upgrading and held each have
 // a formula. It does not name the dependencies a dependent it names needs
-// upgraded in turn.
+// upgraded in turn. The dry run names a tap's formula by its full name, and
+// homebrew/core's by its short one.
 func (c *Component) UpgradedAnyway(upgrading, held []component.Item) ([]component.Item, error) {
 	asked, back := formulae(upgrading), formulae(held)
 	if len(asked) == 0 || len(back) == 0 {
 		return nil, nil
 	}
 	argv := append([]string{"upgrade", "--dry-run", "--formula"}, asked...)
-	out, errs, status := run.Split("brew", argv...)
-	if status != 0 {
-		return nil, errors.New(run.Failure("brew "+strings.Join(argv, " "), errs, status))
+	cmd := run.Command("brew", argv...)
+	// HOMEBREW_COLOR would color the headings even through a pipe.
+	cmd.Env = append(cmd.Environ(), "HOMEBREW_NO_COLOR=1")
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+	if status := run.Status(cmd.Run()); status != 0 {
+		return nil, errors.New(run.Failure("brew "+strings.Join(argv, " "), strings.TrimRight(errs.String(), "\n"), status))
 	}
-	named := wouldUpgrade(out)
+	named := wouldUpgrade(out.String())
 	var anyway []component.Item
 	for _, item := range held {
-		e := checkEntry(item.Summary)
-		if e.kind == "Formula" && (named[e.name] || named[e.name[strings.LastIndex(e.name, "/")+1:]]) {
+		if e := checkEntry(item.Summary); e.kind == "Formula" && named[strings.TrimPrefix(e.name, "homebrew/core/")] {
 			anyway = append(anyway, item)
 		}
 	}
@@ -1553,15 +1558,19 @@ func formulae(items []component.Item) []string {
 	return names
 }
 
+// dryRunHeading is a heading of brew upgrade --dry-run's, such as
+// "==> Would upgrade 1 dependent", with its words after the arrow.
+var dryRunHeading = regexp.MustCompile(`^==>\s+(.*)$`)
+
 // wouldUpgrade returns the packages brew upgrade --dry-run names under its
-// "==> Would upgrade" headings, a row each, "<name> <old> -> <new>", with
+// "Would upgrade" headings, a row each, "<name> <old> -> <new>", with
 // spaces lining up its columns.
 func wouldUpgrade(out string) map[string]bool {
 	named := map[string]bool{}
 	upgrading := false
 	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "==> ") {
-			upgrading = strings.HasPrefix(line, "==> Would upgrade")
+		if m := dryRunHeading.FindStringSubmatch(line); m != nil {
+			upgrading = strings.HasPrefix(m[1], "Would upgrade")
 			continue
 		}
 		if f := strings.Fields(line); upgrading && len(f) >= 4 && f[2] == "->" {

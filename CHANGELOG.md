@@ -21,8 +21,9 @@ macelium refuses a state repo written to a newer contract than its own.
   "Go ahead?" and in the resolve log, as
   `<name> (Homebrew upgrades it with the others)`, instead of under
   **Hold back**. macelium asks `brew upgrade --dry-run` which ones these are,
-  and warns when it can't. A dependency that only a dependent found this way
-  needs upgraded is not caught.
+  and warns when it can't. Not caught: a dependency that only a dependent
+  found this way needs upgraded, and a formula upgraded for a cask or for a
+  package being installed.
 
 ## 0.73.0
 
