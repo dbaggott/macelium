@@ -120,8 +120,7 @@ func (s *Session) config(args []string, shared bool) int {
 		return 1
 	}
 	if len(args) == 1 {
-		s.printSettingLines(f, []localconfig.Setting{setting})
-		return s.printBadLines(f)
+		return max(s.printSettingLines(f, []localconfig.Setting{setting}), s.printBadLines(f))
 	}
 	value := strings.Join(args[1:], " ")
 	if value == resetWord {
@@ -167,6 +166,10 @@ func (s *Session) printConfig(f *localconfig.File) int {
 	s.println("Fixed:\n" + component.Indent(strings.Join(rowLines(s.fixedRows()), "\n")))
 	s.printWarnings()
 	status := s.printBadLines(f)
+	if listErr != nil {
+		// The same state repo the settings come from, so it says why too.
+		settingsErr = nil
+	}
 	for _, err := range []error{settingsErr, err, listErr} {
 		if err != nil {
 			s.printError(err.Error())
@@ -229,13 +232,15 @@ func (s *Session) settingRows(f *localconfig.File, settings []localconfig.Settin
 }
 
 // printSettingLines prints a line per setting, and, when the state repo's
-// settings can't be read, why.
-func (s *Session) printSettingLines(f *localconfig.File, settings []localconfig.Setting) {
+// settings can't be read, why, returning 1.
+func (s *Session) printSettingLines(f *localconfig.File, settings []localconfig.Setting) int {
 	rows, err := s.settingRows(f, settings)
 	s.println(strings.Join(rowLines(rows), "\n"))
 	if err != nil {
 		s.printError(err.Error())
+		return 1
 	}
+	return 0
 }
 
 // sectionLines returns each section's heading and its rows, indented, the

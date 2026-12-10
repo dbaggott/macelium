@@ -256,3 +256,94 @@ test_diff_notify_on_a_refused_manifest_logs_a_bad_config_line_last() {
   local want=' config_error=~/.config/macelium/config\ line\ 1:\ \"schedule\ every\ 99h\"\ is\ not\ a\ schedule:\ every\ takes\ \<N\>h\,\ N\ from\ 1\ to\ 24'
   [[ $(cat "$out") == *"$want" ]] || fail "the log line does not end: $want"
 }
+
+# Takes the state repo's files, as mac does, with the real chezmoi.
+shared_mac() {
+  # shellcheck source=/dev/null
+  source "$root/tests/test_write_files.sh"
+  mac "$@"
+}
+
+pushed_manifest() { git --git-dir="$sandbox/state.git" show HEAD:macelium.conf; }
+
+test_config_shared_commits_and_pushes_macelium_conf_and_this_macs_value_wins() {
+  shared_mac
+  run config --shared history-days 90
+  assert_status 0
+  assert_contains "$out" "macelium.conf now names contract 2, which takes settings: a Mac with an older macelium asks to upgrade it."
+  assert_contains "$out" "history-days  90  (state repo)"
+  [[ $(pushed_manifest) == $'contract 2\nhistory-days 90' ]] || fail "pushed: $(pushed_manifest)"
+  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "macelium: set history-days to 90 for every Mac" ]] || fail "commit: $(git --git-dir="$sandbox/state.git" log -1 --format=%s)"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "status: $(git -C "$state" status --porcelain)"
+  run config history-days
+  [[ $(cat "$out") == "history-days  90  (state repo)" ]] || fail "config history-days: $(cat "$out")"
+
+  run config history-days 400
+  assert_status 0
+  assert_contains "$out" "history-days  400  (this Mac)"
+  run config --shared history-days 30
+  assert_status 0
+  assert_not_contains "$out" "contract"
+  assert_contains "$out" "history-days  400  (this Mac)"
+  assert_contains "$out" 'This Mac'"'"'s own value overrides it here. Run `macelium config history-days default` to take it.'
+  [[ $(pushed_manifest) == $'contract 2\nhistory-days 30' ]] || fail "pushed: $(pushed_manifest)"
+
+  run config history-days default
+  assert_contains "$out" "history-days  30  (state repo)"
+  run config --shared history-days default
+  assert_status 0
+  assert_contains "$out" "history-days  180  (default)"
+  [[ $(pushed_manifest) == 'contract 2' ]] || fail "pushed: $(pushed_manifest)"
+  local commits
+  commits=$(git --git-dir="$sandbox/state.git" rev-list --count HEAD)
+  run config --shared history-days default
+  assert_status 0
+  [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == "$commits" ]] || fail "a reset of what is not set committed"
+}
+
+test_config_shared_sets_a_schedule_of_several_words_that_diff_notify_follows() {
+  shared_mac
+  run config --shared schedule every 24h
+  assert_status 0
+  [[ $(pushed_manifest) == $'contract 2\nschedule every 24h' ]] || fail "pushed: $(pushed_manifest)"
+  checked_ago 5H
+  run diff --notify
+  [[ ! -s $out ]] || fail "a shared every 24h ran 5h after a check"
+}
+
+test_config_shared_refuses_a_bad_value_or_no_value_and_changes_nothing() {
+  shared_mac
+  local before
+  before=$(git --git-dir="$sandbox/state.git" rev-parse HEAD)
+  run config --shared history-days 0
+  assert_status 1
+  assert_contains "$err" "macelium config: '0' is not a history-days: a whole number of days, at least 1"
+  run config --shared history-days
+  assert_status 1
+  assert_contains "$err" "macelium config: --shared takes a setting and a value: schedule, history-days"
+  run config --shared ignored x
+  assert_status 1
+  [[ $(git --git-dir="$sandbox/state.git" rev-parse HEAD) == "$before" ]] || fail "it pushed"
+}
+
+test_config_lists_the_state_repos_settings_and_its_checkout() {
+  shared_mac
+  git -C "$state" commit -qam x --allow-empty
+  printf 'contract 2\nschedule daily 9\n' >"$state/macelium.conf"
+  run config
+  assert_status 0
+  assert_contains "$out" "  schedule      daily 9  (state repo)"
+  assert_contains "$out" "  state repo checkout  $state"
+}
+
+test_config_says_when_the_state_repos_settings_cannot_be_read() {
+  make_state macelium.conf $'contract 3\nhistory-days 400\n'
+  chezmoi_config "$state"
+  run config
+  assert_status 1
+  assert_contains "$out" "history-days  unknown  (the state repo's settings can't be read)"
+  [[ $(grep -c "upgrade macelium" "$err") == 1 ]] || fail "stderr: $(cat "$err")"
+  run config history-days
+  assert_status 1
+  assert_contains "$err" "macelium config: could not read the state repo's settings: "
+}
