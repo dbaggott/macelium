@@ -4,6 +4,7 @@
 //   status                  print allowed, denied or undetermined
 //   request                 ask for permission, and exit once it is answered
 //   post <title> <message>  post, replacing the last notification
+//   clear                   remove the notifications it posted
 //
 // With no command it does nothing: macOS launches it that way when a
 // notification is clicked.
@@ -68,8 +69,15 @@ case ("post", 3):
         exit(0)
     }
 
+case ("clear", 1):
+    let center = UNUserNotificationCenter.current()
+    center.removeAllDeliveredNotifications()
+    // The removal has no completion handler; this call's, which comes after
+    // it, keeps the process alive until macOS has had it.
+    center.getDeliveredNotifications { _ in exit(0) }
+
 default:
-    FileHandle.standardError.write(Data("usage: Macelium [status | request | post <title> <message>]\n".utf8))
+    FileHandle.standardError.write(Data("usage: Macelium [status | request | post <title> <message> | clear]\n".utf8))
     exit(2)
 }
 dispatchMain()

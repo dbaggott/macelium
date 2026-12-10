@@ -87,11 +87,31 @@ test_notifier_and_osascript_failing_logs_both() {
   assert_contains "$out" "stub\\ notifier\\ failure\;\\ \\\`osascript\\\`\\ exited\\ 1:\\ stub\\ osascript\\ failure"
 }
 
-test_notifier_is_not_run_with_nothing_to_post() {
+test_notifier_clears_when_the_check_finds_nothing() {
   install_keg allowed
   make_state macelium.conf $'contract 1\n'
   run_due_notify
   assert_status 0
+  assert_contains "$out" " notified=no"
+  assert_not_contains "$out" "notify_error="
+  [[ $(grep '^notifier ' "$STUB_LOG") == "notifier clear" ]] || fail "ran: $(grep '^notifier ' "$STUB_LOG")"
+}
+
+test_notifier_failing_to_clear_logs_why() {
+  install_keg allowed
+  export STUB_NOTIFIER_FAILS=clear
+  make_state macelium.conf $'contract 1\n'
+  run_due_notify
+  assert_status 0
+  assert_contains "$out" " notified=no notify_error=\\\`Macelium.app\\ clear\\\`\\ exited\\ 1:\\ stub\\ notifier\\ failure"
+}
+
+test_notifier_does_not_clear_when_only_the_fetch_failed() {
+  install_keg allowed
+  make_state macelium.conf $'contract 1\n'
+  rm -rf "$sandbox/state.git"
+  run_due_notify
+  assert_contains "$out" " behind=error "
   assert_contains "$out" " notified=no"
   assert_not_contains "$STUB_LOG" "notifier"
 }

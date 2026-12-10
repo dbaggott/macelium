@@ -44,6 +44,16 @@ macelium refuses a state repo written to a newer contract than its own.
   or abort it, as does a folder in it that is a git repo of its own.
 - A commit macelium makes now takes a file whose deletion is already staged.
 
+## 0.77.0
+
+- A drift check that finds nothing removes the notification Macelium posted
+  before, which it has shown to be out of date. One that came from Script
+  Editor, before notifications from Macelium were allowed, stays.
+  A check whose only failure is the state repo's fetch leaves them.
+- The drift notification is titled `This Mac has drifted from your <state
+  repo>`, and says what differs on one line and `Run \`macelium resolve\`` on
+  the next.
+
 ## 0.76.0
 
 - `macelium restore` is now `macelium history restore`, and the list is

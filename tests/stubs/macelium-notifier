@@ -1,5 +1,5 @@
 #!/bin/bash
-# Macelium.app's executable: records the call, and posts nothing. status
+# Macelium.app's executable: records the call, and posts and clears nothing. status
 # prints $STUB_NOTIFIER_STATUS, and the command $STUB_NOTIFIER_FAILS names
 # fails.
 echo "notifier $*" >>"$STUB_LOG"

@@ -49,7 +49,7 @@ brew install dbaggott/tap/macelium && macelium setup
 | Command | What it does |
 | :--- | :--- |
 | `macelium setup` | Finds your state repo or creates one, connects this Mac to it, then does what `resolve` does. Pass `<owner>/<repo>` or a git URL to skip the questions about where the state repo is, and a `<path>` after it for where its clone is or goes. |
-| `macelium diff [--notify]` | Shows how this Mac differs from your state repo without changing anything. With `--notify`, checks only when due on this Mac's schedule and posts a macOS notification if drift is found. |
+| `macelium diff [--notify]` | Shows how this Mac differs from your state repo without changing anything. With `--notify`, checks only when due on this Mac's schedule and posts a macOS notification if drift is found, clearing it once a check finds none. |
 | `macelium resolve` | Walks through drift one section at a time, one group at a time, so you can update this Mac, adopt changes into the state repo for all Macs, keep something on this Mac only, ignore it, or skip it (see [Triage in `resolve`](#triage-in-resolve)). |
 | `macelium config [--shared] [<setting> [<value>]]` | Shows macelium's settings (`schedule` and `history-days`), each with where its value comes from, and where macelium keeps things. Sets a setting for this Mac alone in `~/.config/macelium/config`, or with `--shared` for every Mac in your state repo's `macelium.conf` (see [Settings for every Mac](#settings-for-every-mac)). `macelium config ignored` shows what this Mac ignores, and undoes it. |
 | `macelium config catalog [add <path>\|remove <path>]` | Lists the files macelium looks for: those you added, and the built-in ones. `add` and `remove` change your part of that list, in the state repo (see [Files of your own](#files-of-your-own)). |
@@ -246,8 +246,8 @@ The background Homebrew service runs on the hour and triggers `macelium diff --n
 
 * **Change the schedule:** Run `macelium config schedule every 2h` (1–24 hours) or `macelium config schedule daily 9` (0–23 in local time). Reset with `macelium config schedule default`.
 * **Share the schedule across Macs:** Run `macelium config --shared schedule every 2h` (see [Settings for every Mac](#settings-for-every-mac)).
-* **Notifications:** They come from Macelium, and each replaces the last. macOS asks once whether to allow them, at the end of `macelium setup` or your next `macelium resolve`. Until then they come from Script Editor. Turn them on or off in **System Settings > Notifications > Macelium**. While they're off, macelium posts nothing, the log line in `~/Library/Logs/macelium/drift.log` has `notified=off`, and `diff`, `resolve` and `setup` tell you.
-* **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium/drift.log` without firing a notification. If nothing else failed, the check doesn't count as done, so macelium checks again at the next hour.
+* **Notifications:** They come from Macelium, and each replaces the last. A check that finds nothing to tell you removes them; one that came from Script Editor stays until you dismiss it. macOS asks once whether to allow them, at the end of `macelium setup` or your next `macelium resolve`. Until then they come from Script Editor. Turn them on or off in **System Settings > Notifications > Macelium**. While they're off, macelium posts nothing, the log line in `~/Library/Logs/macelium/drift.log` has `notified=off`, and `diff`, `resolve` and `setup` tell you.
+* **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium/drift.log` without firing or clearing a notification. If nothing else failed, the check doesn't count as done, so macelium checks again at the next hour.
 
 ---
 

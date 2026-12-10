@@ -164,7 +164,7 @@ func (s *Session) notification() (title, message string) {
 		return checkFailed, s.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log."
 	default:
 		secs, jobs, silent := sections(s.triageItems())
-		return "Macelium drift", s.overview(secs, jobs, silent, 0) + " Run `macelium resolve`."
+		return "This Mac has drifted from your " + s.stateRepoName(), s.overview(secs, jobs, silent, 0) + "\nRun `macelium resolve`"
 	}
 }
 
@@ -199,13 +199,17 @@ func (s *Session) couldNotCheck() string {
 	return "Couldn't check " + strings.Join(titles, ", ") + "."
 }
 
-// printLogLine posts the run's notification, if it has one, and prints
-// diff --notify's one line: the result of each check, or of the manifest
-// alone when it was refused, which stops the run before any check.
+// printLogLine posts the run's notification, if it has one, or clears the
+// notifications already posted when the run found nothing, and prints diff
+// --notify's one line: the result of each check, or of the manifest alone
+// when it was refused, which stops the run before any check.
 func (s *Session) printLogLine() {
 	notified, notifyDetail := "no", ""
-	if title, message := s.notification(); title != "" {
+	switch title, message := s.notification(); {
+	case title != "":
 		notified, notifyDetail = notify(title, message)
+	case s.diffStatus() == 0:
+		notifyDetail = clearNotifications()
 	}
 	line, errors := timestamp(), ""
 	if s.manifestFailed {
