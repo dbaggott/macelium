@@ -1131,7 +1131,7 @@ func (s *Session) printReady(decisions []component.Decision) {
 	}
 	_, cols := term.Size()
 	switch {
-	case len(upgrades) > 0 && (len(held) > 0 || slices.ContainsFunc(upgrades, anyway)):
+	case len(upgrades) > 0 && (len(held) > 0 || slices.ContainsFunc(upgrades, runsAnyway)):
 		headings[reconcile.Upgrades] = reconcile.Upgrades + " " + strconv.Itoa(len(upgrades))
 		if len(held) > 0 {
 			headings[reconcile.HoldsBack] = reconcile.HoldsBack + " " + strconv.Itoa(len(held))
@@ -1191,8 +1191,8 @@ func readyUpgrades(decisions []component.Decision) (upgrades, held []component.D
 	return upgrades, held
 }
 
-// anyway reports whether d is an upgrade held back that runs anyway.
-func anyway(d component.Decision) bool { return d.Anyway }
+// runsAnyway reports whether d is an upgrade held back that runs anyway.
+func runsAnyway(d component.Decision) bool { return d.Anyway }
 
 // upgradeNames are the upgrades' names, as their keys give them, a tap's
 // formula by its short name unless another of them shares it.
@@ -1313,7 +1313,7 @@ func (s *Session) recordUpgrades(decisions []component.Decision, answer string) 
 	for _, d := range decisions {
 		lines = append(lines, itemRef(d.Item))
 	}
-	if len(held) > 0 || slices.ContainsFunc(run, anyway) {
+	if len(held) > 0 || slices.ContainsFunc(run, runsAnyway) {
 		if len(run) > 0 {
 			lines = append(lines, s.groupLabel(reconcile.Upgrades)+":")
 		}
