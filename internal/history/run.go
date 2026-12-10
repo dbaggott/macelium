@@ -160,7 +160,7 @@ type Copy struct {
 	Path string
 	// Of is the path, from the home folder, of the entry whose copy holds it.
 	Of string
-	// Expired is a copy deleted after Days days.
+	// Expired is a copy deleted for its age.
 	Expired bool
 	// Link is a copy of a symlink that held path, which holds the link and
 	// not path.
