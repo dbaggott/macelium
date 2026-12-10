@@ -257,11 +257,11 @@ test_diff_notify_on_a_refused_manifest_logs_a_bad_config_line_last() {
   [[ $(cat "$out") == *"$want" ]] || fail "the log line does not end: $want"
 }
 
-# Takes the state repo's files, as mac does, with the real chezmoi.
+# A state repo with the real chezmoi, as mac makes it.
 shared_mac() {
   # shellcheck source=/dev/null
   source "$root/tests/test_write_files.sh"
-  mac "$@"
+  mac
 }
 
 pushed_manifest() { git --git-dir="$sandbox/state.git" show HEAD:macelium.conf; }
@@ -285,6 +285,7 @@ test_config_shared_commits_and_pushes_macelium_conf_and_this_macs_value_wins() {
   assert_status 0
   assert_not_contains "$out" "contract"
   assert_contains "$out" "history-days  400  (this Mac)"
+  # shellcheck disable=SC2016 # the backquotes are text macelium prints
   assert_contains "$out" 'This Mac'"'"'s own value overrides it here. Run `macelium config history-days default` to take it.'
   [[ $(pushed_manifest) == $'contract 2\nhistory-days 30' ]] || fail "pushed: $(pushed_manifest)"
 
