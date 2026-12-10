@@ -170,8 +170,9 @@ stops_when_the_settings_list_cannot_be_read() {
   chmod 000 "$state/macos.sh"
   run_as
   chmod 644 "$state/macos.sh"
-  # git can't read it to say whether it changed.
-  assert_stopped_before "stopped: couldn't read state's uncommitted changes" "macos.sh"
+  # git can't read it to say whether it changed, and setup reads that before
+  # it connects this Mac.
+  unconnected=1 assert_stopped_before "stopped: couldn't read state's uncommitted changes" "macos.sh"
 }
 test_one_flow_stops_when_the_settings_list_cannot_be_read() { each_command stops_when_the_settings_list_cannot_be_read; }
 
@@ -591,16 +592,64 @@ stashes_a_manifest_edit_out_of_the_run() {
 }
 test_one_flow_stashes_a_manifest_edit_out_of_the_run() { each_command stashes_a_manifest_edit_out_of_the_run; }
 
-stops_at_a_repo_the_stash_leaves() {
+# One with a commit, which git add would take as a broken gitlink, and one
+# with none, which git add refuses.
+stops_at_a_repo_inside_the_checkout() {
   differing
   git init -q "$state/nested"
   git -C "$state/nested" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m nested
-  run_as s
+  git init -q "$state/empty"
+  run_as
+  unconnected=1 assert_stopped_before "stopped: empty, nested in state are git repos of their own" \
+    "macelium can neither commit nor stash them. Move them out of $state, or delete them."
+  assert_not_contains "$out" "Commit and push them"
+}
+test_one_flow_stops_at_a_git_repo_inside_the_checkout() { each_command stops_at_a_repo_inside_the_checkout; }
+
+# A commit never pushed, then the changes committed, and a stop at the
+# question about both.
+takes_the_commit_back_on_a_stop_before_the_push() {
+  hand_changes
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m "by hand"
+  local st tree head
+  st=$(git -C "$state" status --porcelain) tree=$(git -C "$state" write-tree) head=$(git -C "$state" rev-parse HEAD)
+  run_as c x
   assert_status 1
-  assert_order "$out" "Stashed." "stopped: git didn't stash nested/" "Commit, move or delete them in $state." "Nothing else was changed."
+  assert_order "$out" "Commit and push them" "state has 2 commits that were never pushed:" "Commit changes made by hand" "by hand" "Stop here  x" "Nothing was changed."
+  assert_checkout_as "$st" "$tree"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "the commit stayed"
   assert_mac_unchanged
 }
-test_one_flow_stops_at_a_repo_the_stash_leaves() { each_command stops_at_a_repo_the_stash_leaves; }
+test_one_flow_takes_the_commit_back_on_a_stop_before_the_push() { each_command takes_the_commit_back_on_a_stop_before_the_push; }
+
+shows_and_commits_a_rename() {
+  differing
+  with_files_to_delete
+  git -C "$state" mv gone renamed
+  run_as c --after "── Files ─" s s s s
+  assert_status 0
+  assert_order "$out" "never committed (2 files)" "1 of 2 · gone · removed" "2 of 2 · renamed · new"
+  assert_not_contains "$out" "Commit this and push it to"
+  [[ $(git --git-dir="$sandbox/state.git" ls-tree --name-only HEAD | tr '\n' ' ') == "Brewfile gone-staged macelium.conf macos.sh renamed " ]] ||
+    fail "the commit has $(git --git-dir="$sandbox/state.git" ls-tree --name-only HEAD | tr '\n' ' ')"
+}
+test_one_flow_shows_and_commits_a_rename() { each_command shows_and_commits_a_rename; }
+
+# The Brewfile edited and staged, then put back as it was.
+offers_no_commit_of_staged_changes_alone() {
+  differing
+  echo '# mine' >>"$state/Brewfile"
+  git -C "$state" add Brewfile
+  git -C "$state" show HEAD:Brewfile >"$state/Brewfile"
+  run_as s --after "── Files ─" s s s s
+  assert_status 0
+  assert_order "$out" "state has staged changes that were never committed (1 file)" "+# mine" \
+    "only what is staged differs, so there is nothing to commit." "Stash them, and go on  s" "Stop here  x"
+  assert_not_contains "$out" "Commit and push them"
+  git -C "$state" stash pop -q --index
+  [[ $(git -C "$state" show :Brewfile) == *'# mine' ]] || fail "the staged edit is not got back"
+}
+test_one_flow_offers_no_commit_of_staged_changes_alone() { each_command offers_no_commit_of_staged_changes_alone; }
 
 stops_mid_rebase_or_merge() {
   differing

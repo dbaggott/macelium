@@ -168,9 +168,13 @@ func changed(root string, paths ...string) ([]string, error) {
 			continue
 		}
 		names = append(names, e[3:])
-		// A rename's entry is followed by the name it had.
+		// A rename's entry is followed by the name it had, which changed
+		// too, as a copy's is by the name it was copied from, which did not.
 		if e[0] == 'R' || e[0] == 'C' || e[1] == 'R' || e[1] == 'C' {
 			i++
+			if (e[0] == 'R' || e[1] == 'R') && i < len(entries) && entries[i] != "" {
+				names = append(names, entries[i])
+			}
 		}
 	}
 	sort.Strings(names)

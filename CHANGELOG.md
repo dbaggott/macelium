@@ -21,8 +21,9 @@ macelium refuses a state repo written to a newer contract than its own.
   diffs, then offer to commit and push them, to stash them, or to stop. A
   commit of changes made by hand has no `Macelium-Mac:` line, and is never
   offered for undoing.
-- A merge, rebase, cherry-pick or revert in progress in the state repo stops
-  `resolve` and `setup` before any question, saying how to finish or abort it.
+- A merge, rebase, cherry-pick, revert or bisect in progress in the state
+  repo stops `resolve` and `setup` before any question, saying how to finish
+  or abort it, as does a folder in it that is a git repo of its own.
 - A commit macelium makes now takes a file whose deletion is already staged.
 
 ## 0.76.0

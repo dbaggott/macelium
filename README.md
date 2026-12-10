@@ -94,11 +94,13 @@ macelium-state has changes that were never committed (2 files)
     Stop here
 ```
 
-* **Commit and push them** commits every change, deletions included, as `Commit changes made by hand`, and pushes it, on top of any newer commits. The screen is the review, so they aren't shown again unless they change first. They are scanned for secrets as every commit is. If they conflict with newer commits, nothing is committed, your files and what you staged are as they were, and you can stash them or stop.
+* **Commit and push them** commits every change, deletions included, as `Commit changes made by hand`, and pushes it, on top of any newer commits. The screen is the review, so they aren't shown again unless they change first. They are scanned for secrets as every commit is. If they conflict with newer commits, nothing is committed, your files and what you staged are as they were, and you can stash them or stop. With other commits never pushed, you are asked about them all together, and stopping there takes this commit back too.
 * **Stash them** puts them aside with `git stash`, new files included. To get them back, run `git -C <checkout> stash pop --index`. If git refuses that because the run changed the same lines of a staged file, run it without `--index`: the stash is kept until it applies.
 * **Stop here** changes nothing.
 
-A merge, rebase, cherry-pick or revert you have not finished stops the run before any question. Finish it or abort it first.
+When the files are as last committed and only what you staged differs, there is nothing to commit, so only Stash and Stop are offered.
+
+A merge, rebase, cherry-pick, revert or bisect you have not finished stops the run before any question, as does a folder in the checkout that is a git repo of its own, which git can neither commit nor stash. Finish, abort or move it first.
 
 To try an edit, such as to your `Brewfile`, before committing it, run `macelium diff`, which compares this Mac with the files as they are.
 

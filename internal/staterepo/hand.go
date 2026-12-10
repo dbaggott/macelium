@@ -23,6 +23,14 @@ type HandChanges struct {
 	Files []gitdiff.File
 	// Tree is the tree that committing them all makes, for Commit's Shown.
 	Tree string
+	// StagedOnly is changes whose files are as HEAD has them, all but what
+	// is staged, which leaves nothing to commit. Files are then the staged
+	// diff.
+	StagedOnly bool
+	// Nested are the untracked folders that are git repos of their own,
+	// which git can neither commit nor stash. With any, nothing else is
+	// found.
+	Nested []string
 }
 
 // FindHandChanges returns the changes never committed in the checkout at
@@ -32,6 +40,15 @@ func FindHandChanges(root string) (*HandChanges, error) {
 	paths, err := Changed(root)
 	if err != nil || len(paths) == 0 {
 		return nil, err
+	}
+	var nested []string
+	for _, p := range paths {
+		if _, err := os.Stat(filepath.Join(root, p, ".git")); strings.HasSuffix(p, "/") && err == nil {
+			nested = append(nested, strings.TrimSuffix(p, "/"))
+		}
+	}
+	if len(nested) > 0 {
+		return &HandChanges{Paths: paths, Nested: nested}, nil
 	}
 	dir, err := os.MkdirTemp("", "macelium-index-")
 	if err != nil {
@@ -60,11 +77,25 @@ func FindHandChanges(root string) (*HandChanges, error) {
 	if err != nil {
 		return nil, err
 	}
-	diff, err := git("diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "HEAD")
+	h := &HandChanges{Paths: paths, Tree: strings.TrimSpace(tree)}
+	diffArgs := []string{"diff", "--cached", "--no-color", "--no-ext-diff", "--no-renames", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", "HEAD"}
+	if headTree, err := git("rev-parse", "HEAD^{tree}"); err != nil {
+		return nil, err
+	} else if strings.TrimSpace(headTree) == h.Tree {
+		h.StagedOnly = true
+		out, status := run.Capture(nil, "git", append([]string{"-C", root}, diffArgs...)...)
+		if status != 0 {
+			return nil, fmt.Errorf("git diff in %s failed: %s", root, out)
+		}
+		h.Files = gitdiff.Parse(out)
+		return h, nil
+	}
+	diff, err := git(diffArgs...)
 	if err != nil {
 		return nil, err
 	}
-	return &HandChanges{Paths: paths, Files: gitdiff.Parse(diff), Tree: strings.TrimSpace(tree)}, nil
+	h.Files = gitdiff.Parse(diff)
+	return h, nil
 }
 
 // List draws a rule titled heading, with the count of files, then a row for
@@ -153,11 +184,10 @@ func Stash(root, message string) error {
 	args := []string{"-C", root}
 	// Git needs a committer for the stash, which this Mac's git config may
 	// not name.
-	for _, key := range []string{"name", "email"} {
-		if v, _ := run.Output("git", "-C", root, "config", "user."+key); v == "" {
-			format := map[string]string{"name": "%cn", "email": "%ce"}[key]
-			v, _ = run.Output("git", "-C", root, "log", "--no-show-signature", "-1", "--format="+format)
-			args = append(args, "-c", "user."+key+"="+v)
+	for _, id := range []struct{ key, format string }{{"user.name", "%cn"}, {"user.email", "%ce"}} {
+		if v, _ := run.Output("git", "-C", root, "config", id.key); v == "" {
+			v, _ = run.Output("git", "-C", root, "log", "--no-show-signature", "-1", "--format="+id.format)
+			args = append(args, "-c", id.key+"="+v)
 		}
 	}
 	if out, status := run.Capture(nil, "git", append(args, "stash", "push", "-q", "--include-untracked", "-m", message)...); status != 0 {
@@ -169,6 +199,15 @@ func Stash(root, message string) error {
 // InProgress returns what git operation the checkout at root is in the
 // middle of, as its command names it, or "" for none.
 func InProgress(root string) string {
+	gitPath := func(name string) string {
+		path, _ := run.Output("git", "-C", root, "rev-parse", "--path-format=absolute", "--git-path", name)
+		return path
+	}
+	exists := func(name string) bool {
+		path := gitPath(name)
+		_, err := os.Stat(path)
+		return path != "" && err == nil
+	}
 	for _, op := range []struct{ path, name string }{
 		{"rebase-merge", "rebase"},
 		{"rebase-apply/applying", "am"},
@@ -176,14 +215,18 @@ func InProgress(root string) string {
 		{"MERGE_HEAD", "merge"},
 		{"CHERRY_PICK_HEAD", "cherry-pick"},
 		{"REVERT_HEAD", "revert"},
+		{"BISECT_LOG", "bisect"},
 	} {
-		path, status := run.Output("git", "-C", root, "rev-parse", "--path-format=absolute", "--git-path", op.path)
-		if status != 0 {
-			return ""
-		}
-		if _, err := os.Stat(path); err == nil {
+		if exists(op.path) {
 			return op.name
 		}
+	}
+	// A cherry-pick or revert of several commits, between two of them.
+	if todo, err := os.ReadFile(gitPath("sequencer/todo")); err == nil {
+		if first := strings.Fields(string(todo)); len(first) > 0 && (first[0] == "revert" || first[0] == "r") {
+			return "revert"
+		}
+		return "cherry-pick"
 	}
 	return ""
 }

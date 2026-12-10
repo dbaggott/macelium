@@ -78,10 +78,12 @@ func lowerFirst(s string) string {
 // a rebase, which detaches HEAD, is one too.
 func (s *Session) reachRepo() (err error) {
 	if op := staterepo.InProgress(s.repo); op != "" {
-		return &stopError{
-			first: s.stateRepoName() + " is in the middle of a " + op,
-			fix:   "Finish it with `git -C " + s.repo + " " + op + " --continue`, or abort it with `git -C " + s.repo + " " + op + " --abort`.",
+		git := "git -C " + shellQuote(s.repo) + " " + op
+		fix := "Finish it with `" + git + " --continue`, or abort it with `" + git + " --abort`."
+		if op == "bisect" {
+			fix = "End it with `" + git + " reset`."
 		}
+		return &stopError{first: s.stateRepoName() + " is in the middle of a " + op, fix: fix}
 	}
 	s.withSpinner("Fetching the state repo", func() { err = s.reach() })
 	return err
@@ -89,10 +91,7 @@ func (s *Session) reachRepo() (err error) {
 
 func (s *Session) reach() error {
 	branch, onBranch := run.Output("git", "-C", s.repo, "symbolic-ref", "-q", "--short", "HEAD")
-	remote, _ := run.Output("git", "-C", s.repo, "config", "--get", "branch."+branch+".remote")
-	if remote == "" {
-		remote = "origin"
-	}
+	remote := checkoutRemote(s.repo)
 	url := pushURL(s.repo, remote)
 	// First, since it never asks for a GitHub password, which GitHub would
 	// refuse, as the fetch would.
