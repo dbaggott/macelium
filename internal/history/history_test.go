@@ -3,6 +3,7 @@ package history
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -83,7 +84,7 @@ func TestEndKeepsTheRecordOfARunThatChangedNothing(t *testing.T) {
 	}
 }
 
-func TestSaveSkipsWhatIsInsideASavedPathAndWhatIsNotThere(t *testing.T) {
+func TestSaveCopiesNothingInsideASavedPathOrNotThere(t *testing.T) {
 	r, home := newRecord(t)
 	dir := filepath.Join(home, ".dir")
 	write(t, filepath.Join(dir, "a"), "a")
@@ -92,6 +93,96 @@ func TestSaveSkipsWhatIsInsideASavedPathAndWhatIsNotThere(t *testing.T) {
 	}
 	if len(r.saved) != 1 || r.saved[0] != dir {
 		t.Errorf("saved %v", r.saved)
+	}
+	if len(r.entries) != 3 || r.entries[2].Path != ".dir/a" || r.entries[2].Copy || r.entries[2].Effect != Replace {
+		t.Errorf("the entries are %+v", r.entries)
+	}
+}
+
+func TestEachChangeInsideANewFolderHasItsOwnEntry(t *testing.T) {
+	r, home := newRecord(t)
+	dir := filepath.Join(home, ".config/new")
+	made, failed := filepath.Join(dir, "made"), filepath.Join(dir, "failed")
+	r.Save(Change{Path: dir, Effect: Create, By: "dotfiles", Why: Followed},
+		Change{Path: made, Effect: Create, By: "dotfiles", Why: Asked},
+		Change{Path: failed, Effect: Create, By: "dotfiles", Why: Asked})
+	write(t, made, "new")
+	r.Left(failed, "chezmoi apply failed")
+	if _, err := r.End(Status{State: Failed}); err != nil {
+		t.Fatal(err)
+	}
+	want := []Entry{
+		{Path: ".config/new", Effect: Create, By: "dotfiles", Why: Followed, Outcome: Changed},
+		{Path: ".config/new/failed", Effect: Create, By: "dotfiles", Why: Asked, Outcome: Left, Reason: "chezmoi apply failed"},
+		{Path: ".config/new/made", Effect: Create, By: "dotfiles", Why: Asked, Outcome: Changed},
+	}
+	if got := onlyRun(t, home).Entries; !slices.Equal(got, want) {
+		t.Errorf("the entries are %+v", got)
+	}
+}
+
+func TestAChangeInsideASavedFolderIsSettledByTheFoldersCopy(t *testing.T) {
+	r, home := newRecord(t)
+	dir := filepath.Join(home, ".dir")
+	edited, same, added := filepath.Join(dir, "edited"), filepath.Join(dir, "same"), filepath.Join(dir, "added")
+	write(t, edited, "old")
+	write(t, same, "same")
+	r.Save(changes(dir, edited, same, added)...)
+	write(t, edited, "new")
+	write(t, added, "new")
+	if _, err := r.End(Status{State: Finished}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Entry{}
+	for _, e := range onlyRun(t, home).Entries {
+		got[e.Path] = e
+	}
+	if e := got[".dir"]; e.Outcome != Changed || !e.Copy {
+		t.Errorf("the folder is %+v", e)
+	}
+	if e := got[".dir/edited"]; e.Outcome != Changed || e.Effect != Replace || e.Copy {
+		t.Errorf("the edited file is %+v", e)
+	}
+	if e := got[".dir/same"]; e.Outcome != Left {
+		t.Errorf("the unchanged file is %+v", e)
+	}
+	if e := got[".dir/added"]; e.Outcome != Changed || e.Effect != Create {
+		t.Errorf("the added file is %+v", e)
+	}
+}
+
+func TestLeftSettlesThePathsLatestEntry(t *testing.T) {
+	r, home := newRecord(t)
+	r.entries = []Entry{{Path: ".f", Outcome: Left, Reason: "no copy could be saved"}, {Path: ".f", Copy: true, Outcome: Pending}}
+	r.Left(filepath.Join(home, ".f"), "chezmoi apply failed")
+	if r.entries[0].Reason != "no copy could be saved" || r.entries[1].Reason != "chezmoi apply failed" {
+		t.Errorf("the entries are %+v", r.entries)
+	}
+}
+
+func TestLandsOnFollowsSymlinksToWhereAMissingPathWouldBe(t *testing.T) {
+	r, home := newRecord(t)
+	elsewhere := t.TempDir()
+	if real, err := filepath.EvalSymlinks(elsewhere); err == nil {
+		elsewhere = real
+	}
+	for link, to := range map[string]string{".linked": elsewhere, ".dangling": filepath.Join(elsewhere, "missing"), ".relative": "../" + filepath.Base(home) + "/.linked", ".loop": ".loop"} {
+		if err := os.Symlink(to, filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]string{
+		".linked/sub/file":   filepath.Join(elsewhere, "sub/file"),
+		".dangling/file":     filepath.Join(elsewhere, "missing/file"),
+		".relative/sub/file": filepath.Join(elsewhere, "sub/file"),
+		".absent/file":       filepath.Join(home, ".absent/file"),
+	} {
+		if got, err := r.LandsOn(filepath.Join(home, path)); err != nil || got != want {
+			t.Errorf("%s lands on %s, %v", path, got, err)
+		}
+	}
+	if got, err := r.LandsOn(filepath.Join(home, ".loop/file")); err == nil {
+		t.Errorf("a symlink loop lands on %s", got)
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -143,21 +142,17 @@ func (run Run) Failed() bool {
 }
 
 // Holding returns the run's entry for path, which is from the home folder,
-// or for a folder or symlink that holds it.
+// or else for the innermost folder or symlink that holds it.
 func (run Run) Holding(path string) (Entry, bool) {
-	for _, e := range run.Entries {
-		if inside(path, e.Path) {
-			return e, true
-		}
-	}
-	return Entry{}, false
+	return innermost(run.Entries, func(e Entry) bool { return inside(path, e.Path) })
 }
 
-// Copy is what the run kept of what was at path, from the home folder, under
-// its entry e, which holds path.
+// Copy is what the run kept of what was at a path, from the home folder.
 type Copy struct {
 	// Path is where the copy is, when there is one.
 	Path string
+	// Of is the path, from the home folder, of the entry whose copy holds it.
+	Of string
 	// Expired is a copy deleted after Days days.
 	Expired bool
 	// Link is a copy of a symlink that held path, which holds the link and
@@ -165,28 +160,28 @@ type Copy struct {
 	Link bool
 }
 
-// CopyOf returns what the run kept of path under e.
-func (run Run) CopyOf(e Entry, path string) Copy {
-	if !e.Copy {
+// CopyOf returns what the run kept of path: in the copy of the innermost
+// entry, at path or a folder or symlink holding it, that has one.
+func (run Run) CopyOf(path string) Copy {
+	e, ok := innermost(run.Entries, func(e Entry) bool { return e.Copy && inside(path, e.Path) })
+	if !ok {
 		return Copy{}
 	}
 	files := filepath.Join(run.folder, "files")
 	if _, err := os.Lstat(files); errors.Is(err, os.ErrNotExist) {
-		return Copy{Expired: true}
+		return Copy{Of: e.Path, Expired: true}
 	}
 	// A symlink on the way, the saved one or one inside it, holds the link
 	// and not path.
-	for at := e.Path; at != path; at = filepath.Join(at, strings.Split(strings.TrimPrefix(path, at+"/"), "/")[0]) {
-		if info, err := os.Lstat(filepath.Join(files, at)); err == nil && info.Mode().Type() == os.ModeSymlink {
-			return Copy{Link: true}
-		}
+	copy, link := copyAt(files, e.Path, path)
+	if link != "" {
+		return Copy{Of: e.Path, Link: true}
 	}
-	copy := filepath.Join(files, path)
 	if _, err := os.Lstat(copy); err != nil {
 		// The folder held no file at path when it was saved.
 		return Copy{}
 	}
-	return Copy{Path: copy}
+	return Copy{Path: copy, Of: e.Path}
 }
 
 // Put puts what copy holds, a file with its mode, a symlink or a folder, at

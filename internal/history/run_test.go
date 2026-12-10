@@ -84,7 +84,7 @@ func TestAKilledRunLeavesItsEntriesPending(t *testing.T) {
 	if !run.Interrupted() || run.Entries[0].Outcome != Pending || !run.Entries[0].Copy {
 		t.Errorf("the run is %+v", run)
 	}
-	if got := run.CopyOf(run.Entries[0], ".file"); got.Path == "" {
+	if got := run.CopyOf(".file"); got.Path == "" {
 		t.Errorf("no copy: %+v", got)
 	}
 }
@@ -144,20 +144,33 @@ func TestCopyOfAPathInsideASavedFolderOrSymlink(t *testing.T) {
 	if !ok || e.Path != ".config/app" {
 		t.Fatalf("held by %+v, %v", e, ok)
 	}
-	if got := run.CopyOf(e, ".config/app/a"); got.Path != filepath.Join(run.folder, "files/.config/app/a") {
+	if got := run.CopyOf(".config/app/a"); got.Path != filepath.Join(run.folder, "files/.config/app/a") {
 		t.Errorf("the copy is %+v", got)
 	}
-	if got := run.CopyOf(e, ".config/app/b"); got != (Copy{}) {
+	if got := run.CopyOf(".config/app/b"); got != (Copy{}) {
 		t.Errorf("a file the folder didn't hold has a copy: %+v", got)
 	}
-	e, _ = run.Holding(".nvim/init.lua")
-	if got := run.CopyOf(e, ".nvim/init.lua"); !got.Link {
+	if got := run.CopyOf(".nvim/init.lua"); !got.Link {
 		t.Errorf("the copy is %+v", got)
 	}
 	if err := os.RemoveAll(filepath.Join(run.folder, "files")); err != nil {
 		t.Fatal(err)
 	}
-	if got := run.CopyOf(e, ".nvim"); !got.Expired {
+	if got := run.CopyOf(".nvim"); !got.Expired {
 		t.Errorf("the copy is %+v", got)
+	}
+}
+
+func TestHoldingAndCopyOfTakeTheInnermostEntry(t *testing.T) {
+	run := Run{folder: t.TempDir(), Entries: []Entry{
+		{Path: ".d", Effect: Replace, Outcome: Left, Reason: "no copy could be saved"},
+		{Path: ".d/f", Effect: Edit, Outcome: Changed, Copy: true},
+	}}
+	write(t, filepath.Join(run.folder, "files/.d/f"), "old")
+	if e, _ := run.Holding(".d/f"); e.Path != ".d/f" {
+		t.Errorf("held by %+v", e)
+	}
+	if c := run.CopyOf(".d/f"); c.Path == "" || c.Of != ".d/f" {
+		t.Errorf("the copy is %+v", c)
 	}
 }

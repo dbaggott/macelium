@@ -67,6 +67,18 @@ test_history_records_a_failed_apply_as_left_with_its_reason() {
   assert_contains "$out" "resolve  nothing changed   failed"
 }
 
+test_history_records_a_failed_apply_of_a_new_file_in_a_new_folder() {
+  mac
+  from_repo home/dot_newtool/config $'new\n'
+  # The folder is made, and then nothing can be written in it.
+  echo '[[ $1 != apply ]] || { mkdir "$HOME/.newtool" && chflags uchg "$HOME/.newtool"; }' >"$sandbox/on-chezmoi"
+  run_tty r y -- "$tool" resolve
+  chflags nouchg "$HOME/.newtool"
+  assert_status 1
+  assert_entry .newtool "create followed changed false"
+  assert_entry .newtool/config "create asked left false chezmoi apply failed"
+}
+
 test_history_a_run_that_only_creates_has_a_record_and_no_copies() {
   mac
   from_repo home/dot_new $'new\n'
@@ -192,6 +204,16 @@ test_history_restore_refuses_a_path_that_leads_into_the_checkout() {
   assert_status 1
   assert_contains "$err" "which is in the state repo's checkout"
   [[ $(cat "$state/home/dot_edited") == old ]] || fail "changed the checkout"
+}
+
+test_history_restore_refuses_a_path_through_a_missing_folder_into_the_checkout() {
+  mac home/dot_edited $'old\n'
+  past_run 2026-12-08-153012 resolve "[$(changed .linked/sub/dot_edited replace asked true)]"
+  ln -s "$state/home" "$HOME/.linked"
+  run restore "~/.linked/sub/dot_edited"
+  assert_status 1
+  assert_contains "$err" "which is in the state repo's checkout"
+  [[ ! -e $state/home/sub ]] || fail "wrote into the checkout"
 }
 
 test_history_restore_refuses_an_expired_copy() {

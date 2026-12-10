@@ -89,9 +89,9 @@ func (s *Session) listEntries(runs []history.Run, rel string) {
 			what = "left"
 		}
 		copy := "no copy"
-		switch c := run.CopyOf(e, rel); {
+		switch c := run.CopyOf(rel); {
 		case c.Link:
-			copy = "inside " + s.tilde(filepath.Join(s.home, e.Path)) + " (symlink)"
+			copy = "inside " + s.tilde(filepath.Join(s.home, c.Of)) + " (symlink)"
 		case c.Expired:
 			copy = "copy expired"
 		case c.Path != "":
@@ -162,15 +162,11 @@ func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (
 	var had []string
 	expired := false
 	for _, run := range runs {
-		e, ok := run.Holding(rel)
-		if !ok {
-			continue
-		}
-		c := run.CopyOf(e, rel)
+		c := run.CopyOf(rel)
 		chosen := len(args) == 0 && !strings.HasPrefix(run.Command, "restore") || len(args) > 0 && run.Name == args[0]
 		switch {
 		case chosen && c.Link:
-			return "", c, fmt.Errorf("%s was a symlink in %s, so its copy holds the symlink and not %s: restore %s instead", s.tilde(filepath.Join(s.home, e.Path)), run.Name, shown, s.tilde(filepath.Join(s.home, e.Path)))
+			return "", c, fmt.Errorf("%s was a symlink in %s, so its copy holds the symlink and not %s: restore %s instead", s.tilde(filepath.Join(s.home, c.Of)), run.Name, shown, s.tilde(filepath.Join(s.home, c.Of)))
 		case chosen && c.Path != "":
 			return run.Name, c, nil
 		case c.Path != "":
@@ -195,24 +191,29 @@ func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (
 
 // restoreTo returns where the copy of path goes: what is at path, through any
 // symlink on the way, and through one at path when the copy is a file. It
-// must be in the home folder and outside the state repo's checkout.
+// must be in the home folder and outside the state repo's checkout, which
+// must be found to say so.
 func (s *Session) restoreTo(copy, path string) (string, error) {
-	to := filepath.Join(s.history.LandsOn(filepath.Dir(path)), filepath.Base(path))
+	dir, err := s.history.LandsOn(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	to := filepath.Join(dir, filepath.Base(path))
 	if info, err := os.Lstat(copy); err == nil && info.Mode().IsRegular() {
-		to = s.history.LandsOn(to)
+		if to, err = s.history.LandsOn(to); err != nil {
+			return "", err
+		}
 	}
 	leads := s.tilde(path) + " leads to " + s.tilde(to)
-	if checkout, err := chezmoiCheckout(); err == nil {
-		if real, err := filepath.EvalSymlinks(checkout); err == nil {
-			checkout = real
-		}
-		real := to
-		if r, err := filepath.EvalSymlinks(filepath.Dir(to)); err == nil {
-			real = filepath.Join(r, filepath.Base(to))
-		}
-		if real == checkout || strings.HasPrefix(real, checkout+"/") {
-			return "", errors.New(leads + ", which is in the state repo's checkout")
-		}
+	checkout, err := chezmoiCheckout()
+	if err == nil {
+		checkout, err = s.history.LandsOn(checkout)
+	}
+	if err != nil {
+		return "", errors.New("the state repo's checkout, which nothing is restored into, could not be found: " + err.Error())
+	}
+	if to == checkout || strings.HasPrefix(to, checkout+"/") {
+		return "", errors.New(leads + ", which is in the state repo's checkout")
 	}
 	if !strings.HasPrefix(to, s.home+"/") {
 		return "", errors.New(leads + ", which is outside your home folder")
