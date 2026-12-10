@@ -16,10 +16,16 @@ assert_file() {
   [[ $(cat "$1" 2>/dev/null) == "$2" ]] || fail "$(basename "$1"): $(cat "$1" 2>&1)"
 }
 
-test_config_lists_the_schedule_and_where_it_comes_from() {
+# The lines config prints after the settings, with no state repo.
+no_repo_tail=$'This Mac:\n  ignored       0 items   (macelium config ignored)\nFixed:\n  state folder    ~/.local/state/macelium\n  history folder  ~/.local/state/macelium/history\n  settings file   ~/.config/macelium/config'
+
+test_config_lists_the_settings_where_they_come_from_and_the_fixed_locations() {
   run config
   assert_status 0
-  [[ $(cat "$out") == $'This Mac:\n  schedule  every 4h  (default)\n  ignored   0 items   (macelium config ignored)' ]] || fail "config: $(cat "$out")"
+  [[ $(cat "$out") == $'Settings:\n  schedule      every 4h  (default)\n  history-days  180       (default)\n'"$no_repo_tail" ]] || fail "config: $(cat "$out")"
+  run config history-days
+  assert_status 0
+  [[ $(cat "$out") == "history-days  180  (default)" ]] || fail "config history-days: $(cat "$out")"
   run config schedule
   assert_status 0
   [[ $(cat "$out") == "schedule  every 4h  (default)" ]] || fail "config schedule: $(cat "$out")"
@@ -29,7 +35,7 @@ test_config_lists_the_schedule_and_where_it_comes_from() {
 test_config_sets_and_removes_the_schedule_keeping_other_lines() {
   run config schedule every 2h
   assert_status 0
-  assert_contains "$out" "schedule  every 2h  (~/.config/macelium/config)"
+  assert_contains "$out" "schedule  every 2h  (this Mac)"
   assert_file "$(config_file)" "schedule every 2h"
 
   printf '# mine\n\nschedule every 2h\n# end\n' >"$(config_file)"
@@ -37,7 +43,7 @@ test_config_sets_and_removes_the_schedule_keeping_other_lines() {
   assert_status 0
   assert_file "$(config_file)" $'# mine\n\nschedule daily 9\n# end'
   run config schedule
-  [[ $(cat "$out") == "schedule  daily 9  (~/.config/macelium/config)" ]] || fail "config schedule: $(cat "$out")"
+  [[ $(cat "$out") == "schedule  daily 9  (this Mac)" ]] || fail "config schedule: $(cat "$out")"
 
   run config schedule default
   assert_status 0
@@ -81,7 +87,7 @@ test_config_reports_bad_lines_and_a_write_fixes_the_schedules() {
   printf 'scheduel every 2h\nschedule every 99h\nschedule daily 9\nschedule every 1h\n' >"$(config_file)"
   run config
   assert_status 1
-  [[ $(cat "$out") == $'This Mac:\n  schedule  daily 9  (~/.config/macelium/config)\n  ignored   0 items  (macelium config ignored)' ]] || fail "config: $(cat "$out")"
+  [[ $(cat "$out") == $'Settings:\n  schedule      daily 9  (this Mac)\n  history-days  180      (default)\n'"${no_repo_tail/0 items   /0 items  }" ]] || fail "config: $(cat "$out")"
   assert_order "$err" \
     'macelium config: ~/.config/macelium/config line 1: "scheduel every 2h" is not a setting' \
     'macelium config: ~/.config/macelium/config line 2: "schedule every 99h" is not a schedule: every takes <N>h, N from 1 to 24' \

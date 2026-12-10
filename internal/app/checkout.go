@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -25,10 +26,25 @@ import (
 //	apps <dir>         default apps
 //	init_notes <path>  no default
 //
+// and, from sharedContract, a <key> <value> per setting of configSettings it
+// sets for every Mac, the value the rest of the line.
+//
 // manifestDeclarations holds the declarations each contract takes, by
 // contract.
 var manifestDeclarations = map[int][]string{
-	1: {"contract", "brewfile", "settings", "apps", "init_notes"},
+	1:              pathDeclarations,
+	sharedContract: append(slices.Clone(pathDeclarations), settingKeys()...),
+}
+
+var pathDeclarations = []string{"contract", "brewfile", "settings", "apps", "init_notes"}
+
+// sharedContract is the first contract whose manifest takes settings.
+const sharedContract = 2
+
+// manifest is what a checkout's macelium.conf declares: the state repo's
+// paths, by declaration, and the settings it sets for every Mac, by key.
+type manifest struct {
+	paths, settings map[string]string
 }
 
 var contractRe = regexp.MustCompile(`^[1-9][0-9]*$`)
@@ -169,15 +185,16 @@ func (s *Session) refuseForeignChezmoi() bool {
 // loadManifest sets the state repo's paths from the checkout's
 // macelium.conf, or fails with repoDetail set to why the manifest refused.
 func (s *Session) loadManifest(checkout string) bool {
-	paths, err := readManifest(checkout)
+	m, err := readManifest(checkout)
 	if err != nil {
 		s.repoDetail = err.Error()
 		s.newerContract = errors.As(err, new(newerContractError))
 		s.missingManifest = errors.As(err, new(missingManifestError))
 		return false
 	}
-	s.stateBrewfile, s.stateSettings = paths["brewfile"], paths["settings"]
-	s.stateApps, s.stateInitNotes = paths["apps"], paths["init_notes"]
+	s.stateBrewfile, s.stateSettings = m.paths["brewfile"], m.paths["settings"]
+	s.stateApps, s.stateInitNotes = m.paths["apps"], m.paths["init_notes"]
+	s.shared = &sharedLayer{values: m.settings}
 	return true
 }
 
@@ -193,16 +210,16 @@ type missingManifestError struct{ msg string }
 
 func (e missingManifestError) Error() string { return e.msg }
 
-// readManifest returns the state repo's paths that the checkout's
-// macelium.conf names, by declaration, or why the manifest refused.
-func readManifest(checkout string) (map[string]string, error) {
-	manifest := checkout + "/macelium.conf"
-	data, err := os.ReadFile(manifest)
+// readManifest returns what the checkout's macelium.conf declares, or why the
+// manifest refused.
+func readManifest(checkout string) (manifest, error) {
+	path := checkout + "/macelium.conf"
+	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, missingManifestError{"no macelium.conf in " + checkout}
+		return manifest{}, missingManifestError{"no macelium.conf in " + checkout}
 	}
 	if err != nil {
-		return nil, err
+		return manifest{}, err
 	}
 	// The contract is read first, so a manifest for a newer macelium, which
 	// may make declarations this one does not know, asks for an upgrade
@@ -217,35 +234,48 @@ func readManifest(checkout string) (map[string]string, error) {
 		}
 	}
 	if !contractRe.MatchString(declared) {
-		return nil, errors.New(manifest + " has no `contract <n>` line naming the contract it is written to")
+		return manifest{}, errors.New(path + " has no `contract <n>` line naming the contract it is written to")
 	}
 	contract, err := strconv.Atoi(declared)
 	if err != nil || contract > KnownContract {
-		return nil, newerContractError{fmt.Sprintf("%s is written to contract %s, and this macelium reads contract %d: upgrade macelium (`brew upgrade macelium`)", manifest, declared, KnownContract)}
+		return manifest{}, newerContractError{fmt.Sprintf("%s is written to contract %s, and this macelium reads contract %d: upgrade macelium (`brew upgrade macelium`)", path, declared, KnownContract)}
 	}
-	f, errs, err := declare.Read(manifest, manifestDeclarations[contract])
+	f, errs, err := declare.Read(path, manifestDeclarations[contract])
 	if err != nil {
-		return nil, errors.New(manifest + " does not parse: " + err.Error())
+		return manifest{}, errors.New(path + " does not parse: " + err.Error())
 	}
 	if len(f.Stray) > 0 {
-		return nil, errors.New(manifest + " holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n"))
+		return manifest{}, errors.New(path + " holds more than declarations and comments:\n" + strings.Join(f.Stray, "\n"))
 	}
-	paths := map[string]string{
-		"brewfile": checkout + "/Brewfile", "settings": checkout + "/macos.sh",
-		"apps": checkout + "/apps", "init_notes": "",
+	m := manifest{
+		paths: map[string]string{
+			"brewfile": checkout + "/Brewfile", "settings": checkout + "/macos.sh",
+			"apps": checkout + "/apps", "init_notes": "",
+		},
+		settings: map[string]string{},
 	}
 	seen := map[string]bool{}
 	for _, d := range f.Declarations {
-		wrong := func(msg string) { errs = append(errs, fmt.Sprintf("%s:%d: %s", manifest, d.Line, msg)) }
-		if len(d.Args) != 1 {
-			wrong(d.Name + " takes one argument")
-			continue
-		}
+		wrong := func(msg string) { errs = append(errs, fmt.Sprintf("%s:%d: %s", path, d.Line, msg)) }
 		if seen[d.Name] {
 			wrong(d.Name + " is declared more than once")
 			continue
 		}
 		seen[d.Name] = true
+		if setting, ok := findSetting(d.Name); ok {
+			value := strings.Join(d.Args, " ")
+			shown, err := setting.Check(value)
+			if err != nil {
+				wrong(d.Name + " " + value + ": " + err.Error())
+				continue
+			}
+			m.settings[d.Name] = shown
+			continue
+		}
+		if len(d.Args) != 1 {
+			wrong(d.Name + " takes one argument")
+			continue
+		}
 		arg := d.Args[0]
 		switch d.Name {
 		case "contract":
@@ -258,10 +288,10 @@ func readManifest(checkout string) (map[string]string, error) {
 			wrong(d.Name + " " + arg + ": not a path relative to the state repo's root")
 			continue
 		}
-		paths[d.Name] = checkout + "/" + arg
+		m.paths[d.Name] = checkout + "/" + arg
 	}
 	if len(errs) > 0 {
-		return nil, errors.New(manifest + " declares something wrongly:\n" + strings.Join(errs, "\n"))
+		return manifest{}, errors.New(path + " declares something wrongly:\n" + strings.Join(errs, "\n"))
 	}
-	return paths, nil
+	return m, nil
 }

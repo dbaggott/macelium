@@ -81,14 +81,20 @@ func (s *Session) configCatalog(args []string) int {
 		change = s.removeFromCatalog
 	}
 	if err := change(args[1]); err != nil {
-		s.printError(err.Error())
-		stop := &stopError{}
-		if errors.As(err, &stop) && stop.detail != "" {
-			fmt.Fprintln(s.Err, component.Indent(stop.detail))
-		}
-		return 1
+		return s.printFailure(err)
 	}
 	return 0
+}
+
+// printFailure prints err, a config command's failure, with its detail when it
+// is a stopError, and returns 1.
+func (s *Session) printFailure(err error) int {
+	s.printError(err.Error())
+	stop := &stopError{}
+	if errors.As(err, &stop) && stop.detail != "" {
+		fmt.Fprintln(s.Err, component.Indent(stop.detail))
+	}
+	return 1
 }
 
 // printCatalog prints the files the user added, then the built-in ones by app.
@@ -258,7 +264,7 @@ func (s *Session) addToCatalog(given string) error {
 		return s.stopIgnoring(rel)
 	}
 	list[rel] = true
-	if err := s.pushList(list, "add ~/"+rel+" to the catalog"); err != nil {
+	if err := s.pushStateFile(dotfiles.ListFile, []byte(list.String()), "add ~/"+rel+" to the catalog"); err != nil {
 		return err
 	}
 	target := filepath.Join(s.home, rel)
@@ -292,7 +298,7 @@ func (s *Session) removeFromCatalog(given string) error {
 		return errors.New(s.tilde(filepath.Join(s.home, rel)) + " isn't in the catalog.")
 	}
 	list[rel] = false
-	if err := s.pushList(list, "remove ~/"+rel+" from the catalog"); err != nil {
+	if err := s.pushStateFile(dotfiles.ListFile, []byte(list.String()), "remove ~/"+rel+" from the catalog"); err != nil {
 		return err
 	}
 	removed := "Removed ~/" + rel + " from the catalog."
@@ -314,49 +320,58 @@ func (s *Session) stopIgnoring(rel string) error {
 }
 
 // latestList returns the user's part of the catalog once the checkout has the
-// commits it lacked. It fails with any commit not yet pushed, which a push of
-// the list would push too.
+// commits it lacked, as latestCheckout has it.
 func (s *Session) latestList() (dotfiles.UserList, error) {
-	r := repo.New().(*repo.Component)
-	s.withSpinner("Fetching the state repo", func() { r.Check(s.env(), false) })
-	if check := r.Checks()[0]; check.Result == component.Error {
-		return nil, &stopError{first: "couldn't fetch " + s.stateRepoName() + ", so nothing was changed.", detail: check.Detail}
-	}
-	u, err := staterepo.FindUnpushed(s.repo)
-	if err != nil {
+	if err := s.latestCheckout(); err != nil {
 		return nil, err
-	}
-	if len(u.Commits) > 0 {
-		return nil, errors.New(s.stateRepoName() + " has commits that aren't pushed yet. Run `macelium resolve` first.")
-	}
-	if r.Behind() {
-		if err := r.FastForward(s.env()); err != nil {
-			return nil, &stopError{first: "couldn't pull " + s.stateRepoName() + ", so nothing was changed.", detail: err.Error()}
-		}
-		if s.useCheckout(s.repo); s.manifestFailed {
-			return nil, errors.New(s.repoDetail)
-		}
 	}
 	return dotfiles.ReadList(s.repo)
 }
 
-// pushList commits list alone, with no review, and pushes it, printing nothing
-// unless it fails. Then the checkout is as it was.
-func (s *Session) pushList(list dotfiles.UserList, change string) error {
+// latestCheckout gives the checkout the commits it lacks. It fails with any
+// commit not yet pushed, which a push of a change would push too.
+func (s *Session) latestCheckout() error {
+	r := repo.New().(*repo.Component)
+	s.withSpinner("Fetching the state repo", func() { r.Check(s.env(), false) })
+	if check := r.Checks()[0]; check.Result == component.Error {
+		return &stopError{first: "couldn't fetch " + s.stateRepoName() + ", so nothing was changed.", detail: check.Detail}
+	}
+	u, err := staterepo.FindUnpushed(s.repo)
+	if err != nil {
+		return err
+	}
+	if len(u.Commits) > 0 {
+		return errors.New(s.stateRepoName() + " has commits that aren't pushed yet. Run `macelium resolve` first.")
+	}
+	if r.Behind() {
+		if err := r.FastForward(s.env()); err != nil {
+			return &stopError{first: "couldn't pull " + s.stateRepoName() + ", so nothing was changed.", detail: err.Error()}
+		}
+		if s.useCheckout(s.repo); s.manifestFailed {
+			return errors.New(s.repoDetail)
+		}
+	}
+	return nil
+}
+
+// pushStateFile commits data as the state repo's file rel, alone, with no
+// review, and pushes it, printing nothing unless it fails. When it fails the
+// checkout is as it was.
+func (s *Session) pushStateFile(rel string, data []byte, change string) error {
 	var printed strings.Builder
 	failed := func(err error) error {
 		fmt.Fprint(s.Err, printed.String())
 		return &stopError{first: "nothing was changed.", detail: err.Error()}
 	}
-	cs, err := staterepo.Open(s.child(&printed).changeSetUI(), s.repo, []string{dotfiles.ListFile})
+	cs, err := staterepo.Open(s.child(&printed).changeSetUI(), s.repo, []string{rel})
 	if err != nil {
 		return failed(err)
 	}
 	err = cs.Edit(func(root string) ([]string, error) {
-		return []string{dotfiles.ListFile}, os.WriteFile(filepath.Join(root, dotfiles.ListFile), []byte(list.String()), 0o644)
+		return []string{rel}, os.WriteFile(filepath.Join(root, rel), data, 0o644)
 	})
 	if err == nil {
-		err = cs.Commit(staterepo.Commit{Message: "macelium: " + change, Target: s.stateRepoName(), Resume: "run the command again"})
+		err = cs.Commit(staterepo.Commit{Message: "macelium: " + change, Target: s.stateRepoName(), Resume: "run the command again", Validate: validateStateFiles})
 	}
 	if err != nil {
 		return failed(errors.Join(err, cs.Discard()))

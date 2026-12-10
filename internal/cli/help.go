@@ -25,7 +25,7 @@ func synopsis(command string) string {
 	case "resolve":
 		return "resolve"
 	case "config":
-		return "config [<setting> [<value>]]"
+		return "config [--shared] [<setting> [<value>]]"
 	case "history":
 		return "history <command>"
 	case "history local":
@@ -114,20 +114,31 @@ removes nothing you didn't choose to remove. It needs a terminal.
 Options:
   -h, --help  Show this help
 `,
-	"config": `Show or change macelium's settings. With no arguments, list this Mac's own
-settings, each with its value and where the value comes from, how much this Mac
-ignores, and how many files you added to the catalog, which is in the state
-repo.
+	"config": `Show or change macelium's settings. With no arguments, list each setting
+with its value and where the value comes from, how much this Mac ignores, how
+many files you added to the catalog, which is in the state repo, and where
+macelium keeps things, which no setting changes.
 
-This Mac's settings are kept in ~/.config/macelium/config. With <setting>, show
-that one; with <value> too, set it, or with default, remove it from the file so
-it takes its default. A bad line in the file is reported, and exits 1 unless a
-value was set. The state repo's macelium.conf has settings of its own.
+A setting's value is this Mac's own, kept in ~/.config/macelium/config, else
+the state repo's, kept in its macelium.conf for every Mac, else its default.
+With <setting>, show that one; with <value> too, set it on this Mac, or with
+default, remove it from this Mac's file so it takes the state repo's value or
+the default. A bad line in the file is reported, and exits 1 unless a value
+was set.
+
+With --shared, <setting> and <value> set it for every Mac: macelium.conf is
+committed and pushed, and a Mac that sets its own value keeps it. default
+removes it from macelium.conf. The first setting written there needs every
+Mac to have a macelium that reads it.
 
 Settings:
-  schedule  When the background drift check runs: every <N>h, N from 1 to
-            24, or daily <H>, H from 0 to 23 in local time. Default every 4h.
-            A Mac that slept through checks runs one when it wakes.
+  schedule      When the background drift check runs: every <N>h, N from 1
+                to 24, or daily <H>, H from 0 to 23 in local time. Default
+                every 4h. A Mac that slept through checks runs one when it
+                wakes.
+  history-days  How many days copies of replaced files are kept. Default
+                180. The record of each run is kept for this many days, and
+                at least 365.
 
 macelium config ignored lists what this Mac ignores, kept in
 ~/.config/macelium/ignored, and the tools mise's config.local.toml disables.
@@ -150,7 +161,8 @@ catalog says. Once you have removed a file from both, resolve offers to remove
 it from each Mac that still has it.
 
 Options:
-  -h, --help  Show this help
+      --shared  Set the setting for every Mac, in the state repo
+  -h, --help    Show this help
 `,
 	"history": `See what macelium changed in your home folder, and put back what was
 there before.
@@ -167,7 +179,8 @@ first: each run's name, its command, and what it changed. With <path>, list
 each run that changed that file, how, who decided it, and whether a copy of
 what was there is kept.
 
-Copies are kept for 30 days, and the record of each run for a year.
+Copies are kept for the days macelium config history-days shows, and the
+record of each run for as long, and at least a year.
 
 Options:
   -h, --help  Show this help
