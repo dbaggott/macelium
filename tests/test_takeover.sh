@@ -212,6 +212,15 @@ test_takeover_adopts_an_equal_version_without_asking() {
   assert_not_contains "$out" "Warning:"
 }
 
+test_takeover_shows_the_caveats_of_the_cask_it_adopts() {
+  listed_in shared
+  example_app 5.3 5.3.0,1234
+  export STUB_BREW_CAVEATS='example-app Restart your Mac.'
+  run_tty s r y -- "$harness" resolve
+  assert_status 0
+  assert_order "$out" "==> brew install --cask --adopt example-app" "Caveats for example-app:" "  Restart your Mac." "==> brew bundle"
+}
+
 # Takes the answers after the go-ahead, for an adoption Homebrew refuses with
 # nothing else being adopted.
 takeover_refused() {
@@ -249,9 +258,12 @@ test_takeover_refused_then_kept_local() {
 }
 
 test_takeover_refused_then_skipped() {
+  export STUB_BREW_CAVEATS='example-app Restart your Mac.'
   takeover_refused s
   assert_status 0
   assert_not_contains "$STUB_LOG" "--force"
+  assert_not_contains "$STUB_LOG" "brew info --cask example-app"
+  assert_not_contains "$out" "Restart your Mac."
 }
 
 test_takeover_adoption_that_fails_otherwise_asks_nothing_and_exits_1() {

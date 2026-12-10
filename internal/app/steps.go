@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
@@ -21,7 +22,7 @@ import (
 
 // The output lines of a logged step the terminal shows: Homebrew's
 // progress.
-var shownLine = regexp.MustCompile(`^(Tapping|Installing|Upgrading) |has failed!$`)
+var shownLine = regexp.MustCompile(`^(Tapping|Installing|Upgrading|Reinstalling) |has failed!$`)
 
 // step is a logged step's command: a program and its arguments, with what
 // it reads on stdin when not the terminal's.
@@ -140,9 +141,17 @@ func (s *Session) runStep(name string, st step) (status int, text, why string) {
 	if f := s.outFile(); f != nil && term.IsTerminal(f) {
 		onTTY = true
 	}
-	cache := ""
+	cache, brewfile := "", ""
 	if len(st.argv) > 0 && st.argv[0] == "brew" {
 		cache, _ = run.Output("brew", "--cache")
+		if st.stdin != nil {
+			read, err := io.ReadAll(st.stdin)
+			if err != nil {
+				s.printf("Failed: %v\n", err)
+				return 1, "", err.Error()
+			}
+			brewfile, st.stdin = string(read), bytes.NewReader(read)
+		}
 	}
 
 	r, w, err := os.Pipe()
@@ -199,6 +208,8 @@ func (s *Session) runStep(name string, st step) (status int, text, why string) {
 	view.Run(lines)
 	r.Close()
 	code := <-ended
+	formulae, casks := brew.StepPackages(st.argv, brewfile, output.String(), code)
+	s.showCaveats(log, formulae, casks)
 	if code == 0 {
 		return 0, output.String(), ""
 	}
@@ -232,6 +243,37 @@ func (s *Session) runStep(name string, st step) (status int, text, why string) {
 		why = strings.TrimPrefix(errorLines[0], "Error: ")
 	}
 	return code, output.String(), why
+}
+
+// showCaveats prints the caveats brew info gives for formulae and casks, on
+// the terminal and in log, the step log. A package brew info cannot read
+// leaves the others' caveats shown, its errors in log and a warning.
+// HOMEBREW_NO_ANALYTICS keeps brew info from fetching each package's install
+// counts over the network.
+func (s *Session) showCaveats(log *os.File, formulae, casks []string) {
+	out := io.MultiWriter(logOrDiscard(log), s.Out)
+	for _, kind := range []struct {
+		flag  string
+		names []string
+	}{{"--formula", formulae}, {"--cask", casks}} {
+		if len(kind.names) == 0 {
+			continue
+		}
+		cmd := run.Command("brew", append([]string{"info", kind.flag}, kind.names...)...)
+		cmd.Env = append(cmd.Environ(), "HOMEBREW_NO_ANALYTICS=1")
+		var info, errs bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &info, &errs
+		if run.Status(cmd.Run()) != 0 {
+			_, _ = logOrDiscard(log).Write(errs.Bytes())
+			s.warn("macelium couldn't read the caveats of everything Homebrew installed; brew info's errors are in " + s.stepLog)
+		}
+		for _, c := range brew.Caveats(info.String()) {
+			fmt.Fprintf(out, "Caveats for %s:\n", c.Name)
+			for _, line := range c.Text {
+				fmt.Fprintln(out, strings.TrimRight("  "+line, " "))
+			}
+		}
+	}
 }
 
 // The App Management pane of System Settings.

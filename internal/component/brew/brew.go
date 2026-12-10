@@ -884,7 +884,7 @@ func (e entryRef) label() string {
 
 var (
 	// The lines brew bundle prints for an entry that failed.
-	entryFailed = regexp.MustCompile(`(?:^|\s)(?:Installing|Upgrading|Tapping) (\S.*?) has failed!$`)
+	entryFailed = regexp.MustCompile(`(?:^|\s)(?:Installing|Upgrading|Reinstalling|Tapping) (\S.*?) has failed!$`)
 	entryRaised = regexp.MustCompile(`Failed to install (\S+): (.*)$`)
 	errorLine   = regexp.MustCompile(`^Error: (.+)$`)
 	// What brew bundle prints when it can't tap a tap no Brewfile lists, which

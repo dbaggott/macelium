@@ -21,7 +21,7 @@
 # named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", --installed being named
 # for the installed casks', one of which can be named as "--installed=<cask>". $STUB_BREW_CASK_VERSIONS gives a
 # cask's version, and that it updates itself, a line each, "<cask> <version> [auto_updates]". `install` fails
-# when $STUB_BREW_INSTALL_FAILS holds one of its arguments, with $STUB_BREW_INSTALL_ERROR when that is set. `info` fails, calling the cask unavailable, when $STUB_BREW_INFO_FAILS is set, and
+# when $STUB_BREW_INSTALL_FAILS holds one of its arguments, with $STUB_BREW_INSTALL_ERROR when that is set. `info --formula <formula>...` and `info --cask <cask>...` without --json print each package in Homebrew's plain form, with the caveats $STUB_BREW_CAVEATS gives it, a line each, "<name> <caveats>". `info` fails, calling the cask unavailable, when $STUB_BREW_INFO_FAILS is set, and
 # with $STUB_BREW_INFO_ERROR when that is; only `info --installed` fails, with $STUB_BREW_INFO_INSTALLED_ERROR,
 # when that is. `bundle dump --vscode` lists $STUB_BREW_EXTENSIONS, an extension a
 # line, when /usr/local/bin is on PATH, as if the editor were there, and fails when $STUB_BREW_EXTENSIONS_FAIL
@@ -107,6 +107,16 @@ case ${1:-} in
     if [[ -n ${STUB_BREW_INFO_INSTALLED_ERROR:-} && ${!#} == --installed ]]; then
       echo "Error: $STUB_BREW_INFO_INSTALLED_ERROR" >&2
       exit 1
+    fi
+    if [[ " $* " != *" --json"* ]]; then
+      for name in "${@:3}"; do
+        if [[ $2 == --cask ]]; then echo "==> ${name##*/} (${name##*/}): 1.0"; else echo "==> $name: stable 1.0 (bottled)"; fi
+        while read -r pkg caveats; do
+          [[ $pkg == "$name" ]] && printf '==> Caveats\n%s\n' "$caveats"
+        done <<<"${STUB_BREW_CAVEATS:-}"
+        echo "==> Analytics"
+      done
+      exit 0
     fi
     casks=''
     for cask in "${@:4}"; do

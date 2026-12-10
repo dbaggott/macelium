@@ -13,6 +13,14 @@ macelium refuses a state repo written to a newer contract than its own.
   and `--version` and their exit statuses, and the files macelium keeps on the
   machine.
 
+## 0.73.0
+
+- `resolve` and `setup` now show the caveats of the Homebrew packages they
+  install, upgrade or reinstall, such as a cask asking for a restart or a
+  formula asking to be added to your `PATH`, under `Caveats for <name>:`, and
+  write them into the step log. They are what `brew info` says now, read after
+  the step, so a dependency Homebrew installs along the way has none shown.
+
 ## 0.72.0
 
 - Sharing an edit to a plain file the state repo already has
