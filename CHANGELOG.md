@@ -29,6 +29,11 @@ macelium refuses a state repo written to a newer contract than its own.
 - `set` and `unset` say what they changed, and no longer point at
   `macelium history`. The commit to the state repo is `macelium: set
   <setting> to <value>` or `macelium: remove <setting>`.
+- `set` and `unset` leave `~/.config/macelium/config` alone when they would
+  change none of its lines. `unset` removes a setting's bad lines, and `set`
+  to the value in effect removes its repeats.
+- `~/.config/macelium/config` is kept when the last setting is removed from it
+  and it still has comments. It is removed only when nothing is left.
 
 ## 0.79.0
 

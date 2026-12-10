@@ -116,6 +116,17 @@ func (s *Session) layersOf(f *localconfig.File, key string) (settingLayers, erro
 	return l, nil
 }
 
+// settingInEffect returns the value macelium goes by for key, with f this
+// Mac's settings file, reading the state repo's settings only when this Mac
+// doesn't set it, or why they can't be read.
+func (s *Session) settingInEffect(f *localconfig.File, key string) (string, error) {
+	if value, set := f.Get(key); set {
+		return value, nil
+	}
+	l, err := s.layersOf(f, key)
+	return l.inEffect(), err
+}
+
 // historyDays returns how many days copies are kept, or false when this
 // Mac's file can't be read, sets history-days only on bad lines, or sets
 // none and the state repo's settings can't be read.
@@ -131,11 +142,11 @@ func (s *Session) historyDays() (int, bool) {
 			}
 		}
 	}
-	l, err := s.layersOf(f, historyDaysKey)
-	if err != nil && l.thisMac == "" {
+	inEffect, err := s.settingInEffect(f, historyDaysKey)
+	if err != nil {
 		return 0, false
 	}
-	days, err := strconv.Atoi(l.inEffect())
+	days, err := strconv.Atoi(inEffect)
 	return days, err == nil
 }
 

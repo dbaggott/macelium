@@ -72,14 +72,15 @@ test_config_sets_and_unsets_the_schedule_keeping_other_lines() {
   assert_status 0
   assert_contains "$out" "Removed schedule from this Mac (was daily 9)."
   assert_contains "$out" "$schedule_header"$'\nschedule   every 4h    –          –            every 4h'
-  [[ ! -e $(config_file) ]] || fail "a file of comments alone was kept: $(cat "$(config_file)")"
+  assert_file "$(config_file)" $'# mine\n\n# end'
   run config unset schedule
   assert_status 0
   assert_contains "$out" "schedule isn't set on this Mac."
-  printf '# mine\n' >"$(config_file)"
+  assert_file "$(config_file)" $'# mine\n\n# end'
+  printf 'schedule every 2h\n' >"$(config_file)"
   run config unset schedule
   assert_status 0
-  assert_file "$(config_file)" "# mine"
+  [[ ! -e $(config_file) ]] || fail "an empty settings file was kept: $(cat "$(config_file)")"
 }
 
 test_config_refuses_a_bad_value_and_leaves_the_file() {
@@ -151,6 +152,26 @@ test_config_reports_bad_lines_and_a_write_fixes_the_schedules() {
   assert_file "$(config_file)" $'scheduel every 2h\nschedule every 6h'
   assert_contains "$err" 'Warning: ~/.config/macelium/config line 1: "scheduel every 2h" is not a setting'
   assert_not_contains "$err" "line 2"
+}
+
+test_config_set_to_the_value_in_effect_removes_its_repeats() {
+  mkdir -p "$HOME/.config/macelium"
+  printf 'schedule daily 9\nschedule every 1h\n' >"$(config_file)"
+  run config set schedule daily 9
+  assert_status 0
+  assert_contains "$out" "schedule is already daily 9 on this Mac. Rewrote its lines in ~/.config/macelium/config."
+  assert_file "$(config_file)" "schedule daily 9"
+  assert_not_contains "$err" "repeats"
+}
+
+test_config_unset_removes_a_setting_whose_only_line_is_bad() {
+  mkdir -p "$HOME/.config/macelium"
+  printf '# mine\nschedule every 99h\n' >"$(config_file)"
+  run config unset schedule
+  assert_status 0
+  assert_contains "$out" "Removed schedule's bad lines from this Mac."
+  assert_file "$(config_file)" "# mine"
+  assert_not_contains "$err" "every 99h"
 }
 
 test_diff_notify_checks_when_due_and_otherwise_prints_nothing() {

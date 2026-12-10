@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/history"
@@ -86,16 +87,17 @@ func (f *File) Get(key string) (string, bool) {
 }
 
 // Set sets key to value in place of the key's first line, removing its
-// others, or on a line of its own at the end when it has none. A value that
-// is not one of the key's is refused, changing nothing.
-func (f *File) Set(key, value string) error {
+// others, or on a line of its own at the end when it has none, and returns
+// whether that changed the lines. A value that is not one of the key's is
+// refused, changing nothing.
+func (f *File) Set(key, value string) (bool, error) {
 	s, ok := f.Setting(key)
 	if !ok {
-		return fmt.Errorf("%s is not a setting", key)
+		return false, fmt.Errorf("%s is not a setting", key)
 	}
 	shown, err := s.Check(value)
 	if err != nil {
-		return err
+		return false, err
 	}
 	line := key + " " + shown
 	var lines []string
@@ -113,13 +115,12 @@ func (f *File) Set(key, value string) error {
 	if !set {
 		lines = append(lines, line)
 	}
-	f.lines = lines
-	f.parse()
-	return nil
+	return f.replaceLines(lines), nil
 }
 
-// Reset removes every line of key, so it takes its default.
-func (f *File) Reset(key string) {
+// Reset removes every line of key, so it takes its default, and returns
+// whether there was one.
+func (f *File) Reset(key string) bool {
 	var lines []string
 	for _, l := range f.lines {
 		if k, _, ok := split(l); ok && k == key {
@@ -127,12 +128,22 @@ func (f *File) Reset(key string) {
 		}
 		lines = append(lines, l)
 	}
+	return f.replaceLines(lines)
+}
+
+// replaceLines makes lines the file's, and returns whether they differ from
+// what it had.
+func (f *File) replaceLines(lines []string) bool {
+	if slices.Equal(lines, f.lines) {
+		return false
+	}
 	f.lines = lines
 	f.parse()
+	return true
 }
 
 // Write writes the file whole, after rec saves what it holds, or removes it
-// when it holds nothing but comments and blank lines. A file that is a symlink, as a dotfile manager
+// when it holds nothing but blank lines. A file that is a symlink, as a dotfile manager
 // may make it, is written or removed where the link points, keeping its
 // mode.
 func (f *File) Write(rec *history.Record) error {
@@ -147,7 +158,7 @@ func (f *File) Write(rec *history.Record) error {
 		return err
 	}
 	for _, l := range f.lines {
-		if _, _, ok := split(l); ok {
+		if strings.TrimSpace(l) != "" {
 			return paths.WriteAtomic(path, []byte(strings.Join(f.lines, "\n")+"\n"), mode)
 		}
 	}

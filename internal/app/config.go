@@ -187,19 +187,31 @@ func (s *Session) configChange(key, value string, inStateRepo bool) int {
 	if !wasSet {
 		before = ""
 	}
+	var rewrote bool
 	if value == "" {
-		f.Reset(key)
-	} else if err := f.Set(key, value); err != nil {
-		s.printError("'" + value + "' is not a " + key + ": " + err.Error())
-		return 1
+		rewrote = f.Reset(key)
+	} else {
+		var err error
+		if rewrote, err = f.Set(key, value); err != nil {
+			s.printError("'" + value + "' is not a " + key + ": " + err.Error())
+			return 1
+		}
 	}
-	if before != value {
+	if rewrote {
 		if err := f.Write(s.history); err != nil {
 			s.printError("could not write " + configName + ": " + err.Error())
 			return 1
 		}
 	}
-	s.println(changed(key, "on this Mac", "from this Mac", before, value) + "\n")
+	message := changed(key, "on this Mac", "from this Mac", before, value)
+	// Lines the value doesn't show: bad ones, repeats, or its own spelling.
+	if rewrote && before == value {
+		message = fmt.Sprintf("%s is already %s on this Mac. Rewrote its lines in %s.", key, value, configName)
+		if value == "" {
+			message = fmt.Sprintf("Removed %s's bad lines from this Mac.", key)
+		}
+	}
+	s.println(message + "\n")
 	status := s.printErr(s.printSettings(f, []string{key}, "Setting"))
 	for _, b := range f.Bad {
 		s.warn(badLine(b))
@@ -373,8 +385,8 @@ func (s *Session) checkDue(now time.Time) bool {
 	if f, err := localconfig.Read(s.configFile(), configSettings); err != nil {
 		s.configError = "could not read " + configName + ": " + err.Error()
 	} else {
-		if l, err := s.layersOf(f, "schedule"); err == nil || l.thisMac != "" {
-			value = l.inEffect()
+		if inEffect, err := s.settingInEffect(f, "schedule"); err == nil {
+			value = inEffect
 		}
 		var bad []string
 		for _, b := range f.Bad {
