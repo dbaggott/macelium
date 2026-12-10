@@ -164,7 +164,7 @@ func (s *Session) notification() (title, message string) {
 		return checkFailed, s.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log."
 	default:
 		secs, jobs, silent := sections(s.triageItems())
-		return "This Mac has drifted from your " + s.stateRepoName(), s.overview(secs, jobs, silent, 0) + "\nRun `macelium resolve`"
+		return "This Mac has drifted from " + s.stateRepoName(), s.overview(secs, jobs, silent, 0) + "\nRun `macelium resolve`"
 	}
 }
 

@@ -49,9 +49,9 @@ macelium refuses a state repo written to a newer contract than its own.
 - A drift check that finds nothing removes the notification Macelium posted
   before, which it has shown to be out of date. One that came from Script
   Editor, before notifications from Macelium were allowed, stays.
-  A check whose only failure is the state repo's fetch leaves them.
-- The drift notification is titled `This Mac has drifted from your <state
-  repo>`, and says what differs on one line and `Run \`macelium resolve\`` on
+  A check whose only failure is the state repo's fetch leaves it.
+- The drift notification is titled `This Mac has drifted from <state repo>`,
+  and says what differs on one line and `Run \`macelium resolve\`` on
   the next.
 
 ## 0.76.0

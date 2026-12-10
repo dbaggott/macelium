@@ -128,7 +128,7 @@ test_notify_on_drift_says_what_differs_and_to_run_resolve() {
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n M .c\n'
   run_due_notify
   assert_status 2
-  assert_notified "This Mac has drifted from your state" $'3 files differ · 1 macOS setting differs.\nRun `macelium resolve`'
+  assert_notified "This Mac has drifted from state" $'3 files differ · 1 macOS setting differs.\nRun `macelium resolve`'
 }
 
 test_notify_on_a_checkout_that_is_behind_says_by_how_much() {
@@ -141,5 +141,5 @@ test_notify_on_a_checkout_that_is_behind_says_by_how_much() {
   git -C "$state" reset -q --hard HEAD~2
   run_due_notify
   assert_status 2
-  assert_notified "This Mac has drifted from your state" "Behind $upstream by 2 commits."$'\nRun `macelium resolve`'
+  assert_notified "This Mac has drifted from state" "Behind $upstream by 2 commits."$'\nRun `macelium resolve`'
 }
