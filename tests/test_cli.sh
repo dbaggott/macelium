@@ -159,10 +159,12 @@ test_the_completion_completes_the_paths_the_history_has_a_record_of() {
   local run=$HOME/.local/state/macelium/history/2026-12-08-153012
   mkdir -p "$run"
   printf '{"command": "resolve", "started": "2026-12-08T15:30:12Z", "entries": [{"path": ".zshrc"}, {"path": ".gone"}, {"path": ".zshrc"}]}\n' >"$run/run.json"
-  [[ $(offers history restore '~/.z') == '~/.zshrc' && $(directive history restore '~/.z') == :4 ]] || fail "restore ~/.z: $(offers history restore '~/.z')"
-  [[ $(offers history local '' | paste -sd ' ' -) == '~/.gone ~/.zshrc' ]] || fail "local: $(offers history local '')"
-  [[ -z $(offers history local '~/x') && $(directive history local '~/x') == :0 ]] || fail "local ~/x: not left to the shell's path completion"
-  [[ $(offers history local "$HOME/.z") == "$HOME/.zshrc" ]] || fail "local \$HOME/.z: $(offers history local "$HOME/.z")"
+  # The shell's completion script expands a ~ before macelium sees it, so both
+  # forms come back, and the shell keeps the one its word matches.
+  [[ $(offers history restore "$HOME/.z") == $'~/.zshrc\n'"$HOME/.zshrc" && $(directive history restore "$HOME/.z") == :4 ]] ||
+    fail "restore ~/.z: $(offers history restore "$HOME/.z")"
+  [[ $(offers history local "$HOME/" | paste -sd ' ' -) == "~/.gone $HOME/.gone ~/.zshrc $HOME/.zshrc" ]] || fail "local ~/: $(offers history local "$HOME/")"
+  [[ -z $(offers history local "$HOME/x") && $(directive history local "$HOME/x") == :0 ]] || fail "local ~/x: not left to the shell's path completion"
   [[ -z $(offers history local .z) && $(directive history local .z) == :0 ]] || fail "local .z: not left to the shell's path completion"
   [[ -z $(offers history restore '~/.zshrc' '') ]] || fail "restore's run: $(offers history restore '~/.zshrc' '')"
 }

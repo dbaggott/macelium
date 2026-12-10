@@ -158,21 +158,21 @@ func recorded(runs []history.Run) []string {
 }
 
 // RecordedPaths returns the paths the history has a record of that start
-// with typed, written as typed is: from / or from ~. A relative path has
-// none.
+// with typed, written from ~ and from the home folder. The shell's completion
+// script expands a ~ before macelium sees it, so typed can't say which form
+// is on the command line, and the shell keeps the one that matches. A
+// relative path has none.
 func (s *Session) RecordedPaths(typed string) []string {
-	from := "~/"
-	switch {
-	case strings.HasPrefix(typed, "/"):
-		from = s.home + "/"
-	case typed != "" && !strings.HasPrefix(typed, "~"):
+	if typed != "" && !strings.HasPrefix(typed, "/") && !strings.HasPrefix(typed, "~") {
 		return nil
 	}
 	runs, _ := history.Runs(s.stateDir())
 	var matched []string
 	for _, rel := range recorded(runs) {
-		if path := from + rel; strings.HasPrefix(path, typed) {
-			matched = append(matched, path)
+		for _, path := range []string{"~/" + rel, s.home + "/" + rel} {
+			if strings.HasPrefix(path, typed) || strings.HasPrefix(path, s.tilde(typed)) {
+				matched = append(matched, path)
+			}
 		}
 	}
 	return matched
