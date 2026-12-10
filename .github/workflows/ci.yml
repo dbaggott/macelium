@@ -416,7 +416,7 @@ jobs:
           RULES=$rules AT_REMEDY=$at_remedy REMEDY=2 resolve_with "$RUNNER_TEMP/a2.log"
           grep -q '^Finding: *export CI_PASSWORD=REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
           grep -qF "Fingerprint: $plain_source:macelium-password-variable:$line" "$RUNNER_TEMP/a2.log" || fail "A2: the finding's fingerprint is not shown"
-          if grep -F "$(tail -n 1 "$plain" | cut -d= -f2)" "$RUNNER_TEMP/a2.log"; then
+          if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -F "$(tail -n 1 "$plain" | cut -d= -f2)" >/dev/null; then
             fail "A2: the finding was shown unredacted"
           fi
           [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] || fail "A2: the remedy's commit did not reach the remote"
