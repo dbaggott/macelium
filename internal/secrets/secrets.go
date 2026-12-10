@@ -67,14 +67,15 @@ func find(source sources.Source) ([]Finding, error) {
 	}
 	var found []Finding
 	_, err = s.Scan(context.Background(), source, func(f report.Finding) error {
-		f.Redact(100)
+		// Redacting masks the secret wherever it occurs, as in the path or
+		// the commit's ID, so only the line is taken from the redacted copy.
 		found = append(found, Finding{
 			Rule:   f.RuleID,
 			File:   f.Location.Path,
 			Commit: f.Attr(sources.AttrGitSHA),
 			First:  f.Location.StartLine,
 			Last:   f.Location.EndLine,
-			Line:   strings.TrimSpace(f.Match.Line),
+			Line:   strings.TrimSpace(f.RedactedCopy(100).Match.Line),
 		})
 		return nil
 	})

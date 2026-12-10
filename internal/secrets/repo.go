@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/run"
@@ -26,14 +27,24 @@ func Staged(root string) ([]Finding, error) {
 
 // Commits returns what look like secrets in what the commits revs select,
 // as git log takes them, add, passing over those the IgnoreFile in commit
-// or tree at names. A merge's own changes are not scanned: its parents'
-// commits hold what it brings.
+// or tree at names. A merge's own changes, as in resolving a conflict, are
+// not scanned, as gitleaks's were not. The log options override any config
+// that would leave out the root commit's patch or shorten a commit's ID.
 func Commits(root, at string, revs ...string) ([]Finding, error) {
-	args := append([]string{"log", "-p", "--pretty=medium", "--no-show-signature", "--diff-merges=off"}, patchOptions...)
+	args := append([]string{"log", "-p", "--root", "--pretty=medium", "--no-abbrev-commit", "--no-decorate", "--no-show-signature",
+		"--diff-merges=off"}, patchOptions...)
 	return inRepo(root, at+":", append(append(args, revs...), "--"))
 }
 
 func inRepo(root, ignoreAt string, gitArgs []string) ([]Finding, error) {
+	found, err := inRepoUnwrapped(root, ignoreAt, gitArgs)
+	if err != nil {
+		return nil, fmt.Errorf("could not scan %s for secrets: %w", root, err)
+	}
+	return found, nil
+}
+
+func inRepoUnwrapped(root, ignoreAt string, gitArgs []string) ([]Finding, error) {
 	ignored, err := ignoreList(root, ignoreAt)
 	if err != nil {
 		return nil, err

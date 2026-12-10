@@ -26,6 +26,8 @@ macelium refuses a state repo written to a newer contract than its own.
 - The guard hooks run `macelium guard-scan` in place of gitleaks, so a commit
   or push in the state repo's checkout is refused when macelium is not on
   `PATH`. Their version is 2, which `diff` reports and `resolve` reinstalls.
+  Until then the old hooks still run gitleaks, and refuse a commit or push
+  made by hand once gitleaks is uninstalled.
 - `.gitleaksignore` keeps gitleaks's fingerprints, `file:rule:line` or
   `commit:file:rule:line`, and `betterleaks:allow` and `gitleaks:allow` mark a
   line as no secret. The scans read the `.gitleaksignore` the commit holds,

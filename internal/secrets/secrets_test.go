@@ -1,6 +1,9 @@
 package secrets
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -79,5 +82,52 @@ diff --git a/home/dot_zshrc b/home/dot_zshrc
 	}
 	if strings.Contains(Report(found), "hunter2") {
 		t.Errorf("the report shows the secret:\n%s", Report(found))
+	}
+}
+
+// A commit's scan holds the root commit and full commit IDs whatever the
+// user's git config, and a secret short enough to be in the file's path
+// leaves the path and the ID as they are, so a fingerprint matches them.
+func TestCommitsLocateAShortSecretInTheRootCommit(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "gitconfig"))
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	git("config", "log.showRoot", "false")
+	git("config", "log.abbrevCommit", "true")
+	if err := os.MkdirAll(filepath.Join(root, "dev"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "dev", "rc"), []byte("export DB_PASSWORD=dev\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "dev/rc")
+	git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "root")
+	head := git("rev-parse", "HEAD")
+	found, err := Commits(root, "HEAD", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].File != "dev/rc" || found[0].Commit != head || found[0].Line != "export DB_PASSWORD=REDACTED" {
+		t.Fatalf("found %+v", found)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, IgnoreFile), []byte(head+":"+found[0].Fingerprint()+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("add", IgnoreFile)
+	if found, err := Staged(root); err != nil || len(found) != 0 {
+		t.Errorf("staged: %+v, %v", found, err)
+	}
+	git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "ignore")
+	if found, err := Commits(root, "HEAD", "HEAD"); err != nil || len(found) != 0 {
+		t.Errorf("with the commit's fingerprint ignored: %+v, %v", found, err)
 	}
 }

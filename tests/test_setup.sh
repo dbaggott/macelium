@@ -1178,7 +1178,7 @@ test_setup_guided_stops_when_the_scan_fails() {
   macelium-setup --init "$HOME/.local/share/macelium/macelium-state"
   run_tty '' me '' '' '' -- macelium-setup
   assert_status 1
-  assert_order "$out" "stopped: \`git diff --cached" "failed to parse --submodule option parameter: 'macelium-harness-scan-fails', so nothing was committed or pushed"
+  assert_order "$out" "stopped: could not scan $HOME/.local/share/macelium/macelium-state for secrets: \`git diff --cached" "failed to parse --submodule option parameter: 'macelium-harness-scan-fails', so nothing was committed or pushed"
   assert_not_contains "$out" "==> Committing"
   assert_not_contains "$STUB_LOG" "gh repo create"
 }
