@@ -33,7 +33,7 @@ PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
 here=$(dirname "$0")
 root=$(git rev-parse --show-toplevel) || exit
 if ! command -v macelium >/dev/null; then
-  echo "macelium-guard: macelium is not installed, or not on PATH, so the %[4]s is refused" >&2
+  echo "macelium-guard: macelium is not installed, or not on PATH, so the %[4]s is refused. To go on without its secret scan, delete macelium's pre-commit and pre-push hooks in $here." >&2
   exit 1
 fi
 
