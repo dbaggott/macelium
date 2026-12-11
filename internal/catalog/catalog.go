@@ -1,5 +1,6 @@
 // Package catalog is the macOS settings macelium notices without a settings
-// list declaring them, each with macOS's own default.
+// list declaring them, each with macOS's own default or marked as having none
+// to trust.
 package catalog
 
 import (

@@ -231,8 +231,9 @@ func (c *Component) export(currentHost bool, domain string) (settings.Domain, st
 }
 
 // inspectCatalog adds each catalog setting that neither list names and this
-// Mac has in effect at a value other than macOS's default, and records what
-// each would adopt. A domain that can't be read has none.
+// Mac has in effect at a value other than macOS's default, or at any value
+// when it has none, and records what each would adopt. A domain that can't be
+// read has none.
 func (c *Component) inspectCatalog(found *inventories) {
 	for _, e := range c.Catalog {
 		setting := e.Setting()

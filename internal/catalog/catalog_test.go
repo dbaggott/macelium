@@ -67,6 +67,8 @@ func TestEveryEntryHasTheReadingsItsDefaultNeeds(t *testing.T) {
 			readings := r[1:7]
 			if hardware[id] {
 				readings = r[1:8]
+			} else if r[7] != "" {
+				t.Errorf("%s: real Mac has %q, for a setting a VM presents", id, r[7])
 			}
 			for i, reading := range readings {
 				if reading != "unset" {
@@ -78,6 +80,9 @@ func TestEveryEntryHasTheReadingsItsDefaultNeeds(t *testing.T) {
 				if reading != "unset" && (reading == "" || e.Changed(at(e, e.Type, reading))) {
 					t.Errorf("%s: %s has %q, not the default %q", id, header[4+i], reading, e.Default)
 				}
+			}
+			if slices.ContainsFunc(r[4:8], func(f string) bool { return f != "" }) {
+				t.Errorf("%s has a default, and readings for one with none: %q", id, r[4:8])
 			}
 			if !strings.HasPrefix(r[8], "https://") {
 				t.Errorf("%s: source %q", id, r[8])
