@@ -18,18 +18,18 @@ assert_file() {
 
 # The header of what config get prints for each setting, with no state repo
 # and with one named state.
-schedule_header='Setting    In effect   This Mac   State repo   Default'
-days_header='Setting        In effect   This Mac   State repo   Default'
-days_header_state='Setting        In effect   This Mac   state   Default'
+schedule_header='Setting    Current    This Mac   State repo   Default'
+days_header='Setting        Current   This Mac   State repo   Default'
+days_header_state='Setting        Current   This Mac   state   Default'
 
 test_config_lists_the_settings_in_each_place_the_lists_and_the_locations() {
   run config
   assert_status 0
   local want
   IFS= read -r -d '' want <<'TEXT'
-Settings         In effect   This Mac   State repo   Default
-  schedule       every 4h    –          –            every 4h
-  history-days   180         –          –            180
+Settings         Current    This Mac   State repo   Default
+  schedule       every 4h   –          –            every 4h
+  history-days   180        –          –            180
 
   Set on this Mac   macelium config set <setting> <value>
   Remove a value    macelium config unset <setting>
@@ -47,17 +47,17 @@ TEXT
   [[ $(cat "$out") == "${want%$'\n'}" ]] || fail "config: $(cat "$out")"
   run config get history-days
   assert_status 0
-  [[ $(cat "$out") == "$days_header"$'\nhistory-days   180         –          –            180' ]] || fail "config get history-days: $(cat "$out")"
+  [[ $(cat "$out") == "$days_header"$'\nhistory-days   180       –          –            180' ]] || fail "config get history-days: $(cat "$out")"
   run config get schedule
   assert_status 0
-  [[ $(cat "$out") == "$schedule_header"$'\nschedule   every 4h    –          –            every 4h' ]] || fail "config get schedule: $(cat "$out")"
+  [[ $(cat "$out") == "$schedule_header"$'\nschedule   every 4h   –          –            every 4h' ]] || fail "config get schedule: $(cat "$out")"
   [[ ! -e $(config_file) ]] || fail "reading wrote the file"
 }
 
 test_config_sets_and_unsets_the_schedule_keeping_other_lines() {
   run config set schedule every 2h
   assert_status 0
-  [[ $(cat "$out") == "Set schedule on this Mac to every 2h."$'\n\n'"$schedule_header"$'\nschedule   every 2h    every 2h   –            every 4h' ]] || fail "set: $(cat "$out")"
+  [[ $(cat "$out") == "Set schedule on this Mac to every 2h."$'\n\n'"$schedule_header"$'\nschedule   every 2h   every 2h   –            every 4h' ]] || fail "set: $(cat "$out")"
   assert_not_contains "$out" "macelium history"
   assert_file "$(config_file)" "schedule every 2h"
 
@@ -73,7 +73,7 @@ test_config_sets_and_unsets_the_schedule_keeping_other_lines() {
   run config unset schedule
   assert_status 0
   assert_contains "$out" "Removed schedule from this Mac (was daily 9)."
-  assert_contains "$out" "$schedule_header"$'\nschedule   every 4h    –          –            every 4h'
+  assert_contains "$out" "$schedule_header"$'\nschedule   every 4h   –          –            every 4h'
   assert_file "$(config_file)" $'# mine\n\n# end'
   run config unset schedule
   assert_status 0
@@ -141,7 +141,7 @@ test_config_reports_bad_lines_and_a_write_fixes_the_schedules() {
   printf 'scheduel every 2h\nschedule every 99h\nschedule daily 9\nschedule every 1h\n' >"$(config_file)"
   run config
   assert_status 1
-  assert_contains "$out" "  schedule       daily 9     daily 9    –            every 4h"
+  assert_contains "$out" "  schedule       daily 9   daily 9    –            every 4h"
   assert_order "$err" \
     'macelium config: ~/.config/macelium/config line 1: "scheduel every 2h" is not a setting' \
     'macelium config: ~/.config/macelium/config line 2: "schedule every 99h" is not a schedule: every takes <N>h, N from 1 to 24' \
@@ -367,30 +367,30 @@ test_config_set_state_repo_commits_and_pushes_macelium_conf_and_this_macs_value_
   assert_status 0
   assert_contains "$out" "Set history-days in state to 90."
   assert_not_contains "$out" "contract"
-  assert_contains "$out" "$days_header_state"$'\nhistory-days   90          –          90      180'
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   90        –          90      180'
   [[ $(pushed_manifest) == $'contract 2\nhistory-days 90' ]] || fail "pushed: $(pushed_manifest)"
   [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "macelium: set history-days to 90" ]] || fail "commit: $(git --git-dir="$sandbox/state.git" log -1 --format=%s)"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "status: $(git -C "$state" status --porcelain)"
   run config get history-days
-  [[ $(cat "$out") == "$days_header_state"$'\nhistory-days   90          –          90      180' ]] || fail "config get history-days: $(cat "$out")"
+  [[ $(cat "$out") == "$days_header_state"$'\nhistory-days   90        –          90      180' ]] || fail "config get history-days: $(cat "$out")"
 
   run config set history-days 400
   assert_status 0
-  assert_contains "$out" "$days_header_state"$'\nhistory-days   400         400        90      180'
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   400       400        90      180'
   run config set --state-repo history-days 30
   assert_status 0
   assert_contains "$out" "Changed history-days in state from 90 to 30."
   assert_not_contains "$out" "contract"
-  assert_contains "$out" "$days_header_state"$'\nhistory-days   400         400        30      180'
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   400       400        30      180'
   assert_contains "$out" 'This Mac'"'"'s 400 is in effect. To use state'"'"'s 30, run `macelium config unset history-days`.'
   [[ $(pushed_manifest) == $'contract 2\nhistory-days 30' ]] || fail "pushed: $(pushed_manifest)"
 
   run config unset history-days
-  assert_contains "$out" "$days_header_state"$'\nhistory-days   30          –          30      180'
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   30        –          30      180'
   run config unset history-days --state-repo
   assert_status 0
   assert_contains "$out" "Removed history-days from state (was 30)."
-  assert_contains "$out" "$days_header_state"$'\nhistory-days   180         –          –       180'
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   180       –          –       180'
   [[ $(pushed_manifest) == 'contract 2' ]] || fail "pushed: $(pushed_manifest)"
   [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "macelium: remove history-days" ]] || fail "commit: $(git --git-dir="$sandbox/state.git" log -1 --format=%s)"
   local commits
@@ -431,7 +431,7 @@ test_config_lists_the_state_repos_settings_and_its_checkout() {
   printf 'contract 2\nschedule daily 9\n' >"$state/macelium.conf"
   run config
   assert_status 0
-  assert_contains "$out" "  schedule       daily 9     –          daily 9   every 4h"
+  assert_contains "$out" "  schedule       daily 9   –          daily 9   every 4h"
   assert_contains "$out" "  Set in state      macelium config set <setting> <value> --state-repo"
   assert_contains "$out" "  State repo checkout   $state"
 }
@@ -441,7 +441,7 @@ test_config_says_when_the_state_repos_settings_cannot_be_read() {
   chezmoi_config "$state"
   run config
   assert_status 1
-  assert_contains "$out" "  history-days   unknown     –          unknown"
+  assert_contains "$out" "  history-days   unknown   –          unknown"
   [[ $(grep -c "upgrade macelium" "$err") == 1 ]] || fail "stderr: $(cat "$err")"
   run config get history-days
   assert_status 1
