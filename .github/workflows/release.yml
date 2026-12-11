@@ -1,6 +1,7 @@
 name: release
 
-# A merge to main that changes VERSION IS a release: this workflow tags the
+# A merge to main that changes VERSION, which only release-pr.yml's release PR
+# does, IS a release: this workflow tags the
 # commit v<VERSION>, GoReleaser builds the macOS binaries and publishes a
 # GitHub Release with them and install.sh attached (.goreleaser.yaml), and
 # the workflow writes the Homebrew tap's formula, which installs the
