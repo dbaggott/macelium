@@ -126,7 +126,7 @@ Options:
   -h, --help  Show this help
 `,
 	"config": `Show macelium's settings, and change them. With no command, list each
-setting's value in effect and its value on this Mac, in the state repo and
+setting's current value and its value on this Mac, in the state repo and
 by default, then what the catalog adds and this Mac ignores, and where
 macelium keeps things, which nothing changes. A bad line in this Mac's
 settings file is reported, and exits 1.
@@ -153,7 +153,7 @@ Settings:
 Options:
   -h, --help  Show this help
 `,
-	"config get": `Show <setting>'s value in effect, and its value on this Mac, in the state
+	"config get": `Show <setting>'s current value, and its value on this Mac, in the state
 repo and by default. A bad line in this Mac's settings file is reported,
 and exits 1.
 
@@ -191,7 +191,7 @@ Options:
   -h, --help  Show this help
 `,
 	"config catalog": `List the files macelium looks for, to offer those the state repo lacks:
-the ones you added, and the built-in ones.
+the ones you added, and the default ones.
 
   macelium config catalog add <path>      Add a file to the catalog, and stop
                                           ignoring it on this Mac

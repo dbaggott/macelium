@@ -323,11 +323,11 @@ func indented(lines []string) []string {
 }
 
 // printSettings prints keys' settings as a table, heading the first column
-// with heading: each one's value in effect, on this Mac, in the state repo
+// with heading: each one's current value, on this Mac, in the state repo
 // and by default. It returns why the state repo's settings can't be
 // read, if they can't.
 func (s *Session) printSettings(f *localconfig.File, keys []string, heading string) error {
-	rows := [][]string{{heading, "In effect", "This Mac", s.stateRepoColumn(), "Default"}}
+	rows := [][]string{{heading, "Current", "This Mac", s.stateRepoColumn(), "Default"}}
 	indent := ""
 	if len(keys) > 1 {
 		indent = "  "

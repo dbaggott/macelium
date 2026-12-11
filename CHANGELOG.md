@@ -15,6 +15,14 @@ macelium refuses a state repo written to a newer contract than its own.
 - **2**: contract 1, and the manifest's settings, a `<setting> <value>`
   declaration each, for `schedule` and `history-days`.
 
+## 0.81.1
+
+- `macelium config catalog` starts with what the catalog is and how to add to
+  it, sets its lists apart with a blank line, and calls the built-in files
+  `Default`, as `macelium config` calls macelium's own values.
+- `macelium config` heads the column of each setting's value in use `Current`,
+  in place of `In effect`.
+
 ## 0.81.0
 
 - `macelium config catalog`, and its `add` and `remove`, offer to upgrade

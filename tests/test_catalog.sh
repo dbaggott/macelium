@@ -69,12 +69,12 @@ test_catalog_lists_the_users_files_then_the_built_in_ones() {
   catalog_mac
   run config catalog
   assert_status 0
-  [[ $(head -n 1 "$out") == "Built in:" ]] || fail "it does not start at the built-in files"
+  [[ $(head -n 5 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in\nresolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nDefault:' ]] || fail "it does not start at the default files"
   assert_order "$out" "  Bash                 ~/.bashrc, ~/.bash_profile" "  Ghostty   "
   from_repo .macelium-catalog $'# c\n\nadded ~/bin/backup.sh\nremoved ~/.gone\nadded ~/.zshrc\n'
   run config catalog
   assert_status 0
-  [[ $(head -n 3 "$out") == $'Added by you:\n  ~/bin/backup.sh\nBuilt in:' ]] || fail "the user's files"
+  [[ $(head -n 8 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in\nresolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nAdded by you:\n  ~/bin/backup.sh\n\nDefault:' ]] || fail "the user's files"
   run config
   assert_status 0
   assert_contains "$out" $'What macelium tracks\n  catalog   1 added in state\n  ignored   0 on this Mac\n\n  Show or change   macelium config catalog|ignored\n'
@@ -307,7 +307,7 @@ test_catalog_without_a_state_repo() {
   assert_not_contains "$out" "catalog"
   run config catalog
   assert_status 0
-  [[ $(head -n 1 "$out") == "Built in:" ]] || fail "it does not start at the built-in files"
+  [[ $(head -n 5 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in\nresolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nDefault:' ]] || fail "it does not start at the default files"
   local change
   for change in add remove; do
     run config catalog "$change" "~/.foo"

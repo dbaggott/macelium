@@ -15,6 +15,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/repo"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/staterepo"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // catalogWord is config's command that shows the catalog, or, with addWord or
@@ -104,7 +105,8 @@ func (s *Session) printFailure(err error) int {
 	return 1
 }
 
-// printCatalog prints the files the user added, then the built-in ones by app.
+// printCatalog prints what the catalog is, the files the user added, then the
+// default ones by app.
 // argv is the command that printed it, which a self-upgrade runs again.
 func (s *Session) printCatalog(argv []string) int {
 	list, _, err := s.userList()
@@ -115,10 +117,12 @@ func (s *Session) printCatalog(argv []string) int {
 		s.printError(err.Error())
 		return 1
 	}
+	s.println("The catalog is what macelium looks for when it inventories your Mac in\nresolve. Add to it, or remove what you added, with:")
+	s.println(s.ui().Paint("  macelium config catalog add|remove <path>", ui.Dim))
 	if added := list.Added(); len(added) > 0 {
-		s.println("Added by you:\n  " + strings.Join(fromHome(added), "\n  "))
+		s.println("\nAdded by you:\n  " + strings.Join(fromHome(added), "\n  "))
 	}
-	s.println("Built in:")
+	s.println("\nDefault:")
 	var rows [][]string
 	for _, a := range dotfiles.BuiltIn() {
 		rows = append(rows, []string{a.Name, strings.Join(fromHome(a.Files), ", ")})
