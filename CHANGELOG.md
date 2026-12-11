@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 0.82.1 — 2026-12-11
+
+- A release's GitHub Release notes are now its `CHANGELOG.md` section, rather than a generated list of pull requests.
+
 ## 0.82.0
 
 - `diff` and `resolve` offer macOS settings whose default macelium can't
