@@ -19,8 +19,12 @@ type Entry struct {
 	CurrentHost       bool
 	Domain, Key, Type string
 	Default           string
-	Category          string
-	Description       string
+	// NoDefault is a setting whose default can't be trusted, and that macOS
+	// doesn't write by itself, so being set is what makes it changed. Default
+	// is then "".
+	NoDefault   bool
+	Category    string
+	Description string
 	// Names are the words shown for values that are codes. A value with none
 	// is shown as it is.
 	Names map[string]string
@@ -73,14 +77,19 @@ func (e Entry) InEffect(entries []Entry, d settings.Domain) bool {
 }
 
 // Changed reports whether current, this Mac's value of the setting as
-// Setting.Current gives it, differs from macOS's default. A value of another
-// type that macOS reads the same, such as 1 or YES for true, is the same.
+// Setting.Current gives it, differs from macOS's default, which is always
+// so with no default. A value of another type that macOS reads the same,
+// such as 1 or YES for true, is the same.
 func (e Entry) Changed(current settings.Setting) bool {
-	return e.normal(current) != e.normal(e.Setting())
+	return e.NoDefault || e.normal(current) != e.normal(e.Setting())
 }
 
-// Summary returns the entry with this Mac's value and macOS's default.
+// Summary returns the entry with this Mac's value and macOS's default, if
+// it has one.
 func (e Entry) Summary(current settings.Setting) string {
+	if e.NoDefault {
+		return e.Description + ": " + e.Shown(current)
+	}
 	return e.Description + ": " + e.Shown(current) + " (macOS default: " + e.Shown(e.Setting()) + ")"
 }
 

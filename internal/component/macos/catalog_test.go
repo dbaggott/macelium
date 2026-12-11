@@ -77,6 +77,37 @@ func TestACatalogSettingIsAnItemOnlyWhenChangedAndNamedByNoList(t *testing.T) {
 	}
 }
 
+func TestACatalogSettingWithNoDefaultIsAnItemWheneverSetAndNamedByNoList(t *testing.T) {
+	const size = "<key>size</key><integer>36</integer>"
+	for _, tc := range []struct {
+		name, user, shared, ignored string
+		want                        bool
+	}{
+		{"set", size, "", "", true},
+		{"unset", "", "", "", false},
+		{"declared by the state repo", size, "setting com.example.d size int 36\n", "", false},
+		{"ignored", size, "", "macos:com.example.d:size", false},
+	} {
+		c, env := catalogComponent(t, tc.user, "", tc.shared)
+		c.Catalog = []catalog.Entry{{Domain: "com.example.d", Key: "size", Type: "int", NoDefault: true, Description: "Dock size"}}
+		componenttest.Write(t, ignored.File(env.Home), tc.ignored)
+		c.Check(env, false)
+		if !tc.want {
+			if c.macos.Result != component.Clean {
+				t.Errorf("%s: check %+v", tc.name, c.macos)
+			}
+			continue
+		}
+		if len(c.macos.Items) != 1 {
+			t.Errorf("%s: check %+v", tc.name, c.macos)
+			continue
+		}
+		if item := c.macos.Items[0]; item.Kind != component.Unlisted || item.Summary != "Dock size: 36" || item.Current != "36" {
+			t.Errorf("%s: item %+v", tc.name, item)
+		}
+	}
+}
+
 func TestAPerHostCatalogSettingIsReadAndWrittenAsPerHost(t *testing.T) {
 	c, env := catalogComponent(t, "", barOn, "")
 	c.Check(env, false)
