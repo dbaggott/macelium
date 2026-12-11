@@ -15,6 +15,8 @@ macelium refuses a state repo written to a newer contract than its own.
 - **2**: contract 1, and the manifest's settings, a `<setting> <value>`
   declaration each, for `schedule` and `history-days`.
 
+<!-- releases below -->
+
 ## 0.82.0
 
 - `diff` and `resolve` offer macOS settings whose default macelium can't
