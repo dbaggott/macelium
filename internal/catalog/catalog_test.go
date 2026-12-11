@@ -16,14 +16,14 @@ func at(e Entry, typ, value string) settings.Setting {
 	return s
 }
 
-func TestEveryDefaultHasASourceAndAnAgreeingReadingPerRelease(t *testing.T) {
+func TestEveryEntryHasTheReadingsItsDefaultNeeds(t *testing.T) {
 	data, err := os.ReadFile("testdata/defaults.tsv")
 	if err != nil {
 		t.Fatal(err)
 	}
 	records := map[string][]string{}
 	var header []string
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+	for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
 		fields := strings.Split(line, "\t")
 		switch {
 		case strings.HasPrefix(line, "#"):
@@ -35,8 +35,15 @@ func TestEveryDefaultHasASourceAndAnAgreeingReadingPerRelease(t *testing.T) {
 			records[strings.Join(fields[:3], " ")] = fields[3:]
 		}
 	}
-	if want := []string{"host", "domain", "key", "default", "macOS 15", "macOS 26", "macOS 27", "source"}; !slices.Equal(header, want) {
+	if want := []string{"host", "domain", "key", "default", "macOS 15", "macOS 26", "macOS 27",
+		"macOS 15 in use", "macOS 26 in use", "macOS 27 in use", "real Mac", "source"}; !slices.Equal(header, want) {
 		t.Fatalf("header %q, want %q", header, want)
+	}
+	// Settings of hardware a VM may not present.
+	hardware := map[string]bool{
+		"user NSGlobalDomain com.apple.mouse.scaling":    true,
+		"user NSGlobalDomain com.apple.trackpad.scaling": true,
+		"user com.apple.HIToolbox AppleFnUsageType":      true,
 	}
 	for _, e := range Entries {
 		host := "user"
@@ -53,13 +60,33 @@ func TestEveryDefaultHasASourceAndAnAgreeingReadingPerRelease(t *testing.T) {
 		if r[0] != e.Default {
 			t.Errorf("%s: default %q, recorded %q", id, e.Default, r[0])
 		}
-		for i, reading := range r[1:4] {
-			if reading != "unset" && (reading == "" || e.Changed(at(e, e.Type, reading))) {
-				t.Errorf("%s: %s has %q, not the default %q", id, header[4+i], reading, e.Default)
+		if e.NoDefault {
+			if e.Default != "" {
+				t.Errorf("%s has no default, and default %q", id, e.Default)
 			}
-		}
-		if !strings.HasPrefix(r[4], "https://") {
-			t.Errorf("%s: source %q", id, r[4])
+			readings := r[1:7]
+			if hardware[id] {
+				readings = r[1:8]
+			} else if r[7] != "" {
+				t.Errorf("%s: real Mac has %q, for a setting a VM presents", id, r[7])
+			}
+			for i, reading := range readings {
+				if reading != "unset" {
+					t.Errorf("%s has no default, and %s has %q, not unset", id, header[4+i], reading)
+				}
+			}
+		} else {
+			for i, reading := range r[1:4] {
+				if reading != "unset" && (reading == "" || e.Changed(at(e, e.Type, reading))) {
+					t.Errorf("%s: %s has %q, not the default %q", id, header[4+i], reading, e.Default)
+				}
+			}
+			if slices.ContainsFunc(r[4:8], func(f string) bool { return f != "" }) {
+				t.Errorf("%s has a default, and readings for one with none: %q", id, r[4:8])
+			}
+			if !strings.HasPrefix(r[8], "https://") {
+				t.Errorf("%s: source %q", id, r[8])
+			}
 		}
 		if e.Description == "" || e.Category == "" || strings.Contains(e.Description, "\n") {
 			t.Errorf("%s: description %q, category %q", id, e.Description, e.Category)
@@ -78,6 +105,9 @@ func TestChangedTakesEachWayToWriteTheDefault(t *testing.T) {
 	view := Entry{Type: "string", Default: "icnv", Description: "View", Names: map[string]string{"icnv": "icons", "Nlsv": "list"}}
 	level := Entry{Type: "int", Default: "1", Description: "Level", Names: map[string]string{"1": "medium", "2": "firm"}}
 	none := Entry{Type: "string", Description: "Path"}
+	rate := Entry{Type: "int", NoDefault: true, Description: "Rate"}
+	fn := Entry{Type: "int", NoDefault: true, Description: "Fn key", Names: map[string]string{"0": "nothing", "2": "emoji"}}
+	beep := Entry{Type: "bool", NoDefault: true, Description: "Beep"}
 	for _, tc := range []struct {
 		e          Entry
 		typ, value string
@@ -102,6 +132,11 @@ func TestChangedTakesEachWayToWriteTheDefault(t *testing.T) {
 		{level, "float", "2", "Level: firm (macOS default: medium)"},
 		{none, "string", "", ""},
 		{none, "string", "x", "Path: x (macOS default: none)"},
+		{rate, "int", "2", "Rate: 2"},
+		{rate, "float", "0.5", "Rate: 0.5"},
+		{fn, "int", "0", "Fn key: nothing"},
+		{fn, "float", "2", "Fn key: emoji"},
+		{beep, "int", "0", "Beep: off"},
 	} {
 		current := at(tc.e, tc.typ, tc.value)
 		if got := tc.e.Changed(current); got != (tc.summary != "") {

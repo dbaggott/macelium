@@ -7,7 +7,9 @@ package catalog
 // testdata/defaults.tsv records how each default was checked. A key that
 // could not be, or whose default differs between the macOS releases there,
 // is left out, as is a sandboxed app's, which takes Full Disk Access to
-// read.
+// read. A key whose default can't be trusted has no default (NoDefault) when
+// the readings recorded there show macOS doesn't write it by itself, and is
+// left out otherwise.
 var Entries = []Entry{
 	{Domain: "com.apple.finder", Key: "ShowPathbar", Type: "bool", Default: "false", Category: "Finder",
 		Description: "Show the path bar in Finder"},
@@ -80,6 +82,12 @@ var Entries = []Entry{
 		Description: "Show only open apps in the Dock"},
 	{Domain: "com.apple.dock", Key: "scroll-to-open", Type: "bool", Default: "false", Category: "Dock",
 		Description: "Scroll up on a Dock icon to show its windows"},
+	{Domain: "com.apple.dock", Key: "tilesize", Type: "int", NoDefault: true, Category: "Dock",
+		Description: "Dock size"},
+	{Domain: "com.apple.dock", Key: "autohide-delay", Type: "float", NoDefault: true, Category: "Dock",
+		Description: "Dock auto-hide delay"},
+	{Domain: "com.apple.dock", Key: "autohide-time-modifier", Type: "float", NoDefault: true, Category: "Dock",
+		Description: "Dock auto-hide speed"},
 	{Domain: "com.apple.dock", Key: "mru-spaces", Type: "bool", Default: "true", Category: "Mission Control",
 		Description: "Rearrange Spaces by most recent use"},
 	{Domain: "com.apple.dock", Key: "expose-group-apps", Type: "bool", Default: "false", Category: "Mission Control",
@@ -103,6 +111,10 @@ var Entries = []Entry{
 		Names:       map[string]string{"fullscreen": "in full screen", "manual": "never"}},
 	{Domain: "NSGlobalDomain", Key: "NSWindowShouldDragOnGesture", Type: "bool", Default: "false", Category: "Windows",
 		Description: "Move a window by dragging anywhere on it with ⌃⌘"},
+	{Domain: "NSGlobalDomain", Key: "NSQuitAlwaysKeepsWindows", Type: "bool", NoDefault: true, Category: "Windows",
+		Description: "Keep windows when quitting an app"},
+	{Domain: "NSGlobalDomain", Key: "NSCloseAlwaysConfirmsChanges", Type: "bool", NoDefault: true, Category: "Windows",
+		Description: "Ask to keep changes when closing documents"},
 	{Domain: "NSGlobalDomain", Key: "com.apple.keyboard.fnState", Type: "bool", Default: "false", Category: "Keyboard",
 		Description: "Use F1, F2 and so on as standard function keys"},
 	{Domain: "NSGlobalDomain", Key: "ApplePressAndHoldEnabled", Type: "bool", Default: "true", Category: "Keyboard",
@@ -122,6 +134,13 @@ var Entries = []Entry{
 		Description: "Use smart quotes"},
 	{Domain: "NSGlobalDomain", Key: "NSAutomaticDashSubstitutionEnabled", Type: "bool", Default: "true", Category: "Keyboard",
 		Description: "Use smart dashes"},
+	{Domain: "NSGlobalDomain", Key: "KeyRepeat", Type: "int", NoDefault: true, Category: "Keyboard",
+		Description: "Key repeat rate"},
+	{Domain: "NSGlobalDomain", Key: "InitialKeyRepeat", Type: "int", NoDefault: true, Category: "Keyboard",
+		Description: "Delay until repeat"},
+	{Domain: "com.apple.HIToolbox", Key: "AppleFnUsageType", Type: "int", NoDefault: true, Category: "Keyboard",
+		Description: "What the Fn key does",
+		Names:       map[string]string{"0": "nothing", "1": "change the input source", "2": "show emoji and symbols", "3": "start dictation"}},
 	{Domain: "NSGlobalDomain", Key: "com.apple.swipescrolldirection", Type: "bool", Default: "true", Category: "Trackpad and mouse",
 		Description: "Natural scrolling"},
 	{Domain: "NSGlobalDomain", Key: "AppleEnableSwipeNavigateWithScrolls", Type: "bool", Default: "true", Category: "Trackpad and mouse",
@@ -139,6 +158,10 @@ var Entries = []Entry{
 	{Domain: "com.apple.AppleMultitouchTrackpad", Key: "FirstClickThreshold", Type: "int", Default: "1", Category: "Trackpad and mouse",
 		Description: "Trackpad click pressure",
 		Names:       map[string]string{"0": "light", "1": "medium", "2": "firm"}},
+	{Domain: "NSGlobalDomain", Key: "com.apple.mouse.scaling", Type: "float", NoDefault: true, Category: "Trackpad and mouse",
+		Description: "Mouse speed"},
+	{Domain: "NSGlobalDomain", Key: "com.apple.trackpad.scaling", Type: "float", NoDefault: true, Category: "Trackpad and mouse",
+		Description: "Trackpad speed"},
 	{Domain: "com.apple.screencapture", Key: "location", Type: "string", Default: "~/Desktop", Category: "Screenshots",
 		Description: "Folder screenshots are saved in"},
 	{Domain: "com.apple.screencapture", Key: "type", Type: "string", Default: "png", Category: "Screenshots",
@@ -161,4 +184,12 @@ var Entries = []Entry{
 		Description: "Flash the time separators in the menu bar clock"},
 	{Domain: "com.apple.TimeMachine", Key: "DoNotOfferNewDisksForBackup", Type: "bool", Default: "false", Category: "System",
 		Description: "Stop Time Machine offering new disks for backup"},
+	{Domain: "NSGlobalDomain", Key: "NSTableViewDefaultSizeMode", Type: "int", NoDefault: true, Category: "System",
+		Description: "Sidebar icon size",
+		Names:       map[string]string{"1": "small", "2": "medium", "3": "large"}},
+	{Domain: "NSGlobalDomain", Key: "AppleShowScrollBars", Type: "string", NoDefault: true, Category: "System",
+		Description: "Show scroll bars",
+		Names:       map[string]string{"Automatic": "automatically", "WhenScrolling": "when scrolling", "Always": "always"}},
+	{Domain: "NSGlobalDomain", Key: "com.apple.sound.beep.feedback", Type: "bool", NoDefault: true, Category: "System",
+		Description: "Sound when the volume changes"},
 }
