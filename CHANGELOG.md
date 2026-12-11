@@ -15,6 +15,14 @@ macelium refuses a state repo written to a newer contract than its own.
 - **2**: contract 1, and the manifest's settings, a `<setting> <value>`
   declaration each, for `schedule` and `history-days`.
 
+## 0.81.0
+
+- `macelium config catalog`, and its `add` and `remove`, offer to upgrade
+  macelium when the state repo is written to a newer contract, as `resolve`
+  does, then run the same command again, where they only said to upgrade.
+  `add` and `remove` make the offer too when the newer contract arrives with
+  the pull. Without a terminal, they refuse as before.
+
 ## 0.80.1
 
 - `macelium config` calls macelium's own value of a setting `Default`, in

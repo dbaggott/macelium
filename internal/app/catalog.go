@@ -53,11 +53,15 @@ func (s *Session) CatalogEntries(typed string) []string {
 }
 
 // configCatalog runs `macelium config catalog` with args, and returns its exit
-// status.
+// status. On a state repo written to a newer contract, it offers the upgrade
+// that reads it, after which the upgraded macelium runs the command as typed.
 func (s *Session) configCatalog(args []string) int {
+	// cobra drops a `--` from args, which os.Args keeps.
+	argv := os.Args[1:]
+	s.upgradedFrom()
 	switch {
 	case len(args) == 0:
-		return s.printCatalog()
+		return s.printCatalog(argv)
 	case args[0] != addWord && args[0] != removeWord:
 		s.printError("unknown command '" + args[0] + "': catalog takes add <path> or remove <path>")
 		return 1
@@ -67,8 +71,7 @@ func (s *Session) configCatalog(args []string) int {
 	}
 	s.findCheckout()
 	if s.manifestFailed {
-		s.printError(s.repoDetail)
-		return 1
+		return s.refuseManifest(argv)
 	}
 	if s.repo == "" {
 		return s.refuseMissingCheckout()
@@ -81,6 +84,10 @@ func (s *Session) configCatalog(args []string) int {
 		change = s.removeFromCatalog
 	}
 	if err := change(args[1]); err != nil {
+		// The manifest refused only once the pull brought a newer one.
+		if s.manifestFailed {
+			return s.refuseManifest(argv)
+		}
 		return s.printFailure(err)
 	}
 	return 0
@@ -98,9 +105,13 @@ func (s *Session) printFailure(err error) int {
 }
 
 // printCatalog prints the files the user added, then the built-in ones by app.
-func (s *Session) printCatalog() int {
+// argv is the command that printed it, which a self-upgrade runs again.
+func (s *Session) printCatalog(argv []string) int {
 	list, _, err := s.userList()
-	if err != nil {
+	switch {
+	case err != nil && s.manifestFailed:
+		return s.refuseManifest(argv)
+	case err != nil:
 		s.printError(err.Error())
 		return 1
 	}
