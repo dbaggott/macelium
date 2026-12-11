@@ -30,6 +30,7 @@ for attempt in 1 2 3 4; do
   sleep 10
 done
 brew install "$1"
+echo "installed: $(brew list --versions macelium)"
 brew test macelium
 brew services start macelium
 
