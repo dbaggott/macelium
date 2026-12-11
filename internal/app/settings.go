@@ -12,15 +12,6 @@ import (
 	"github.com/dbaggott/macelium/internal/localconfig"
 )
 
-// A setting's value is this Mac's, from its settings file, else the state
-// repo's, from macelium.conf, else the setting's default. These are where a
-// value comes from, as config shows it.
-const (
-	fromThisMac   = "this Mac"
-	fromStateRepo = "state repo"
-	fromDefault   = "default"
-)
-
 const historyDaysKey = "history-days"
 
 // findSetting returns the setting of configSettings with key, if there is one.
@@ -33,7 +24,8 @@ func findSetting(key string) (localconfig.Setting, bool) {
 	return localconfig.Setting{}, false
 }
 
-func settingKeys() []string {
+// SettingKeys returns macelium's settings, in the order config lists them.
+func SettingKeys() []string {
 	keys := make([]string, len(configSettings))
 	for i, s := range configSettings {
 		keys[i] = s.Key
@@ -79,21 +71,60 @@ func (s *Session) readSharedSettings() (map[string]string, error) {
 	return m.settings, nil
 }
 
-// settingIn returns key's value and where it comes from, with f this Mac's
-// settings file.
-func (s *Session) settingIn(f *localconfig.File, key string) (value, from string, err error) {
-	value, set := f.Get(key)
-	if set {
-		return value, fromThisMac, nil
+// settingLayers is a setting's value in each place that can set it: this
+// Mac's settings file, the state repo's macelium.conf, and macelium itself.
+// "" is a place that doesn't set it.
+type settingLayers struct {
+	thisMac, stateRepo, builtIn string
+	// The state repo's settings can't be read.
+	unreadable bool
+}
+
+// unknown is a value config can't tell.
+const unknown = "unknown"
+
+// inEffect is the value macelium goes by: this Mac's, else the state
+// repo's, else its own.
+func (l settingLayers) inEffect() string {
+	switch {
+	case l.thisMac != "":
+		return l.thisMac
+	case l.unreadable:
+		return unknown
+	case l.stateRepo != "":
+		return l.stateRepo
+	}
+	return l.builtIn
+}
+
+// layersOf returns key's value in each place, with f this Mac's
+// settings file, and why the state repo's settings can't be read, if they
+// can't.
+func (s *Session) layersOf(f *localconfig.File, key string) (settingLayers, error) {
+	var l settingLayers
+	setting, _ := findSetting(key)
+	l.builtIn = setting.Default
+	if value, set := f.Get(key); set {
+		l.thisMac = value
 	}
 	shared, err := s.sharedSettings()
 	if err != nil {
-		return "", "", err
+		l.stateRepo, l.unreadable = unknown, true
+		return l, err
 	}
-	if v, ok := shared[key]; ok {
-		return v, fromStateRepo, nil
+	l.stateRepo = shared[key]
+	return l, nil
+}
+
+// settingInEffect returns the value macelium goes by for key, with f this
+// Mac's settings file, reading the state repo's settings only when this Mac
+// doesn't set it, or why they can't be read.
+func (s *Session) settingInEffect(f *localconfig.File, key string) (string, error) {
+	if value, set := f.Get(key); set {
+		return value, nil
 	}
-	return value, fromDefault, nil
+	l, err := s.layersOf(f, key)
+	return l.inEffect(), err
 }
 
 // historyDays returns how many days copies are kept, or false when this
@@ -111,11 +142,11 @@ func (s *Session) historyDays() (int, bool) {
 			}
 		}
 	}
-	value, _, err := s.settingIn(f, historyDaysKey)
+	inEffect, err := s.settingInEffect(f, historyDaysKey)
 	if err != nil {
 		return 0, false
 	}
-	days, err := strconv.Atoi(value)
+	days, err := strconv.Atoi(inEffect)
 	return days, err == nil
 }
 
@@ -133,21 +164,11 @@ func checkHistoryDays(value string) (string, error) {
 	return strconv.Itoa(days), nil
 }
 
-// setShared sets the setting key to value for every Mac, in the state repo's
-// macelium.conf, or with resetWord removes it there, then commits and pushes
-// that. It returns the exit status.
-func (s *Session) setShared(key, value string) int {
-	setting, _ := findSetting(key)
-	if value == resetWord {
-		value = ""
-	} else {
-		shown, err := setting.Check(value)
-		if err != nil {
-			s.printError("'" + value + "' is not a " + key + ": " + err.Error())
-			return 1
-		}
-		value = shown
-	}
+// changeInStateRepo sets the setting key to value, a value Check shows, in
+// the state repo's macelium.conf, or with value "" removes it there, then
+// commits and pushes that and prints the setting as it now is. It returns
+// the exit status.
+func (s *Session) changeInStateRepo(key, value string) int {
 	s.findCheckout()
 	if s.manifestFailed {
 		s.printError(s.repoDetail)
@@ -159,21 +180,24 @@ func (s *Session) setShared(key, value string) int {
 	if err := s.latestCheckout(); err != nil {
 		return s.printFailure(err)
 	}
-	if current, set := s.shared.values[key]; current != value || set != (value != "") {
+	before := s.shared.values[key]
+	raised := false
+	if before != value {
 		path := filepath.Join(s.repo, "macelium.conf")
 		text, err := os.ReadFile(path)
 		if err != nil {
 			s.printError(err.Error())
 			return 1
 		}
-		edited, raised, err := withShared(path, text, key, value)
+		var edited string
+		edited, raised, err = withShared(path, text, key, value)
 		if err != nil {
 			s.printError(err.Error())
 			return 1
 		}
-		change := "set " + key + " to " + value + " for every Mac"
+		change := "set " + key + " to " + value
 		if value == "" {
-			change = "remove " + key + " for every Mac"
+			change = "remove " + key
 		}
 		if err := s.pushStateFile("macelium.conf", []byte(edited), change); err != nil {
 			return s.printFailure(err)
@@ -182,19 +206,25 @@ func (s *Session) setShared(key, value string) int {
 			s.printError(s.repoDetail)
 			return 1
 		}
-		if raised {
-			s.println(fmt.Sprintf("macelium.conf now names contract %d, which takes settings: a Mac with an older macelium asks to upgrade it.", sharedContract))
-		}
 	}
-	f, err := localconfig.Read(s.configFile(), configSettings)
-	if err != nil {
-		s.printError("could not read " + configName + ": " + err.Error())
+	name := s.stateRepoName()
+	s.println(changed(key, "in "+name, "from "+name, before, value))
+	if raised {
+		s.println(fmt.Sprintf("macelium.conf now names contract %d, which takes settings: a Mac with an older macelium asks to upgrade it.", sharedContract))
+	}
+	f, ok := s.readConfig()
+	if !ok {
 		return 1
 	}
-	status := s.printSettingLines(f, []localconfig.Setting{setting})
+	s.println()
+	status := s.printErr(s.printSettings(f, []string{key}, "Setting"))
 	if _, set := f.Get(key); set {
-		s.println("This Mac's own value overrides it here. Run `macelium config " + key + " " + resetWord + "` to take it.")
+		s.println("\nThis Mac's own value overrides " + name + "'s. Run `macelium config unset " + key + "` to take it.")
 	}
+	for _, b := range f.Bad {
+		s.warn(badLine(b))
+	}
+	s.printWarnings()
 	return status
 }
 

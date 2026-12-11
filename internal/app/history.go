@@ -317,7 +317,7 @@ func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (
 		return history.Run{}, history.Copy{}, fmt.Errorf("only restores kept a copy of %s, which a run must be named to put back: %s", shown, strings.Join(had, ", "))
 	case expired:
 		if days, ok := s.historyDays(); ok {
-			return history.Run{}, history.Copy{}, fmt.Errorf("the copy of %s expired: copies are kept for %d days (macelium config %s)", shown, days, historyDaysKey)
+			return history.Run{}, history.Copy{}, fmt.Errorf("the copy of %s expired: copies are kept for %d days (macelium config get %s)", shown, days, historyDaysKey)
 		}
 		return history.Run{}, history.Copy{}, fmt.Errorf("the copy of %s expired", shown)
 	}

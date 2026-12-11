@@ -33,7 +33,7 @@ import (
 // contract.
 var manifestDeclarations = map[int][]string{
 	baseContract:   pathDeclarations,
-	sharedContract: append(slices.Clone(pathDeclarations), settingKeys()...),
+	sharedContract: append(slices.Clone(pathDeclarations), SettingKeys()...),
 }
 
 var pathDeclarations = []string{"contract", "brewfile", "settings", "apps", "init_notes"}

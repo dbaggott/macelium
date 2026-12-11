@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/localconfig"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/schedule"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 // configName is how messages name this Mac's settings file.
@@ -31,8 +31,8 @@ var configSettings = []localconfig.Setting{
 	{Key: historyDaysKey, Default: "180", Check: checkHistoryDays},
 }
 
-// resetWord is the value that removes a setting from the file.
-const resetWord = "default"
+// notSet is how config shows a place that doesn't set a setting.
+const notSet = "–"
 
 func (s *Session) configFile() string {
 	return filepath.Join(paths.MaceliumConfig(s.home), "config")
@@ -42,28 +42,24 @@ func (s *Session) lastCheckFile() string {
 	return filepath.Join(s.stateDir(), "last-check")
 }
 
-// ConfigCompletions returns what completes a config command's next
-// argument, after args, with shared when it has --shared, which takes
-// settings alone.
-func ConfigCompletions(args []string, shared bool) []string {
-	var words []string
+// SettingCompletions returns what completes `config set`'s next argument,
+// after args: a setting, then the first word of its value.
+func SettingCompletions(args []string) []string {
 	switch len(args) {
 	case 0:
-		words = settingKeys()
-		if !shared {
-			words = append(words, ignoredWord, catalogWord)
-		}
+		return SettingKeys()
 	case 1:
-		if args[0] == catalogWord && !shared {
-			return []string{addWord, removeWord}
-		}
-		for _, s := range configSettings {
-			if s.Key == args[0] {
-				words = append(slices.Clone(s.Words), resetWord)
-			}
+		if setting, ok := findSetting(args[0]); ok {
+			return slices.Clone(setting.Words)
 		}
 	}
-	return words
+	return nil
+}
+
+// IsSetting reports whether key is one of macelium's settings.
+func IsSetting(key string) bool {
+	_, ok := findSetting(key)
+	return ok
 }
 
 // badLine is a bad line of the settings file as a message gives it.
@@ -71,70 +67,152 @@ func badLine(b localconfig.BadLine) string {
 	return fmt.Sprintf("%s line %d: %q %s", configName, b.Number, b.Text, b.Problem)
 }
 
-// Config prints the settings, how much this Mac ignores, how much the user
-// added to the catalog and where macelium keeps things, or with a key that
-// setting, or with a key and a value sets it on this Mac, or with shared for
-// every Mac in the state repo. It returns config's exit status.
-func (s *Session) Config(args []string, shared bool) int {
-	if shared {
-		s.withArgs(append([]string{"--shared"}, args...))
-	} else {
-		s.withArgs(args)
-	}
-	return s.endHistory(s.config(args, shared))
+// ConfigList prints the settings, the lists config keeps and where macelium
+// keeps things. It returns config's exit status.
+func (s *Session) ConfigList() int {
+	return s.endConfig(s.configList())
 }
 
-func (s *Session) config(args []string, shared bool) int {
-	if shared {
-		if _, ok := findSetting(firstOf(args)); !ok || len(args) < 2 {
-			s.printError("--shared takes a setting and a value: " + strings.Join(settingKeys(), ", "))
-			return 1
-		}
-		return s.setShared(args[0], strings.Join(args[1:], " "))
+// ConfigGet prints the setting key, as it is in each place that can set it.
+func (s *Session) ConfigGet(key string) int {
+	s.withArgs([]string{key})
+	return s.endConfig(s.configGet(key))
+}
+
+// ConfigSet sets the setting key to value on this Mac, or with inStateRepo
+// in the state repo's macelium.conf.
+func (s *Session) ConfigSet(key, value string, inStateRepo bool) int {
+	s.withArgs(withStateRepoFlag([]string{key, value}, inStateRepo))
+	if _, ok := s.knownSetting(key); !ok {
+		return s.endConfig(1)
 	}
-	if len(args) > 0 && args[0] == ignoredWord {
-		if len(args) > 1 {
-			s.printError(ignoredWord + " takes no value: run `macelium config " + ignoredWord + "` to change what is ignored")
-			return 1
-		}
-		return s.configIgnored()
+	if strings.TrimSpace(value) == "" {
+		s.printError("no value given for " + key + ". Run `macelium config unset " + key + "` to remove it")
+		return s.endConfig(1)
 	}
-	if len(args) > 0 && args[0] == catalogWord {
-		return s.configCatalog(args[1:])
+	return s.endConfig(s.configChange(key, value, inStateRepo))
+}
+
+// ConfigUnset removes the setting key from this Mac's settings file, or with
+// inStateRepo from the state repo's macelium.conf.
+func (s *Session) ConfigUnset(key string, inStateRepo bool) int {
+	s.withArgs(withStateRepoFlag([]string{key}, inStateRepo))
+	return s.endConfig(s.configChange(key, "", inStateRepo))
+}
+
+// ConfigIgnored runs `macelium config ignored`, which can replace mise's
+// config.
+func (s *Session) ConfigIgnored() int { return s.endHistory(s.configIgnored()) }
+
+// ConfigCatalog runs `macelium config catalog` with args, whose add stops
+// ignoring the file.
+func (s *Session) ConfigCatalog(args []string) int {
+	s.withArgs(args)
+	return s.endHistory(s.configCatalog(args))
+}
+
+func withStateRepoFlag(args []string, inStateRepo bool) []string {
+	if inStateRepo {
+		return append(args, "--state-repo")
 	}
+	return args
+}
+
+// endConfig ends the record of a config command that shows or changes a
+// setting. It doesn't point at the history: config itself undoes a setting.
+func (s *Session) endConfig(status int) int {
+	s.endRecord(status)
+	return status
+}
+
+// readConfig reads this Mac's settings file, saying why when it can't.
+func (s *Session) readConfig() (*localconfig.File, bool) {
 	f, err := localconfig.Read(s.configFile(), configSettings)
 	if err != nil {
 		s.printError("could not read " + configName + ": " + err.Error())
+		return nil, false
+	}
+	return f, true
+}
+
+// knownSetting returns the setting key names, or says why it is not one.
+func (s *Session) knownSetting(key string) (localconfig.Setting, bool) {
+	setting, ok := findSetting(key)
+	switch {
+	case ok:
+	case slices.Contains(manifestDeclarations[KnownContract], key):
+		s.printError(key + " is declared in the state repo's macelium.conf, not set with config")
+	default:
+		s.printError("'" + key + "' is not a setting. The settings are: " + strings.Join(SettingKeys(), ", "))
+	}
+	return setting, ok
+}
+
+func (s *Session) configGet(key string) int {
+	if _, ok := s.knownSetting(key); !ok {
 		return 1
 	}
-	if len(args) == 0 {
-		return s.printConfig(f)
-	}
-	key := args[0]
-	setting, ok := f.Setting(key)
+	s.findCheckout()
+	f, ok := s.readConfig()
 	if !ok {
-		if slices.Contains(manifestDeclarations[KnownContract], key) {
-			s.printError(key + " is set for every Mac in macelium.conf in the state repo, not here")
-		} else {
-			s.printError("'" + key + "' is not a setting. The settings are: " + strings.Join(ConfigCompletions(nil, false), ", "))
+		return 1
+	}
+	return max(s.printErr(s.printSettings(f, []string{key}, "Setting")), s.printBadLines(f))
+}
+
+// configChange sets key to value, or with value "" removes it, on this Mac or
+// in the state repo, then prints the setting as it now is.
+func (s *Session) configChange(key, value string, inStateRepo bool) int {
+	setting, ok := s.knownSetting(key)
+	if !ok {
+		return 1
+	}
+	if value != "" {
+		shown, err := setting.Check(value)
+		if err != nil {
+			s.printError("'" + value + "' is not a " + key + ": " + err.Error())
+			return 1
 		}
+		value = shown
+	}
+	if inStateRepo {
+		return s.changeInStateRepo(key, value)
+	}
+	s.findCheckout()
+	f, ok := s.readConfig()
+	if !ok {
 		return 1
 	}
-	if len(args) == 1 {
-		return max(s.printSettingLines(f, []localconfig.Setting{setting}), s.printBadLines(f))
+	before, wasSet := f.Get(key)
+	if !wasSet {
+		before = ""
 	}
-	value := strings.Join(args[1:], " ")
-	if value == resetWord {
-		f.Reset(key)
-	} else if err := f.Set(key, value); err != nil {
-		s.printError("'" + value + "' is not a " + key + ": " + err.Error())
-		return 1
+	var rewrote bool
+	if value == "" {
+		rewrote = f.Reset(key)
+	} else {
+		var err error
+		if rewrote, err = f.Set(key, value); err != nil {
+			s.printError("'" + value + "' is not a " + key + ": " + err.Error())
+			return 1
+		}
 	}
-	if err := f.Write(s.history); err != nil {
-		s.printError("could not write " + configName + ": " + err.Error())
-		return 1
+	if rewrote {
+		if err := f.Write(s.history); err != nil {
+			s.printError("could not write " + configName + ": " + err.Error())
+			return 1
+		}
 	}
-	status := s.printSettingLines(f, []localconfig.Setting{setting})
+	message := changed(key, "on this Mac", "from this Mac", before, value)
+	// Lines the value doesn't show: bad ones, repeats, or its own spelling.
+	if rewrote && before == value {
+		message = fmt.Sprintf("%s is already %s on this Mac. Rewrote its lines in %s.", key, value, configName)
+		if value == "" {
+			message = fmt.Sprintf("Removed %s's bad lines from this Mac.", key)
+		}
+	}
+	s.println(message + "\n")
+	status := s.printErr(s.printSettings(f, []string{key}, "Setting"))
 	for _, b := range f.Bad {
 		s.warn(badLine(b))
 	}
@@ -142,55 +220,148 @@ func (s *Session) config(args []string, shared bool) int {
 	return status
 }
 
-// printConfig prints every setting, how much this Mac ignores, then, with a
+// changed says how key changed from before to after, "" being unset, where
+// it is set (on) and where it is removed from (from).
+func changed(key, on, from, before, after string) string {
+	switch {
+	case before == after && after == "":
+		return fmt.Sprintf("%s isn't set %s.", key, on)
+	case before == after:
+		return fmt.Sprintf("%s is already %s %s.", key, after, on)
+	case after == "":
+		return fmt.Sprintf("Removed %s %s (was %s).", key, from, before)
+	case before == "":
+		return fmt.Sprintf("Set %s %s to %s.", key, on, after)
+	}
+	return fmt.Sprintf("Changed %s %s from %s to %s.", key, on, before, after)
+}
+
+// configList prints every setting, how much this Mac ignores, then, with a
 // state repo, how much the user added to the catalog there, then where
 // macelium keeps things. It returns 1 when the settings file has a bad line,
 // or a setting, what is ignored or what is added can't be read, having said
 // so.
-func (s *Session) printConfig(f *localconfig.File) int {
+func (s *Session) configList() int {
+	f, ok := s.readConfig()
+	if !ok {
+		return 1
+	}
 	// First, so that the settings are read from the checkout it takes.
 	list, connected, listErr := s.userList()
-	rows, settingsErr := s.settingRows(f, f.Settings())
-	sections := []configSection{{"Settings", rows}}
-	entries, err := s.ignoredEntries()
-	if err == nil {
+	inRepo := s.stateRepoColumn()
+	settingsErr := s.printSettings(f, SettingKeys(), "Settings")
+	p := s.ui()
+	hints := [][]string{
+		{"Set on this Mac", "macelium config set <setting> <value>"},
+		{"Remove a value", "macelium config unset <setting>"},
+	}
+	if s.repo != "" {
+		hints = [][]string{hints[0],
+			{"Set in " + inRepo, "macelium config set <setting> <value> --state-repo"},
+			{"Remove a value", "macelium config unset <setting> [--state-repo]"},
+		}
+	}
+	s.println("\n" + p.Paint(strings.Join(indented(ui.Columns(hints)), "\n"), ui.Dim))
+
+	lists := [][]string{{"Lists"}}
+	entries, ignoredErr := s.ignoredEntries()
+	if ignoredErr == nil {
 		count := fmt.Sprintf("%d items", len(entries))
 		if len(entries) == 1 {
 			count = "1 item"
 		}
-		sections = append(sections, configSection{"This Mac", []configRow{{ignoredWord, count, "macelium config " + ignoredWord}}})
+		lists = append(lists, []string{"  Ignored on this Mac", count, "macelium config " + ignoredWord})
 	}
 	if connected && listErr == nil {
-		sections = append(sections, configSection{s.stateRepoName(), []configRow{{catalogWord, fmt.Sprintf("%d added", len(list.Added())), "macelium config " + catalogWord}}})
+		lists = append(lists, []string{"  Catalog in " + inRepo, fmt.Sprintf("%d added", len(list.Added())), "macelium config " + catalogWord})
 	}
-	s.println(strings.Join(sectionLines(sections), "\n"))
-	s.println("Fixed:\n" + component.Indent(strings.Join(rowLines(s.fixedRows()), "\n")))
+	if len(lists) > 1 {
+		s.println("\n" + strings.Join(ui.Columns(lists), "\n"))
+	}
+
+	s.println("\nWhere macelium keeps things (built in, can't be changed)")
+	s.println(strings.Join(indented(ui.Columns(s.locationRows())), "\n"))
 	s.printWarnings()
 	status := s.printBadLines(f)
 	if listErr != nil {
 		// The same state repo the settings come from, so it says why too.
 		settingsErr = nil
 	}
-	for _, err := range []error{settingsErr, err, listErr} {
-		if err != nil {
-			s.printError(err.Error())
-			status = 1
-		}
+	for _, err := range []error{settingsErr, ignoredErr, listErr} {
+		status = max(status, s.printErr(err))
 	}
 	return status
 }
 
-// fixedRows are where macelium keeps things, which no setting changes.
-func (s *Session) fixedRows() []configRow {
-	rows := []configRow{
-		{"state folder", s.tilde(s.stateDir()), ""},
-		{"history folder", s.tilde(history.Dir(s.stateDir())), ""},
-		{"settings file", configName, ""},
+// locationRows are where macelium keeps things, which no setting changes.
+func (s *Session) locationRows() [][]string {
+	rows := [][]string{
+		{"State folder", s.tilde(s.stateDir())},
+		{"History folder", s.tilde(history.Dir(s.stateDir()))},
+		{"Settings file", configName},
 	}
 	if s.repo != "" {
-		rows = append(rows, configRow{"state repo checkout", s.tilde(s.repo), ""})
+		rows = append(rows, []string{"State repo checkout", s.tilde(s.repo)})
 	}
 	return rows
+}
+
+// stateRepoColumn is how config names the state repo: by its name, once the
+// session has found its checkout.
+func (s *Session) stateRepoColumn() string {
+	if s.repo == "" {
+		return "State repo"
+	}
+	return s.stateRepoName()
+}
+
+func indented(lines []string) []string {
+	for i, l := range lines {
+		lines[i] = "  " + l
+	}
+	return lines
+}
+
+// printSettings prints keys' settings as a table, heading the first column
+// with heading: each one's value, and what this Mac, the state repo and
+// macelium set it to. It returns why the state repo's settings can't be
+// read, if they can't.
+func (s *Session) printSettings(f *localconfig.File, keys []string, heading string) error {
+	rows := [][]string{{heading, "In effect", "This Mac", s.stateRepoColumn(), "Built in"}}
+	indent := ""
+	if len(keys) > 1 {
+		indent = "  "
+	}
+	var failed error
+	for _, key := range keys {
+		l, err := s.layersOf(f, key)
+		if err != nil {
+			failed = err
+		}
+		rows = append(rows, []string{indent + key, l.inEffect(), orNotSet(l.thisMac), orNotSet(l.stateRepo), l.builtIn})
+	}
+	s.println(strings.Join(ui.Columns(rows), "\n"))
+	if failed != nil {
+		return fmt.Errorf("could not read the state repo's settings: %w", failed)
+	}
+	return nil
+}
+
+// printErr prints err, if there is one, and returns the exit status it
+// makes.
+func (s *Session) printErr(err error) int {
+	if err == nil {
+		return 0
+	}
+	s.printError(err.Error())
+	return 1
+}
+
+func orNotSet(value string) string {
+	if value == "" {
+		return notSet
+	}
+	return value
 }
 
 // printBadLines prints each bad line of the settings file, and returns 1
@@ -205,86 +376,6 @@ func (s *Session) printBadLines(f *localconfig.File) int {
 	return 0
 }
 
-// configRow is a line config prints: a key, its value, and where the value
-// comes from or is changed, if anywhere.
-type configRow struct{ key, value, from string }
-
-// configSection is a heading config prints and its rows.
-type configSection struct {
-	heading string
-	rows    []configRow
-}
-
-// settingRows returns a row per setting, with f this Mac's settings file, or,
-// when the state repo's settings can't be read, why, with a row of unknown
-// value for each setting this Mac doesn't set.
-func (s *Session) settingRows(f *localconfig.File, settings []localconfig.Setting) ([]configRow, error) {
-	rows := make([]configRow, len(settings))
-	var failed error
-	for i, setting := range settings {
-		value, from, err := s.settingIn(f, setting.Key)
-		if err != nil {
-			value, from = "unknown", "the state repo's settings can't be read"
-			failed = fmt.Errorf("could not read the state repo's settings: %w", err)
-		}
-		rows[i] = configRow{setting.Key, value, from}
-	}
-	return rows, failed
-}
-
-// printSettingLines prints a line per setting, and, when the state repo's
-// settings can't be read, why, returning 1.
-func (s *Session) printSettingLines(f *localconfig.File, settings []localconfig.Setting) int {
-	rows, err := s.settingRows(f, settings)
-	s.println(strings.Join(rowLines(rows), "\n"))
-	if err != nil {
-		s.printError(err.Error())
-		return 1
-	}
-	return 0
-}
-
-// sectionLines returns each section's heading and its rows, indented, the
-// rows of every section in the same columns.
-func sectionLines(sections []configSection) []string {
-	var rows []configRow
-	for _, sec := range sections {
-		rows = append(rows, sec.rows...)
-	}
-	lines := rowLines(rows)
-	var out []string
-	for _, sec := range sections {
-		out = append(out, sec.heading+":", component.Indent(strings.Join(lines[:len(sec.rows)], "\n")))
-		lines = lines[len(sec.rows):]
-	}
-	return out
-}
-
-// rowLines returns a line per row, in columns.
-func rowLines(rows []configRow) []string {
-	keyWidth, valueWidth := 0, 0
-	for _, r := range rows {
-		keyWidth, valueWidth = max(keyWidth, len(r.key)), max(valueWidth, len(r.value))
-	}
-	lines := make([]string, len(rows))
-	for i, r := range rows {
-		if r.from == "" {
-			lines[i] = fmt.Sprintf("%-*s  %s", keyWidth, r.key, r.value)
-			continue
-		}
-		lines[i] = fmt.Sprintf("%-*s  %-*s  (%s)", keyWidth, r.key, valueWidth, r.value, r.from)
-	}
-	return lines
-}
-
-// firstOf returns args' first, or "".
-func firstOf(args []string) string {
-	if len(args) == 0 {
-		return ""
-	}
-	return args[0]
-}
-
 // checkDue reports whether diff --notify's check is due at now, as the
 // schedule setting has it. It sets configError when the settings file has a
 // bad line or could not be read. A schedule the state repo sets that can't be
@@ -294,8 +385,8 @@ func (s *Session) checkDue(now time.Time) bool {
 	if f, err := localconfig.Read(s.configFile(), configSettings); err != nil {
 		s.configError = "could not read " + configName + ": " + err.Error()
 	} else {
-		if v, _, err := s.settingIn(f, "schedule"); err == nil {
-			value = v
+		if inEffect, err := s.settingInEffect(f, "schedule"); err == nil {
+			value = inEffect
 		}
 		var bad []string
 		for _, b := range f.Bad {

@@ -17,7 +17,7 @@ import (
 	"github.com/dbaggott/macelium/internal/staterepo"
 )
 
-// catalogWord is config's argument that shows the catalog, or, with addWord or
+// catalogWord is config's command that shows the catalog, or, with addWord or
 // removeWord and a path, changes the user's part of it, in the state repo.
 const (
 	catalogWord = "catalog"
@@ -59,10 +59,10 @@ func (s *Session) configCatalog(args []string) int {
 	case len(args) == 0:
 		return s.printCatalog()
 	case args[0] != addWord && args[0] != removeWord:
-		s.printError("catalog takes add <path> or remove <path>, not '" + args[0] + "'")
+		s.printError("unknown command '" + args[0] + "': catalog takes add <path> or remove <path>")
 		return 1
 	case len(args) != 2:
-		s.printError("catalog " + args[0] + " takes one path. Put quotes around one with spaces.")
+		s.printError(args[0] + " takes one path. Put quotes around one with spaces.")
 		return 1
 	}
 	s.findCheckout()

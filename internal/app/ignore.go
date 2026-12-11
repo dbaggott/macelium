@@ -9,7 +9,7 @@ import (
 	"github.com/dbaggott/macelium/internal/term"
 )
 
-// ignoredWord is config's argument that shows and changes what this Mac
+// ignoredWord is config's command that shows and changes what this Mac
 // ignores.
 const ignoredWord = "ignored"
 

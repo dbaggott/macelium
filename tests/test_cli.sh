@@ -118,14 +118,18 @@ test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers history '') == $'local\nrestore' ]] || fail "history: $(offers history '')"
   [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
     fail "setup me/state a-: not left to the shell's path completion"
-  [[ $(offers config '' | paste -sd ' ' -) == "schedule history-days ignored catalog" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
-  [[ $(offers config schedule '' | paste -sd ' ' -) == "every daily default" && $(directive config schedule '') == :4 ]] ||
-    fail "config schedule: $(offers config schedule '')"
-  [[ $(offers config schedule d | paste -sd ' ' -) == "daily default" ]] || fail "config schedule d: $(offers config schedule d)"
+  [[ $(offers config '' | paste -sd ' ' -) == "catalog get ignored set unset" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
+  [[ $(offers config set '' | paste -sd ' ' -) == "schedule history-days" ]] || fail "config set: $(offers config set '')"
+  [[ $(offers config set schedule '' | paste -sd ' ' -) == "every daily" && $(directive config set schedule '') == :4 ]] ||
+    fail "config set schedule: $(offers config set schedule '')"
+  [[ $(offers config set schedule d) == daily ]] || fail "config set schedule d: $(offers config set schedule d)"
+  [[ -z $(offers config set schedule every '') && $(directive config set schedule every '') == :4 ]] ||
+    fail "config set schedule every: not left without completions"
+  [[ $(offers config set --s) == --state-repo ]] || fail "config set --s: $(offers config set --s)"
+  [[ $(offers config unset '' | paste -sd ' ' -) == "schedule history-days" ]] || fail "config unset: $(offers config unset '')"
+  [[ -z $(offers config unset schedule '') ]] || fail "config unset schedule: $(offers config unset schedule '')"
+  [[ $(offers config get '' | paste -sd ' ' -) == "schedule history-days" ]] || fail "config get: $(offers config get '')"
   [[ -z $(offers config ignored '') ]] || fail "config ignored: $(offers config ignored '')"
-  [[ $(offers config --shared '' | paste -sd ' ' -) == "schedule history-days" ]] || fail "config --shared: $(offers config --shared '')"
-  [[ -z $(offers config schedule every '') && $(directive config schedule every '') == :4 ]] ||
-    fail "config schedule every: not left without completions"
 }
 
 # shellcheck disable=SC2088 # a ~ in quotes is text the completion offers
@@ -143,7 +147,7 @@ test_the_completion_completes_the_catalogs_commands() {
 
 test_the_help_never_says_retired() {
   local command
-  for command in '' config resolve diff setup history 'history local' 'history restore'; do
+  for command in '' config 'config get' 'config set' 'config unset' 'config ignored' 'config catalog' resolve diff setup history 'history local' 'history restore'; do
     # shellcheck disable=SC2086 # a command and its subcommand, two words
     run help $command
     assert_not_contains "$out" retired

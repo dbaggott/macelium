@@ -16,68 +16,120 @@ assert_file() {
   [[ $(cat "$1" 2>/dev/null) == "$2" ]] || fail "$(basename "$1"): $(cat "$1" 2>&1)"
 }
 
-# The lines config prints after the settings, with no state repo.
-no_repo_tail=$'This Mac:\n  ignored       0 items   (macelium config ignored)\nFixed:\n  state folder    ~/.local/state/macelium\n  history folder  ~/.local/state/macelium/history\n  settings file   ~/.config/macelium/config'
+# The header of what config get prints for each setting, with no state repo
+# and with one named state.
+schedule_header='Setting    In effect   This Mac   State repo   Built in'
+days_header='Setting        In effect   This Mac   State repo   Built in'
+days_header_state='Setting        In effect   This Mac   state   Built in'
 
-test_config_lists_the_settings_where_they_come_from_and_the_fixed_locations() {
+test_config_lists_the_settings_in_each_place_the_lists_and_the_locations() {
   run config
   assert_status 0
-  [[ $(cat "$out") == $'Settings:\n  schedule      every 4h  (default)\n  history-days  180       (default)\n'"$no_repo_tail" ]] || fail "config: $(cat "$out")"
-  run config history-days
+  local want
+  IFS= read -r -d '' want <<'TEXT'
+Settings         In effect   This Mac   State repo   Built in
+  schedule       every 4h    –          –            every 4h
+  history-days   180         –          –            180
+
+  Set on this Mac   macelium config set <setting> <value>
+  Remove a value    macelium config unset <setting>
+
+Lists
+  Ignored on this Mac   0 items   macelium config ignored
+
+Where macelium keeps things (built in, can't be changed)
+  State folder     ~/.local/state/macelium
+  History folder   ~/.local/state/macelium/history
+  Settings file    ~/.config/macelium/config
+TEXT
+  [[ $(cat "$out") == "${want%$'\n'}" ]] || fail "config: $(cat "$out")"
+  run config get history-days
   assert_status 0
-  [[ $(cat "$out") == "history-days  180  (default)" ]] || fail "config history-days: $(cat "$out")"
-  run config schedule
+  [[ $(cat "$out") == "$days_header"$'\nhistory-days   180         –          –            180' ]] || fail "config get history-days: $(cat "$out")"
+  run config get schedule
   assert_status 0
-  [[ $(cat "$out") == "schedule  every 4h  (default)" ]] || fail "config schedule: $(cat "$out")"
+  [[ $(cat "$out") == "$schedule_header"$'\nschedule   every 4h    –          –            every 4h' ]] || fail "config get schedule: $(cat "$out")"
   [[ ! -e $(config_file) ]] || fail "reading wrote the file"
 }
 
-test_config_sets_and_removes_the_schedule_keeping_other_lines() {
-  run config schedule every 2h
+test_config_sets_and_unsets_the_schedule_keeping_other_lines() {
+  run config set schedule every 2h
   assert_status 0
-  assert_contains "$out" "schedule  every 2h  (this Mac)"
+  [[ $(cat "$out") == "Set schedule on this Mac to every 2h."$'\n\n'"$schedule_header"$'\nschedule   every 2h    every 2h   –            every 4h' ]] || fail "set: $(cat "$out")"
+  assert_not_contains "$out" "macelium history"
   assert_file "$(config_file)" "schedule every 2h"
 
   printf '# mine\n\nschedule every 2h\n# end\n' >"$(config_file)"
-  run config schedule daily 9
+  run config set schedule daily 9
   assert_status 0
+  assert_contains "$out" "Changed schedule on this Mac from every 2h to daily 9."
   assert_file "$(config_file)" $'# mine\n\nschedule daily 9\n# end'
-  run config schedule
-  [[ $(cat "$out") == "schedule  daily 9  (this Mac)" ]] || fail "config schedule: $(cat "$out")"
+  run config set schedule daily 9
+  assert_status 0
+  assert_contains "$out" "schedule is already daily 9 on this Mac."
 
-  run config schedule default
+  run config unset schedule
   assert_status 0
-  assert_contains "$out" "schedule  every 4h  (default)"
-  [[ ! -e $(config_file) ]] || fail "a file of comments alone was kept: $(cat "$(config_file)")"
-  run config schedule default
+  assert_contains "$out" "Removed schedule from this Mac (was daily 9)."
+  assert_contains "$out" "$schedule_header"$'\nschedule   every 4h    –          –            every 4h'
+  assert_file "$(config_file)" $'# mine\n\n# end'
+  run config unset schedule
   assert_status 0
+  assert_contains "$out" "schedule isn't set on this Mac."
+  assert_file "$(config_file)" $'# mine\n\n# end'
+  printf 'schedule every 2h\n' >"$(config_file)"
+  run config unset schedule
+  assert_status 0
+  [[ ! -e $(config_file) ]] || fail "an empty settings file was kept: $(cat "$(config_file)")"
 }
 
 test_config_refuses_a_bad_value_and_leaves_the_file() {
   mkdir -p "$HOME/.config/macelium"
   printf 'schedule daily 9\n' >"$(config_file)"
   local value
-  for value in "every 99h" "every 0h" "daily 24" "daily 9:30" "hourly" "every 4h # note"; do
+  for value in "every 99h" "every 0h" "daily 24" "daily 9:30" "hourly" "every 4h # note" "default"; do
     # shellcheck disable=SC2086 # the value's words are separate arguments
-    run config schedule $value
+    run config set schedule $value
     assert_status 1
-    assert_contains "$err" "macelium config: '$value' is not a schedule:"
+    assert_contains "$err" "macelium config set: '$value' is not a schedule:"
     assert_file "$(config_file)" "schedule daily 9"
   done
 }
 
-test_config_refuses_an_unknown_key_and_points_manifest_keys_to_macelium_conf() {
-  run config colour blue
+# shellcheck disable=SC2016 # the backquotes are text macelium prints
+test_config_refuses_unknown_settings_and_commands_and_missing_arguments() {
+  run config set colour blue
   assert_status 1
-  assert_contains "$err" "macelium config: 'colour' is not a setting. The settings are: schedule"
+  assert_contains "$err" "macelium config set: 'colour' is not a setting. The settings are: schedule, history-days"
   local key
   for key in contract brewfile settings; do
-    run config "$key" x
+    run config set "$key" x
     assert_status 1
-    assert_contains "$err" "macelium config: $key is set for every Mac in macelium.conf in the state repo, not here"
+    assert_contains "$err" "macelium config set: $key is declared in the state repo's macelium.conf, not set with config"
   done
-  run config brewfile
+  run config get brewfile
   assert_status 1
+  run config schedule
+  assert_status 1
+  assert_contains "$err" 'macelium config: '"'"'schedule'"'"' is a setting: run `macelium config get schedule` to see it, or `macelium config set schedule <value>` to change it'
+  run config frobnicate
+  assert_status 1
+  assert_contains "$err" "macelium config: unknown command 'frobnicate'"
+  run config set schedule
+  assert_status 1
+  assert_contains "$err" "macelium config set: no value given for schedule. Run \`macelium config unset schedule\` to remove it"
+  run config set schedule ''
+  assert_status 1
+  assert_contains "$err" "macelium config set: no value given for schedule."
+  run config set shedule
+  assert_status 1
+  assert_contains "$err" "macelium config set: 'shedule' is not a setting."
+  run config unset
+  assert_status 1
+  assert_contains "$err" "macelium config unset: no setting given. The settings are: schedule, history-days"
+  run config unset schedule every
+  assert_status 1
+  assert_contains "$err" "macelium config unset: unexpected argument 'every'"
   [[ ! -e $(config_file) ]] || fail "it wrote the file"
   [[ ! -s $STUB_LOG ]] || fail "it ran something: $(cat "$STUB_LOG")"
 }
@@ -87,19 +139,39 @@ test_config_reports_bad_lines_and_a_write_fixes_the_schedules() {
   printf 'scheduel every 2h\nschedule every 99h\nschedule daily 9\nschedule every 1h\n' >"$(config_file)"
   run config
   assert_status 1
-  [[ $(cat "$out") == $'Settings:\n  schedule      daily 9  (this Mac)\n  history-days  180      (default)\n'"${no_repo_tail/0 items   /0 items  }" ]] || fail "config: $(cat "$out")"
+  assert_contains "$out" "  schedule       daily 9     daily 9    –            every 4h"
   assert_order "$err" \
     'macelium config: ~/.config/macelium/config line 1: "scheduel every 2h" is not a setting' \
     'macelium config: ~/.config/macelium/config line 2: "schedule every 99h" is not a schedule: every takes <N>h, N from 1 to 24' \
     'macelium config: ~/.config/macelium/config line 4: "schedule every 1h" repeats schedule, set on line 3'
-  run config schedule
+  run config get schedule
   assert_status 1
 
-  run config schedule every 6h
+  run config set schedule every 6h
   assert_status 0
   assert_file "$(config_file)" $'scheduel every 2h\nschedule every 6h'
   assert_contains "$err" 'Warning: ~/.config/macelium/config line 1: "scheduel every 2h" is not a setting'
   assert_not_contains "$err" "line 2"
+}
+
+test_config_set_to_the_value_in_effect_removes_its_repeats() {
+  mkdir -p "$HOME/.config/macelium"
+  printf 'schedule daily 9\nschedule every 1h\n' >"$(config_file)"
+  run config set schedule daily 9
+  assert_status 0
+  assert_contains "$out" "schedule is already daily 9 on this Mac. Rewrote its lines in ~/.config/macelium/config."
+  assert_file "$(config_file)" "schedule daily 9"
+  assert_not_contains "$err" "repeats"
+}
+
+test_config_unset_removes_a_setting_whose_only_line_is_bad() {
+  mkdir -p "$HOME/.config/macelium"
+  printf '# mine\nschedule every 99h\n' >"$(config_file)"
+  run config unset schedule
+  assert_status 0
+  assert_contains "$out" "Removed schedule's bad lines from this Mac."
+  assert_file "$(config_file)" "# mine"
+  assert_not_contains "$err" "every 99h"
 }
 
 test_diff_notify_checks_when_due_and_otherwise_prints_nothing() {
@@ -208,18 +280,18 @@ test_diff_notify_records_a_missing_checkout() {
 
 test_diff_notify_follows_the_schedule_setting() {
   make_state macelium.conf $'contract 1\n'
-  run config schedule every 24h
+  run config set schedule every 24h
   checked_ago 5H
   run diff --notify
   [[ ! -s $out ]] || fail "every 24h ran 5h after a check"
-  run config schedule every 1h
+  run config set schedule every 1h
   run diff --notify
   assert_contains "$out" " notified=no"
 }
 
 test_diff_without_notify_ignores_the_schedule() {
   make_state macelium.conf $'contract 1\n'
-  run config schedule every 24h
+  run config set schedule every 24h
   checked_ago 1H
   local before
   before=$(cat "$(last_check)")
@@ -267,63 +339,67 @@ shared_mac() {
 
 pushed_manifest() { git --git-dir="$sandbox/state.git" show HEAD:macelium.conf; }
 
-test_config_shared_commits_and_pushes_macelium_conf_and_this_macs_value_wins() {
+# shellcheck disable=SC2016 # the backquotes are text macelium prints
+test_config_set_state_repo_commits_and_pushes_macelium_conf_and_this_macs_value_wins() {
   shared_mac
-  run config --shared history-days 90
+  run config set history-days 90 --state-repo
   assert_status 0
+  assert_contains "$out" "Set history-days in state to 90."
   assert_contains "$out" "macelium.conf now names contract 2, which takes settings: a Mac with an older macelium asks to upgrade it."
-  assert_contains "$out" "history-days  90  (state repo)"
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   90          –          90      180'
   [[ $(pushed_manifest) == $'contract 2\nhistory-days 90' ]] || fail "pushed: $(pushed_manifest)"
-  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "macelium: set history-days to 90 for every Mac" ]] || fail "commit: $(git --git-dir="$sandbox/state.git" log -1 --format=%s)"
+  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "macelium: set history-days to 90" ]] || fail "commit: $(git --git-dir="$sandbox/state.git" log -1 --format=%s)"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "status: $(git -C "$state" status --porcelain)"
-  run config history-days
-  [[ $(cat "$out") == "history-days  90  (state repo)" ]] || fail "config history-days: $(cat "$out")"
+  run config get history-days
+  [[ $(cat "$out") == "$days_header_state"$'\nhistory-days   90          –          90      180' ]] || fail "config get history-days: $(cat "$out")"
 
-  run config history-days 400
+  run config set history-days 400
   assert_status 0
-  assert_contains "$out" "history-days  400  (this Mac)"
-  run config --shared history-days 30
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   400         400        90      180'
+  run config set --state-repo history-days 30
   assert_status 0
+  assert_contains "$out" "Changed history-days in state from 90 to 30."
   assert_not_contains "$out" "contract"
-  assert_contains "$out" "history-days  400  (this Mac)"
-  # shellcheck disable=SC2016 # the backquotes are text macelium prints
-  assert_contains "$out" 'This Mac'"'"'s own value overrides it here. Run `macelium config history-days default` to take it.'
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   400         400        30      180'
+  assert_contains "$out" 'This Mac'"'"'s own value overrides state'"'"'s. Run `macelium config unset history-days` to take it.'
   [[ $(pushed_manifest) == $'contract 2\nhistory-days 30' ]] || fail "pushed: $(pushed_manifest)"
 
-  run config history-days default
-  assert_contains "$out" "history-days  30  (state repo)"
-  run config --shared history-days default
+  run config unset history-days
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   30          –          30      180'
+  run config unset history-days --state-repo
   assert_status 0
-  assert_contains "$out" "history-days  180  (default)"
+  assert_contains "$out" "Removed history-days from state (was 30)."
+  assert_contains "$out" "$days_header_state"$'\nhistory-days   180         –          –       180'
   [[ $(pushed_manifest) == 'contract 2' ]] || fail "pushed: $(pushed_manifest)"
+  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "macelium: remove history-days" ]] || fail "commit: $(git --git-dir="$sandbox/state.git" log -1 --format=%s)"
   local commits
   commits=$(git --git-dir="$sandbox/state.git" rev-list --count HEAD)
-  run config --shared history-days default
+  run config unset history-days --state-repo
   assert_status 0
-  [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == "$commits" ]] || fail "a reset of what is not set committed"
+  assert_contains "$out" "history-days isn't set in state."
+  [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == "$commits" ]] || fail "an unset of what is not set committed"
 }
 
-test_config_shared_sets_a_schedule_of_several_words_that_diff_notify_follows() {
+test_config_set_state_repo_sets_a_schedule_of_several_words_that_diff_notify_follows() {
   shared_mac
-  run config --shared schedule every 24h
+  run config set --state-repo schedule every 24h
   assert_status 0
   [[ $(pushed_manifest) == $'contract 2\nschedule every 24h' ]] || fail "pushed: $(pushed_manifest)"
   checked_ago 5H
   run diff --notify
-  [[ ! -s $out ]] || fail "a shared every 24h ran 5h after a check"
+  [[ ! -s $out ]] || fail "a schedule every 24h in the state repo ran 5h after a check"
 }
 
-test_config_shared_refuses_a_bad_value_or_no_value_and_changes_nothing() {
+test_config_set_state_repo_refuses_a_bad_value_and_changes_nothing() {
   shared_mac
   local before
   before=$(git --git-dir="$sandbox/state.git" rev-parse HEAD)
-  run config --shared history-days 0
+  run config set --state-repo history-days 0
   assert_status 1
-  assert_contains "$err" "macelium config: '0' is not a history-days: a whole number of days, from 1 to 36500"
-  run config --shared history-days
+  assert_contains "$err" "macelium config set: '0' is not a history-days: a whole number of days, from 1 to 36500"
+  run config set --state-repo history-days
   assert_status 1
-  assert_contains "$err" "macelium config: --shared takes a setting and a value: schedule, history-days"
-  run config --shared ignored x
+  run config set --state-repo ignored x
   assert_status 1
   [[ $(git --git-dir="$sandbox/state.git" rev-parse HEAD) == "$before" ]] || fail "it pushed"
 }
@@ -334,8 +410,9 @@ test_config_lists_the_state_repos_settings_and_its_checkout() {
   printf 'contract 2\nschedule daily 9\n' >"$state/macelium.conf"
   run config
   assert_status 0
-  assert_contains "$out" "  schedule      daily 9  (state repo)"
-  assert_contains "$out" "  state repo checkout  $state"
+  assert_contains "$out" "  schedule       daily 9     –          daily 9   every 4h"
+  assert_contains "$out" "  Set in state      macelium config set <setting> <value> --state-repo"
+  assert_contains "$out" "  State repo checkout   $state"
 }
 
 test_config_says_when_the_state_repos_settings_cannot_be_read() {
@@ -343,9 +420,9 @@ test_config_says_when_the_state_repos_settings_cannot_be_read() {
   chezmoi_config "$state"
   run config
   assert_status 1
-  assert_contains "$out" "history-days  unknown  (the state repo's settings can't be read)"
+  assert_contains "$out" "  history-days   unknown     –          unknown"
   [[ $(grep -c "upgrade macelium" "$err") == 1 ]] || fail "stderr: $(cat "$err")"
-  run config history-days
+  run config get history-days
   assert_status 1
-  assert_contains "$err" "macelium config: could not read the state repo's settings: "
+  assert_contains "$err" "macelium config get: could not read the state repo's settings: "
 }

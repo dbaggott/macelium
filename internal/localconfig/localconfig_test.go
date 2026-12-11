@@ -95,8 +95,8 @@ func TestAKeyWithNoGoodLineTakesItsDefault(t *testing.T) {
 
 func TestSetReplacesTheFirstLineAndRemovesTheOthers(t *testing.T) {
 	f, path := read(t, "# mine\ncolr x\ncolor green\n\ncolor blue\n# end\n")
-	if err := f.Set("color", "red"); err != nil {
-		t.Fatal(err)
+	if changed, err := f.Set("color", "red"); err != nil || !changed {
+		t.Fatal(changed, err)
 	}
 	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Fatal(err)
@@ -116,8 +116,8 @@ func TestSetAppendsALineAndCreatesTheDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Set("color", "blue"); err != nil {
-		t.Fatal(err)
+	if changed, err := f.Set("color", "blue"); err != nil || !changed {
+		t.Fatal(changed, err)
 	}
 	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Fatal(err)
@@ -129,10 +129,10 @@ func TestSetAppendsALineAndCreatesTheDirectory(t *testing.T) {
 
 func TestSetRefusesABadValueOrKeyAndChangesNothing(t *testing.T) {
 	f, _ := read(t, "color blue\n")
-	if err := f.Set("color", "green"); err == nil {
+	if changed, err := f.Set("color", "green"); err == nil || changed {
 		t.Error("took green")
 	}
-	if err := f.Set("size", "big"); err == nil {
+	if changed, err := f.Set("size", "big"); err == nil || changed {
 		t.Error("took size")
 	}
 	if get(f) != "BLUE (file)" || !reflect.DeepEqual(f.lines, []string{"color blue"}) {
@@ -142,7 +142,9 @@ func TestSetRefusesABadValueOrKeyAndChangesNothing(t *testing.T) {
 
 func TestResetRemovesEveryLineOfTheKey(t *testing.T) {
 	f, path := read(t, "# mine\ncolor blue\ncolor x\nother y\n")
-	f.Reset("color")
+	if !f.Reset("color") {
+		t.Error("Reset said nothing changed")
+	}
 	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Fatal(err)
 	}
@@ -151,8 +153,45 @@ func TestResetRemovesEveryLineOfTheKey(t *testing.T) {
 	}
 }
 
-func TestWriteRemovesAFileLeftWithOnlyCommentsAndBlankLines(t *testing.T) {
+func TestSetAndResetSayWhenTheLinesStayTheSame(t *testing.T) {
+	f, _ := read(t, "# mine\ncolor BLUE\n")
+	if changed, err := f.Set("color", "blue"); err != nil || changed {
+		t.Error(changed, err)
+	}
+	if f.Reset("size") {
+		t.Error("Reset of a key with no line said it changed")
+	}
+}
+
+func TestSetAndResetChangeLinesTheValueDoesNotShow(t *testing.T) {
+	// A repeat of the value in effect.
+	f, _ := read(t, "color BLUE\ncolor RED\n")
+	if changed, err := f.Set("color", "blue"); err != nil || !changed {
+		t.Error(changed, err)
+	}
+	if !reflect.DeepEqual(f.lines, []string{"color BLUE"}) || f.Bad != nil {
+		t.Errorf("got %q, %q", f.lines, problems(f))
+	}
+	// A key whose only line is bad, so it takes its default.
+	f, _ = read(t, "color green\n")
+	if !f.Reset("color") {
+		t.Error("Reset of a bad line said nothing changed")
+	}
+	if len(f.lines) != 0 || f.Bad != nil {
+		t.Errorf("got %q, %q", f.lines, problems(f))
+	}
+}
+
+func TestWriteKeepsAFileOfCommentsAndRemovesAnEmptyOne(t *testing.T) {
 	f, path := read(t, "# mine\n\ncolor blue\n")
+	f.Reset("color")
+	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "# mine\n\n" {
+		t.Errorf("got %q", data)
+	}
+	f, path = read(t, "\ncolor blue\n")
 	f.Reset("color")
 	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
 		t.Fatal(err)
@@ -180,7 +219,7 @@ func TestWriteKeepsTheModeAndWritesThroughASymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Set("color", "red"); err != nil {
+	if _, err := f.Set("color", "red"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.Write(history.New(t.TempDir(), t.TempDir())); err != nil {
