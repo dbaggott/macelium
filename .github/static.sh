@@ -2,6 +2,9 @@
 # The checks that run none of macelium, on macOS or Linux:
 #   - gitleaks over the commits in a range (default origin/main..HEAD)
 #   - .tool-versions' Go pin against go.mod's major.minor
+#   - the changelog rules, .github/changelog-check.sh, against CHANGELOG_BASE
+#     (default origin/main) for the commits since, and PR_AUTHOR; with
+#     CHANGELOG_BASE set empty, as on a push to main, the tree alone
 #   - shellcheck over every shell script in the repo
 #   - golangci-lint and gofmt over the Go, its test build's included
 # Needs gitleaks, shellcheck, go and golangci-lint on PATH (exits 2 naming
@@ -46,6 +49,10 @@ else
   echo ".tool-versions pins go \"$pinned_go\", go.mod needs go $gomod_go" >&2
   failed+=("go version pin")
 fi
+
+echo "== changelog"
+changelog_base=${CHANGELOG_BASE-origin/main}
+.github/changelog-check.sh ${changelog_base:+"$changelog_base" "${PR_AUTHOR:-}"} || failed+=(changelog)
 
 echo "== shellcheck"
 while IFS= read -r -d '' f; do
