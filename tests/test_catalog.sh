@@ -379,9 +379,9 @@ test_catalog_add_and_remove_offer_the_upgrade_when_the_pull_brings_a_newer_contr
   [[ $(pushed_list) == "added ~/.active" ]] || fail "the list changed"
 
   export STUB_BREW_SELF_PINNED=1
-  run_tty -- "$tool" config catalog add "~/.foo"
+  run_tty -- "$tool" config catalog add "~/my file"
   assert_status 1
-  assert_contains "$out" "then run macelium config catalog add ~/.foo again."
+  assert_contains "$out" 'then run macelium config catalog add ~/my\ file again.'
 }
 
 test_catalog_on_a_newer_contract_changes_nothing_on_exit() {

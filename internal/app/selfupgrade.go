@@ -132,13 +132,14 @@ func (s *Session) refuseManifest(argv []string) int {
 // offerSelfUpgrade is resolve's self-upgrade step, before it compares this
 // Mac with the state repo, and that of a command refusing the manifest. With
 // macelium outdated and not pinned, it asks whether to upgrade it, which
-// replaces this process with the upgraded macelium running argv, to go on without upgrading it, holding it back from this run's
-// upgrades, or to stop. Pinned, it names the newer release and goes on. A
-// failed check warns and goes on.
+// replaces this process with the upgraded macelium running argv, to go on
+// without upgrading it, holding it back from this run's upgrades, or to
+// stop. Pinned, it names the newer release and goes on. A failed check warns
+// and goes on.
 //
 // refusal is the manifest's refusal for its contract, when this macelium
 // cannot read the state repo: then only the upgrade goes on, and with none
-// to offer, resolve stops with the refusal.
+// to offer, the command stops with the refusal.
 //
 // It reports whether the command stops, with its exit status.
 func (s *Session) offerSelfUpgrade(refusal string, argv []string) (int, bool) {
@@ -170,7 +171,7 @@ func (s *Session) offerSelfUpgrade(refusal string, argv []string) (int, bool) {
 	case release.Newer == "":
 		return 0, false
 	case release.Pinned && refusal != "":
-		return stop(fmt.Sprintf("macelium %s → %s is available, but macelium is pinned. Unpin it (`brew unpin macelium`, and remove `pin: true` from its Brewfile entry if it has one), then run macelium %s again.", release.Installed, release.Newer, strings.Join(argv, " ")))
+		return stop(fmt.Sprintf("macelium %s → %s is available, but macelium is pinned. Unpin it (`brew unpin macelium`, and remove `pin: true` from its Brewfile entry if it has one), then run macelium %s again.", release.Installed, release.Newer, shellWords(argv)))
 	case release.Pinned:
 		s.println(availableLine(release) + ".")
 		return 0, false
@@ -185,6 +186,15 @@ func (s *Session) offerSelfUpgrade(refusal string, argv []string) (int, bool) {
 		return 0, true
 	}
 	return 1, true
+}
+
+// shellWords returns argv as the shell would take it back.
+func shellWords(argv []string) string {
+	quoted := make([]string, len(argv))
+	for i, arg := range argv {
+		quoted[i] = shellQuote(arg)
+	}
+	return strings.Join(quoted, " ")
 }
 
 // selfAnswer is how the self-upgrade's question was answered.
@@ -228,8 +238,8 @@ func (s *Session) askSelfUpgrade(u component.SelfUpgrader, release component.Rel
 
 // upgradeSelf upgrades macelium through u, then replaces this process with
 // the upgraded macelium run with argv. It returns, having changed nothing
-// else, only when the upgrade fails. MACELIUM_UPGRADED_FROM stops the new command offering the upgrade
-// again.
+// else, only when the upgrade fails. MACELIUM_UPGRADED_FROM stops the new
+// command offering the upgrade again.
 func (s *Session) upgradeSelf(u component.SelfUpgrader, argv []string) {
 	upgraded, why := u.UpgradeSelf(s.executor())
 	if upgraded == "" {

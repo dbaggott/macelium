@@ -58,9 +58,9 @@ func (s *Session) CatalogEntries(typed string) []string {
 func (s *Session) configCatalog(args []string) int {
 	// cobra drops a `--` from args, which os.Args keeps.
 	argv := os.Args[1:]
+	s.upgradedFrom()
 	switch {
 	case len(args) == 0:
-		s.upgradedFrom()
 		return s.printCatalog(argv)
 	case args[0] != addWord && args[0] != removeWord:
 		s.printError("unknown command '" + args[0] + "': catalog takes add <path> or remove <path>")
@@ -69,7 +69,6 @@ func (s *Session) configCatalog(args []string) int {
 		s.printError(args[0] + " takes one path. Put quotes around one with spaces.")
 		return 1
 	}
-	s.upgradedFrom()
 	s.findCheckout()
 	if s.manifestFailed {
 		return s.refuseManifest(argv)
