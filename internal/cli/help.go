@@ -143,11 +143,11 @@ Commands:
 
 Settings:
   schedule      When the background drift check runs: every <N>h, N from 1
-                to 24, or daily <H>, H from 0 to 23 in local time. Built in:
+                to 24, or daily <H>, H from 0 to 23 in local time. Default:
                 every 4h. A Mac that slept through checks runs one when it
                 wakes.
   history-days  How many days copies of replaced files are kept, up to
-                36500. Built in: 180. The record of each run is kept as
+                36500. Default: 180. The record of each run is kept as
                 long, and at least 365 days.
 
 Options:

@@ -77,7 +77,7 @@ test_catalog_lists_the_users_files_then_the_built_in_ones() {
   [[ $(head -n 3 "$out") == $'Added by you:\n  ~/bin/backup.sh\nBuilt in:' ]] || fail "the user's files"
   run config
   assert_status 0
-  assert_contains "$out" $'Lists\n  Ignored on this Mac   0 items   macelium config ignored\n  Catalog in state      1 added   macelium config catalog\n'
+  assert_contains "$out" $'Files\n  catalog   1 added in state\n  ignored   0 on this Mac\n\n  Show or change   macelium config catalog|ignored\n'
 
 }
 
@@ -303,8 +303,8 @@ test_catalog_without_a_state_repo() {
   unset STUB_SOURCE_PATH
   run config
   assert_status 0
-  assert_contains "$out" $'Lists\n  Ignored on this Mac   0 items   macelium config ignored\n\nWhere macelium keeps things'
-  assert_not_contains "$out" "Catalog"
+  assert_contains "$out" $'Files\n  ignored   0 on this Mac\n\n  Show or change   macelium config ignored\n\nWhere macelium keeps things'
+  assert_not_contains "$out" "catalog"
   run config catalog
   assert_status 0
   [[ $(head -n 1 "$out") == "Built in:" ]] || fail "it does not start at the built-in files"
@@ -321,7 +321,7 @@ test_catalog_with_the_state_repo_gone_says_why() {
   local why="checkout not found: \`git -C $sandbox/gone rev-parse --show-toplevel\` exited 128:"
   run config
   assert_status 1
-  assert_contains "$out" "Ignored on this Mac"
+  assert_contains "$out" "  ignored   0 on this Mac"
   assert_contains "$err" "macelium config: $why"
   run config catalog
   assert_status 1

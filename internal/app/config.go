@@ -236,8 +236,8 @@ func changed(key, on, from, before, after string) string {
 	return fmt.Sprintf("Changed %s %s from %s to %s.", key, on, before, after)
 }
 
-// configList prints every setting, how much this Mac ignores, then, with a
-// state repo, how much the user added to the catalog there, then where
+// configList prints every setting, then, with a state repo, how much the
+// user added to the catalog there, how much this Mac ignores, then where
 // macelium keeps things. It returns 1 when the settings file has a bad line,
 // or a setting, what is ignored or what is added can't be read, having said
 // so.
@@ -263,20 +263,20 @@ func (s *Session) configList() int {
 	}
 	s.println("\n" + p.Paint(strings.Join(indented(ui.Columns(hints)), "\n"), ui.Dim))
 
-	lists := [][]string{{"Lists"}}
+	files, commands := [][]string{{"Files"}}, []string{}
+	if connected && listErr == nil {
+		files = append(files, []string{"  " + catalogWord, fmt.Sprintf("%d added in %s", len(list.Added()), inRepo)})
+		commands = append(commands, catalogWord)
+	}
 	entries, ignoredErr := s.ignoredEntries()
 	if ignoredErr == nil {
-		count := fmt.Sprintf("%d items", len(entries))
-		if len(entries) == 1 {
-			count = "1 item"
-		}
-		lists = append(lists, []string{"  Ignored on this Mac", count, "macelium config " + ignoredWord})
+		files = append(files, []string{"  " + ignoredWord, fmt.Sprintf("%d on this Mac", len(entries))})
+		commands = append(commands, ignoredWord)
 	}
-	if connected && listErr == nil {
-		lists = append(lists, []string{"  Catalog in " + inRepo, fmt.Sprintf("%d added", len(list.Added())), "macelium config " + catalogWord})
-	}
-	if len(lists) > 1 {
-		s.println("\n" + strings.Join(ui.Columns(lists), "\n"))
+	if len(commands) > 0 {
+		s.println("\n" + strings.Join(ui.Columns(files), "\n"))
+		show := [][]string{{"Show or change", "macelium config " + strings.Join(commands, "|")}}
+		s.println("\n" + p.Paint(strings.Join(indented(ui.Columns(show)), "\n"), ui.Dim))
 	}
 
 	s.println("\nWhere macelium keeps things (built in, can't be changed)")
@@ -327,7 +327,7 @@ func indented(lines []string) []string {
 // macelium set it to. It returns why the state repo's settings can't be
 // read, if they can't.
 func (s *Session) printSettings(f *localconfig.File, keys []string, heading string) error {
-	rows := [][]string{{heading, "In effect", "This Mac", s.stateRepoColumn(), "Built in"}}
+	rows := [][]string{{heading, "In effect", "This Mac", s.stateRepoColumn(), "Default"}}
 	indent := ""
 	if len(keys) > 1 {
 		indent = "  "

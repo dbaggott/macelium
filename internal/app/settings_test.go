@@ -13,7 +13,7 @@ func TestWithSharedChangesOnlyTheDeclarationsOwnText(t *testing.T) {
 		{"contract 2\n# mine\nhistory-days 90  # the laptop\nschedule daily 9\n", "history-days", "", "contract 2\n# mine\nschedule daily 9\n"},
 		{"contract 1\n", "schedule", "", "contract 1\n"},
 	} {
-		got, _, err := withShared("macelium.conf", []byte(c.text), c.key, c.value)
+		got, err := withShared("macelium.conf", []byte(c.text), c.key, c.value)
 		if err != nil || got != c.want {
 			t.Errorf("%q, %s %q: got %q, %v, want %q", c.text, c.key, c.value, got, err, c.want)
 		}
@@ -21,7 +21,7 @@ func TestWithSharedChangesOnlyTheDeclarationsOwnText(t *testing.T) {
 }
 
 func TestWithSharedRefusesToRemoveADeclarationThatSharesItsLine(t *testing.T) {
-	_, _, err := withShared("macelium.conf", []byte("contract 2\nhistory-days 90; brewfile b\n"), "history-days", "")
+	_, err := withShared("macelium.conf", []byte("contract 2\nhistory-days 90; brewfile b\n"), "history-days", "")
 	if err == nil || !strings.Contains(err.Error(), "macelium.conf:2 holds more than history-days") {
 		t.Errorf("err: %v", err)
 	}

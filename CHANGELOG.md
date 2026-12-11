@@ -15,6 +15,19 @@ macelium refuses a state repo written to a newer contract than its own.
 - **2**: contract 1, and the manifest's settings, a `<setting> <value>`
   declaration each, for `schedule` and `history-days`.
 
+## 0.80.1
+
+- `macelium config` calls macelium's own value of a setting `Default`, in
+  place of `Built in`, as `macelium help config` does.
+- `macelium config` lists the catalog and what this Mac ignores under
+  `Files`, a row each, `catalog` and `ignored`, with
+  `macelium config catalog|ignored` dimmed below, as the settings' commands
+  are.
+- `config set --state-repo` no longer says that `macelium.conf` now names
+  contract 2. When this Mac's own value is in effect, it says so, and what
+  `macelium config unset <setting>` would use instead, dimmed. It says
+  nothing when that is the same value.
+
 ## 0.80.0
 
 - `macelium config` takes commands: `get <setting>`, `set <setting> <value>`
