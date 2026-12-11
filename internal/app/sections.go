@@ -811,12 +811,12 @@ func (s *Session) pickItem(item component.Item, choices []component.Decision, at
 
 // sideColor is the color of the side whose version the choice under key keeps
 // (reconcile.Key): the repo's for r and u, this Mac's for what it has or has
-// saved, and none for a skip or a merge, which keeps both.
+// saved, and none for a skip, an ignore or a merge, which keep both.
 func sideColor(key byte) string {
 	switch key {
 	case 'r', 'u':
 		return ui.Repo
-	case 'o', 'm', 'a', 'l', 'i':
+	case 'o', 'm', 'a', 'l':
 		return ui.Mac
 	}
 	return ""

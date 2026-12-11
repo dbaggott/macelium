@@ -23,7 +23,7 @@ func TestReconcileKnowsMaceliumsOwnPackage(t *testing.T) {
 // A choice's color is that of the version it keeps: blue for the state
 // repo's, and yellow for this Mac's and for one saved for this Mac only.
 func TestChoiceColorsNameTheVersionKept(t *testing.T) {
-	for keys, want := range map[string]string{"ru": ui.Repo, "omli": ui.Mac, "bs": ""} {
+	for keys, want := range map[string]string{"ru": ui.Repo, "oml": ui.Mac, "bsi": ""} {
 		for _, key := range []byte(keys) {
 			if got := sideColor(key); got != want {
 				t.Errorf("%c: color %q, want %q", key, got, want)
