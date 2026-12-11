@@ -4,76 +4,99 @@
 # its Finder and Dock had started. "unset" is a key the account did not have.
 # A default left empty is a key macOS leaves unset.
 # To add an entry, read its key the same way, in each release.
-host	domain	key	default	macOS 15	macOS 26	macOS 27	source
-user	com.apple.finder	ShowPathbar	false	unset	unset	unset	https://macos-defaults.com/finder/showpathbar.html
-user	com.apple.finder	ShowStatusBar	false	unset	unset	unset	https://macos-defaults.com/finder/showstatusbar.html
-user	com.apple.finder	AppleShowAllFiles	false	unset	unset	unset	https://macos-defaults.com/finder/appleshowallfiles.html
-user	NSGlobalDomain	AppleShowAllExtensions	false	unset	unset	unset	https://macos-defaults.com/finder/appleshowallextensions.html
-user	com.apple.finder	FXEnableExtensionChangeWarning	true	unset	unset	unset	https://macos-defaults.com/finder/fxenableextensionchangewarning.html
-user	com.apple.finder	_FXShowPosixPathInTitle	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/finder.nix
-user	com.apple.finder	_FXSortFoldersFirst	false	unset	unset	unset	https://macos-defaults.com/finder/_fxsortfoldersfirst.html
-user	com.apple.finder	FXPreferredViewStyle	icnv	unset	unset	unset	https://macos-defaults.com/finder/fxpreferredviewstyle.html
-user	com.apple.finder	FXDefaultSearchScope	SCev	unset	unset	unset	https://macos-defaults.com/finder/fxdefaultsearchscope.html
-user	com.apple.finder	FXRemoveOldTrashItems	false	unset	unset	unset	https://macos-defaults.com/finder/fxremoveoldtrashitems.html
-user	com.apple.finder	FinderSpawnTab	true	unset	unset	unset	https://macos-defaults.com/finder/finderspawntab.html
-user	com.apple.finder	QuitMenuItem	false	unset	unset	unset	https://macos-defaults.com/finder/quitmenuitem.html
-user	com.apple.finder	NewWindowTarget	PfAF	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/finder.nix
-user	com.apple.finder	NewWindowTargetPath		unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/finder.nix
-user	com.apple.desktopservices	DSDontWriteNetworkStores	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/desktopservices.nix
-user	com.apple.desktopservices	DSDontWriteUSBStores	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/desktopservices.nix
-user	com.apple.finder	CreateDesktop	true	unset	unset	unset	https://macos-defaults.com/desktop/createdesktop.html
-user	com.apple.finder	_FXSortFoldersFirstOnDesktop	false	unset	unset	unset	https://macos-defaults.com/desktop/_fxsortfoldersfirstondesktop.html
-user	com.apple.finder	ShowHardDrivesOnDesktop	false	false	false	false	https://macos-defaults.com/desktop/showharddrivesondesktop.html
-user	com.apple.finder	ShowExternalHardDrivesOnDesktop	true	true	true	true	https://macos-defaults.com/desktop/showexternalharddrivesondesktop.html
-user	com.apple.finder	ShowRemovableMediaOnDesktop	true	true	true	true	https://macos-defaults.com/desktop/showremovablemediaondesktop.html
-user	com.apple.finder	ShowMountedServersOnDesktop	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/finder.nix
-user	com.apple.dock	orientation	bottom	unset	unset	unset	https://macos-defaults.com/dock/orientation.html
-user	com.apple.dock	autohide	false	unset	unset	unset	https://macos-defaults.com/dock/autohide.html
-user	com.apple.dock	magnification	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
-user	com.apple.dock	mineffect	genie	unset	unset	unset	https://macos-defaults.com/dock/mineffect.html
-user	com.apple.dock	minimize-to-application	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
-user	com.apple.dock	launchanim	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
-user	com.apple.dock	show-process-indicators	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
-user	com.apple.dock	show-recents	true	unset	unset	unset	https://macos-defaults.com/dock/show-recents.html
-user	com.apple.dock	showhidden	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
-user	com.apple.dock	static-only	false	unset	unset	unset	https://macos-defaults.com/dock/static-only.html
-user	com.apple.dock	scroll-to-open	false	unset	unset	unset	https://macos-defaults.com/dock/scroll-to-open.html
-user	com.apple.dock	mru-spaces	true	unset	unset	unset	https://macos-defaults.com/mission-control/mru-spaces.html
-user	com.apple.dock	expose-group-apps	false	unset	unset	unset	https://macos-defaults.com/mission-control/expose-group-apps.html
-user	NSGlobalDomain	AppleSpacesSwitchOnActivate	true	unset	unset	unset	https://macos-defaults.com/mission-control/applespacesswitchonactivate.html
-user	com.apple.spaces	spans-displays	false	unset	unset	unset	https://macos-defaults.com/mission-control/spans-displays.html
-user	com.apple.WindowManager	GloballyEnabled	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
-user	com.apple.WindowManager	EnableStandardClickToShowDesktop	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
-user	com.apple.WindowManager	EnableTilingByEdgeDrag	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
-user	com.apple.WindowManager	EnableTopTilingByEdgeDrag	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
-user	com.apple.WindowManager	EnableTilingOptionAccelerator	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
-user	NSGlobalDomain	AppleWindowTabbingMode	fullscreen	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	NSWindowShouldDragOnGesture	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	com.apple.keyboard.fnState	false	unset	unset	unset	https://macos-defaults.com/keyboard/applekeyboardfnstate.html
-user	NSGlobalDomain	ApplePressAndHoldEnabled	true	unset	unset	unset	https://macos-defaults.com/keyboard/applepressandholdenabled.html
-user	NSGlobalDomain	AppleKeyboardUIMode	0	unset	unset	unset	https://macos-defaults.com/keyboard/applekeyboarduimode.html
-user	NSGlobalDomain	NSAutomaticSpellingCorrectionEnabled	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	NSAutomaticCapitalizationEnabled	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	NSAutomaticInlinePredictionEnabled	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	NSAutomaticPeriodSubstitutionEnabled	true	unset	unset	unset	https://macos-defaults.com/keyboard/applekeyboardaddperiodwithdoublespace.html
-user	NSGlobalDomain	NSAutomaticQuoteSubstitutionEnabled	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	NSAutomaticDashSubstitutionEnabled	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	com.apple.swipescrolldirection	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	AppleEnableSwipeNavigateWithScrolls	true	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	com.apple.mouse.linear	false	unset	unset	unset	https://macos-defaults.com/mouse/linear.html
-user	com.apple.AppleMultitouchTrackpad	Clicking	false	0	0	0	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/trackpad.nix
-user	com.apple.driver.AppleBluetoothMultitouch.trackpad	Clicking	false	0	0	0	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/trackpad.nix
-user	com.apple.AppleMultitouchTrackpad	TrackpadThreeFingerDrag	false	false	false	false	https://macos-defaults.com/trackpad/trackpadthreefingerdrag.html
-user	com.apple.driver.AppleBluetoothMultitouch.trackpad	TrackpadThreeFingerDrag	false	false	false	false	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/trackpad.nix
-user	com.apple.AppleMultitouchTrackpad	FirstClickThreshold	1	1	1	1	https://macos-defaults.com/trackpad/firstclickthreshold.html
-user	com.apple.screencapture	location	~/Desktop	unset	unset	unset	https://macos-defaults.com/screenshots/location.html
-user	com.apple.screencapture	type	png	unset	unset	unset	https://macos-defaults.com/screenshots/type.html
-user	com.apple.screencapture	target	file	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/screencapture.nix
-user	com.apple.screencapture	disable-shadow	false	unset	unset	unset	https://macos-defaults.com/screenshots/disable-shadow.html
-user	com.apple.screencapture	include-date	true	unset	unset	unset	https://macos-defaults.com/screenshots/include-date.html
-user	com.apple.screencapture	show-thumbnail	true	unset	unset	unset	https://macos-defaults.com/screenshots/show-thumbnail.html
-user	NSGlobalDomain	_HIHideMenuBar	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	AppleScrollerPagingBehavior	false	unset	unset	unset	https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
-user	NSGlobalDomain	NSDocumentSaveNewDocumentsToCloud	true	unset	unset	unset	https://macos-defaults.com/finder/nsdocumentsavenewdocumentstocloud.html
-user	com.apple.menuextra.clock	FlashDateSeparators	false	unset	unset	unset	https://macos-defaults.com/menubar/flashdateseparators.html
-user	com.apple.TimeMachine	DoNotOfferNewDisksForBackup	false	unset	unset	unset	https://macos-defaults.com/timemachine/donotoffernewdisksforbackup.html
+#
+# An entry with no default (NoDefault) needs no source, and needs its key unset
+# in more readings, since being set is all that says someone chose it:
+# - "in use": in a VM of each release, an account created at its first login
+#   by going through its Setup Assistant, taking what each screen offers,
+#   then System Settings opened at the setting's pane with nothing changed (or
+#   the Dock relaunched, for a setting with no control there), the VM
+#   restarted and the account logged in again.
+# - "real Mac": for a setting of hardware a VM may not present, a Mac where
+#   that hardware is in use, on any release here.
+host	domain	key	default	macOS 15	macOS 26	macOS 27	macOS 15 in use	macOS 26 in use	macOS 27 in use	real Mac	source
+user	com.apple.finder	ShowPathbar	false	unset	unset	unset					https://macos-defaults.com/finder/showpathbar.html
+user	com.apple.finder	ShowStatusBar	false	unset	unset	unset					https://macos-defaults.com/finder/showstatusbar.html
+user	com.apple.finder	AppleShowAllFiles	false	unset	unset	unset					https://macos-defaults.com/finder/appleshowallfiles.html
+user	NSGlobalDomain	AppleShowAllExtensions	false	unset	unset	unset					https://macos-defaults.com/finder/appleshowallextensions.html
+user	com.apple.finder	FXEnableExtensionChangeWarning	true	unset	unset	unset					https://macos-defaults.com/finder/fxenableextensionchangewarning.html
+user	com.apple.finder	_FXShowPosixPathInTitle	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/finder.nix
+user	com.apple.finder	_FXSortFoldersFirst	false	unset	unset	unset					https://macos-defaults.com/finder/_fxsortfoldersfirst.html
+user	com.apple.finder	FXPreferredViewStyle	icnv	unset	unset	unset					https://macos-defaults.com/finder/fxpreferredviewstyle.html
+user	com.apple.finder	FXDefaultSearchScope	SCev	unset	unset	unset					https://macos-defaults.com/finder/fxdefaultsearchscope.html
+user	com.apple.finder	FXRemoveOldTrashItems	false	unset	unset	unset					https://macos-defaults.com/finder/fxremoveoldtrashitems.html
+user	com.apple.finder	FinderSpawnTab	true	unset	unset	unset					https://macos-defaults.com/finder/finderspawntab.html
+user	com.apple.finder	QuitMenuItem	false	unset	unset	unset					https://macos-defaults.com/finder/quitmenuitem.html
+user	com.apple.finder	NewWindowTarget	PfAF	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/finder.nix
+user	com.apple.finder	NewWindowTargetPath		unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/finder.nix
+user	com.apple.desktopservices	DSDontWriteNetworkStores	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/desktopservices.nix
+user	com.apple.desktopservices	DSDontWriteUSBStores	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/desktopservices.nix
+user	com.apple.finder	CreateDesktop	true	unset	unset	unset					https://macos-defaults.com/desktop/createdesktop.html
+user	com.apple.finder	_FXSortFoldersFirstOnDesktop	false	unset	unset	unset					https://macos-defaults.com/desktop/_fxsortfoldersfirstondesktop.html
+user	com.apple.finder	ShowHardDrivesOnDesktop	false	false	false	false					https://macos-defaults.com/desktop/showharddrivesondesktop.html
+user	com.apple.finder	ShowExternalHardDrivesOnDesktop	true	true	true	true					https://macos-defaults.com/desktop/showexternalharddrivesondesktop.html
+user	com.apple.finder	ShowRemovableMediaOnDesktop	true	true	true	true					https://macos-defaults.com/desktop/showremovablemediaondesktop.html
+user	com.apple.finder	ShowMountedServersOnDesktop	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/finder.nix
+user	com.apple.dock	orientation	bottom	unset	unset	unset					https://macos-defaults.com/dock/orientation.html
+user	com.apple.dock	autohide	false	unset	unset	unset					https://macos-defaults.com/dock/autohide.html
+user	com.apple.dock	magnification	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
+user	com.apple.dock	mineffect	genie	unset	unset	unset					https://macos-defaults.com/dock/mineffect.html
+user	com.apple.dock	minimize-to-application	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
+user	com.apple.dock	launchanim	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
+user	com.apple.dock	show-process-indicators	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
+user	com.apple.dock	show-recents	true	unset	unset	unset					https://macos-defaults.com/dock/show-recents.html
+user	com.apple.dock	showhidden	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/dock.nix
+user	com.apple.dock	static-only	false	unset	unset	unset					https://macos-defaults.com/dock/static-only.html
+user	com.apple.dock	scroll-to-open	false	unset	unset	unset					https://macos-defaults.com/dock/scroll-to-open.html
+user	com.apple.dock	mru-spaces	true	unset	unset	unset					https://macos-defaults.com/mission-control/mru-spaces.html
+user	com.apple.dock	expose-group-apps	false	unset	unset	unset					https://macos-defaults.com/mission-control/expose-group-apps.html
+user	NSGlobalDomain	AppleSpacesSwitchOnActivate	true	unset	unset	unset					https://macos-defaults.com/mission-control/applespacesswitchonactivate.html
+user	com.apple.spaces	spans-displays	false	unset	unset	unset					https://macos-defaults.com/mission-control/spans-displays.html
+user	com.apple.WindowManager	GloballyEnabled	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
+user	com.apple.WindowManager	EnableStandardClickToShowDesktop	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
+user	com.apple.WindowManager	EnableTilingByEdgeDrag	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
+user	com.apple.WindowManager	EnableTopTilingByEdgeDrag	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
+user	com.apple.WindowManager	EnableTilingOptionAccelerator	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/WindowManager.nix
+user	NSGlobalDomain	AppleWindowTabbingMode	fullscreen	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	NSWindowShouldDragOnGesture	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	com.apple.keyboard.fnState	false	unset	unset	unset					https://macos-defaults.com/keyboard/applekeyboardfnstate.html
+user	NSGlobalDomain	ApplePressAndHoldEnabled	true	unset	unset	unset					https://macos-defaults.com/keyboard/applepressandholdenabled.html
+user	NSGlobalDomain	AppleKeyboardUIMode	0	unset	unset	unset					https://macos-defaults.com/keyboard/applekeyboarduimode.html
+user	NSGlobalDomain	NSAutomaticSpellingCorrectionEnabled	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	NSAutomaticCapitalizationEnabled	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	NSAutomaticInlinePredictionEnabled	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	NSAutomaticPeriodSubstitutionEnabled	true	unset	unset	unset					https://macos-defaults.com/keyboard/applekeyboardaddperiodwithdoublespace.html
+user	NSGlobalDomain	NSAutomaticQuoteSubstitutionEnabled	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	NSAutomaticDashSubstitutionEnabled	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	com.apple.swipescrolldirection	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	AppleEnableSwipeNavigateWithScrolls	true	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	com.apple.mouse.linear	false	unset	unset	unset					https://macos-defaults.com/mouse/linear.html
+user	com.apple.AppleMultitouchTrackpad	Clicking	false	0	0	0					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/trackpad.nix
+user	com.apple.driver.AppleBluetoothMultitouch.trackpad	Clicking	false	0	0	0					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/trackpad.nix
+user	com.apple.AppleMultitouchTrackpad	TrackpadThreeFingerDrag	false	false	false	false					https://macos-defaults.com/trackpad/trackpadthreefingerdrag.html
+user	com.apple.driver.AppleBluetoothMultitouch.trackpad	TrackpadThreeFingerDrag	false	false	false	false					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/trackpad.nix
+user	com.apple.AppleMultitouchTrackpad	FirstClickThreshold	1	1	1	1					https://macos-defaults.com/trackpad/firstclickthreshold.html
+user	com.apple.screencapture	location	~/Desktop	unset	unset	unset					https://macos-defaults.com/screenshots/location.html
+user	com.apple.screencapture	type	png	unset	unset	unset					https://macos-defaults.com/screenshots/type.html
+user	com.apple.screencapture	target	file	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/screencapture.nix
+user	com.apple.screencapture	disable-shadow	false	unset	unset	unset					https://macos-defaults.com/screenshots/disable-shadow.html
+user	com.apple.screencapture	include-date	true	unset	unset	unset					https://macos-defaults.com/screenshots/include-date.html
+user	com.apple.screencapture	show-thumbnail	true	unset	unset	unset					https://macos-defaults.com/screenshots/show-thumbnail.html
+user	NSGlobalDomain	_HIHideMenuBar	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	AppleScrollerPagingBehavior	false	unset	unset	unset					https://github.com/nix-darwin/nix-darwin/blob/47d60cdb05938286ffaa99a5a8bdb88fff23b983/modules/system/defaults/NSGlobalDomain.nix
+user	NSGlobalDomain	NSDocumentSaveNewDocumentsToCloud	true	unset	unset	unset					https://macos-defaults.com/finder/nsdocumentsavenewdocumentstocloud.html
+user	com.apple.menuextra.clock	FlashDateSeparators	false	unset	unset	unset					https://macos-defaults.com/menubar/flashdateseparators.html
+user	com.apple.TimeMachine	DoNotOfferNewDisksForBackup	false	unset	unset	unset					https://macos-defaults.com/timemachine/donotoffernewdisksforbackup.html
+user	com.apple.dock	tilesize		unset	unset	unset	unset	unset	unset		
+user	com.apple.dock	autohide-delay		unset	unset	unset	unset	unset	unset		
+user	com.apple.dock	autohide-time-modifier		unset	unset	unset	unset	unset	unset		
+user	NSGlobalDomain	NSQuitAlwaysKeepsWindows		unset	unset	unset	unset	unset	unset		
+user	NSGlobalDomain	NSCloseAlwaysConfirmsChanges		unset	unset	unset	unset	unset	unset		
+user	NSGlobalDomain	KeyRepeat		unset	unset	unset	unset	unset	unset		
+user	NSGlobalDomain	InitialKeyRepeat		unset	unset	unset	unset	unset	unset		
+user	com.apple.HIToolbox	AppleFnUsageType		unset	unset	unset	unset	unset	unset	unset	
+user	NSGlobalDomain	com.apple.mouse.scaling		unset	unset	unset	unset	unset	unset	unset	
+user	NSGlobalDomain	com.apple.trackpad.scaling		unset	unset	unset	unset	unset	unset	unset	
+user	NSGlobalDomain	NSTableViewDefaultSizeMode		unset	unset	unset	unset	unset	unset		
+user	NSGlobalDomain	AppleShowScrollBars		unset	unset	unset	unset	unset	unset		
+user	NSGlobalDomain	com.apple.sound.beep.feedback		unset	unset	unset	unset	unset	unset		
