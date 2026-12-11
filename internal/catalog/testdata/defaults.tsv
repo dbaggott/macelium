@@ -95,7 +95,7 @@ user	NSGlobalDomain	NSCloseAlwaysConfirmsChanges		unset	unset	unset	PENDING	PEND
 user	NSGlobalDomain	KeyRepeat		unset	unset	unset	PENDING	PENDING	unset		
 user	NSGlobalDomain	InitialKeyRepeat		unset	unset	unset	PENDING	PENDING	unset		
 user	com.apple.HIToolbox	AppleFnUsageType		unset	unset	unset	PENDING	PENDING	unset	unset	
-user	NSGlobalDomain	com.apple.mouse.scaling		unset	unset	unset	PENDING	PENDING	unset	PENDING	
+user	NSGlobalDomain	com.apple.mouse.scaling		unset	unset	unset	PENDING	PENDING	unset	unset	
 user	NSGlobalDomain	com.apple.trackpad.scaling		unset	unset	unset	PENDING	PENDING	unset	unset	
 user	NSGlobalDomain	NSTableViewDefaultSizeMode		unset	unset	unset	PENDING	PENDING	unset		
 user	NSGlobalDomain	AppleShowScrollBars		unset	unset	unset	PENDING	PENDING	unset		
