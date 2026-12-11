@@ -15,6 +15,16 @@ macelium refuses a state repo written to a newer contract than its own.
 - **2**: contract 1, and the manifest's settings, a `<setting> <value>`
   declaration each, for `schedule` and `history-days`.
 
+## 0.82.0
+
+- `diff` and `resolve` offer macOS settings whose default macelium can't
+  trust, whenever this Mac has them set, with no default shown:
+  `Dock size: 36`. They are key repeat rate, delay until repeat, what the Fn
+  key does, Dock size, auto-hide delay and speed, keeping windows when
+  quitting an app, asking to keep changes when closing documents, mouse and
+  trackpad speed, sidebar icon size, when scroll bars show, and the sound
+  when the volume changes. Each is one macOS was found not to set by itself.
+
 ## 0.81.0
 
 - `macelium config catalog`, and its `add` and `remove`, offer to upgrade
