@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/localconfig"
+	"github.com/dbaggott/macelium/internal/ui"
 )
 
 const historyDaysKey = "history-days"
@@ -72,7 +74,7 @@ func (s *Session) readSharedSettings() (map[string]string, error) {
 }
 
 // settingLayers is a setting's value in each place that can set it: this
-// Mac's settings file, the state repo's macelium.conf, and macelium itself.
+// Mac's settings file, the state repo's macelium.conf, and the default.
 // "" is a place that doesn't set it.
 type settingLayers struct {
 	thisMac, stateRepo, builtIn string
@@ -84,7 +86,7 @@ type settingLayers struct {
 const unknown = "unknown"
 
 // inEffect is the value macelium goes by: this Mac's, else the state
-// repo's, else its own.
+// repo's, else the default.
 func (l settingLayers) inEffect() string {
 	switch {
 	case l.thisMac != "":
@@ -181,7 +183,6 @@ func (s *Session) changeInStateRepo(key, value string) int {
 		return s.printFailure(err)
 	}
 	before := s.shared.values[key]
-	raised := false
 	if before != value {
 		path := filepath.Join(s.repo, "macelium.conf")
 		text, err := os.ReadFile(path)
@@ -189,8 +190,7 @@ func (s *Session) changeInStateRepo(key, value string) int {
 			s.printError(err.Error())
 			return 1
 		}
-		var edited string
-		edited, raised, err = withShared(path, text, key, value)
+		edited, err := withShared(path, text, key, value)
 		if err != nil {
 			s.printError(err.Error())
 			return 1
@@ -209,17 +209,20 @@ func (s *Session) changeInStateRepo(key, value string) int {
 	}
 	name := s.stateRepoName()
 	s.println(changed(key, "in "+name, "from "+name, before, value))
-	if raised {
-		s.println(fmt.Sprintf("macelium.conf now names contract %d, which takes settings: a Mac with an older macelium asks to upgrade it.", sharedContract))
-	}
 	f, ok := s.readConfig()
 	if !ok {
 		return 1
 	}
 	s.println()
 	status := s.printErr(s.printSettings(f, []string{key}, "Setting"))
-	if _, set := f.Get(key); set {
-		s.println("\nThis Mac's own value overrides " + name + "'s. Run `macelium config unset " + key + "` to take it.")
+	if l, err := s.layersOf(f, key); err == nil && l.thisMac != "" {
+		instead := name + "'s " + l.stateRepo
+		if l.stateRepo == "" {
+			instead = "the default " + l.builtIn
+		}
+		if l.thisMac != cmp.Or(l.stateRepo, l.builtIn) {
+			s.println("\n" + s.ui().Paint("This Mac's "+l.thisMac+" is in effect. To use "+instead+", run `macelium config unset "+key+"`.", ui.Dim))
+		}
 	}
 	for _, b := range f.Bad {
 		s.warn(badLine(b))
@@ -229,21 +232,21 @@ func (s *Session) changeInStateRepo(key, value string) int {
 }
 
 // withShared returns text, the manifest at path, with the setting key set to
-// value, or with value "" removed, and whether that raised its contract to
-// sharedContract, the first that takes settings. Only a declaration's own
+// value, or with value "" removed, raising its contract to sharedContract,
+// the first that takes settings, when it sets one. Only a declaration's own
 // text changes, so what shares its line stays; one it removes takes its line
 // with it, which it refuses when anything but a comment shares that line.
-func withShared(path string, text []byte, key, value string) (string, bool, error) {
+func withShared(path string, text []byte, key, value string) (string, error) {
 	f, _, err := declare.Parse(path, text, manifestDeclarations[KnownContract])
 	if err != nil {
-		return "", false, errors.New(path + " does not parse: " + err.Error())
+		return "", errors.New(path + " does not parse: " + err.Error())
 	}
 	type edit struct {
 		start, end int
 		to         string
 	}
 	var edits []edit
-	set, raised := value == "", false
+	set := value == ""
 	for _, d := range f.Declarations {
 		// A statement's end takes in the ; that ends it.
 		d.End = d.Start + len(strings.TrimRight(string(text[d.Start:d.End]), "; \t"))
@@ -259,13 +262,12 @@ func withShared(path string, text []byte, key, value string) (string, bool, erro
 			}
 			before, after := strings.TrimSpace(string(text[start:d.Start])), strings.TrimSpace(string(text[d.End:end]))
 			if before != "" || after != "" && !strings.HasPrefix(after, "#") {
-				return "", false, fmt.Errorf("%s:%d holds more than %s: put it on a line of its own", path, d.Line, key)
+				return "", fmt.Errorf("%s:%d holds more than %s: put it on a line of its own", path, d.Line, key)
 			}
 			edits = append(edits, edit{start, end, ""})
 		case d.Name == "contract" && value != "":
 			if n, err := strconv.Atoi(strings.Join(d.Args, " ")); err == nil && n < sharedContract {
 				edits = append(edits, edit{d.Start, d.End, fmt.Sprintf("contract %d", sharedContract)})
-				raised = true
 			}
 		}
 	}
@@ -281,5 +283,5 @@ func withShared(path string, text []byte, key, value string) (string, bool, erro
 		}
 		out += key + " " + value + "\n"
 	}
-	return out, raised, nil
+	return out, nil
 }

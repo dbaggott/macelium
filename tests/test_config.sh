@@ -18,24 +18,26 @@ assert_file() {
 
 # The header of what config get prints for each setting, with no state repo
 # and with one named state.
-schedule_header='Setting    In effect   This Mac   State repo   Built in'
-days_header='Setting        In effect   This Mac   State repo   Built in'
-days_header_state='Setting        In effect   This Mac   state   Built in'
+schedule_header='Setting    In effect   This Mac   State repo   Default'
+days_header='Setting        In effect   This Mac   State repo   Default'
+days_header_state='Setting        In effect   This Mac   state   Default'
 
 test_config_lists_the_settings_in_each_place_the_lists_and_the_locations() {
   run config
   assert_status 0
   local want
   IFS= read -r -d '' want <<'TEXT'
-Settings         In effect   This Mac   State repo   Built in
+Settings         In effect   This Mac   State repo   Default
   schedule       every 4h    –          –            every 4h
   history-days   180         –          –            180
 
   Set on this Mac   macelium config set <setting> <value>
   Remove a value    macelium config unset <setting>
 
-Lists
-  Ignored on this Mac   0 items   macelium config ignored
+What macelium tracks
+  ignored   0 on this Mac
+
+  Show or change   macelium config ignored
 
 Where macelium keeps things (built in, can't be changed)
   State folder     ~/.local/state/macelium
@@ -340,12 +342,31 @@ shared_mac() {
 pushed_manifest() { git --git-dir="$sandbox/state.git" show HEAD:macelium.conf; }
 
 # shellcheck disable=SC2016 # the backquotes are text macelium prints
+test_config_set_state_repo_says_what_unsetting_this_macs_value_would_use() {
+  shared_mac
+  run config set history-days 90
+  run config set history-days 90 --state-repo
+  assert_status 0
+  assert_not_contains "$out" "is in effect"
+  run config unset history-days --state-repo
+  assert_status 0
+  assert_contains "$out" 'This Mac'"'"'s 90 is in effect. To use the default 180, run `macelium config unset history-days`.'
+  run config set history-days 180
+  run config set history-days 30 --state-repo
+  assert_status 0
+  assert_contains "$out" 'This Mac'"'"'s 180 is in effect. To use state'"'"'s 30, run `macelium config unset history-days`.'
+  run config unset history-days --state-repo
+  assert_status 0
+  assert_not_contains "$out" "is in effect"
+}
+
+# shellcheck disable=SC2016 # the backquotes are text macelium prints
 test_config_set_state_repo_commits_and_pushes_macelium_conf_and_this_macs_value_wins() {
   shared_mac
   run config set history-days 90 --state-repo
   assert_status 0
   assert_contains "$out" "Set history-days in state to 90."
-  assert_contains "$out" "macelium.conf now names contract 2, which takes settings: a Mac with an older macelium asks to upgrade it."
+  assert_not_contains "$out" "contract"
   assert_contains "$out" "$days_header_state"$'\nhistory-days   90          –          90      180'
   [[ $(pushed_manifest) == $'contract 2\nhistory-days 90' ]] || fail "pushed: $(pushed_manifest)"
   [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "macelium: set history-days to 90" ]] || fail "commit: $(git --git-dir="$sandbox/state.git" log -1 --format=%s)"
@@ -361,7 +382,7 @@ test_config_set_state_repo_commits_and_pushes_macelium_conf_and_this_macs_value_
   assert_contains "$out" "Changed history-days in state from 90 to 30."
   assert_not_contains "$out" "contract"
   assert_contains "$out" "$days_header_state"$'\nhistory-days   400         400        30      180'
-  assert_contains "$out" 'This Mac'"'"'s own value overrides state'"'"'s. Run `macelium config unset history-days` to take it.'
+  assert_contains "$out" 'This Mac'"'"'s 400 is in effect. To use state'"'"'s 30, run `macelium config unset history-days`.'
   [[ $(pushed_manifest) == $'contract 2\nhistory-days 30' ]] || fail "pushed: $(pushed_manifest)"
 
   run config unset history-days
