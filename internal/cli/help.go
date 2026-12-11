@@ -126,13 +126,13 @@ Options:
   -h, --help  Show this help
 `,
 	"config": `Show macelium's settings, and change them. With no command, list each
-setting's value in effect and what this Mac, the state repo and macelium
-itself set it to, the lists config keeps, and where macelium keeps things,
-which nothing changes. A bad line in this Mac's settings file is reported,
+setting's value in effect and its value on this Mac, in the state repo and
+by default, then the files the catalog adds and this Mac ignores, and where
+macelium keeps things, which nothing changes. A bad line in this Mac's settings file is reported,
 and exits 1.
 
 A setting's value is this Mac's own, kept in ~/.config/macelium/config, else
-the state repo's, kept in its macelium.conf, else macelium's built-in one.
+the state repo's, kept in its macelium.conf, else the default.
 
 Commands:
   get      Show a setting, and where its value comes from
@@ -153,8 +153,8 @@ Settings:
 Options:
   -h, --help  Show this help
 `,
-	"config get": `Show <setting>'s value in effect, and what this Mac, the state repo and
-macelium itself set it to. A bad line in this Mac's settings file is
+	"config get": `Show <setting>'s value in effect, and its value on this Mac, in the state
+repo and by default. A bad line in this Mac's settings file is
 reported, and exits 1.
 
 Options:
@@ -174,7 +174,7 @@ Options:
   -h, --help        Show this help
 `,
 	"config unset": `Remove <setting> from this Mac's ~/.config/macelium/config, so it takes the
-state repo's value, else macelium's built-in one.
+state repo's value, else the default.
 
 With --state-repo, remove it from the state repo's macelium.conf, then commit
 and push that.

@@ -67,8 +67,8 @@ func badLine(b localconfig.BadLine) string {
 	return fmt.Sprintf("%s line %d: %q %s", configName, b.Number, b.Text, b.Problem)
 }
 
-// ConfigList prints the settings, the lists config keeps and where macelium
-// keeps things. It returns config's exit status.
+// ConfigList prints the settings, the catalog and what this Mac ignores,
+// and where macelium keeps things. It returns config's exit status.
 func (s *Session) ConfigList() int {
 	return s.endConfig(s.configList())
 }

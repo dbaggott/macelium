@@ -74,7 +74,7 @@ func (s *Session) readSharedSettings() (map[string]string, error) {
 }
 
 // settingLayers is a setting's value in each place that can set it: this
-// Mac's settings file, the state repo's macelium.conf, and macelium itself.
+// Mac's settings file, the state repo's macelium.conf, and the default.
 // "" is a place that doesn't set it.
 type settingLayers struct {
 	thisMac, stateRepo, builtIn string
@@ -216,12 +216,12 @@ func (s *Session) changeInStateRepo(key, value string) int {
 	s.println()
 	status := s.printErr(s.printSettings(f, []string{key}, "Setting"))
 	if l, err := s.layersOf(f, key); err == nil && l.thisMac != "" {
-		without := name + "'s " + l.stateRepo
+		instead := name + "'s " + l.stateRepo
 		if l.stateRepo == "" {
-			without = "the default " + l.builtIn
+			instead = "the default " + l.builtIn
 		}
 		if l.thisMac != cmp.Or(l.stateRepo, l.builtIn) {
-			s.println("\n" + s.ui().Paint("This Mac's "+l.thisMac+" is in effect. To use "+without+", run `macelium config unset "+key+"`.", ui.Dim))
+			s.println("\n" + s.ui().Paint("This Mac's "+l.thisMac+" is in effect. To use "+instead+", run `macelium config unset "+key+"`.", ui.Dim))
 		}
 	}
 	for _, b := range f.Bad {
