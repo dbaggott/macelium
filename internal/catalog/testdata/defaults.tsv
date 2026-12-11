@@ -87,16 +87,16 @@ user	NSGlobalDomain	AppleScrollerPagingBehavior	false	unset	unset	unset					http
 user	NSGlobalDomain	NSDocumentSaveNewDocumentsToCloud	true	unset	unset	unset					https://macos-defaults.com/finder/nsdocumentsavenewdocumentstocloud.html
 user	com.apple.menuextra.clock	FlashDateSeparators	false	unset	unset	unset					https://macos-defaults.com/menubar/flashdateseparators.html
 user	com.apple.TimeMachine	DoNotOfferNewDisksForBackup	false	unset	unset	unset					https://macos-defaults.com/timemachine/donotoffernewdisksforbackup.html
-user	com.apple.dock	tilesize		unset	unset	unset	PENDING	PENDING	unset		
-user	com.apple.dock	autohide-delay		unset	unset	unset	PENDING	PENDING	unset		
-user	com.apple.dock	autohide-time-modifier		unset	unset	unset	PENDING	PENDING	unset		
-user	NSGlobalDomain	NSQuitAlwaysKeepsWindows		unset	unset	unset	PENDING	PENDING	unset		
-user	NSGlobalDomain	NSCloseAlwaysConfirmsChanges		unset	unset	unset	PENDING	PENDING	unset		
-user	NSGlobalDomain	KeyRepeat		unset	unset	unset	PENDING	PENDING	unset		
-user	NSGlobalDomain	InitialKeyRepeat		unset	unset	unset	PENDING	PENDING	unset		
-user	com.apple.HIToolbox	AppleFnUsageType		unset	unset	unset	PENDING	PENDING	unset	unset	
-user	NSGlobalDomain	com.apple.mouse.scaling		unset	unset	unset	PENDING	PENDING	unset	unset	
-user	NSGlobalDomain	com.apple.trackpad.scaling		unset	unset	unset	PENDING	PENDING	unset	unset	
-user	NSGlobalDomain	NSTableViewDefaultSizeMode		unset	unset	unset	PENDING	PENDING	unset		
-user	NSGlobalDomain	AppleShowScrollBars		unset	unset	unset	PENDING	PENDING	unset		
-user	NSGlobalDomain	com.apple.sound.beep.feedback		unset	unset	unset	PENDING	PENDING	unset		
+user	com.apple.dock	tilesize		unset	unset	unset	unset	PENDING	unset		
+user	com.apple.dock	autohide-delay		unset	unset	unset	unset	PENDING	unset		
+user	com.apple.dock	autohide-time-modifier		unset	unset	unset	unset	PENDING	unset		
+user	NSGlobalDomain	NSQuitAlwaysKeepsWindows		unset	unset	unset	unset	PENDING	unset		
+user	NSGlobalDomain	NSCloseAlwaysConfirmsChanges		unset	unset	unset	unset	PENDING	unset		
+user	NSGlobalDomain	KeyRepeat		unset	unset	unset	unset	PENDING	unset		
+user	NSGlobalDomain	InitialKeyRepeat		unset	unset	unset	unset	PENDING	unset		
+user	com.apple.HIToolbox	AppleFnUsageType		unset	unset	unset	unset	PENDING	unset	unset	
+user	NSGlobalDomain	com.apple.mouse.scaling		unset	unset	unset	unset	PENDING	unset	unset	
+user	NSGlobalDomain	com.apple.trackpad.scaling		unset	unset	unset	unset	PENDING	unset	unset	
+user	NSGlobalDomain	NSTableViewDefaultSizeMode		unset	unset	unset	unset	PENDING	unset		
+user	NSGlobalDomain	AppleShowScrollBars		unset	unset	unset	unset	PENDING	unset		
+user	NSGlobalDomain	com.apple.sound.beep.feedback		unset	unset	unset	unset	PENDING	unset		
