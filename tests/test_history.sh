@@ -92,8 +92,9 @@ test_history_a_killed_run_leaves_a_pending_entry_and_shows_as_interrupted() {
   mac home/dot_edited $'old\n'
   from_repo home/dot_edited $'new\n'
   echo mine >"$HOME/.edited"
-  # Killed after the copy, before chezmoi changes the file.
-  echo '[[ $1 != apply ]] || kill -9 $PPID' >"$sandbox/on-chezmoi"
+  # Killed after the copy, before chezmoi changes the file. The stub exits too:
+  # left to run on, it races the terminal's hangup to write the file.
+  echo '[[ $1 != apply ]] || { kill -9 $PPID; exit 137; }' >"$sandbox/on-chezmoi"
   run_tty r y -- "$tool" resolve
   assert_file .edited mine
   assert_entry .edited "replace asked pending true"
