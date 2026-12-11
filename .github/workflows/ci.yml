@@ -5,12 +5,13 @@
 #
 # On the release PR and its merge, which change only the version and the
 # changelog, the jobs that test code skip and static, which checks the files,
-# runs: the release-pr workflow waits for a passing run on the code it releases
-# instead: the merged PR's, when that run tested the same code, or else main's. The release PR is told by its author, release_author in
+# runs: the release-pr workflow waits for a passing run on the code it
+# releases instead: the merged PR's, when that run tested the same code, or
+# else main's. The release PR is told by its author, release_author in
 # .github/release.conf, which .github/changelog-check.sh checks is the login
-# below, and its merge by its message. On that merge, release.yml's verify
-# job checks the formula it writes to the tap, so e2e-install's skip there
-# loses no check of the installer.
+# below, and its merge by its message. On that merge, release.yml's verify job
+# checks the formula it writes to the tap, so e2e-install's skip there loses
+# no check of the installer.
 #
 # GitHub runs at most 5 macOS jobs at once on any plan below Enterprise, and a
 # run of this workflow takes all 5: a sixth would wait for one of the others
