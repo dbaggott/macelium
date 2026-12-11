@@ -368,3 +368,23 @@ Each app folder can include the files below, each optional. The scripts run with
 * **Chezmoi `sourceDir`:** macelium locates your state repo via `chezmoi source-path`. Your repo's config template sets `sourceDir = {{ .chezmoi.workingTree | quote }}`, making it easy to test changes against a git worktree via `chezmoi init --source <worktree>`. `setup` stops if the template doesn't set it and chezmoi's config names another source.
 * **Brewfile service line:** A new state repo's `Brewfile` has `brew "dbaggott/tap/macelium", trusted: true, restart_service: :always`. `trusted: true` allows third-party tap execution, and `:always` avoids `brew bundle` errors when reloading an already-running background drift-check service.
 </details>
+
+<details>
+<summary>Development & Releasing</summary>
+
+### Development
+
+Run `go` and `make` through `mise exec --`, which uses the Go version `.tool-versions` pins:
+
+```sh
+mise exec -- make test   # Go tests, then the shell tests
+mise exec -- make lint   # golangci-lint and gofmt
+```
+
+### Releasing
+
+A PR that changes what users get adds a changelog fragment ([`changelog.d/README.md`](changelog.d/README.md)). After it merges to `main` and `main`'s CI passes, the `release-pr` workflow takes the next `VERSION`, folds the fragments into [`CHANGELOG.md`](CHANGELOG.md), and opens a release PR that merges itself once its checks pass. That merge is the release: CI tags `v<VERSION>`, GoReleaser builds the macOS binaries and publishes the GitHub Release, its notes the version's `CHANGELOG.md` section, and the workflow updates the Homebrew tap formula.
+
+If a release doesn't go out, its fragments stay on `main` and the next merge releases them; `gh workflow run release-pr.yml` releases them now, and the comment at the top of [`.github/workflows/release.yml`](.github/workflows/release.yml) says how to finish a release that failed partway.
+
+</details>
