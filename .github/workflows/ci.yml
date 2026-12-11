@@ -3,6 +3,15 @@
 # no `paths` filter so the check reports on every pull request. The other
 # jobs run at once, and it passes when they all pass.
 #
+# On the release PR and its merge, which change only the version and the
+# changelog, the jobs that test code skip and static, which checks the files,
+# runs: the release-pr workflow waits for main's run on the code it releases
+# instead. The release PR is told by its author, release_author in
+# .github/release.conf, which .github/changelog-check.sh checks is the login
+# below, and its merge by its message. On that merge, release.yml's verify
+# job checks the formula it writes to the tap, so e2e-install's skip there
+# loses no check of the installer.
+#
 # GitHub runs at most 5 macOS jobs at once on any plan below Enterprise, and a
 # run of this workflow takes all 5: a sixth would wait for one of the others
 # to end.
@@ -20,9 +29,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request supersedes its older run, so that one is
+# cancelled. A push to main is a group of its own: GitHub holds one pending run
+# per group, so a shared group would drop the middle of a burst of merges.
 concurrency:
-  # Each push to main is its own group, so none is cancelled while pending.
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -63,6 +74,9 @@ jobs:
         run: .github/static.sh "$BASE_SHA..$HEAD_SHA"
 
   go-tests:
+    if: >-
+      github.event.pull_request.user.login != 'macelium-dbaggott[bot]'
+      && !startsWith(github.event.head_commit.message, 'auto: release')
     runs-on: macos-latest
     defaults:
       run:
@@ -90,6 +104,9 @@ jobs:
           .github/verify-notifier.sh notifier/.build/Macelium.app
 
   shell-tests:
+    if: >-
+      github.event.pull_request.user.login != 'macelium-dbaggott[bot]'
+      && !startsWith(github.event.head_commit.message, 'auto: release')
     runs-on: macos-latest
     strategy:
       # Each share reports its own failures.
@@ -118,6 +135,9 @@ jobs:
   # The example's bootstrap, then its triage and publishing, on one runner,
   # since the triage runs on the state repo the bootstrap sets up.
   e2e-bootstrap:
+    if: >-
+      github.event.pull_request.user.login != 'macelium-dbaggott[bot]'
+      && !startsWith(github.event.head_commit.message, 'auto: release')
     runs-on: macos-latest
     defaults:
       run:
@@ -455,6 +475,9 @@ jobs:
   # install.sh, then install.sh with no argument, on one runner, since the
   # second starts from the chezmoi config the first leaves.
   e2e-install:
+    if: >-
+      github.event.pull_request.user.login != 'macelium-dbaggott[bot]'
+      && !startsWith(github.event.head_commit.message, 'auto: release')
     runs-on: macos-latest
     defaults:
       run:
@@ -660,7 +683,7 @@ jobs:
     needs: [static, go-tests, shell-tests, e2e-bootstrap, e2e-install]
     # !cancelled(), so a failed job above fails this check rather than skipping
     # it, which branch protection would take as a pass, while a run a newer
-    # push cancelled stays cancelled.
+    # push cancelled stays cancelled. A job above that skipped passes it.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
@@ -669,4 +692,4 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
