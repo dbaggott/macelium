@@ -102,7 +102,8 @@ func TestACatalogSettingWithNoDefaultIsAnItemWheneverSetAndNamedByNoList(t *test
 			t.Errorf("%s: check %+v", tc.name, c.macos)
 			continue
 		}
-		if item := c.macos.Items[0]; item.Kind != component.Unlisted || item.Summary != "Dock size: 36" || item.Current != "36" {
+		if item := c.macos.Items[0]; item.Kind != component.Unlisted || item.Summary != "Dock size: 36" || item.Current != "36" ||
+			componenttest.Offers(item) != "lm" {
 			t.Errorf("%s: item %+v", tc.name, item)
 		}
 	}

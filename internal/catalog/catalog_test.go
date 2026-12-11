@@ -61,6 +61,9 @@ func TestEveryEntryHasTheReadingsItsDefaultNeeds(t *testing.T) {
 			t.Errorf("%s: default %q, recorded %q", id, e.Default, r[0])
 		}
 		if e.NoDefault {
+			if e.Default != "" {
+				t.Errorf("%s has no default, and default %q", id, e.Default)
+			}
 			readings := r[1:7]
 			if hardware[id] {
 				readings = r[1:8]
