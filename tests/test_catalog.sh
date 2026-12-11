@@ -65,16 +65,16 @@ assert_diff_is_clean() {
   assert_status 0
 }
 
-test_catalog_lists_the_users_files_then_the_built_in_ones() {
+test_catalog_lists_the_users_files_then_the_default_ones() {
   catalog_mac
   run config catalog
   assert_status 0
-  [[ $(head -n 5 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in\nresolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nDefault:' ]] || fail "it does not start at the default files"
+  [[ $(head -n 5 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nDefault:' ]] || fail "it does not start at the default files"
   assert_order "$out" "  Bash                 ~/.bashrc, ~/.bash_profile" "  Ghostty   "
   from_repo .macelium-catalog $'# c\n\nadded ~/bin/backup.sh\nremoved ~/.gone\nadded ~/.zshrc\n'
   run config catalog
   assert_status 0
-  [[ $(head -n 8 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in\nresolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nAdded by you:\n  ~/bin/backup.sh\n\nDefault:' ]] || fail "the user's files"
+  [[ $(head -n 8 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nAdded by you:\n  ~/bin/backup.sh\n\nDefault:' ]] || fail "the user's files"
   run config
   assert_status 0
   assert_contains "$out" $'What macelium tracks\n  catalog   1 added in state\n  ignored   0 on this Mac\n\n  Show or change   macelium config catalog|ignored\n'
@@ -161,7 +161,7 @@ test_catalog_refusals_change_nothing() {
   assert_refuses "~/.zshrc.local is for this Mac only, so it can't be added." add "~/.zshrc.local"
   assert_refuses "chezmoi can't manage its own config, ~/.config/chezmoi/chezmoi.toml." add "~/.config/chezmoi/chezmoi.toml"
   assert_refuses '"~/a\nb" can'"'"'t be added: its path has a tab, a line break, or a space at its start or end.' add "~/a"$'\n'b
-  assert_refuses '~/.zshrc is built in, so it can'"'"'t be removed. To ignore it on this Mac, run `macelium resolve`.' remove "~/.zshrc"
+  assert_refuses '~/.zshrc is a default file, so it can'"'"'t be removed. To ignore it on this Mac, run `macelium resolve`.' remove "~/.zshrc"
   assert_refuses "~/.foo isn't in the catalog." remove "~/.foo"
   assert_refuses "unknown command 'list': catalog takes add <path> or remove <path>" list
   assert_refuses "add takes one path." add
@@ -307,7 +307,7 @@ test_catalog_without_a_state_repo() {
   assert_not_contains "$out" "catalog"
   run config catalog
   assert_status 0
-  [[ $(head -n 5 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in\nresolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nDefault:' ]] || fail "it does not start at the default files"
+  [[ $(head -n 4 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve.\n\nDefault:' ]] || fail "it does not start at the default files"
   local change
   for change in add remove; do
     run config catalog "$change" "~/.foo"

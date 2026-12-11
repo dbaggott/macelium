@@ -22,6 +22,8 @@ macelium refuses a state repo written to a newer contract than its own.
   `Default`, as `macelium config` calls macelium's own values.
 - `macelium config` heads the column of each setting's value in use `Current`,
   in place of `In effect`.
+- `resolve` draws `Ignore on this Mac` in the terminal's own color, as
+  `Skip for now`, where it was in this Mac's yellow: it writes neither copy.
 
 ## 0.81.0
 

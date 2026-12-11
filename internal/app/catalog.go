@@ -117,8 +117,13 @@ func (s *Session) printCatalog(argv []string) int {
 		s.printError(err.Error())
 		return 1
 	}
-	s.println("The catalog is what macelium looks for when it inventories your Mac in\nresolve. Add to it, or remove what you added, with:")
-	s.println(s.ui().Paint("  macelium config catalog add|remove <path>", ui.Dim))
+	intro := "The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve."
+	if s.repo == "" {
+		s.println(intro)
+	} else {
+		s.println(intro + " Add to it, or remove what you added, with:")
+		s.println(s.ui().Paint("  macelium config catalog add|remove <path>", ui.Dim))
+	}
 	if added := list.Added(); len(added) > 0 {
 		s.println("\nAdded by you:\n  " + strings.Join(fromHome(added), "\n  "))
 	}
@@ -303,7 +308,7 @@ func (s *Session) removeFromCatalog(given string) error {
 		return err
 	}
 	if dotfiles.IsBuiltIn(rel) {
-		return errors.New("~/" + rel + " is built in, so it can't be removed. To ignore it on this Mac, run `macelium resolve`.")
+		return errors.New("~/" + rel + " is a default file, so it can't be removed. To ignore it on this Mac, run `macelium resolve`.")
 	}
 	list, err := s.latestList()
 	if err != nil {
