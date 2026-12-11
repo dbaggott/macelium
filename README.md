@@ -383,7 +383,7 @@ mise exec -- make lint   # golangci-lint and gofmt
 
 ### Releasing
 
-A PR that changes what users get adds a changelog fragment ([`changelog.d/README.md`](changelog.d/README.md)). After it merges to `main` and `main`'s CI passes, the `release-pr` workflow takes the next `VERSION`, folds the fragments into [`CHANGELOG.md`](CHANGELOG.md), and opens a release PR that merges itself once its checks pass. That merge is the release: CI tags `v<VERSION>`, GoReleaser builds the macOS binaries and publishes the GitHub Release, its notes the version's `CHANGELOG.md` section, and the workflow updates the Homebrew tap formula.
+A PR that changes what users get adds a changelog fragment ([`changelog.d/README.md`](changelog.d/README.md)). After it merges to `main` and CI passes on its code, on the PR itself or else on `main`, the `release-pr` workflow takes the next `VERSION`, folds the fragments into [`CHANGELOG.md`](CHANGELOG.md), and opens a release PR that merges itself once its checks pass. That merge is the release: CI tags `v<VERSION>`, GoReleaser builds the macOS binaries and publishes the GitHub Release, its notes the version's `CHANGELOG.md` section, and the workflow updates the Homebrew tap formula. If another PR merges first, that release PR is closed and the run the second merge starts releases both.
 
 If a release doesn't go out, its fragments stay on `main` and the next merge releases them; `gh workflow run release-pr.yml` releases them now, and the comment at the top of [`.github/workflows/release.yml`](.github/workflows/release.yml) says how to finish a release that failed partway.
 
