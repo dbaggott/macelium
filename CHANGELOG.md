@@ -20,7 +20,7 @@ macelium refuses a state repo written to a newer contract than its own.
 - `macelium config` calls macelium's own value of a setting `Default`, in
   place of `Built in`, as `macelium help config` does.
 - `macelium config` lists the catalog and what this Mac ignores under
-  `Files`, a row each, `catalog` and `ignored`, with
+  `What macelium tracks`, a row each, `catalog` and `ignored`, with
   `macelium config catalog|ignored` dimmed below, as the settings' commands
   are.
 - `config set --state-repo` no longer says that `macelium.conf` now names

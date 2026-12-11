@@ -34,7 +34,7 @@ Settings         In effect   This Mac   State repo   Default
   Set on this Mac   macelium config set <setting> <value>
   Remove a value    macelium config unset <setting>
 
-Files
+What macelium tracks
   ignored   0 on this Mac
 
   Show or change   macelium config ignored

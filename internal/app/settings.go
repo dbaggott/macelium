@@ -86,7 +86,7 @@ type settingLayers struct {
 const unknown = "unknown"
 
 // inEffect is the value macelium goes by: this Mac's, else the state
-// repo's, else its own.
+// repo's, else the default.
 func (l settingLayers) inEffect() string {
 	switch {
 	case l.thisMac != "":

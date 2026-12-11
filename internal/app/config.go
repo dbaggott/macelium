@@ -263,18 +263,18 @@ func (s *Session) configList() int {
 	}
 	s.println("\n" + p.Paint(strings.Join(indented(ui.Columns(hints)), "\n"), ui.Dim))
 
-	files, commands := [][]string{{"Files"}}, []string{}
+	tracked, commands := [][]string{{"What macelium tracks"}}, []string{}
 	if connected && listErr == nil {
-		files = append(files, []string{"  " + catalogWord, fmt.Sprintf("%d added in %s", len(list.Added()), inRepo)})
+		tracked = append(tracked, []string{"  " + catalogWord, fmt.Sprintf("%d added in %s", len(list.Added()), inRepo)})
 		commands = append(commands, catalogWord)
 	}
 	entries, ignoredErr := s.ignoredEntries()
 	if ignoredErr == nil {
-		files = append(files, []string{"  " + ignoredWord, fmt.Sprintf("%d on this Mac", len(entries))})
+		tracked = append(tracked, []string{"  " + ignoredWord, fmt.Sprintf("%d on this Mac", len(entries))})
 		commands = append(commands, ignoredWord)
 	}
 	if len(commands) > 0 {
-		s.println("\n" + strings.Join(ui.Columns(files), "\n"))
+		s.println("\n" + strings.Join(ui.Columns(tracked), "\n"))
 		show := [][]string{{"Show or change", "macelium config " + strings.Join(commands, "|")}}
 		s.println("\n" + p.Paint(strings.Join(indented(ui.Columns(show)), "\n"), ui.Dim))
 	}
@@ -323,8 +323,8 @@ func indented(lines []string) []string {
 }
 
 // printSettings prints keys' settings as a table, heading the first column
-// with heading: each one's value, and what this Mac, the state repo and
-// macelium set it to. It returns why the state repo's settings can't be
+// with heading: each one's value in effect, on this Mac, in the state repo
+// and by default. It returns why the state repo's settings can't be
 // read, if they can't.
 func (s *Session) printSettings(f *localconfig.File, keys []string, heading string) error {
 	rows := [][]string{{heading, "In effect", "This Mac", s.stateRepoColumn(), "Default"}}

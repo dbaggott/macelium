@@ -77,7 +77,7 @@ test_catalog_lists_the_users_files_then_the_built_in_ones() {
   [[ $(head -n 3 "$out") == $'Added by you:\n  ~/bin/backup.sh\nBuilt in:' ]] || fail "the user's files"
   run config
   assert_status 0
-  assert_contains "$out" $'Files\n  catalog   1 added in state\n  ignored   0 on this Mac\n\n  Show or change   macelium config catalog|ignored\n'
+  assert_contains "$out" $'What macelium tracks\n  catalog   1 added in state\n  ignored   0 on this Mac\n\n  Show or change   macelium config catalog|ignored\n'
 
 }
 
@@ -303,7 +303,7 @@ test_catalog_without_a_state_repo() {
   unset STUB_SOURCE_PATH
   run config
   assert_status 0
-  assert_contains "$out" $'Files\n  ignored   0 on this Mac\n\n  Show or change   macelium config ignored\n\nWhere macelium keeps things'
+  assert_contains "$out" $'What macelium tracks\n  ignored   0 on this Mac\n\n  Show or change   macelium config ignored\n\nWhere macelium keeps things'
   assert_not_contains "$out" "catalog"
   run config catalog
   assert_status 0
