@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -44,14 +45,25 @@ func availableLine(r component.Release) string {
 	return line
 }
 
+// upgradedFrom returns the version this run's command upgraded macelium
+// from before running it again, or "". After an upgrade it says so, and
+// settles that this run offers no other.
+func (s *Session) upgradedFrom() string {
+	from := os.Getenv("MACELIUM_UPGRADED_FROM")
+	if from != "" {
+		s.printf("\nUpgraded macelium to %s.\n\n", s.Version)
+		s.selfOffered = true
+	}
+	return from
+}
+
 // offerNewer is the self-upgrade of a command that can go on without it:
 // with macelium outdated and not pinned, and stdin and stdout a terminal, it
 // asks what resolve asks (askSelfUpgrade), argv the command to run again;
 // otherwise it names a newer macelium and goes on. A failed check warns and
 // goes on. After a self-upgrade it asks nothing.
 func (s *Session) offerNewer(argv ...string) selfAnswer {
-	if os.Getenv("MACELIUM_UPGRADED_FROM") != "" {
-		s.printf("\nUpgraded macelium to %s.\n\n", s.Version)
+	if s.upgradedFrom() != "" {
 		return selfProceed
 	}
 	u := s.selfUpgrader()
@@ -104,22 +116,23 @@ func (s *Session) setupSelfUpgrade(args []string) (int, bool) {
 	return 1, true
 }
 
-// refuseManifest stops resolve on the manifest's refusal. A manifest written
-// to a newer contract than this macelium reads is first offered the
-// upgrade that would read it, unless this run has settled that already.
-func (s *Session) refuseManifest() int {
-	if s.selfOffered || !s.newerContract {
+// refuseManifest stops a command on the manifest's refusal. A manifest
+// written to a newer contract than this macelium reads is first offered,
+// on a terminal, the upgrade that would read it, after which the upgraded
+// macelium runs argv, unless this run has settled that already.
+func (s *Session) refuseManifest(argv []string) int {
+	if s.selfOffered || !s.newerContract || !interactive() {
 		s.printError(s.repoDetail)
 		return 1
 	}
-	status, _ := s.offerSelfUpgrade(s.repoDetail)
+	status, _ := s.offerSelfUpgrade(s.repoDetail, argv)
 	return status
 }
 
 // offerSelfUpgrade is resolve's self-upgrade step, before it compares this
-// Mac with the state repo. With macelium outdated and not pinned, it asks
-// whether to upgrade it, which replaces this process with the upgraded
-// resolve, to go on without upgrading it, holding it back from this run's
+// Mac with the state repo, and that of a command refusing the manifest. With
+// macelium outdated and not pinned, it asks whether to upgrade it, which
+// replaces this process with the upgraded macelium running argv, to go on without upgrading it, holding it back from this run's
 // upgrades, or to stop. Pinned, it names the newer release and goes on. A
 // failed check warns and goes on.
 //
@@ -127,8 +140,8 @@ func (s *Session) refuseManifest() int {
 // cannot read the state repo: then only the upgrade goes on, and with none
 // to offer, resolve stops with the refusal.
 //
-// It reports whether resolve stops, with its exit status.
-func (s *Session) offerSelfUpgrade(refusal string) (int, bool) {
+// It reports whether the command stops, with its exit status.
+func (s *Session) offerSelfUpgrade(refusal string, argv []string) (int, bool) {
 	s.selfOffered = true
 	u := s.selfUpgrader()
 	if u == nil {
@@ -157,13 +170,13 @@ func (s *Session) offerSelfUpgrade(refusal string) (int, bool) {
 	case release.Newer == "":
 		return 0, false
 	case release.Pinned && refusal != "":
-		return stop(fmt.Sprintf("macelium %s → %s is available, but macelium is pinned. Unpin it (`brew unpin macelium`, and remove `pin: true` from its Brewfile entry if it has one), then run macelium resolve again.", release.Installed, release.Newer))
+		return stop(fmt.Sprintf("macelium %s → %s is available, but macelium is pinned. Unpin it (`brew unpin macelium`, and remove `pin: true` from its Brewfile entry if it has one), then run macelium %s again.", release.Installed, release.Newer, strings.Join(argv, " ")))
 	case release.Pinned:
 		s.println(availableLine(release) + ".")
 		return 0, false
 	}
 
-	switch s.askSelfUpgrade(u, release, []string{"resolve"}, refusal) {
+	switch s.askSelfUpgrade(u, release, argv, refusal) {
 	case selfProceed:
 		return 0, false
 	case selfExit:

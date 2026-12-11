@@ -45,20 +45,21 @@ func (s *Session) Resolve() int {
 	return status
 }
 
+// resolveArgv is what the upgraded macelium runs after resolve upgrades it.
+var resolveArgv = []string{"resolve"}
+
 func (s *Session) resolve() int {
 	if !s.requireTerminal() {
 		return 1
 	}
 	s.useStepLog(s.resolveLog())
 	s.runHeader = "macelium " + s.Version + " resolve"
-	if from := os.Getenv("MACELIUM_UPGRADED_FROM"); from != "" {
-		s.printf("\nUpgraded macelium to %s.\n\n", s.Version)
+	if from := s.upgradedFrom(); from != "" {
 		s.runHeader += ", upgraded from " + from
-		s.selfOffered = true
 	}
 	s.findCheckout()
 	if s.manifestFailed {
-		return s.refuseManifest()
+		return s.refuseManifest(resolveArgv)
 	}
 	if s.repo == "" {
 		return s.refuseMissingCheckout()
@@ -121,10 +122,10 @@ func (s *Session) reconcile() ending {
 		return ending{status: s.stopBefore(err)}
 	}
 	if s.manifestFailed {
-		return ending{status: s.refuseManifest()}
+		return ending{status: s.refuseManifest(resolveArgv)}
 	}
 	if !s.selfOffered {
-		if status, stop := s.offerSelfUpgrade(""); stop {
+		if status, stop := s.offerSelfUpgrade("", resolveArgv); stop {
 			return ending{status: status}
 		}
 	}
