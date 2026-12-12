@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.5.0 — 2026-12-12
+
+- `resolve` now scans an edited dotfile you share from this Mac for secrets while you decide, as it already did a new one: its screen lists the lines this Mac's version adds that look like secrets, and sharing it then means including them, which the scan before committing takes without asking again. A chezmoi template, a merge of both sides' edits, and anything written after the go-ahead are still scanned only before committing.
+
 ## 2.4.0 — 2026-12-12
 
 - The background service now runs `macelium scheduled-check`, which finds what `macelium diff` finds: it fast-forwards the state repo's checkout and runs the full comparison before notifying. `macelium scheduled-check --now` runs a check whether or not one is due, without moving the schedule, to test the notifications. Run on a terminal with no check due, it says so rather than printing nothing. `diff --notify` is gone from the help and the completion, and still runs the scheduled check, so an existing service keeps working; `brew services restart macelium` moves it to the new command. The drift log's line gains `outdated=`, a `checkout=` key in place of each check's when the state repo's checkout is missing, and the run's warnings.
