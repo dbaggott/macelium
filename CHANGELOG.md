@@ -17,6 +17,12 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.3.0 — 2026-12-12
+
+- `diff` now finds what `resolve` finds, apart from Homebrew upgrades. When the state repo's checkout is behind, `diff` fast-forwards it and shows what the new commits change. When it can't fast-forward, it warns and compares the checkout as it is. It now warns of a stale chezmoi config, and says in a line what differs before the sections as well as after them.
+- `resolve` and `setup` now record which files this Mac last synced on a run with nothing to decide, and on one where every item is skipped, so a file another Mac removes from the state repo shows as dropped rather than as an ordinary difference.
+- `resolve`, `setup` and `diff` now show a warning on stderr when it is raised, and again in the recap at the end of the run.
+
 ## 2.2.0 — 2026-12-12
 
 - The catalog takes folder patterns and exclusions: `macelium config catalog add '~/.zsh/*'` for a folder's own files, `'~/.zsh/**'` for every file below it, and `'!~/.zsh/*.local.zsh'` to leave files out, the last matching line deciding; a `\` before a `*` or `\` in a name makes it plain. `add` lists what a pattern matches before saving it, and asks twice before saving one that matches more than 200 files. `resolve` asks about a pattern's new files together, and can ignore the pattern on one Mac, which covers files it matches later. The first pattern or exclusion raises the state repo to contract 3, and the first ignored pattern raises the Mac to contract 2: older macelium asks to be upgraded. Removing a catalog entry now deletes its line rather than keeping a `removed` line. `diff` warns when the state repo's `.chezmoiignore` keeps files off this Mac.
