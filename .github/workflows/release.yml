@@ -254,7 +254,7 @@ jobs:
             end
 
             service do
-              run [opt_bin/"macelium", "diff", "--notify"]
+              run [opt_bin/"macelium", "scheduled-check"]
               run_type :cron
               cron "@hourly"
               run_at_load false

@@ -385,7 +385,7 @@ func (s *Session) printBadLines(f *localconfig.File) int {
 	return 0
 }
 
-// checkDue reports whether diff --notify's check is due at now, as the
+// checkDue reports whether the scheduled check is due at now, as the
 // schedule setting has it, or the default when this Mac's contract was
 // refused, which leaves its files unread.
 func (r *Run) checkDue(now time.Time) bool {
@@ -394,12 +394,18 @@ func (r *Run) checkDue(now time.Time) bool {
 		value = r.scheduleInEffect()
 	}
 	sched, _ := schedule.Parse(value)
-	var last time.Time
-	if data, err := os.ReadFile(r.lastCheckFile()); err == nil {
-		// One that does not parse stays zero, which is due.
-		last, _ = time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
+	return sched.Due(r.lastCheck(), now)
+}
+
+// lastCheck returns when the last scheduled check started, zero with no
+// record of one or one that does not parse, which is due.
+func (s *Session) lastCheck() time.Time {
+	data, err := os.ReadFile(s.lastCheckFile())
+	if err != nil {
+		return time.Time{}
 	}
-	return sched.Due(last, now)
+	last, _ := time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
+	return last
 }
 
 // scheduleInEffect returns the schedule setting in effect for checkDue. It
@@ -423,8 +429,8 @@ func (r *Run) scheduleInEffect() string {
 	return schedule.Default
 }
 
-// recordCheck records started, when a check of diff --notify's started, as
-// the last check's time.
+// recordCheck records started, when a scheduled check started, as the last
+// check's time.
 func (s *Session) recordCheck(started time.Time) {
 	// A record that fails to write leaves the next tick due, which runs
 	// the check again rather than skipping one.

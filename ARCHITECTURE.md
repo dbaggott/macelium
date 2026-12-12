@@ -1,6 +1,6 @@
 # Architecture
 
-How a run of `setup`, `diff` or `resolve` is put together, in
+How a run of `setup`, `diff`, `resolve` or the scheduled check is put together, in
 `internal/app`. A change to how a run flows follows the principles below. A
 change to a principle needs the operator's sign-off, recorded in the issue or
 PR that makes it.
@@ -64,18 +64,27 @@ and no stop recorded panics (`unexplained`), since Finish could not say why.
 the checkout, and write macelium's own state. Other than in Homebrew's
 upgrades, it finds what `resolve` finds.
 
-`diff --notify` (`Session.DiffNotify`), the background check no one watches:
-its PreFlight, `notifyPreFlight`, Inspect with the fetch beside it,
-`checkUnattended`, and Finish, `finishNotify`, which prints one log line.
-Unlike `diff`, it neither fast-forwards the checkout nor runs Compare, so it
-can miss what `diff` finds: https://github.com/dbaggott/macelium/issues/284
-runs it through `diff`'s phases.
+`scheduled-check` (`Session.ScheduledCheck`), the background service's check,
+which no one watches, and `diff --notify`, its hidden alias:
+
+1. PreFlight, `scheduledPreFlight`: a check due on this Mac's schedule, or
+   asked for with `--now`. It settles that the run offers no newer macelium.
+2. Connect, `connect(readOnlyConnection)`
+3. Inspect, `inspect`
+4. Compare, `compare`
+5. Finish, `finishScheduledCheck`, which prints one log line, with the
+   warnings, posts a notification for what Compare found, and records the
+   check.
+
+It finds what `diff` finds. Its run is unattended: the command gives the
+phases `unattended`, so the fetch retries, and the run is not watched, so a
+phase's messages are recorded and not shown.
 
 ## The phases
 
 | Phase | Input | Result | Asks | Changes |
 |---|---|---|---|---|
-| PreFlight | the command line | the checkout (`diff`, `resolve`), or `ready` (`setup`) | whether to upgrade macelium | macelium, after its question; `resolve` prunes the history's old copies |
+| PreFlight | the command line | the checkout (`diff`, `resolve`, the scheduled check), or `ready` (`setup`) | whether to upgrade macelium | macelium, after its question; `resolve` prunes the history's old copies |
 | Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to pull, to regenerate a stale chezmoi config, to upgrade macelium; on a read-only connection, only whether to upgrade macelium | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check; on a read-only connection, only the checkout's fast-forward |
 | Inspect | `current` | `checked` | nothing | nothing |
 | Compare | `checked` | `differences`, with the checks that failed | nothing | nothing |
@@ -137,9 +146,11 @@ Compare's own message, shown as it compares.
    the go-ahead.
 5. Apply pushes the state repo first, then changes this Mac. A push that
    fails changes nothing on this Mac.
-6. A phase shows its own messages as it raises them and records them in the
-   run's report, warnings included. Finish alone sums up the run, and recaps
-   the warnings on every ending that had any.
+6. A phase reports its own messages to the run, warnings included, which
+   records them in the run's report and, on a run someone watches, shows them
+   as they are raised. Whether a run is watched is the command's, set when it
+   makes the run, and no phase reads it. Finish alone sums up the run, and
+   recaps the warnings on every ending that had any.
 
 ## Departures
 

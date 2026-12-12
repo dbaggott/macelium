@@ -34,9 +34,9 @@ test_guard_bootstrap_installs_both_hooks_and_diff_reports_no_drift() {
     [[ -x $(hooks_dir)/$hook ]] || fail "no $hook"
     grep -qx '# macelium-guard v[0-9]*' "$(hooks_dir)/$hook" || fail "$hook has no marker"
   done
-  run_due_notify
+  run_due_check
   assert_status 0
-  assert_contains "$out" " guard=clean notified=no"
+  assert_contains "$out" " guard=clean outdated=skipped notified=no"
 }
 
 test_guard_hooks_refuse_a_commit_and_a_push_made_by_hand_with_a_secret() {
@@ -156,8 +156,8 @@ test_guard_reports_each_change_to_a_hook_and_resolve_reinstalls_it() {
     else
       assert_order "$out" "── Guard hooks ─" "1.   pre-push hook   $want" "1 guard hook "
     fi
-    run_due_notify
-    assert_contains "$out" " guard=drift notified="
+    run_due_check
+    assert_contains "$out" " guard=drift outdated=skipped notified="
     run_tty "${answers[@]}" -- "$tool" resolve
     assert_status 0
     assert_order "$out" "Install" "pre-push hook" "Go ahead?" "==> Guard hooks" "Installed $dir/pre-push" "Changes applied"

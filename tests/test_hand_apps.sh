@@ -73,7 +73,7 @@ test_hand_apps_are_reported_and_asked_about_as_a_group_of_their_own() {
   assert_order "$out" "Apps you installed yourself (1)" "app Example App (cask example-app)" "Add to state, and let Homebrew manage it  m" \
     "Let Homebrew manage it, on this Mac only  l" "Ignore on this Mac  i" "Skip for now  s"
   assert_not_contains "$out" "ninstall"
-  run_due_notify
+  run_due_check
   assert_status 2
   assert_contains "$STUB_LOG" "1 Homebrew item differs."
 }
@@ -265,7 +265,7 @@ test_hand_apps_offline_with_no_copy_of_the_list_reports_nothing() {
   unset STUB_CASK_LIST
   hand_app "Example App" com.example.app 2.0
   assert_diff_clean
-  run_due_notify
+  run_due_check
   assert_status 0
   assert_not_contains "$STUB_LOG" "osascript"
   [[ $(requests) == 1 ]] || fail "$(requests) requests in the hour after one failed"
@@ -290,7 +290,7 @@ test_hand_apps_offline_with_an_old_copy_of_the_list_uses_it() {
   [[ $(requests) == 2 ]] || fail "$(requests) requests"
   mkdir -p "$HOME/.config/macelium"
   printf 'app:com.example.app\tExample App\n' >"$(record)"
-  run_due_notify
+  run_due_check
   assert_status 0
   assert_not_contains "$STUB_LOG" "osascript"
 }

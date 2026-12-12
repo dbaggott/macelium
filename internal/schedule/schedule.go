@@ -1,5 +1,5 @@
-// Package schedule is when diff --notify runs a drift check: the schedule
-// setting's values, and whether a check is due on an hourly tick.
+// Package schedule is when the scheduled check runs a drift check: the
+// schedule setting's values, and whether a check is due on an hourly tick.
 package schedule
 
 import (

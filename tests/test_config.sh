@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, out, err and status
 # macelium config, this Mac's own settings, and the schedule that gates
-# diff --notify.
+# scheduled-check.
 
 config_file() { echo "$HOME/.config/macelium/config"; }
 last_check() { echo "$HOME/.local/state/macelium/last-check"; }
@@ -176,15 +176,15 @@ test_config_unset_removes_a_setting_whose_only_line_is_bad() {
   assert_not_contains "$err" "every 99h"
 }
 
-test_diff_notify_checks_when_due_and_otherwise_prints_nothing() {
+test_scheduled_check_checks_when_due_and_otherwise_prints_nothing() {
   make_state macelium.conf $'contract 1\n'
-  run diff --notify
+  run scheduled-check
   assert_status 0
   assert_contains "$out" " notified=no"
   [[ $(cat "$(last_check)") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || fail "last-check: $(cat "$(last_check)")"
 
   : >"$STUB_LOG"
-  run diff --notify
+  run scheduled-check
   assert_status 0
   [[ ! -s $out && ! -s $err ]] || fail "a tick with no check due printed"
   # The schedule may be the state repo's, so finding the checkout is all it runs.
@@ -192,39 +192,93 @@ test_diff_notify_checks_when_due_and_otherwise_prints_nothing() {
 
   # every 4h less the slack.
   checked_ago 3H
-  run diff --notify
+  run scheduled-check
   [[ ! -s $out ]] || fail "a check 3h old was due"
   checked_ago 230M
-  run diff --notify
+  run scheduled-check
   assert_contains "$out" " notified=no"
 }
 
-test_diff_notify_catches_up_once_after_missed_checks() {
+# shellcheck disable=SC2016 # the backticks quote a command
+test_scheduled_check_on_a_terminal_with_no_check_due_says_so() {
+  make_state macelium.conf $'contract 1\n'
+  checked_ago 1H
+  local before
+  before=$(cat "$(last_check)")
+  run_tty -- "$tool" scheduled-check
+  assert_status 0
+  assert_contains "$out" "No check is due: the last ran at "
+  assert_contains "$out" 'Run `macelium scheduled-check --now` to check now, or `macelium diff` to see how this Mac differs.'
+  assert_not_contains "$out" "notified="
+  assert_file "$(last_check)" "$before"
+}
+
+test_scheduled_check_now_checks_with_none_due_and_leaves_the_schedule() {
+  make_state macelium.conf $'contract 1\n'
+  checked_ago 1H
+  local before
+  before=$(cat "$(last_check)")
+  run scheduled-check --now
+  assert_status 0
+  assert_contains "$out" " behind=clean "
+  assert_contains "$out" " notified=no"
+  assert_file "$(last_check)" "$before"
+}
+
+test_diff_notify_still_runs_the_scheduled_check() {
+  make_state macelium.conf $'contract 1\n'
+  run diff --notify
+  assert_status 0
+  assert_contains "$out" " notified=no"
+  [[ -s $(last_check) ]] || fail "last-check was not written"
+}
+
+# The service sends stdout to its log: a phase's message, shown as it is
+# raised on a run someone watches, stays out of it, and the warnings go in
+# the line.
+test_scheduled_check_prints_one_line_with_its_warnings() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_UNLISTED=extra
+  # A commit never pushed, behind the upstream, so the checkout can't be
+  # fast-forwarded and the run warns.
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m one
+  git -C "$state" push -q --no-verify 2>/dev/null
+  git -C "$state" reset -q --hard HEAD~1
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m mine
+  run scheduled-check
+  assert_status 2
+  [[ $(wc -l <"$out") -eq 1 ]] || fail "stdout is not one line: $(cat "$out")"
+  assert_contains "$out" " brew=drift "
+  assert_contains "$out" " warnings="
+  assert_contains "$out" "could not bring"
+}
+
+test_scheduled_check_catches_up_once_after_missed_checks() {
   make_state macelium.conf $'contract 1\n'
   checked_ago 3d
-  run diff --notify
+  run scheduled-check
   assert_contains "$out" " notified=no"
-  run diff --notify
+  run scheduled-check
   [[ ! -s $out ]] || fail "the tick after the catch-up ran a check"
 }
 
-test_diff_notify_overwrites_a_last_check_that_does_not_parse_or_is_later_than_now() {
+test_scheduled_check_overwrites_a_last_check_that_does_not_parse_or_is_later_than_now() {
   make_state macelium.conf $'contract 1\n'
   mkdir -p "$(dirname "$(last_check)")"
   local bad
   for bad in garbage "$(date -u -v+1d +%Y-%m-%dT%H:%M:%SZ)"; do
     echo "$bad" >"$(last_check)"
-    run diff --notify
+    run scheduled-check
     assert_contains "$out" " notified=no"
     [[ $(cat "$(last_check)") != "$bad" ]] || fail "last-check $bad was kept"
   done
 }
 
-# Runs diff --notify on the test build, which retries a failed fetch at
+# Runs scheduled-check on the test build, which retries a failed fetch at
 # once, with the state repo's remote away.
 run_notify_offline() {
   mv "$sandbox/state.git" "$sandbox/away.git"
-  tool=$harness run diff --notify
+  tool=$harness run scheduled-check
   mv "$sandbox/away.git" "$sandbox/state.git"
   assert_status 1
   assert_contains "$out" 'git\ fetch'
@@ -240,58 +294,58 @@ assert_failed_fetch_is_not_recorded() {
   before=$(cat "$(last_check)")
   run_notify_offline
   assert_file "$(last_check)" "$before"
-  run diff --notify
+  run scheduled-check
   assert_status "$1"
   assert_contains "$out" " behind=clean "
   [[ $(cat "$(last_check)") != "$before" ]] || fail "the check after the failed fetch was not recorded"
 }
 
-test_diff_notify_does_not_record_a_check_whose_fetch_alone_failed() {
+test_scheduled_check_does_not_record_a_check_whose_fetch_alone_failed() {
   make_state macelium.conf $'contract 1\n'
   assert_failed_fetch_is_not_recorded 0
 }
 
-test_diff_notify_does_not_record_a_failed_fetch_with_drift() {
+test_scheduled_check_does_not_record_a_failed_fetch_with_drift() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED=extra
   assert_failed_fetch_is_not_recorded 2
   assert_contains "$out" " brew=drift "
 }
 
-test_diff_notify_records_a_failed_fetch_with_another_failed_check() {
+test_scheduled_check_records_a_failed_fetch_with_another_failed_check() {
   make_state macelium.conf $'contract 1\n' macos.sh $'touch_id_sudo yes\n'
   run_notify_offline
   [[ -s $(last_check) ]] || fail "last-check was not written"
 }
 
-test_diff_notify_records_a_refused_manifest() {
+test_scheduled_check_records_a_refused_manifest() {
   make_state macelium.conf $'contract 4\n'
-  run diff --notify
+  run scheduled-check
   assert_status 1
   assert_contains "$out" "manifest=error"
   [[ -s $(last_check) ]] || fail "last-check was not written"
 }
 
-test_diff_notify_records_a_missing_checkout() {
+test_scheduled_check_records_a_missing_checkout() {
   chezmoi_config "$sandbox/gone"
-  run diff --notify
+  run scheduled-check
   assert_status 1
-  assert_contains "$out" " behind=error "
+  assert_contains "$out" " checkout=error notified=yes checkout_error="
   [[ -s $(last_check) ]] || fail "last-check was not written"
 }
 
-test_diff_notify_follows_the_schedule_setting() {
+test_scheduled_check_follows_the_schedule_setting() {
   make_state macelium.conf $'contract 1\n'
   run config set schedule every 24h
   checked_ago 5H
-  run diff --notify
+  run scheduled-check
   [[ ! -s $out ]] || fail "every 24h ran 5h after a check"
   run config set schedule every 1h
-  run diff --notify
+  run scheduled-check
   assert_contains "$out" " notified=no"
 }
 
-test_diff_without_notify_ignores_the_schedule() {
+test_diff_ignores_the_schedule() {
   make_state macelium.conf $'contract 1\n'
   run config set schedule every 24h
   checked_ago 1H
@@ -306,26 +360,26 @@ test_diff_without_notify_ignores_the_schedule() {
   [[ ! -e $(last_check) ]] || fail "diff wrote last-check"
 }
 
-test_diff_notify_with_a_bad_config_line_applies_the_good_ones_and_logs_it() {
+test_scheduled_check_with_a_bad_config_line_applies_the_good_ones_and_logs_it() {
   make_state macelium.conf $'contract 1\n'
   mkdir -p "$HOME/.config/macelium"
   printf 'scheduel every 2h\nschedule every 24h\n' >"$(config_file)"
   checked_ago 5H
-  run diff --notify
+  run scheduled-check
   assert_status 0
   [[ ! -s $out ]] || fail "a bad line reset every 24h"
   rm "$(last_check)"
-  run diff --notify
+  run scheduled-check
   assert_status 0
   local want=' notified=no config_error=~/.config/macelium/config\ line\ 1:\ \"scheduel\ every\ 2h\"\ is\ not\ a\ setting'
   [[ $(cat "$out") == *"$want" ]] || fail "the log line does not end: $want"
 }
 
-test_diff_notify_on_a_refused_manifest_logs_a_bad_config_line_last() {
+test_scheduled_check_on_a_refused_manifest_logs_a_bad_config_line_last() {
   make_state macelium.conf $'contract 4\n'
   mkdir -p "$HOME/.config/macelium"
   printf 'schedule every 99h\n' >"$(config_file)"
-  run diff --notify
+  run scheduled-check
   assert_status 1
   assert_contains "$out" "manifest=error notified=yes manifest_error="
   local want=' config_error=~/.config/macelium/config\ line\ 1:\ \"schedule\ every\ 99h\"\ is\ not\ a\ schedule:\ every\ takes\ \<N\>h\,\ N\ from\ 1\ to\ 24'
@@ -401,13 +455,13 @@ test_config_set_state_repo_commits_and_pushes_macelium_conf_and_this_macs_value_
   [[ $(git --git-dir="$sandbox/state.git" rev-list --count HEAD) == "$commits" ]] || fail "an unset of what is not set committed"
 }
 
-test_config_set_state_repo_sets_a_schedule_of_several_words_that_diff_notify_follows() {
+test_config_set_state_repo_sets_a_schedule_of_several_words_that_the_scheduled_check_follows() {
   shared_mac
   run config set --state-repo schedule every 24h
   assert_status 0
   [[ $(pushed_manifest) == $'contract 2\nschedule every 24h' ]] || fail "pushed: $(pushed_manifest)"
   checked_ago 5H
-  run diff --notify
+  run scheduled-check
   [[ ! -s $out ]] || fail "a schedule every 24h in the state repo ran 5h after a check"
 }
 

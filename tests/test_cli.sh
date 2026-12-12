@@ -64,7 +64,8 @@ test_an_unknown_command_or_option_names_it_with_the_usage() {
   run diff --bogus
   assert_status 1
   assert_contains "$err" "macelium diff: unknown option '--bogus'"
-  assert_contains "$err" "Usage: macelium diff [--notify]"
+  assert_contains "$err" "Usage: macelium diff"
+  assert_not_contains "$err" "--notify"
   assert_contains "$err" 'Run `macelium diff --help` for more.'
   run resolve now
   assert_status 1
@@ -110,9 +111,23 @@ test_the_completion_offers_every_command_and_option_the_help_lists() {
   done
 }
 
+# The service's command, and diff --notify, the one it ran before, are left
+# out of the help and the completion: the README documents --now.
+test_the_scheduled_check_is_left_out_of_the_help_and_the_completion() {
+  local help
+  help=$("$tool" help)$("$tool" diff --help)
+  [[ $help != *scheduled-check* && $help != *--notify* ]] || fail "the help names the scheduled check: $help"
+  [[ -z $(offers sch) ]] || fail "macelium sch: $(offers sch)"
+  [[ -z $(offers help sch) ]] || fail "help sch: $(offers help sch)"
+  run scheduled-check --help
+  assert_status 0
+  assert_contains "$out" "Usage: macelium scheduled-check [--now]"
+  assert_contains "$out" "--now"
+}
+
 test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers di) == diff ]] || fail "macelium di: $(offers di)"
-  [[ $(offers diff --n) == --notify ]] || fail "diff --n: $(offers diff --n)"
+  [[ -z $(offers diff --n) ]] || fail "diff --n: $(offers diff --n)"
   [[ $(offers help res) == resolve ]] || fail "help res: $(offers help res)"
   [[ $(offers help history '') == $'local\nrestore' ]] || fail "help history: $(offers help history '')"
   [[ $(offers history '') == $'local\nrestore' ]] || fail "history: $(offers history '')"

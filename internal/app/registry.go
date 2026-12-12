@@ -11,9 +11,9 @@ import (
 	"github.com/dbaggott/macelium/internal/component/repo"
 )
 
-// registry is every built-in component, in order. The order is diff
-// --notify's log line's, so a new component goes last; within a stage it is
-// also the order of diff's sections and of resolve's restores.
+// registry is every built-in component, in order. The order is the
+// scheduled check's log line's, so a new component goes last; within a stage
+// it is also the order of diff's sections and of resolve's restores.
 var registry = []func() component.Component{
 	dotfiles.New,
 	brew.New,

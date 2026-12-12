@@ -21,7 +21,7 @@ test_triage_apps_diff_reports_each_item_a_check_prints_under_hooks() {
   run diff
   assert_status 2
   assert_order "$out" "Apps" "  one: the first differs" "  one: the second differs" "2 app items differ."
-  run_due_notify
+  run_due_check
   assert_status 2
   assert_contains "$out" " hooks=drift "
 }

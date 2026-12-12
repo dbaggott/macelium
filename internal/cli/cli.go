@@ -139,23 +139,40 @@ func newRoot() *cobra.Command {
 		RunE: gated(always, func(s *app.Session, args []string) int { return s.Setup(args) }),
 	}
 
+	// scheduledCheck runs the service's check, which no one watches: it
+	// reports this Mac's contract in its log line and notification, so the
+	// contract does not gate it.
+	scheduledCheck := func(now bool) func(*cobra.Command, []string) error {
+		return func(cmd *cobra.Command, _ []string) error {
+			s := session(cmd)
+			if code, stop := s.LockRun(); stop {
+				return status(code)
+			}
+			return status(s.ScheduledCheck(now))
+		}
+	}
+
 	var notify bool
 	diff := &cobra.Command{
 		Use: "diff", Short: "Show how this Mac differs from the state repo", Args: maxArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// No one is watching --notify's run: it reports the contract in its
-			// log line and notification instead.
 			if notify {
-				s := session(cmd)
-				if code, stop := s.LockRun(); stop {
-					return status(code)
-				}
-				return status(s.DiffNotify())
+				return scheduledCheck(false)(cmd, args)
 			}
 			return gated(always, func(s *app.Session, _ []string) int { return s.Diff() })(cmd, args)
 		},
 	}
-	diff.Flags().BoolVar(&notify, "notify", false, "Print one log line, and post a notification when something needs attention")
+	// The service's command before scheduled-check, which the launchd plist
+	// that brew services wrote keeps running until the service is restarted.
+	diff.Flags().BoolVar(&notify, "notify", false, "Run the scheduled check")
+	_ = diff.Flags().MarkHidden("notify")
+
+	var now bool
+	scheduled := &cobra.Command{
+		Use: "scheduled-check", Short: "Run the service's drift check", Args: maxArgs(0), Hidden: true,
+		RunE: func(cmd *cobra.Command, args []string) error { return scheduledCheck(now)(cmd, args) },
+	}
+	scheduled.Flags().BoolVar(&now, "now", false, "Check whether or not one is due, without moving the schedule")
 
 	resolve := &cobra.Command{
 		Use: "resolve", Short: "Resolve differences between this Mac and the state repo", Args: maxArgs(0),
@@ -341,12 +358,12 @@ func newRoot() *cobra.Command {
 		},
 	}
 
-	for _, c := range []*cobra.Command{setup, diff, resolve} {
+	for _, c := range []*cobra.Command{setup, diff, resolve, scheduled} {
 		if c.ValidArgsFunction == nil {
 			c.ValidArgsFunction = filesFor(c)
 		}
 	}
-	root.AddCommand(setup, diff, resolve, config, history, help, guardScan)
+	root.AddCommand(setup, diff, resolve, config, history, help, scheduled, guardScan)
 	if harnessCommands != nil {
 		root.AddCommand(harnessCommands()...)
 	}

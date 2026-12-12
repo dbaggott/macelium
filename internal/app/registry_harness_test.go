@@ -121,17 +121,18 @@ func TestARegisteredComponentShowsInDiff(t *testing.T) {
 	}
 }
 
-// Its key goes after the last built-in check's and before notified=.
+// Its key goes after the last built-in check's and before the advisory
+// ones, then notified=.
 func TestARegisteredComponentShowsInTheLogLine(t *testing.T) {
 	s, out := harnessSession(t)
-	if status := s.DiffNotify(); status != 2 {
+	if status := s.ScheduledCheck(false); status != 2 {
 		t.Errorf("status %d, want 2\n%s", status, out)
 	}
 	line := regexp.MustCompile(`^\S+ (.*)\n$`).FindStringSubmatch(out.String())
 	if line == nil {
 		t.Fatalf("no log line:\n%s", out)
 	}
-	if want := regexp.MustCompile(`^chezmoi=\w+ brew=\w+ missing=\w+ behind=\w+ mise=\w+ macos=\w+ hooks=\w+ guard=clean harness=drift notified=`); !want.MatchString(line[1]) {
+	if want := regexp.MustCompile(`^chezmoi=\w+ brew=\w+ missing=\w+ behind=\w+ mise=\w+ macos=\w+ hooks=\w+ guard=clean harness=drift outdated=\w+ notified=`); !want.MatchString(line[1]) {
 		t.Errorf("log line %q", line[1])
 	}
 }

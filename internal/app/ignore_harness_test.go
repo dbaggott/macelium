@@ -141,8 +141,8 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 		t.Errorf("diff: status %d\n%s", status, out)
 	}
 	out.Reset()
-	if status := s.DiffNotify(); status != 0 || !strings.Contains(out.String(), " brew=clean notified=no") {
-		t.Errorf("diff --notify: status %d\n%s", status, out)
+	if status := s.ScheduledCheck(false); status != 0 || !strings.Contains(out.String(), " brew=clean notified=no") {
+		t.Errorf("scheduled-check: status %d\n%s", status, out)
 	}
 	// What resolve goes through.
 	s.unattended = false
