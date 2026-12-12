@@ -82,13 +82,13 @@ func HarnessBootstrap(version, checkout string) int {
 // log and a tick of tick, and returns its exit status and how it recorded
 // the step, as "<name>\t<result>".
 func HarnessLoggedStep(name, log string, tick time.Duration, argv []string) (int, string) {
-	s := NewSession("", "")
-	s.tick = tick
-	s.useStepLog(log)
-	status := s.runLoggedStep(name, command(argv...))
+	r := NewSession("", "").newRun()
+	r.tick = tick
+	r.useStepLog(log)
+	status := r.runLoggedStep(name, command(argv...))
 	var results []string
-	for _, r := range s.stepResults {
-		results = append(results, r.name+"\t"+r.result)
+	for _, res := range r.stepResults {
+		results = append(results, res.name+"\t"+res.result)
 	}
 	return status, strings.Join(results, "\n")
 }
@@ -96,8 +96,7 @@ func HarnessLoggedStep(name, log string, tick time.Duration, argv []string) (int
 // HarnessInstallGuard installs the guard hooks into the checkout at repo,
 // as bootstrap does, for the tests' state repos, which no bootstrap makes.
 func HarnessInstallGuard(repo string) error {
-	s := NewSession("", "")
-	_, err := guard.NewComponent().Install(s.executor(), &component.Env{Repo: repo})
+	_, err := guard.NewComponent().Install(NewSession("", "").newRun().executor(), &component.Env{Repo: repo})
 	return err
 }
 

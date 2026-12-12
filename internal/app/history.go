@@ -232,14 +232,15 @@ func pastTense(effect history.Effect) string {
 // Restore puts back the copy of a path from a run, or from the newest run
 // with one that isn't a restore, and returns restore's exit status.
 func (s *Session) Restore(args []string) int {
+	r := s.newRun()
 	// Named from the home folder, wherever it was typed from.
-	if rel, err := s.fromHome(args[0]); err == nil {
-		s.withArgs(append([]string{s.tilde(filepath.Join(s.home, rel))}, args[1:]...))
+	if rel, err := r.fromHome(args[0]); err == nil {
+		r.withArgs(append([]string{r.tilde(filepath.Join(r.home, rel))}, args[1:]...))
 	} else {
-		s.withArgs(args)
+		r.withArgs(args)
 	}
-	status := s.restore(args)
-	s.endRecord(status)
+	status := r.restore(args)
+	r.endRecord(status)
 	return status
 }
 

@@ -47,10 +47,10 @@ func (c *harnessComponent) Diff(*component.Env) ([]component.Section, []string) 
 	return nil, nil
 }
 
-// harnessSession is a session in a sandbox: the shell tests' stubs first on
+// harnessSession is a run in a sandbox: the shell tests' stubs first on
 // PATH, and an empty state repo with an upstream that chezmoi names and the
 // guard hooks installed.
-func harnessSession(t *testing.T) (*Session, *bytes.Buffer) {
+func harnessSession(t *testing.T) (*Run, *bytes.Buffer) {
 	t.Helper()
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	stubs, err := filepath.Abs("../../tests/stubs")
@@ -89,7 +89,7 @@ func harnessSession(t *testing.T) (*Session, *bytes.Buffer) {
 	var out bytes.Buffer
 	s := NewSession("diff", "test")
 	s.Out, s.Err = &out, &out
-	return s, &out
+	return s.newRun(), &out
 }
 
 func TestARegisteredComponentShowsInDiff(t *testing.T) {
@@ -217,7 +217,7 @@ func newBothComponent() *bothComponent {
 
 // menuAnswers has s answer its menus with the choices whose keys are
 // answers, in turn, writing each menu to out.
-func menuAnswers(s *Session, out *bytes.Buffer, answers ...string) {
+func menuAnswers(s *Run, out *bytes.Buffer, answers ...string) {
 	s.pick = func(m term.Menu) (int, bool) {
 		writeMenu(out, m)
 		if len(answers) == 0 {
@@ -298,7 +298,7 @@ func TestTheStateRepoIsPublishedBeforeThisMacsRecords(t *testing.T) {
 
 // approveCommit has s find its state repo, and approve the commit's review,
 // failing the test at any other question.
-func approveCommit(t *testing.T, s *Session, out *bytes.Buffer) {
+func approveCommit(t *testing.T, s *Run, out *bytes.Buffer) {
 	t.Helper()
 	t.Setenv("STUB_CHEZMOI_DATA", `{"name": "Test", "email": "test@example.com"}`)
 	s.findCheckout()

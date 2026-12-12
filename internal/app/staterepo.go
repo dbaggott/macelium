@@ -17,7 +17,7 @@ type changeSetUI struct{ executor }
 
 var _ staterepo.UI = changeSetUI{}
 
-func (s *Session) changeSetUI() changeSetUI { return changeSetUI{s.executor()} }
+func (r *Run) changeSetUI() changeSetUI { return changeSetUI{r.executor()} }
 
 func (x changeSetUI) Ask(q string, def bool, whole func()) (bool, bool) {
 	return x.s.askYesShowing(q, def, whole)
@@ -32,8 +32,8 @@ func (x changeSetUI) Choose(q string, options []string) (int, bool) {
 // always has one commit, and unsigned. target names where it goes. author nil
 // takes the author from its chezmoi data, and review nil commits it with no
 // review.
-func (s *Session) commitNew(path, target string, author *staterepo.Author, review *staterepo.Review) (*staterepo.ChangeSet, error) {
-	c, err := staterepo.Open(s.changeSetUI(), path, nil)
+func (r *Run) commitNew(path, target string, author *staterepo.Author, review *staterepo.Review) (*staterepo.ChangeSet, error) {
+	c, err := staterepo.Open(r.changeSetUI(), path, nil)
 	if err != nil {
 		return nil, err
 	}

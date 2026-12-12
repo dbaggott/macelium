@@ -26,7 +26,7 @@ import (
 
 // outcomeMac is such a Mac, with c as its one component.
 type outcomeMac struct {
-	*Session
+	*Run
 	out *bytes.Buffer
 }
 

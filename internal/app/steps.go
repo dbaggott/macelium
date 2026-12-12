@@ -37,13 +37,13 @@ func (st step) String() string {
 	return strings.Join(st.argv, " ")
 }
 
-func (s *Session) recordStep(name, result string) {
-	s.stepResults = append(s.stepResults, stepResult{name: name, result: result})
+func (r *Run) recordStep(name, result string) {
+	r.stepResults = append(r.stepResults, stepResult{name: name, result: result})
 }
 
 // recordFailure records a step that failed, for why.
-func (s *Session) recordFailure(name, why string) {
-	s.stepResults = append(s.stepResults, stepResult{name, "failed", why})
+func (r *Run) recordFailure(name, why string) {
+	r.stepResults = append(r.stepResults, stepResult{name, "failed", why})
 }
 
 // useStepLog takes the log for the logged steps that follow.
@@ -94,17 +94,17 @@ func (s *Session) record(lines ...string) {
 
 // recordEnd records how resolve ended, as line and the lines after it, with
 // the logged steps that failed.
-func (s *Session) recordEnd(line string, more ...string) {
+func (r *Run) recordEnd(line string, more ...string) {
 	if why, ok := strings.CutPrefix(line, "Stopped: "); ok {
-		s.stopped = why
+		r.stopped = why
 	}
 	lines := append([]string{line}, more...)
-	for _, r := range s.stepResults {
-		if r.result == "failed" {
-			lines = append(lines, "Failed step: "+r.name)
+	for _, res := range r.stepResults {
+		if res.result == "failed" {
+			lines = append(lines, "Failed step: "+res.name)
 		}
 	}
-	s.record(lines...)
+	r.record(lines...)
 }
 
 // itemRef names an item in the log: its component and key.
@@ -115,33 +115,33 @@ func itemRef(item component.Item) string {
 // runLoggedStep runs a step with its output in the log, showing only
 // Homebrew's progress lines and the step's status (term.StepView), records
 // the step, and returns its exit status.
-func (s *Session) runLoggedStep(name string, st step) int {
-	status, _ := s.runStepOutput(name, st)
+func (r *Run) runLoggedStep(name string, st step) int {
+	status, _ := r.runStepOutput(name, st)
 	return status
 }
 
 // runStepOutput is runLoggedStep, also returning the step's output.
-func (s *Session) runStepOutput(name string, st step) (int, string) {
-	status, output, why := s.runStep(name, st)
+func (r *Run) runStepOutput(name string, st step) (int, string) {
+	status, output, why := r.runStep(name, st)
 	if status == 0 {
-		s.recordStep(name, "ok")
+		r.recordStep(name, "ok")
 	} else {
-		s.recordFailure(name, why)
+		r.recordFailure(name, why)
 	}
 	return status, output
 }
 
 // runStep runs a logged step as runLoggedStep does, recording nothing, and
 // returns its exit status, its output, and why it failed.
-func (s *Session) runStep(name string, st step) (status int, text, why string) {
-	s.ui().Step(fmt.Sprintf("%s (output in %s)", name, s.stepLog))
-	log := s.openStepLog()
+func (r *Run) runStep(name string, st step) (status int, text, why string) {
+	r.ui().Step(fmt.Sprintf("%s (output in %s)", name, r.stepLog))
+	log := r.openStepLog()
 	if log != nil {
 		defer log.Close()
 		fmt.Fprintf(log, "\n"+ui.StepMark+"%s %s\n", timestamp(), st)
 	}
 	onTTY := false
-	if f := s.outFile(); f != nil && term.IsTerminal(f) {
+	if f := r.outFile(); f != nil && term.IsTerminal(f) {
 		onTTY = true
 	}
 	cache, brewfile := "", ""
@@ -150,34 +150,34 @@ func (s *Session) runStep(name string, st step) (status int, text, why string) {
 		if st.stdin != nil {
 			read, err := io.ReadAll(st.stdin)
 			if err != nil {
-				s.printf("Failed: %v\n", err)
+				r.printf("Failed: %v\n", err)
 				return 1, "", err.Error()
 			}
 			brewfile, st.stdin = string(read), bytes.NewReader(read)
 		}
 	}
 
-	r, w, err := os.Pipe()
+	pr, pw, err := os.Pipe()
 	if err != nil {
-		s.printf("Failed: %v\n", err)
+		r.printf("Failed: %v\n", err)
 		return 1, "", err.Error()
 	}
 	ended := make(chan int, 1)
 	cmd := run.Command(st.argv[0], st.argv[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, w, w
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, pw, pw
 	if st.stdin != nil {
 		cmd.Stdin = st.stdin
 	}
 	err = cmd.Start()
-	w.Close()
+	pw.Close()
 	if err != nil {
 		code := 1
 		if errors.Is(err, exec.ErrNotFound) {
 			code = 127
 		}
-		fmt.Fprintf(io.MultiWriter(logOrDiscard(log), s.Out), "%s: %v\n", st.argv[0], err)
-		r.Close()
-		s.printf("Failed, exit status %d:\n", code)
+		fmt.Fprintf(io.MultiWriter(logOrDiscard(log), r.Out), "%s: %v\n", st.argv[0], err)
+		pr.Close()
+		r.printf("Failed, exit status %d:\n", code)
 		return code, "", err.Error()
 	}
 	go func() { ended <- run.Status(cmd.Wait()) }()
@@ -186,7 +186,7 @@ func (s *Session) runStep(name string, st step) (status int, text, why string) {
 	lines := make(chan string)
 	go func() {
 		defer close(lines)
-		reader := bufio.NewReader(r)
+		reader := bufio.NewReader(pr)
 		for {
 			line, err := reader.ReadString('\n')
 			if line != "" {
@@ -205,18 +205,18 @@ func (s *Session) runStep(name string, st step) (status int, text, why string) {
 		}
 	}()
 	view := &term.StepView{
-		Name: name, OnTTY: onTTY, Downloads: term.NewDownloads(cache), Tick: s.tick,
-		Out: s.Out, Root: os.Getpid(), ProcessTree: term.ProcessTree,
+		Name: name, OnTTY: onTTY, Downloads: term.NewDownloads(cache), Tick: r.tick,
+		Out: r.Out, Root: os.Getpid(), ProcessTree: term.ProcessTree,
 	}
 	view.Run(lines)
-	r.Close()
+	pr.Close()
 	code := <-ended
 	formulae, casks := brew.StepPackages(st.argv, brewfile, output.String(), code)
-	s.showCaveats(log, formulae, casks)
+	r.showCaveats(log, formulae, casks)
 	if code == 0 {
 		return 0, output.String(), ""
 	}
-	s.printf("Failed, exit status %d:\n", code)
+	r.printf("Failed, exit status %d:\n", code)
 	// brew's errors start "Error:"; without any, the end of the output says
 	// why.
 	all := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n")
@@ -233,12 +233,12 @@ func (s *Session) runStep(name string, st step) (status int, text, why string) {
 		}
 	}
 	for _, l := range errorLines {
-		s.println(l)
+		r.println(l)
 	}
 	if len(st.argv) > 0 && st.argv[0] == "brew" {
 		for _, hint := range brewFailureHints(all, terminalApp) {
-			s.println("")
-			s.println(hint)
+			r.println("")
+			r.println(hint)
 		}
 	}
 	why = fmt.Sprintf("it exited %d", code)
@@ -253,8 +253,8 @@ func (s *Session) runStep(name string, st step) (status int, text, why string) {
 // leaves the others' caveats shown, its errors in log and a warning.
 // HOMEBREW_NO_ANALYTICS keeps brew info from fetching each package's install
 // counts over the network.
-func (s *Session) showCaveats(log *os.File, formulae, casks []string) {
-	out := io.MultiWriter(logOrDiscard(log), s.Out)
+func (r *Run) showCaveats(log *os.File, formulae, casks []string) {
+	out := io.MultiWriter(logOrDiscard(log), r.Out)
 	for _, kind := range []struct {
 		flag  string
 		names []string
@@ -268,7 +268,7 @@ func (s *Session) showCaveats(log *os.File, formulae, casks []string) {
 		cmd.Stdout, cmd.Stderr = &info, &errs
 		if run.Status(cmd.Run()) != 0 {
 			_, _ = logOrDiscard(log).Write(errs.Bytes())
-			s.warn("macelium couldn't read the caveats of everything Homebrew installed; brew info's errors are in " + s.stepLog)
+			r.warn("macelium couldn't read the caveats of everything Homebrew installed; brew info's errors are in " + r.stepLog)
 		}
 		for _, c := range brew.Caveats(info.String()) {
 			fmt.Fprintf(out, "Caveats for %s:\n", c.Name)

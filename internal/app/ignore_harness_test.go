@@ -77,7 +77,7 @@ func missingPackage(name string) foundItem {
 }
 
 // ignoreSession is harnessSession with its checks run over found alone.
-func ignoreSession(t *testing.T, found ...foundItem) (*Session, *bytes.Buffer) {
+func ignoreSession(t *testing.T, found ...foundItem) (*Run, *bytes.Buffer) {
 	t.Helper()
 	s, out := harnessSession(t)
 	s.components = []component.Component{&ignorableComponent{found: found}}
@@ -88,7 +88,7 @@ func ignoreSession(t *testing.T, found ...foundItem) (*Session, *bytes.Buffer) {
 
 // choicesByKey decides the session's sections with answers, and returns the
 // decisions, and the letter of the choice made for each item.
-func choicesByKey(t *testing.T, s *Session, out *bytes.Buffer, answers ...string) ([]component.Decision, map[string]string) {
+func choicesByKey(t *testing.T, s *Run, out *bytes.Buffer, answers ...string) ([]component.Decision, map[string]string) {
 	t.Helper()
 	menuAnswers(s, out, answers...)
 	decisions, _, ok := s.decide(sections(s.triageItems()))
@@ -102,7 +102,7 @@ func choicesByKey(t *testing.T, s *Session, out *bytes.Buffer, answers ...string
 	return decisions, byKey
 }
 
-func recordText(t *testing.T, s *Session) string {
+func recordText(t *testing.T, s *Run) string {
 	t.Helper()
 	text, err := component.ReadText(ignored.File(s.home))
 	if err != nil {

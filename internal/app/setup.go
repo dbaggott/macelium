@@ -103,7 +103,7 @@ func (r stateRepo) names(remote string) bool {
 
 // setup is the state the setup flow shares.
 type setup struct {
-	*Session
+	*Run
 	stateRepo
 	path, pathState string
 	// unpushed is a state repo checkout on this Mac that was never pushed,
@@ -264,12 +264,12 @@ func knowsOrigin(repo string) bool {
 // apart from what is above. At end-of-file, it says the run stopped. Unlike
 // askValue, it never takes the default at end-of-file, and an empty default
 // allows an empty reply.
-func (s *Session) ask(question, def string) (string, bool) {
+func (r *Run) ask(question, def string) (string, bool) {
 	term.WriteTTY("\n")
-	answer, ok := s.prompt(ui.Prompt(question, def))
+	answer, ok := r.prompt(ui.Prompt(question, def))
 	if !ok {
 		term.WriteTTY("\n")
-		s.stopUnanswered()
+		r.stopUnanswered()
 		return "", false
 	}
 	if answer == "" {
@@ -281,12 +281,12 @@ func (s *Session) ask(question, def string) (string, bool) {
 // choose asks a question with a menu of choices, def the index of the one
 // highlighted at first, or term.NoDefault, and returns the index of the one
 // chosen. With no answer, it says the run stopped.
-func (s *Session) choose(question string, def int, choices ...string) (int, bool) {
+func (r *Run) choose(question string, def int, choices ...string) (int, bool) {
 	menu := term.Menu{Question: question, Default: def, Choices: make([]term.Choice, len(choices))}
 	for i, c := range choices {
 		menu.Choices[i] = term.Choice{Label: c}
 	}
-	return s.pickOrStop(menu)
+	return r.pickOrStop(menu)
 }
 
 // confirm asks a question answered Yes or No, def's answer highlighted at
@@ -317,13 +317,13 @@ func yesNo(question, yes, no string, def int) term.Menu {
 
 // askYes asks a yes-or-no question, as confirm does. With no answer, it
 // says the run stopped.
-func (s *Session) askYes(question string, def bool) (yes, ok bool) {
-	return s.askYesShowing(question, def, nil)
+func (r *Run) askYes(question string, def bool) (yes, ok bool) {
+	return r.askYesShowing(question, def, nil)
 }
 
 // askYesShowing is askYes, offering too, unless whole is nil, to show the
 // whole diff, which runs whole and asks again.
-func (s *Session) askYesShowing(question string, def bool, whole func()) (yes, ok bool) {
+func (r *Run) askYesShowing(question string, def bool, whole func()) (yes, ok bool) {
 	menu := yesNo(question, "Yes", "No", 1)
 	if def {
 		menu.Default = 0
@@ -332,10 +332,10 @@ func (s *Session) askYesShowing(question string, def bool, whole func()) (yes, o
 	if whole != nil {
 		menu.Choices = append(slices.Clone(answers), wholeDiffChoice)
 	}
-	i, ok := s.pickOrStop(menu)
+	i, ok := r.pickOrStop(menu)
 	if ok && i == len(answers) {
 		whole()
-		return s.askYesShowing(question, def, nil)
+		return r.askYesShowing(question, def, nil)
 	}
 	return ok && i == 0, ok
 }
@@ -999,30 +999,33 @@ func (u *setup) clonePath() string {
 // Setup takes the state repo, as <owner>/<repo> on GitHub or a git URL, and
 // the path, or neither, for the guided form. The repo is one
 // NamesStateRepo takes.
-func (s *Session) Setup(args []string) int { return s.endHistory(s.setUp(args)) }
+func (s *Session) Setup(args []string) int {
+	r := s.newRun()
+	return r.endHistory(r.setUp(args))
+}
 
-func (s *Session) setUp(args []string) int {
-	u := &setup{Session: s}
+func (r *Run) setUp(args []string) int {
+	u := &setup{Run: r}
 	if len(args) > 0 {
 		u.stateRepo, _ = parseStateRepo(args[0])
 	}
-	if !s.requireTerminal() {
+	if !r.requireTerminal() {
 		return 1
 	}
-	term.Banner(s.Out, s.Version)
+	term.Banner(r.Out, r.Version)
 	// The formula depends on chezmoi. setup checks first, so it never stops
 	// partway for want of it.
 	if !chezmoi.Installed() {
-		s.printError("needs chezmoi to manage your dotfiles: brew install chezmoi")
+		r.printError("needs chezmoi to manage your dotfiles: brew install chezmoi")
 		return 1
 	}
-	if !s.requireIgnored() {
+	if !r.requireIgnored() {
 		return 1
 	}
-	if status, stop := s.setupSelfUpgrade(args); stop {
+	if status, stop := r.setupSelfUpgrade(args); stop {
 		return status
 	}
-	if !s.refuseForeignChezmoi() {
+	if !r.refuseForeignChezmoi() {
 		return 1
 	}
 	if len(args) == 0 {
@@ -1034,7 +1037,7 @@ func (s *Session) setUp(args []string) int {
 	} else {
 		u.path = u.clonePath()
 	}
-	s.ui().Note("Path: " + u.path)
+	r.ui().Note("Path: " + u.path)
 	// The path is checked before the network, so a wrong one changes
 	// nothing. Empty, or missing, it is cloned to; a clone of the state repo
 	// is used as it is.
@@ -1045,7 +1048,7 @@ func (s *Session) setUp(args []string) int {
 	case "named":
 		cloned = true
 	default:
-		s.printError(u.path + " holds something other than a clone of " + u.name + ": name another path, as the second argument")
+		r.printError(u.path + " holds something other than a clone of " + u.name + ": name another path, as the second argument")
 		return 1
 	}
 
@@ -1056,9 +1059,9 @@ func (s *Session) setUp(args []string) int {
 			u.tellSignIn(u.host)
 		}
 	} else if _, ok := u.forge.ReadRefs(u.repoPath, false); ok {
-		s.ui().Done("git can read " + u.name)
+		r.ui().Done("git can read " + u.name)
 	} else if !u.signIn(false) {
-		s.printStopped("git can't read " + u.name + " without a GitHub sign-in")
+		r.printStopped("git can't read " + u.name + " without a GitHub sign-in")
 		return 1
 	}
 	return u.cloneAndBootstrap(cloned)

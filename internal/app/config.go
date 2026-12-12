@@ -70,45 +70,53 @@ func badLine(b localconfig.BadLine) string {
 // ConfigList prints the settings, the catalog and what this Mac ignores,
 // and where macelium keeps things. It returns config's exit status.
 func (s *Session) ConfigList() int {
-	return s.endConfig(s.configList())
+	r := s.newRun()
+	return r.endConfig(r.configList())
 }
 
 // ConfigGet prints the setting key, as it is in each place that can set it.
 func (s *Session) ConfigGet(key string) int {
-	s.withArgs([]string{key})
-	return s.endConfig(s.configGet(key))
+	r := s.newRun()
+	r.withArgs([]string{key})
+	return r.endConfig(r.configGet(key))
 }
 
 // ConfigSet sets the setting key to value on this Mac, or with inStateRepo
 // in the state repo's macelium.conf.
 func (s *Session) ConfigSet(key, value string, inStateRepo bool) int {
-	s.withArgs(withStateRepoFlag([]string{key, value}, inStateRepo))
-	if _, ok := s.knownSetting(key); !ok {
-		return s.endConfig(1)
+	r := s.newRun()
+	r.withArgs(withStateRepoFlag([]string{key, value}, inStateRepo))
+	if _, ok := r.knownSetting(key); !ok {
+		return r.endConfig(1)
 	}
 	if strings.TrimSpace(value) == "" {
-		s.printError("no value given for " + key + ". Run `macelium config unset " + key + "` to remove it")
-		return s.endConfig(1)
+		r.printError("no value given for " + key + ". Run `macelium config unset " + key + "` to remove it")
+		return r.endConfig(1)
 	}
-	return s.endConfig(s.configChange(key, value, inStateRepo))
+	return r.endConfig(r.configChange(key, value, inStateRepo))
 }
 
 // ConfigUnset removes the setting key from this Mac's settings file, or with
 // inStateRepo from the state repo's macelium.conf.
 func (s *Session) ConfigUnset(key string, inStateRepo bool) int {
-	s.withArgs(withStateRepoFlag([]string{key}, inStateRepo))
-	return s.endConfig(s.configChange(key, "", inStateRepo))
+	r := s.newRun()
+	r.withArgs(withStateRepoFlag([]string{key}, inStateRepo))
+	return r.endConfig(r.configChange(key, "", inStateRepo))
 }
 
 // ConfigIgnored runs `macelium config ignored`, which can replace mise's
 // config.
-func (s *Session) ConfigIgnored() int { return s.endHistory(s.configIgnored()) }
+func (s *Session) ConfigIgnored() int {
+	r := s.newRun()
+	return r.endHistory(r.configIgnored())
+}
 
 // ConfigCatalog runs `macelium config catalog` with args, whose add stops
 // ignoring the file.
 func (s *Session) ConfigCatalog(args []string) int {
-	s.withArgs(args)
-	return s.endHistory(s.configCatalog(args))
+	r := s.newRun()
+	r.withArgs(args)
+	return r.endHistory(r.configCatalog(args))
 }
 
 func withStateRepoFlag(args []string, inStateRepo bool) []string {
@@ -120,8 +128,8 @@ func withStateRepoFlag(args []string, inStateRepo bool) []string {
 
 // endConfig ends the record of a config command that shows or changes a
 // setting. It doesn't point at the history: config itself undoes a setting.
-func (s *Session) endConfig(status int) int {
-	s.endRecord(status)
+func (r *Run) endConfig(status int) int {
+	r.endRecord(status)
 	return status
 }
 
@@ -162,24 +170,24 @@ func (s *Session) configGet(key string) int {
 
 // configChange sets key to value, or with value "" removes it, on this Mac or
 // in the state repo, then prints the setting as it now is.
-func (s *Session) configChange(key, value string, inStateRepo bool) int {
-	setting, ok := s.knownSetting(key)
+func (r *Run) configChange(key, value string, inStateRepo bool) int {
+	setting, ok := r.knownSetting(key)
 	if !ok {
 		return 1
 	}
 	if value != "" {
 		shown, err := setting.Check(value)
 		if err != nil {
-			s.printError("'" + value + "' is not a " + key + ": " + err.Error())
+			r.printError("'" + value + "' is not a " + key + ": " + err.Error())
 			return 1
 		}
 		value = shown
 	}
 	if inStateRepo {
-		return s.changeInStateRepo(key, value)
+		return r.changeInStateRepo(key, value)
 	}
-	s.findCheckout()
-	f, ok := s.readConfig()
+	r.findCheckout()
+	f, ok := r.readConfig()
 	if !ok {
 		return 1
 	}
@@ -193,13 +201,13 @@ func (s *Session) configChange(key, value string, inStateRepo bool) int {
 	} else {
 		var err error
 		if rewrote, err = f.Set(key, value); err != nil {
-			s.printError("'" + value + "' is not a " + key + ": " + err.Error())
+			r.printError("'" + value + "' is not a " + key + ": " + err.Error())
 			return 1
 		}
 	}
 	if rewrote {
-		if err := f.Write(s.history); err != nil {
-			s.printError("could not write " + configName + ": " + err.Error())
+		if err := f.Write(r.history); err != nil {
+			r.printError("could not write " + configName + ": " + err.Error())
 			return 1
 		}
 	}
@@ -211,12 +219,12 @@ func (s *Session) configChange(key, value string, inStateRepo bool) int {
 			message = fmt.Sprintf("Removed %s's bad lines from this Mac.", key)
 		}
 	}
-	s.println(message + "\n")
-	status := s.printErr(s.printSettings(f, []string{key}, "Setting"))
+	r.println(message + "\n")
+	status := r.printErr(r.printSettings(f, []string{key}, "Setting"))
 	for _, b := range f.Bad {
-		s.warn(badLine(b))
+		r.warn(badLine(b))
 	}
-	s.printWarnings()
+	r.printWarnings()
 	return status
 }
 
@@ -241,54 +249,54 @@ func changed(key, on, from, before, after string) string {
 // macelium keeps things. It returns 1 when the settings file has a bad line,
 // or a setting, what is ignored or what is added can't be read, having said
 // so.
-func (s *Session) configList() int {
-	f, ok := s.readConfig()
+func (r *Run) configList() int {
+	f, ok := r.readConfig()
 	if !ok {
 		return 1
 	}
 	// First, so that the settings are read from the checkout it takes.
-	list, connected, listErr := s.userList()
-	inRepo := s.stateRepoColumn()
-	settingsErr := s.printSettings(f, SettingKeys(), "Settings")
-	p := s.ui()
+	list, connected, listErr := r.userList()
+	inRepo := r.stateRepoColumn()
+	settingsErr := r.printSettings(f, SettingKeys(), "Settings")
+	p := r.ui()
 	hints := [][]string{
 		{"Set on this Mac", "macelium config set <setting> <value>"},
 		{"Remove a value", "macelium config unset <setting>"},
 	}
-	if s.repo != "" {
+	if r.repo != "" {
 		hints = [][]string{hints[0],
 			{"Set in " + inRepo, "macelium config set <setting> <value> --state-repo"},
 			{"Remove a value", "macelium config unset <setting> [--state-repo]"},
 		}
 	}
-	s.println("\n" + p.Paint(strings.Join(indented(ui.Columns(hints)), "\n"), ui.Dim))
+	r.println("\n" + p.Paint(strings.Join(indented(ui.Columns(hints)), "\n"), ui.Dim))
 
 	tracked, commands := [][]string{{"What macelium tracks"}}, []string{}
 	if connected && listErr == nil {
 		tracked = append(tracked, []string{"  " + catalogWord, fmt.Sprintf("%d added in %s", len(list.Added()), inRepo)})
 		commands = append(commands, catalogWord)
 	}
-	entries, ignoredErr := s.ignoredEntries()
+	entries, ignoredErr := r.ignoredEntries()
 	if ignoredErr == nil {
 		tracked = append(tracked, []string{"  " + ignoredWord, fmt.Sprintf("%d on this Mac", len(entries))})
 		commands = append(commands, ignoredWord)
 	}
 	if len(commands) > 0 {
-		s.println("\n" + strings.Join(ui.Columns(tracked), "\n"))
+		r.println("\n" + strings.Join(ui.Columns(tracked), "\n"))
 		show := [][]string{{"Show or change", "macelium config " + strings.Join(commands, "|")}}
-		s.println("\n" + p.Paint(strings.Join(indented(ui.Columns(show)), "\n"), ui.Dim))
+		r.println("\n" + p.Paint(strings.Join(indented(ui.Columns(show)), "\n"), ui.Dim))
 	}
 
-	s.println("\nWhere macelium keeps things (built in, can't be changed)")
-	s.println(strings.Join(indented(ui.Columns(s.locationRows())), "\n"))
-	s.printWarnings()
-	status := s.printBadLines(f)
+	r.println("\nWhere macelium keeps things (built in, can't be changed)")
+	r.println(strings.Join(indented(ui.Columns(r.locationRows())), "\n"))
+	r.printWarnings()
+	status := r.printBadLines(f)
 	if listErr != nil {
 		// The same state repo the settings come from, so it says why too.
 		settingsErr = nil
 	}
 	for _, err := range []error{settingsErr, ignoredErr, listErr} {
-		status = max(status, s.printErr(err))
+		status = max(status, r.printErr(err))
 	}
 	return status
 }

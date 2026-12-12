@@ -39,17 +39,17 @@ func (s *Session) loadSettings() (*settings.List, string) {
 // checkFileVault says so, at once and among the warnings at the end, when
 // FileVault is off. It says nothing when fdesetup fails or prints anything
 // else.
-func (s *Session) checkFileVault() {
+func (r *Run) checkFileVault() {
 	out, status := run.Output("fdesetup", "status")
 	// Its first line only, as it may print more after it.
 	if status != 0 || strings.SplitN(out, "\n", 2)[0] != "FileVault is Off." {
 		return
 	}
-	fmt.Fprintf(s.Err, "\n%s\n%s\n%s\n",
+	fmt.Fprintf(r.Err, "\n%s\n%s\n%s\n",
 		"FYI: Your macOS FileVault is off. Enabling it is generally considered a security",
 		"best practice. If you want it, enable it through System Settings. Macelium will",
 		"work either way, and you can enable it after this process completes.")
-	s.warn("FileVault is off: enable it through System Settings → Privacy & Security → FileVault if you want it.")
+	r.warn("FileVault is off: enable it through System Settings → Privacy & Security → FileVault if you want it.")
 }
 
 // printInitNotes prints the state repo's notes on chezmoi init's questions,
@@ -155,35 +155,35 @@ func (s *Session) openCheckout(checkout string) bool {
 // the checkout's guard hooks, changing none of this Mac's dotfiles, packages
 // or settings. It fails, having said why, when chezmoi's config does not
 // come to name the checkout; hooks it can't install are only recorded.
-func (s *Session) connect() bool {
-	s.printInitNotes()
-	s.ui().Step("Connecting this Mac to " + s.stateRepoName())
-	step := "Connect this Mac to " + s.stateRepoName()
-	if chezmoi.Init(s.interactive, "--source", s.repo) != 0 {
-		s.recordStep(step, "failed")
-		s.printStopped("chezmoi init failed")
+func (r *Run) connect() bool {
+	r.printInitNotes()
+	r.ui().Step("Connecting this Mac to " + r.stateRepoName())
+	step := "Connect this Mac to " + r.stateRepoName()
+	if chezmoi.Init(r.interactive, "--source", r.repo) != 0 {
+		r.recordStep(step, "failed")
+		r.printStopped("chezmoi init failed")
 		return false
 	}
 	// Every chezmoi command from here on reads the source chezmoi's config
 	// names, so another would overwrite this Mac's files with its own.
-	if named, err := chezmoiCheckout(); err != nil || !sameDir(named, s.repo) {
-		s.recordStep(step, "failed")
-		s.printStopped("chezmoi's config does not name "+s.repo+" as its source",
+	if named, err := chezmoiCheckout(); err != nil || !sameDir(named, r.repo) {
+		r.recordStep(step, "failed")
+		r.printStopped("chezmoi's config does not name "+r.repo+" as its source",
 			"Set `sourceDir = {{ .chezmoi.workingTree | quote }}` in the state repo's .chezmoi.toml.tmpl, then run macelium setup again.")
 		return false
 	}
-	s.recordStep(step, "ok")
-	s.connected = true
+	r.recordStep(step, "ok")
+	r.connected = true
 	// The hooks scan commits and pushes made by hand in the checkout. What
 	// installing them prints is shown only when one was not installed.
 	var out strings.Builder
-	switch skipped, err := guard.NewComponent().Install(s.child(&out).executor(), s.env()); {
+	switch skipped, err := guard.NewComponent().Install(r.child(&out).executor(), r.env()); {
 	case err != nil:
-		s.recordFailure("Guard hooks", err.Error())
-		s.println(out.String() + "Guard hooks failed: " + err.Error())
+		r.recordFailure("Guard hooks", err.Error())
+		r.println(out.String() + "Guard hooks failed: " + err.Error())
 	case skipped:
-		s.recordStep("Guard hooks", "skipped")
-		s.printf("%s", out.String())
+		r.recordStep("Guard hooks", "skipped")
+		r.printf("%s", out.String())
 	}
 	return true
 }
@@ -194,44 +194,45 @@ func (s *Session) connect() bool {
 // (reconcile). setup has offered a newer macelium already. A run that
 // exits 0 ends by asking to allow notifications.
 func (s *Session) Bootstrap(checkout string) int {
-	status := s.endHistory(s.bootstrap(checkout))
+	r := s.newRun()
+	status := r.endHistory(r.bootstrap(checkout))
 	if status == 0 {
-		s.askToNotify()
+		r.askToNotify()
 	}
 	return status
 }
 
-func (s *Session) bootstrap(checkout string) int {
-	s.selfOffered = true
-	if !s.openCheckout(checkout) {
+func (r *Run) bootstrap(checkout string) int {
+	r.selfOffered = true
+	if !r.openCheckout(checkout) {
 		return 1
 	}
 	// Setup checks it too, but the checks below read it again.
-	if !s.requireIgnored() {
+	if !r.requireIgnored() {
 		return 1
 	}
-	if err := s.reachOrSignIn(); err != nil {
-		return s.stopBefore(err)
+	if err := r.reachOrSignIn(); err != nil {
+		return r.stopBefore(err)
 	}
 	// Before connecting, whose chezmoi init reads the checkout's files, and
 	// recorded in setup's log.
-	s.useStepLog(s.setupLog())
-	s.runHeader = "macelium " + s.Version + " setup"
-	if status, ok := s.settleUncommitted(); !ok {
+	r.useStepLog(r.setupLog())
+	r.runHeader = "macelium " + r.Version + " setup"
+	if status, ok := r.settleUncommitted(); !ok {
 		return status
 	}
-	s.checkFileVault()
-	if !s.connect() {
+	r.checkFileVault()
+	if !r.connect() {
 		return 1
 	}
-	s.startDriftCheck()
-	end := s.reconcile()
+	r.startDriftCheck()
+	end := r.reconcile()
 	if end.finished {
-		return s.finishSetup()
+		return r.finishSetup()
 	}
 	if end.quit {
-		s.println("This Mac is connected to " + s.stateRepoName() + ". Run `macelium resolve` to go on.")
-		if s.failedSteps() > 0 {
+		r.println("This Mac is connected to " + r.stateRepoName() + ". Run `macelium resolve` to go on.")
+		if r.failedSteps() > 0 {
 			return 1
 		}
 	}
@@ -239,10 +240,10 @@ func (s *Session) bootstrap(checkout string) int {
 }
 
 // failedSteps counts the steps that failed.
-func (s *Session) failedSteps() int {
+func (r *Run) failedSteps() int {
 	n := 0
-	for _, r := range s.stepResults {
-		if r.result == "failed" {
+	for _, res := range r.stepResults {
+		if res.result == "failed" {
 			n++
 		}
 	}
@@ -252,39 +253,39 @@ func (s *Session) failedSteps() int {
 // startDriftCheck starts macelium's drift check, through the state repo's
 // entry for it. One it can't start is recorded, in place of an earlier try's
 // failure, and the run goes on.
-func (s *Session) startDriftCheck() {
+func (r *Run) startDriftCheck() {
 	const step = "Starting macelium's drift check"
-	s.stepResults = slices.DeleteFunc(s.stepResults, func(r stepResult) bool { return r.name == step })
-	if !paths.Exists(s.stateBrewfile) {
+	r.stepResults = slices.DeleteFunc(r.stepResults, func(res stepResult) bool { return res.name == step })
+	if !paths.Exists(r.stateBrewfile) {
 		return
 	}
-	failed := s.failedSteps()
-	started, err := brew.StartSelfService(s.executor(), s.env())
-	s.driftCheckStarted = started
-	if err != nil && s.failedSteps() == failed {
-		s.recordFailure(step, err.Error())
+	failed := r.failedSteps()
+	started, err := brew.StartSelfService(r.executor(), r.env())
+	r.driftCheckStarted = started
+	if err != nil && r.failedSteps() == failed {
+		r.recordFailure(step, err.Error())
 	}
 }
 
 // finishSetup lists the manual steps and says how setup ended. A drift check
 // not started yet is tried again, since the run may have brought what it needs.
-func (s *Session) finishSetup() int {
-	if !s.driftCheckStarted {
-		s.startDriftCheck()
+func (r *Run) finishSetup() int {
+	if !r.driftCheckStarted {
+		r.startDriftCheck()
 	}
-	s.ui().Rule("Manual steps")
-	for _, line := range s.remaining() {
-		s.println("  - " + line)
+	r.ui().Rule("Manual steps")
+	for _, line := range r.remaining() {
+		r.println("  - " + line)
 	}
-	s.printWarnings()
-	s.println()
-	if s.driftCheckStarted {
-		s.println("macelium will check for drift in the background.")
+	r.printWarnings()
+	r.println()
+	if r.driftCheckStarted {
+		r.println("macelium will check for drift in the background.")
 	}
-	if s.failedSteps() > 0 {
-		s.printFailures()
+	if r.failedSteps() > 0 {
+		r.printFailures()
 		return 1
 	}
-	s.printOutcome("Setup complete")
+	r.printOutcome("Setup complete")
 	return 0
 }

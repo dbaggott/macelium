@@ -83,11 +83,11 @@ func (s *Session) printFailedCheck(c *component.Check) {
 
 // printDiffWarnings takes the diff's warnings, which count toward nothing,
 // and prints every warning so far.
-func (s *Session) printDiffWarnings(warnings []string) {
+func (r *Run) printDiffWarnings(warnings []string) {
 	for _, w := range warnings {
-		s.warn(w)
+		r.warn(w)
 	}
-	s.printWarnings()
+	r.printWarnings()
 }
 
 // noChangesLine is the line for a diff with nothing to change.
@@ -98,44 +98,44 @@ const noChangesLine = "No changes. This machine matches the state repo."
 // which resolve installs without asking, the jobs', and the upgrades'. The
 // failed checks, the warnings and resolve's overview line follow, then what
 // to run, which after a failed check is left out: resolve would stop on it.
-func (s *Session) printDiff() {
-	listed, warnings := s.diffSections()
-	secs, jobs, silent := sections(s.triageItems())
-	upgrades := s.upgradeItems()
-	s.readDiffs(secs)
+func (r *Run) printDiff() {
+	listed, warnings := r.diffSections()
+	secs, jobs, silent := sections(r.triageItems())
+	upgrades := r.upgradeItems()
+	r.readDiffs(secs)
 	for _, l := range listed {
 		if len(l.Lines) > 0 {
-			s.ui().Rule(l.Title)
-			s.println(component.Indent(strings.Join(l.Lines, "\n")))
+			r.ui().Rule(l.Title)
+			r.println(component.Indent(strings.Join(l.Lines, "\n")))
 		}
 	}
 	for _, sec := range secs {
-		s.printSection(sec)
+		r.printSection(sec)
 	}
 	if len(silent) > 0 {
-		s.printSilent(silent)
+		r.printSilent(silent)
 	}
 	if len(jobs) > 0 {
-		s.printJobs(jobs)
+		r.printJobs(jobs)
 	}
 	if len(upgrades) > 0 {
-		s.printUpgrades(upgrades)
+		r.printUpgrades(upgrades)
 	}
-	s.printFailedChecks()
-	s.printDiffWarnings(warnings)
+	r.printFailedChecks()
+	r.printDiffWarnings(warnings)
 
-	s.noteNotificationsOff()
+	r.noteNotificationsOff()
 
-	line := s.overview(secs, jobs, silent, len(upgrades))
-	s.println()
-	switch failed := s.couldNotCheck(); {
+	line := r.overview(secs, jobs, silent, len(upgrades))
+	r.println()
+	switch failed := r.couldNotCheck(); {
 	case failed != "":
-		s.println(strings.TrimSpace(failed + " " + line))
+		r.println(strings.TrimSpace(failed + " " + line))
 	case line == "":
-		s.println(noChangesLine)
+		r.println(noChangesLine)
 	default:
-		s.println(line)
-		s.println("\nRun `macelium resolve` to resolve differences between this Mac and your " + s.stateRepoName() + " repo.")
+		r.println(line)
+		r.println("\nRun `macelium resolve` to resolve differences between this Mac and your " + r.stateRepoName() + " repo.")
 	}
 }
 
@@ -302,49 +302,50 @@ func ansiQuote(s string) string {
 // does nothing but when this Mac's schedule has a check due, and records the
 // check unless only the fetch failed, which leaves the next tick due.
 func (s *Session) Diff(notifyMode bool) int {
+	r := s.newRun()
 	started := time.Now()
 	if notifyMode {
-		if _, err := machine.ReadContract(s.home); err != nil {
-			s.machineRefusal = err
+		if _, err := machine.ReadContract(r.home); err != nil {
+			r.machineRefusal = err
 		}
-		if !s.checkDue(started) {
+		if !r.checkDue(started) {
 			return 0
 		}
-		if s.machineRefusal != nil {
-			s.printLogLine()
-			s.recordCheck(started)
+		if r.machineRefusal != nil {
+			r.printLogLine()
+			r.recordCheck(started)
 			return 1
 		}
 	}
-	s.findCheckout()
-	if s.manifestFailed {
+	r.findCheckout()
+	if r.manifestFailed {
 		if notifyMode {
-			s.printLogLine()
-			s.recordCheck(started)
+			r.printLogLine()
+			r.recordCheck(started)
 		} else {
-			s.printError(s.repoDetail)
+			r.printError(r.repoDetail)
 		}
 		return 1
 	}
 	if notifyMode {
 		// No one is watching, so the fetch, which may wait out its retries,
 		// runs beside the checks.
-		s.unattended = true
-		s.runChecks(false, component.Checkout, component.Machine)
-		s.printLogLine()
-		if !s.onlyFetchFailed() {
-			s.recordCheck(started)
+		r.unattended = true
+		r.runChecks(false, component.Checkout, component.Machine)
+		r.printLogLine()
+		if !r.onlyFetchFailed() {
+			r.recordCheck(started)
 		}
-		return s.diffStatus()
+		return r.diffStatus()
 	}
-	if s.repo == "" {
-		return s.refuseMissingCheckout()
+	if r.repo == "" {
+		return r.refuseMissingCheckout()
 	}
-	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
-	if status, stop := s.diffSelfUpgrade(); stop {
+	r.withSpinner("Fetching the state repo", func() { r.runChecks(true, component.Checkout) })
+	if status, stop := r.diffSelfUpgrade(); stop {
 		return status
 	}
-	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
-	s.printDiff()
-	return s.diffStatus()
+	r.withSpinner("Comparing this machine with the state repo", func() { r.runChecks(true, component.Machine) })
+	r.printDiff()
+	return r.diffStatus()
 }

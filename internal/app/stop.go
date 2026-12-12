@@ -18,11 +18,11 @@ func (e *stopError) Error() string { return e.first }
 // nothingChanged says what a run that stopped before changing this Mac left:
 // nothing changed, beyond connecting it and what was chosen for the
 // checkout's commits.
-func (s *Session) nothingChanged() string {
-	if s.connected {
-		return "This Mac is connected to " + s.stateRepoName() + ". Nothing else was changed."
+func (r *Run) nothingChanged() string {
+	if r.connected {
+		return "This Mac is connected to " + r.stateRepoName() + ". Nothing else was changed."
 	}
-	if s.checkoutMoved {
+	if r.checkoutMoved {
 		return "Nothing else was changed."
 	}
 	return "Nothing was changed."
@@ -30,41 +30,41 @@ func (s *Session) nothingChanged() string {
 
 // runAgain says which command goes on from here: resolve, or setup until it
 // has connected this Mac, "again" when it is the one running.
-func (s *Session) runAgain() string {
-	if s.connected {
+func (r *Run) runAgain() string {
+	if r.connected {
 		return "Run `macelium resolve`"
 	}
-	return "Run `macelium " + s.Sub + "` again"
+	return "Run `macelium " + r.Sub + "` again"
 }
 
 // stopBefore says the run stopped for a problem found before the go-ahead,
 // and returns its exit status. The log, which anyone on this Mac can read,
 // gets no tool's own error.
-func (s *Session) stopBefore(err error) int {
-	last := s.nothingChanged() + " " + s.runAgain() + " once that's fixed."
+func (r *Run) stopBefore(err error) int {
+	last := r.nothingChanged() + " " + r.runAgain() + " once that's fixed."
 	var blocked *blockedError
 	if errors.As(err, &blocked) {
-		s.stopBlocked(blocked, last)
+		r.stopBlocked(blocked, last)
 		return 1
 	}
 	stop := &stopError{first: err.Error()}
 	errors.As(err, &stop)
-	s.recordEnd("Stopped: " + stop.first)
-	s.printStop(stop.first, stop.detail, stop.fix, last)
+	r.recordEnd("Stopped: " + stop.first)
+	r.printStop(stop.first, stop.detail, stop.fix, last)
 	return 1
 }
 
 // printStop prints, after the warnings, why the run stopped, the error
 // indented under it, then each of lines that is not "".
-func (s *Session) printStop(first, detail string, lines ...string) {
-	s.printWarnings()
-	fmt.Fprintln(s.Err, "\nstopped: "+first)
+func (r *Run) printStop(first, detail string, lines ...string) {
+	r.printWarnings()
+	fmt.Fprintln(r.Err, "\nstopped: "+first)
 	if detail = strings.TrimSpace(detail); detail != "" {
-		fmt.Fprintln(s.Err, component.Indent(detail))
+		fmt.Fprintln(r.Err, component.Indent(detail))
 	}
 	for _, line := range lines {
 		if line != "" {
-			fmt.Fprintln(s.Err, line)
+			fmt.Fprintln(r.Err, line)
 		}
 	}
 }
@@ -95,25 +95,25 @@ func (s *Session) failedCheck(components []component.Component) error {
 
 // printFailures lists what failed and what was not run for it, then how to
 // try again.
-func (s *Session) printFailures() {
+func (r *Run) printFailures() {
 	var failed []string
-	for _, r := range s.stepResults {
-		if r.result == "failed" {
-			failed = append(failed, strings.TrimSuffix(r.name+": "+r.why, ": "))
+	for _, res := range r.stepResults {
+		if res.result == "failed" {
+			failed = append(failed, strings.TrimSuffix(res.name+": "+res.why, ": "))
 		}
 	}
-	s.ui().Rule(fmt.Sprintf("Failed (%d)", len(failed)))
-	s.println(component.Indent(strings.Join(failed, "\n")))
-	if len(s.notRun) > 0 {
-		s.ui().Rule(fmt.Sprintf("Not run, because something they need failed (%d)", len(s.notRun)))
-		s.println(component.Indent(strings.Join(s.notRun, "\n")))
+	r.ui().Rule(fmt.Sprintf("Failed (%d)", len(failed)))
+	r.println(component.Indent(strings.Join(failed, "\n")))
+	if len(r.notRun) > 0 {
+		r.ui().Rule(fmt.Sprintf("Not run, because something they need failed (%d)", len(r.notRun)))
+		r.println(component.Indent(strings.Join(r.notRun, "\n")))
 	}
-	s.println("\nEverything else is done. Run `macelium resolve` to try again.")
+	r.println("\nEverything else is done. Run `macelium resolve` to try again.")
 	var notRun []string
-	for _, name := range s.notRun {
+	for _, name := range r.notRun {
 		notRun = append(notRun, "Not run: "+name)
 	}
-	s.recordEnd(fmt.Sprintf("Outcome: %d failed.", len(failed)), notRun...)
+	r.recordEnd(fmt.Sprintf("Outcome: %d failed.", len(failed)), notRun...)
 }
 
 // tilde shortens a path under the home directory.

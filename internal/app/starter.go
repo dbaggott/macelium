@@ -61,15 +61,15 @@ func defaultAuthor() (name, email string) {
 
 // askAuthor asks the git name and email a new state repo starts with. With
 // no answer, it says the run stopped.
-func (s *Session) askAuthor() (*staterepo.Author, bool) {
+func (r *Run) askAuthor() (*staterepo.Author, bool) {
 	name, email := defaultAuthor()
-	s.println("\nYour git name and email, for macelium's commits and the git config your Macs share.")
+	r.println("\nYour git name and email, for macelium's commits and the git config your Macs share.")
 	name, ok := askValue("Git name", name)
 	if ok {
 		email, ok = askValue("Git email", email)
 	}
 	if !ok {
-		s.stopUnanswered()
+		r.stopUnanswered()
 		return nil, false
 	}
 	return &staterepo.Author{Name: name, Email: email}, true

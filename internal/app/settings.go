@@ -170,64 +170,64 @@ func checkHistoryDays(value string) (string, error) {
 // the state repo's macelium.conf, or with value "" removes it there, then
 // commits and pushes that and prints the setting as it now is. It returns
 // the exit status.
-func (s *Session) changeInStateRepo(key, value string) int {
-	s.findCheckout()
-	if s.manifestFailed {
-		s.printError(s.repoDetail)
+func (r *Run) changeInStateRepo(key, value string) int {
+	r.findCheckout()
+	if r.manifestFailed {
+		r.printError(r.repoDetail)
 		return 1
 	}
-	if s.repo == "" {
-		return s.refuseMissingCheckout()
+	if r.repo == "" {
+		return r.refuseMissingCheckout()
 	}
-	if err := s.latestCheckout(); err != nil {
-		return s.printFailure(err)
+	if err := r.latestCheckout(); err != nil {
+		return r.printFailure(err)
 	}
-	before := s.shared.values[key]
+	before := r.shared.values[key]
 	if before != value {
-		path := filepath.Join(s.repo, "macelium.conf")
+		path := filepath.Join(r.repo, "macelium.conf")
 		text, err := os.ReadFile(path)
 		if err != nil {
-			s.printError(err.Error())
+			r.printError(err.Error())
 			return 1
 		}
 		edited, err := withShared(path, text, key, value)
 		if err != nil {
-			s.printError(err.Error())
+			r.printError(err.Error())
 			return 1
 		}
 		change := "set " + key + " to " + value
 		if value == "" {
 			change = "remove " + key
 		}
-		if err := s.pushStateFiles(map[string][]byte{"macelium.conf": []byte(edited)}, change); err != nil {
-			return s.printFailure(err)
+		if err := r.pushStateFiles(map[string][]byte{"macelium.conf": []byte(edited)}, change); err != nil {
+			return r.printFailure(err)
 		}
-		if !s.loadManifest(s.repo) {
-			s.printError(s.repoDetail)
+		if !r.loadManifest(r.repo) {
+			r.printError(r.repoDetail)
 			return 1
 		}
 	}
-	name := s.stateRepoName()
-	s.println(changed(key, "in "+name, "from "+name, before, value))
-	f, ok := s.readConfig()
+	name := r.stateRepoName()
+	r.println(changed(key, "in "+name, "from "+name, before, value))
+	f, ok := r.readConfig()
 	if !ok {
 		return 1
 	}
-	s.println()
-	status := s.printErr(s.printSettings(f, []string{key}, "Setting"))
-	if l, err := s.layersOf(f, key); err == nil && l.thisMac != "" {
+	r.println()
+	status := r.printErr(r.printSettings(f, []string{key}, "Setting"))
+	if l, err := r.layersOf(f, key); err == nil && l.thisMac != "" {
 		instead := name + "'s " + l.stateRepo
 		if l.stateRepo == "" {
 			instead = "the default " + l.builtIn
 		}
 		if l.thisMac != cmp.Or(l.stateRepo, l.builtIn) {
-			s.println("\n" + s.ui().Paint("This Mac's "+l.thisMac+" is in effect. To use "+instead+", run `macelium config unset "+key+"`.", ui.Dim))
+			r.println("\n" + r.ui().Paint("This Mac's "+l.thisMac+" is in effect. To use "+instead+", run `macelium config unset "+key+"`.", ui.Dim))
 		}
 	}
 	for _, b := range f.Bad {
-		s.warn(badLine(b))
+		r.warn(badLine(b))
 	}
-	s.printWarnings()
+	r.printWarnings()
 	return status
 }
 
