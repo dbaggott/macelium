@@ -1018,12 +1018,18 @@ func (u *setup) clonePath() string {
 // git URL, and the path, or neither, for the guided form: its list of
 // phases. The repo is one NamesStateRepo takes.
 func (s *Session) Setup(args []string) int {
-	u := &setup{Run: s.newRun()}
+	u := s.newSetup()
 	u.argv = append([]string{"setup"}, args...)
-	u.showsWarnings = true
 	u.preFlight()
 	u.findStateRepo(args)
 	return setUpFrom(u)
+}
+
+// newSetup starts a run of setup, which shows each warning as it is raised.
+func (s *Session) newSetup() *setup {
+	u := &setup{Run: s.newRun()}
+	u.showsWarnings = true
+	return u
 }
 
 // setUpFromCheckout is setup's list of phases from the checkout it found on.

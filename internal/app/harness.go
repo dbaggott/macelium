@@ -81,7 +81,7 @@ func stubLog(line string) {
 // has found it, after the checks of setup's PreFlight that it reads. Setup
 // has offered a newer macelium by then.
 func HarnessSetUpFrom(version, checkout string) int {
-	u := &setup{Run: NewSession("setup", version).newRun()}
+	u := NewSession("setup", version).newSetup()
 	u.selfOffered = true
 	if u.requireTerminal() && u.requireIgnored() {
 		u.from = &checkout
