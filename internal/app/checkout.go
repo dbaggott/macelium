@@ -145,33 +145,30 @@ func (s *Session) chezmoiConfigFile() string {
 // refuseMissingCheckout stops diff or resolve when findCheckout found no
 // checkout. With no chezmoi config this Mac was never set up, so why
 // chezmoi's default source is not a checkout is left out.
-func (s *Session) refuseMissingCheckout() int {
-	if s.chezmoiConfigFile() == "" {
-		s.printError("macelium isn't set up: no state repo on this Mac. Run `macelium setup`.")
-		return 1
+func (r *Run) refuseMissingCheckout() {
+	switch {
+	case r.chezmoiConfigFile() == "":
+		r.refuse("macelium isn't set up: no state repo on this Mac. Run `macelium setup`.")
+	case r.missingSource:
+		r.refuse("can't find the state repo. It may have been moved or deleted. Run `macelium setup` to see how to fix it.", component.Indent(r.repoDetail))
+	default:
+		r.refuse("couldn't look up the state repo:", component.Indent(r.repoDetail))
 	}
-	if s.missingSource {
-		s.printError("can't find the state repo. It may have been moved or deleted. Run `macelium setup` to see how to fix it.")
-	} else {
-		s.printError("couldn't look up the state repo:")
-	}
-	fmt.Fprintln(s.Err, component.Indent(s.repoDetail))
-	return 1
 }
 
-// refuseForeignChezmoi changes nothing. It fails, having said how to remove
-// it, when this Mac has a chezmoi setup that is not macelium's, whose config
-// bootstrap's chezmoi init would replace: a config file whose source is not
+// refuseForeignChezmoi changes nothing. It fails, having recorded how to
+// remove it, when this Mac has a chezmoi setup that is not macelium's, whose config
+// setup's chezmoi init would replace: a config file whose source is not
 // in a checkout with macelium.conf at its root, or no config file and a
 // source directory that is not empty.
-func (s *Session) refuseForeignChezmoi() bool {
-	sourceDir := filepath.Join(s.dataHome(), "chezmoi")
+func (r *Run) refuseForeignChezmoi() bool {
+	sourceDir := filepath.Join(r.dataHome(), "chezmoi")
 	// The source step 3 names, which is the one chezmoi's config names, when
 	// chezmoi can say.
 	source := "wherever its config names it"
 	switchTo := "macelium manages chezmoi itself. To switch to macelium:"
 	var reason string
-	if found := s.chezmoiConfigFile(); found != "" {
+	if found := r.chezmoiConfigFile(); found != "" {
 		out, err := chezmoiCheckout()
 		switch {
 		case err != nil:
@@ -191,13 +188,12 @@ func (s *Session) refuseForeignChezmoi() bool {
 	} else {
 		return true
 	}
-	s.printError("this Mac has a chezmoi setup that is not macelium's: " + reason)
-	fmt.Fprintf(s.Err, "\n%s\n", strings.Join([]string{
+	r.refuse("this Mac has a chezmoi setup that is not macelium's: "+reason, "\n"+strings.Join([]string{
 		switchTo,
 		"  1. Save the old chezmoi source if it holds anything not saved elsewhere, such as commits not pushed.",
-		"  2. Keep a copy of any age or gpg key file the old setup uses, such as one in " + s.chezmoiConfigDir() + ".",
-		"  3. Delete chezmoi's config and state, in " + s.chezmoiConfigDir() + ", its cache, in " + s.chezmoiCacheDir() + ", and its source, " + source + ". The files chezmoi wrote to your home folder stay in place.",
-		"  4. Run macelium " + s.Sub + " again.",
+		"  2. Keep a copy of any age or gpg key file the old setup uses, such as one in " + r.chezmoiConfigDir() + ".",
+		"  3. Delete chezmoi's config and state, in " + r.chezmoiConfigDir() + ", its cache, in " + r.chezmoiCacheDir() + ", and its source, " + source + ". The files chezmoi wrote to your home folder stay in place.",
+		"  4. Run macelium " + r.Sub + " again.",
 		"`macelium setup` then asks about the files left in place.",
 	}, "\n"))
 	return false

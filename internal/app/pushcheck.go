@@ -57,12 +57,12 @@ func (e *blockedError) Error() string {
 // stopBlocked says the run stopped because the repo won't take macelium's
 // pushes: a bullet per blocker, with its fix, then closing, which says what
 // was changed and how to go on.
-func (s *Session) stopBlocked(blocked *blockedError, closing string) {
+func (r *Run) stopBlocked(blocked *blockedError, closing string) {
 	var lines []string
 	for _, b := range blocked.blockers {
 		lines = append(lines, "  • "+b.Reason, "    Fix: "+lowerFirst(b.Fix))
 	}
-	s.printStopped(blocked.Error(), append(lines, closing)...)
+	r.stopFor(blocked.Error(), append(lines, closing)...)
 }
 
 // lowerFirst returns s with its first letter in lower case, to follow a
@@ -76,26 +76,26 @@ func lowerFirst(s string) string {
 // forge, would take a push of the checkout's branch. Its error is the
 // problem to stop for. A checkout in the middle of a git operation, such as
 // a rebase, which detaches HEAD, is one too.
-func (s *Session) reachRepo() (err error) {
-	if op := staterepo.InProgress(s.repo); op != "" {
-		git := "git -C " + shellQuote(s.repo) + " " + op
+func (r *Run) reachRepo() (err error) {
+	if op := staterepo.InProgress(r.repo); op != "" {
+		git := "git -C " + shellQuote(r.repo) + " " + op
 		fix := "Finish it with `" + git + " --continue`, or abort it with `" + git + " --abort`."
 		if op == "bisect" {
 			fix = "End it with `" + git + " reset`."
 		}
-		return &stopError{first: s.stateRepoName() + " is in the middle of a " + op, fix: fix}
+		return &stopError{first: r.stateRepoName() + " is in the middle of a " + op, fix: fix}
 	}
-	s.withSpinner("Fetching the state repo", func() { err = s.reach() })
+	r.withSpinner("Fetching the state repo", func() { err = r.reach() })
 	return err
 }
 
-func (s *Session) reach() error {
-	branch, onBranch := run.Output("git", "-C", s.repo, "symbolic-ref", "-q", "--short", "HEAD")
-	remote := checkoutRemote(s.repo)
-	url := pushURL(s.repo, remote)
+func (r *Run) reach() error {
+	branch, onBranch := run.Output("git", "-C", r.repo, "symbolic-ref", "-q", "--short", "HEAD")
+	remote := checkoutRemote(r.repo)
+	url := pushURL(r.repo, remote)
 	// First, since it never asks for a GitHub password, which GitHub would
 	// refuse, as the fetch would.
-	out, status := s.tryPush(remote, url)
+	out, status := r.tryPush(remote, url)
 	// What the forge says is in the way, such as an archived repo, comes before
 	// git's sign-in, which git blames for it.
 	refused := func() error {
@@ -112,18 +112,18 @@ func (s *Session) reach() error {
 	if status != 0 && signInFailed.MatchString(out) {
 		return refused()
 	}
-	s.runChecks(true, component.Checkout)
-	for _, c := range s.components {
+	r.runChecks(true, component.Checkout)
+	for _, c := range r.components {
 		for _, check := range c.Checks() {
 			if c.Stage() == component.Checkout && check.FetchFailed {
-				return &stopError{"couldn't fetch " + s.stateRepoName(), check.Detail, "macelium needs a network connection to your state repo."}
+				return &stopError{"couldn't fetch " + r.stateRepoName(), check.Detail, "macelium needs a network connection to your state repo."}
 			}
 		}
 	}
 	if status != 0 {
 		return refused()
 	}
-	if err := s.failedCheck(slices.DeleteFunc(slices.Clone(s.components), func(c component.Component) bool { return c.Stage() != component.Checkout })); err != nil {
+	if err := r.failedCheck(slices.DeleteFunc(slices.Clone(r.components), func(c component.Component) bool { return c.Stage() != component.Checkout })); err != nil {
 		return err
 	}
 	return refused()
@@ -174,21 +174,21 @@ var hidePassword = regexp.MustCompile(`^(https?://)[^/@]*@`)
 
 // reachOrSignIn is reachRepo for setup, which has the user sign in to GitHub
 // when git can't push there. Declining leaves the problem.
-func (s *Session) reachOrSignIn() error {
-	err := s.reachRepo()
+func (r *Run) reachOrSignIn() error {
+	err := r.reachRepo()
 	var refused *cannotPushError
 	if !errors.As(err, &refused) || !overHTTPS(refused.url) {
 		return err
 	}
 	f, path := forgeOf(refused.url)
-	if f == nil || s.confirm("macelium needs to push to "+path+". Sign in to GitHub?", true) != 0 {
+	if f == nil || r.confirm("macelium needs to push to "+path+". Sign in to GitHub?", true) != 0 {
 		return err
 	}
-	u := &setup{Session: s, stateRepo: stateRepo{forge: f}}
+	u := &setup{Run: r, stateRepo: stateRepo{forge: f}}
 	if !u.signIn(false) {
 		return err
 	}
-	return s.reachRepo()
+	return r.reachRepo()
 }
 
 // branchAt returns the branch of the repo at path, or main, which setup

@@ -22,27 +22,29 @@ const handMessage = "Commit changes made by hand"
 // committed, if any, and asks to commit and push them, to stash them, or to
 // stop, so that the rest of the run works from committed files only. A git
 // repo inside the checkout, which neither a commit nor a stash takes, stops
-// the run. ok is false when the run stops, with its exit status.
-func (s *Session) settleUncommitted() (status int, ok bool) {
-	h, err := staterepo.FindHandChanges(s.repo)
+// the run. ok is false when the run stops.
+func (r *Run) settleUncommitted() (ok bool) {
+	h, err := staterepo.FindHandChanges(r.repo)
 	if err != nil {
-		return s.stopBefore(&stopError{first: "couldn't read " + s.stateRepoName() + "'s uncommitted changes", detail: err.Error()}), false
+		r.stopBefore(&stopError{first: "couldn't read " + r.stateRepoName() + "'s uncommitted changes", detail: err.Error()})
+		return false
 	}
 	if h == nil {
-		return 0, true
+		return true
 	}
 	if len(h.Nested) > 0 {
 		is, it := " is a git repo of its own", "it"
 		if len(h.Nested) > 1 {
 			is, it = " are git repos of their own", "them"
 		}
-		return s.stopBefore(&stopError{
-			first: strings.Join(h.Nested, ", ") + " in " + s.stateRepoName() + is,
-			fix:   "macelium can neither commit nor stash " + it + ". Move " + it + " out of " + s.repo + ", or delete " + it + ".",
-		}), false
+		r.stopBefore(&stopError{
+			first: strings.Join(h.Nested, ", ") + " in " + r.stateRepoName() + is,
+			fix:   "macelium can neither commit nor stash " + it + ". Move " + it + " out of " + r.repo + ", or delete " + it + ".",
+		})
+		return false
 	}
-	review := reviewOf(s.repo, checkoutRemote(s.repo))
-	p := s.ui()
+	review := reviewOf(r.repo, checkoutRemote(r.repo))
+	p := r.ui()
 	limit := 0
 	if review.Visibility != "" && review.Visibility != "PUBLIC" {
 		limit = ui.DiffLimit
@@ -63,11 +65,11 @@ func (s *Session) settleUncommitted() (status int, ok bool) {
 	if h.StagedOnly {
 		heading = " has staged changes that were never committed"
 	}
-	s.println()
-	h.List(p, s.stateRepoName()+heading)
+	r.println()
+	h.List(p, r.stateRepoName()+heading)
 	cut := h.Show(p, limit)
 	notes()
-	s.println()
+	r.println()
 	commit := term.Choice{Label: "Commit and push them, and go on", Key: 'c'}
 	choices := []term.Choice{
 		commit,
@@ -85,39 +87,39 @@ func (s *Session) settleUncommitted() (status int, ok bool) {
 		if cut {
 			menu.Choices = append(slices.Clone(choices), wholeDiffChoice)
 		}
-		i, ok := s.pickOrStop(menu)
+		i, ok := r.pickOrStop(menu)
 		if !ok {
-			return 1, false
+			return false
 		}
 		if i == len(choices) {
 			h.Show(p, 0)
 			notes()
-			s.println()
+			r.println()
 			cut = false
 			continue
 		}
-		s.record("Changes never committed: " + choices[i].Label)
+		r.record("Changes never committed: " + choices[i].Label)
 		switch choices[i].Key {
 		case 'c':
-			status, ok, conflict := s.commitHand(h, review)
+			ok, conflict := r.commitHand(h, review)
 			if conflict == nil {
-				return status, ok
+				return ok
 			}
 			these := "These changes conflict"
 			if conflict.others {
 				these = "These changes, or the commits never pushed before them, conflict"
 			}
-			s.println("\n" + these + " with newer commits in " + s.stateRepoName() + ", so they weren't committed:")
-			s.println(component.Indent(conflict.err.Error()) + "\n")
-			s.record("Not committed: they conflict with newer commits")
+			r.println("\n" + these + " with newer commits in " + r.stateRepoName() + ", so they weren't committed:")
+			r.println(component.Indent(conflict.err.Error()) + "\n")
+			r.record("Not committed: they conflict with newer commits")
 			withoutCommit()
 			continue
 		case 's':
-			return s.stashHand()
+			return r.stashHand()
 		}
-		s.println(s.nothingChanged())
-		s.recordEnd("Outcome: no changes made.")
-		return 1, false
+		r.recordEnd("Outcome: no changes made.")
+		r.endWith(1, r.nothingChanged())
+		return false
 	}
 }
 
@@ -134,22 +136,23 @@ type takeBack struct {
 // screen that showed them, then settles the commits never pushed. When
 // they conflict with the upstream's newer commits, it takes the commit back,
 // leaving the files and the index as they were, and returns that, with
-// nothing said. Every other stop but a push that fails, which keeps the
+// no stop recorded. Every other stop but a push that fails, which keeps the
 // commit, takes it back too.
-func (s *Session) commitHand(h *staterepo.HandChanges, review *staterepo.Review) (status int, ok bool, conflict *takeBack) {
-	stop := func(err error) (int, bool, *takeBack) {
+func (r *Run) commitHand(h *staterepo.HandChanges, review *staterepo.Review) (ok bool, conflict *takeBack) {
+	stop := func(err error) (bool, *takeBack) {
 		first, detail, _ := strings.Cut(err.Error(), "\n")
-		return s.stopBefore(&stopError{first: "nothing was committed: " + first, detail: detail}), false, nil
+		r.stopBefore(&stopError{first: "nothing was committed: " + first, detail: detail})
+		return false, nil
 	}
-	was, moved := head(s.repo), s.checkoutMoved
-	index, err := staterepo.CopyIndex(s.repo)
+	was, moved := head(r.repo), r.checkoutMoved
+	index, err := staterepo.CopyIndex(r.repo)
 	if err != nil {
 		return stop(err)
 	}
 	defer index.Drop()
 	// Including a line that looks like a secret adds to the allowlist,
 	// which may hold edits of the operator's own.
-	allowlist := filepath.Join(s.repo, secrets.IgnoreFile)
+	allowlist := filepath.Join(r.repo, secrets.IgnoreFile)
 	before, readErr := os.ReadFile(allowlist)
 	putBack := func() error {
 		switch {
@@ -162,56 +165,60 @@ func (s *Session) commitHand(h *staterepo.HandChanges, review *staterepo.Review)
 		}
 		return nil
 	}
-	cs, err := staterepo.OpenBehind(s.changeSetUI(), s.repo)
+	cs, err := staterepo.OpenBehind(r.changeSetUI(), r.repo)
 	if err != nil {
 		return stop(err)
 	}
 	cs.Include(h.Paths...)
 	err = cs.Commit(staterepo.Commit{
 		Message: handMessage, Validate: validateStateFiles, Review: review, Shown: h.Tree, NoTrailer: true,
-		Resume: "run macelium " + s.Sub + " again",
+		Resume: "run macelium " + r.Sub + " again",
 	})
 	if err != nil {
 		return stop(errors.Join(err, putBack(), index.Restore()))
 	}
-	s.checkoutMoved = true
-	s.record("Committed the changes never committed")
-	status, ok, back := s.settleUnpushed(head(s.repo))
+	r.checkoutMoved = true
+	r.record("Committed the changes never committed")
+	ok, back := r.settleUnpushed(head(r.repo))
 	if back == nil {
-		return status, ok, nil
+		return ok, nil
 	}
-	s.checkoutMoved = moved
-	if err := errors.Join(staterepo.TakeBack(s.repo, was, index), putBack()); err != nil {
-		return s.stopBefore(&stopError{first: "couldn't take back the commit of " + s.stateRepoName() + "'s changes", detail: err.Error()}), false, nil
+	r.checkoutMoved = moved
+	if err := errors.Join(staterepo.TakeBack(r.repo, was, index), putBack()); err != nil {
+		r.stopBefore(&stopError{first: "couldn't take back the commit of " + r.stateRepoName() + "'s changes", detail: err.Error()})
+		return false, nil
 	}
 	if back.err != nil {
-		return 1, false, back
+		return false, back
 	}
-	if !s.unanswered {
-		s.println(s.nothingChanged())
-		s.recordEnd("Outcome: no changes made.")
+	if !r.unanswered() {
+		r.recordEnd("Outcome: no changes made.")
+		r.endWith(1, r.nothingChanged())
 	}
-	return 1, false, nil
+	return false, nil
 }
 
 // stashHand stashes the changes made by hand, says how to get them back,
 // and loads the manifest again, which they may have changed. Anything the
 // stash leaves stops the run.
-func (s *Session) stashHand() (status int, ok bool) {
-	if err := staterepo.Stash(s.repo, "macelium "+s.Sub+": changes made by hand"); err != nil {
-		return s.stopBefore(&stopError{first: "couldn't stash " + s.stateRepoName() + "'s changes", detail: err.Error()}), false
+func (r *Run) stashHand() (ok bool) {
+	if err := staterepo.Stash(r.repo, "macelium "+r.Sub+": changes made by hand"); err != nil {
+		r.stopBefore(&stopError{first: "couldn't stash " + r.stateRepoName() + "'s changes", detail: err.Error()})
+		return false
 	}
-	s.println("Stashed. To get them back, run: git -C " + shellQuote(s.repo) + " stash pop --index")
-	s.record("Stashed the changes never committed")
-	s.useMovedCheckout()
-	left, err := staterepo.Changed(s.repo)
+	r.println("Stashed. To get them back, run: git -C " + shellQuote(r.repo) + " stash pop --index")
+	r.record("Stashed the changes never committed")
+	r.useMovedCheckout()
+	left, err := staterepo.Changed(r.repo)
 	if err != nil {
-		return s.stopBefore(err), false
+		r.stopBefore(err)
+		return false
 	}
 	if len(left) > 0 {
-		return s.stopBefore(&stopError{first: "git didn't stash " + strings.Join(left, ", "), fix: "Commit, move or delete them in " + s.repo + "."}), false
+		r.stopBefore(&stopError{first: "git didn't stash " + strings.Join(left, ", "), fix: "Commit, move or delete them in " + r.repo + "."})
+		return false
 	}
-	return 0, true
+	return true
 }
 
 // checkoutRemote returns the remote the checkout's branch pushes to, origin

@@ -32,7 +32,7 @@ var (
 
 func New() component.Component { return NewComponent() }
 
-// NewComponent returns the component as its own type, for bootstrap, which
+// NewComponent returns the component as its own type, for setup, which
 // installs the hooks as a step of its own.
 func NewComponent() *Component { return &Component{} }
 
@@ -337,7 +337,7 @@ func install(dir, hook string) error {
 }
 
 // Install checks the hooks, then installs each that differs from what this
-// macelium writes, where macelium may write it, as bootstrap does. It
+// macelium writes, where macelium may write it, as setup does. It
 // reports whether it left any out for that.
 func (c *Component) Install(x component.Executor, env *component.Env) (skipped bool, err error) {
 	c.Check(env, false)

@@ -60,7 +60,7 @@ func init() {
 		bootstrap := &cobra.Command{
 			Use: "__bootstrap <checkout>", Hidden: true, Args: cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return status(app.HarnessBootstrap(Version, args[0]))
+				return status(app.HarnessSetUpFrom(Version, args[0]))
 			},
 		}
 		// A stand-in for a run holding macelium's lock: it takes it as

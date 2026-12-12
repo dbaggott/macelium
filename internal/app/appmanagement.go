@@ -27,13 +27,13 @@ func terminalApp() string {
 // mayChangeApp fails when macOS's App Management protection refuses this
 // process a change inside the app's bundle. A refusal by ownership is left
 // to the sudo that brew runs.
-func (s *Session) mayChangeApp(app string) bool {
+func (r *Run) mayChangeApp(app string) bool {
 	probe := filepath.Join(app, "Contents", ".macelium-setup-probe")
 	if err := os.Mkdir(probe, 0o755); err != nil {
 		return !errors.Is(err, syscall.EPERM)
 	}
 	if os.Remove(probe) != nil {
-		s.warn("could not remove " + probe + ", made to check App Management: remove it by hand")
+		r.warn("could not remove " + probe + ", made to check App Management: remove it by hand")
 	}
 	return true
 }
@@ -52,14 +52,14 @@ func (s *Session) changedApps(d component.Decision) []string {
 // decisions have Homebrew take over. While it doesn't, it asks whether to
 // check again or leave those apps undecided, and returns the decisions with
 // that. ok is false with no answer.
-func (s *Session) checkAppManagement(decisions []component.Decision) (_ []component.Decision, ok bool) {
+func (r *Run) checkAppManagement(decisions []component.Decision) (_ []component.Decision, ok bool) {
 	for {
 		var names []string
 		checked := make([]component.Decision, len(decisions))
 		for i, d := range decisions {
 			checked[i] = d
-			for _, app := range s.changedApps(d) {
-				if !s.mayChangeApp(app) {
+			for _, app := range r.changedApps(d) {
+				if !r.mayChangeApp(app) {
 					names = append(names, strings.TrimSuffix(filepath.Base(app), ".app"))
 					checked[i] = component.Decision{Item: d.Item}
 				}
@@ -69,15 +69,15 @@ func (s *Session) checkAppManagement(decisions []component.Decision) (_ []compon
 			return decisions, true
 		}
 		terminal := terminalApp()
-		s.println("\nmacOS won't let " + terminal + " change these apps, so Homebrew can't take them over:")
-		s.println("  " + strings.Join(names, ", "))
-		s.println("Allow " + terminal + " in " + appManagementSettings + ".")
+		r.println("\nmacOS won't let " + terminal + " change these apps, so Homebrew can't take them over:")
+		r.println("  " + strings.Join(names, ", "))
+		r.println("Allow " + terminal + " in " + appManagementSettings + ".")
 		choices := []term.Choice{{Label: "Check again", Key: 'c'}, {Label: "Skip these apps for now", Key: 's'}}
-		i, ok := s.pickOrStop(term.Menu{Choices: choices, Default: term.NoDefault})
+		i, ok := r.pickOrStop(term.Menu{Choices: choices, Default: term.NoDefault})
 		if !ok {
 			return nil, false
 		}
-		s.record("App Management: " + choices[i].Label)
+		r.record("App Management: " + choices[i].Label)
 		if i == 1 {
 			return checked, true
 		}

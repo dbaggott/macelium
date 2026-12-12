@@ -83,11 +83,11 @@ func (s *Session) printFailedCheck(c *component.Check) {
 
 // printDiffWarnings takes the diff's warnings, which count toward nothing,
 // and prints every warning so far.
-func (s *Session) printDiffWarnings(warnings []string) {
+func (r *Run) printDiffWarnings(warnings []string) {
 	for _, w := range warnings {
-		s.warn(w)
+		r.warn(w)
 	}
-	s.printWarnings()
+	r.printWarnings()
 }
 
 // noChangesLine is the line for a diff with nothing to change.
@@ -98,79 +98,79 @@ const noChangesLine = "No changes. This machine matches the state repo."
 // which resolve installs without asking, the jobs', and the upgrades'. The
 // failed checks, the warnings and resolve's overview line follow, then what
 // to run, which after a failed check is left out: resolve would stop on it.
-func (s *Session) printDiff() {
-	listed, warnings := s.diffSections()
-	secs, jobs, silent := sections(s.triageItems())
-	upgrades := s.upgradeItems()
-	s.readDiffs(secs)
+func (r *Run) printDiff() {
+	listed, warnings := r.diffSections()
+	secs, jobs, silent := sections(r.triageItems())
+	upgrades := r.upgradeItems()
+	r.readDiffs(secs)
 	for _, l := range listed {
 		if len(l.Lines) > 0 {
-			s.ui().Rule(l.Title)
-			s.println(component.Indent(strings.Join(l.Lines, "\n")))
+			r.ui().Rule(l.Title)
+			r.println(component.Indent(strings.Join(l.Lines, "\n")))
 		}
 	}
 	for _, sec := range secs {
-		s.printSection(sec)
+		r.printSection(sec)
 	}
 	if len(silent) > 0 {
-		s.printSilent(silent)
+		r.printSilent(silent)
 	}
 	if len(jobs) > 0 {
-		s.printJobs(jobs)
+		r.printJobs(jobs)
 	}
 	if len(upgrades) > 0 {
-		s.printUpgrades(upgrades)
+		r.printUpgrades(upgrades)
 	}
-	s.printFailedChecks()
-	s.printDiffWarnings(warnings)
+	r.printFailedChecks()
+	r.printDiffWarnings(warnings)
 
-	s.noteNotificationsOff()
+	r.noteNotificationsOff()
 
-	line := s.overview(secs, jobs, silent, len(upgrades))
-	s.println()
-	switch failed := s.couldNotCheck(); {
+	line := r.overview(secs, jobs, silent, len(upgrades))
+	r.println()
+	switch failed := r.couldNotCheck(); {
 	case failed != "":
-		s.println(strings.TrimSpace(failed + " " + line))
+		r.println(strings.TrimSpace(failed + " " + line))
 	case line == "":
-		s.println(noChangesLine)
+		r.println(noChangesLine)
 	default:
-		s.println(line)
-		s.println("\nRun `macelium resolve` to resolve differences between this Mac and your " + s.stateRepoName() + " repo.")
+		r.println(line)
+		r.println("\nRun `macelium resolve` to resolve differences between this Mac and your " + r.stateRepoName() + " repo.")
 	}
 }
 
 // notification returns the notification diff --notify posts for what it
 // found, with the title "" for none.
-func (s *Session) notification() (title, message string) {
+func (r *Run) notification() (title, message string) {
 	const notSetUp, checkFailed = "Macelium isn't set up", "Macelium check failed"
 	switch {
-	case errors.As(s.machineRefusal, new(machine.NewerContractError)):
+	case errors.As(r.machineRefusal, new(machine.NewerContractError)):
 		return "Macelium needs an upgrade", "This Mac's macelium files need a newer macelium. Run `macelium resolve` to upgrade."
-	case s.machineRefusal != nil:
+	case r.machineRefusal != nil:
 		return checkFailed, "~/.config/macelium/contract has an error. Run `macelium diff` to see it."
-	case s.newerContract:
+	case r.newerContract:
 		return "Macelium needs an upgrade", "The state repo needs a newer macelium. Run `macelium resolve` to upgrade."
-	case s.missingManifest:
+	case r.missingManifest:
 		return notSetUp, "This Mac's chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
-	case s.manifestFailed:
+	case r.manifestFailed:
 		return checkFailed, "The state repo's macelium.conf has an error. Run `macelium diff` to see it."
-	case s.repo == "" && s.chezmoiConfigFile() == "":
+	case r.repo == "" && r.chezmoiConfigFile() == "":
 		return notSetUp, "No state repo on this Mac. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
-	case s.repo == "" && s.missingSource:
+	case r.repo == "" && r.missingSource:
 		return "Macelium can't find its state repo", "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
-	case s.repo == "":
+	case r.repo == "":
 		return checkFailed, "Couldn't look up the state repo. Run `macelium diff` to see why."
-	case s.onlyFetchFailed():
+	case r.onlyFetchFailed():
 		return "", ""
 	}
-	switch s.diffStatus() {
+	switch r.diffStatus() {
 	case 0:
 		return "", ""
 	case 1:
-		return checkFailed, s.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log."
+		return checkFailed, r.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log."
 	default:
-		secs, jobs, silent := sections(s.triageItems())
-		return "This Mac has drifted from " + s.stateRepoName(), s.overview(secs, jobs, silent, 0) + "\nRun `macelium resolve`"
+		secs, jobs, silent := sections(r.triageItems())
+		return "This Mac has drifted from " + r.stateRepoName(), r.overview(secs, jobs, silent, 0) + "\nRun `macelium resolve`"
 	}
 }
 
@@ -210,24 +210,24 @@ func (s *Session) couldNotCheck() string {
 // --notify's one line: the result of each check, or of this Mac's contract or
 // the manifest alone when it was refused, which stops the run before any
 // check.
-func (s *Session) printLogLine() {
+func (r *Run) printLogLine() {
 	notified, notifyDetail := "no", ""
-	switch title, message := s.notification(); {
+	switch title, message := r.notification(); {
 	case title != "":
 		notified, notifyDetail = notify(title, message)
-	case s.diffStatus() == 0:
+	case r.diffStatus() == 0:
 		notifyDetail = clearNotifications()
 	}
 	line, errors := timestamp(), ""
 	switch {
-	case s.machineRefusal != nil:
+	case r.machineRefusal != nil:
 		line += " mac_contract=error"
-		errors = " mac_contract_error=" + shellQuote(detailLine(s.machineRefusal.Error()))
-	case s.manifestFailed:
+		errors = " mac_contract_error=" + shellQuote(detailLine(r.machineRefusal.Error()))
+	case r.manifestFailed:
 		line += " manifest=error"
-		errors = " manifest_error=" + shellQuote(detailLine(s.repoDetail))
+		errors = " manifest_error=" + shellQuote(detailLine(r.repoDetail))
 	default:
-		for _, c := range s.checkTable() {
+		for _, c := range r.checkTable() {
 			line += " " + c.Name + "=" + string(c.Result)
 			if c.Detail != "" {
 				errors += " " + c.Name + "_error=" + shellQuote(detailLine(c.Detail))
@@ -238,10 +238,10 @@ func (s *Session) printLogLine() {
 	if notifyDetail != "" {
 		line += " notify_error=" + shellQuote(notifyDetail)
 	}
-	if s.configError != "" {
-		line += " config_error=" + shellQuote(s.configError)
+	if r.configError != "" {
+		line += " config_error=" + shellQuote(r.configError)
 	}
-	s.println(line)
+	r.println(line)
 }
 
 // shellQuote quotes s as /bin/bash's printf %q does in the C locale that
@@ -297,54 +297,126 @@ func ansiQuote(s string) string {
 	return b.String()
 }
 
-// Diff compares this machine with the state repo, prints the difference, or
-// with notify one log line, and returns diff's exit status. With notify, it
-// does nothing but when this Mac's schedule has a check due, and records the
-// check unless only the fetch failed, which leaves the next tick due.
-func (s *Session) Diff(notifyMode bool) int {
+// Diff compares this machine with the state repo and prints the difference:
+// its list of phases. It returns diff's exit status.
+func (s *Session) Diff() int {
+	r := s.newRun()
+	r.diffPreFlight()
+	r.fetch()
+	r.inspect()
+	return r.finishDiff()
+}
+
+// diffPreFlight is diff's PreFlight: the checkout this Mac is connected to,
+// with a manifest this macelium reads. Its result is the checkout.
+func (r *Run) diffPreFlight() {
+	r.findCheckout()
+	if r.manifestFailed {
+		r.refuse(r.repoDetail)
+		return
+	}
+	if r.repo == "" {
+		r.refuseMissingCheckout()
+		return
+	}
+	checkout := r.repo
+	r.checkout = &checkout
+}
+
+// fetch is diff's in place of Connect, since diff writes nothing: it fetches
+// the state repo, then offers a newer macelium. Its result is that what the
+// state repo holds now is known.
+func (r *Run) fetch() {
+	if r.checkout == nil {
+		return
+	}
+	r.withSpinner("Fetching the state repo", func() { r.runChecks(true, component.Checkout) })
+	if r.diffSelfUpgrade() {
+		return
+	}
+	r.current = true
+}
+
+// finishDiff is diff's Finish: the difference the checks found, or why the
+// run stopped, and diff's exit status.
+func (r *Run) finishDiff() int {
+	if r.stopping() {
+		r.printStopLines()
+		return r.stop.status
+	}
+	if !r.checked {
+		unexplained(r.Sub)
+	}
+	r.printDiff()
+	return r.diffStatus()
+}
+
+// DiffNotify is diff --notify, the background check no one watches: its
+// list of steps. It checks only when this Mac's schedule has a check due,
+// prints one log line, posting a notification for what it found, and records
+// the check unless only the fetch failed, which leaves the next tick due. It
+// returns diff's exit status.
+func (s *Session) DiffNotify() int {
+	r := s.newRun()
 	started := time.Now()
-	if notifyMode {
-		if _, err := machine.ReadContract(s.home); err != nil {
-			s.machineRefusal = err
-		}
-		if !s.checkDue(started) {
-			return 0
-		}
-		if s.machineRefusal != nil {
-			s.printLogLine()
-			s.recordCheck(started)
-			return 1
-		}
+	r.notifyPreFlight(started)
+	r.checkUnattended()
+	return r.finishNotify(started)
+}
+
+// notifyPreFlight is diff --notify's PreFlight: a check due, this Mac's
+// contract and the manifest readable. Its result is the checkout, "" when
+// none was found, whose checks fail saying why. Not due, the run ends with
+// status 0, and refused with 1.
+func (r *Run) notifyPreFlight(started time.Time) {
+	if _, err := machine.ReadContract(r.home); err != nil {
+		r.machineRefusal = err
 	}
-	s.findCheckout()
-	if s.manifestFailed {
-		if notifyMode {
-			s.printLogLine()
-			s.recordCheck(started)
-		} else {
-			s.printError(s.repoDetail)
-		}
-		return 1
+	if !r.checkDue(started) {
+		r.stopWith(0)
+		return
 	}
-	if notifyMode {
-		// No one is watching, so the fetch, which may wait out its retries,
-		// runs beside the checks.
-		s.unattended = true
-		s.runChecks(false, component.Checkout, component.Machine)
-		s.printLogLine()
-		if !s.onlyFetchFailed() {
-			s.recordCheck(started)
-		}
-		return s.diffStatus()
+	if r.machineRefusal != nil {
+		r.stopWith(1)
+		return
 	}
-	if s.repo == "" {
-		return s.refuseMissingCheckout()
+	r.findCheckout()
+	if r.manifestFailed {
+		r.stopWith(1)
+		return
 	}
-	s.withSpinner("Fetching the state repo", func() { s.runChecks(true, component.Checkout) })
-	if status, stop := s.diffSelfUpgrade(); stop {
-		return status
+	checkout := r.repo
+	r.checkout = &checkout
+}
+
+// checkUnattended is diff --notify's Inspect, with its fetch: no one is
+// watching, so the fetch, which may wait out its retries, runs beside the
+// checks.
+func (r *Run) checkUnattended() {
+	if r.checkout == nil {
+		return
 	}
-	s.withSpinner("Comparing this machine with the state repo", func() { s.runChecks(true, component.Machine) })
-	s.printDiff()
-	return s.diffStatus()
+	r.unattended = true
+	r.runChecks(false, component.Checkout, component.Machine)
+	r.checked = true
+}
+
+// finishNotify is diff --notify's Finish: its log line, and the check
+// recorded, for a run that was due.
+func (r *Run) finishNotify(started time.Time) int {
+	if r.stopping() && r.stop.status == 0 {
+		return 0
+	}
+	if !r.stopping() && !r.checked {
+		unexplained(r.Sub)
+	}
+	r.printLogLine()
+	if r.stopping() {
+		r.recordCheck(started)
+		return r.stop.status
+	}
+	if !r.onlyFetchFailed() {
+		r.recordCheck(started)
+	}
+	return r.diffStatus()
 }

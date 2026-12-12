@@ -150,9 +150,9 @@ func newRoot() *cobra.Command {
 				if code, stop := s.LockRun(); stop {
 					return status(code)
 				}
-				return status(s.Diff(true))
+				return status(s.DiffNotify())
 			}
-			return gated(always, func(s *app.Session, _ []string) int { return s.Diff(false) })(cmd, args)
+			return gated(always, func(s *app.Session, _ []string) int { return s.Diff() })(cmd, args)
 		},
 	}
 	diff.Flags().BoolVar(&notify, "notify", false, "Print one log line, and post a notification when something needs attention")

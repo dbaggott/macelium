@@ -11,11 +11,11 @@ import (
 )
 
 // executor is a session as the components' resolutions run through it.
-type executor struct{ s *Session }
+type executor struct{ s *Run }
 
 var _ component.Executor = executor{}
 
-func (s *Session) executor() executor { return executor{s} }
+func (r *Run) executor() executor { return executor{r} }
 
 func (x executor) Out() io.Writer                  { return x.s.Out }
 func (x executor) Err() io.Writer                  { return x.s.Err }

@@ -23,7 +23,7 @@ import (
 // changes, pushed (publish); this Mac's own records (saveRecords); and the
 // changes to this Mac (changeMac).
 type execution struct {
-	*Session
+	*Run
 	decisions []component.Decision
 	upgrades  []component.Item
 	// cs is the change set pushed, or nil when there was nothing to push, and
@@ -47,15 +47,24 @@ type execution struct {
 	changing          bool
 }
 
-// execute is Apply: it works out the steps of decisions, which is all it takes
-// of how they were made, and carries them out. It returns false when it
-// stopped, having said why: for the state repo's changes not being pushed, with
-// nothing on this Mac changed, or for one of this Mac's records that can't be
-// written. Any later failure is recorded, and stops nothing but what needs it.
-func (s *Session) execute(decisions []component.Decision) bool {
+// apply is Apply: it works out the steps of the decisions Reconcile gave the
+// go-ahead, which is all it takes of how they were made, and carries them
+// out. It stops, with its result absent, for the state repo's changes not
+// being pushed, with nothing on this Mac changed, or for one of this Mac's
+// records that can't be written. Any later failure is recorded, and stops
+// nothing but what needs it.
+func (r *Run) apply() {
+	if r.decisions == nil {
+		return
+	}
+	r.applied = r.carryOut(*r.decisions)
+}
+
+// carryOut carries out decisions, reporting whether it went on to the end.
+func (r *Run) carryOut(decisions []component.Decision) bool {
 	decisions, upgrades, held := splitUpgrades(decisions)
-	s.holdBack(held)
-	e := &execution{Session: s, decisions: only(decisions, func(d component.Decision) bool { return !d.Undecided() }), upgrades: upgrades,
+	r.holdBack(held)
+	e := &execution{Run: r, decisions: only(decisions, func(d component.Decision) bool { return !d.Undecided() }), upgrades: upgrades,
 		published: map[string]bool{}, saved: map[string]bool{}, undecided: map[string]bool{}, settled: map[string]bool{},
 		restored: map[component.Component]bool{}, changed: map[component.Component]bool{}}
 	if !e.publish() {
@@ -63,8 +72,8 @@ func (s *Session) execute(decisions []component.Decision) bool {
 	}
 	// Whatever is changed from here on, this Mac's files are checked against
 	// the state repo as it now is.
-	defer s.recordSync()
-	s.prepareRestores(len(upgrades) > 0)
+	defer r.recordSync()
+	r.prepareRestores(len(upgrades) > 0)
 	err := e.saveRecords()
 	if err == nil {
 		err = e.changeMac()
@@ -138,7 +147,7 @@ func (e *execution) publish() bool {
 	if err := cs.Publish(nil); err != nil {
 		stop := e.pushFailure(err)
 		e.recordEnd("Stopped: " + stop.first)
-		e.printStop(stop.first, stop.detail, "Your changes are committed in "+cs.Root+", but not pushed.",
+		e.stopShowing(stop.first, stop.detail, "Your changes are committed in "+cs.Root+", but not pushed.",
 			"Nothing else was changed. Run `macelium resolve` to pick up from here.")
 		return false
 	}
@@ -226,12 +235,12 @@ func (e *execution) stopUnpublished(err error, cs *staterepo.ChangeSet) {
 		if committed.Pushed || len(committed.Commits) == 0 {
 			next = "Run `macelium resolve` to start again."
 		}
-		e.printStop(first, detail, "macelium made no commit of its own, and nothing on this Mac was changed. "+next)
+		e.stopShowing(first, detail, "macelium made no commit of its own, and nothing on this Mac was changed. "+next)
 		return
 	}
 	first = "nothing was committed: " + first
 	e.recordEnd("Stopped: nothing was committed")
-	e.printStop(first, detail, "Nothing on this Mac was changed. Run `macelium resolve` to start again.")
+	e.stopShowing(first, detail, "Nothing on this Mac was changed. Run `macelium resolve` to start again.")
 }
 
 // written returns c's decisions that can go on to this Mac: those the state
@@ -528,12 +537,12 @@ func (e *execution) stopUnsaved(err error) {
 	e.printLocalFiles()
 	left := e.left()
 	e.recordEnd("Stopped: "+first, fmt.Sprintf("Not run: %d", len(left)))
-	e.printStop(first, detail, state)
+	e.stopShowing(first, detail, state)
 	if len(left) > 0 {
-		e.ui().Rule(fmt.Sprintf("Not run (%d)", len(left)))
-		e.println(component.Indent(strings.Join(left, "\n")))
+		e.stopWith(1, stopLine{kind: rule, text: fmt.Sprintf("Not run (%d)", len(left))})
+		e.stopWith(1, outLines(component.Indent(strings.Join(left, "\n")))...)
 	}
-	e.println("Run `macelium resolve` again once that's fixed.")
+	e.stopWith(1, outLines("Run `macelium resolve` again once that's fixed.")...)
 }
 
 // left names what is decided and not yet done on this Mac.
@@ -600,12 +609,12 @@ func (e *execution) files() (files *dotfiles.Component, replacing []component.De
 
 // recordSync checks the sync record's fact of this Mac's files and writes it
 // (dotfiles.RecordSync), warning when it can't.
-func (s *Session) recordSync() {
-	if s.files() == nil {
+func (r *Run) recordSync() {
+	if r.files() == nil {
 		return
 	}
-	if err := dotfiles.RecordSync(s.env()); err != nil {
-		s.warn("could not record which files are as last synced: " + err.Error())
+	if err := dotfiles.RecordSync(r.env()); err != nil {
+		r.warn("could not record which files are as last synced: " + err.Error())
 	}
 }
 

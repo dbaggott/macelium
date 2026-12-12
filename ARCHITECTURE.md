@@ -1,0 +1,131 @@
+# Architecture
+
+How a run of `setup`, `diff` or `resolve` is put together, in
+`internal/app`. A change to how a run flows follows the principles below, or
+changes them in the same PR.
+
+## A run is a list of phases
+
+Each command is a list of phases and steps, called in order with no condition
+between them. Every one gets the run, a `Run` (`internal/app/run.go`), which
+holds:
+
+- **each phase's result**, absent (nil or false) until the phase produces it;
+- **the report**: the warnings, each step and how it ended, the steps not run,
+  and the **stop**, why the first absent result is absent, with the lines that
+  say so and the run's exit status.
+
+`Session` keeps what is not a result of the run: the paths, the components,
+the terminal and the logs.
+
+A phase reads its input from the run and adds its result. When it has no
+result to pass on (a prerequisite is missing, a check failed, the user
+stopped, or the go-ahead was withheld), it leaves its result absent and
+records the stop. A phase whose input is absent does nothing. A command's own
+steps follow the same rule. A run that reaches Finish with a result absent
+and no stop recorded panics (`unexplained`), since Finish could not say why.
+
+## Each command's list
+
+`resolve` (`Session.Resolve`):
+
+1. PreFlight, `resolvePreFlight`
+2. Connect, `connect(existingConnection)`
+3. Inspect, `inspect`
+4. Compare, `compare`
+5. Reconcile, `reconcile`
+6. Apply, `apply`
+7. Finish, `finishResolve`
+
+`setup` (`Session.Setup`):
+
+1. PreFlight, `setup.preFlight`
+2. Finding the state repo, `setup.findStateRepo`: from its arguments or by
+   asking, cloning or creating it where it is missing, signing in to GitHub
+   and asking the git identity as it needs to.
+3. Then `setUpFrom`, which the test build stands in for (`harness.go`), and
+   whose default is `setup.setUpFromCheckout`:
+   1. Taking the checkout, `setup.takeCheckout`
+   2. Connect, `connect(newConnection)`
+   3. Inspect, Compare, Reconcile and Apply, as `resolve` runs them
+   4. Finish, `setup.finish`
+
+`diff` (`Session.Diff`):
+
+1. PreFlight, `diffPreFlight`
+2. Its fetch, `fetch`, in place of Connect: it writes nothing, so it connects
+   nothing.
+3. Inspect, `inspect`
+4. Finish, `finishDiff`, which prints every difference, since `diff` has no
+   Reconcile to show them in.
+
+`diff --notify` (`Session.DiffNotify`), the background check no one watches:
+its PreFlight, `notifyPreFlight`, Inspect with the fetch beside it,
+`checkUnattended`, and Finish, `finishNotify`, which prints one log line.
+
+## The phases
+
+| Phase | Input | Result | Asks | Changes |
+|---|---|---|---|---|
+| PreFlight | the command line | the checkout (`diff`, `resolve`), or `ready` (`setup`) | whether to upgrade macelium | macelium, after its question; `resolve` prunes the history's old copies |
+| Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to pull, to regenerate a stale chezmoi config, to upgrade macelium | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check |
+| Inspect | `current` | `checked` | nothing | nothing |
+| Compare | `checked` | `differences` | nothing | nothing |
+| Reconcile | `differences` | `decisions`, given the go-ahead | a choice for each item, and the go-ahead | nothing |
+| Apply | `decisions` | `applied` | an edit by hand, where a choice can't be written line by line | the state repo, pushed, then this Mac |
+| Finish | the whole run | the exit status | whether to allow notifications | `setup`'s drift check, when it could not start before; the run's record |
+
+Connect's input is the checkout, and what the command gives it: a
+`newConnection` (`setup`) connects this Mac to the checkout, and may sign in
+to GitHub where git can't push; an `existingConnection` (`resolve`) is this
+Mac's connection to it already. Its steps run in this order, each deciding
+from what it finds: reach the repo; settle the changes never committed;
+connect this Mac, on a new connection (`connectThisMac`: the FileVault note,
+the state repo's `init_notes`, chezmoi's config, the guard hooks, the drift
+check); settle the commits never pushed; pull; offer a newer macelium, unless
+PreFlight settled that; offer to regenerate a stale chezmoi config.
+
+Finish prints every closing line: a stop's, "No changes made.", "Changes
+applied", "Setup complete", and the warnings and failures at the end.
+Compare's overview line ("No changes. This machine matches the state repo.",
+or what differs) is Compare's own message, shown as it compares.
+
+## Design principles
+
+1. A command is a list of phases, run in order with no conditions. Each phase
+   decides from its own input whether it has anything to do, and no phase
+   decides whether another runs.
+2. A phase passes on a result, possibly empty, or leaves it absent and
+   records why. Empty means it looked and found nothing, and the next phase
+   acts on that. Absent means there is nothing to act on: a prerequisite is
+   missing, a phase failed, the user stopped, or the go-ahead was withheld.
+   Finish reports why.
+3. The shared phases, Connect to Apply, do not know which command runs them.
+   Commands differ in their own steps, in what they give a phase (such as
+   where the checkout comes from, and the command's name, which a phase's
+   messages use), and in which phases their list holds.
+   PreFlight and Finish are each command's own.
+4. Before the go-ahead, only these change anything: each step of Connect and
+   the self-upgrade, after its own question where there is one (settling,
+   regenerating chezmoi's config, upgrading macelium) or as the command's
+   purpose (the pull; on `setup`, connecting this Mac: chezmoi's config, the
+   guard hooks and the drift check). Macelium's own state, its logs and the
+   history's old copies, is outside this. Reconcile and Apply are divided by
+   the go-ahead.
+5. Apply pushes the state repo first, then changes this Mac. A push that
+   fails changes nothing on this Mac.
+6. A phase shows its own messages as it raises them and records them in the
+   run's report. Finish alone sums up the run.
+
+## Departures
+
+Where the code does not yet follow a principle, with the issue that removes
+it:
+
+- Compare leaves its result absent when nothing differs, and Reconcile leaves
+  its result absent when every item is skipped, where each should pass on an
+  empty one, so that Reconcile and Apply do nothing on those runs
+  (principle 2): https://github.com/dbaggott/macelium/issues/271.
+- Warnings wait for Compare, or for an ending, to print them: those raised
+  before Compare, such as the history's, and those Apply raises
+  (principle 6): https://github.com/dbaggott/macelium/issues/271.

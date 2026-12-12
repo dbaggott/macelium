@@ -26,7 +26,7 @@ import (
 
 // outcomeMac is such a Mac, with c as its one component.
 type outcomeMac struct {
-	*Session
+	*Run
 	out *bytes.Buffer
 }
 
@@ -158,7 +158,7 @@ func TestApplyCarriesOutEachOutcome(t *testing.T) {
 			if !item.Compared.Allows(tt.outcome.Repo, tt.outcome.Mac) {
 				t.Fatalf("not allowed: %+v", item.Compared.Allowed)
 			}
-			if !m.execute([]component.Decision{{Item: item, Outcome: tt.outcome}}) || m.failedSteps() > 0 {
+			if !m.carryOut([]component.Decision{{Item: item, Outcome: tt.outcome}}) || m.failedSteps() > 0 {
 				t.Fatalf("stopped, or failed\n%s", m.out)
 			}
 			for what, got := range map[string][2]string{
@@ -192,7 +192,7 @@ func TestFollowingTheRepoClearsAnIgnoredItemsRecord(t *testing.T) {
 			}
 		}
 	}
-	if len(decisions) != 1 || !m.execute(decisions) {
+	if len(decisions) != 1 || !m.carryOut(decisions) {
 		t.Fatalf("decisions %+v\n%s", decisions, m.out)
 	}
 	if text := read(t, ignored.File(m.home)); text != "" || installed(t) != "hello wget" {
@@ -217,7 +217,7 @@ func TestEachOutcomeOfASettingSavedInBoth(t *testing.T) {
 			if i < 0 || reconcile.Label(choices[i], "state", 80) != tt.label {
 				t.Fatalf("choice %d of %+v", i, choices)
 			}
-			if !m.execute(choices[i : i+1]) {
+			if !m.carryOut(choices[i : i+1]) {
 				t.Fatalf("stopped\n%s", m.out)
 			}
 			if local, repo := read(t, settings.LocalList(m.home)), read(t, filepath.Join(m.repo, "macos.sh")); local != tt.local || repo != tt.repo {
@@ -234,7 +234,7 @@ func TestEachOutcomeOfASettingSavedInBoth(t *testing.T) {
 func TestAnUndecidedItemIsUntouchedAndShowsAgain(t *testing.T) {
 	m := newOutcomeMac(t, brew.New(), map[string]string{"Brewfile": "brew \"hello\"\nbrew \"wget\"\n"})
 	item := m.find(t)
-	if !m.execute([]component.Decision{{Item: item}}) {
+	if !m.carryOut([]component.Decision{{Item: item}}) {
 		t.Fatalf("stopped\n%s", m.out)
 	}
 	if has, text := installed(t), read(t, ignored.File(m.home)); has != "hello" || text != "" {
@@ -256,7 +256,7 @@ func TestADeclinedGoAheadChangesNothing(t *testing.T) {
 			answers = answers[1:]
 			return slices.IndexFunc(menu.Choices, func(c term.Choice) bool { return c.Key == key }), true
 		}
-		if decisions, status, ok := m.triage(); ok || status != 0 || len(decisions) > 0 {
+		if decisions, status, ok := reconciled(m.Run); ok || status != 0 || len(decisions) > 0 {
 			t.Errorf("%c: decisions %+v, status %d", answer, decisions, status)
 		}
 		if has, text, repo := installed(t), read(t, ignored.File(m.home)), read(t, filepath.Join(m.repo, "Brewfile")); has != "hello" || text != "" || repo != "brew \"hello\"\nbrew \"wget\"\n" {

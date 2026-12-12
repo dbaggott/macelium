@@ -19,10 +19,10 @@ func (s *Session) env() *component.Env {
 // runChecks runs the checks of the components in the stages given, at
 // once, then takes their warnings in registry order. full also runs what
 // only the full diff shows.
-func (s *Session) runChecks(full bool, stages ...component.Stage) {
-	env := s.env()
+func (r *Run) runChecks(full bool, stages ...component.Stage) {
+	env := r.env()
 	var run []component.Component
-	for _, c := range s.components {
+	for _, c := range r.components {
 		for _, stage := range stages {
 			if c.Stage() == stage {
 				run = append(run, c)
@@ -36,7 +36,7 @@ func (s *Session) runChecks(full bool, stages ...component.Stage) {
 	wg.Wait()
 	for _, c := range run {
 		for _, w := range c.Warnings() {
-			s.warn(w)
+			r.warn(w)
 		}
 	}
 }
