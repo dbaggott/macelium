@@ -74,7 +74,7 @@ test_lock_held_has_a_command_with_no_terminal_exit_75_and_the_scheduled_check_st
 
   run_due_check
   assert_status 75
-  assert_contains "$err" "macelium diff: macelium resolve (process $holder,"
+  assert_contains "$err" "macelium scheduled-check: macelium resolve (process $holder,"
   [[ ! -s $out ]] || fail "printed a log line: $(cat "$out")"
   [[ ! -s $STUB_LOG ]] || fail "ran a check or posted: $(cat "$STUB_LOG")"
   [[ ! -e $HOME/.local/state/macelium/last-check ]] || fail "recorded a check"

@@ -322,7 +322,7 @@ test_scheduled_check_records_a_missing_checkout() {
   chezmoi_config "$sandbox/gone"
   run scheduled-check
   assert_status 1
-  assert_contains "$out" " checkout=error checkout_error="
+  assert_contains "$out" " checkout=error notified=yes checkout_error="
   [[ -s $(last_check) ]] || fail "last-check was not written"
 }
 

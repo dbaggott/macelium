@@ -36,7 +36,7 @@ test_guard_bootstrap_installs_both_hooks_and_diff_reports_no_drift() {
   done
   run_due_check
   assert_status 0
-  assert_contains "$out" " guard=clean notified=no"
+  assert_contains "$out" " guard=clean outdated=skipped notified=no"
 }
 
 test_guard_hooks_refuse_a_commit_and_a_push_made_by_hand_with_a_secret() {
@@ -157,7 +157,7 @@ test_guard_reports_each_change_to_a_hook_and_resolve_reinstalls_it() {
       assert_order "$out" "── Guard hooks ─" "1.   pre-push hook   $want" "1 guard hook "
     fi
     run_due_check
-    assert_contains "$out" " guard=drift notified="
+    assert_contains "$out" " guard=drift outdated=skipped notified="
     run_tty "${answers[@]}" -- "$tool" resolve
     assert_status 0
     assert_order "$out" "Install" "pre-push hook" "Go ahead?" "==> Guard hooks" "Installed $dir/pre-push" "Changes applied"

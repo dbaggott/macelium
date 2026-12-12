@@ -131,6 +131,8 @@ test_notify_on_drift_says_what_differs_and_to_run_resolve() {
   assert_notified "This Mac has drifted from state" $'3 files differ · 1 macOS setting differs.\nRun `macelium resolve`'
 }
 
+# As diff does, the check fast-forwards a checkout that is behind, so only
+# one it can't fast-forward, with a commit never pushed, stays behind.
 test_notify_on_a_checkout_that_is_behind_says_by_how_much() {
   make_state macelium.conf $'contract 1\n'
   local upstream
@@ -139,7 +141,19 @@ test_notify_on_a_checkout_that_is_behind_says_by_how_much() {
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m two
   git -C "$state" push -q --no-verify 2>/dev/null
   git -C "$state" reset -q --hard HEAD~2
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m mine
   run_due_check
   assert_status 2
   assert_notified "This Mac has drifted from state" "Behind $upstream by 2 commits."$'\nRun `macelium resolve`'
+}
+
+test_notify_fast_forwards_a_checkout_that_is_behind_and_notifies_nothing() {
+  make_state macelium.conf $'contract 1\n'
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m one
+  git -C "$state" push -q --no-verify 2>/dev/null
+  git -C "$state" reset -q --hard HEAD~1
+  run_due_check
+  assert_status 0
+  assert_not_notified
+  [[ $(git -C "$state" rev-parse HEAD) == $(git --git-dir="$sandbox/state.git" rev-parse HEAD) ]] || fail "the checkout was not fast-forwarded"
 }

@@ -281,12 +281,13 @@ test_triage_commits_nothing_on_a_secret_and_changes_nothing_on_this_mac() {
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
-# R23: scheduled-check writes nothing macelium writes but the remote-tracking
-# refs its fetch updates and the state directory's last-check, the time of
-# the last check, which only its own schedule reads, and its lock, which every
-# run that fetches or writes takes: not the state repo's
-# working tree, index, local branches, HEAD, config or hooks, any of this Mac's own files
-# file, the rest of the state directory or the resolve log.
+# R23: scheduled-check writes nothing macelium writes but, as diff does, the
+# remote-tracking refs its fetch updates and the fast-forward of the checkout
+# to them, and the state directory's last-check, the time of the last check,
+# which only its own schedule reads, and its lock, which every run that
+# fetches or writes takes: not the state repo's config or hooks, its working
+# tree, index, local branches and HEAD past the fast-forward, any of this
+# Mac's own files, the rest of the state directory or the resolve log.
 test_scheduled_check_changes_nothing_macelium_writes() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' \
     macos.sh $'setting com.example.notify greeting string hello\n' \
@@ -325,11 +326,16 @@ test_scheduled_check_changes_nothing_macelium_writes() {
     find "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs" -type f ! -name last-check ! -name lock | sort | xargs cat
     find "$state" -path "$state/.git" -prune -o -type f -print | sort | xargs shasum
   }
-  local before
+  local before head
   before=$(snapshot)
+  head=$(git -C "$state" rev-parse HEAD)
   run scheduled-check
   assert_status 2
-  assert_contains "$out" " guard=drift notified="
+  assert_contains "$out" " guard=drift outdated=clean notified="
+  [[ $(git -C "$state" rev-parse HEAD) == $(git --git-dir="$sandbox/state.git" rev-parse HEAD) ]] ||
+    fail "the checkout was not fast-forwarded"
+  # Undone, the fast-forward leaves the checkout as it was.
+  git -C "$state" reset -q --keep "$head"
   local check
   check=$(cat "$HOME/.local/state/macelium/last-check")
   [[ $check =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ && $check > $old_check ]] ||
