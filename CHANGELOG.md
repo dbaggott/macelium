@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.1.1 — 2026-12-12
+
+- When `setup` finds a chezmoi setup that isn't macelium's, it now says which folders to delete to switch to macelium, and, for a state repo checkout that moved, to run `macelium setup` with its new path, rather than telling you to run chezmoi.
+
 ## 2.1.0 — 2026-12-12
 
 - A file removed from the state repo on one Mac is now offered for removal on
