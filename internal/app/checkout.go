@@ -166,7 +166,7 @@ func (s *Session) refuseForeignChezmoi() bool {
 	sourceDir := filepath.Join(s.dataHome(), "chezmoi")
 	// The source step 3 names, which is the one chezmoi's config names, when
 	// chezmoi can say.
-	source := "the source it names, if that still exists"
+	source := "wherever its config names it"
 	switchTo := "macelium manages chezmoi itself. To switch to macelium:"
 	var reason string
 	if found := s.chezmoiConfigFile(); found != "" {
@@ -194,7 +194,7 @@ func (s *Session) refuseForeignChezmoi() bool {
 		switchTo,
 		"  1. Save the old chezmoi source if it holds anything not saved elsewhere, such as commits not pushed.",
 		"  2. Keep a copy of any age or gpg key file the old setup uses, such as one in " + s.chezmoiConfigDir() + ".",
-		"  3. Delete " + s.chezmoiConfigDir() + ", which holds chezmoi's config and state, " + s.chezmoiCacheDir() + ", its cache, and " + source + ", its source. The files chezmoi wrote to your home folder stay in place.",
+		"  3. Delete chezmoi's config and state, in " + s.chezmoiConfigDir() + ", its cache, in " + s.chezmoiCacheDir() + ", and its source, " + source + ". The files chezmoi wrote to your home folder stay in place.",
 		"  4. Run macelium " + s.Sub + " again.",
 		"`macelium setup` then asks about the files left in place.",
 	}, "\n"))
