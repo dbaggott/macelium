@@ -142,13 +142,15 @@ func (r *Run) printNothingChosen() {
 }
 
 // connection is what a command gives Connect: a checkout to connect this
-// Mac to, as setup gives it, or the one this Mac is connected to already, as
-// resolve finds it.
+// Mac to, as setup gives it, the one this Mac is connected to already, as
+// resolve finds it, or that one only read, as diff does, which asks nothing
+// and changes none of the user's setup.
 type connection int
 
 const (
 	newConnection connection = iota
 	existingConnection
+	readOnlyConnection
 )
 
 // connect is Connect: it connects this Mac to a current checkout of the
@@ -156,30 +158,28 @@ const (
 // that and the connection is new, settles the changes never committed,
 // connects this Mac when the connection is new, settles the commits never
 // pushed and pulls those the checkout lacks, offers a newer macelium, unless
-// the run has settled that, and to regenerate a stale chezmoi config. Its
-// input is the checkout, and its result that the checkout is current.
+// the run has settled that, and to regenerate a stale chezmoi config. On a
+// read-only connection it only fetches, settles nothing, fast-forwards the
+// checkout where it can, and warns of a stale chezmoi config. Its input is
+// the checkout, and its result that the checkout is current.
 func (r *Run) connect(c connection) {
 	if r.checkout == nil {
 		return
 	}
-	reach := r.reachRepo
-	if c == newConnection {
-		reach = r.reachOrSignIn
-	}
-	if err := reach(); err != nil {
-		r.stopBefore(err)
-		return
-	}
-	if !r.settleUncommitted() {
+	if c == readOnlyConnection {
+		r.withSpinner("Fetching the state repo", func() { r.runChecks(true, component.Checkout) })
+	} else if !r.reachToChange(c) {
 		return
 	}
 	if c == newConnection && !r.connectThisMac() {
 		return
 	}
-	if ok, _ := r.settleUnpushed(""); !ok {
-		return
+	if c != readOnlyConnection {
+		if ok, _ := r.settleUnpushed(""); !ok {
+			return
+		}
 	}
-	if err := r.updateCheckout(); err != nil {
+	if err := r.updateCheckout(c); err != nil {
 		r.stopBefore(err)
 		return
 	}
@@ -187,13 +187,40 @@ func (r *Run) connect(c connection) {
 		r.refuseManifest()
 		return
 	}
-	if !r.selfOffered && r.offerSelfUpgrade("") {
+	if r.offerNewerMacelium(c) {
 		return
 	}
-	if !r.offerConfig() {
+	if c == readOnlyConnection {
+		r.warnConfigStale()
+	} else if !r.offerConfig() {
 		return
 	}
 	r.current = true
+}
+
+// reachToChange reaches the repo to change it, signing in to GitHub when
+// pushing needs that and the connection is new, and settles the changes
+// never committed. It reports whether the run goes on.
+func (r *Run) reachToChange(c connection) bool {
+	reach := r.reachRepo
+	if c == newConnection {
+		reach = r.reachOrSignIn
+	}
+	if err := reach(); err != nil {
+		r.stopBefore(err)
+		return false
+	}
+	return r.settleUncommitted()
+}
+
+// offerNewerMacelium offers a newer macelium, unless the run has settled
+// that, and reports whether the run stops: on a read-only connection, as
+// diff offers it, which goes on without a terminal.
+func (r *Run) offerNewerMacelium(c connection) bool {
+	if c == readOnlyConnection {
+		return r.diffSelfUpgrade()
+	}
+	return !r.selfOffered && r.offerSelfUpgrade("")
 }
 
 // inspect is Inspect: it runs this Mac's checks against the current
@@ -206,34 +233,38 @@ func (r *Run) inspect() {
 	r.checked = true
 }
 
-// differences is Compare's result: the items that differ, to decide, and
-// the upgrades.
+// differences is Compare's result: the components' own sections, the items
+// that differ, to decide, the upgrades, and the checks that failed, which
+// leave the comparison incomplete.
 type differences struct {
+	listed          []component.Section
 	items, upgrades []component.Item
+	failed          error
 }
 
 // compare is Compare: it compares this Mac with the state repo, from the
-// checks, says in a line what differs, then warns of what the comparison
-// found, and passes on what differs, which may be nothing. A check that
-// failed stops the run.
+// checks, says in a line what differs and what it couldn't check, then warns
+// of what the comparison found, and passes on what differs, which may be
+// nothing, and the checks that failed.
 func (r *Run) compare() {
 	if !r.checked {
 		return
 	}
-	_, warnings := r.diffSections()
-	if err := r.failedCheck(r.components); err != nil {
-		for _, w := range warnings {
-			r.warn(w)
-		}
-		r.stopBefore(err)
-		return
-	}
-	d := &differences{items: r.triageItems(), upgrades: r.upgradeItems()}
+	listed, warnings := r.diffSections()
+	d := &differences{listed: listed, items: r.triageItems(), upgrades: r.upgradeItems(), failed: r.failedCheck(r.components)}
 	r.printOverview(d)
 	for _, w := range warnings {
 		r.warn(w)
 	}
 	r.differences = d
+}
+
+// warnConfigStale warns, on a run that can't regenerate it, of chezmoi's
+// config being from an older config template.
+func (r *Run) warnConfigStale() {
+	if slices.ContainsFunc(r.components, func(c component.Component) bool { _, ok := c.(*dotfiles.Component); return ok }) && dotfiles.ConfigStale() {
+		r.warn("chezmoi's config is from an older config template, so the files are compared using it: `macelium resolve` offers to regenerate it")
+	}
 }
 
 // offerConfig offers chezmoi init when chezmoi's config is from an older
@@ -398,8 +429,9 @@ func (s *Session) pushFailure(err error) *stopError {
 
 // updateCheckout offers each Updater's update of the checkout, loading the
 // manifest again after one that changed it. A declined one is a problem, as
-// one that failed is.
-func (r *Run) updateCheckout() error {
+// one that failed is. On a read-only connection it updates the checkout
+// without asking, and one that fails is a warning: the commits stay listed.
+func (r *Run) updateCheckout(conn connection) error {
 	env := r.env()
 	env.RepoName = r.stateRepoName()
 	for _, c := range r.components {
@@ -407,8 +439,10 @@ func (r *Run) updateCheckout() error {
 		if !ok {
 			continue
 		}
-		changed, err := u.Update(r.executor(), env)
+		changed, err := u.Update(r.executor(), env, conn != readOnlyConnection)
 		switch {
+		case err != nil && conn == readOnlyConnection:
+			r.warn("could not bring " + r.stateRepoName() + "'s checkout up to date, so it is compared as it is: " + err.Error())
 		case errors.Is(err, component.ErrDeclined):
 			return &stopError{first: r.stateRepoName() + " has newer commits", fix: "resolve needs them, so that it compares this Mac with the latest."}
 		case err != nil:
@@ -421,7 +455,8 @@ func (r *Run) updateCheckout() error {
 	return nil
 }
 
-// printOverview says in a line what differs, or that nothing does.
+// printOverview says in a line what couldn't be checked, if anything, and
+// what differs, or that nothing does.
 func (r *Run) printOverview(d *differences) {
 	secs, jobs, silent := sections(d.items)
 	upgrades := d.upgrades
@@ -429,7 +464,9 @@ func (r *Run) printOverview(d *differences) {
 	differs := len(secs)+len(jobs)+len(silent)+len(upgrades) > 0
 	line := r.overview(secs, jobs, silent, len(upgrades))
 	r.println()
-	switch {
+	switch failed := r.couldNotCheck(); {
+	case failed != "":
+		r.println(strings.TrimSpace(failed + " " + line))
 	case differs:
 		r.println(line)
 	case line != "":
@@ -439,8 +476,9 @@ func (r *Run) printOverview(d *differences) {
 	}
 }
 
-// reconcile is Reconcile: it goes through what differs a section at a time,
-// then the jobs (sections.go), asks about the upgrades, checks that the
+// reconcile is Reconcile: it stops on a comparison a failed check left
+// incomplete, then goes through what differs a section at a time, then the
+// jobs (sections.go), asks about the upgrades, checks that the
 // decisions can be carried out, and asks to go ahead. Its input is Compare's
 // result, and its result a decision for each item, job and upgrade, given the
 // go-ahead. With nothing to decide its result is empty, and with every item
@@ -448,6 +486,10 @@ func (r *Run) printOverview(d *differences) {
 // withheld included, leaves it absent.
 func (r *Run) reconcile() {
 	if r.differences == nil {
+		return
+	}
+	if r.differences.failed != nil {
+		r.stopBefore(r.differences.failed)
 		return
 	}
 	items := r.differences.items

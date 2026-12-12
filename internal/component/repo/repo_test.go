@@ -42,15 +42,22 @@ func TestBehindItemsCarryEveryFieldAndUpdatePullsThem(t *testing.T) {
 	if got := c.Summary(); got != " Behind origin/main by 1 commit." {
 		t.Errorf("summary %q", got)
 	}
-	if changed, err := c.Update(&componenttest.Executor{}, env); changed || !errors.Is(err, component.ErrDeclined) {
+	if changed, err := c.Update(&componenttest.Executor{}, env, true); changed || !errors.Is(err, component.ErrDeclined) {
 		t.Errorf("declined: changed %v, err %v", changed, err)
 	}
 	x := &componenttest.Executor{Answer: true}
-	changed, err := c.Update(x, env)
+	changed, err := c.Update(x, env, true)
 	if !changed || err != nil || c.Behind() {
 		t.Errorf("update: changed %v, err %v, still behind %v\n%s", changed, err, c.Behind(), x.Output.String())
 	}
 	if len(x.Asked) != 1 || x.Asked[0] != "Pull them now?" {
 		t.Errorf("asked %q", x.Asked)
+	}
+	// Without asking, as diff brings the checkout up to date.
+	git(t, upstream, "commit", "-q", "--allow-empty", "-m", "third")
+	c.Check(env, false)
+	quiet := &componenttest.Executor{}
+	if changed, err := c.Update(quiet, env, false); !changed || err != nil || c.Behind() || len(quiet.Asked) > 0 || quiet.Output.Len() > 0 {
+		t.Errorf("unasked: changed %v, err %v, still behind %v, asked %q\n%s", changed, err, c.Behind(), quiet.Asked, quiet.Output.String())
 	}
 }

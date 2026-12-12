@@ -129,16 +129,19 @@ func (c *Component) Summary() string {
 // Behind reports whether the last check found commits the checkout lacks.
 func (c *Component) Behind() bool { return len(c.behind.Items) > 0 }
 
-// Update offers to fast-forward the checkout to its upstream, as the last
-// check fetched it, when it is behind, then checks it again.
-func (c *Component) Update(x component.Executor, env *component.Env) (bool, error) {
+// Update fast-forwards the checkout to its upstream, as the last check
+// fetched it, when it is behind, then checks it again: with ask, once the
+// operator agrees.
+func (c *Component) Update(x component.Executor, env *component.Env, ask bool) (bool, error) {
 	if !c.Behind() {
 		return false, nil
 	}
-	fmt.Fprintf(x.Out(), "\n%s has %s this Mac doesn't have yet:\n", env.RepoName, commitsPhrase(len(c.behind.Items)))
-	fmt.Fprintln(x.Out(), component.Indent(strings.Join(component.Summaries(c.behind.Items), "\n")))
-	if !x.Confirm("Pull them now?", true) {
-		return false, component.ErrDeclined
+	if ask {
+		fmt.Fprintf(x.Out(), "\n%s has %s this Mac doesn't have yet:\n", env.RepoName, commitsPhrase(len(c.behind.Items)))
+		fmt.Fprintln(x.Out(), component.Indent(strings.Join(component.Summaries(c.behind.Items), "\n")))
+		if !x.Confirm("Pull them now?", true) {
+			return false, component.ErrDeclined
+		}
 	}
 	if err := c.FastForward(env); err != nil {
 		return false, err
