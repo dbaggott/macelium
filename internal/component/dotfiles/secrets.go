@@ -47,9 +47,10 @@ func findSecrets(s syntax, content string) (movable, fixed []int, err error) {
 // scanEdit scans what sharing it, an item edited on this Mac whose source is
 // a plain file in the checkout, adds to the state repo: the lines its target
 // adds over its source, as the scan before committing would find them. A
-// target deleted here adds nothing.
+// target deleted here adds nothing, and one whose source is outside the
+// checkout is never shared.
 func (c *Component) scanEdit(env *component.Env, it *component.Item) {
-	if !paths.IsFile(it.Target) {
+	if !paths.IsFile(it.Target) || !inCheckout(env, it.Source) {
 		return
 	}
 	it.Scan = component.ScanFailed

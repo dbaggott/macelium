@@ -354,7 +354,9 @@ func removeSource(w component.StateWriter, env *component.Env, item component.It
 // writePlain writes the target of each decision's item, a file on this Mac
 // whose source is a plain file in the checkout, into its source under w's
 // root, under the name chezmoi would give that source now, having w accept
-// the lines that look like secrets when the decision includes them. Nothing
+// the lines that look like secrets when the decision includes them and the
+// file is as it was shown, so that the scan before committing asks about any
+// other line. Nothing
 // but chezmoi's answers comes from chezmoi, which writes nothing of the
 // user's: the user's chezmoi config can commit what chezmoi writes.
 func (c *Component) writePlain(w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
@@ -366,7 +368,7 @@ func (c *Component) writePlain(w component.StateWriter, env *component.Env, deci
 			return nil, err
 		case why != "":
 			refused = append(refused, component.Refusal{Item: d.Item, Why: why})
-		case d.WithSecrets:
+		case d.WithSecrets && c.asShown(d.Target):
 			w.Accept(source, c.edits[d.Target], acceptedLines(d))
 		}
 	}

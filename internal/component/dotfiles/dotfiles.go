@@ -328,7 +328,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			} else {
 				if here.CanShare && sourceKind(it.Source) == plainFile {
 					here.CanMerge = c.compareSides(env, it)
-					if full {
+					if full && !f.Ignored {
 						c.scanEdit(env, &it)
 					}
 				}

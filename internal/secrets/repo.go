@@ -111,16 +111,35 @@ func inEdit(root, rel, from, to string) ([]Finding, error) {
 	if status > 1 {
 		return nil, errors.New(run.Failure("git diff --no-index", errs, status))
 	}
-	found, err := InPatch(strings.NewReader(patch + "\n"))
+	found, err := InPatch(strings.NewReader(asCommitted(patch, rel) + "\n"))
 	if err != nil {
 		return nil, err
 	}
 	var kept []Finding
 	for _, f := range found {
-		f.File = rel
 		if !ignored[f.Fingerprint()] {
 			kept = append(kept, f)
 		}
 	}
 	return kept, nil
+}
+
+// asCommitted returns patch, git diff's of one file, with the file named rel
+// on both sides, as the repo would commit it, so that rules and allowlists
+// that go by path judge it as they judge the commit.
+func asCommitted(patch, rel string) string {
+	lines := strings.Split(patch, "\n")
+	for i, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			return strings.Join(lines, "\n")
+		case strings.HasPrefix(line, "diff --git "):
+			lines[i] = "diff --git a/" + rel + " b/" + rel
+		case strings.HasPrefix(line, "--- "):
+			lines[i] = "--- a/" + rel
+		case strings.HasPrefix(line, "+++ "):
+			lines[i] = "+++ b/" + rel
+		}
+	}
+	return strings.Join(lines, "\n")
 }
