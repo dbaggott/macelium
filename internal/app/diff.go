@@ -344,6 +344,9 @@ func (r *Run) finishDiff() int {
 		r.printStopLines()
 		return r.stop.status
 	}
+	if !r.checked {
+		unexplained(r.Sub)
+	}
 	r.printDiff()
 	return r.diffStatus()
 }
@@ -403,6 +406,9 @@ func (r *Run) checkUnattended() {
 func (r *Run) finishNotify(started time.Time) int {
 	if r.stopping() && r.stop.status == 0 {
 		return 0
+	}
+	if !r.stopping() && !r.checked {
+		unexplained(r.Sub)
 	}
 	r.printLogLine()
 	if r.stopping() {
