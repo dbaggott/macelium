@@ -17,6 +17,16 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.1.0 — 2026-12-12
+
+- A file removed from the state repo on one Mac is now offered for removal on
+  every other Mac that has it, instead of being offered back as new. `resolve`
+  removes it by default when the copy here is unedited, and shows the edits
+  first, with no default, when it is. macelium keeps its own record of what
+  each Mac last synced, in `~/.local/state/macelium/`, and no longer reads or
+  writes chezmoi's state. A file that only a `removed` catalog line names is no
+  longer offered as "no longer tracked".
+
 ## 2.0.0 — 2026-12-12
 
 - macelium's commands that fetch or change anything now run one at a time on a Mac. One started while another runs waits for it on a terminal, saying which it is waiting for. With no terminal, as in a script, it exits 75, naming the one running, where it used to run beside it. The background check skips without a notification while another command runs, and checks at the next hour.
