@@ -3,10 +3,13 @@
 package dotfiles
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -55,6 +58,11 @@ type Component struct {
 	removableErr error
 	// macelium's own files that the state repo has, which no Mac is given.
 	held []string
+	// The catalog patterns that match more than WideMatches files here, with
+	// how many, and the targets the state repo's .chezmoiignore leaves off
+	// this Mac, as the inventory found them.
+	wide    map[string]int
+	leftOff []string
 	// The targets edited before the lines they were to lose were copied to
 	// their .local files, which WriteFiles must leave.
 	unsaved map[string]bool
@@ -94,6 +102,21 @@ func (c *Component) Warnings() []string {
 	}
 	for _, rel := range c.held {
 		warnings = append(warnings, "the state repo has "+path.Join("~", rel)+", one of macelium's own files, which are never shared, so macelium never writes it to a Mac. Remove it from the state repo.")
+	}
+	for _, p := range slices.Sorted(maps.Keys(c.wide)) {
+		warnings = append(warnings, fmt.Sprintf("the catalog's %s matches %d files on this Mac, which slows every check and resolve. To narrow it, run `macelium config catalog remove '%s'` and add a narrower pattern.", p, c.wide[p], p))
+	}
+	if n := len(c.leftOff); n > 0 {
+		shown := make([]string, n)
+		for i, rel := range c.leftOff {
+			shown[i] = path.Join("~", rel)
+		}
+		files := "1 file"
+		if n > 1 {
+			files = fmt.Sprintf("%d files", n)
+		}
+		warnings = append(warnings, "the state repo's .chezmoiignore keeps "+files+" off this Mac: "+strings.Join(shown, ", ")+
+			". macelium doesn't manage .chezmoiignore. To keep a file off one Mac, choose Ignore in `macelium resolve`.")
 	}
 	return warnings
 }
@@ -219,7 +242,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diffs, c.appTargets = false, nil, false
 	c.record, c.both, c.sides = syncrecord.New(), map[string]bool{}, map[string]Sides{}
-	c.unwritten, c.held = map[string]bool{}, nil
+	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
 	c.snapshot, c.dropped = map[string]string{}, map[string]Dropped{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -241,7 +264,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		c.chezmoi.Fail(err.Error())
 		return
 	}
-	c.held, c.record = inv.Held, inv.Record
+	c.held, c.record, c.wide, c.leftOff = inv.Held, inv.Record, inv.Wide, inv.LeftOff
 	removeSavedBases(env)
 	source := sourceDir(env.Repo)
 	var mac, repo component.Inventory
@@ -335,6 +358,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 			if err != nil {
 				c.chezmoi.Fail(err.Error())
 				return
+			}
+			if f.Pattern != "" {
+				it.Pattern = Line{Path: f.Pattern}.Shown()
 			}
 			if f.Ignored {
 				here.Exception = &component.Exception{As: component.AsIgnored}

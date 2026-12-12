@@ -167,26 +167,27 @@ func (c *Component) NewFile(target string) (NewFile, bool) {
 // isNew reports whether an item is a file the state repo lacks.
 func isNew(item component.Item) bool { return item.Kind == component.Unlisted }
 
-// findUnmanaged returns those of rels, files from the home directory, that this Mac has and chezmoi neither
-// manages nor is told to ignore, as differs, the IDs chezmoi status lists,
-// managed, the files and symlinks it manages, and chezmoi itself say. What is in
-// a folder that is a symlink or an external of chezmoi's is managed too.
-func findUnmanaged(env *component.Env, rels []string, differs map[string]bool, managed []string) ([]string, error) {
+// findUnmanaged returns those of rels, files from the home directory, that this
+// Mac has and chezmoi neither manages nor is told to ignore, as differs, the
+// IDs chezmoi status lists, the inventory's managed files and chezmoi itself
+// say. What is in a folder that is a symlink or an external of chezmoi's is
+// managed too.
+func (inv Files) findUnmanaged(env *component.Env, rels []string, differs map[string]bool) ([]string, error) {
 	var found []string
 	for _, rel := range rels {
-		if paths.IsFile(filepath.Join(env.Home, rel)) && !differs[targetID(rel)] && !within(managed, rel) {
+		if paths.IsFile(filepath.Join(env.Home, rel)) && !differs[targetID(rel)] && !within(inv.managed, rel) {
 			found = append(found, rel)
 		}
 	}
 	if len(found) == 0 {
 		return nil, nil
 	}
-	skip, err := sourcedElsewhere()
+	skip, err := inv.sourcedElsewhere()
 	if err != nil {
 		return nil, err
 	}
 	found = slices.DeleteFunc(found, func(rel string) bool { return within(skip, rel) })
-	return notRepeated(env.Home, found, managed), nil
+	return notRepeated(env.Home, found, inv.managed), nil
 }
 
 // notRepeated returns those of rels, which are files, that are neither one of

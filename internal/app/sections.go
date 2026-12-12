@@ -12,6 +12,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/gitdiff"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -382,6 +383,14 @@ func (s *Session) decideSection(sec section) ([]component.Decision, bool) {
 			decisions = append(decisions, d...)
 		}
 	}
+	for _, items := range sec.byPattern() {
+		s.printPatternGroup(items)
+		d, ok := s.askPattern(items)
+		if !ok {
+			return nil, false
+		}
+		decisions = append(decisions, d...)
+	}
 	s.printAlone(sec)
 	var ask []component.Item
 	for _, item := range sec.in(reconcile.Alone) {
@@ -398,6 +407,113 @@ func (s *Session) decideSection(sec section) ([]component.Decision, bool) {
 // in returns the section's items in a group.
 func (sec section) in(g reconcile.Group) []component.Item {
 	return slices.DeleteFunc(slices.Clone(sec.items), func(item component.Item) bool { return reconcile.GroupOf(item) != g })
+}
+
+// byPattern returns the section's files that catalog patterns took in, a list
+// for each pattern, in the order the patterns first come.
+func (sec section) byPattern() [][]component.Item {
+	var groups [][]component.Item
+	for _, item := range sec.in(reconcile.Matched) {
+		at := slices.IndexFunc(groups, func(g []component.Item) bool { return g[0].Pattern == item.Pattern })
+		if at < 0 {
+			groups = append(groups, nil)
+			at = len(groups) - 1
+		}
+		groups[at] = append(groups[at], item)
+	}
+	return groups
+}
+
+// printPatternGroup prints the heading of the files a catalog pattern took
+// in, and the files.
+func (s *Session) printPatternGroup(items []component.Item) {
+	heading := fmt.Sprintf("New files %s matches (%d)", items[0].Pattern, len(items))
+	s.println("\n" + s.ui().Strong(heading))
+	s.printNumbered(items, s.listLine)
+}
+
+// askPattern asks for one answer for the files a catalog pattern took in: to
+// add them, to ignore the pattern on this Mac, which takes in every file it
+// matches, shared ones and later ones too, to decide each, or to skip them all.
+func (s *Session) askPattern(items []component.Item) ([]component.Decision, bool) {
+	pattern := items[0].Pattern
+	what := func(n int) string {
+		switch {
+		case n == 1 && len(items) == 1:
+			return "it"
+		case n == len(items) && n == 2:
+			return "both"
+		case n == len(items):
+			return fmt.Sprintf("all %d", n)
+		}
+		return strconv.Itoa(n)
+	}
+	// A file with lines that look like secrets, or a question once added, is
+	// asked about on its own.
+	adding := func(item component.Item) (component.Decision, bool) {
+		d, ok := reconcile.Covers(item, 'm')
+		return d, ok && len(item.Secrets) == 0 && item.AddedQuestion == ""
+	}
+	menu := term.Menu{Default: term.NoDefault}
+	var adds int
+	for _, item := range items {
+		if _, ok := adding(item); ok {
+			adds++
+		}
+	}
+	if adds > 0 {
+		label := "Add " + what(adds) + " to " + s.stateRepoName()
+		if adds < len(items) {
+			label += fmt.Sprintf(", and go through the other %d", len(items)-adds)
+		}
+		menu.Choices = append(menu.Choices, s.choice(label, 'm'))
+	}
+	if slices.ContainsFunc(items, func(item component.Item) bool { _, ok := reconcile.Pick(item, 'i'); return ok }) {
+		menu.Choices = append(menu.Choices, s.choice("Ignore all "+pattern+" matches on this Mac, shared ones too", 'i'))
+	}
+	if len(items) > 1 {
+		menu.Choices = append(menu.Choices, decideEach)
+	}
+	menu.Choices = append(menu.Choices, term.Choice{Label: "Skip for now", Key: 's'})
+	i, ok := s.pickOrStop(menu)
+	if !ok {
+		return nil, false
+	}
+	var decisions []component.Decision
+	var rest []component.Item
+	switch key := menu.Choices[i].Key; key {
+	case decideEach.Key:
+		return s.askEach(items)
+	case 'i':
+		record := ignored.Pattern(strings.TrimPrefix(pattern, "~/"))
+		for _, item := range items {
+			d, ok := reconcile.Pick(item, 'i')
+			if !ok {
+				decisions = append(decisions, component.Decision{Item: item})
+				continue
+			}
+			compared, mac := *d.Compared, *d.Compared.Mac
+			mac.Ignore = record
+			compared.Mac = &mac
+			d.Compared = &compared
+			decisions = append(decisions, d)
+		}
+		return decisions, true
+	case 'm':
+		for _, item := range items {
+			if d, ok := adding(item); ok {
+				decisions = append(decisions, d)
+			} else {
+				rest = append(rest, item)
+			}
+		}
+	default:
+		for _, item := range items {
+			decisions = append(decisions, component.Decision{Item: item})
+		}
+	}
+	d, ok := s.askEach(rest)
+	return append(decisions, d...), ok
 }
 
 // askGroup asks for one answer for a group's items, or to decide each, or skip
@@ -518,6 +634,9 @@ func (s *Session) printSection(sec section) {
 		if items := sec.in(g); len(items) > 0 {
 			s.printGroup(g, items)
 		}
+	}
+	for _, items := range sec.byPattern() {
+		s.printPatternGroup(items)
 	}
 	s.printAlone(sec)
 }

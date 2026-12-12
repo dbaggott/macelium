@@ -69,12 +69,12 @@ test_catalog_lists_the_users_files_then_the_default_ones() {
   catalog_mac
   run config catalog
   assert_status 0
-  [[ $(head -n 5 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nDefault:' ]] || fail "it does not start at the default files"
+  [[ $(head -n 7 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve: files, patterns such as ~/.zsh/**, and exclusions such as\n!~/.zsh/*.local.zsh. Of the lines that match a file, the last decides.\nAdd to it, or remove what you added, with:\n  macelium config catalog add|remove <path or pattern>\n\nDefault:' ]] || fail "it does not start at the default files"
   assert_order "$out" "  Bash                 ~/.bashrc, ~/.bash_profile" "  Ghostty   "
   from_repo .macelium-catalog $'# c\n\nadded ~/bin/backup.sh\nremoved ~/.gone\nadded ~/.zshrc\n'
   run config catalog
   assert_status 0
-  [[ $(head -n 8 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve. Add to it, or remove what you added, with:\n  macelium config catalog add|remove <path>\n\nAdded by you:\n  ~/bin/backup.sh\n\nDefault:' ]] || fail "the user's files"
+  [[ $(head -n 10 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve: files, patterns such as ~/.zsh/**, and exclusions such as\n!~/.zsh/*.local.zsh. Of the lines that match a file, the last decides.\nAdd to it, or remove what you added, with:\n  macelium config catalog add|remove <path or pattern>\n\nAdded by you:\n  ~/bin/backup.sh\n\nDefault:' ]] || fail "the user's files"
   run config
   assert_status 0
   assert_contains "$out" $'What macelium tracks\n  catalog   1 added in state\n  ignored   0 on this Mac\n\n  Show or change   macelium config catalog|ignored\n'
@@ -94,7 +94,8 @@ test_catalog_add_and_remove_push_the_list_alone() {
   [[ $(pushed_list) == "added ~/.foo/settings" ]] || fail "list: $(pushed_list)"
   run config catalog remove "$HOME/.foo/settings"
   assert_says "Removed ~/.foo/settings from the catalog."
-  [[ $(pushed_list) == "removed ~/.foo/settings" ]] || fail "list: $(pushed_list)"
+  # The entry goes, leaving no removed line.
+  [[ -z $(pushed_list) ]] || fail "list: $(pushed_list)"
   [[ $(git -C "$state" status --porcelain) == $' M home/dot_file\n?? home/dot_new' ]] || fail "status: $(git -C "$state" status --porcelain)"
   snapshot
   assert_refuses "~/.foo/settings isn't in the catalog." remove "$HOME/.foo/settings"
@@ -154,7 +155,7 @@ test_catalog_refusals_change_nothing() {
   catalog_mac
   mkdir -p "$HOME/.config/foo"
   ln -s "$HOME/.config/foo" "$HOME/link"
-  assert_refuses "~/.config/foo is a folder. Add the files in it one at a time." add "~/.config/foo"
+  assert_refuses "~/.config/foo is a folder. Add ~/.config/foo/* for its own files, or ~/.config/foo/** for every file in it." add "~/.config/foo"
   assert_refuses "~/link is a folder." add "~/link"
   assert_refuses "/etc/hosts is outside your home folder." add /etc/hosts
   assert_refuses "$sandbox/x is outside your home folder." add "~/../x"
@@ -164,7 +165,7 @@ test_catalog_refusals_change_nothing() {
   assert_refuses '~/.zshrc is a default file, so it can'"'"'t be removed. To ignore it on this Mac, run `macelium resolve`.' remove "~/.zshrc"
   assert_refuses "~/.foo isn't in the catalog." remove "~/.foo"
   assert_refuses "unknown command 'list': catalog takes add <path> or remove <path>" list
-  assert_refuses "add takes one path." add
+  assert_refuses "add takes one path. Put quotes around one with spaces, or a pattern." add
   assert_refuses "remove takes one path." remove a b
 }
 
@@ -267,7 +268,7 @@ test_catalog_updates_a_clone_that_is_behind() {
   another_mac_pushes .macelium-catalog $'added ~/.theirs\n'
   run config catalog add "~/.mine"
   assert_status 0
-  [[ $(pushed_list) == $'added ~/.mine\nadded ~/.theirs' ]] || fail "list: $(pushed_list)"
+  [[ $(pushed_list) == $'added ~/.theirs\nadded ~/.mine' ]] || fail "list: $(pushed_list)"
   [[ $(remote rev-list --count HEAD) == 3 ]] || fail "commits: $(remote log --oneline)"
 }
 
@@ -323,7 +324,7 @@ test_catalog_without_a_state_repo() {
   assert_not_contains "$out" "catalog"
   run config catalog
   assert_status 0
-  [[ $(head -n 4 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve.\n\nDefault:' ]] || fail "it does not start at the default files"
+  [[ $(head -n 5 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve: files, patterns such as ~/.zsh/**, and exclusions such as\n!~/.zsh/*.local.zsh. Of the lines that match a file, the last decides.\n\nDefault:' ]] || fail "it does not start at the default files"
   local change
   for change in add remove; do
     run config catalog "$change" "~/.foo"
@@ -352,7 +353,7 @@ test_catalog_with_the_state_repo_gone_says_why() {
 # Takes the remote's newer manifest, which another clone pushes.
 push_newer_manifest() {
   git clone -q "$sandbox/state.git" "$sandbox/other"
-  printf 'contract 3\n' >"$sandbox/other/macelium.conf"
+  printf 'contract 4\n' >"$sandbox/other/macelium.conf"
   git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -am newer
   git -C "$sandbox/other" push -q
 }
@@ -364,7 +365,7 @@ assert_reran() {
 }
 
 test_catalog_on_a_newer_contract_offers_the_upgrade_then_runs_the_same_command() {
-  catalog_mac macelium.conf $'contract 3\n' .macelium-catalog $'added ~/.active\n'
+  catalog_mac macelium.conf $'contract 4\n' .macelium-catalog $'added ~/.active\n'
   make_outdated_self_prefix
   local command
   for command in "config catalog" "config catalog add ~/.foo" "config catalog remove -- ~/.active"; do
@@ -372,7 +373,7 @@ test_catalog_on_a_newer_contract_offers_the_upgrade_then_runs_the_same_command()
     # shellcheck disable=SC2086 # the command's words
     run_tty '' -- "$tool" $command
     assert_status 0
-    assert_order "$out" "is written to contract 3, and this macelium reads contract 2" "Upgrade macelium" "Exit"
+    assert_order "$out" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "Exit"
     assert_not_contains "$out" "Proceed without upgrading"
     assert_reran "$command"
     assert_not_contains "$STUB_LOG" "upgraded macelium resolve"
@@ -389,7 +390,7 @@ test_catalog_add_and_remove_offer_the_upgrade_when_the_pull_brings_a_newer_contr
     # shellcheck disable=SC2086 # the command's words
     run_tty '' -- "$tool" config catalog $command
     assert_status 0
-    assert_order "$out" "is written to contract 3" "Upgrade macelium" "Exit"
+    assert_order "$out" "is written to contract 4" "Upgrade macelium" "Exit"
     assert_reran "config catalog $command"
   done
   [[ $(pushed_list) == "added ~/.active" ]] || fail "the list changed"
@@ -401,7 +402,7 @@ test_catalog_add_and_remove_offer_the_upgrade_when_the_pull_brings_a_newer_contr
 }
 
 test_catalog_on_a_newer_contract_changes_nothing_on_exit() {
-  catalog_mac macelium.conf $'contract 3\n' .macelium-catalog $'added ~/.active\n'
+  catalog_mac macelium.conf $'contract 4\n' .macelium-catalog $'added ~/.active\n'
   home_file .foo x
   ignore .foo .active
   make_outdated_self_prefix
@@ -420,23 +421,23 @@ test_catalog_on_a_newer_contract_changes_nothing_on_exit() {
 }
 
 test_catalog_after_a_self_upgrade_refuses_a_contract_still_too_new() {
-  catalog_mac macelium.conf $'contract 3\n'
+  catalog_mac macelium.conf $'contract 4\n'
   make_outdated_self_prefix
   export MACELIUM_UPGRADED_FROM=0.0.1
   run_tty -- "$tool" config catalog add "~/.foo"
   assert_status 1
-  assert_order "$out" "Upgraded macelium to" "macelium config catalog: $state/macelium.conf is written to contract 3"
+  assert_order "$out" "Upgraded macelium to" "macelium config catalog: $state/macelium.conf is written to contract 4"
   assert_not_contains "$out" "Exit"
   assert_not_contains "$STUB_LOG" "brew outdated"
 }
 
 test_catalog_on_a_newer_contract_without_a_terminal_refuses_as_diff_does() {
-  catalog_mac macelium.conf $'contract 3\n' .macelium-catalog $'added ~/.active\n'
+  catalog_mac macelium.conf $'contract 4\n' .macelium-catalog $'added ~/.active\n'
   make_outdated_self_prefix
   run diff
   assert_status 1
   local refusal change
-  refusal=$(grep -F "is written to contract 3" "$err") || fail "diff does not refuse"
+  refusal=$(grep -F "is written to contract 4" "$err") || fail "diff does not refuse"
   snapshot
   for change in "" "add ~/.foo" "remove ~/.active"; do
     : >"$STUB_LOG"
@@ -490,7 +491,7 @@ test_catalog_a_line_that_cannot_be_read_stops_everything() {
 }
 
 test_catalog_offers_an_active_path_as_a_built_in_one() {
-  catalog_mac .macelium-catalog $'added ~/bin/tool\nadded ~/.foo\nadded ~/.binary\n'
+  catalog_mac .macelium-catalog $'added ~/.binary\nadded ~/.foo\nadded ~/bin/tool\n'
   home_file bin/tool $'#!/bin/sh\necho hi'
   chmod 755 "$HOME/bin/tool"
   home_file .foo $'password\n'
@@ -619,7 +620,7 @@ test_catalog_leaves_alone_a_retired_path_that_is_another_files() {
 }
 
 test_catalog_asks_about_files_it_cannot_read_or_print() {
-  catalog_mac .macelium-catalog $'added ~/.new\nadded ~/.escapes\n' home/dot_old x
+  catalog_mac .macelium-catalog $'added ~/.escapes\nadded ~/.new\n' home/dot_old x
   gone_from_repo home/dot_old
   home_file .new x
   home_file .escapes $'a\033[2Jb\n'

@@ -11,7 +11,6 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/apps/targets"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
@@ -250,7 +249,11 @@ func (p Plan) Targets() []string {
 // ToWrite returns what writing the files does, given the decisions that
 // replace theirs, and the targets that can't be written.
 func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (plan Plan, failed []failure, err error) {
-	ignoring, err := targets.IgnoredFiles(env)
+	catalog, err := readCatalog(env)
+	if err != nil {
+		return nil, nil, err
+	}
+	ignores, err := ignoring(env, catalog)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -279,7 +282,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	candidates := slices.Clone(agreed)
 	for _, target := range managed {
 		manages[target] = true
-		if !ignoring[target] && !env.NeverShared.Has(target) && !c.differed[target] && !slices.Contains(agreed, target) {
+		if !ignores(target) && !env.NeverShared.Has(target) && !c.differed[target] && !slices.Contains(agreed, target) {
 			candidates = append(candidates, target)
 		}
 	}

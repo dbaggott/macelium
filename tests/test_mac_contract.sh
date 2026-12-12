@@ -26,11 +26,11 @@ mac_now() {
 }
 
 # shellcheck disable=SC2016 # the backticks quote a command
-newer_refusal='is written to Mac contract 2, and this macelium reads Mac contract 1: upgrade macelium (`brew upgrade macelium`)'
+newer_refusal='is written to Mac contract 3, and this macelium reads Mac contract 2: upgrade macelium (`brew upgrade macelium`)'
 
 test_mac_contract_newer_stops_each_command_without_a_terminal_and_changes_nothing() {
   make_state macelium.conf $'contract 1\n'
-  mac_contract $'contract 2\n'
+  mac_contract $'contract 3\n'
   mkdir -p "$HOME/.config/macelium"
   printf 'pattern\t~/.zsh/*\n' >"$HOME/.config/macelium/ignored"
   past_run 2026-12-08-153012 resolve "[$(changed .edited replace asked true)]"
@@ -55,7 +55,7 @@ test_mac_contract_newer_stops_each_command_without_a_terminal_and_changes_nothin
 
 test_mac_contract_newer_has_diff_notify_log_it_and_notify_once_per_due_check() {
   make_state macelium.conf $'contract 1\n'
-  mac_contract $'contract 2\n'
+  mac_contract $'contract 3\n'
   # A schedule it can't read: the default's due check still holds.
   printf 'schedule every 1m\n' >"$HOME/.config/macelium/config"
   run_due_notify
@@ -74,7 +74,7 @@ test_mac_contract_newer_has_diff_notify_log_it_and_notify_once_per_due_check() {
 
 test_mac_contract_newer_offers_the_upgrade_on_a_terminal_then_runs_the_same_command() {
   make_state macelium.conf $'contract 1\n'
-  mac_contract $'contract 2\n'
+  mac_contract $'contract 3\n'
   make_outdated_self_prefix
   local command
   for command in diff resolve setup "config ignored" "history restore -- ~/.edited"; do
@@ -90,7 +90,7 @@ test_mac_contract_newer_offers_the_upgrade_on_a_terminal_then_runs_the_same_comm
 
 test_mac_contract_newer_exits_changing_nothing_and_a_pinned_macelium_stops() {
   make_state macelium.conf $'contract 1\n'
-  mac_contract $'contract 2\n'
+  mac_contract $'contract 3\n'
   make_outdated_self_prefix
   local before
   before=$(mac_now)
@@ -125,10 +125,9 @@ test_mac_contract_one_reads_as_no_file_does() {
   assert_contains "$out" "ignored   0 on this Mac"
 }
 
-# A restore under a test build that reads Mac contract 2.
+# A restore, at Mac contract 2, which this build reads.
 
 test_mac_contract_restore_never_lowers_it() {
-  export MACELIUM_HARNESS_MACHINE_CONTRACT=2
   make_state macelium.conf $'contract 1\n'
   mac_contract $'contract 2\n'
   past_run 2026-12-08-153012 "config ignored" "[$(changed .config/macelium/contract edit asked true)]"
@@ -147,7 +146,6 @@ test_mac_contract_restore_never_lowers_it() {
 }
 
 test_mac_contract_restore_of_a_folder_holding_it_never_lowers_it() {
-  export MACELIUM_HARNESS_MACHINE_CONTRACT=2
   make_state macelium.conf $'contract 1\n'
   mac_contract $'contract 2\n'
   past_run 2026-12-08-153012 resolve "[$(changed .config replace asked true)]"
