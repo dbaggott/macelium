@@ -124,13 +124,21 @@ func outLines(lines ...string) []stopLine {
 
 func errLine(text string) stopLine { return stopLine{kind: toErr, text: text} }
 
-// printStopLines prints, if the run stopped, the recap of its warnings, then
-// the lines of its stop.
-func (r *Run) printStopLines() {
+// printStop ends a run that stopped, if it did, with the recap of its
+// warnings, then the lines of its stop.
+func (r *Run) printStop() {
 	if r.stop == nil {
 		return
 	}
 	r.printWarnings()
+	r.printStopLines()
+}
+
+// printStopLines prints the lines of the run's stop, if it stopped.
+func (r *Run) printStopLines() {
+	if r.stop == nil {
+		return
+	}
 	for _, l := range r.stop.lines {
 		switch l.kind {
 		case toErr:
@@ -186,7 +194,7 @@ func unexplained(command string) {
 
 // ended is how a command outside the phases ends, given its status: with the
 // lines of its stop, if a question it asked stopped it, and that stop's exit
-// status.
+// status. Such a command prints its warnings itself, so its stop recaps none.
 func (r *Run) ended(status int) int {
 	if r.stop == nil {
 		return status

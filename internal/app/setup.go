@@ -1161,7 +1161,7 @@ func (u *setup) finish() int {
 // ending prints setup's closing lines, with the recap of the warnings, and
 // returns its exit status.
 func (u *setup) ending() int {
-	u.printStopLines()
+	u.printStop()
 	switch {
 	case u.stopping() && u.stop.quit && u.connected:
 		return u.goOnWithResolve(u.stop.status)

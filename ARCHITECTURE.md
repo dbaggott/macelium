@@ -87,11 +87,7 @@ PreFlight settled that; offer to regenerate a stale chezmoi config.
 
 Reconcile's result is empty when nothing differs, and holds no decided item
 when every item is skipped, which needs no go-ahead. Apply writes the sync
-record on every run that reaches it. Until
-https://github.com/dbaggott/macelium/issues/273 makes Homebrew's and mise's
-restores, and chezmoi's writing of files and scripts, act only on what was
-decided, Apply leaves this Mac as it is when nothing is decided and no
-upgrade is to run.
+record on every run that reaches it.
 
 Finish prints every closing line: a stop's, "No changes made.", "Changes
 applied", "Setup complete", and the recap of the warnings and the failures at
@@ -133,4 +129,9 @@ Compare's own message, shown as it compares.
 ## Departures
 
 Where the code does not yet follow a principle, with the issue that removes
-it: none.
+it:
+
+- Homebrew's and mise's restores, and chezmoi's writing of files and
+  scripts, act on more than was decided, so Apply skips them when nothing is
+  decided and no upgrade is to run, deciding for its steps (principle 1):
+  https://github.com/dbaggott/macelium/issues/273.

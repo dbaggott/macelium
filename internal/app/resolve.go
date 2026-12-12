@@ -98,7 +98,7 @@ func (r *Run) finishResolve() int {
 // resolveEnding prints resolve's closing lines, after the recap of the
 // warnings, and returns its exit status.
 func (r *Run) resolveEnding() int {
-	r.printStopLines()
+	r.printStop()
 	switch {
 	case r.stopping() && r.stop.status == 0 && r.failedSteps() > 0:
 		return r.chezmoiInitFailed()

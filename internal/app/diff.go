@@ -341,7 +341,7 @@ func (r *Run) fetch() {
 // run stopped, and diff's exit status.
 func (r *Run) finishDiff() int {
 	if r.stopping() {
-		r.printStopLines()
+		r.printStop()
 		return r.stop.status
 	}
 	if !r.checked {
