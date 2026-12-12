@@ -62,9 +62,11 @@ func TestLooksForTheSettingsOfCommonTools(t *testing.T) {
 		}
 	}
 	// One Mac's lines, a git identity nothing keeps, and settings mixed with one
-	// Mac's state or with API keys.
+	// Mac's state or with API keys, and settings in a folder whose default mode
+	// macelium won't open to more users.
 	never := append(local, ".config/git/config", ".claude/settings.json", ".codex/config.toml", ".claude.json",
-		".config/zed/settings.json", ".gemini/settings.json", ".config/opencode/opencode.json",
+		".config/zed/settings.json", ".gemini/settings.json", ".config/opencode/opencode.json", ".config/opencode/opencode.jsonc",
+		".config/gh/config.yml",
 		"Library/Application Support/k9s/config.yaml", ".config/k9s/config.yaml")
 	for _, a := range lookedFor {
 		for _, f := range a.files {
