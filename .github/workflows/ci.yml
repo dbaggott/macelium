@@ -426,13 +426,28 @@ jobs:
           status=$(diff_status "$RUNNER_TEMP/a1-diff.log")
           [[ $status == 0 ]] || { cat "$RUNNER_TEMP/a1-diff.log"; fail "A1: diff exited $status"; }
 
-          # A2: a planted token stops the adoption, which the next resolve
-          # offers again, until its fingerprint is in .gitleaksignore; one
-          # committed by hand is refused by the hook.
+          # A2: a token planted in a plain dotfile is found before the
+          # go-ahead, and sharing it with that line commits its fingerprint
+          # in .gitleaksignore, with no commit scan asking: with no $REMEDY,
+          # one would fail the run.
           head=$(git --git-dir="$remote" rev-parse main)
           token >>"$plain"
           line=$(wc -l <"$plain" | tr -d ' ')
-          rules='~/\.config/macelium-example/plain  => m'
+          RULES='~/\.config/macelium-example/plain  => a' resolve_with "$RUNNER_TEMP/a2-edit.log"
+          grep -qxF '      export CI_PASSWORD=…' "$RUNNER_TEMP/a2-edit.log" || fail "A2: the edit's line was not shown as a secret"
+          [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] || fail "A2: the shared edit did not reach the remote"
+          changed=$(git --git-dir="$remote" diff --name-only "$head" main)
+          [[ $changed == $'.gitleaksignore\n'"$plain_source" ]] || fail "A2: the shared edit's commit changes: $changed"
+          git --git-dir="$remote" show main:.gitleaksignore | grep -qxF "$plain_source:macelium-password-variable:$line" ||
+            fail "A2: .gitleaksignore: $(git --git-dir="$remote" show main:.gitleaksignore)"
+
+          # A token planted in a template's data, which only exists once
+          # written, stops the adoption at the commit scan, which the next
+          # resolve offers again, until its fingerprint is in
+          # .gitleaksignore; one committed by hand is refused by the hook.
+          head=$(git --git-dir="$remote" rev-parse main)
+          token >"$greeting"
+          rules='example: [^\n]*\.config/macelium-example/greeting => m'
           # At the remedy, nothing is committed or pushed.
           at_remedy="[[ \$(git -C '$state' rev-parse HEAD) == $head && \$(git --git-dir='$remote' rev-parse main) == $head ]]"
           status=0
@@ -442,15 +457,16 @@ jobs:
           grep -qF "stopped: nothing was committed" "$RUNNER_TEMP/a2-remedy1.log" || fail "A2: the first remedy did not stop resolve"
           [[ $(git --git-dir="$remote" rev-parse main) == "$head" ]] || fail "A2: the first remedy pushed"
           RULES=$rules AT_REMEDY=$at_remedy REMEDY=2 resolve_with "$RUNNER_TEMP/a2.log"
-          grep -q '^Finding: *export CI_PASSWORD=REDACTED$' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
-          grep -qF "Fingerprint: $plain_source:macelium-password-variable:$line" "$RUNNER_TEMP/a2.log" || fail "A2: the finding's fingerprint is not shown"
-          if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -F "$(tail -n 1 "$plain" | cut -d= -f2)" >/dev/null; then
+          grep -q '^Finding: .*CI_PASSWORD=REDACTED' "$RUNNER_TEMP/a2.log" || fail "A2: no redacted finding shown"
+          fingerprint=$(sed -nE 's/^Fingerprint: *(home\/\.chezmoidata\.toml:macelium-password-variable:[0-9]+)$/\1/p' "$RUNNER_TEMP/a2.log" | head -n 1)
+          [[ -n $fingerprint ]] || fail "A2: the finding's fingerprint is not shown"
+          if grep -E '^(Finding|Secret):' "$RUNNER_TEMP/a2.log" | grep -F "$(cut -d= -f2 "$greeting")" >/dev/null; then
             fail "A2: the finding was shown unredacted"
           fi
           [[ $(git --git-dir="$remote" rev-list --count "$head..main") == 1 ]] || fail "A2: the remedy's commit did not reach the remote"
           changed=$(git --git-dir="$remote" diff --name-only "$head" main)
-          [[ $changed == $'.gitleaksignore\n'"$plain_source" ]] || fail "A2: the commit changes: $changed"
-          git --git-dir="$remote" show main:.gitleaksignore | grep -qxF "$plain_source:macelium-password-variable:$line" ||
+          [[ $changed == $'.gitleaksignore\nhome/.chezmoidata.toml' ]] || fail "A2: the commit changes: $changed"
+          git --git-dir="$remote" show main:.gitleaksignore | grep -qxF "$fingerprint" ||
             fail "A2: .gitleaksignore: $(git --git-dir="$remote" show main:.gitleaksignore)"
 
           token >"$state/planted"

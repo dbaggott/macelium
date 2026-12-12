@@ -131,3 +131,38 @@ func TestCommitsLocateAShortSecretInTheRootCommit(t *testing.T) {
 		t.Errorf("with the commit's fingerprint ignored: %+v, %v", found, err)
 	}
 }
+
+// An edit's scan finds only what the edited file adds, under the name and
+// at the line the commit would have it, and passes over a fingerprint the
+// repo's IgnoreFile names.
+func TestEditLocatesWhatAFileAddsAsCommitted(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(root, "gitconfig"))
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	from, to := filepath.Join(root, "dot_zshrc"), filepath.Join(home, ".zshrc")
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(from, "export DB_PASSWORD=old\n")
+	write(to, "export DB_PASSWORD=old\nexport EDITOR=vi\nexport API_PASSWORD=new\n")
+	found, err := Edit(root, "dot_zshrc", from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0].File != "dot_zshrc" || found[0].First != 3 {
+		t.Fatalf("found %+v", found)
+	}
+
+	write(filepath.Join(root, IgnoreFile), found[0].Fingerprint()+"\n")
+	if out, err := exec.Command("git", "-C", root, "add", IgnoreFile).CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v\n%s", err, out)
+	}
+	if found, err := Edit(root, "dot_zshrc", from, to); err != nil || len(found) != 0 {
+		t.Errorf("with its fingerprint ignored: %+v, %v", found, err)
+	}
+}

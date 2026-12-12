@@ -129,9 +129,6 @@ type NewFile struct {
 	// git name or email.
 	Loader        string
 	KeepsIdentity bool
-	// Unscanned is whether it could not be scanned for secrets.
-	Unscanned bool
-
 	// The file's text, without its trailing newlines.
 	content string
 	state   string
@@ -239,12 +236,17 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	}
 	if _, err := os.ReadFile(target); errors.Is(err, os.ErrPermission) {
 		refuse("You don't have permission to read it.")
-		c.newFiles[target] = NewFile{Shown: unreadable, Unscanned: true}
+		it.Scan = component.ScanFailed
+		c.newFiles[target] = NewFile{Shown: unreadable}
 		return it, mac, nil
 	}
-	f, movable, changesIdentity, err := readNew(env, rel)
+	f, movable, changesIdentity, scanned, err := readNew(env, rel)
 	if err != nil {
 		return it, mac, err
+	}
+	it.Scan = component.ScanFailed
+	if scanned {
+		it.Scan = component.Scanned
 	}
 	if why == "" {
 		// Moving lines out never leaves a file blank, as it then loads its
@@ -290,23 +292,23 @@ func identityData(repo string) (name, email string, ok bool) {
 // the state repo and what its .local file gets, with the lines that look like
 // secrets moved there, when movable says they can be, and with them included.
 // changesIdentity is whether this Mac's git name or email would change all the
-// same.
-func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentity bool, err error) {
+// same, and scanned whether the scan for secrets could be made.
+func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentity, scanned bool, err error) {
 	file := filepath.Join(env.Home, rel)
 	live, err := os.ReadFile(file)
 	if err != nil {
-		return f, false, false, err
+		return f, false, false, false, err
 	}
 	info, err := os.Stat(file)
 	if err != nil {
-		return f, false, false, err
+		return f, false, false, false, err
 	}
 	f.state = fileState(info.Mode(), live)
 	local := localOf(rel)
 	f.Shown = shownText(live)
 	f.content = strings.TrimRight(string(live), "\n")
 	move, fixed, scanErr := findSecrets(local.syntax, f.content)
-	f.Unscanned = scanErr != nil
+	scanned = scanErr == nil
 	f.secrets = append(move, fixed...)
 	slices.Sort(f.secrets)
 	movable = len(fixed) == 0 && local.path != ""
@@ -333,16 +335,16 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		*v.to = addedFile{source: asFile(source, live), local: v.local}
 		text, err := component.ReadText(filepath.Join(env.Home, local.path))
 		if err != nil {
-			return f, false, false, err
+			return f, false, false, false, err
 		}
 		var kept bool
 		if v.to.identity, kept, err = keepIdentity(env.Home, source, withLines(text, v.local)); err != nil {
-			return f, false, false, err
+			return f, false, false, false, err
 		}
 		changesIdentity = changesIdentity || !kept
 		f.KeepsIdentity = v.to.identity != ""
 	}
-	return f, movable, changesIdentity, nil
+	return f, movable, changesIdentity, scanned, nil
 }
 
 // added returns a new item's file as d has it added.
@@ -406,13 +408,19 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 		return []component.Refusal{{Item: d.Item, Why: "the state repo's .chezmoiignore leaves it out, so chezmoi would never write it"}}, err
 	}
 	if d.WithSecrets {
-		shown := make([]string, len(d.Secrets))
-		for i, line := range d.Secrets {
-			shown[i] = path.Join("~", strings.TrimPrefix(d.Key, "dotfile:~/")) + ": " + line
-		}
-		w.Accept(rel, f.secrets, shown)
+		w.Accept(rel, f.secrets, acceptedLines(d))
 	}
 	return nil, nil
+}
+
+// acceptedLines returns how the lines that look like secrets in a decision's
+// file are shown when it includes them: each after the file's name.
+func acceptedLines(d component.Decision) []string {
+	shown := make([]string, len(d.Secrets))
+	for i, line := range d.Secrets {
+		shown[i] = path.Join("~", homePath(d.Item)) + ": " + line
+	}
+	return shown
 }
 
 // gitIgnores reports whether git ignores the file rel in the checkout repo.

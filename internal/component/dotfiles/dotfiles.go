@@ -72,6 +72,10 @@ type Component struct {
 	// that never synced has to keep, by target, once a full Check read them.
 	newFiles map[string]NewFile
 	taking   map[string]Taking
+	// The numbers of the lines that look like secrets in what sharing each
+	// target edited on this Mac adds to the state repo, by target, once a
+	// full Check scanned it.
+	edits map[string][]int
 	// The dropped files, by target, with what their screens show once a full
 	// Check read them.
 	dropped map[string]Dropped
@@ -243,7 +247,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.configStale, c.diffs, c.appTargets = false, nil, false
 	c.record, c.both, c.sides = syncrecord.New(), map[string]bool{}, map[string]Sides{}
 	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
-	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
+	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
 	c.snapshot, c.dropped = map[string]string{}, map[string]Dropped{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	c.withFiles, c.removableErr = map[string]bool{}, nil
@@ -324,6 +328,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 			} else {
 				if here.CanShare && sourceKind(it.Source) == plainFile {
 					here.CanMerge = c.compareSides(env, it)
+					if full && !f.Ignored {
+						c.scanEdit(env, &it)
+					}
 				}
 				ignore(f, &here, &there)
 				here.RepoEdited = f.Status == " M" || (f.Status == "MM" || f.Status == "DA") && c.bothSides(target)

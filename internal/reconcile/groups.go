@@ -49,7 +49,8 @@ const skip = 's'
 
 // GroupOf returns an item's group. One that has drifted from what is saved for
 // this Mac only is asked about alone, since neither side's answer is the one
-// saved, and so is one with nothing to choose.
+// saved, and so is one with nothing to choose, or with lines that look like
+// secrets.
 func GroupOf(item component.Item) Group {
 	c := item.Compared
 	switch {
@@ -57,7 +58,7 @@ func GroupOf(item component.Item) Group {
 		return Jobs
 	case item.Pattern != "" && c != nil && c.Repo == nil:
 		return Matched
-	case c == nil, item.Alone, item.Several != nil, item.Question != "", isLocal(c), len(Offers(item)) == 1:
+	case c == nil, item.Alone, item.Several != nil, item.Question != "", isLocal(c), len(Offers(item)) == 1, len(item.Secrets) > 0:
 		return Alone
 	case c.Repo == nil && c.Mac.ByHand:
 		return ByHand

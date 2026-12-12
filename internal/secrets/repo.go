@@ -19,6 +19,9 @@ const IgnoreFile = ".gitleaksignore"
 var patchOptions = []string{"-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
 	"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short"}
 
+// editOptions are what Edit gives git besides.
+var editOptions []string
+
 // Staged returns what look like secrets in what the index of the repo at
 // root adds, passing over those its staged IgnoreFile names.
 func Staged(root string) ([]Finding, error) {
@@ -84,4 +87,59 @@ func ignoreList(root, prefix string) (map[string]bool, error) {
 		}
 	}
 	return ignored, nil
+}
+
+// Edit returns what look like secrets in the lines that the file to adds
+// over the file from, as the repo at root would commit to at rel: by to's
+// line numbers, passing over those the repo's staged IgnoreFile names.
+func Edit(root, rel, from, to string) ([]Finding, error) {
+	found, err := inEdit(root, rel, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("could not scan %s for secrets: %w", to, err)
+	}
+	return found, nil
+}
+
+func inEdit(root, rel, from, to string) ([]Finding, error) {
+	ignored, err := ignoreList(root, ":")
+	if err != nil {
+		return nil, err
+	}
+	args := append(append([]string{"diff", "--no-index"}, patchOptions...), editOptions...)
+	// git diff --no-index exits 1 when the files differ.
+	patch, errs, status := run.Split("git", append(args, "--", from, to)...)
+	if status > 1 {
+		return nil, errors.New(run.Failure("git diff --no-index", errs, status))
+	}
+	found, err := InPatch(strings.NewReader(asCommitted(patch, rel) + "\n"))
+	if err != nil {
+		return nil, err
+	}
+	var kept []Finding
+	for _, f := range found {
+		if !ignored[f.Fingerprint()] {
+			kept = append(kept, f)
+		}
+	}
+	return kept, nil
+}
+
+// asCommitted returns patch, git diff's of one file, with the file named rel
+// on both sides, as the repo would commit it, so that rules and allowlists
+// that go by path judge it as they judge the commit.
+func asCommitted(patch, rel string) string {
+	lines := strings.Split(patch, "\n")
+	for i, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			return strings.Join(lines, "\n")
+		case strings.HasPrefix(line, "diff --git "):
+			lines[i] = "diff --git a/" + rel + " b/" + rel
+		case strings.HasPrefix(line, "--- "):
+			lines[i] = "--- a/" + rel
+		case strings.HasPrefix(line, "+++ "):
+			lines[i] = "+++ b/" + rel
+		}
+	}
+	return strings.Join(lines, "\n")
 }
