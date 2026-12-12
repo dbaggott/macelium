@@ -61,6 +61,9 @@ func (s *Session) execute(decisions []component.Decision) bool {
 	if !e.publish() {
 		return false
 	}
+	// Whatever is changed from here on, this Mac's files are checked against
+	// the state repo as it now is.
+	defer s.recordSync()
 	s.prepareRestores(len(upgrades) > 0)
 	err := e.saveRecords()
 	if err == nil {
@@ -593,6 +596,18 @@ func (e *execution) files() (files *dotfiles.Component, replacing []component.De
 		replacing = append(replacing, only(e.written(c), dotfiles.Replaces)...)
 	}
 	return files, replacing
+}
+
+// recordSync checks the sync record's fact of this Mac's files at or under
+// only, or of all of them, and writes it (dotfiles.RecordSync), warning when
+// it can't.
+func (s *Session) recordSync(only ...string) {
+	if s.files() == nil {
+		return
+	}
+	if err := dotfiles.RecordSync(s.env(), only...); err != nil {
+		s.warn("could not record which files are as last synced: " + err.Error())
+	}
 }
 
 // writeFiles writes every file that is to change, then runs chezmoi's scripts.

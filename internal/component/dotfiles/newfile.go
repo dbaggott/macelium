@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
@@ -181,16 +180,11 @@ func findUnmanaged(env *component.Env, rels []string, differs map[string]bool, m
 	if len(found) == 0 {
 		return nil, nil
 	}
-	// An ignored directory, and an external git repo, are listed without what
-	// they hold.
-	for _, args := range [][]string{{"ignored"}, {"managed", "--include=externals"}} {
-		out, errs, status := run.Split("chezmoi", args...)
-		if status != 0 {
-			return nil, errors.New(run.Failure("chezmoi "+strings.Join(args, " "), errs, status))
-		}
-		skip := strings.Split(out, "\n")
-		found = slices.DeleteFunc(found, func(rel string) bool { return within(skip, rel) })
+	skip, err := sourcedElsewhere()
+	if err != nil {
+		return nil, err
 	}
+	found = slices.DeleteFunc(found, func(rel string) bool { return within(skip, rel) })
 	return notRepeated(env.Home, found, managed), nil
 }
 
@@ -253,7 +247,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	if why == "" {
 		// Moving lines out never leaves a file blank, as it then loads its
 		// .local file, so either version has this name.
-		source, _, err := sourceNameOf(env.Home, rel, managed, f.whole)
+		source, err := sourceNameOf(env.Home, rel, managed, f.whole)
 		switch {
 		case err != nil:
 			return it, mac, err
@@ -381,24 +375,6 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 	if ignored {
 		return []component.Refusal{{Item: d.Item, Why: "git ignores " + rel + ", so it would never be committed"}}, nil
 	}
-	// chezmoi's record of a file the state repo once had would have the next
-	// run take this Mac's for one chezmoi wrote (KeepLines). It stays deleted
-	// when the commit is kept, though not pushed.
-	if _, ok := c.recorded[d.Target]; ok {
-		restore, err := chezmoistate.Snapshot([]string{d.Target})
-		if err != nil {
-			return nil, err
-		}
-		w.OnDiscard(func() error {
-			if paths.Exists(d.Source) {
-				return nil
-			}
-			return restore()
-		})
-		if err := chezmoistate.Forget(d.Target); err != nil {
-			return nil, err
-		}
-	}
 	source := f.added(d).source
 	err = w.Edit(func(root string) ([]string, error) {
 		file := filepath.Join(root, rel)
@@ -464,8 +440,8 @@ func (c *Component) saveNew(rec *history.Record, env *component.Env, d component
 	return written, saveLocal(rec, written, added.local, added.identity)
 }
 
-// Taking is what a file on this Mac that has a .local file, and that chezmoi
-// never wrote, has that the state repo's version lacks and that its .local file
+// Taking is what a file on this Mac that has a .local file, and that was
+// never synced, has that the state repo's version lacks and that its .local file
 // gets before the state repo's version replaces it.
 type Taking struct {
 	// Local is the .local file, and Loaded whether the state repo's version
@@ -491,8 +467,8 @@ func (c *Component) Taking(target string) (Taking, bool) {
 	return t, ok && (t.lines != "" || t.identity != "" || len(t.Loses) > 0 || t.ChangesIdentity)
 }
 
-// readTaking works out what taking the state repo's version of a file that
-// chezmoi never wrote keeps, removes being whether that version is none.
+// readTaking works out what taking the state repo's version of a file never
+// synced keeps, removes being whether that version is none.
 func readTaking(env *component.Env, rel string, removes bool) (t Taking, err error) {
 	data, err := os.ReadFile(filepath.Join(env.Home, rel))
 	if err != nil {

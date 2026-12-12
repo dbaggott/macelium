@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
@@ -283,9 +282,9 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 }
 
 // Adopt writes items' targets into their sources under w's root: a file the
-// state repo lacks as a new source, a plain file as it is (writePlain), and a
-// template or a modify_ script by an edit by hand in $EDITOR, after which it
-// checks whether the target still differs. It deletes the source of one to
+// state repo lacks, or a dropped one, as a new source, a plain file as it is
+// (writePlain), and a template or a modify_ script by an edit by hand in
+// $EDITOR, after which it checks whether the target still differs. It deletes the source of one to
 // remove.
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var plain, edited []component.Item
@@ -299,7 +298,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 			if err := removeSource(w, env, item); err != nil {
 				return nil, err
 			}
-		case isNew(item):
+		case isNew(item), isDropped(item):
 			r, err := c.addNew(w, env, d)
 			if err != nil {
 				return nil, err
@@ -352,24 +351,13 @@ func removeSource(w component.StateWriter, env *component.Env, item component.It
 
 // writePlain writes the target of each of items, a file on this Mac whose
 // source is a plain file in the checkout, into its source under w's root, under
-// the name chezmoi would give that source now, and records the target in
-// chezmoi's state as chezmoi would on writing it, so that it no longer shows as
-// edited on this Mac. A discard puts back both the sources and the records.
-// Nothing but chezmoi's answers comes from chezmoi, which writes nothing of the
-// user's: the user's chezmoi config can commit what chezmoi writes.
+// the name chezmoi would give that source now. Nothing but chezmoi's answers
+// comes from chezmoi, which writes nothing of the user's: the user's chezmoi
+// config can commit what chezmoi writes.
 func writePlain(w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
-	targets := make([]string, len(items))
-	for i, item := range items {
-		targets[i] = targetPath(env, item)
-	}
-	restore, err := chezmoistate.Snapshot(targets)
-	if err != nil {
-		return nil, err
-	}
-	w.OnDiscard(restore)
 	var refused []component.Refusal
-	for i, item := range items {
-		why, err := writeOnePlain(w, env, item, targets[i])
+	for _, item := range items {
+		why, err := writeOnePlain(w, env, item, targetPath(env, item))
 		if err != nil {
 			return nil, err
 		}
@@ -380,8 +368,8 @@ func writePlain(w component.StateWriter, env *component.Env, items []component.I
 	return refused, nil
 }
 
-// writeOnePlain writes target, item's, into its source under w's root, and
-// records it in chezmoi's state, returning why not when it can't.
+// writeOnePlain writes target, item's, into its source under w's root,
+// returning why not when it can't.
 func writeOnePlain(w component.StateWriter, env *component.Env, item component.Item, target string) (why string, err error) {
 	info, err := os.Lstat(target)
 	if err != nil {
@@ -406,7 +394,7 @@ func writeOnePlain(w component.StateWriter, env *component.Env, item component.I
 	if under == "." {
 		under = ""
 	}
-	name, entry, err := sourceNameOf(env.Home, rel, under, addedFile{source: string(live)})
+	name, err := sourceNameOf(env.Home, rel, under, addedFile{source: string(live)})
 	switch {
 	case err != nil:
 		return "", err
@@ -435,10 +423,7 @@ func writeOnePlain(w component.StateWriter, env *component.Env, item component.I
 		}
 		return []string{source, old}, os.Remove(filepath.Join(root, old))
 	})
-	if err != nil {
-		return "", err
-	}
-	return "", chezmoistate.Set(target, entry)
+	return "", err
 }
 
 // PlainSource returns the source of target, a file on this Mac, when it is

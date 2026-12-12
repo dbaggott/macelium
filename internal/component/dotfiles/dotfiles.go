@@ -10,12 +10,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
 const name = "dotfiles"
@@ -33,17 +33,13 @@ type Component struct {
 	// Whether chezmoi status listed a target an app lists, whose item is
 	// the app's.
 	appTargets bool
-	// What chezmoi recorded of each target it wrote, and the contents hash
-	// of each, by path, once read, whether each target asked about is edited
-	// on both sides, and the sides of those that can be compared (Sides).
-	stateRead bool
-	stateErr  error
-	recorded  map[string]chezmoistate.Entry
-	written   map[string]string
-	both      map[string]bool
-	sides     map[string]Sides
-	// The targets on this Mac that chezmoi never wrote, which differ from
-	// the state repo's.
+	// The sync record the last Check read, whether each target asked about is
+	// edited on both sides, and the sides of those that can be compared
+	// (Sides).
+	record *syncrecord.Record
+	both   map[string]bool
+	sides  map[string]Sides
+	// The targets on this Mac never synced, which differ from the state repo's.
 	unwritten map[string]bool
 	// The state (stateOf) of each target chezmoi managed as the last full Check
 	// began, and of each file offered for the state repo as it was shown, to
@@ -65,12 +61,12 @@ type Component struct {
 	// Whether a stale config is left as it is (LeaveConfig).
 	configLeft bool
 	// The files the state repo lacks, and what each file with a .local file
-	// that chezmoi never wrote has to keep, by target, once a full Check read them.
+	// that never synced has to keep, by target, once a full Check read them.
 	newFiles map[string]NewFile
 	taking   map[string]Taking
-	// The files no longer tracked, by target, with what their screens show once
-	// a full Check read them.
-	untracked map[string]string
+	// The dropped files, by target, with what their screens show once a full
+	// Check read them.
+	dropped map[string]Dropped
 }
 
 var (
@@ -102,14 +98,12 @@ func (c *Component) Warnings() []string {
 	return warnings
 }
 
-// lastWritten describes chezmoi status's first column: the target's change
-// since chezmoi last wrote it.
-var lastWritten = map[byte]string{
-	' ': "as chezmoi last wrote it",
-	'A': "created since chezmoi last wrote it",
-	'D': "removed since chezmoi last wrote it",
-	'M': "edited since chezmoi last wrote it",
-	'R': "a script chezmoi last ran",
+// lastSynced describes a status's first column: the target's change on this
+// Mac since it was last synced.
+var lastSynced = map[byte]string{
+	' ': "as last synced",
+	'D': "removed since it was last synced",
+	'M': "edited since it was last synced",
 }
 
 // toApply describes chezmoi status's second column: what chezmoi apply
@@ -131,10 +125,9 @@ var kinds = map[byte]component.Kind{'A': component.Missing, 'R': component.Pendi
 // from the state repo when removable, by target, has its source. For " M", the
 // source changed in the repo, which adopting would revert.
 //
-// A file chezmoi never wrote (unwritten) is this Mac's own, which chezmoi
-// status cannot tell from one it wrote: " M" for one the state repo has
-// another version of, adopted as MM is, and " D" for one it removes. Each
-// is asked about alone, since restoring it loses this Mac's version.
+// A file never synced (unwritten) is this Mac's own: " M" for one the state
+// repo has another version of, adopted as MM is, and " D" for one it removes.
+// Each is asked about alone, since restoring it loses this Mac's version.
 func inspect(env *component.Env, line, source string, unwritten bool, removable func() map[string]string) (it component.Item, mac, repo component.Entry) {
 	target := line[3:]
 	kind, ok := kinds[line[1]]
@@ -143,7 +136,7 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 	}
 	it = component.Item{
 		Component: name, Kind: kind, Key: targetID(target),
-		Current: lastWritten[line[0]], Declared: toApply[line[1]], Source: source,
+		Current: lastSynced[line[0]], Declared: toApply[line[1]], Source: source,
 		Summary: line, Target: filepath.Join(env.Home, target), Noun: component.File, LocalFile: localOf(target).shown(),
 	}
 	mac = component.Entry{
@@ -226,10 +219,10 @@ func sourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diffs, c.appTargets = false, nil, false
-	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
+	c.record, c.both, c.sides = syncrecord.Read(""), map[string]bool{}, map[string]Sides{}
 	c.unwritten, c.held = map[string]bool{}, nil
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
-	c.snapshot, c.untracked = map[string]string{}, map[string]string{}
+	c.snapshot, c.dropped = map[string]string{}, map[string]Dropped{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	c.withFiles, c.removableErr = map[string]bool{}, nil
 	var compared []string
@@ -249,10 +242,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 		c.chezmoi.Fail(err.Error())
 		return
 	}
-	c.held = inv.Held
+	c.held, c.record = inv.Held, inv.Record
 	removeSavedBases(env)
 	source := sourceDir(env.Repo)
-	c.readState()
 	var mac, repo component.Inventory
 	var jobs []component.Job
 	var shown []component.Shown
@@ -281,7 +273,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		case f.Class == ClassManaged && f.Status != "":
 			line := f.Line()
 			c.differed[target] = true
-			unwritten := chezmoistate.NeverWritten(c.recorded, f.Status, target)
+			unwritten := f.Unwritten
 			if unwritten && localOf(f.Rel).path != "" && !f.Ignored && full && paths.IsFile(target) {
 				t, err := readTaking(env, f.Rel, f.Status[1] == 'D')
 				if err != nil {
@@ -301,12 +293,6 @@ func (c *Component) Check(env *component.Env, full bool) {
 				c.withFiles[target] = true
 				continue
 			}
-			// Without chezmoi's record, this Mac's own file would pass for
-			// one to overwrite with the rest.
-			if unwritten && c.stateErr != nil {
-				c.chezmoi.Fail(c.stateErr.Error())
-				return
-			}
 			if unwritten {
 				c.unwritten[target] = true
 			}
@@ -318,7 +304,12 @@ func (c *Component) Check(env *component.Env, full bool) {
 					here.CanMerge = c.compareSides(env, it)
 				}
 				ignore(f, &here, &there)
-				here.RepoEdited = f.Status == " M" || f.Status == "MM" && c.bothSides(target)
+				here.RepoEdited = f.Status == " M" || (f.Status == "MM" || f.Status == "DA") && c.bothSides(target)
+				// Removing from the state repo a file deleted here by hand loses what
+				// changed there since, so it is asked about alone, saying so.
+				if f.Status == "DA" && there.CanRemove && here.RepoEdited {
+					it.Alone = true
+				}
 				mac, repo = append(mac, here), append(repo, there)
 			}
 			shown = append(shown, component.Shown{ID: it.Key, Item: it})
@@ -329,8 +320,8 @@ func (c *Component) Check(env *component.Env, full bool) {
 			here, there := component.Entry{ID: id, Value: value}, component.Entry{ID: id, Value: value}
 			ignore(f, &here, &there)
 			mac, repo = append(mac, here), append(repo, there)
-		case f.Class == ClassUntracked:
-			it, here, there, err := c.inspectUntracked(env, f.Rel, full && !f.Ignored)
+		case f.Class == ClassDropped:
+			it, here, there, err := c.inspectDropped(env, f, full && !f.Ignored)
 			if err != nil {
 				c.chezmoi.Fail(err.Error())
 				return

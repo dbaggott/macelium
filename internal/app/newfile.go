@@ -67,12 +67,24 @@ func (s *Session) printNewFile(item component.Item) {
 	}
 }
 
-// printUntracked shows a file that is no longer tracked.
-func (s *Session) printUntracked(item component.Item) {
-	if files := s.files(); files != nil {
-		if shown, ok := files.Untracked(item.Target); ok {
-			s.ui().Text(shown, ui.Mac, 0)
-		}
+// printDropped shows a dropped file: what changed in it since it was last
+// synced, when it was edited, and else what it holds.
+func (s *Session) printDropped(item component.Item) {
+	files := s.files()
+	if files == nil {
+		return
+	}
+	d, ok := files.DroppedFile(item.Target)
+	switch {
+	case !ok:
+	case d.Compared:
+		s.println("  " + s.ui().Paint("Changed on this Mac since it was last synced", ui.Bold+ui.Mac))
+		s.ui().SideDiff(d.Edits, ui.Mac, 0)
+	case d.Edited:
+		s.println("  " + s.ui().Warning("Changed on this Mac since it was last synced, though what was synced can't be found to compare."))
+		s.ui().Text(d.Shown, ui.Mac, 0)
+	default:
+		s.ui().Text(d.Shown, ui.Mac, 0)
 	}
 }
 
@@ -83,7 +95,7 @@ func (s *Session) printLines(lines []string) {
 }
 
 // printTaking says what the state repo's version of a file with a .local file
-// that chezmoi never wrote does with what only this Mac's has.
+// never synced does with what only this Mac's has.
 func (s *Session) printTaking(item component.Item) {
 	files := s.files()
 	if files == nil || item.Target == "" {

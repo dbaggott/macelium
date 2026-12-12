@@ -141,6 +141,7 @@ func (s *Session) reconcile() ending {
 		return ending{status: s.stopBefore(err)}
 	}
 	if !s.anyDiffers(warnings) {
+		s.recordSync()
 		return ending{finished: true, nothing: true}
 	}
 	decisions, status, ok := s.triage()

@@ -373,6 +373,11 @@ func shareLabel(d component.Decision, repo string, width int) string {
 		lines = "that line"
 	}
 	add := "Add to " + repo
+	// A file the state repo no longer has, that it deletes.
+	back := d.Compared.Repo != nil && d.Compared.Repo.Deletes
+	if back {
+		add = "Add back to " + repo
+	}
 	switch {
 	case d.WithSecrets:
 		return add + ", including " + lines
@@ -380,7 +385,7 @@ func shareLabel(d component.Decision, repo string, width int) string {
 		return add + ", with " + lines + " moved to " + d.LocalFile + ", which is never committed"
 	case d.TakesOver():
 		return add + ", and let Homebrew manage it"
-	case d.Compared.Repo == nil:
+	case d.Compared.Repo == nil, back:
 		return add
 	}
 	return naming(d.Item, d.Current, "Update "+repo+" to ", "", "Update "+repo+" from this Mac", width)

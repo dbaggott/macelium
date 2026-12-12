@@ -8,23 +8,34 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
 func TestInventoryClassifiesEachFileWithItsApp(t *testing.T) {
 	home, repo, apps := t.TempDir(), t.TempDir(), t.TempDir()
 	componenttest.Stub(t, "chezmoi", `case "$1 $2" in
-	"status ") printf 'MM .zshrc\n A .config/one/settings\n M .zshrc.local\nwarning: a note\n' ;;
-	"managed --include=files,symlinks") printf '.zshrc\n.vimrc\n.config/one/settings\n.zshrc.local\n.gitconfig.local\n' ;;
+	"status ") printf 'MM .zshrc\n A .config/one/settings\n M .zshrc.local\nM  .vimrc\n M .bashrc\nwarning: a note\n' ;;
+	"managed --include=files,symlinks") printf '.zshrc\n.vimrc\n.bashrc\n.config/one/settings\n.zshrc.local\n.gitconfig.local\n' ;;
 	esac`)
-	for _, rel := range []string{".zshrc", ".vimrc", ".tmux.conf", ".inputrc", ".old", ".foo.local", ".bashrc.local", ".config/macelium/config"} {
+	for _, rel := range []string{".zshrc", ".vimrc", ".bashrc", ".tmux.conf", ".inputrc", ".old", ".never", ".foo.local", ".bashrc.local", ".config/macelium/config"} {
 		componenttest.Write(t, filepath.Join(home, rel), "x\n")
 	}
-	componenttest.Write(t, filepath.Join(repo, ListFile), "removed ~/.old\nadded ~/.foo.local\nadded ~/.bashrc.local\nadded ~/.config/macelium/config\n")
+	componenttest.Write(t, filepath.Join(repo, ListFile), "removed ~/.old\nremoved ~/.never\nadded ~/.foo.local\nadded ~/.bashrc.local\nadded ~/.config/macelium/config\n")
+	// .zshrc was edited since it was synced, .old and .gone were synced and
+	// are no longer in the state repo, and .gone is gone from this Mac too.
+	state := filepath.Join(home, "state")
+	record := syncrecord.Read(state)
+	for _, rel := range []string{".zshrc", ".old", ".gone"} {
+		record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: "c", Hash: syncrecord.Of([]byte("synced\n"))})
+	}
+	if err := record.Write(state); err != nil {
+		t.Fatal(err)
+	}
 	componenttest.Write(t, filepath.Join(apps, "one", "targets"), "~/.config/one/settings\n")
 	componenttest.Write(t, filepath.Join(apps, "one", "adopt"), "true\n")
 	componenttest.Write(t, ignored.File(home), "file:.inputrc\n")
 	why := func(string) string { return "" }
-	env := &component.Env{Home: home, Repo: repo, Apps: apps, NeverShared: component.NeverShared{
+	env := &component.Env{Home: home, Repo: repo, Apps: apps, StateDir: state, NeverShared: component.NeverShared{
 		component.NewOwn(filepath.Join(home, ".config/macelium"), true, why),
 		component.NewOwn(filepath.Join(home, ".zshrc.local"), false, why),
 		component.NewOwn(filepath.Join(home, ".bashrc.local"), false, why),
@@ -37,11 +48,12 @@ func TestInventoryClassifiesEachFileWithItsApp(t *testing.T) {
 	want := []File{
 		{Rel: ".zshrc", Class: ClassManaged, Status: "MM", File: true},
 		{Rel: ".config/one/settings", Class: ClassManaged, Status: " A", File: true, App: "one"},
+		{Rel: ".bashrc", Class: ClassManaged, Status: " M", File: true, Unwritten: true},
 		{Rel: ".vimrc", Class: ClassManaged, File: true},
+		{Rel: ".old", Class: ClassDropped, File: true, AddBack: true},
 		{Rel: ".inputrc", Class: ClassNew, File: true, Ignored: true},
 		{Rel: ".tmux.conf", Class: ClassNew, File: true},
 		{Rel: ".foo.local", Class: ClassNew, File: true},
-		{Rel: ".old", Class: ClassUntracked, File: true},
 	}
 	if !slices.Equal(inv.Files, want) {
 		t.Errorf("files\n%+v\nwant\n%+v", inv.Files, want)

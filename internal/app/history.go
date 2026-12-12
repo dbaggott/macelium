@@ -280,6 +280,10 @@ func (s *Session) restore(args []string) int {
 		s.printError("could not restore " + shown + ": " + err.Error())
 		return 1
 	}
+	if s.repo == "" {
+		s.findCheckout()
+	}
+	s.recordSync(path)
 	s.println("Restored " + shown + " as it was before " + run.Command + " on " + run.Started.Local().Format("2006-01-02 15:04") + ".")
 	return 0
 }

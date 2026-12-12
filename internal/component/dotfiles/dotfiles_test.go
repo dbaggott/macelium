@@ -2,6 +2,7 @@ package dotfiles
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -9,15 +10,33 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/reconcile"
+	"github.com/dbaggott/macelium/internal/syncrecord"
 )
+
+// editedSinceSynced returns the env of a home where the file rel was edited
+// since it was last synced.
+func editedSinceSynced(t *testing.T, rel string) *component.Env {
+	t.Helper()
+	home := t.TempDir()
+	env := &component.Env{Home: home, StateDir: filepath.Join(home, "state")}
+	componenttest.Write(t, filepath.Join(home, rel), "edited\n")
+	record := syncrecord.Read("")
+	record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: "c", Hash: syncrecord.Of([]byte("synced\n"))})
+	if err := record.Write(env.StateDir); err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
 
 func TestItemsCarryEveryField(t *testing.T) {
 	componenttest.Stub(t, "chezmoi", `[ "$1" != status ] || printf 'MM .zshrc\n A .config/new\n R .chezmoiscripts/run.sh\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'`)
 	repo := t.TempDir()
 	componenttest.Write(t, repo+"/.chezmoiroot", "home\n")
 	source := repo + "/home"
+	env := editedSinceSynced(t, ".zshrc")
+	env.Repo = repo
 	c := New()
-	c.Check(&component.Env{Repo: repo}, false)
+	c.Check(env, false)
 	want := []struct {
 		kind    component.Kind
 		key     string
@@ -41,7 +60,7 @@ func TestItemsCarryEveryField(t *testing.T) {
 	if _, ok := reconcile.Update(items[3]); !items[3].Prompts || ok {
 		t.Errorf("the stale config's restore is left to be asked about on its own: %+v", items[3])
 	}
-	if items[0].Current != "edited since chezmoi last wrote it" || items[0].Declared != "to be changed" {
+	if items[0].Current != "edited since it was last synced" || items[0].Declared != "to be changed" {
 		t.Errorf("item %+v", items[0])
 	}
 }
@@ -117,8 +136,10 @@ func TestKeepingLinesOnThisMacAddsNoLinesTheCompanionHas(t *testing.T) {
 
 func TestFilesCompareWithThoseThatMatchAndAllowIgnoringAFile(t *testing.T) {
 	componenttest.Stub(t, "chezmoi", `case "$1" in status) printf 'MM .zshrc\n D .old\n R run.sh\n' ;; managed) printf '.zshrc\n.vimrc\n' ;; esac`)
+	env := editedSinceSynced(t, ".zshrc")
+	env.Repo = t.TempDir()
 	c := New()
-	c.Check(&component.Env{Repo: t.TempDir()}, false)
+	c.Check(env, false)
 	check := c.Checks()[0]
 	want := map[string]bool{"dotfile:~/.zshrc": false, "dotfile:~/.old": false, "dotfile:~/.vimrc": true}
 	if len(check.Compared) != len(want) || len(check.Jobs) != 1 || check.Jobs[0].ID != "dotfile:~/run.sh" {
