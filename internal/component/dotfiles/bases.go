@@ -46,12 +46,16 @@ func fileHash(path string) (string, bool) {
 }
 
 // syncedVersion returns the contents entry was synced with: those of source,
-// relative to the checkout, in entry's commit, or, with source "", of whichever
-// file there has them. It returns false when none does, or git fails.
+// relative to the checkout, in entry's commit, or, with source "" or one that
+// had other contents there, of whichever file there has them. It returns
+// false when none does, or git fails.
 func syncedVersion(env *component.Env, entry syncrecord.Entry, source string) ([]byte, bool) {
 	if source != "" {
 		data, err := exec.Command("git", "-C", env.Repo, "show", entry.Commit+":"+filepath.ToSlash(source)).Output()
-		return data, err == nil && syncrecord.Of(data) == syncrecord.Contents(entry.Hash)
+		if err == nil && syncrecord.Of(data) == syncrecord.Contents(entry.Hash) {
+			return data, true
+		}
+		// The source was renamed since, as a change of mode renames it.
 	}
 	tree, status := run.Output("git", "-C", env.Repo, "ls-tree", "-r", "--format=%(objecttype) %(objectname)", entry.Commit)
 	if status != 0 {

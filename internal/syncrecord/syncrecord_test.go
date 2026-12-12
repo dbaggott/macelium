@@ -36,6 +36,20 @@ func TestARecordComesBackAsWritten(t *testing.T) {
 	}
 }
 
+// A file whose name holds a newline has no entry, and the rest are kept.
+func TestAPathALineCannotHoldIsNotWritten(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	r := New()
+	r.Set("/home/.zshrc", Entry{Commit: "c1", Hash: "644:aa"})
+	r.Set("/home/a\nb", Entry{Commit: "c1", Hash: "644:bb"})
+	if err := r.Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := Read(dir).Paths(), []string{"/home/.zshrc"}; !slices.Equal(got, want) {
+		t.Errorf("paths %q, want %q", got, want)
+	}
+}
+
 // A record that is absent, or can't be parsed in any part, is empty.
 func TestARecordThatCannotBeReadIsEmpty(t *testing.T) {
 	dir := t.TempDir()

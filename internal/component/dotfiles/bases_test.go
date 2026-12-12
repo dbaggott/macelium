@@ -159,7 +159,7 @@ func TestMergeTellsAnErrorFromAnOverlap(t *testing.T) {
 }
 
 // What was synced is the source in the sync record's commit, or, for a file
-// with no source now, whichever file there has its hash; the temporary file it
+// with no source now or one renamed since, whichever file there has its hash; the temporary file it
 // is written to is private, has the target's name, and goes when removed.
 func TestSyncedFileIsWhatTheRecordedCommitHad(t *testing.T) {
 	tmp, repo := t.TempDir(), t.TempDir()
@@ -172,7 +172,7 @@ func TestSyncedFileIsWhatTheRecordedCommitHad(t *testing.T) {
 	commit(t, repo, "dot_plain", synced+"nine\n")
 	git(t, repo, "rm", "-q", "dot_plain")
 	git(t, repo, "commit", "-q", "-m", "drop")
-	for _, source := range []string{"dot_plain", ""} {
+	for _, source := range []string{"dot_plain", "executable_dot_plain", ""} {
 		path, remove, ok := syncedFile(env, entry, "/home/.plain", source)
 		if !ok {
 			t.Fatalf("source %q: none", source)

@@ -92,6 +92,21 @@ test_sync_record_a_dropped_file_edited_here_shows_its_edits_with_no_default() {
   assert_file .tigrc $'set tab-size = 4\nset line-graphics = utf-8'
 }
 
+# A change of mode here is an edit here (259-D3), which the screen names.
+test_sync_record_a_dropped_file_whose_mode_changed_here_says_so_with_no_default() {
+  two_homes
+  a_removes_tigrc
+  on_b
+  # diff does not pull.
+  git -C "$state" pull -q
+  chmod 600 "$HOME/.tigrc"
+  run_tty '' s -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── ~/.tigrc · no longer in state" "  Its permissions changed on this Mac since it was last synced" "  │ set tab-size = 4" \
+    "    Remove from this Mac  r" "No changes made."
+  assert_not_contains "$out" "❯ Remove from this Mac"
+}
+
 # An ignore is not a sync: the file keeps its entry, so once the other home
 # removes it, it is dropped and ignored, with nothing offered, and dropped once
 # the ignore ends (257-D1).
@@ -204,4 +219,15 @@ test_sync_record_falls_back_without_a_record_and_the_next_apply_rebuilds_it() {
   [[ $(entry_of .merged) == "$(synced_now .merged)" ]] || fail "~/.merged: $(entry_of .merged)"
   [[ $(entry_of .kept) == "$(synced_now .kept)" ]] || fail "~/.kept: $(entry_of .kept)"
   [[ -z $(entry_of .tigrc) ]] || fail "~/.tigrc: $(entry_of .tigrc)"
+}
+
+# A run with nothing to decide writes no record, even where there is none
+# (259-D2).
+test_sync_record_is_not_written_by_a_run_with_nothing_to_decide() {
+  two_homes
+  rm "$(record_file)"
+  run_tty -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "No changes."
+  [[ ! -e $(record_file) ]] || fail "the record was written: $(cat "$(record_file)")"
 }

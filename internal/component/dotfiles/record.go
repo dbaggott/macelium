@@ -36,8 +36,9 @@ func RecordSync(env *component.Env, only ...string) error {
 		if len(only) == 0 {
 			return true
 		}
+		path = paths.Comparable(path, false)
 		for _, o := range only {
-			if path == o || strings.HasPrefix(path, o+"/") {
+			if o = paths.Comparable(o, false); path == o || strings.HasPrefix(path, o+"/") {
 				return true
 			}
 		}

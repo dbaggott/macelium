@@ -104,6 +104,11 @@ func (r *Record) Write(stateDir string) error {
 	var b strings.Builder
 	b.WriteString(header + "\n")
 	for _, path := range r.Paths() {
+		// A line can't hold it, and one that broke would make the whole
+		// record unreadable: the file has no entry instead.
+		if strings.Contains(path, "\n") {
+			continue
+		}
 		e := r.entries[key(path)]
 		b.WriteString(e.Commit + "\t" + e.Hash + "\t" + path + "\n")
 	}

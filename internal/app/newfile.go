@@ -77,6 +77,9 @@ func (s *Session) printDropped(item component.Item) {
 	d, ok := files.DroppedFile(item.Target)
 	switch {
 	case !ok:
+	case d.Compared && len(d.Edits.Lines) == 0:
+		s.println("  " + s.ui().Paint("Its permissions changed on this Mac since it was last synced", ui.Bold+ui.Mac))
+		s.ui().Text(d.Shown, ui.Mac, 0)
 	case d.Compared:
 		s.println("  " + s.ui().Paint("Changed on this Mac since it was last synced", ui.Bold+ui.Mac))
 		s.ui().SideDiff(d.Edits, ui.Mac, 0)
