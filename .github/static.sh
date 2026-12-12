@@ -3,9 +3,9 @@
 #   - gitleaks over the commits in a range (default origin/main..HEAD)
 #   - .tool-versions' Go pin against go.mod's major.minor
 #   - the release scripts' tests, .github/test-release-scripts.sh
-#   - the changelog rules, .github/changelog-check.sh, against CHANGELOG_BASE
-#     (default origin/main) for the commits since, and PR_AUTHOR; with
-#     CHANGELOG_BASE set empty, as on a push to main, the tree alone
+#   - the changelog rules, .github/changelog-check.sh: under GitHub Actions
+#     with no arguments, so it takes a pull request's base and author from the
+#     run; elsewhere against origin/main, for the commits since
 #   - shellcheck over every shell script in the repo
 #   - golangci-lint and gofmt over the Go, its test build's included
 # Needs gitleaks, shellcheck, go, golangci-lint and jq on PATH (exits 2 naming
@@ -55,8 +55,11 @@ echo "== release scripts"
 .github/test-release-scripts.sh || failed+=("release scripts")
 
 echo "== changelog"
-changelog_base=${CHANGELOG_BASE-origin/main}
-.github/changelog-check.sh ${changelog_base:+"$changelog_base" "${PR_AUTHOR:-}"} || failed+=(changelog)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  .github/changelog-check.sh || failed+=(changelog)
+else
+  .github/changelog-check.sh origin/main || failed+=(changelog)
+fi
 
 echo "== shellcheck"
 while IFS= read -r -d '' f; do
