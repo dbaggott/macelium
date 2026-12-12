@@ -128,7 +128,14 @@ func newRoot() *cobra.Command {
 	var notify bool
 	diff := &cobra.Command{
 		Use: "diff", Short: "Show how this Mac differs from the state repo", Args: maxArgs(0),
-		RunE: gated(func(s *app.Session, _ []string) int { return s.Diff(notify) }),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// No one is watching --notify's run: it reports the contract in its
+			// log line and notification instead.
+			if notify {
+				return status(session(cmd).Diff(true))
+			}
+			return gated(func(s *app.Session, _ []string) int { return s.Diff(false) })(cmd, args)
+		},
 	}
 	diff.Flags().BoolVar(&notify, "notify", false, "Print one log line, and post a notification when something needs attention")
 

@@ -1,12 +1,14 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/machine"
 )
 
 // checkTable returns each check that ran, in the order diff prints them:
@@ -142,6 +144,10 @@ func (s *Session) printDiff() {
 func (s *Session) notification() (title, message string) {
 	const notSetUp, checkFailed = "Macelium isn't set up", "Macelium check failed"
 	switch {
+	case errors.As(s.machineRefusal, new(machine.NewerContractError)):
+		return "Macelium needs an upgrade", "This Mac's macelium files need a newer macelium. Run `macelium resolve` to upgrade."
+	case s.machineRefusal != nil:
+		return checkFailed, "~/.config/macelium/contract has an error. Run `macelium diff` to see it."
 	case s.newerContract:
 		return "Macelium needs an upgrade", "The state repo needs a newer macelium. Run `macelium resolve` to upgrade."
 	case s.missingManifest:
@@ -201,8 +207,9 @@ func (s *Session) couldNotCheck() string {
 
 // printLogLine posts the run's notification, if it has one, or clears the
 // notifications already posted when the run found nothing, and prints diff
-// --notify's one line: the result of each check, or of the manifest alone
-// when it was refused, which stops the run before any check.
+// --notify's one line: the result of each check, or of this Mac's contract or
+// the manifest alone when it was refused, which stops the run before any
+// check.
 func (s *Session) printLogLine() {
 	notified, notifyDetail := "no", ""
 	switch title, message := s.notification(); {
@@ -212,10 +219,14 @@ func (s *Session) printLogLine() {
 		notifyDetail = clearNotifications()
 	}
 	line, errors := timestamp(), ""
-	if s.manifestFailed {
+	switch {
+	case s.machineRefusal != nil:
+		line += " mac_contract=error"
+		errors = " mac_contract_error=" + shellQuote(detailLine(s.machineRefusal.Error()))
+	case s.manifestFailed:
 		line += " manifest=error"
 		errors = " manifest_error=" + shellQuote(detailLine(s.repoDetail))
-	} else {
+	default:
 		for _, c := range s.checkTable() {
 			line += " " + c.Name + "=" + string(c.Result)
 			if c.Detail != "" {
@@ -292,8 +303,18 @@ func ansiQuote(s string) string {
 // check unless only the fetch failed, which leaves the next tick due.
 func (s *Session) Diff(notifyMode bool) int {
 	started := time.Now()
-	if notifyMode && !s.checkDue(started) {
-		return 0
+	if notifyMode {
+		if _, err := machine.ReadContract(s.home); err != nil {
+			s.machineRefusal = err
+		}
+		if !s.checkDue(started) {
+			return 0
+		}
+		if s.machineRefusal != nil {
+			s.printLogLine()
+			s.recordCheck(started)
+			return 1
+		}
 	}
 	s.findCheckout()
 	if s.manifestFailed {

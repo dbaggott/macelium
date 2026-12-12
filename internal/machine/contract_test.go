@@ -32,7 +32,7 @@ func knowing(t *testing.T, known int) {
 }
 
 func TestReadContractWithNoFileIsTheBaseContract(t *testing.T) {
-	if got, err := ReadContract(t.TempDir()); got != baseContract || err != nil {
+	if got, err := ReadContract(t.TempDir()); got != BaseContract || err != nil {
 		t.Fatalf("got %d, %v", got, err)
 	}
 }
@@ -134,7 +134,7 @@ func TestWriteFileThatFailsLeavesTheContractRaised(t *testing.T) {
 func TestWriteFileAtTheBaseContractWritesNoContractFile(t *testing.T) {
 	home := t.TempDir()
 	rec := history.New(home, filepath.Join(home, ".local/state/macelium"))
-	if err := WriteFile(rec, "test", history.Asked, home, baseContract, filepath.Join(home, ".config/macelium/ignored"), ""); err != nil {
+	if err := WriteFile(rec, "test", history.Asked, home, BaseContract, filepath.Join(home, ".config/macelium/ignored"), ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(ContractFile(home)); !errors.Is(err, os.ErrNotExist) {

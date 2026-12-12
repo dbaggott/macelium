@@ -23,13 +23,13 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 )
 
-// baseContract is the contract of a machine with no contract file.
-const baseContract = 1
+// BaseContract is the contract of a machine with no contract file.
+const BaseContract = 1
 
 // KnownContract is the newest contract this macelium reads and writes. The
 // test build takes a newer one from MACELIUM_HARNESS_MACHINE_CONTRACT, and the
 // tests set one, to exercise what a newer contract's writer does.
-var KnownContract = baseContract
+var KnownContract = BaseContract
 
 // ContractFile returns the path of the file declaring the contract.
 func ContractFile(home string) string {
@@ -43,13 +43,13 @@ type NewerContractError struct{ msg string }
 func (e NewerContractError) Error() string { return e.msg }
 
 // ReadContract returns the contract this machine's files are written to:
-// baseContract with no contract file, or why it can't be read, a
+// BaseContract with no contract file, or why it can't be read, a
 // NewerContractError when it is newer than KnownContract.
 func ReadContract(home string) (int, error) {
 	path := ContractFile(home)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return baseContract, nil
+		return BaseContract, nil
 	}
 	shown := component.Tilde(home, path)
 	if err != nil {

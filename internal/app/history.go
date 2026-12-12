@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -284,12 +285,18 @@ func (s *Session) restore(args []string) int {
 }
 
 // refuseLowerContract returns why the copy can't be put back at path when
-// path is the file declaring this Mac's contract: a copy declaring a lower
-// contract than the file does now, since nothing macelium does lowers it, or
-// one declaring none this macelium reads.
+// the file declaring this Mac's contract is path or inside it: a copy that
+// would leave a lower contract than the file declares now, since nothing
+// macelium does lowers it, or one declaring none this macelium reads. A copy
+// of a folder without the file declares the base contract, as a Mac does.
 func (s *Session) refuseLowerContract(copy, path string) error {
 	file := machine.ContractFile(s.home)
-	if lands, err := s.history.LandsOn(file); err != nil || lands != path {
+	lands, err := s.history.LandsOn(file)
+	if err != nil {
+		return err
+	}
+	inside, ok := strings.CutPrefix(lands, path)
+	if !ok || inside != "" && !strings.HasPrefix(inside, "/") {
 		return nil
 	}
 	shown := s.tilde(file)
@@ -297,16 +304,18 @@ func (s *Session) refuseLowerContract(copy, path string) error {
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(copy)
-	if err != nil {
-		return err
-	}
-	restored, err := machine.ParseContract(shown+"'s copy", data)
-	if err != nil {
+	restored := machine.BaseContract
+	data, err := os.ReadFile(copy + inside)
+	switch {
+	case err == nil:
+		if restored, err = machine.ParseContract(shown+"'s copy", data); err != nil {
+			return err
+		}
+	case !errors.Is(err, fs.ErrNotExist) || inside == "":
 		return err
 	}
 	if restored < current {
-		return fmt.Errorf("%s can't go back to Mac contract %d: this Mac's files are written to contract %d.", shown, restored, current)
+		return fmt.Errorf("%s can't go back to Mac contract %d: this Mac's files are written to contract %d", shown, restored, current)
 	}
 	return nil
 }

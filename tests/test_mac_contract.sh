@@ -34,7 +34,7 @@ test_mac_contract_newer_stops_each_command_without_a_terminal_and_changes_nothin
   local before command name args
   before=$(mac_now)
   # Each a command's name, then a colon and its arguments.
-  for command in diff:--notify diff: resolve: setup: setup:example/state config: "config get:schedule" \
+  for command in diff: resolve: setup: setup:example/state config: "config get:schedule" \
     "config set:schedule every 2h" "config unset:schedule" "config ignored:" "config catalog:" \
     "config catalog:add ~/.foo" "history local:" "history local:~/.edited" "history restore:~/.edited"; do
     name=${command%%:*} args=${command#*:}
@@ -48,6 +48,25 @@ test_mac_contract_newer_stops_each_command_without_a_terminal_and_changes_nothin
     [[ ! -s $STUB_LOG ]] || fail "$command ran: $(cat "$STUB_LOG")"
   done
   [[ $(mac_now) == "$before" ]] || fail "files changed: $(diff <(printf '%s\n' "$before") <(mac_now))"
+}
+
+test_mac_contract_newer_has_diff_notify_log_it_and_notify_once_per_due_check() {
+  make_state macelium.conf $'contract 1\n'
+  mac_contract $'contract 2\n'
+  # A schedule it can't read: the default's due check still holds.
+  printf 'schedule every 1m\n' >"$HOME/.config/macelium/config"
+  run_due_notify
+  assert_status 1
+  assert_contains "$out" " mac_contract=error notified=yes mac_contract_error="
+  assert_contains "$out" "upgrade\\ macelium"
+  assert_not_contains "$out" "config_error"
+  if grep -v '^osascript ' "$STUB_LOG" | grep -q .; then
+    fail "ran a check: $(cat "$STUB_LOG")"
+  fi
+  [[ -s $HOME/.local/state/macelium/last-check ]] || fail "recorded no check"
+  run diff --notify
+  assert_status 0
+  [[ ! -s $out ]] || fail "printed: $(cat "$out")"
 }
 
 test_mac_contract_newer_offers_the_upgrade_on_a_terminal_then_runs_the_same_command() {
@@ -113,7 +132,7 @@ test_mac_contract_restore_never_lowers_it() {
   printf 'contract 1\n' >"$(replaced)/2026-12-08-153012/files/.config/macelium/contract"
   run history restore "~/.config/macelium/contract"
   assert_status 1
-  [[ $(cat "$err") == "macelium history restore: ~/.config/macelium/contract can't go back to Mac contract 1: this Mac's files are written to contract 2." ]] ||
+  [[ $(cat "$err") == "macelium history restore: ~/.config/macelium/contract can't go back to Mac contract 1: this Mac's files are written to contract 2" ]] ||
     fail "printed: $(cat "$err")"
   [[ $(cat "$(contract_file)") == "contract 2" ]] || fail "the contract file: $(cat "$(contract_file)")"
 
@@ -122,6 +141,20 @@ test_mac_contract_restore_never_lowers_it() {
   run history restore "~/.config/macelium/contract"
   assert_status 0
   [[ $(cat "$(contract_file)") == $'# kept\ncontract 2' ]] || fail "the contract file: $(cat "$(contract_file)")"
+}
+
+test_mac_contract_restore_of_a_folder_holding_it_never_lowers_it() {
+  export MACELIUM_HARNESS_MACHINE_CONTRACT=2
+  make_state macelium.conf $'contract 1\n'
+  mac_contract $'contract 2\n'
+  past_run 2026-12-08-153012 resolve "[$(changed .config replace asked true)]"
+  local copy
+  copy=$(replaced)/2026-12-08-153012/files/.config
+  rm "$copy" && mkdir -p "$copy/macelium" && printf 'x\n' >"$copy/macelium/config"
+  run history restore "~/.config"
+  assert_status 1
+  assert_contains "$err" "~/.config/macelium/contract can't go back to Mac contract 1: this Mac's files are written to contract 2"
+  [[ $(cat "$(contract_file)") == "contract 2" ]] || fail "the contract file: $(cat "$(contract_file)")"
 }
 
 # Each contract's fixture, read by this build.

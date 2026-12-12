@@ -51,6 +51,9 @@ type Session struct {
 	// repoName is stateRepoName's answer, once it has been worked out.
 	repoName                                       string
 	manifestFailed, newerContract, missingManifest bool
+	// machineRefusal is why diff --notify's run can't read this Mac's own
+	// files, for its log line and notification.
+	machineRefusal error
 	// shared is the state repo's settings for every Mac, once read
 	// (sharedSettings).
 	shared *sharedLayer
