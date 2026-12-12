@@ -41,7 +41,7 @@ test_diff_reports_an_unlisted_store_app_and_extension_as_the_service_does() {
   assert_status 2
   assert_order "$out" "── Homebrew ─" "App Store app Example App" "VS Code extension me.extension"
   service_path
-  run_due_notify
+  run_due_check
   assert_status 2
   assert_contains "$STUB_LOG" "2 Homebrew items differ."$'\nRun'
 }

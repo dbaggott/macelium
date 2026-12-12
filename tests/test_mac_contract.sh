@@ -53,12 +53,12 @@ test_mac_contract_newer_stops_each_command_without_a_terminal_and_changes_nothin
   [[ $(mac_now) == "$before" ]] || fail "files changed: $(diff <(printf '%s\n' "$before") <(mac_now))"
 }
 
-test_mac_contract_newer_has_diff_notify_log_it_and_notify_once_per_due_check() {
+test_mac_contract_newer_has_the_scheduled_check_log_it_and_notify_once_per_due_check() {
   make_state macelium.conf $'contract 1\n'
   mac_contract $'contract 3\n'
   # A schedule it can't read: the default's due check still holds.
   printf 'schedule every 1m\n' >"$HOME/.config/macelium/config"
-  run_due_notify
+  run_due_check
   assert_status 1
   assert_contains "$out" " mac_contract=error notified=yes mac_contract_error="
   assert_contains "$out" "upgrade\\ macelium"
@@ -67,7 +67,7 @@ test_mac_contract_newer_has_diff_notify_log_it_and_notify_once_per_due_check() {
     fail "ran a check: $(cat "$STUB_LOG")"
   fi
   [[ -s $HOME/.local/state/macelium/last-check ]] || fail "recorded no check"
-  run diff --notify
+  run scheduled-check
   assert_status 0
   [[ ! -s $out ]] || fail "printed: $(cat "$out")"
 }

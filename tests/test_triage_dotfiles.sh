@@ -236,8 +236,8 @@ test_triage_dotfiles_a_check_saves_no_base_and_removes_those_saved_before() {
   assert_contains "$out" "this Mac +1 −1 · state +1 −1"
   [[ ! -e $HOME/$bases ]] || fail "dotfile-bases/ is still there"
   [[ -z $(find "$sandbox/tmp" -name 'macelium-base-*') ]] || fail "a temporary base is left: $(find "$sandbox/tmp")"
-  TMPDIR=$sandbox/tmp run_due_notify
-  [[ ! -e $HOME/$bases ]] || fail "diff --notify saved a base"
+  TMPDIR=$sandbox/tmp run_due_check
+  [[ ! -e $HOME/$bases ]] || fail "scheduled-check saved a base"
 }
 
 test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {

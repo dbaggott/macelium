@@ -76,7 +76,7 @@ test_with_spinner_cuts_its_line_to_the_terminal_width_and_turns_in_place() {
 }
 
 # A newer macelium: diff off a terminal names it first, asking nothing;
-# diff --notify leaves it out.
+# scheduled-check leaves it out.
 test_diff_names_a_newer_macelium_first() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_SELF_OUTDATED='0.21.0 0.99.0' STUB_BREW_OUTDATED='Formula hello'
@@ -94,7 +94,7 @@ test_diff_names_a_newer_macelium_first() {
   [[ $(head -n 1 "$out") == "macelium 0.21.0 → 0.99.0 available, pinned; consider upgrading" ]] || fail "not named first, pinned"
 
   : >"$STUB_LOG"
-  run_due_notify
+  run_due_check
   assert_not_contains "$out" "→ 0.99.0"
   assert_not_contains "$STUB_LOG" "brew update"
   assert_not_contains "$STUB_LOG" "brew outdated"

@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets sandbox, out, harness, tool and state
-# Macelium.app, which posts the notifications: diff --notify posting through
+# Macelium.app, which posts the notifications: scheduled-check posting through
 # it, setup and resolve asking macOS to allow it, and the line saying it is off.
 
 asking="macOS is asking whether to allow notifications from Macelium. Click Allow to hear about drift."
@@ -17,10 +17,10 @@ install_keg() {
   tool=$sandbox/bin/macelium
 }
 
-# Runs diff --notify on a manifest error, which it notifies about.
+# Runs scheduled-check on a manifest error, which it notifies about.
 notify_of_an_error() {
   make_state macelium.conf $'contract 1\nbrewfiel Brewfile\n'
-  run_due_notify
+  run_due_check
   assert_status 1
   assert_not_contains "$STUB_LOG" "open "
   assert_not_contains "$STUB_LOG" "notifier request"
@@ -90,7 +90,7 @@ test_notifier_and_osascript_failing_logs_both() {
 test_notifier_clears_when_the_check_finds_nothing() {
   install_keg allowed
   make_state macelium.conf $'contract 1\n'
-  run_due_notify
+  run_due_check
   assert_status 0
   assert_contains "$out" " notified=no"
   assert_not_contains "$out" "notify_error="
@@ -101,7 +101,7 @@ test_notifier_failing_to_clear_logs_why() {
   install_keg allowed
   export STUB_NOTIFIER_FAILS=clear
   make_state macelium.conf $'contract 1\n'
-  run_due_notify
+  run_due_check
   assert_status 0
   assert_contains "$out" " notified=no notify_error=\\\`Macelium.app\\ clear\\\`\\ exited\\ 1:\\ stub\\ notifier\\ failure"
 }
@@ -110,7 +110,7 @@ test_notifier_does_not_clear_when_only_the_fetch_failed() {
   install_keg allowed
   make_state macelium.conf $'contract 1\n'
   rm -rf "$sandbox/state.git"
-  run_due_notify
+  run_due_check
   assert_contains "$out" " behind=error "
   assert_contains "$out" " notified=no"
   assert_not_contains "$STUB_LOG" "notifier"

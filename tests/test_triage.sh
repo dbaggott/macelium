@@ -281,13 +281,13 @@ test_triage_commits_nothing_on_a_secret_and_changes_nothing_on_this_mac() {
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
-# R23: diff --notify writes nothing macelium writes but the remote-tracking
+# R23: scheduled-check writes nothing macelium writes but the remote-tracking
 # refs its fetch updates and the state directory's last-check, the time of
 # the last check, which only its own schedule reads, and its lock, which every
 # run that fetches or writes takes: not the state repo's
 # working tree, index, local branches, HEAD, config or hooks, any of this Mac's own files
 # file, the rest of the state directory or the resolve log.
-test_diff_notify_changes_nothing_macelium_writes() {
+test_scheduled_check_changes_nothing_macelium_writes() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n' \
     macos.sh $'setting com.example.notify greeting string hello\n' \
     apps/one/after-apply $'echo ran\n'
@@ -327,7 +327,7 @@ test_diff_notify_changes_nothing_macelium_writes() {
   }
   local before
   before=$(snapshot)
-  run diff --notify
+  run scheduled-check
   assert_status 2
   assert_contains "$out" " guard=drift notified="
   local check

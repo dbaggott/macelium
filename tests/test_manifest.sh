@@ -78,7 +78,7 @@ test_default_parts_are_read() {
 
 test_notify_on_a_refused_manifest_logs_and_notifies_and_checks_nothing() {
   make_state macelium.conf $'contract 4\n'
-  run_due_notify
+  run_due_check
   assert_status 1
   assert_contains "$out" "manifest=error notified=yes manifest_error="
   assert_contains "$out" "upgrade\\ macelium"
@@ -95,7 +95,7 @@ test_an_unreadable_manifest_is_reported_with_the_read_error() {
   assert_contains "$err" "macelium diff: open $state/macelium.conf: permission denied"
   assert_not_contains "$err" "no macelium.conf"
 
-  run_due_notify
+  run_due_check
   assert_status 1
   assert_contains "$out" "manifest=error notified=yes manifest_error=open"
   assert_contains "$STUB_LOG" "Macelium check failed The state repo's macelium.conf has an error."

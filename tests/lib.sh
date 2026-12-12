@@ -111,11 +111,11 @@ run() {
   status=$?
 }
 
-# Runs diff --notify as run does, with no record of a last check, so a check
+# Runs scheduled-check as run does, with no record of a last check, so a check
 # is due whatever the schedule.
-run_due_notify() {
+run_due_check() {
   rm -f "$HOME/.local/state/macelium/last-check"
-  run diff --notify
+  run scheduled-check
 }
 
 # Takes --after and a prompt's text, optionally, then the answers to give, a

@@ -61,9 +61,9 @@ type Session struct {
 	// commands that run the phases but the scheduled check, which show a
 	// phase's messages as they are raised. A warning raised while a spinner
 	// turns is held until the spinner stops, a warning's lines each.
-	watched bool
-	spinning      bool
-	heldWarnings  [][]string
+	watched      bool
+	spinning     bool
+	heldWarnings [][]string
 	// public is whether the state repo is public, once asked (isPublic).
 	public *bool
 
