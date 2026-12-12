@@ -302,7 +302,7 @@ test_history_days_deletes_no_copy_when_this_macs_history_days_line_is_bad() {
 }
 
 test_history_restore_deletes_no_copy_when_the_state_repos_history_days_cannot_be_read() {
-  make_state macelium.conf $'contract 3\nhistory-days 400\n'
+  make_state macelium.conf $'contract 4\nhistory-days 400\n'
   chezmoi_config "$state"
   local old
   old=$(days_ago 200)

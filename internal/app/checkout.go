@@ -33,7 +33,7 @@ import (
 // manifestDeclarations holds the declarations each contract takes, by
 // contract.
 var manifestDeclarations = map[int][]string{
-	baseContract:   pathDeclarations,
+	baseContract:             pathDeclarations,
 	sharedContract:           append(slices.Clone(pathDeclarations), SettingKeys()...),
 	dotfiles.PatternContract: append(slices.Clone(pathDeclarations), SettingKeys()...),
 }

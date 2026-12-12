@@ -13,9 +13,9 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
-	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/component/mise"
 	"github.com/dbaggott/macelium/internal/component/repo"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/ui"
@@ -124,7 +124,7 @@ func (s *Session) printCatalog(argv []string) int {
 	if s.repo == "" {
 		s.println(intro)
 	} else {
-		s.println(intro + " Add to it, or remove what you added, with:")
+		s.println(intro + "\nAdd to it, or remove what you added, with:")
 		s.println(s.ui().Paint("  macelium config catalog add|remove <path or pattern>", ui.Dim))
 	}
 	if added := list.Added(); len(added) > 0 {

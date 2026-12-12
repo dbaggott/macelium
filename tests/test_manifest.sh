@@ -3,11 +3,11 @@
 # declare, and a part it names that is missing is skipped.
 
 test_newer_contract_asks_for_an_upgrade_and_runs_nothing() {
-  make_state macelium.conf $'contract 3\nsomething_newer yes\n' \
+  make_state macelium.conf $'contract 4\nsomething_newer yes\n' \
     Brewfile $'brew "hello"\n'
   run diff
   assert_status 1
-  assert_contains "$err" "is written to contract 3, and this macelium reads contract 2: upgrade macelium"
+  assert_contains "$err" "is written to contract 4, and this macelium reads contract 3: upgrade macelium"
   assert_not_contains "$err" "holds more than declarations"
 
   run_tty -- "$harness" __bootstrap "$state"
@@ -77,7 +77,7 @@ test_default_parts_are_read() {
 }
 
 test_notify_on_a_refused_manifest_logs_and_notifies_and_checks_nothing() {
-  make_state macelium.conf $'contract 3\n'
+  make_state macelium.conf $'contract 4\n'
   run_due_notify
   assert_status 1
   assert_contains "$out" "manifest=error notified=yes manifest_error="

@@ -115,7 +115,9 @@ func (l UserList) String() string {
 // NeedsPatterns reports whether the list has a line that only PatternContract
 // reads: a pattern, an exclusion, or a path with a character a pattern escapes.
 func (l UserList) NeedsPatterns() bool {
-	return slices.ContainsFunc(l, func(line Line) bool { return line.Exclude || line.Path != literal(line.Path) })
+	return slices.ContainsFunc(l, func(line Line) bool {
+		return line.Exclude || line.IsPattern() || line.Path != literal(line.Path)
+	})
 }
 
 // Index returns the index of the line for path, from the home directory as a
