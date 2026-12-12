@@ -420,7 +420,7 @@ test_resolve_with_a_failed_check_reports_it_and_stops_before_any_section() {
   assert_order "$out" "stopped: couldn't check Apps" "  \`apps/one/check\` exited 1:" "  broken" \
     "Nothing was changed. Run \`macelium resolve\` again once that's fixed."
   assert_not_contains "$out" "── Files"
-  assert_not_contains "$out" "file differs"
+  assert_contains "$out" "Couldn't check Apps. 1 file differs."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 

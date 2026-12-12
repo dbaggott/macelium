@@ -152,9 +152,9 @@ test_guard_reports_each_change_to_a_hook_and_resolve_reinstalls_it() {
     assert_status 2
     # resolve installs a hook it asks nothing about without asking.
     if ((${#answers[@]} == 1)); then
-      assert_order "$out" "── Installed without asking (1)" "1.   pre-push hook   $want" "1 guard hook "
+      assert_order "$out" "1 guard hook " "── Installed without asking (1)" "1.   pre-push hook   $want"
     else
-      assert_order "$out" "── Guard hooks ─" "1.   pre-push hook   $want" "1 guard hook "
+      assert_order "$out" "1 guard hook " "── Guard hooks ─" "1.   pre-push hook   $want"
     fi
     run_due_notify
     assert_contains "$out" " guard=drift notified="
