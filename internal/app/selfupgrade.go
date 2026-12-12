@@ -272,7 +272,7 @@ func (s *Session) upgradeSelf(u component.SelfUpgrader, argv []string) {
 	// The exec releases macelium's lock, whose descriptor closes on exec, and
 	// the upgraded run takes it as its own, so it must not read itself as
 	// started by the holder.
-	os.Unsetenv(runlock.HolderVar)
+	_ = os.Unsetenv(runlock.HolderVar)
 	err := syscall.Exec(upgraded, append([]string{upgraded}, argv...), os.Environ())
 	s.printStopped("could not run the upgraded macelium: " + err.Error())
 }

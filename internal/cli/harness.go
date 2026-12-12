@@ -12,6 +12,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/app"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/runlock"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -62,6 +63,24 @@ func init() {
 				return status(app.HarnessBootstrap(Version, args[0]))
 			},
 		}
-		return []*cobra.Command{banner, step, spinner, installGuard, bootstrap}
+		// A stand-in for a run holding macelium's lock: it takes it as
+		// <command>, says so, and holds it until <release> exists, which ends
+		// it normally, or for a minute at most.
+		holdLock := &cobra.Command{
+			Use: "__hold-lock <command> <release>", Hidden: true, Args: cobra.ExactArgs(2),
+			RunE: func(cmd *cobra.Command, args []string) error {
+				if err := runlock.Take(os.Getenv("HOME"), args[0], func(runlock.Holder, bool) bool { return true }); err != nil {
+					return err
+				}
+				fmt.Println("held")
+				for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+					if _, err := os.Stat(args[1]); err == nil {
+						return nil
+					}
+				}
+				return exitCode(1)
+			},
+		}
+		return []*cobra.Command{banner, step, spinner, installGuard, bootstrap, holdLock}
 	}
 }

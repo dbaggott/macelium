@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/brew"
@@ -191,5 +192,15 @@ func TestUpgradeNamesKeepATapOnlyWhenShortNamesClash(t *testing.T) {
 	want := []string{"stripe", "a/tap/foo", "b/tap/foo", "zen"}
 	if !slices.Equal(got, want) {
 		t.Errorf("upgradeNames = %q, want %q", got, want)
+	}
+}
+
+func TestClockGivesTheDateOnlyWhenItIsNotToday(t *testing.T) {
+	now := time.Date(2026, 12, 11, 17, 30, 0, 0, time.Local)
+	if got := clock(time.Date(2026, 12, 11, 10, 2, 0, 0, time.Local), now); got != "10:02" {
+		t.Errorf("today: %q", got)
+	}
+	if got := clock(time.Date(2026, 12, 10, 23, 59, 0, 0, time.Local), now); got != "Dec 10 23:59" {
+		t.Errorf("yesterday: %q", got)
 	}
 }

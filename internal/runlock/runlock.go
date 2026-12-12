@@ -28,45 +28,42 @@ type Holder struct {
 // File returns the lock's file under the home folder home.
 func File(home string) string { return filepath.Join(home, ".local/state/macelium/lock") }
 
-// held is the lock's file while this process holds it. The lock is an flock
-// on it, which the OS releases when the descriptor closes: at the process's
-// end, or at an exec, since os.OpenFile opens it close-on-exec. Kept here so
-// that the file's finalizer never closes it.
-var held *os.File
-
 // Take takes the lock for the run of command, which then holds it until the
 // process ends or execs, and passes its process ID to the processes it starts
 // in HolderVar. When another run holds it, Take calls wait with what that run
 // says of itself, known false when it says nothing readable, and blocks until
 // the lock is free if wait returns true. Otherwise it returns ErrHeld.
+//
+// The lock is an flock on the lock's file, which the OS releases when its
+// descriptor closes: at the process's end, or at an exec, since it is opened
+// close-on-exec. The descriptor is a bare one, which no finalizer closes.
 func Take(home, command string, wait func(h Holder, known bool) bool) error {
 	path := File(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CREAT|syscall.O_CLOEXEC, 0o644)
 	if err != nil {
-		return err
+		return &os.PathError{Op: "open", Path: path, Err: err}
 	}
-	err = flock(f, syscall.LOCK_EX|syscall.LOCK_NB)
+	err = flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		h, known := Read(home)
 		if !wait(h, known) {
-			f.Close()
+			_ = syscall.Close(fd)
 			return ErrHeld
 		}
-		err = flock(f, syscall.LOCK_EX)
+		err = flock(fd, syscall.LOCK_EX)
 	}
 	if err != nil {
-		f.Close()
-		return err
+		_ = syscall.Close(fd)
+		return &os.PathError{Op: "flock", Path: path, Err: err}
 	}
-	held = f
 	me := Holder{Command: command, PID: os.Getpid(), Started: time.Now()}
 	// What it says of itself is for display only, so a failure to write it
 	// leaves the lock held.
-	if f.Truncate(0) == nil {
-		_, _ = f.WriteAt([]byte(fmt.Sprintf("%s\n%d\n%s\n", me.Command, me.PID, me.Started.Format(time.RFC3339))), 0)
+	if syscall.Ftruncate(fd, 0) == nil {
+		_, _ = syscall.Pwrite(fd, []byte(fmt.Sprintf("%s\n%d\n%s\n", me.Command, me.PID, me.Started.Format(time.RFC3339))), 0)
 	}
 	return os.Setenv(HolderVar, strconv.Itoa(me.PID))
 }
@@ -76,9 +73,9 @@ func Take(home, command string, wait func(h Holder, known bool) bool) error {
 var ErrHeld = errors.New("another macelium run holds the lock")
 
 // flock is syscall.Flock, tried again when a signal interrupts it.
-func flock(f *os.File, how int) error {
+func flock(fd, how int) error {
 	for {
-		err := syscall.Flock(int(f.Fd()), how)
+		err := syscall.Flock(fd, how)
 		if !errors.Is(err, syscall.EINTR) {
 			return err
 		}
