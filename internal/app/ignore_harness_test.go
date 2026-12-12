@@ -152,14 +152,18 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	}
 }
 
+// Skipping every item passes on decisions with none decided, and declining
+// the go-ahead stops the run: neither records anything.
 func TestSkippingOrDecliningTheGoAheadRecordsNothing(t *testing.T) {
 	for _, answers := range [][]string{{"s"}, {"i", "n"}} {
 		s, out := ignoreSession(t, newApp("One"))
 		menuAnswers(s, out, answers...)
-		if _, status, ok := reconciled(s); ok || status != 0 {
-			t.Errorf("%v: status %d, ok %v\n%s", answers, status, ok, out)
+		decisions, status, ok := reconciled(s)
+		skipped := answers[0] == "s"
+		if ok != skipped || status != 0 || slices.ContainsFunc(decisions, decided) {
+			t.Errorf("%v: status %d, ok %v, decisions %+v\n%s", answers, status, ok, decisions, out)
 		}
-		if !strings.Contains(out.String(), "No changes made.") {
+		if !skipped && !strings.Contains(out.String(), "No changes made.") {
 			t.Errorf("%v:\n%s", answers, out)
 		}
 		if _, err := os.Stat(ignored.File(s.home)); err == nil {

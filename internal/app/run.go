@@ -81,22 +81,20 @@ type stop struct {
 }
 
 // stopLine is a line a stop ends the run with: text, to where its kind
-// says, or for a recap, the warnings as the stop found them.
+// says.
 type stopLine struct {
-	kind     lineKind
-	text     string
-	warnings []string
+	kind lineKind
+	text string
 }
 
-// lineKind is what a stop's line is: text to stdout or stderr, a rule titled
-// text, or a recap of the warnings.
+// lineKind is what a stop's line is: text to stdout or stderr, or a rule
+// titled text.
 type lineKind int
 
 const (
 	toOut lineKind = iota
 	toErr
 	rule
-	recap
 )
 
 // newRun starts a run of the session's command.
@@ -126,9 +124,14 @@ func outLines(lines ...string) []stopLine {
 
 func errLine(text string) stopLine { return stopLine{kind: toErr, text: text} }
 
-// recapLine is a stop's line for the warnings so far.
-func (r *Run) recapLine() stopLine {
-	return stopLine{kind: recap, warnings: slices.Clone(r.warnings)}
+// printStop ends a run that stopped, if it did, with the recap of its
+// warnings, then the lines of its stop.
+func (r *Run) printStop() {
+	if r.stop == nil {
+		return
+	}
+	r.printWarnings()
+	r.printStopLines()
 }
 
 // printStopLines prints the lines of the run's stop, if it stopped.
@@ -138,8 +141,6 @@ func (r *Run) printStopLines() {
 	}
 	for _, l := range r.stop.lines {
 		switch l.kind {
-		case recap:
-			writeWarnings(r.Err, l.warnings)
 		case toErr:
 			fmt.Fprintln(r.Err, l.text)
 		case rule:
@@ -161,11 +162,29 @@ func writeWarnings(w io.Writer, warnings []string) {
 	}
 }
 
-// finished reports whether the run went on to its end with no stop: the
-// decisions were applied, or Compare found nothing differs.
-func (r *Run) finished() bool {
-	return r.applied || r.checked && r.differences == nil
+// chosen is what Reconcile's result came to: nothing to decide, every item
+// skipped, or something decided.
+type chosen int
+
+const (
+	nothingToDecide chosen = iota
+	nothingChosen
+	changesChosen
+)
+
+// chosen tells apart the endings of a run whose decisions were applied.
+func (r *Run) chosen() chosen {
+	switch {
+	case len(*r.decisions) == 0:
+		return nothingToDecide
+	case !slices.ContainsFunc(*r.decisions, decided):
+		return nothingChosen
+	}
+	return changesChosen
 }
+
+// decided reports whether d is decided, which a skipped item is not.
+func decided(d component.Decision) bool { return !d.Undecided() }
 
 // unexplained is a run that ends with a phase's result absent and no stop
 // recorded for it, which every phase that leaves its result absent records.
@@ -175,7 +194,7 @@ func unexplained(command string) {
 
 // ended is how a command outside the phases ends, given its status: with the
 // lines of its stop, if a question it asked stopped it, and that stop's exit
-// status.
+// status. Such a command prints its warnings itself, so its stop recaps none.
 func (r *Run) ended(status int) int {
 	if r.stop == nil {
 		return status

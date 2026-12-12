@@ -1018,11 +1018,18 @@ func (u *setup) clonePath() string {
 // git URL, and the path, or neither, for the guided form: its list of
 // phases. The repo is one NamesStateRepo takes.
 func (s *Session) Setup(args []string) int {
-	u := &setup{Run: s.newRun()}
+	u := s.newSetup()
 	u.argv = append([]string{"setup"}, args...)
 	u.preFlight()
 	u.findStateRepo(args)
 	return setUpFrom(u)
+}
+
+// newSetup starts a run of setup, which shows each warning as it is raised.
+func (s *Session) newSetup() *setup {
+	u := &setup{Run: s.newRun()}
+	u.showsWarnings = true
+	return u
 }
 
 // setUpFromCheckout is setup's list of phases from the checkout it found on.
@@ -1151,22 +1158,33 @@ func (u *setup) finish() int {
 	return status
 }
 
-// ending prints setup's closing lines and returns its exit status.
+// ending prints setup's closing lines, with the recap of the warnings, and
+// returns its exit status.
 func (u *setup) ending() int {
-	u.printStopLines()
+	u.printStop()
 	switch {
 	case u.stopping() && u.stop.quit && u.connected:
-		u.println("This Mac is connected to " + u.stateRepoName() + ". Run `macelium resolve` to go on.")
-		if u.failedSteps() > 0 {
-			return 1
-		}
-		return u.stop.status
+		return u.goOnWithResolve(u.stop.status)
 	case u.stopping():
 		return u.stop.status
-	case !u.finished():
+	case !u.applied:
 		unexplained(u.Sub)
+	case u.chosen() == nothingChosen:
+		u.printWarnings()
+		u.printNothingChosen()
+		return u.goOnWithResolve(0)
 	}
 	return u.finishSetup()
+}
+
+// goOnWithResolve ends a run that connected this Mac and chose nothing to
+// change, with status unless a step failed.
+func (u *setup) goOnWithResolve(status int) int {
+	u.println("This Mac is connected to " + u.stateRepoName() + ". Run `macelium resolve` to go on.")
+	if u.failedSteps() > 0 {
+		return 1
+	}
+	return status
 }
 
 // finishSetup lists the manual steps and says how setup ended. A drift check

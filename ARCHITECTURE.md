@@ -1,8 +1,9 @@
 # Architecture
 
 How a run of `setup`, `diff` or `resolve` is put together, in
-`internal/app`. A change to how a run flows follows the principles below, or
-changes them in the same PR.
+`internal/app`. A change to how a run flows follows the principles below. A
+change to a principle needs the operator's sign-off, recorded in the issue or
+PR that makes it.
 
 ## A run is a list of phases
 
@@ -53,42 +54,64 @@ and no stop recorded panics (`unexplained`), since Finish could not say why.
 `diff` (`Session.Diff`):
 
 1. PreFlight, `diffPreFlight`
-2. Its fetch, `fetch`, in place of Connect: it writes nothing, so it connects
-   nothing.
+2. Connect, `connect(readOnlyConnection)`
 3. Inspect, `inspect`
-4. Finish, `finishDiff`, which prints every difference, since `diff` has no
+4. Compare, `compare`
+5. Finish, `finishDiff`, which prints every difference, since `diff` has no
    Reconcile to show them in.
+
+`diff` writes none of the user's setup and files. It may fetch, fast-forward
+the checkout, and write macelium's own state. Other than in Homebrew's
+upgrades, it finds what `resolve` finds.
 
 `diff --notify` (`Session.DiffNotify`), the background check no one watches:
 its PreFlight, `notifyPreFlight`, Inspect with the fetch beside it,
 `checkUnattended`, and Finish, `finishNotify`, which prints one log line.
+Unlike `diff`, it neither fast-forwards the checkout nor runs Compare, so it
+can miss what `diff` finds: https://github.com/dbaggott/macelium/issues/284
+runs it through `diff`'s phases.
 
 ## The phases
 
 | Phase | Input | Result | Asks | Changes |
 |---|---|---|---|---|
 | PreFlight | the command line | the checkout (`diff`, `resolve`), or `ready` (`setup`) | whether to upgrade macelium | macelium, after its question; `resolve` prunes the history's old copies |
-| Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to pull, to regenerate a stale chezmoi config, to upgrade macelium | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check |
+| Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to pull, to regenerate a stale chezmoi config, to upgrade macelium; on a read-only connection, only whether to upgrade macelium | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check; on a read-only connection, only the checkout's fast-forward |
 | Inspect | `current` | `checked` | nothing | nothing |
-| Compare | `checked` | `differences` | nothing | nothing |
-| Reconcile | `differences` | `decisions`, given the go-ahead | a choice for each item, and the go-ahead | nothing |
-| Apply | `decisions` | `applied` | an edit by hand, where a choice can't be written line by line | the state repo, pushed, then this Mac |
+| Compare | `checked` | `differences`, with the checks that failed | nothing | nothing |
+| Reconcile | `differences` | `decisions`, given the go-ahead where any is decided | a choice for each item, and the go-ahead | nothing |
+| Apply | `decisions` | `applied` | an edit by hand, where a choice can't be written line by line | the state repo, pushed, then this Mac, and the sync record |
 | Finish | the whole run | the exit status | whether to allow notifications | `setup`'s drift check, when it could not start before; the run's record |
 
 Connect's input is the checkout, and what the command gives it: a
 `newConnection` (`setup`) connects this Mac to the checkout, and may sign in
 to GitHub where git can't push; an `existingConnection` (`resolve`) is this
-Mac's connection to it already. Its steps run in this order, each deciding
-from what it finds: reach the repo; settle the changes never committed;
-connect this Mac, on a new connection (`connectThisMac`: the FileVault note,
-the state repo's `init_notes`, chezmoi's config, the guard hooks, the drift
-check); settle the commits never pushed; pull; offer a newer macelium, unless
-PreFlight settled that; offer to regenerate a stale chezmoi config.
+Mac's connection to it already; a `readOnlyConnection` (`diff`) is that
+connection, only read. Its steps run in this order, each deciding from what
+it finds and what it was given: reach the repo (read-only, by fetching
+alone); settle the changes never committed (not read-only); connect this
+Mac, on a new connection (`connectThisMac`: the FileVault note, the state
+repo's `init_notes`, chezmoi's config, the guard hooks, the drift check);
+settle the commits never pushed (not read-only); pull (read-only, a
+fast-forward with no question where one can be made, and otherwise a
+warning); offer a newer macelium, unless PreFlight settled that; offer to
+regenerate a stale chezmoi config (read-only, warn of it).
+
+Compare passes on the checks that failed with what differs, and Reconcile
+stops on them before any question: what differs can't be decided on a
+comparison they left incomplete. `diff`'s Finish reports them.
+
+Reconcile's result is empty when nothing differs, and holds no decided item
+when every item is skipped, which needs no go-ahead. Apply writes the sync
+record on every run that reaches it.
 
 Finish prints every closing line: a stop's, "No changes made.", "Changes
-applied", "Setup complete", and the warnings and failures at the end.
-Compare's overview line ("No changes. This machine matches the state repo.",
-or what differs) is Compare's own message, shown as it compares.
+applied", "Setup complete", and the recap of the warnings and the failures at
+the end. It tells a run that applied its decisions from Reconcile's result:
+none at all is nothing to decide, none decided is every item skipped ("No
+changes made."), and anything else is changes applied. Compare's overview
+line ("No changes. This machine matches the state repo.", or what differs) is
+Compare's own message, shown as it compares.
 
 ## Design principles
 
@@ -115,17 +138,15 @@ or what differs) is Compare's own message, shown as it compares.
 5. Apply pushes the state repo first, then changes this Mac. A push that
    fails changes nothing on this Mac.
 6. A phase shows its own messages as it raises them and records them in the
-   run's report. Finish alone sums up the run.
+   run's report, warnings included. Finish alone sums up the run, and recaps
+   the warnings on every ending that had any.
 
 ## Departures
 
 Where the code does not yet follow a principle, with the issue that removes
 it:
 
-- Compare leaves its result absent when nothing differs, and Reconcile leaves
-  its result absent when every item is skipped, where each should pass on an
-  empty one, so that Reconcile and Apply do nothing on those runs
-  (principle 2): https://github.com/dbaggott/macelium/issues/271.
-- Warnings wait for Compare, or for an ending, to print them: those raised
-  before Compare, such as the history's, and those Apply raises
-  (principle 6): https://github.com/dbaggott/macelium/issues/271.
+- Homebrew's and mise's restores, and chezmoi's writing of files and
+  scripts, act on more than was decided, so Apply skips them when nothing is
+  decided and no upgrade is to run, deciding for its steps (principle 1):
+  https://github.com/dbaggott/macelium/issues/273.

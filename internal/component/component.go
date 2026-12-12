@@ -537,11 +537,12 @@ type Describer interface {
 // ErrDeclined is an Updater's update that was offered and declined.
 var ErrDeclined = errors.New("declined")
 
-// Updater is a checkout-stage component that offers to bring the checkout
-// up to date before this Mac is compared with it. It reports whether the
-// checkout changed. Its error is ErrDeclined, or what git printed.
+// Updater is a checkout-stage component that brings the checkout up to date
+// before this Mac is compared with it: after asking, with ask, or else
+// without. It reports whether the checkout changed. Its error is
+// ErrDeclined, or what git printed.
 type Updater interface {
-	Update(x Executor, env *Env) (changed bool, err error)
+	Update(x Executor, env *Env, ask bool) (changed bool, err error)
 }
 
 // SelfUpgrader is the component through which macelium upgrades itself,

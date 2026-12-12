@@ -454,3 +454,71 @@ test_write_files_leaves_a_tool_undecided_when_its_config_is_added_in_the_same_ru
   assert_contains "$out" "Remove from state  m"
   assert_file .config/mise/config.toml $'[tools]\nzig = "0.9"'
 }
+
+# Takes pairs of a state repo file and its content, pushed from another clone,
+# so this Mac's checkout is behind its upstream.
+from_another_clone() {
+  [[ -d $sandbox/other ]] || git clone -q "$sandbox/state.git" "$sandbox/other"
+  git -C "$sandbox/other" pull -q 2>/dev/null
+  while (($#)); do
+    mkdir -p "$(dirname "$sandbox/other/$1")"
+    printf '%s' "$2" >"$sandbox/other/$1"
+    shift 2
+  done
+  git -C "$sandbox/other" add -A
+  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -m other
+  git -C "$sandbox/other" push -q 2>/dev/null
+}
+
+# diff finds what resolve finds: behind its upstream, the checkout is
+# fast-forwarded, and what the new commits change is shown, with no question
+# and no file of this Mac's written.
+test_write_files_diff_fast_forwards_the_checkout_and_shows_what_the_new_commits_change() {
+  mac home/dot_file $'old\n'
+  from_another_clone home/dot_file $'new\n'
+  run diff
+  assert_status 2
+  assert_contains "$out" "~/.file"
+  [[ $(git -C "$state" rev-parse HEAD) == $(git --git-dir="$sandbox/state.git" rev-parse HEAD) ]] || fail "the checkout was not fast-forwarded"
+  assert_file .file old
+}
+
+# A checkout that can't be fast-forwarded, as with a commit never pushed, is
+# compared as it is, with a warning, and the commits it lacks listed.
+test_write_files_diff_compares_a_checkout_it_cannot_fast_forward_as_it_is() {
+  mac home/dot_file $'old\n'
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m mine
+  local mine
+  mine=$(git -C "$state" rev-parse HEAD)
+  from_another_clone home/dot_file $'new\n'
+  run diff
+  assert_status 2
+  assert_contains "$err" "could not bring state's checkout up to date, so it is compared as it is"
+  assert_contains "$out" "Repo: commits the checkout lacks"
+  assert_contains "$out" "Run \`macelium resolve\` to resolve differences"
+  assert_not_contains "$out" "Nothing to resolve"
+  [[ $(git -C "$state" rev-parse HEAD) == "$mine" ]] || fail "the checkout moved"
+  assert_file .file old
+}
+
+# Changes never committed in the checkout are compared as they are, and left
+# there: diff asks nothing and settles nothing.
+test_write_files_diff_compares_uncommitted_changes_and_leaves_them() {
+  mac home/dot_file $'old\n'
+  printf 'edited\n' >"$state/home/dot_file"
+  run diff
+  assert_status 2
+  assert_contains "$out" "~/.file"
+  [[ $(git -C "$state" status --porcelain) == " M home/dot_file" ]] || fail "git status: $(git -C "$state" status --porcelain)"
+  assert_file .file old
+}
+
+# A stale chezmoi config is warned of, not regenerated.
+test_write_files_diff_warns_of_a_stale_chezmoi_config() {
+  newer_config
+  : >"$STUB_LOG"
+  run diff
+  assert_status 2
+  assert_contains "$err" "chezmoi's config is from an older config template, so the files are compared using it"
+  assert_not_contains "$STUB_LOG" "chezmoi init"
+}

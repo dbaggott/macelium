@@ -81,29 +81,19 @@ func (s *Session) printFailedCheck(c *component.Check) {
 	}
 }
 
-// printDiffWarnings takes the diff's warnings, which count toward nothing,
-// and prints every warning so far.
-func (r *Run) printDiffWarnings(warnings []string) {
-	for _, w := range warnings {
-		r.warn(w)
-	}
-	r.printWarnings()
-}
-
 // noChangesLine is the line for a diff with nothing to change.
 const noChangesLine = "No changes. This machine matches the state repo."
 
-// printDiff prints the components' own sections, then resolve's lists of
-// what differs, without its questions: each section's, the silent items',
-// which resolve installs without asking, the jobs', and the upgrades'. The
-// failed checks, the warnings and resolve's overview line follow, then what
-// to run, which after a failed check is left out: resolve would stop on it.
+// printDiff prints Compare's result: the components' own sections, then
+// resolve's lists of what differs, without its questions: each section's,
+// the silent items', which resolve installs without asking, the jobs', and
+// the upgrades'. The failed checks and the recap of the warnings follow,
+// then the summary, Compare's overview line again, and what to run, which
+// after a failed check is left out: resolve would stop on it.
 func (r *Run) printDiff() {
-	listed, warnings := r.diffSections()
-	secs, jobs, silent := sections(r.triageItems())
-	upgrades := r.upgradeItems()
-	r.readDiffs(secs)
-	for _, l := range listed {
+	d := r.differences
+	secs, jobs, silent := sections(d.items)
+	for _, l := range d.listed {
 		if len(l.Lines) > 0 {
 			r.ui().Rule(l.Title)
 			r.println(component.Indent(strings.Join(l.Lines, "\n")))
@@ -118,23 +108,17 @@ func (r *Run) printDiff() {
 	if len(jobs) > 0 {
 		r.printJobs(jobs)
 	}
-	if len(upgrades) > 0 {
-		r.printUpgrades(upgrades)
+	if len(d.upgrades) > 0 {
+		r.printUpgrades(d.upgrades)
 	}
 	r.printFailedChecks()
-	r.printDiffWarnings(warnings)
+	r.printWarnings()
 
 	r.noteNotificationsOff()
 
-	line := r.overview(secs, jobs, silent, len(upgrades))
 	r.println()
-	switch failed := r.couldNotCheck(); {
-	case failed != "":
-		r.println(strings.TrimSpace(failed + " " + line))
-	case line == "":
-		r.println(noChangesLine)
-	default:
-		r.println(line)
+	r.println(r.overviewLine(d))
+	if d.failed == nil && r.overviewOf(d) != "" {
 		r.println("\nRun `macelium resolve` to resolve differences between this Mac and your " + r.stateRepoName() + " repo.")
 	}
 }
@@ -298,12 +282,15 @@ func ansiQuote(s string) string {
 }
 
 // Diff compares this machine with the state repo and prints the difference:
-// its list of phases. It returns diff's exit status.
+// its list of phases, resolve's without Reconcile and Apply. It returns
+// diff's exit status.
 func (s *Session) Diff() int {
 	r := s.newRun()
+	r.showsWarnings = true
 	r.diffPreFlight()
-	r.fetch()
+	r.connect(readOnlyConnection)
 	r.inspect()
+	r.compare()
 	return r.finishDiff()
 }
 
@@ -323,28 +310,14 @@ func (r *Run) diffPreFlight() {
 	r.checkout = &checkout
 }
 
-// fetch is diff's in place of Connect, since diff writes nothing: it fetches
-// the state repo, then offers a newer macelium. Its result is that what the
-// state repo holds now is known.
-func (r *Run) fetch() {
-	if r.checkout == nil {
-		return
-	}
-	r.withSpinner("Fetching the state repo", func() { r.runChecks(true, component.Checkout) })
-	if r.diffSelfUpgrade() {
-		return
-	}
-	r.current = true
-}
-
 // finishDiff is diff's Finish: the difference the checks found, or why the
 // run stopped, and diff's exit status.
 func (r *Run) finishDiff() int {
 	if r.stopping() {
-		r.printStopLines()
+		r.printStop()
 		return r.stop.status
 	}
-	if !r.checked {
+	if r.differences == nil {
 		unexplained(r.Sub)
 	}
 	r.printDiff()

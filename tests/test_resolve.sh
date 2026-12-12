@@ -123,7 +123,8 @@ test_resolve_warns_once_when_it_cannot_read_the_caveats() {
   run_tty r y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Changes applied"
-  [[ $(grep -cF "couldn't read the caveats" "$out") -eq 1 ]] || fail "not warned once"
+  [[ $(grep -cF "⚠ macelium couldn't read the caveats" "$out") -eq 1 ]] || fail "not shown once"
+  [[ $(grep -cF "Warning: macelium couldn't read the caveats" "$out") -eq 1 ]] || fail "not recapped once"
 }
 
 test_resolve_says_what_to_do_when_macos_refuses_a_cask_upgrade() {
@@ -272,8 +273,8 @@ test_resolve_with_a_failed_self_check_warns_and_goes_on() {
   export STUB_BREW_OUTDATED_FAILS=1 STUB_BREW_OUTDATED=$'Formula hello'
   run_tty u y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "1 Homebrew upgrade" "Warning: could not check for a newer macelium: \`brew outdated --json=v2 dbaggott/tap/macelium\` exited 1:" \
-    "Formulae:" "    hello" "Changes applied"
+  assert_order "$out" "⚠ could not check for a newer macelium: \`brew outdated --json=v2 dbaggott/tap/macelium\` exited 1:" "1 Homebrew upgrade" \
+    "Formulae:" "    hello" "Warning: could not check for a newer macelium" "Changes applied"
   assert_not_contains "$out" "Exit"
   assert_not_contains "$STUB_LOG" "brew upgrade"
 }
@@ -285,8 +286,10 @@ test_resolve_with_brew_update_failing_warns_once_and_goes_on() {
   assert_status 0
   assert_contains "$out" "No changes. This machine matches the state repo."
   local n
+  n=$(grep -c "⚠ brew update failed, so the Homebrew sections are as of its last update: Error: Fetching /opt/homebrew failed!" "$out")
+  ((n == 1)) || fail "shown $n times"
   n=$(grep -c "Warning: brew update failed, so the Homebrew sections are as of its last update: Error: Fetching /opt/homebrew failed!" "$out")
-  ((n == 1)) || fail "warned $n times"
+  ((n == 1)) || fail "recapped $n times"
   n=$(grep -cxF "brew update --quiet" "$STUB_LOG")
   ((n == 1)) || fail "ran brew update $n times"
 }
@@ -404,8 +407,8 @@ test_resolve_prints_the_diffs_warnings_after_the_overview_line() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "1 file differs" "Warning: macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile" \
-    "── Files ─" "Changes applied"
+  assert_order "$out" "1 file differs" "⚠ macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile" \
+    "── Files ─" "Warning: macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile" "Changes applied"
   assert_not_contains "$out" "to resolve differences between this Mac"
 }
 
@@ -417,7 +420,7 @@ test_resolve_with_a_failed_check_reports_it_and_stops_before_any_section() {
   assert_order "$out" "stopped: couldn't check Apps" "  \`apps/one/check\` exited 1:" "  broken" \
     "Nothing was changed. Run \`macelium resolve\` again once that's fixed."
   assert_not_contains "$out" "── Files"
-  assert_not_contains "$out" "file differs"
+  assert_contains "$out" "Couldn't check Apps. 1 file differs."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 

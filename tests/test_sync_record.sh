@@ -221,24 +221,94 @@ test_sync_record_falls_back_without_a_record_and_the_next_apply_rebuilds_it() {
   [[ -z $(entry_of .tigrc) ]] || fail "~/.tigrc: $(entry_of .tigrc)"
 }
 
-# A run with nothing to decide writes no record, even where there is none
-# (259-D2).
-test_sync_record_is_not_written_by_a_run_with_nothing_to_decide() {
+# A run with nothing to decide reaches Apply, which writes the record, even
+# where there is none.
+test_sync_record_is_written_by_a_run_with_nothing_to_decide() {
   two_homes
   rm "$(record_file)"
   run_tty -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes."
-  [[ ! -e $(record_file) ]] || fail "the record was written: $(cat "$(record_file)")"
+  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_not_contains "$out" "No changes made."
+  [[ $(entry_of .tigrc) == "$(synced_now .tigrc)" ]] || fail "~/.tigrc: $(entry_of .tigrc)"
+  [[ $(entry_of .kept) == "$(synced_now .kept)" ]] || fail "~/.kept: $(entry_of .kept)"
 }
 
-# Takes a state repo's name. Makes one beside the first, with its files but
-# ~/.tigrc, and its own history.
+# A run with every item skipped reaches Apply too, with no go-ahead, and
+# changes nothing but the record.
+test_sync_record_is_written_by_a_run_with_every_item_skipped() {
+  two_homes
+  from_repo home/dot_tigrc $'set tab-size = 2\n'
+  rm "$(record_file)"
+  run_tty s -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "No changes made."
+  assert_not_contains "$out" "Go ahead?"
+  assert_file .tigrc 'set tab-size = 4'
+  [[ $(entry_of .kept) == "$(synced_now .kept)" ]] || fail "~/.kept: $(entry_of .kept)"
+  [[ -z $(entry_of .tigrc) ]] || fail "~/.tigrc, skipped, has an entry: $(entry_of .tigrc)"
+}
+
+# A run with nothing to decide whose record can't be written warns as it
+# writes it, and again in the recap.
+test_sync_record_a_record_that_cannot_be_written_warns_on_a_run_with_nothing_to_decide() {
+  two_homes
+  rm "$(record_file)"
+  mkdir "$(record_file)"
+  run_tty -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "No changes. This machine matches the state repo." \
+    "⚠ could not record which files are as last synced" "Warning: could not record which files are as last synced"
+}
+
+# A warning Apply raises on a run that applies changes is shown as it is
+# raised, before the recap.
+test_sync_record_a_record_that_cannot_be_written_warns_as_apply_runs_and_in_the_recap() {
+  two_homes
+  from_repo home/dot_tigrc $'set tab-size = 2\n'
+  rm "$(record_file)"
+  mkdir "$(record_file)"
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Go ahead?" "⚠ could not record which files are as last synced" \
+    "Warning: could not record which files are as last synced" "Changes applied, with 1 warning."
+  assert_file .tigrc 'set tab-size = 2'
+}
+
+# A question left unanswered stops the run, which writes nothing to the record.
+test_sync_record_is_not_written_by_a_run_stopped_at_a_question() {
+  two_homes
+  from_repo home/dot_tigrc $'set tab-size = 2\n'
+  local before
+  before=$(cat "$(record_file)")
+  run_tty "$eof" "$eof" -- "$tool" resolve
+  assert_status 1
+  assert_contains "$out" "stopped: no answer"
+  [[ $(cat "$(record_file)") == "$before" ]] || fail "the record changed: $(cat "$(record_file)")"
+}
+
+# setup with nothing to decide writes the record too.
+test_sync_record_is_written_by_a_setup_with_nothing_to_decide() {
+  mac home/dot_tigrc $'set tab-size = 4\n' home/dot_kept $'kept\n'
+  other_repo same keep
+  rm "$(record_file)"
+  run_tty -- "$harness" __bootstrap "$sandbox/same"
+  assert_status 0
+  assert_contains "$out" "Setup complete"
+  local head
+  head=$(git -C "$sandbox/same" rev-parse HEAD)
+  [[ $(entry_of .tigrc) == "$head "* ]] || fail "~/.tigrc: $(entry_of .tigrc)"
+  [[ $(entry_of .kept) == "$head "* ]] || fail "~/.kept: $(entry_of .kept)"
+}
+
+# Takes a state repo's name, and "keep" or nothing. Makes one beside the
+# first, with its files but ~/.tigrc unless kept, and its own history.
 other_repo() {
   local other=$sandbox/$1
   git init -q --bare -b main "$other.git"
   cp -R "$state" "$other"
-  rm -rf "$other/.git" "$other/home/dot_tigrc"
+  rm -rf "$other/.git"
+  [[ ${2:-} == keep ]] || rm "$other/home/dot_tigrc"
   git -C "$other" init -q -b main
   git -C "$other" remote add origin "$other.git"
   git -C "$other" add -A

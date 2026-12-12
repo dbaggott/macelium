@@ -167,7 +167,8 @@ test_catalog_patterns_past_200_files_ask_twice() {
   [[ $(pushed_list) == "added ~/many/*" ]] || fail "list: $(pushed_list)"
   run diff
   assert_contains "$err" "Warning: the catalog's ~/many/* matches 201 files on this Mac, which slows every check and resolve."
-  [[ $(grep -c "matches 201 files" "$err") == 1 ]] || fail "warned more than once"
+  [[ $(grep -c "⚠ the catalog's ~/many/\* matches 201 files" "$err") == 1 ]] || fail "not shown once"
+  [[ $(grep -c "Warning: the catalog's ~/many/\* matches 201 files" "$err") == 1 ]] || fail "not recapped once"
 }
 
 test_catalog_patterns_ignoring_a_pattern_records_one_line_and_raises_the_mac_contract() {
