@@ -82,7 +82,10 @@ var lookedFor = []app{
 	{"mise", plain(".config/mise/config.toml")},
 	{"direnv", plain(".config/direnv/direnv.toml", ".config/direnv/direnvrc")},
 	{"btop", plain(".config/btop/btop.conf")},
-	{"lazydocker", plain("Library/Application Support/lazydocker/config.yml", "Library/Application Support/jesseduffield/lazydocker/config.yml")},
+	{"lazydocker", plain(
+		"Library/Application Support/lazydocker/config.yml", "Library/Application Support/jesseduffield/lazydocker/config.yml",
+		".config/lazydocker/config.yml", ".config/jesseduffield/lazydocker/config.yml",
+	)},
 	{"bat", plain(".config/bat/config")},
 	{"fd", plain(".config/fd/ignore")},
 	{"ripgrep", plain(".ripgreprc")},

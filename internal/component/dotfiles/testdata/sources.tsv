@@ -44,6 +44,8 @@ Library/Application Support/com.mitchellh.ghostty/config	https://github.com/ghos
 .config/btop/btop.conf	https://github.com/aristocratos/btop/blob/main/README.md
 Library/Application Support/lazydocker/config.yml	https://github.com/jesseduffield/lazydocker/blob/master/pkg/config/app_config.go
 Library/Application Support/jesseduffield/lazydocker/config.yml	https://github.com/jesseduffield/lazydocker/blob/master/docs/Config.md
+.config/lazydocker/config.yml	https://github.com/OpenPeeDeeP/xdg/blob/master/xdg.go
+.config/jesseduffield/lazydocker/config.yml	https://github.com/OpenPeeDeeP/xdg/blob/master/xdg.go
 .config/bat/config	https://github.com/sharkdp/bat/blob/master/src/bin/bat/directories.rs
 .config/fd/ignore	https://github.com/sharkdp/fd/blob/master/README.md
 .ripgreprc	https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md
