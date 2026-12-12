@@ -1,6 +1,13 @@
 package dotfiles
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/dbaggott/macelium/internal/component"
+)
 
 func TestMatches(t *testing.T) {
 	for _, c := range []struct {
@@ -35,5 +42,23 @@ func TestPatternShape(t *testing.T) {
 	}
 	if depth(".zsh/*") != 2 || depth(".zsh/**") != -1 {
 		t.Error("depth")
+	}
+}
+
+func TestMatchFilesFindsTheHomeFoldersOwnFiles(t *testing.T) {
+	home := t.TempDir()
+	for _, rel := range []string{".zshrc", ".bashrc", ".zsh/inner.rc", "notes"} {
+		path := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := matchFiles(&component.Env{Home: home}, ".*rc")
+	slices.Sort(got)
+	if want := []string{".bashrc", ".zshrc"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

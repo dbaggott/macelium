@@ -433,8 +433,8 @@ func (s *Session) printPatternGroup(items []component.Item) {
 }
 
 // askPattern asks for one answer for the files a catalog pattern took in: to
-// add them, to ignore the pattern on this Mac, which takes in any file it
-// matches later too, to decide each, or to skip them all.
+// add them, to ignore the pattern on this Mac, which takes in every file it
+// matches, shared ones and later ones too, to decide each, or to skip them all.
 func (s *Session) askPattern(items []component.Item) ([]component.Decision, bool) {
 	pattern := items[0].Pattern
 	what := func(n int) string {
@@ -469,7 +469,7 @@ func (s *Session) askPattern(items []component.Item) ([]component.Decision, bool
 		menu.Choices = append(menu.Choices, s.choice(label, 'm'))
 	}
 	if slices.ContainsFunc(items, func(item component.Item) bool { _, ok := reconcile.Pick(item, 'i'); return ok }) {
-		menu.Choices = append(menu.Choices, s.choice("Ignore "+pattern+" on this Mac, and any file it matches later", 'i'))
+		menu.Choices = append(menu.Choices, s.choice("Ignore all "+pattern+" matches on this Mac, shared ones too", 'i'))
 	}
 	if len(items) > 1 {
 		menu.Choices = append(menu.Choices, decideEach)

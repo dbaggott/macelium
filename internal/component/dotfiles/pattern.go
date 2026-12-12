@@ -116,19 +116,19 @@ func depth(p string) int {
 // that the pattern p matches, leaving out macelium's own. It follows no
 // symlink, and passes over a folder it can't read.
 func matchFiles(env *component.Env, p string) []string {
-	root := walkRoot(p)
+	start := filepath.Join(env.Home, walkRoot(p))
 	limit := depth(p)
 	var found []string
-	_ = filepath.WalkDir(filepath.Join(env.Home, root), func(path string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if d != nil && d.IsDir() && path != filepath.Join(env.Home, root) {
+			if d != nil && d.IsDir() && path != start {
 				return fs.SkipDir
 			}
 			return nil
 		}
 		rel, _ := filepath.Rel(env.Home, path)
 		if d.IsDir() {
-			if rel != root && (env.NeverShared.Has(path) || limit >= 0 && strings.Count(rel, "/")+1 >= limit) {
+			if path != start && (env.NeverShared.Has(path) || limit >= 0 && strings.Count(rel, "/")+1 >= limit) {
 				return fs.SkipDir
 			}
 			return nil

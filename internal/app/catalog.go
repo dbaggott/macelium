@@ -321,8 +321,13 @@ func plural(n int, noun string) string {
 
 // addFile adds the catalog line that names one file.
 func (s *Session) addFile(line dotfiles.Line) error {
-	rel := line.Path
+	rel := line.File()
+	line = dotfiles.FileLine(rel, false)
 	already := "~/" + rel + " is already in the catalog."
+	if dotfiles.IsBuiltIn(rel) {
+		s.println(already)
+		return s.stopIgnoring(rel)
+	}
 	if err := s.cannotCatalog(rel); err != nil {
 		return err
 	}
@@ -334,7 +339,7 @@ func (s *Session) addFile(line dotfiles.Line) error {
 		s.println(already)
 		return s.stopIgnoring(rel)
 	}
-	if at := list.Index(rel); at >= 0 {
+	if at := list.Index(line.Path); at >= 0 {
 		list = slices.Delete(list, at, at+1)
 	}
 	list = append(list, line)
@@ -361,11 +366,13 @@ func (s *Session) removeFromCatalog(given string) error {
 	if err != nil {
 		return err
 	}
-	shown := line.Shown()
-	if !line.Exclude && !line.IsPattern() {
-		shown = s.tilde(filepath.Join(s.home, line.Path))
-		if dotfiles.IsBuiltIn(line.Path) {
-			return errors.New("~/" + line.Path + " is a default file, so it can't be removed. To ignore it on this Mac, run `macelium resolve`.")
+	shown, file := line.Shown(), !line.Exclude && !line.IsPattern()
+	rel := line.File()
+	if file {
+		line = dotfiles.FileLine(rel, false)
+		shown = s.tilde(filepath.Join(s.home, rel))
+		if dotfiles.IsBuiltIn(rel) {
+			return errors.New("~/" + rel + " is a default file, so it can't be removed. To ignore it on this Mac, run `macelium resolve`.")
 		}
 	}
 	list, err := s.latestList()
@@ -374,8 +381,8 @@ func (s *Session) removeFromCatalog(given string) error {
 	}
 	at := list.Index(line.Path)
 	if at < 0 || list[at].Exclude != line.Exclude {
-		if by, ok := dotfiles.NewCatalog(list).Decider(line.Path); ok && !line.Exclude && !line.IsPattern() && !by.Exclude {
-			return errors.New(shown + " is in the catalog through " + by.Shown() + ". To leave it out, run `macelium config catalog add '!" + shown + "'`.")
+		if by, ok := dotfiles.NewCatalog(list).Decider(rel); ok && file && !by.Exclude {
+			return errors.New(shown + " is in the catalog through " + by.Shown() + ". To leave it out, run `macelium config catalog add '" + dotfiles.FileLine(rel, true).Shown() + "'`.")
 		}
 		return errors.New(shown + " isn't in the catalog.")
 	}
@@ -384,7 +391,7 @@ func (s *Session) removeFromCatalog(given string) error {
 		return err
 	}
 	removed := "Removed " + shown + " from the catalog."
-	if !line.Exclude && !line.IsPattern() && dotfiles.Manages(filepath.Join(s.home, line.Path)) {
+	if file && dotfiles.Manages(filepath.Join(s.home, rel)) {
 		removed += " " + s.stateRepoName() + " still has the file, so it keeps syncing."
 	}
 	s.println(removed)

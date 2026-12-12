@@ -11,6 +11,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/paths"
 )
 
 // ListFile is the file, at the state repo's root, that holds the user's part of
@@ -42,6 +43,14 @@ func (l Line) Shown() string {
 
 // IsPattern reports whether the line matches more than one path.
 func (l Line) IsPattern() bool { return isPattern(l.Path) }
+
+// File returns the path, from the home directory, of the one file a line that
+// is no pattern names.
+func (l Line) File() string { return literal(l.Path) }
+
+// FileLine returns the line naming the file rel, from the home directory,
+// alone, as an exclusion when exclude is.
+func FileLine(rel string, exclude bool) Line { return Line{Path: escaped(rel), Exclude: exclude} }
 
 // UserList is the user's part of the catalog, its lines in order: of the lines
 // that match a file, the last decides.
@@ -195,10 +204,11 @@ func (c Catalog) Matches(env *component.Env) []Match {
 		}
 		for _, rel := range rels {
 			decider, ok := c.Decider(rel)
-			if !ok || decider.Exclude || seen[strings.ToLower(rel)] {
+			same := paths.Comparable(filepath.Join(env.Home, rel), false)
+			if !ok || decider.Exclude || seen[same] {
 				continue
 			}
-			seen[strings.ToLower(rel)] = true
+			seen[same] = true
 			m := Match{Rel: rel}
 			if decider.IsPattern() {
 				m.Pattern = decider.Path

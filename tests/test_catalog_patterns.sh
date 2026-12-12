@@ -38,7 +38,7 @@ test_catalog_patterns_a_folder_reaches_the_other_mac_and_so_do_its_deletions() {
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "New files ~/.zsh/** matches (2)" "~/.zsh/aliases.zsh" "~/.zsh/sub/path.zsh" "Add both to state  m" \
-    "Ignore ~/.zsh/** on this Mac, and any file it matches later  i" "Decide each  e" "Skip for now  s"
+    "Ignore all ~/.zsh/** matches on this Mac, shared ones too  i" "Decide each  e" "Skip for now  s"
   remote cat-file -e HEAD:home/dot_zsh/aliases.zsh || fail "the state repo lacks aliases.zsh"
   remote cat-file -e HEAD:home/dot_zsh/sub/path.zsh || fail "the state repo lacks path.zsh"
 
@@ -111,6 +111,33 @@ test_catalog_patterns_an_exclusion_keeps_a_file_out() {
   run diff
   assert_status 2
   assert_contains "$out" "~/.zsh/work.local.zsh"
+}
+
+test_catalog_patterns_a_file_named_with_a_star_is_added_escaped() {
+  mac
+  home_file 'a*b' $'x\n'
+  home_file axb $'x\n'
+  run config catalog add '~/a\*b'
+  assert_status 0
+  assert_contains "$out" "Added ~/a*b to the catalog. Run \`macelium resolve\` to add the file to"
+  [[ $(pushed_list) == 'added ~/a\*b' ]] || fail "list: $(pushed_list)"
+  [[ $(pushed_contract) == "contract 3" ]] || fail "contract: $(pushed_contract)"
+  run diff
+  assert_status 2
+  assert_contains "$out" "~/a*b"
+  assert_not_contains "$out" "~/axb"
+  run config catalog remove '~/a\*b'
+  assert_status 0
+  assert_contains "$out" "Removed ~/a*b from the catalog."
+  [[ -z $(pushed_list) ]] || fail "list: $(pushed_list)"
+}
+
+test_catalog_patterns_removing_a_file_a_pattern_takes_in_says_how_to_exclude_it() {
+  mac .macelium-catalog $'added ~/.zsh/**\n' macelium.conf $'contract 3\n'
+  zsh_files
+  run config catalog remove "~/.zsh/aliases.zsh"
+  assert_status 1
+  assert_contains "$err" "~/.zsh/aliases.zsh is in the catalog through ~/.zsh/**. To leave it out, run \`macelium config catalog add '!~/.zsh/aliases.zsh'\`."
 }
 
 # 201 files under ~/many.
