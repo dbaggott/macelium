@@ -275,11 +275,12 @@ other_source() {
   printf 'x\n' >"$other/dot_zshrc"
 }
 
-# Sets listing to every path under the sandbox but the stub log, the output
-# and run_tty's typescript and pid file, to compare before and after a
-# refusal.
+# Sets listing to every path under the sandbox but the stub log, the output,
+# run_tty's typescript and pid file, and macelium's lock, which a refused run
+# took first, with its folders, to compare before and after a refusal.
 listing_now() {
-  listing=$(cd "$sandbox" && find . ! -path ./calls.log ! -path ./out ! -path ./err ! -path ./typescript ! -path ./tty-pid | sort)
+  listing=$(cd "$sandbox" && find . ! -path ./calls.log ! -path ./out ! -path ./err ! -path ./typescript ! -path ./tty-pid \
+    ! -path ./home/.local ! -path ./home/.local/state ! -path ./home/.local/state/macelium ! -path ./home/.local/state/macelium/lock | sort)
 }
 
 # Takes the command refused. Checks the run that the last listing_now came

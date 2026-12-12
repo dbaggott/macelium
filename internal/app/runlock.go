@@ -47,16 +47,12 @@ func (s *Session) LockRun() (int, bool) {
 }
 
 // startedByHolder reports whether this process was started by the run
-// holding the lock, h, which runlock.HolderVar names when it is.
+// holding the lock, h, which runlock.HolderVar names when it is. A holder
+// writes what it says of itself before it starts anything, so a process it
+// started always finds h known.
 func startedByHolder(h runlock.Holder, known bool) bool {
 	pid, err := strconv.Atoi(os.Getenv(runlock.HolderVar))
-	if err != nil {
-		return false
-	}
-	if known {
-		return pid == h.PID
-	}
-	return runlock.Alive(pid)
+	return err == nil && known && pid == h.PID
 }
 
 // clock returns when t was, as of now: its time of day, with its date when

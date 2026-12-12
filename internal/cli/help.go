@@ -66,6 +66,9 @@ Options:
   -h, --help     Show this help
   -V, --version  Print macelium's version
 
+One command that fetches or changes anything runs at a time: one started
+while another runs waits for it on a terminal, and otherwise exits 75.
+
 Run ` + "`macelium <command> --help`" + ` for a command's options.
 `,
 	"setup": `Find the state repo, or create it, connect this Mac to it, then do what

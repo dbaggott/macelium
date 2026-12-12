@@ -1,1 +1,0 @@
-- macelium's commands that fetch or change anything now run one at a time on a Mac. One started while another runs waits for it on a terminal, saying which it is waiting for, and with no terminal exits 75, naming it. The background check skips without a notification while another command runs, and checks at the next hour.

@@ -61,9 +61,11 @@ func Take(home, command string, wait func(h Holder, known bool) bool) error {
 	}
 	me := Holder{Command: command, PID: os.Getpid(), Started: time.Now()}
 	// What it says of itself is for display only, so a failure to write it
-	// leaves the lock held.
-	if syscall.Ftruncate(fd, 0) == nil {
-		_, _ = syscall.Pwrite(fd, []byte(fmt.Sprintf("%s\n%d\n%s\n", me.Command, me.PID, me.Started.Format(time.RFC3339))), 0)
+	// leaves the lock held. It is written over the last holder's words, then
+	// cut to its length, so a reader never finds the file empty.
+	words := []byte(fmt.Sprintf("%s\n%d\n%s\n", me.Command, me.PID, me.Started.Format(time.RFC3339)))
+	if n, err := syscall.Pwrite(fd, words, 0); err == nil && n == len(words) {
+		_ = syscall.Ftruncate(fd, int64(n))
 	}
 	return os.Setenv(HolderVar, strconv.Itoa(me.PID))
 }
