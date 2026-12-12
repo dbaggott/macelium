@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
+	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
 // logsDir returns the folder of macelium's logs. The Homebrew formula's
@@ -158,6 +159,10 @@ func (s *Session) connect() bool {
 	s.printInitNotes()
 	s.ui().Step("Connecting this Mac to " + s.stateRepoName())
 	step := "Connect this Mac to " + s.stateRepoName()
+	// The sync record is of the state repo this Mac was connected to: the
+	// files another gave it were never in this one, so none is dropped from it.
+	previous, err := chezmoiCheckout()
+	another := err != nil || !sameDir(previous, s.repo)
 	if s.interactive("chezmoi", "init", "--source", s.repo) != 0 {
 		s.recordStep(step, "failed")
 		s.printStopped("chezmoi init failed")
@@ -170,6 +175,13 @@ func (s *Session) connect() bool {
 		s.printStopped("chezmoi's config does not name "+s.repo+" as its source",
 			"Set `sourceDir = {{ .chezmoi.workingTree | quote }}` in the state repo's .chezmoi.toml.tmpl, then run macelium setup again.")
 		return false
+	}
+	if another {
+		if err := syncrecord.Forget(s.stateDir()); err != nil {
+			s.recordStep(step, "failed")
+			s.printStopped("could not delete the record of the state repo this Mac was connected to: " + err.Error())
+			return false
+		}
 	}
 	s.recordStep(step, "ok")
 	s.connected = true

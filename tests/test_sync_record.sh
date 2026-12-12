@@ -231,3 +231,27 @@ test_sync_record_is_not_written_by_a_run_with_nothing_to_decide() {
   assert_contains "$out" "No changes."
   [[ ! -e $(record_file) ]] || fail "the record was written: $(cat "$(record_file)")"
 }
+
+# The record is of the state repo this Mac was connected to: setting it up
+# from another, a file only the first gave it is not dropped from the second.
+test_sync_record_is_forgotten_on_setting_up_from_another_state_repo() {
+  mac home/dot_tigrc $'set tab-size = 4\n' home/dot_kept $'kept\n'
+  # A state repo of its own, with the first's files but ~/.tigrc.
+  local second=$sandbox/second
+  git init -q --bare -b main "$sandbox/second.git"
+  cp -R "$state" "$second"
+  rm -rf "$second/.git" "$second/home/dot_tigrc"
+  git -C "$second" init -q -b main
+  git -C "$second" remote add origin "$sandbox/second.git"
+  git -C "$second" add -A
+  git -C "$second" -c user.name=test -c user.email=test@example.com commit -q -m second
+  git -C "$second" push -q -u origin HEAD 2>/dev/null
+  "$harness" __install-guard "$second" >/dev/null
+  [[ -n $(entry_of .tigrc) ]] || fail "the first repo's ~/.tigrc has no entry"
+  run_tty --after "Skip for now" s -- "$harness" __bootstrap "$second"
+  assert_status 0
+  assert_contains "$out" "── ~/.tigrc · Not in second"
+  assert_not_contains "$out" "no longer in"
+  [[ -z $(entry_of .tigrc 2>/dev/null) ]] || fail "the record keeps the first repo's ~/.tigrc: $(entry_of .tigrc)"
+  assert_file .tigrc 'set tab-size = 4'
+}
