@@ -431,7 +431,6 @@ func writeOnePlain(w component.StateWriter, env *component.Env, item component.I
 // a plain file in the checkout, which a writer can edit as it is; else why
 // not, naming the target and any source.
 func PlainSource(env *component.Env, target string) (source, why string) {
-	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
 	out, status := chezmoi.SourcePath(target)
 	switch {
 	case status != 0:
@@ -468,7 +467,7 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			if x.Interactive(argv[0], argv[1:]...) != 0 {
 				return errors.New("the editor failed on " + path)
 			}
-			out, _, status := chezmoi.Status("--source", sourceDir(root), target)
+			out, _, status := chezmoi.StatusFrom(sourceDir(root), target)
 			if status != 0 {
 				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", out, status))
 				return nil

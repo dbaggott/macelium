@@ -157,7 +157,6 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it, mac, repo
 	}
-	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
 	out, status := chezmoi.SourcePath(filepath.Join(env.Home, target))
 	if status != 0 || !inCheckout(env, out) {
 		return it, mac, repo

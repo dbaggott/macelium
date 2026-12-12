@@ -30,7 +30,8 @@ func ConfiguredSource() (string, int) {
 }
 
 // SourcePath runs chezmoi source-path with args, which end with the targets,
-// and returns its output, its errors left out, and its exit status.
+// and returns its output and its exit status. Its errors are left out, as
+// chezmoi warns on stderr, of a stale config say.
 func SourcePath(args ...string) (string, int) {
 	return run.Output(name, append([]string{"source-path"}, args...)...)
 }
@@ -51,6 +52,12 @@ func Ignored() (stdout, stderr string, status int) {
 // apart, and its exit status.
 func Status(args ...string) (stdout, stderr string, status int) {
 	return run.Split(name, append([]string{"status"}, args...)...)
+}
+
+// StatusFrom is Status reading the source in source instead of the one
+// chezmoi's config names.
+func StatusFrom(source string, args ...string) (stdout, stderr string, status int) {
+	return run.Split(name, append([]string{"--source", source, "status"}, args...)...)
 }
 
 // Diff runs chezmoi diff with args, and returns its output and errors apart,
