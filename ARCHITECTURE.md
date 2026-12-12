@@ -1,8 +1,9 @@
 # Architecture
 
 How a run of `setup`, `diff` or `resolve` is put together, in
-`internal/app`. A change to how a run flows follows the principles below, or
-changes them in the same PR.
+`internal/app`. A change to how a run flows follows the principles below. A
+change to a principle needs the operator's sign-off, recorded in the issue or
+PR that makes it.
 
 ## A run is a list of phases
 

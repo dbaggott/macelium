@@ -12,8 +12,10 @@ builds with a different Go release.
 ## A run's flow follows ARCHITECTURE.md
 
 `ARCHITECTURE.md` lists the phases of `setup`, `diff` and `resolve` and the
-principles they follow. A change to how a run flows follows its principles,
-or changes them in the same PR, and keeps its lists and departures true.
+principles they follow. A change to how a run flows follows its principles
+and keeps its lists and departures true. Changing a principle needs the
+operator's sign-off, recorded in the issue or PR that makes it: a change that
+can't follow one is a question for the operator, not a principle to edit.
 
 ## Every user-facing change is a release
 
