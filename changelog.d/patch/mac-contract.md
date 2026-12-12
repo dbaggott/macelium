@@ -1,0 +1,1 @@
+- macelium now records which format this Mac's own files in `~/.config/macelium/` are written to. A macelium too old to read them, as after a downgrade or restoring that folder from a newer macelium's backup, stops before reading them and offers the upgrade, rather than failing on a line it doesn't know. Nothing changes for a Mac on the current release.

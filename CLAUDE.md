@@ -24,3 +24,32 @@ a `No-changelog: <reason>` commit trailer instead.
 The level is the semver bump: `major` for a change that breaks an existing
 command, flag, config or output a script could rely on; `minor` for a new
 feature; `patch` for a fix.
+
+## Every configuration format change bumps a contract
+
+A configuration file whose format macelium defines belongs to one of two
+contracts, by where it lives:
+
+- the **state repo's**, declared by `contract` in `macelium.conf`:
+  `macelium.conf`, `.macelium-catalog`, `macos.sh`, and each app folder's
+  `watches` and `manual-steps`;
+- the **Mac contract**, declared by `~/.config/macelium/contract`, contract 1
+  when there is none: `ignored`, `config` and `macos.local.sh` in that folder.
+
+A change to one of those formats bumps its side's contract (`app.KnownContract`
+or `machine.KnownContract`), keeps reading every
+older contract, and adds a fixture of the new contract under
+`tests/fixtures/`, read by a test. The contract is raised by the first write
+that needs the new format, never by an upgrade alone, and nothing macelium
+does lowers it. A format both sides share, such as the settings grammar of
+`macos.sh` and `macos.local.sh`, bumps both.
+
+Two classes are outside the rule:
+
+- **Another tool's format**: `Brewfile`, `Brewfile.local`, mise's config files
+  including `config.local.toml`, and chezmoi's config and sources. Their own
+  tools version them.
+- **macelium's state and caches**, everything under `~/.local/state/macelium/`.
+  They record what macelium did, not what it should do, so a reader treats
+  one it can't parse as absent, rebuilding or skipping it, and never acts on a
+  misreading.
