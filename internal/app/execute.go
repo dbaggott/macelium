@@ -47,12 +47,12 @@ type execution struct {
 	changing          bool
 }
 
-// apply is Apply: it works out the steps of the decisions Reconcile gave the
-// go-ahead, which is all it takes of how they were made, and carries them
-// out. It stops, with its result absent, for the state repo's changes not
-// being pushed, with nothing on this Mac changed, or for one of this Mac's
-// records that can't be written. Any later failure is recorded, and stops
-// nothing but what needs it.
+// apply is Apply: it works out the steps of Reconcile's decisions, which is
+// all it takes of how they were made, and carries them out. With nothing
+// decided, it writes only the sync record. It stops, with its result absent,
+// for the state repo's changes not being pushed, with nothing on this Mac
+// changed, or for one of this Mac's records that can't be written. Any later
+// failure is recorded, and stops nothing but what needs it.
 func (r *Run) apply() {
 	if r.decisions == nil {
 		return
@@ -64,7 +64,7 @@ func (r *Run) apply() {
 func (r *Run) carryOut(decisions []component.Decision) bool {
 	decisions, upgrades, held := splitUpgrades(decisions)
 	r.holdBack(held)
-	e := &execution{Run: r, decisions: only(decisions, func(d component.Decision) bool { return !d.Undecided() }), upgrades: upgrades,
+	e := &execution{Run: r, decisions: only(decisions, decided), upgrades: upgrades,
 		published: map[string]bool{}, saved: map[string]bool{}, undecided: map[string]bool{}, settled: map[string]bool{},
 		restored: map[component.Component]bool{}, changed: map[component.Component]bool{}}
 	if !e.publish() {
@@ -75,7 +75,9 @@ func (r *Run) carryOut(decisions []component.Decision) bool {
 	defer r.recordSync()
 	r.prepareRestores(len(upgrades) > 0)
 	err := e.saveRecords()
-	if err == nil {
+	// Temporary, until https://github.com/dbaggott/macelium/issues/273: with
+	// nothing decided, changeMac's steps would still change this Mac.
+	if err == nil && (len(e.decisions) > 0 || len(upgrades) > 0) {
 		err = e.changeMac()
 	}
 	if err != nil {

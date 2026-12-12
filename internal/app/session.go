@@ -57,6 +57,12 @@ type Session struct {
 	components []component.Component
 	// Set on diff --notify's run, which no one watches.
 	unattended bool
+	// showsWarnings is set on the runs that show a warning when it is raised:
+	// resolve's and setup's. Raised while a spinner turns, it is held until
+	// the spinner stops.
+	showsWarnings bool
+	spinning      bool
+	heldWarnings  []string
 	// public is whether the state repo is public, once asked (isPublic).
 	public *bool
 
@@ -160,27 +166,32 @@ func (r *Run) endRecord(status int) history.Copies {
 func (s *Session) printf(format string, a ...any) { fmt.Fprintf(s.Out, format, a...) }
 func (s *Session) println(a ...any)               { fmt.Fprintln(s.Out, a...) }
 
-// warn takes warnings, a line each. One already given, such as resolve's
-// settings step repeating the diff's, is given once.
+// warn takes warnings, a line each, into the report, showing each on a run
+// that shows warnings. One already given, such as resolve's settings step
+// repeating the diff's, is given once.
 func (r *Run) warn(lines string) {
 	for _, line := range strings.Split(lines, "\n") {
-		if line == "" {
+		if line == "" || slices.Contains(r.warnings, line) {
 			continue
 		}
-		dup := false
-		for _, w := range r.warnings {
-			if w == line {
-				dup = true
-				break
-			}
-		}
-		if !dup {
-			r.warnings = append(r.warnings, line)
-		}
+		r.warnings = append(r.warnings, line)
+		r.showWarning(line)
 	}
 }
 
-// printWarnings prints each warning, after a blank line, to stderr.
+// showWarning shows a warning as it is raised, on a run that shows warnings,
+// once no spinner turns.
+func (s *Session) showWarning(line string) {
+	switch {
+	case !s.showsWarnings:
+	case s.spinning:
+		s.heldWarnings = append(s.heldWarnings, line)
+	default:
+		s.ui().Warn(line)
+	}
+}
+
+// printWarnings recaps the warnings, after a blank line, to stderr.
 func (r *Run) printWarnings() { writeWarnings(r.Err, r.warnings) }
 
 // printOutcome prints how a command ended with the warnings' count, as the
@@ -222,7 +233,7 @@ func (s *Session) errorLine(msg string) string {
 // warnings, with why, then any detail lines.
 func (r *Run) stopFor(why string, details ...string) {
 	r.recordEnd("Stopped: "+why, details...)
-	lines := []stopLine{r.recapLine(), errLine("\nstopped: " + why)}
+	lines := []stopLine{errLine("\nstopped: " + why)}
 	for _, line := range details {
 		lines = append(lines, errLine(line))
 	}
@@ -281,12 +292,21 @@ func (s *Session) outFile() *os.File {
 	return nil
 }
 
+// withSpinner runs fn while a spinner labelled label turns, on a terminal,
+// then shows the warnings fn raised.
 func (s *Session) withSpinner(label string, fn func()) {
-	if f := s.outFile(); f != nil {
-		term.WithSpinner(f, label, fn)
+	f := s.outFile()
+	if f == nil {
+		fn()
 		return
 	}
-	fn()
+	s.spinning = true
+	term.WithSpinner(f, label, fn)
+	s.spinning = false
+	for _, line := range s.heldWarnings {
+		s.ui().Warn(line)
+	}
+	s.heldWarnings = nil
 }
 
 // detailLine returns a detail on one line, for the log: its first line,

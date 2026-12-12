@@ -40,6 +40,7 @@ func (s *Session) interactive(name string, args ...string) int {
 func (s *Session) Resolve() int {
 	r := s.newRun()
 	r.argv = []string{"resolve"}
+	r.showsWarnings = true
 	r.resolvePreFlight()
 	r.connect(existingConnection)
 	r.inspect()
@@ -94,7 +95,8 @@ func (r *Run) finishResolve() int {
 	return status
 }
 
-// resolveEnding prints resolve's closing lines and returns its exit status.
+// resolveEnding prints resolve's closing lines, after the recap of the
+// warnings, and returns its exit status.
 func (r *Run) resolveEnding() int {
 	r.printStopLines()
 	switch {
@@ -104,20 +106,30 @@ func (r *Run) resolveEnding() int {
 		return 1
 	case r.stopping():
 		return r.stop.status
-	case !r.finished():
-		unexplained(r.Sub)
-	case r.failedSteps() > 0:
-		r.printWarnings()
-		r.printFailures()
-		return 1
 	case !r.applied:
-		// Nothing differed, which Compare said.
-		return 0
+		unexplained(r.Sub)
 	}
 	r.printWarnings()
+	switch {
+	case r.failedSteps() > 0:
+		r.printFailures()
+		return 1
+	case r.chosen() == nothingToDecide:
+		// Compare said so.
+		return 0
+	case r.chosen() == nothingChosen:
+		r.printNothingChosen()
+		return 0
+	}
 	r.println()
 	r.printOutcome("Changes applied")
 	return 0
+}
+
+// printNothingChosen ends a run in which every item was skipped.
+func (r *Run) printNothingChosen() {
+	r.println("\nNo changes made.")
+	r.recordEnd("Outcome: no changes made.")
 }
 
 // connection is what a command gives Connect: a checkout to connect this
@@ -192,9 +204,9 @@ type differences struct {
 }
 
 // compare is Compare: it compares this Mac with the state repo, from the
-// checks, says in a line what differs, then the warnings, and passes on what
-// differs. A check that failed stops the run, and with nothing to decide its
-// result is absent.
+// checks, says in a line what differs, then warns of what the comparison
+// found, and passes on what differs, which may be nothing. A check that
+// failed stops the run.
 func (r *Run) compare() {
 	if !r.checked {
 		return
@@ -208,8 +220,9 @@ func (r *Run) compare() {
 		return
 	}
 	d := &differences{items: r.triageItems(), upgrades: r.upgradeItems()}
-	if !r.anyDiffers(d, warnings) {
-		return
+	r.printOverview(d)
+	for _, w := range warnings {
+		r.warn(w)
 	}
 	r.differences = d
 }
@@ -399,9 +412,8 @@ func (r *Run) updateCheckout() error {
 	return nil
 }
 
-// anyDiffers says in a line what differs, then the warnings, and reports
-// whether there is anything to decide or run.
-func (r *Run) anyDiffers(d *differences, warnings []string) bool {
+// printOverview says in a line what differs, or that nothing does.
+func (r *Run) printOverview(d *differences) {
 	secs, jobs, silent := sections(d.items)
 	upgrades := d.upgrades
 	r.readDiffs(secs)
@@ -416,16 +428,15 @@ func (r *Run) anyDiffers(d *differences, warnings []string) bool {
 	default:
 		r.println(noChangesLine)
 	}
-	r.printDiffWarnings(warnings)
-	return differs
 }
 
 // reconcile is Reconcile: it goes through what differs a section at a time,
 // then the jobs (sections.go), asks about the upgrades, checks that the
 // decisions can be carried out, and asks to go ahead. Its input is Compare's
 // result, and its result a decision for each item, job and upgrade, given the
-// go-ahead. With every item skipped, or the go-ahead withheld, its result is
-// absent.
+// go-ahead. With nothing to decide its result is empty, and with every item
+// skipped it holds no decided item and asks no go-ahead. A stop, the go-ahead
+// withheld included, leaves it absent.
 func (r *Run) reconcile() {
 	if r.differences == nil {
 		return
@@ -455,9 +466,10 @@ func (r *Run) reconcile() {
 	}
 	r.recordDecisions(decisions)
 	all := append(decisions, upgrades...)
-	if !slices.ContainsFunc(all, func(d component.Decision) bool { return !d.Undecided() }) {
-		r.recordEnd("Outcome: no changes made.")
-		r.chooseNothing("\nNo changes made.")
+	if !slices.ContainsFunc(all, decided) {
+		// Nothing to carry out needs the go-ahead, or cannotSkip's check:
+		// Apply changes nothing on this Mac with nothing decided.
+		r.decisions = &all
 		return
 	}
 	// A skipped item a restore would still change, or an adopted one no edit
