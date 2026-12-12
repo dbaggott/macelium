@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,8 +50,6 @@ const (
 type manifest struct {
 	paths, settings map[string]string
 }
-
-var contractRe = regexp.MustCompile(`^[1-9][0-9]*$`)
 
 // missingSourceError is chezmoiCheckout's failure when the source directory
 // chezmoi names does not exist.
@@ -226,19 +223,8 @@ func readManifest(checkout string) (manifest, error) {
 	if err != nil {
 		return manifest{}, err
 	}
-	// The contract is read first, so a manifest for a newer macelium, which
-	// may make declarations this one does not know, asks for an upgrade
-	// rather than being refused as malformed.
-	declared := ""
-	for _, line := range strings.Split(string(data), "\n") {
-		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == "contract" {
-			if len(fields) > 1 {
-				declared = fields[1]
-			}
-			break
-		}
-	}
-	if !contractRe.MatchString(declared) {
+	declared, _ := declare.Contract(data)
+	if !declare.ContractNumber.MatchString(declared) {
 		return manifest{}, errors.New(path + " has no `contract <n>` line naming the contract it is written to")
 	}
 	contract, err := strconv.Atoi(declared)
@@ -284,7 +270,7 @@ func readManifest(checkout string) (manifest, error) {
 		arg := d.Args[0]
 		switch d.Name {
 		case "contract":
-			if !contractRe.MatchString(arg) {
+			if !declare.ContractNumber.MatchString(arg) {
 				wrong("contract " + arg + ": not a contract number")
 			}
 			continue

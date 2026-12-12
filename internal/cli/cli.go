@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/dbaggott/macelium/internal/app"
 	"github.com/dbaggott/macelium/internal/component/guard"
@@ -62,6 +63,27 @@ func session(cmd *cobra.Command) *app.Session {
 	return app.NewSession(name(cmd), Version)
 }
 
+// gated is the RunE of a command that reads or writes this Mac's own files,
+// which runs it with args only once the contract they are written to is one
+// this macelium reads.
+func gated(run func(s *app.Session, args []string) int) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) error {
+		s := session(cmd)
+		if code, stop := s.RefuseMachineContract(commandLine(cmd, args)); stop {
+			return status(code)
+		}
+		return status(run(s, args))
+	}
+}
+
+// commandLine returns the command as macelium would run it again after an
+// upgrade: its name, the options set, then args.
+func commandLine(cmd *cobra.Command, args []string) []string {
+	argv := strings.Fields(name(cmd))
+	cmd.Flags().Visit(func(f *pflag.Flag) { argv = append(argv, "--"+f.Name+"="+f.Value.String()) })
+	return append(argv, args...)
+}
+
 // name returns the command's name after `macelium`, as its help and usage
 // name it: "" for macelium itself.
 func name(cmd *cobra.Command) string {
@@ -108,19 +130,19 @@ func newRoot() *cobra.Command {
 			}
 			return nil
 		},
-		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Setup(args)) },
+		RunE: gated(func(s *app.Session, args []string) int { return s.Setup(args) }),
 	}
 
 	var notify bool
 	diff := &cobra.Command{
 		Use: "diff", Short: "Show how this Mac differs from the state repo", Args: maxArgs(0),
-		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Diff(notify)) },
+		RunE: gated(func(s *app.Session, _ []string) int { return s.Diff(notify) }),
 	}
 	diff.Flags().BoolVar(&notify, "notify", false, "Print one log line, and post a notification when something needs attention")
 
 	resolve := &cobra.Command{
 		Use: "resolve", Short: "Resolve differences between this Mac and the state repo", Args: maxArgs(0),
-		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).Resolve()) },
+		RunE: gated(func(s *app.Session, _ []string) int { return s.Resolve() }),
 	}
 
 	config := &cobra.Command{
@@ -135,7 +157,7 @@ func newRoot() *cobra.Command {
 			}
 			return &usageError{"config", "unknown command '" + args[0] + "'"}
 		},
-		RunE: func(cmd *cobra.Command, _ []string) error { return status(session(cmd).ConfigList()) },
+		RunE: gated(func(s *app.Session, _ []string) int { return s.ConfigList() }),
 	}
 	// settingArgs completes a command's first n arguments: a setting, then
 	// the first word of its value.
@@ -166,7 +188,7 @@ func newRoot() *cobra.Command {
 			return maxArgs(1)(cmd, args)
 		},
 		ValidArgsFunction: settingArgs(1),
-		RunE:              func(cmd *cobra.Command, args []string) error { return status(session(cmd).ConfigGet(args[0])) },
+		RunE:              gated(func(s *app.Session, args []string) int { return s.ConfigGet(args[0]) }),
 	}
 	var setInStateRepo, unsetInStateRepo bool
 	set := &cobra.Command{
@@ -178,9 +200,9 @@ func newRoot() *cobra.Command {
 			return nil
 		},
 		ValidArgsFunction: settingArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return status(session(cmd).ConfigSet(args[0], strings.Join(args[1:], " "), setInStateRepo))
-		},
+		RunE: gated(func(s *app.Session, args []string) int {
+			return s.ConfigSet(args[0], strings.Join(args[1:], " "), setInStateRepo)
+		}),
 	}
 	set.Flags().BoolVar(&setInStateRepo, "state-repo", false, "Set it in the state repo's macelium.conf")
 	unset := &cobra.Command{
@@ -192,14 +214,14 @@ func newRoot() *cobra.Command {
 			return maxArgs(1)(cmd, args)
 		},
 		ValidArgsFunction: settingArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return status(session(cmd).ConfigUnset(args[0], unsetInStateRepo))
-		},
+		RunE: gated(func(s *app.Session, args []string) int {
+			return s.ConfigUnset(args[0], unsetInStateRepo)
+		}),
 	}
 	unset.Flags().BoolVar(&unsetInStateRepo, "state-repo", false, "Remove it from the state repo's macelium.conf")
 	ignored := &cobra.Command{
 		Use: "ignored", Short: "List what this Mac ignores, and stop ignoring some of it", Args: maxArgs(0),
-		RunE: func(cmd *cobra.Command, _ []string) error { return status(session(cmd).ConfigIgnored()) },
+		RunE: gated(func(s *app.Session, _ []string) int { return s.ConfigIgnored() }),
 	}
 	catalog := &cobra.Command{
 		Use: "catalog", Short: "List the files macelium looks for, and add or remove your own",
@@ -220,7 +242,7 @@ func newRoot() *cobra.Command {
 			}
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},
-		RunE: func(cmd *cobra.Command, args []string) error { return status(session(cmd).ConfigCatalog(args)) },
+		RunE: gated(func(s *app.Session, args []string) int { return s.ConfigCatalog(args) }),
 	}
 	config.AddCommand(get, set, unset, ignored, catalog)
 
@@ -251,7 +273,7 @@ func newRoot() *cobra.Command {
 	local := &cobra.Command{
 		Use: "local", Short: "List what macelium changed in your home folder", Args: maxArgs(1),
 		ValidArgsFunction: recorded,
-		RunE:              func(cmd *cobra.Command, args []string) error { return status(session(cmd).History(args)) },
+		RunE:              gated(func(s *app.Session, args []string) int { return s.History(args) }),
 	}
 	restore := &cobra.Command{
 		Use: "restore", Short: "Put back a file macelium changed",
@@ -262,7 +284,7 @@ func newRoot() *cobra.Command {
 			return maxArgs(2)(cmd, args)
 		},
 		ValidArgsFunction: recorded,
-		RunE:              func(cmd *cobra.Command, args []string) error { return status(session(cmd).Restore(args)) },
+		RunE:              gated(func(s *app.Session, args []string) int { return s.Restore(args) }),
 	}
 	history.AddCommand(local, restore)
 
