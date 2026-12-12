@@ -57,8 +57,7 @@ type Component struct {
 	withFiles map[string]bool
 	// Why removableSources failed, or nil.
 	removableErr error
-	// macelium's own files that the state repo gives this Mac, which it is
-	// never given.
+	// macelium's own files that the state repo has, which no Mac is given.
 	held []string
 	// The targets edited before the lines they were to lose were copied to
 	// their .local files, which WriteFiles must leave.

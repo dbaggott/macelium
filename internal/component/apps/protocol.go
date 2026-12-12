@@ -158,12 +158,15 @@ func targetStatus(env *component.Env, listed map[string]targets.Target) (map[str
 		return out, nil
 	}
 	inv, err := dotfiles.Inventory(env)
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range inv.Files {
 		if f.App != "" && f.Status != "" {
 			out[filepath.Join(env.Home, f.Rel)] = f.Line()
 		}
 	}
-	return out, err
+	return out, nil
 }
 
 // checkApps runs every app's check at once, and returns their items and the
