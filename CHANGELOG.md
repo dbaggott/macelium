@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.0.0 — 2026-12-12
+
+- macelium's commands that fetch or change anything now run one at a time on a Mac. One started while another runs waits for it on a terminal, saying which it is waiting for. With no terminal, as in a script, it exits 75, naming the one running, where it used to run beside it. The background check skips without a notification while another command runs, and checks at the next hour.
+
 ## 1.0.0 — 2026-12-12
 
 - macelium's own files are never shared: all of `~/.config/macelium/`, its
