@@ -37,36 +37,36 @@ func (r *Run) runAgain() string {
 	return "Run `macelium " + r.Sub + "` again"
 }
 
-// stopBefore says the run stopped for a problem found before the go-ahead,
-// and returns its exit status. The log, which anyone on this Mac can read,
-// gets no tool's own error.
-func (r *Run) stopBefore(err error) int {
+// stopBefore records that the run stopped for a problem found before the
+// go-ahead. The log, which anyone on this Mac can read, gets no tool's own
+// error.
+func (r *Run) stopBefore(err error) {
 	last := r.nothingChanged() + " " + r.runAgain() + " once that's fixed."
 	var blocked *blockedError
 	if errors.As(err, &blocked) {
 		r.stopBlocked(blocked, last)
-		return 1
+		return
 	}
 	stop := &stopError{first: err.Error()}
 	errors.As(err, &stop)
 	r.recordEnd("Stopped: " + stop.first)
-	r.printStop(stop.first, stop.detail, stop.fix, last)
-	return 1
+	r.stopShowing(stop.first, stop.detail, stop.fix, last)
 }
 
-// printStop prints, after the warnings, why the run stopped, the error
-// indented under it, then each of lines that is not "".
-func (r *Run) printStop(first, detail string, lines ...string) {
-	r.printWarnings()
-	fmt.Fprintln(r.Err, "\nstopped: "+first)
+// stopShowing records that the run stopped, ending it, after the warnings,
+// with why, first, the error indented under it, then each of lines that is
+// not "".
+func (r *Run) stopShowing(first, detail string, lines ...string) {
+	shown := []stopLine{r.recap(), errLine("\nstopped: " + first)}
 	if detail = strings.TrimSpace(detail); detail != "" {
-		fmt.Fprintln(r.Err, component.Indent(detail))
+		shown = append(shown, errLine(component.Indent(detail)))
 	}
 	for _, line := range lines {
 		if line != "" {
-			fmt.Fprintln(r.Err, line)
+			shown = append(shown, errLine(line))
 		}
 	}
+	r.stopWith(1, shown...)
 }
 
 // failedCheck returns the problem the failed checks are, naming their

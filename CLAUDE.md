@@ -9,6 +9,12 @@ the global mise Go on `PATH` or in `GOROOT`, and a build under it either fails
 with `compile: version "go…" does not match go tool version "go…"` or quietly
 builds with a different Go release.
 
+## A run's flow follows ARCHITECTURE.md
+
+`ARCHITECTURE.md` lists the phases of `setup`, `diff` and `resolve` and the
+principles they follow. A change to how a run flows follows its principles,
+or changes them in the same PR, and keeps its lists and departures true.
+
 ## Every user-facing change is a release
 
 A PR that changes what a user gets (the binary, `Macelium.app`, `install.sh`,

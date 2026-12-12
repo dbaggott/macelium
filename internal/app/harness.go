@@ -17,7 +17,8 @@ import (
 	"github.com/dbaggott/macelium/internal/term"
 )
 
-// The test build's stand-in for setup's bootstrap, with
+// The test build's stand-in for setting this Mac up from the checkout setup
+// found, with
 // MACELIUM_HARNESS_STUB_SETUP set: it records its call, and whether stdin is a
 // terminal, in $STUB_LOG, and takes $STUB_MACELIUM_STATUS as its status.
 func init() {
@@ -29,9 +30,13 @@ func init() {
 		_, _ = fmt.Sscan(os.Getenv("STUB_MACELIUM_STATUS"), &status)
 		return status
 	}
-	bootstrapCheckout = func(s *Session, checkout string) int {
-		stubLog("Setting up this Mac from " + checkout)
-		return stubStatus()
+	setUpFrom = func(u *setup) int {
+		// As the phases it stands in for do nothing without a checkout.
+		if u.from == nil {
+			return u.finish()
+		}
+		stubLog("Setting up this Mac from " + *u.from)
+		return u.endHistory(stubStatus())
 	}
 }
 
@@ -72,10 +77,16 @@ func stubLog(line string) {
 	fmt.Fprintf(f, "%s tty=%s\n", line, tty)
 }
 
-// HarnessBootstrap runs setup's last step on its own: it sets this Mac up
-// from the checkout.
-func HarnessBootstrap(version, checkout string) int {
-	return NewSession("setup", version).Bootstrap(checkout)
+// HarnessSetUpFrom sets this Mac up from the checkout, as setup does once it
+// has found it, after the checks of setup's PreFlight that it reads. Setup
+// has offered a newer macelium by then.
+func HarnessSetUpFrom(version, checkout string) int {
+	u := &setup{Run: NewSession("setup", version).newRun()}
+	u.selfOffered = true
+	if u.requireTerminal() && u.requireIgnored() {
+		u.from = &checkout
+	}
+	return u.setUpFromCheckout()
 }
 
 // HarnessLoggedStep runs argv as a logged step named name, with its log at
@@ -94,7 +105,7 @@ func HarnessLoggedStep(name, log string, tick time.Duration, argv []string) (int
 }
 
 // HarnessInstallGuard installs the guard hooks into the checkout at repo,
-// as bootstrap does, for the tests' state repos, which no bootstrap makes.
+// as setup does, for the tests' state repos, which no setup connects.
 func HarnessInstallGuard(repo string) error {
 	_, err := guard.NewComponent().Install(NewSession("", "").newRun().executor(), &component.Env{Repo: repo})
 	return err

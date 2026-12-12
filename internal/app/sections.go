@@ -335,11 +335,11 @@ func (r *Run) listLine(item component.Item) []string {
 // decide goes through each section, then the jobs, then decides the silent
 // items without asking. ok is false when resolve is to stop, with status its exit
 // status.
-func (r *Run) decide(secs []section, jobs, silent []component.Item) (decisions []component.Decision, status int, ok bool) {
+func (r *Run) decide(secs []section, jobs, silent []component.Item) (decisions []component.Decision, ok bool) {
 	for _, sec := range secs {
 		d, ok := r.decideSection(sec)
 		if !ok {
-			return nil, 1, false
+			return nil, false
 		}
 		decisions = append(decisions, d...)
 	}
@@ -351,7 +351,7 @@ func (r *Run) decide(secs []section, jobs, silent []component.Item) (decisions [
 		}
 		d, ok := r.askGroup(reconcile.Jobs, jobs)
 		if !ok {
-			return nil, 1, false
+			return nil, false
 		}
 		decisions = append(decisions, d...)
 	}
@@ -360,7 +360,7 @@ func (r *Run) decide(secs []section, jobs, silent []component.Item) (decisions [
 		d.Item = item
 		decisions = append(decisions, d)
 	}
-	return decisions, 0, true
+	return decisions, true
 }
 
 // decideSection asks about each of a section's groups in turn, listing one

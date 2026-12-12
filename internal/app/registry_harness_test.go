@@ -92,9 +92,23 @@ func harnessSession(t *testing.T) (*Run, *bytes.Buffer) {
 	return s.newRun(), &out
 }
 
+// reconciled runs Reconcile on what the checks found, as resolve does once
+// Compare finds something, then prints how it ended. It returns the decisions
+// given the go-ahead, the exit status a stop gives, and whether the go-ahead
+// was given.
+func reconciled(r *Run) ([]component.Decision, int, bool) {
+	r.differences = &differences{items: r.triageItems(), upgrades: r.upgradeItems()}
+	r.reconcile()
+	r.printStopLines()
+	if r.decisions == nil {
+		return nil, r.stop.status, false
+	}
+	return *r.decisions, 0, true
+}
+
 func TestARegisteredComponentShowsInDiff(t *testing.T) {
 	s, out := harnessSession(t)
-	if status := s.Diff(false); status != 2 {
+	if status := s.Diff(); status != 2 {
 		t.Errorf("status %d, want 2\n%s", status, out)
 	}
 	for _, want := range []string{"\n── harness ─", "\nDifferent on this Mac (1)\n  1.   thing: here → there\n", "1 harness item differs."} {
@@ -107,7 +121,7 @@ func TestARegisteredComponentShowsInDiff(t *testing.T) {
 // Its key goes after the last built-in check's and before notified=.
 func TestARegisteredComponentShowsInTheLogLine(t *testing.T) {
 	s, out := harnessSession(t)
-	if status := s.Diff(true); status != 2 {
+	if status := s.DiffNotify(); status != 2 {
 		t.Errorf("status %d, want 2\n%s", status, out)
 	}
 	line := regexp.MustCompile(`^\S+ (.*)\n$`).FindStringSubmatch(out.String())
@@ -125,7 +139,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	s.findCheckout()
 	s.runChecks(true, component.Checkout, component.Machine)
 	menuAnswers(s, out, "r")
-	decisions, _, ok := s.decide(sections(s.triageItems()))
+	decisions, ok := s.decide(sections(s.triageItems()))
 	if !ok {
 		t.Fatalf("no decisions\n%s", out)
 	}
@@ -254,7 +268,7 @@ func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 	s.components = []component.Component{c}
 	// It is in no group, so its own screen is the first question.
 	menuAnswers(s, out, "r")
-	decisions, _, ok := s.decide(sections(s.triageItems()))
+	decisions, ok := s.decide(sections(s.triageItems()))
 	if !ok || len(decisions) != 1 || decisions[0].Outcome != reconcile.Follow {
 		t.Fatalf("decisions %+v\n%s", decisions, out)
 	}
@@ -265,7 +279,7 @@ func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
-	if !s.execute(decisions) {
+	if !s.carryOut(decisions) {
 		t.Fatalf("stopped\n%s", out)
 	}
 	if got := strings.Join(c.calls, ", "); got != "record follow the repo both:thing, restore both:thing" {
@@ -284,7 +298,7 @@ func TestTheStateRepoIsPublishedBeforeThisMacsRecords(t *testing.T) {
 		approveCommit(t, s, out)
 		c := newBothComponent()
 		s.components = []component.Component{c}
-		if !s.execute([]component.Decision{{Item: c.check.Items[0], Outcome: tt.outcome}}) {
+		if !s.carryOut([]component.Decision{{Item: c.check.Items[0], Outcome: tt.outcome}}) {
 			t.Fatalf("stopped\n%s", out)
 		}
 		if got := strings.Join(c.calls, ", "); got != tt.wrote+" both:thing, record follow the repo both:thing, finish both:thing" {

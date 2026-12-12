@@ -177,7 +177,8 @@ func (r *Run) changeInStateRepo(key, value string) int {
 		return 1
 	}
 	if r.repo == "" {
-		return r.refuseMissingCheckout()
+		r.refuseMissingCheckout()
+		return 1
 	}
 	if err := r.latestCheckout(); err != nil {
 		return r.printFailure(err)

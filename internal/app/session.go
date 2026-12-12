@@ -13,7 +13,6 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
-	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
@@ -47,17 +46,12 @@ type Session struct {
 	// repoName is stateRepoName's answer, once it has been worked out.
 	repoName                                       string
 	manifestFailed, newerContract, missingManifest bool
-	// machineRefusal is why diff --notify's run can't read this Mac's own
-	// files, for its log line and notification.
-	machineRefusal error
 	// shared is the state repo's settings for every Mac, once read
 	// (sharedSettings).
 	shared *sharedLayer
 	// The parts of the state repo the manifest names, each an absolute path
 	// that may not exist. A missing one skips its part.
 	stateBrewfile, stateSettings, stateApps, stateInitNotes string
-	// Each dotfile target's diff, once resolve has read them.
-	fileDiffs map[string]gitdiff.File
 
 	// An instance of each registered component, in registry order.
 	components []component.Component
@@ -65,9 +59,6 @@ type Session struct {
 	unattended bool
 	// public is whether the state repo is public, once asked (isPublic).
 	public *bool
-	// The bad lines of this Mac's settings file, or why it could not be
-	// read, for diff --notify's log line.
-	configError string
 
 	// The log a logged step's output goes to.
 	stepLog string
@@ -119,6 +110,7 @@ func (r *Run) child(w io.Writer) *Run {
 	c.Session = &s
 	c.warnings = slices.Clone(r.warnings)
 	c.stepResults = slices.Clone(r.stepResults)
+	c.stop = nil
 	return &c
 }
 
@@ -189,15 +181,7 @@ func (r *Run) warn(lines string) {
 }
 
 // printWarnings prints each warning, after a blank line, to stderr.
-func (r *Run) printWarnings() {
-	if len(r.warnings) == 0 {
-		return
-	}
-	fmt.Fprintln(r.Err)
-	for _, w := range r.warnings {
-		fmt.Fprintf(r.Err, "Warning: %s\n", w)
-	}
-}
+func (r *Run) printWarnings() { writeWarnings(r.Err, r.warnings) }
 
 // printOutcome prints how a command ended with the warnings' count, as the
 // last line but any about notifications.
@@ -222,30 +206,54 @@ func (s *Session) ui() ui.Printer {
 
 // printError prints a message to stderr, naming the command.
 func (s *Session) printError(msg string) {
+	fmt.Fprintln(s.Err, s.errorLine(msg))
+}
+
+// errorLine is an error message naming the command.
+func (s *Session) errorLine(msg string) string {
 	name := "macelium"
 	if s.Sub != "" {
 		name += " " + s.Sub
 	}
-	fmt.Fprintf(s.Err, "%s: %s\n", name, msg)
+	return name + ": " + msg
 }
 
-// printStopped prints why the command stopped, after the warnings, then
-// any detail lines, which end the run's output.
-func (r *Run) printStopped(why string, details ...string) {
+// stopFor records that the run stopped for why, ending it, after the
+// warnings, with why, then any detail lines.
+func (r *Run) stopFor(why string, details ...string) {
 	r.recordEnd("Stopped: "+why, details...)
-	r.printWarnings()
-	fmt.Fprint(r.Err, "\n")
-	fmt.Fprintln(r.Err, "stopped: "+why)
+	lines := []stopLine{r.recap(), errLine("\nstopped: " + why)}
 	for _, line := range details {
-		fmt.Fprintln(r.Err, line)
+		lines = append(lines, errLine(line))
 	}
+	r.stopWith(1, lines...)
 }
 
-// stopUnanswered says the run stopped at a question that got no answer, as
-// Esc gives it none.
+// stopUnanswered records that the run stopped at a question that got no
+// answer, as Esc gives it none.
 func (r *Run) stopUnanswered() {
-	r.unanswered = true
-	r.printStopped("no answer")
+	r.stopFor("no answer")
+	r.stop.quit, r.stop.unanswered = true, true
+}
+
+// unanswered reports whether a question stopped the run, getting no answer.
+func (r *Run) unanswered() bool { return r.stop != nil && r.stop.unanswered }
+
+// refuse records that the command refused to go on, for msg, which names the
+// command, then any more lines.
+func (r *Run) refuse(msg string, more ...string) {
+	lines := []stopLine{errLine(r.errorLine(msg))}
+	for _, line := range more {
+		lines = append(lines, errLine(line))
+	}
+	r.stopWith(1, lines...)
+}
+
+// endWith records that the run ended, with status, before it changed this
+// Mac, with lines to stdout: the operator chose to stop, or nothing was to be
+// done.
+func (r *Run) endWith(status int, lines ...string) {
+	r.stopWith(status, out(lines...)...)
 }
 
 // interactive reports whether stdin and stdout are a terminal, where
@@ -254,13 +262,13 @@ func interactive() bool {
 	return term.IsTerminal(os.Stdin) && term.IsTerminal(os.Stdout)
 }
 
-// requireTerminal fails, having said why, unless stdin and stdout are a
+// requireTerminal fails, having recorded why, unless stdin and stdout are a
 // terminal.
-func (s *Session) requireTerminal() bool {
+func (r *Run) requireTerminal() bool {
 	if interactive() {
 		return true
 	}
-	s.printError("needs a terminal for its prompts")
+	r.refuse("needs a terminal for its prompts")
 	return false
 }
 

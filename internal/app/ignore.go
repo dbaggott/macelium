@@ -13,12 +13,12 @@ import (
 // ignores.
 const ignoredWord = "ignored"
 
-// requireIgnored reports whether what this Mac ignores can be read, saying
-// why when not: resolve and setup stop, since Homebrew could otherwise take
-// over an ignored app.
-func (s *Session) requireIgnored() bool {
-	if _, err := ignored.Read(s.home); err != nil {
-		s.printError(err.Error())
+// requireIgnored reports whether what this Mac ignores can be read,
+// recording why when not: resolve and setup stop, since Homebrew could
+// otherwise take over an ignored app.
+func (r *Run) requireIgnored() bool {
+	if _, err := ignored.Read(r.home); err != nil {
+		r.refuse(err.Error())
 		return false
 	}
 	return true

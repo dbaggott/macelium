@@ -239,7 +239,7 @@ func (s *Session) Restore(args []string) int {
 	} else {
 		r.withArgs(args)
 	}
-	status := r.restore(args)
+	status := r.ended(r.restore(args))
 	r.endRecord(status)
 	return status
 }

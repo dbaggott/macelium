@@ -22,24 +22,26 @@ const handMessage = "Commit changes made by hand"
 // committed, if any, and asks to commit and push them, to stash them, or to
 // stop, so that the rest of the run works from committed files only. A git
 // repo inside the checkout, which neither a commit nor a stash takes, stops
-// the run. ok is false when the run stops, with its exit status.
-func (r *Run) settleUncommitted() (status int, ok bool) {
+// the run. ok is false when the run stops.
+func (r *Run) settleUncommitted() (ok bool) {
 	h, err := staterepo.FindHandChanges(r.repo)
 	if err != nil {
-		return r.stopBefore(&stopError{first: "couldn't read " + r.stateRepoName() + "'s uncommitted changes", detail: err.Error()}), false
+		r.stopBefore(&stopError{first: "couldn't read " + r.stateRepoName() + "'s uncommitted changes", detail: err.Error()})
+		return false
 	}
 	if h == nil {
-		return 0, true
+		return true
 	}
 	if len(h.Nested) > 0 {
 		is, it := " is a git repo of its own", "it"
 		if len(h.Nested) > 1 {
 			is, it = " are git repos of their own", "them"
 		}
-		return r.stopBefore(&stopError{
+		r.stopBefore(&stopError{
 			first: strings.Join(h.Nested, ", ") + " in " + r.stateRepoName() + is,
 			fix:   "macelium can neither commit nor stash " + it + ". Move " + it + " out of " + r.repo + ", or delete " + it + ".",
-		}), false
+		})
+		return false
 	}
 	review := reviewOf(r.repo, checkoutRemote(r.repo))
 	p := r.ui()
@@ -87,7 +89,7 @@ func (r *Run) settleUncommitted() (status int, ok bool) {
 		}
 		i, ok := r.pickOrStop(menu)
 		if !ok {
-			return 1, false
+			return false
 		}
 		if i == len(choices) {
 			h.Show(p, 0)
@@ -99,9 +101,9 @@ func (r *Run) settleUncommitted() (status int, ok bool) {
 		r.record("Changes never committed: " + choices[i].Label)
 		switch choices[i].Key {
 		case 'c':
-			status, ok, conflict := r.commitHand(h, review)
+			ok, conflict := r.commitHand(h, review)
 			if conflict == nil {
-				return status, ok
+				return ok
 			}
 			these := "These changes conflict"
 			if conflict.others {
@@ -115,9 +117,9 @@ func (r *Run) settleUncommitted() (status int, ok bool) {
 		case 's':
 			return r.stashHand()
 		}
-		r.println(r.nothingChanged())
 		r.recordEnd("Outcome: no changes made.")
-		return 1, false
+		r.endWith(1, r.nothingChanged())
+		return false
 	}
 }
 
@@ -134,12 +136,13 @@ type takeBack struct {
 // screen that showed them, then settles the commits never pushed. When
 // they conflict with the upstream's newer commits, it takes the commit back,
 // leaving the files and the index as they were, and returns that, with
-// nothing said. Every other stop but a push that fails, which keeps the
+// no stop recorded. Every other stop but a push that fails, which keeps the
 // commit, takes it back too.
-func (r *Run) commitHand(h *staterepo.HandChanges, review *staterepo.Review) (status int, ok bool, conflict *takeBack) {
-	stop := func(err error) (int, bool, *takeBack) {
+func (r *Run) commitHand(h *staterepo.HandChanges, review *staterepo.Review) (ok bool, conflict *takeBack) {
+	stop := func(err error) (bool, *takeBack) {
 		first, detail, _ := strings.Cut(err.Error(), "\n")
-		return r.stopBefore(&stopError{first: "nothing was committed: " + first, detail: detail}), false, nil
+		r.stopBefore(&stopError{first: "nothing was committed: " + first, detail: detail})
+		return false, nil
 	}
 	was, moved := head(r.repo), r.checkoutMoved
 	index, err := staterepo.CopyIndex(r.repo)
@@ -176,42 +179,46 @@ func (r *Run) commitHand(h *staterepo.HandChanges, review *staterepo.Review) (st
 	}
 	r.checkoutMoved = true
 	r.record("Committed the changes never committed")
-	status, ok, back := r.settleUnpushed(head(r.repo))
+	ok, back := r.settleUnpushed(head(r.repo))
 	if back == nil {
-		return status, ok, nil
+		return ok, nil
 	}
 	r.checkoutMoved = moved
 	if err := errors.Join(staterepo.TakeBack(r.repo, was, index), putBack()); err != nil {
-		return r.stopBefore(&stopError{first: "couldn't take back the commit of " + r.stateRepoName() + "'s changes", detail: err.Error()}), false, nil
+		r.stopBefore(&stopError{first: "couldn't take back the commit of " + r.stateRepoName() + "'s changes", detail: err.Error()})
+		return false, nil
 	}
 	if back.err != nil {
-		return 1, false, back
+		return false, back
 	}
-	if !r.unanswered {
-		r.println(r.nothingChanged())
+	if !r.unanswered() {
 		r.recordEnd("Outcome: no changes made.")
+		r.endWith(1, r.nothingChanged())
 	}
-	return 1, false, nil
+	return false, nil
 }
 
 // stashHand stashes the changes made by hand, says how to get them back,
 // and loads the manifest again, which they may have changed. Anything the
 // stash leaves stops the run.
-func (r *Run) stashHand() (status int, ok bool) {
+func (r *Run) stashHand() (ok bool) {
 	if err := staterepo.Stash(r.repo, "macelium "+r.Sub+": changes made by hand"); err != nil {
-		return r.stopBefore(&stopError{first: "couldn't stash " + r.stateRepoName() + "'s changes", detail: err.Error()}), false
+		r.stopBefore(&stopError{first: "couldn't stash " + r.stateRepoName() + "'s changes", detail: err.Error()})
+		return false
 	}
 	r.println("Stashed. To get them back, run: git -C " + shellQuote(r.repo) + " stash pop --index")
 	r.record("Stashed the changes never committed")
 	r.useMovedCheckout()
 	left, err := staterepo.Changed(r.repo)
 	if err != nil {
-		return r.stopBefore(err), false
+		r.stopBefore(err)
+		return false
 	}
 	if len(left) > 0 {
-		return r.stopBefore(&stopError{first: "git didn't stash " + strings.Join(left, ", "), fix: "Commit, move or delete them in " + r.repo + "."}), false
+		r.stopBefore(&stopError{first: "git didn't stash " + strings.Join(left, ", "), fix: "Commit, move or delete them in " + r.repo + "."})
+		return false
 	}
-	return 0, true
+	return true
 }
 
 // checkoutRemote returns the remote the checkout's branch pushes to, origin

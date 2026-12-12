@@ -91,7 +91,7 @@ func ignoreSession(t *testing.T, found ...foundItem) (*Run, *bytes.Buffer) {
 func choicesByKey(t *testing.T, s *Run, out *bytes.Buffer, answers ...string) ([]component.Decision, map[string]string) {
 	t.Helper()
 	menuAnswers(s, out, answers...)
-	decisions, _, ok := s.decide(sections(s.triageItems()))
+	decisions, ok := s.decide(sections(s.triageItems()))
 	if !ok {
 		t.Fatalf("no decisions\n%s", out)
 	}
@@ -126,7 +126,7 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	if !strings.Contains(out.String(), "  Ignore on this Mac\n    brew: app One\n") {
 		t.Errorf("summary:\n%s", out)
 	}
-	if !s.execute(decisions) {
+	if !s.carryOut(decisions) {
 		t.Fatalf("stopped\n%s", out)
 	}
 	if text := recordText(t, s); text != "app:com.example.One\tOne\n" {
@@ -137,11 +137,11 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	}
 
 	out.Reset()
-	if status := s.Diff(false); status != 0 || strings.Contains(out.String(), "app One") {
+	if status := s.Diff(); status != 0 || strings.Contains(out.String(), "app One") {
 		t.Errorf("diff: status %d\n%s", status, out)
 	}
 	out.Reset()
-	if status := s.Diff(true); status != 0 || !strings.Contains(out.String(), " brew=clean notified=no") {
+	if status := s.DiffNotify(); status != 0 || !strings.Contains(out.String(), " brew=clean notified=no") {
 		t.Errorf("diff --notify: status %d\n%s", status, out)
 	}
 	// What resolve goes through.
@@ -156,7 +156,7 @@ func TestSkippingOrDecliningTheGoAheadRecordsNothing(t *testing.T) {
 	for _, answers := range [][]string{{"s"}, {"i", "n"}} {
 		s, out := ignoreSession(t, newApp("One"))
 		menuAnswers(s, out, answers...)
-		if _, status, ok := s.triage(); ok || status != 0 {
+		if _, status, ok := reconciled(s); ok || status != 0 {
 			t.Errorf("%v: status %d, ok %v\n%s", answers, status, ok, out)
 		}
 		if !strings.Contains(out.String(), "No changes made.") {

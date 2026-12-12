@@ -108,7 +108,7 @@ func (s *Session) ConfigUnset(key string, inStateRepo bool) int {
 // config.
 func (s *Session) ConfigIgnored() int {
 	r := s.newRun()
-	return r.endHistory(r.configIgnored())
+	return r.endHistory(r.ended(r.configIgnored()))
 }
 
 // ConfigCatalog runs `macelium config catalog` with args, whose add stops
@@ -116,7 +116,7 @@ func (s *Session) ConfigIgnored() int {
 func (s *Session) ConfigCatalog(args []string) int {
 	r := s.newRun()
 	r.withArgs(args)
-	return r.endHistory(r.configCatalog(args))
+	return r.endHistory(r.ended(r.configCatalog(args)))
 }
 
 func withStateRepoFlag(args []string, inStateRepo bool) []string {
@@ -129,6 +129,7 @@ func withStateRepoFlag(args []string, inStateRepo bool) []string {
 // endConfig ends the record of a config command that shows or changes a
 // setting. It doesn't point at the history: config itself undoes a setting.
 func (r *Run) endConfig(status int) int {
+	status = r.ended(status)
 	r.endRecord(status)
 	return status
 }
@@ -387,14 +388,14 @@ func (s *Session) printBadLines(f *localconfig.File) int {
 // checkDue reports whether diff --notify's check is due at now, as the
 // schedule setting has it, or the default when this Mac's contract was
 // refused, which leaves its files unread.
-func (s *Session) checkDue(now time.Time) bool {
+func (r *Run) checkDue(now time.Time) bool {
 	value := schedule.Default
-	if s.machineRefusal == nil {
-		value = s.scheduleInEffect()
+	if r.machineRefusal == nil {
+		value = r.scheduleInEffect()
 	}
 	sched, _ := schedule.Parse(value)
 	var last time.Time
-	if data, err := os.ReadFile(s.lastCheckFile()); err == nil {
+	if data, err := os.ReadFile(r.lastCheckFile()); err == nil {
 		// One that does not parse stays zero, which is due.
 		last, _ = time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
 	}
@@ -405,18 +406,18 @@ func (s *Session) checkDue(now time.Time) bool {
 // sets configError when the settings file has a bad line or could not be
 // read. A schedule the state repo sets that can't be read is the default,
 // since the check reports the state repo's problem.
-func (s *Session) scheduleInEffect() string {
-	f, err := localconfig.Read(s.configFile(), configSettings)
+func (r *Run) scheduleInEffect() string {
+	f, err := localconfig.Read(r.configFile(), configSettings)
 	if err != nil {
-		s.configError = "could not read " + configName + ": " + err.Error()
+		r.configError = "could not read " + configName + ": " + err.Error()
 		return schedule.Default
 	}
 	var bad []string
 	for _, b := range f.Bad {
 		bad = append(bad, badLine(b))
 	}
-	s.configError = strings.Join(bad, "; ")
-	if inEffect, err := s.settingInEffect(f, "schedule"); err == nil {
+	r.configError = strings.Join(bad, "; ")
+	if inEffect, err := r.settingInEffect(f, "schedule"); err == nil {
 		return inEffect
 	}
 	return schedule.Default

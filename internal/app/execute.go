@@ -47,12 +47,21 @@ type execution struct {
 	changing          bool
 }
 
-// execute is Apply: it works out the steps of decisions, which is all it takes
-// of how they were made, and carries them out. It returns false when it
-// stopped, having said why: for the state repo's changes not being pushed, with
-// nothing on this Mac changed, or for one of this Mac's records that can't be
-// written. Any later failure is recorded, and stops nothing but what needs it.
-func (r *Run) execute(decisions []component.Decision) bool {
+// apply is Apply: it works out the steps of the decisions Reconcile gave the
+// go-ahead, which is all it takes of how they were made, and carries them
+// out. It stops, with its result absent, for the state repo's changes not
+// being pushed, with nothing on this Mac changed, or for one of this Mac's
+// records that can't be written. Any later failure is recorded, and stops
+// nothing but what needs it.
+func (r *Run) apply() {
+	if r.decisions == nil {
+		return
+	}
+	r.applied = r.carryOut(*r.decisions)
+}
+
+// carryOut carries out decisions, reporting whether it went on to the end.
+func (r *Run) carryOut(decisions []component.Decision) bool {
 	decisions, upgrades, held := splitUpgrades(decisions)
 	r.holdBack(held)
 	e := &execution{Run: r, decisions: only(decisions, func(d component.Decision) bool { return !d.Undecided() }), upgrades: upgrades,
@@ -138,7 +147,7 @@ func (e *execution) publish() bool {
 	if err := cs.Publish(nil); err != nil {
 		stop := e.pushFailure(err)
 		e.recordEnd("Stopped: " + stop.first)
-		e.printStop(stop.first, stop.detail, "Your changes are committed in "+cs.Root+", but not pushed.",
+		e.stopShowing(stop.first, stop.detail, "Your changes are committed in "+cs.Root+", but not pushed.",
 			"Nothing else was changed. Run `macelium resolve` to pick up from here.")
 		return false
 	}
@@ -226,12 +235,12 @@ func (e *execution) stopUnpublished(err error, cs *staterepo.ChangeSet) {
 		if committed.Pushed || len(committed.Commits) == 0 {
 			next = "Run `macelium resolve` to start again."
 		}
-		e.printStop(first, detail, "macelium made no commit of its own, and nothing on this Mac was changed. "+next)
+		e.stopShowing(first, detail, "macelium made no commit of its own, and nothing on this Mac was changed. "+next)
 		return
 	}
 	first = "nothing was committed: " + first
 	e.recordEnd("Stopped: nothing was committed")
-	e.printStop(first, detail, "Nothing on this Mac was changed. Run `macelium resolve` to start again.")
+	e.stopShowing(first, detail, "Nothing on this Mac was changed. Run `macelium resolve` to start again.")
 }
 
 // written returns c's decisions that can go on to this Mac: those the state
@@ -528,12 +537,12 @@ func (e *execution) stopUnsaved(err error) {
 	e.printLocalFiles()
 	left := e.left()
 	e.recordEnd("Stopped: "+first, fmt.Sprintf("Not run: %d", len(left)))
-	e.printStop(first, detail, state)
+	e.stopShowing(first, detail, state)
 	if len(left) > 0 {
-		e.ui().Rule(fmt.Sprintf("Not run (%d)", len(left)))
-		e.println(component.Indent(strings.Join(left, "\n")))
+		e.stopWith(1, stopLine{text: fmt.Sprintf("Not run (%d)", len(left)), rule: true})
+		e.stopWith(1, out(component.Indent(strings.Join(left, "\n")))...)
 	}
-	e.println("Run `macelium resolve` again once that's fixed.")
+	e.stopWith(1, out("Run `macelium resolve` again once that's fixed.")...)
 }
 
 // left names what is decided and not yet done on this Mac.

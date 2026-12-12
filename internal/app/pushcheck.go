@@ -62,7 +62,7 @@ func (r *Run) stopBlocked(blocked *blockedError, closing string) {
 	for _, b := range blocked.blockers {
 		lines = append(lines, "  • "+b.Reason, "    Fix: "+lowerFirst(b.Fix))
 	}
-	r.printStopped(blocked.Error(), append(lines, closing)...)
+	r.stopFor(blocked.Error(), append(lines, closing)...)
 }
 
 // lowerFirst returns s with its first letter in lower case, to follow a

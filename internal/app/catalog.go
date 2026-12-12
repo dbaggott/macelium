@@ -61,11 +61,11 @@ func (s *Session) CatalogEntries(typed string) []string {
 // that reads it, after which the upgraded macelium runs the command as typed.
 func (r *Run) configCatalog(args []string) int {
 	// cobra drops a `--` from args, which os.Args keeps.
-	argv := os.Args[1:]
+	r.argv = os.Args[1:]
 	r.upgradedFrom()
 	switch {
 	case len(args) == 0:
-		return r.printCatalog(argv)
+		return r.printCatalog()
 	case args[0] != addWord && args[0] != removeWord:
 		r.printError("unknown command '" + args[0] + "': catalog takes add <path> or remove <path>")
 		return 1
@@ -75,10 +75,12 @@ func (r *Run) configCatalog(args []string) int {
 	}
 	r.findCheckout()
 	if r.manifestFailed {
-		return r.refuseManifest(argv)
+		r.refuseManifest()
+		return 1
 	}
 	if r.repo == "" {
-		return r.refuseMissingCheckout()
+		r.refuseMissingCheckout()
+		return 1
 	}
 	if !r.requireIgnored() {
 		return 1
@@ -90,7 +92,8 @@ func (r *Run) configCatalog(args []string) int {
 	if err := change(args[1]); err != nil {
 		// The manifest refused only once the pull brought a newer one.
 		if r.manifestFailed {
-			return r.refuseManifest(argv)
+			r.refuseManifest()
+			return 1
 		}
 		return r.printFailure(err)
 	}
@@ -110,12 +113,12 @@ func (s *Session) printFailure(err error) int {
 
 // printCatalog prints what the catalog is, the files the user added, then the
 // default ones by app.
-// argv is the command that printed it, which a self-upgrade runs again.
-func (r *Run) printCatalog(argv []string) int {
+func (r *Run) printCatalog() int {
 	list, _, err := r.userList()
 	switch {
 	case err != nil && r.manifestFailed:
-		return r.refuseManifest(argv)
+		r.refuseManifest()
+		return 1
 	case err != nil:
 		r.printError(err.Error())
 		return 1
@@ -490,12 +493,14 @@ func (s *Session) latestCheckout() error {
 // fails. When it fails the checkout is as it was.
 func (r *Run) pushStateFiles(files map[string][]byte, change string) error {
 	var printed strings.Builder
+	quiet := r.child(&printed)
 	failed := func(err error) error {
+		quiet.printStopLines()
 		fmt.Fprint(r.Err, printed.String())
 		return &stopError{first: "nothing was changed.", detail: err.Error()}
 	}
 	rels := slices.Sorted(maps.Keys(files))
-	cs, err := staterepo.Open(r.child(&printed).changeSetUI(), r.repo, rels)
+	cs, err := staterepo.Open(quiet.changeSetUI(), r.repo, rels)
 	if err != nil {
 		return failed(err)
 	}
