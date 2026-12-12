@@ -179,8 +179,8 @@ move_checkout() {
 test_catalog_refuses_macelium_s_own_folders_and_files() {
   catalog_mac
   local this_mac=" is for this Mac only, so it can't be added." path
-  for path in .config/macelium/Brewfile.local .config/macelium/new-file .local/state/macelium/last-check \
-    Library/Logs/macelium/resolve.log .config/mise/config.local.toml; do
+  for path in .config/macelium/config .config/macelium/Brewfile.local .config/macelium/new-file .local/state/macelium/last-check \
+    Library/Logs/macelium/resolve.log .config/mise/config.local.toml .gitconfig.local; do
     home_file "$path" x
     assert_refuses "~/$path$this_mac" add "~/$path"
   done
@@ -188,12 +188,12 @@ test_catalog_refuses_macelium_s_own_folders_and_files() {
   home_file .local/share/macelium/other/file x
   assert_refuses "~/.local/share/macelium/other/file is in a state repo's clone, so it can't be added." add "~/.local/share/macelium/other/file"
   home_file .config/mise/tasks.toml x
-  home_file .config/macelium/config x
+  home_file .foo.local x
   run config catalog add "~/.config/mise/tasks.toml"
   assert_status 0
-  run config catalog add "~/.config/macelium/config"
+  run config catalog add "~/.foo.local"
   assert_status 0
-  [[ $(pushed_list) == $'added ~/.config/macelium/config\nadded ~/.config/mise/tasks.toml' ]] || fail "list: $(pushed_list)"
+  [[ $(pushed_list) == $'added ~/.config/mise/tasks.toml\nadded ~/.foo.local' ]] || fail "list: $(pushed_list)"
 }
 
 test_catalog_refuses_a_file_in_the_checkout_wherever_it_is() {

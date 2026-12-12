@@ -289,6 +289,8 @@ type Env struct {
 	Unwritten map[string]bool
 	// Unattended is a run no one is watching: diff --notify's.
 	Unattended bool
+	// NeverShared is macelium's own files, which no Mac shares.
+	NeverShared NeverShared
 }
 
 // Executor is what a component's resolutions run through: the command's
