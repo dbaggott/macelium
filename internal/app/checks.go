@@ -12,6 +12,7 @@ func (s *Session) env() *component.Env {
 		Home: s.home, Repo: s.repo, RepoDetail: s.repoDetail,
 		Brewfile: s.stateBrewfile, Settings: s.stateSettings, Apps: s.stateApps,
 		StateDir: s.stateDir(), Unattended: s.unattended, Unwritten: s.unwrittenFiles,
+		NeverShared: s.neverShared(),
 	}
 }
 

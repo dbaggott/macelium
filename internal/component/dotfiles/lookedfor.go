@@ -24,31 +24,43 @@ type app struct {
 	files []dotfile
 }
 
-// dotfile is a file, from the home directory, and its .local file, if it has
-// one.
+// dotfile is a file, from the home directory, and its .local file, its
+// companion, if it has one.
 type dotfile struct {
 	path  string
 	local dotLocal
 }
 
 // dotLocal is the file, from the home directory, that holds this Mac's own
-// lines of a dotfile. The dotfile ends with loads, which loads it, so that they
+// lines of a dotfile. The dotfile ends with what loads it (loads), so that they
 // come last. Both are in syntax.
 type dotLocal struct {
-	path, loads string
-	syntax      syntax
+	path   string
+	syntax syntax
 }
 
 // lookedFor is the built-in part of the catalog: files that hold settings someone would want on every
 // Mac, and neither credentials nor one Mac's state. testdata/sources.tsv says
 // where each path was checked.
 var lookedFor = []app{
-	{"Zsh", []dotfile{startup(".zshenv"), startup(".zprofile"), startup(".zshrc"), startup(".zlogin"), startup(".zlogout")}},
-	{"Bash", []dotfile{startup(".bashrc"), startup(".bash_profile"), startup(".bash_login"), startup(".profile"), startup(".bash_logout")}},
+	{"Zsh", []dotfile{
+		{".zshenv", dotLocal{".zshenv.local", shellSyntax}},
+		{".zprofile", dotLocal{".zprofile.local", shellSyntax}},
+		{".zshrc", dotLocal{".zshrc.local", shellSyntax}},
+		{".zlogin", dotLocal{".zlogin.local", shellSyntax}},
+		{".zlogout", dotLocal{".zlogout.local", shellSyntax}},
+	}},
+	{"Bash", []dotfile{
+		{".bashrc", dotLocal{".bashrc.local", shellSyntax}},
+		{".bash_profile", dotLocal{".bash_profile.local", shellSyntax}},
+		{".bash_login", dotLocal{".bash_login.local", shellSyntax}},
+		{".profile", dotLocal{".profile.local", shellSyntax}},
+		{".bash_logout", dotLocal{".bash_logout.local", shellSyntax}},
+	}},
 	{"Readline", plain(".inputrc")},
 	{"fish", plain(".config/fish/config.fish")},
 	{"Git", append(
-		[]dotfile{{gitconfigPath, dotLocal{".gitconfig.local", "[include]\n\tpath = ~/.gitconfig.local", gitconfigSyntax}}},
+		[]dotfile{{gitconfigPath, dotLocal{".gitconfig.local", gitconfigSyntax}}},
 		plain(".config/git/ignore", ".config/git/attributes")...,
 	)},
 	{"Tig", plain(".tigrc")},
@@ -101,14 +113,6 @@ var lookedFor = []app{
 	{"psql", plain(".psqlrc")},
 	{"IRB", plain(".irbrc", ".config/irb/irbrc")},
 	{"LLDB", plain(".lldbinit")},
-}
-
-// startup returns a startup file of zsh or bash, with its .local file. Any POSIX
-// shell can read the line that loads it, which succeeds without one, so a script
-// with set -e can source the startup file.
-func startup(path string) dotfile {
-	local := path + ".local"
-	return dotfile{path, dotLocal{local, "[ ! -r ~/" + local + " ] || . ~/" + local, shellSyntax}}
 }
 
 // plain returns files with no .local file.
@@ -165,17 +169,36 @@ func (l dotLocal) shown() string {
 	return path.Join("~", l.path)
 }
 
-// LocalFiles returns every .local file, as the operator sees it.
-func LocalFiles() []string {
-	var shown []string
+// Companions returns every .local file, from the home directory.
+func Companions() []string {
+	var rels []string
 	for _, a := range lookedFor {
 		for _, f := range a.files {
 			if f.local.path != "" {
-				shown = append(shown, f.local.shown())
+				rels = append(rels, f.local.path)
 			}
 		}
 	}
+	return rels
+}
+
+// LocalFiles returns every .local file, as the operator sees it.
+func LocalFiles() []string {
+	shown := Companions()
+	for i, rel := range shown {
+		shown[i] = path.Join("~", rel)
+	}
 	return shown
+}
+
+// loads returns what loads the .local file. In a shell's syntax it is a line
+// any POSIX shell can read, which succeeds without the file, so a script with
+// set -e can source the dotfile.
+func (l dotLocal) loads() string {
+	if l.syntax == gitconfigSyntax {
+		return "[include]\n\tpath = ~/" + l.path
+	}
+	return "[ ! -r ~/" + l.path + " ] || . ~/" + l.path
 }
 
 // loader names what loads the .local file.
@@ -196,12 +219,13 @@ func (l dotLocal) loadedBy(content string) string {
 			nonBlank = append(nonBlank, line)
 		}
 	}
-	n := len(strings.Split(l.loads, "\n"))
-	if l.path == "" || strings.Join(nonBlank[max(0, len(nonBlank)-n):], "\n") == l.loads {
+	loads := l.loads()
+	n := len(strings.Split(loads, "\n"))
+	if l.path == "" || strings.Join(nonBlank[max(0, len(nonBlank)-n):], "\n") == loads {
 		return content
 	}
 	if l.syntax == gitconfigSyntax {
 		content += "\n"
 	}
-	return content + "\n" + l.loads
+	return content + "\n" + loads
 }

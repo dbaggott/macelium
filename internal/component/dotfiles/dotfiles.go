@@ -7,13 +7,11 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
@@ -59,6 +57,8 @@ type Component struct {
 	withFiles map[string]bool
 	// Why removableSources failed, or nil.
 	removableErr error
+	// macelium's own files that the state repo has, which no Mac is given.
+	held []string
 	// The targets edited before the lines they were to lose were copied to
 	// their .local files, which WriteFiles must leave.
 	unsaved map[string]bool
@@ -89,12 +89,17 @@ func (c *Component) Checks() []*component.Check {
 }
 
 // Warnings warns that no file this Mac lacks can be removed from the state
-// repo, when their sources could not be looked up.
+// repo, when their sources could not be looked up, and of each of macelium's
+// own files the state repo has.
 func (c *Component) Warnings() []string {
-	if c.removableErr == nil {
-		return nil
+	var warnings []string
+	if c.removableErr != nil {
+		warnings = append(warnings, "could not look up which files can be removed from the state repo, so resolve does not offer it: "+c.removableErr.Error())
 	}
-	return []string{"could not look up which files can be removed from the state repo, so resolve does not offer it: " + c.removableErr.Error()}
+	for _, rel := range c.held {
+		warnings = append(warnings, "the state repo has "+path.Join("~", rel)+", one of macelium's own files, which are never shared, so macelium never writes it to a Mac. Remove it from the state repo.")
+	}
+	return warnings
 }
 
 // lastWritten describes chezmoi status's first column: the target's change
@@ -222,17 +227,13 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diffs, c.appTargets = false, nil, false
 	c.stateRead, c.stateErr, c.recorded, c.written, c.both, c.sides = false, nil, nil, nil, nil, nil
-	c.unwritten = map[string]bool{}
+	c.unwritten, c.held = map[string]bool{}, nil
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
 	c.snapshot, c.untracked = map[string]string{}, map[string]string{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	c.withFiles, c.removableErr = map[string]bool{}, nil
-	ignoring, err := apps.IgnoredFiles(env)
-	if err != nil {
-		c.chezmoi.Fail(err.Error())
-		return
-	}
 	var compared []string
+	var err error
 	if full {
 		// Before chezmoi status, so that an edit made in between shows as one.
 		if compared, err = managedTargets(env, onlyFiles); err != nil {
@@ -243,39 +244,30 @@ func (c *Component) Check(env *component.Env, full bool) {
 			c.snapshot[target] = stateOf(target)
 		}
 	}
-	out, status := run.Capture(nil, "chezmoi", "status")
-	if status != 0 {
-		c.chezmoi.Fail(run.Failure("chezmoi status", out, status))
+	inv, err := Inventory(env)
+	if err != nil {
+		c.chezmoi.Fail(err.Error())
 		return
 	}
+	c.held = inv.Held
 	removeSavedBases(env)
-	// chezmoi status gives only what differs, and chezmoi dump, which renders
-	// every file's contents, neither what chezmoi last wrote nor what it removes.
-	managed, errs, status := run.Split("chezmoi", "managed", "--include=files,symlinks")
-	if status != 0 {
-		c.chezmoi.Fail(run.Failure("chezmoi managed", errs, status))
-		return
-	}
-	// Of the warnings, only the config template's means the machine differs
-	// from the repo: its config file was rendered from an older template.
 	source := sourceDir(env.Repo)
-	listed := apps.Targets(env)
 	c.readState()
 	var mac, repo component.Inventory
 	var jobs []component.Job
 	var shown []component.Shown
-	differs := map[string]bool{}
-	files := strings.Split(managed, "\n")
+	// targets counts the items of targets that differ.
+	targets := 0
 	// ignore sets how an entry's target is ignored, unless it is a directory,
 	// whose record could not cover what it holds, and whether it is.
-	ignore := func(target string, here, there *component.Entry) {
-		info, err := os.Lstat(filepath.Join(env.Home, target))
-		if err == nil && info.IsDir() || err != nil && !slices.Contains(files, target) {
+	ignore := func(f File, here, there *component.Entry) {
+		info, err := os.Lstat(filepath.Join(env.Home, f.Rel))
+		if err == nil && info.IsDir() || err != nil && !f.File {
 			return
 		}
-		here.Ignore = ignored.Dotfile(target)
+		here.Ignore = ignored.Dotfile(f.Rel)
 		there.Ignore = here.Ignore
-		if ignoring[filepath.Join(env.Home, target)] {
+		if f.Ignored {
 			here.Exception = &component.Exception{As: component.AsIgnored}
 		}
 	}
@@ -283,31 +275,29 @@ func (c *Component) Check(env *component.Env, full bool) {
 		sources, c.removableErr = removableSources(env)
 		return sources
 	})
-	// A folder this Mac lacks is written with any of its files (ToWrite), and
-	// goes from the state repo with the last of them, so they are what is asked
-	// about.
-	followsFiles := func(line string) bool {
-		return line[1] == 'A' && slices.ContainsFunc(files, func(file string) bool { return strings.HasPrefix(file, line[3:]+"/") })
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if statusLine.MatchString(line) {
-			target := filepath.Join(env.Home, line[3:])
-			differs[targetID(line[3:])] = true
+	for _, f := range inv.Files {
+		target := filepath.Join(env.Home, f.Rel)
+		switch {
+		case f.Class == ClassManaged && f.Status != "":
+			line := f.Line()
 			c.differed[target] = true
-			unwritten := chezmoistate.NeverWritten(c.recorded, line[:2], target)
-			if unwritten && localOf(line[3:]).path != "" && !ignoring[target] && full && paths.IsFile(target) {
-				t, err := readTaking(env, line[3:], line[1] == 'D')
+			unwritten := chezmoistate.NeverWritten(c.recorded, f.Status, target)
+			if unwritten && localOf(f.Rel).path != "" && !f.Ignored && full && paths.IsFile(target) {
+				t, err := readTaking(env, f.Rel, f.Status[1] == 'D')
 				if err != nil {
 					c.chezmoi.Fail(err.Error())
 					return
 				}
 				c.taking[target] = t
 			}
-			if _, ok := listed[target]; ok {
+			if f.App != "" {
 				c.appTargets = true
 				continue
 			}
-			if followsFiles(line) {
+			// A folder this Mac lacks is written with any of its files (ToWrite),
+			// and goes from the state repo with the last of them, so they are
+			// what is asked about.
+			if f.Status[1] == 'A' && inv.holds(f.Rel) {
 				c.withFiles[target] = true
 				continue
 			}
@@ -322,77 +312,56 @@ func (c *Component) Check(env *component.Env, full bool) {
 			}
 			it, here, there := inspect(env, line, source, unwritten, removable)
 			if it.Kind == component.Pending {
-				jobs = append(jobs, component.Job{ID: it.Key, Name: line[3:]})
+				jobs = append(jobs, component.Job{ID: it.Key, Name: f.Rel})
 			} else {
 				if here.CanShare && sourceKind(it.Source) == plainFile {
 					here.CanMerge = c.compareSides(env, it)
 				}
-				ignore(line[3:], &here, &there)
-				here.RepoEdited = line[:2] == " M" || line[:2] == "MM" && c.bothSides(target)
+				ignore(f, &here, &there)
+				here.RepoEdited = f.Status == " M" || f.Status == "MM" && c.bothSides(target)
 				mac, repo = append(mac, here), append(repo, there)
 			}
 			shown = append(shown, component.Shown{ID: it.Key, Item: it})
+			targets++
+		case f.Class == ClassManaged:
+			const value = "as the source has it"
+			id := targetID(f.Rel)
+			here, there := component.Entry{ID: id, Value: value}, component.Entry{ID: id, Value: value}
+			ignore(f, &here, &there)
+			mac, repo = append(mac, here), append(repo, there)
+		case f.Class == ClassUntracked:
+			it, here, there, err := c.inspectUntracked(env, f.Rel, full && !f.Ignored)
+			if err != nil {
+				c.chezmoi.Fail(err.Error())
+				return
+			}
+			if f.Ignored {
+				here.Exception = &component.Exception{As: component.AsIgnored}
+			}
+			mac, repo = append(mac, here), append(repo, there)
+			shown = append(shown, component.Shown{ID: it.Key, Item: it})
+		default:
+			it, here, err := c.inspectNew(env, f.Rel, full && !f.Ignored)
+			if err != nil {
+				c.chezmoi.Fail(err.Error())
+				return
+			}
+			if f.Ignored {
+				here.Exception = &component.Exception{As: component.AsIgnored}
+			}
+			mac = append(mac, here)
+			shown = append(shown, component.Shown{ID: it.Key, Item: it})
 		}
+	}
+	for _, line := range inv.Notes {
+		// Of the warnings, only the config template's means the machine differs
+		// from the repo: its config file was rendered from an older template.
 		if warnsOfStaleConfig(line) && !c.configLeft {
 			c.configStale = true
 		}
 	}
 	for _, target := range compared {
 		c.matched[target] = !c.differed[target]
-	}
-	for _, target := range files {
-		if id := targetID(target); target != "" && !differs[id] {
-			const value = "as the source has it"
-			here, there := component.Entry{ID: id, Value: value}, component.Entry{ID: id, Value: value}
-			ignore(target, &here, &there)
-			mac, repo = append(mac, here), append(repo, there)
-		}
-	}
-	targets := len(shown)
-	// What the checkout has says what is shared, and the catalog only where else
-	// to look.
-	var looked, retired []string
-	if env.Repo != "" {
-		list, err := ReadList(env.Repo)
-		if err != nil {
-			c.chezmoi.Fail(err.Error())
-			return
-		}
-		for _, a := range BuiltIn() {
-			looked = append(looked, a.Files...)
-		}
-		looked, retired = append(looked, list.Added()...), list.retired()
-	}
-	found, err := findUnmanaged(env, slices.Concat(looked, retired), differs, files)
-	if err != nil {
-		c.chezmoi.Fail(err.Error())
-		return
-	}
-	for _, rel := range found {
-		skip := ignoring[filepath.Join(env.Home, rel)]
-		if slices.Contains(retired, rel) {
-			it, here, there, err := c.inspectUntracked(env, rel, full && !skip)
-			if err != nil {
-				c.chezmoi.Fail(err.Error())
-				return
-			}
-			if skip {
-				here.Exception = &component.Exception{As: component.AsIgnored}
-			}
-			mac, repo = append(mac, here), append(repo, there)
-			shown = append(shown, component.Shown{ID: it.Key, Item: it})
-			continue
-		}
-		it, here, err := c.inspectNew(env, rel, full && !skip)
-		if err != nil {
-			c.chezmoi.Fail(err.Error())
-			return
-		}
-		if skip {
-			here.Exception = &component.Exception{As: component.AsIgnored}
-		}
-		mac = append(mac, here)
-		shown = append(shown, component.Shown{ID: it.Key, Item: it})
 	}
 	if c.configStale {
 		it := staleConfig(source)

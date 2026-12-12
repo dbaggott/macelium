@@ -1,11 +1,34 @@
-// Package paths answers what a path names on disk, writes a file whole, and
-// names the folder of macelium's config.
+// Package paths answers what a path names on disk and whether two name the
+// same file, writes a file whole, and names the folder of macelium's config.
 package paths
 
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+// Comparable returns path as every check of whether two paths are the same
+// file compares it: in lower case, since the Mac's volume ignores case, with
+// the symlinks in it resolved, as git resolves the checkout's. Without whole,
+// its last element is not resolved: a file that is a symlink, as chezmoi can
+// make a dotfile, is compared by its own path.
+func Comparable(path string, whole bool) string {
+	dir, rest := path, ""
+	if !whole {
+		dir, rest = filepath.Dir(path), filepath.Base(path)
+	}
+	for {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return strings.ToLower(filepath.Join(real, rest))
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return strings.ToLower(filepath.Join(dir, rest))
+		}
+		dir, rest = parent, filepath.Join(filepath.Base(dir), rest)
+	}
+}
 
 func Exists(path string) bool {
 	_, err := os.Stat(path)

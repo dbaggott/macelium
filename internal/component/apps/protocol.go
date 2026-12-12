@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -19,6 +18,8 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/apps/targets"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
@@ -53,81 +54,6 @@ type line struct {
 	current, shared, local string
 }
 
-// Target is a dotfile target an app lists in its targets file: the app,
-// the line naming it and its path on this Mac.
-type Target struct {
-	App, Listed, Path string
-}
-
-// Targets returns the dotfile targets the apps that have an adopt list, by
-// path. A line is a path, from the home directory when it starts ~/ or is
-// relative; blank lines and those starting # are left out.
-func Targets(env *component.Env) map[string]Target {
-	out := map[string]Target{}
-	if env.Apps == "" {
-		return out
-	}
-	files, _ := filepath.Glob(filepath.Join(env.Apps, "*", "targets"))
-	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil || !paths.IsFile(f) {
-			continue
-		}
-		app := filepath.Base(filepath.Dir(f))
-		if _, ok := script(env.Apps, app, "adopt"); !ok {
-			continue
-		}
-		for _, l := range strings.Split(string(data), "\n") {
-			l = strings.TrimSpace(l)
-			if l == "" || strings.HasPrefix(l, "#") {
-				continue
-			}
-			path := l
-			if rest, ok := strings.CutPrefix(l, "~/"); ok {
-				path = filepath.Join(env.Home, rest)
-			} else if !filepath.IsAbs(l) {
-				path = filepath.Join(env.Home, l)
-			}
-			path = filepath.Clean(path)
-			if _, taken := out[path]; !taken {
-				out[path] = Target{App: app, Listed: l, Path: path}
-			}
-		}
-	}
-	return out
-}
-
-// IgnoredFiles returns the files this Mac ignores, by path: those recorded as
-// files, and the targets recorded as an app's items.
-func IgnoredFiles(env *component.Env) (map[string]bool, error) {
-	recorded, err := ignored.Read(env.Home)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]bool{}
-	targets := Targets(env)
-	for _, r := range recorded {
-		for _, path := range filesOf(env, targets, r) {
-			out[path] = true
-		}
-	}
-	return out, nil
-}
-
-// filesOf returns the files a record ignores, by path, targets being the apps'.
-func filesOf(env *component.Env, targets map[string]Target, r component.Ignored) []string {
-	var files []string
-	if rel, ok := ignored.DotfileOf(r); ok {
-		files = append(files, filepath.Join(env.Home, rel))
-	}
-	for path, t := range targets {
-		if ignored.AppItem(t.App, t.Listed).Key == r.Key {
-			files = append(files, path)
-		}
-	}
-	return files
-}
-
 // StopIgnoring stops ignoring the file at path on this Mac, however that is
 // recorded, and reports whether it was ignored.
 func StopIgnoring(rec *history.Record, env *component.Env, path string) (bool, error) {
@@ -135,10 +61,10 @@ func StopIgnoring(rec *history.Record, env *component.Env, path string) (bool, e
 	if err != nil {
 		return false, err
 	}
-	targets := Targets(env)
+	listed := targets.Read(env)
 	var keys []string
 	for _, r := range recorded {
-		if slices.Contains(filesOf(env, targets, r), path) {
+		if slices.Contains(targets.FilesOf(env, listed, r), path) {
 			keys = append(keys, r.Key)
 		}
 	}
@@ -224,30 +150,20 @@ func runCheck(env *component.Env, app string) ([]line, error) {
 	return lines, nil
 }
 
-// Status lines are two state columns and a path relative to the home
-// directory.
-var statusLine = regexp.MustCompile(`^[ ADMR]{2} `)
-
-// targetStatus returns chezmoi status's line for each target that differs,
-// by path. It reads the whole status, since chezmoi fails naming a target
-// it does not manage.
-func targetStatus(env *component.Env, targets map[string]Target) (map[string]string, error) {
+// targetStatus returns chezmoi status's line for each target an app lists
+// that differs, by path, from the file inventory.
+func targetStatus(env *component.Env, listed map[string]targets.Target) (map[string]string, error) {
 	out := map[string]string{}
-	if len(targets) == 0 {
+	if len(listed) == 0 {
 		return out, nil
 	}
-	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
-	text, status := run.Output("chezmoi", "status")
-	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi status", text, status))
+	inv, err := dotfiles.Inventory(env)
+	if err != nil {
+		return nil, err
 	}
-	for _, l := range strings.Split(text, "\n") {
-		if !statusLine.MatchString(l) {
-			continue
-		}
-		path := filepath.Join(env.Home, l[3:])
-		if _, ok := targets[path]; ok {
-			out[path] = l
+	for _, f := range inv.Files {
+		if f.App != "" && f.Status != "" {
+			out[filepath.Join(env.Home, f.Rel)] = f.Line()
 		}
 	}
 	return out, nil
@@ -262,7 +178,7 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 	if err != nil {
 		return nil, nil, nil, []string{err.Error()}
 	}
-	add := func(app string, l *line, target *Target, status string, unwritten bool) {
+	add := func(app string, l *line, target *targets.Target, status string, unwritten bool) {
 		item, here, there := c.inspect(env, app, l, target, status, unwritten)
 		record := ignored.AppItem(app, c.items[item.Key].key)
 		if target != nil && slices.ContainsFunc(ignoring, func(r component.Ignored) bool { return r.Key == dotfileOf(env, target.Path).Key }) {
@@ -285,8 +201,8 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 	for i, app := range apps {
 		wg.Go(func() { lines[i], errs[i] = runCheck(env, app) })
 	}
-	targets := Targets(env)
-	statuses, terr := targetStatus(env, targets)
+	listed := targets.Read(env)
+	statuses, terr := targetStatus(env, listed)
 	var recorded map[string]chezmoistate.Entry
 	if len(statuses) > 0 && terr == nil {
 		recorded, terr = chezmoistate.Read()
@@ -301,9 +217,9 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 			continue
 		}
 		for _, l := range lines[i] {
-			var target *Target
+			var target *targets.Target
 			status := ""
-			for path, t := range targets {
+			for path, t := range listed {
 				if t.App == app && t.Listed == l.key {
 					if s, ok := statuses[path]; ok {
 						target, status = &t, s
@@ -327,7 +243,7 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 	}
 	sort.Strings(unreported)
 	for _, path := range unreported {
-		t := targets[path]
+		t := listed[path]
 		add(t.App, nil, &t, statuses[path], unwritten(path))
 	}
 	// Those ignored that no check reports now.
@@ -363,7 +279,7 @@ func dotfileOf(env *component.Env, path string) component.Ignored {
 // A target chezmoi never wrote (unwritten) is this Mac's own: it is asked
 // about alone, adopted as one edited on this Mac is, and, when the state
 // repo removes it, offers only its removal.
-func (c *Component) inspect(env *component.Env, app string, l *line, target *Target, status string, unwritten bool) (it component.Item, mac component.Entry, repo *component.Entry) {
+func (c *Component) inspect(env *component.Env, app string, l *line, target *targets.Target, status string, unwritten bool) (it component.Item, mac component.Entry, repo *component.Entry) {
 	dir := filepath.Join(env.Apps, app)
 	has := func(name string) bool { _, ok := script(env.Apps, app, name); return ok }
 	meta := appItem{app: app}
