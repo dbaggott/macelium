@@ -102,8 +102,8 @@ func HarnessInstallGuard(repo string) error {
 }
 
 // HarnessRecordSync records which of this Mac's files are as the state repo
-// gives them, as a run of resolve that found nothing to do would, for the
-// tests to start from a Mac that was synced.
+// gives them, as the end of resolve's Apply does, for the tests to start from
+// a Mac that was synced.
 func HarnessRecordSync() error {
 	checkout, err := chezmoiCheckout()
 	if err != nil {

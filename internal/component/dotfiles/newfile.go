@@ -16,7 +16,6 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
-	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
 var (
@@ -376,9 +375,6 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 	if ignored {
 		return []component.Refusal{{Item: d.Item, Why: "git ignores " + rel + ", so it would never be committed"}}, nil
 	}
-	if err := forgetSynced(w, env, d.Target, d.Source); err != nil {
-		return nil, err
-	}
 	source := f.added(d).source
 	err = w.Edit(func(root string) ([]string, error) {
 		file := filepath.Join(root, rel)
@@ -415,33 +411,6 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 		w.Accept(rel, f.secrets, shown)
 	}
 	return nil, nil
-}
-
-// forgetSynced deletes the sync record's entry of target, a dropped file
-// being added back to the state repo at source, so that until it is synced
-// again it is this Mac's own (Taking): the entry would have the next run take
-// this Mac's version, which can hold lines adding it moves to its .local file,
-// for one edited since a sync. It stays deleted when the commit is kept,
-// though not pushed, and comes back with a discard.
-func forgetSynced(w component.StateWriter, env *component.Env, target, source string) error {
-	record := syncrecord.Read(env.StateDir)
-	entry, ok := record.Get(target)
-	if !ok {
-		return nil
-	}
-	record.Delete(target)
-	if err := record.Write(env.StateDir); err != nil {
-		return err
-	}
-	w.OnDiscard(func() error {
-		if paths.Exists(source) {
-			return nil
-		}
-		record := syncrecord.Read(env.StateDir)
-		record.Set(target, entry)
-		return record.Write(env.StateDir)
-	})
-	return nil
 }
 
 // gitIgnores reports whether git ignores the file rel in the checkout repo.

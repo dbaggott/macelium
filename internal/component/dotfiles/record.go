@@ -18,8 +18,8 @@ import (
 // from this Mac that the state repo no longer gives it has no entry. Any other
 // keeps its entry: it was edited on one side or the other since.
 //
-// It is run after macelium's own changes to either side, by resolve and setup
-// once they have made them, or found none to make, and by history restore.
+// It is run after macelium's own changes to either side: at the end of
+// resolve's and setup's Apply, and by history restore.
 func RecordSync(env *component.Env, only ...string) error {
 	if env.Repo == "" || env.StateDir == "" {
 		return nil

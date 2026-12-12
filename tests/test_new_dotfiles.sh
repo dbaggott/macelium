@@ -374,11 +374,13 @@ test_new_dotfiles_keep_what_was_to_move_when_the_push_fails() { stopped_early pu
 
 test_new_dotfiles_keep_what_was_to_move_when_the_run_dies_after_the_push() { stopped_early kill; }
 
-# chezmoi's record of a .zshrc the state repo once had does not make this
-# Mac's one chezmoi wrote.
-test_new_dotfiles_keep_what_was_to_move_for_a_file_the_repo_once_had() {
+# A dropped .zshrc edited here, whose adding back is committed and not pushed,
+# keeps its sync record entry (259-D1): once pushed, it is edited on both
+# sides, and its line goes only on an explicit "Update this Mac".
+test_new_dotfiles_a_file_added_back_and_pushed_later_is_edited_on_both_sides() {
   new_mac home/dot_zshrc $'a=1\n'
   chezmoi apply
+  "$harness" __record-sync || fail "recording the sync failed"
   git -C "$state" rm -q home/dot_zshrc
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m gone
   git -C "$state" push -q
@@ -386,10 +388,15 @@ test_new_dotfiles_keep_what_was_to_move_for_a_file_the_repo_once_had() {
   fail_pushes
   run_tty m y y -- "$tool" resolve
   assert_status 1
+  assert_contains "$out" "── ~/.zshrc · no longer in state"
   allow_pushes
-  run_tty p --after "── ~/.zshrc ·" r y -- "$tool" resolve
+  run_tty p --after "── ~/.zshrc ·" s -- "$tool" resolve
   assert_status 0
-  [[ $(cat "$HOME/.zshrc.local") == "export DB_PASSWORD=hunter2" ]] || fail "lost the line"
+  assert_contains "$out" "── ~/.zshrc · ⚠ edited on both sides"
+  [[ $(cat "$HOME/.zshrc") == $'a=1\nexport DB_PASSWORD=hunter2' ]] || fail "~/.zshrc: $(cat "$HOME/.zshrc")"
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_not_contains "$HOME/.zshrc" "DB_PASSWORD"
 }
 
 test_new_dotfiles_an_unwritable_local_file_stops_the_run_after_the_push() {
@@ -530,22 +537,23 @@ test_new_dotfiles_includes_secret_lines_whatever_chezmoi_does_about_secrets() {
   assert_clean
 }
 
-# chezmoi's record of a file the state repo once had comes back too.
-test_new_dotfiles_a_declined_commit_leaves_chezmois_records_and_no_copy() {
+# A declined commit leaves the sync record as it was, and no copy.
+test_new_dotfiles_a_declined_commit_leaves_the_sync_record_and_no_copy() {
   new_mac home/dot_zshrc $'a=1\n'
   chezmoi apply
+  "$harness" __record-sync || fail "recording the sync failed"
   git -C "$state" rm -q home/dot_zshrc
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m gone
   git -C "$state" push -q
   home_file .zshrc $'a=1\nexport DB_PASSWORD=hunter2\n'
-  local before
-  before=$(chezmoi state get-bucket --bucket=entryState)
-  [[ $before == *.zshrc* ]] || fail "chezmoi has no record of ~/.zshrc"
+  local record=$HOME/.local/state/macelium/sync-record before
+  before=$(cat "$record")
+  [[ $before == *.zshrc* ]] || fail "the record has no entry of ~/.zshrc"
   export TMPDIR=$sandbox/tmp
   mkdir "$TMPDIR"
   run_tty m y n -- "$tool" resolve
   assert_status 1
-  [[ $(chezmoi state get-bucket --bucket=entryState) == "$before" ]] || fail "records: $(chezmoi state get-bucket --bucket=entryState)"
+  [[ $(cat "$record") == "$before" ]] || fail "record: $(cat "$record")"
   [[ -z $(git -C "$state" status --porcelain --ignored) ]] || fail "left: $(git -C "$state" status --porcelain --ignored)"
   [[ -z $(find "$TMPDIR" -name 'macelium-add-*') ]] || fail "left: $(find "$TMPDIR")"
 }

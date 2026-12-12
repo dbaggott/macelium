@@ -90,8 +90,8 @@ test_triage_mise_adopts_for_all_macs_but_leaves_a_global_config_differing_from_i
   missing_go
   export_author
   local edited=$'[tools]\ngo = "1.23" # build\nzig = "0.9"\n[settings]\nexperimental = true'
+  synced .config/mise/config.toml
   printf '%s\n' "$edited" >"$(shared_config)"
-  synced .config/mise/config.toml $'rendered from the source\n'
   export STUB_CHEZMOI_STATUS=$'MM .config/mise/config.toml\n'
   # The Files section is skipped (s), then the runtime adopted for all Macs
   # (e, m).
@@ -102,7 +102,8 @@ test_triage_mise_adopts_for_all_macs_but_leaves_a_global_config_differing_from_i
   [[ $(cat "$(shared_config)") == "$edited" ]] || fail "config.toml: $(cat "$(shared_config)")"
   run diff
   assert_status 2
-  # Its source changed with the adoption, since it was last synced.
+  # Measured from when it was last synced, this Mac added [settings] and the
+  # adoption took go out of its source.
   assert_order "$out" "── Files ─" "1.   ~/.config/mise/config.toml   ⚠ edited on both sides"
 }
 
