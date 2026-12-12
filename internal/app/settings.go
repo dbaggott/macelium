@@ -282,10 +282,6 @@ func withShared(path string, text []byte, key, value string) (string, error) {
 				return "", fmt.Errorf("%s:%d holds more than %s: put it on a line of its own", path, d.Line, key)
 			}
 			edits = append(edits, edit{start, end, ""})
-		case d.Name == "contract" && value != "":
-			if n, err := strconv.Atoi(strings.Join(d.Args, " ")); err == nil && n < sharedContract {
-				edits = append(edits, edit{d.Start, d.End, fmt.Sprintf("contract %d", sharedContract)})
-			}
 		}
 	}
 	out := string(text)
@@ -300,5 +296,8 @@ func withShared(path string, text []byte, key, value string) (string, error) {
 		}
 		out += key + " " + value + "\n"
 	}
-	return out, nil
+	if value == "" {
+		return out, nil
+	}
+	return withContract(path, []byte(out), sharedContract)
 }

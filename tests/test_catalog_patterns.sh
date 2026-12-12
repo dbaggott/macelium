@@ -196,6 +196,36 @@ test_catalog_patterns_ignoring_a_pattern_records_one_line_and_raises_the_mac_con
   assert_contains "$out" "~/.zsh/later.zsh"
 }
 
+# A pattern ignore covers what its own pattern matches, so another Mac adding a
+# narrower line that now decides those files doesn't end it.
+test_catalog_patterns_a_pattern_ignore_outlasts_a_narrower_line_from_another_mac() {
+  two_homes
+  on_b
+  zsh_files
+  run config catalog add "~/.zsh/**"
+  assert_status 0
+  run_tty i y -- "$tool" resolve
+  assert_status 0
+  [[ $(cat "$(record)") == $'files:.zsh/**\tfiles ~/.zsh/**' ]] || fail "ignored: $(cat "$(record)")"
+
+  on_a
+  git -C "$state" pull -q
+  home_file .zsh/a.zsh $'a\n'
+  home_file .zsh/b.zsh $'b\n'
+  run config catalog add "~/.zsh/*.zsh"
+  assert_status 0
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  remote cat-file -e HEAD:home/dot_zsh/a.zsh || fail "the state repo lacks a.zsh"
+
+  on_b
+  git -C "$state" pull -q
+  run diff
+  assert_status 0
+  assert_not_contains "$out" "a.zsh"
+  [[ ! -e $HOME/.zsh/a.zsh ]] || fail "B was given a.zsh"
+}
+
 test_catalog_patterns_an_old_removed_line_reads_and_removing_writes_none() {
   mac .macelium-catalog $'removed ~/.gone\nadded ~/.foo\n'
   home_file .gone $'x\n'

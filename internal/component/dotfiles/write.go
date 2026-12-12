@@ -249,11 +249,7 @@ func (p Plan) Targets() []string {
 // ToWrite returns what writing the files does, given the decisions that
 // replace theirs, and the targets that can't be written.
 func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (plan Plan, failed []failure, err error) {
-	catalog, err := readCatalog(env)
-	if err != nil {
-		return nil, nil, err
-	}
-	ignores, err := ignoring(env, catalog)
+	ignores, err := ignoring(env)
 	if err != nil {
 		return nil, nil, err
 	}

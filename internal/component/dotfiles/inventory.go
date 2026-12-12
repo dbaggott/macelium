@@ -101,7 +101,7 @@ func Inventory(env *component.Env) (Files, error) {
 	if err != nil {
 		return inv, err
 	}
-	ignores, err := ignoring(env, catalog)
+	ignores, err := ignoring(env)
 	if err != nil {
 		return inv, err
 	}
@@ -284,9 +284,9 @@ func (inv Files) holds(rel string) bool {
 }
 
 // ignoring returns whether this Mac ignores the file at path: as a file, as an
-// app's item, or as one the catalog pattern that takes it in, of catalog,
-// matches.
-func ignoring(env *component.Env, catalog Catalog) (func(path string) bool, error) {
+// app's item, or as one that a catalog pattern this Mac ignores matches,
+// whatever line of the catalog decides it.
+func ignoring(env *component.Env) (func(path string) bool, error) {
 	files, err := targets.IgnoredFiles(env)
 	if err != nil {
 		return nil, err
@@ -295,10 +295,10 @@ func ignoring(env *component.Env, catalog Catalog) (func(path string) bool, erro
 	if err != nil {
 		return nil, err
 	}
-	patterns := map[string]bool{}
+	var patterns []string
 	for _, r := range recorded {
 		if p, ok := ignored.PatternOf(r); ok {
-			patterns[strings.ToLower(p)] = true
+			patterns = append(patterns, p)
 		}
 	}
 	return func(path string) bool {
@@ -306,11 +306,7 @@ func ignoring(env *component.Env, catalog Catalog) (func(path string) bool, erro
 			return true
 		}
 		rel, ok := strings.CutPrefix(path, env.Home+"/")
-		if !ok || len(patterns) == 0 {
-			return false
-		}
-		line, ok := catalog.Decider(rel)
-		return ok && !line.Exclude && patterns[strings.ToLower(line.Path)]
+		return ok && slices.ContainsFunc(patterns, func(p string) bool { return matches(p, rel) })
 	}, nil
 }
 
