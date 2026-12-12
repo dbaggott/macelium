@@ -58,7 +58,7 @@ brew install dbaggott/tap/macelium && macelium setup
 
 **One at a time:** The commands that fetch or change anything (`setup`, `diff`, `resolve`, `config set`, `config unset`, `config ignored`, `config catalog add` and `remove`, and `history restore`) run one at a time on a Mac. One started while another runs waits for it on a terminal, saying which it is waiting for (`Waiting for macelium resolve (process 4182, started 10:02) to finish. Press Ctrl-C to stop.`). With no terminal, as in a script, it exits 75 instead, naming the one running. A macelium that the running one started, as from a hook, stops at once. A run that crashes or is killed holds nothing back.
 
-> **Tip:** Run `chezmoi cd` from anywhere to open a shell directly inside your local state repo clone (stored in `~/.local/share/macelium/<repo>` by default).
+> **Tip:** Your local state repo clone is in `~/.local/share/macelium/<repo>` by default.
 
 ### How `setup` finds your state repo
 
@@ -180,7 +180,7 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 * **Add to this Mac**, or **Remove from this Mac:** For a file this Mac lacks, or one deleted from the state repo. A file that is "no longer tracked", which neither the [catalog](#files-of-your-own) nor the state repo has any more, is shown whole, and can only be removed, ignored or skipped.
 * **Remove from `macelium-state`:** For a file this Mac lacks, deletes it from the state repo, with any folder that leaves empty there. Other Macs keep their copies, which macelium then no longer manages, unless you removed the file from the [catalog](#files-of-your-own) or it is in a chezmoi `exact_` folder, where `resolve` offers to remove it. If it was the last file the state repo had in a subfolder there, `resolve` offers to remove that whole subfolder, including files macelium never managed. Not offered for a chezmoi `create_` file, a symlink, an encrypted file, a file from a chezmoi external, or one that isn't committed in the state repo.
 * **Move this Mac's added lines to `~/.zshrc.local`**, or the file's own `.local` file: Offered when this Mac's version only adds lines, and the state repo's loads that file.
-* **Ignore on this Mac:** Keeps this Mac's version, or leaves the file out, whatever the state repo does with it. macelium never writes an ignored file, but a `chezmoi apply` you run by hand does.
+* **Ignore on this Mac:** Keeps this Mac's version, or leaves the file out, whatever the state repo does with it. macelium never writes an ignored file, but chezmoi doesn't know you ignore it, so chezmoi run by hand still writes it.
 * **Merge both, and save the result in `macelium-state`:** Offered for a file edited on both sides when the edits don't overlap and its last-synced version is in the state repo's git history.
 
 **A file `macelium-state` doesn't have** is shown whole, or as its size if it isn't text. macelium looks for the files in its catalog: [those you added](#files-of-your-own), and the settings files of common tools:
@@ -334,7 +334,7 @@ Files on one Mac that change what the state repo declares for it alone. They are
 * `ignored` — What macelium ignores on this Mac, whatever the state repo, `Brewfile.local` or `macos.local.sh` lists: a line each, its key, a tab, and a name, which a line you write by hand can leave out. `resolve` writes it, and `macelium config ignored` lists it, with the tools in `disable_tools` of mise's `config.local.toml`, and removes what you uncheck. The keys:
   * `brew:wget`, `cask:iterm2`, `tap:me/tap`, `mas:Xcode`, `vscode:me.extension` — A `Brewfile` entry, by its word and name. It is neither reported nor installed, upgraded or removed. Only an entry on a line of its own can be left out; while the `Brewfile` lists it in another form, such as a loop, `diff` exits 1, naming it.
   * `macos:com.apple.dock:autohide` — A macOS setting, by its domain and key. `macos:currentHost:<domain>:<key>` is a `--current-host` one, `macos:com.apple.symbolichotkeys:AppleSymbolicHotKeys:64` the hotkey `64`, and `macos:touch_id_sudo` Touch ID for `sudo`. It is neither compared nor written.
-  * `file:.zshrc` — A dotfile, by its path from your home folder. It is neither compared nor written by macelium, though a `chezmoi apply` run by hand writes it.
+  * `file:.zshrc` — A dotfile, by its path from your home folder. It is neither compared nor written by macelium, though chezmoi run by hand still writes it.
   * `app:com.example.app` — A copy of an app that Homebrew doesn't manage, by its bundle ID. Its cask and App Store entries are left out too. It has no effect while an installed cask provides the app. Once the app is gone, it still covers an entry that its bundle ID or name matches.
   * `app-item:example:color` — What the `check` script of the state repo's app `example` reports under the key `color`. It is not reported. The app's `after-apply` hook still runs, with the app's ignored keys in `MACELIUM_IGNORED`, and should not touch them; macelium doesn't enforce it.
 
@@ -368,7 +368,7 @@ Each app folder can include the files below, each optional. The scripts run with
 <details>
 <summary><strong>Under the hood (Chezmoi & Brewfile internals)</strong></summary>
 
-* **Chezmoi `sourceDir`:** macelium locates your state repo via `chezmoi source-path`. Your repo's config template sets `sourceDir = {{ .chezmoi.workingTree | quote }}`, making it easy to test changes against a git worktree via `chezmoi init --source <worktree>`. `setup` stops if the template doesn't set it and chezmoi's config names another source.
+* **Chezmoi `sourceDir`:** macelium locates your state repo via `chezmoi source-path`. Your repo's config template sets `sourceDir = {{ .chezmoi.workingTree | quote }}`, so chezmoi's source is the checkout `setup` connected this Mac to. `setup` stops if the template doesn't set it and chezmoi's config names another source.
 * **Brewfile service line:** A new state repo's `Brewfile` has `brew "dbaggott/tap/macelium", trusted: true, restart_service: :always`. `trusted: true` allows third-party tap execution, and `:always` avoids `brew bundle` errors when reloading an already-running background drift-check service.
 </details>
 

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/forge"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
@@ -1011,7 +1012,7 @@ func (s *Session) setUp(args []string) int {
 	term.Banner(s.Out, s.Version)
 	// The formula depends on chezmoi. setup checks first, so it never stops
 	// partway for want of it.
-	if !run.Lookable("chezmoi") {
+	if !chezmoi.Installed() {
 		s.printError("needs chezmoi to manage your dotfiles: brew install chezmoi")
 		return 1
 	}

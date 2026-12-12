@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/paths"
@@ -61,7 +62,7 @@ func (e missingSourceError) Error() string { return e.msg }
 // was not found.
 func chezmoiCheckout() (string, error) {
 	command := "chezmoi source-path"
-	out, status := run.Capture(os.Stdin, "chezmoi", "source-path")
+	out, status := chezmoi.ConfiguredSource()
 	if status == 0 {
 		// chezmoi source-path may name the .chezmoiroot directory inside the
 		// checkout, so the checkout is the git top level of what it prints.
@@ -110,6 +111,13 @@ func (s *Session) chezmoiConfigDir() string {
 	return filepath.Join(s.home, ".config", "chezmoi")
 }
 
+func (s *Session) chezmoiCacheDir() string {
+	if dir := os.Getenv("XDG_CACHE_HOME"); dir != "" {
+		return filepath.Join(dir, "chezmoi")
+	}
+	return filepath.Join(s.home, ".cache", "chezmoi")
+}
+
 // dataHome returns the XDG data directory, where chezmoi's default source
 // directory and macelium's state repos go. The XDG spec has a relative
 // $XDG_DATA_HOME ignored.
@@ -156,28 +164,37 @@ func (s *Session) refuseMissingCheckout() int {
 // source directory that is not empty.
 func (s *Session) refuseForeignChezmoi() bool {
 	sourceDir := filepath.Join(s.dataHome(), "chezmoi")
+	// The source step 3 names, which is the one chezmoi's config names, when
+	// chezmoi can say.
+	source := "wherever its config names it"
+	switchTo := "macelium manages chezmoi itself. To switch to macelium:"
 	var reason string
 	if found := s.chezmoiConfigFile(); found != "" {
 		out, err := chezmoiCheckout()
 		switch {
 		case err != nil:
-			reason = found + " names no source in a git checkout: " + err.Error() + "\nIf it named a macelium checkout that has moved or been removed, run `chezmoi init --source <checkout>` to name the checkout instead."
+			reason = found + " names no source in a git checkout: " + err.Error() + "\nIf it named a macelium checkout that has moved or been removed, delete " + found + ", then run `macelium setup <owner>/<repo> <checkout>`, naming where the checkout is now, or with no path to clone it again."
+			switchTo = "If it is a chezmoi setup of your own, macelium manages chezmoi itself. To switch to macelium:"
 		case !paths.IsFile(filepath.Join(out, "macelium.conf")):
 			reason = found + " names a source in " + out + ", which has no macelium.conf"
 		default:
 			return true
 		}
+		if named, status := chezmoi.ConfiguredSource(); status == 0 {
+			source = named
+		}
 	} else if paths.IsDir(sourceDir) && !paths.EmptyDir(sourceDir) {
 		reason = sourceDir + " holds a chezmoi source, and there is no chezmoi config"
+		source = sourceDir
 	} else {
 		return true
 	}
 	s.printError("this Mac has a chezmoi setup that is not macelium's: " + reason)
 	fmt.Fprintf(s.Err, "\n%s\n", strings.Join([]string{
-		"macelium manages chezmoi itself. To switch to macelium:",
+		switchTo,
 		"  1. Save the old chezmoi source if it holds anything not saved elsewhere, such as commits not pushed.",
 		"  2. Keep a copy of any age or gpg key file the old setup uses, such as one in " + s.chezmoiConfigDir() + ".",
-		"  3. Run `chezmoi purge`, which removes chezmoi's config, state and source, and leaves the files it manages in place.",
+		"  3. Delete chezmoi's config and state, in " + s.chezmoiConfigDir() + ", its cache, in " + s.chezmoiCacheDir() + ", and its source, " + source + ". The files chezmoi wrote to your home folder stay in place.",
 		"  4. Run macelium " + s.Sub + " again.",
 		"`macelium setup` then asks about the files left in place.",
 	}, "\n"))

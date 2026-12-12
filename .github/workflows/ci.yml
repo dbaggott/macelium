@@ -26,6 +26,10 @@ on:
   # A run on main records the installer against the release the tap holds.
   push:
     branches: [main]
+  # Each job that tests code installs chezmoi from Homebrew unpinned, so a
+  # weekly run tests main against the latest chezmoi between merges.
+  schedule:
+    - cron: "17 9 * * 1"
 
 permissions:
   contents: read
@@ -39,7 +43,9 @@ concurrency:
 
 jobs:
   # On Linux, which leaves the macOS runners to the jobs that need one.
+  # It runs no chezmoi, so a scheduled run skips it.
   static:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:

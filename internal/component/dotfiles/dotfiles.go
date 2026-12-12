@@ -10,11 +10,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
-	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
@@ -157,8 +157,7 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it, mac, repo
 	}
-	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
-	out, status := run.Output("chezmoi", "source-path", filepath.Join(env.Home, target))
+	out, status := chezmoi.SourcePath(filepath.Join(env.Home, target))
 	if status != 0 || !inCheckout(env, out) {
 		return it, mac, repo
 	}

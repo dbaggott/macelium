@@ -312,7 +312,7 @@ assert_refused() {
   assert_contains "$out" "macelium $1: this Mac has a chezmoi setup that is not macelium's:"
   assert_contains "$out" "Save the old chezmoi source if it holds anything not saved elsewhere"
   assert_contains "$out" "Keep a copy of any age or gpg key file"
-  assert_contains "$out" "Run \`chezmoi purge\`"
+  assert_contains "$out" "3. Delete chezmoi's config and state, in $HOME/.config/chezmoi, its cache, in $HOME/.cache/chezmoi, and its source, "
   assert_contains "$out" "\`macelium setup\` then asks about the files left in place."
   assert_not_contains "$out" "checkout not found"
   assert_not_contains "$STUB_LOG" "chezmoi init"

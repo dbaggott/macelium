@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
@@ -237,7 +238,7 @@ func sourcePath(env *component.Env, item component.Item) (string, error) {
 // can put it back. A file in an external has no source of its own, though
 // chezmoi source-path can name another file's for it.
 func removableSources(env *component.Env) (map[string]string, error) {
-	out, errs, status := run.Split("chezmoi", "managed", "--include=files", "--exclude=externals", "--path-style=all")
+	out, errs, status := chezmoi.Managed("--include=files", "--exclude=externals", "--path-style=all")
 	if status != 0 {
 		return nil, errors.New(run.Failure("chezmoi managed --path-style=all", errs, status))
 	}
@@ -430,8 +431,7 @@ func writeOnePlain(w component.StateWriter, env *component.Env, item component.I
 // a plain file in the checkout, which a writer can edit as it is; else why
 // not, naming the target and any source.
 func PlainSource(env *component.Env, target string) (source, why string) {
-	// Output, not Capture: chezmoi warns on stderr, of a stale config say.
-	out, status := run.Output("chezmoi", "source-path", target)
+	out, status := chezmoi.SourcePath(target)
 	switch {
 	case status != 0:
 		return "", target + " is not a file chezmoi manages"
@@ -467,9 +467,9 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			if x.Interactive(argv[0], argv[1:]...) != 0 {
 				return errors.New("the editor failed on " + path)
 			}
-			out, status := run.Output("chezmoi", "--source", sourceDir(root), "status", target)
+			out, errs, status := chezmoi.StatusFrom(sourceDir(root), target)
 			if status != 0 {
-				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", out, status))
+				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", strings.TrimSpace(out+"\n"+errs), status))
 				return nil
 			}
 			for _, line := range strings.Split(out, "\n") {
