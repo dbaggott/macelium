@@ -14,8 +14,8 @@ import (
 
 const name = "repo"
 
-// An unattended run, diff --notify's, can start before the network is back
-// on wake, so it retries the fetch; a run by hand fetches once.
+// An unattended run, the scheduled check's, can start before the network is
+// back on wake, so it retries the fetch; a run by hand fetches once.
 const unattendedFetchAttempts = 3
 
 // fetchRetry is how long a fetch waits before trying again.

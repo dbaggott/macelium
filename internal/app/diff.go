@@ -123,8 +123,8 @@ func (r *Run) printDiff() {
 	}
 }
 
-// notification returns the notification diff --notify posts for what it
-// found, with the title "" for none.
+// notification returns the notification the scheduled check posts for what
+// it found, with the title "" for none.
 func (r *Run) notification() (title, message string) {
 	const notSetUp, checkFailed = "Macelium isn't set up", "Macelium check failed"
 	switch {
@@ -153,7 +153,7 @@ func (r *Run) notification() (title, message string) {
 	case 1:
 		return checkFailed, r.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log."
 	default:
-		secs, jobs, silent := sections(r.triageItems())
+		secs, jobs, silent := sections(r.differences.items)
 		return "This Mac has drifted from " + r.stateRepoName(), r.overview(secs, jobs, silent, 0) + "\nRun `macelium resolve`"
 	}
 }
@@ -190,10 +190,10 @@ func (s *Session) couldNotCheck() string {
 }
 
 // printLogLine posts the run's notification, if it has one, or clears the
-// notifications already posted when the run found nothing, and prints diff
-// --notify's one line: the result of each check, or of this Mac's contract or
-// the manifest alone when it was refused, which stops the run before any
-// check.
+// notifications already posted when the run found nothing, and prints the
+// scheduled check's one line: the result of each check, or of this Mac's
+// contract, the manifest or the checkout alone when PreFlight stopped on it,
+// before any check, then the warnings.
 func (r *Run) printLogLine() {
 	notified, notifyDetail := "no", ""
 	switch title, message := r.notification(); {
@@ -210,6 +210,9 @@ func (r *Run) printLogLine() {
 	case r.manifestFailed:
 		line += " manifest=error"
 		errors = " manifest_error=" + shellQuote(detailLine(r.repoDetail))
+	case r.repo == "":
+		line += " checkout=error"
+		errors = " checkout_error=" + shellQuote(detailLine(r.repoDetail))
 	default:
 		for _, c := range r.checkTable() {
 			line += " " + c.Name + "=" + string(c.Result)
@@ -224,6 +227,9 @@ func (r *Run) printLogLine() {
 	}
 	if r.configError != "" {
 		line += " config_error=" + shellQuote(r.configError)
+	}
+	if len(r.warnings) > 0 {
+		line += " warnings=" + shellQuote(strings.Join(r.warnings, "; "))
 	}
 	r.println(line)
 }
@@ -286,7 +292,7 @@ func ansiQuote(s string) string {
 // diff's exit status.
 func (s *Session) Diff() int {
 	r := s.newRun()
-	r.showsWarnings = true
+	r.watched = true
 	r.diffPreFlight()
 	r.connect(readOnlyConnection)
 	r.inspect()
@@ -324,29 +330,37 @@ func (r *Run) finishDiff() int {
 	return r.diffStatus()
 }
 
-// DiffNotify is diff --notify, the background check no one watches: its
-// list of steps. It checks only when this Mac's schedule has a check due,
-// prints one log line, posting a notification for what it found, and records
-// the check unless only the fetch failed, which leaves the next tick due. It
-// returns diff's exit status.
-func (s *Session) DiffNotify() int {
+// ScheduledCheck is scheduled-check, the background service's check, which
+// no one watches: its list of phases, diff's with its own PreFlight and
+// Finish. With now, it checks whether or not one is due, and leaves the
+// schedule as it was. It returns diff's exit status.
+func (s *Session) ScheduledCheck(now bool) int {
 	r := s.newRun()
 	started := time.Now()
-	r.notifyPreFlight(started)
-	r.checkUnattended()
-	return r.finishNotify(started)
+	r.scheduledPreFlight(started, now)
+	r.connect(readOnlyConnection)
+	r.inspect()
+	r.compare()
+	return r.finishScheduledCheck(started, now)
 }
 
-// notifyPreFlight is diff --notify's PreFlight: a check due, this Mac's
-// contract and the manifest readable. Its result is the checkout, "" when
-// none was found, whose checks fail saying why. Not due, the run ends with
-// status 0, and refused with 1.
-func (r *Run) notifyPreFlight(started time.Time) {
+// scheduledPreFlight is the scheduled check's PreFlight: a check due, or
+// asked for now, this Mac's contract and the manifest readable, and the
+// checkout found. It settles that the run offers no newer macelium. Its
+// result is the checkout. Not due, the run ends with status 0, saying so on
+// a terminal, and refused, or with no checkout, with 1.
+func (r *Run) scheduledPreFlight(started time.Time, now bool) {
+	r.unattended = true
+	r.selfOffered = true
 	if _, err := machine.ReadContract(r.home); err != nil {
 		r.machineRefusal = err
 	}
-	if !r.checkDue(started) {
-		r.stopWith(0)
+	if !r.checkDue(started) && !now {
+		var lines []stopLine
+		if interactive() {
+			lines = append(lines, errLine(r.notDueLine()))
+		}
+		r.stopWith(0, lines...)
 		return
 	}
 	if r.machineRefusal != nil {
@@ -354,7 +368,7 @@ func (r *Run) notifyPreFlight(started time.Time) {
 		return
 	}
 	r.findCheckout()
-	if r.manifestFailed {
+	if r.manifestFailed || r.repo == "" {
 		r.stopWith(1)
 		return
 	}
@@ -362,34 +376,31 @@ func (r *Run) notifyPreFlight(started time.Time) {
 	r.checkout = &checkout
 }
 
-// checkUnattended is diff --notify's Inspect, with its fetch: no one is
-// watching, so the fetch, which may wait out its retries, runs beside the
-// checks.
-func (r *Run) checkUnattended() {
-	if r.checkout == nil {
-		return
-	}
-	r.unattended = true
-	r.runChecks(false, component.Checkout, component.Machine)
-	r.checked = true
+// notDueLine says that no check is due, when the last ran, and what to run
+// instead.
+func (r *Run) notDueLine() string {
+	return "No check is due: the last ran at " + r.lastCheck().Local().Format("15:04 on Jan 2") +
+		". Run `macelium scheduled-check --now` to check now, or `macelium diff` to see how this Mac differs."
 }
 
-// finishNotify is diff --notify's Finish: its log line, and the check
-// recorded, for a run that was due.
-func (r *Run) finishNotify(started time.Time) int {
+// finishScheduledCheck is the scheduled check's Finish: its log line, and
+// the check recorded, for a run that was due and not asked for now, unless
+// only the fetch failed, which leaves the next tick due. A run with no check
+// due ends with its stop's line, if it has one.
+func (r *Run) finishScheduledCheck(started time.Time, now bool) int {
 	if r.stopping() && r.stop.status == 0 {
+		r.printStopLines()
 		return 0
 	}
-	if !r.stopping() && !r.checked {
+	if !r.stopping() && r.differences == nil {
 		unexplained(r.Sub)
 	}
 	r.printLogLine()
-	if r.stopping() {
+	if !now && (r.stopping() || !r.onlyFetchFailed()) {
 		r.recordCheck(started)
-		return r.stop.status
 	}
-	if !r.onlyFetchFailed() {
-		r.recordCheck(started)
+	if r.stopping() {
+		return r.stop.status
 	}
 	return r.diffStatus()
 }

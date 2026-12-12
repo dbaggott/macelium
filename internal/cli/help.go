@@ -22,7 +22,9 @@ func synopsis(command string) string {
 	case "setup":
 		return "setup [<owner>/<repo>|<git URL>] [<path>]"
 	case "diff":
-		return "diff [--notify]"
+		return "diff"
+	case "scheduled-check":
+		return "scheduled-check [--now]"
 	case "resolve":
 		return "resolve"
 	case "config":
@@ -107,17 +109,25 @@ upgrade offer was answered Exit, or not at all. While another macelium
 command runs, it waits for it on a terminal, and otherwise exits 75.
 
 Options:
-  --notify    Print one log line, without the brew update, and post a macOS
-              notification saying what is wrong and what to run when the
-              exit status is not 0, unless the only check that failed is the
-              state repo's git fetch, as when offline. Only when a check is
-              due on this Mac's schedule (macelium config get schedule):
-              otherwise it prints nothing and exits 0. Records when it ran,
-              unless only the fetch failed. The notification comes from
-              Macelium: turn those on or off in System Settings >
-              Notifications. While they are off it posts nothing, and the log
-              line has notified=off. A check skipped while another
-              macelium command runs stays due
+  -h, --help  Show this help
+`,
+	"scheduled-check": `Run the check that macelium's background service runs: when a check is due
+on this Mac's schedule (macelium config get schedule), compare this Mac with
+the state repo as macelium diff does, without its brew update, print one log
+line, and post a macOS notification saying what is wrong and what to run when
+the exit status is not 0, unless the only check that failed is the state
+repo's git fetch, as when offline. Records when it ran, unless only the fetch
+failed. With no check due, it checks nothing and exits 0, saying so on a
+terminal.
+
+The notification comes from Macelium: turn those on or off in System
+Settings > Notifications. While they are off it posts nothing, and the log
+line has notified=off. A check skipped while another macelium command runs
+stays due.
+
+Options:
+  --now       Check whether or not one is due, without recording it, so the
+              schedule stays where it was: a way to test the notifications
   -h, --help  Show this help
 `,
 	"resolve": `Say what differs, ask how to resolve each difference, then carry out your

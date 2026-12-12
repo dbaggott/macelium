@@ -55,12 +55,13 @@ type Session struct {
 
 	// An instance of each registered component, in registry order.
 	components []component.Component
-	// Set on diff --notify's run, which no one watches.
+	// Set on the scheduled check's run, which no one watches.
 	unattended bool
-	// showsWarnings is set on the runs that show a warning when it is raised:
-	// those of the commands that run the phases. Raised while a spinner turns, it is held until
-	// the spinner stops, a warning's lines each.
-	showsWarnings bool
+	// watched is set on the runs someone watches as they go, those of the
+	// commands that run the phases but the scheduled check, which show a
+	// phase's messages as they are raised. A warning raised while a spinner
+	// turns is held until the spinner stops, a warning's lines each.
+	watched bool
 	spinning      bool
 	heldWarnings  [][]string
 	// public is whether the state repo is public, once asked (isPublic).
@@ -166,8 +167,15 @@ func (r *Run) endRecord(status int) history.Copies {
 func (s *Session) printf(format string, a ...any) { fmt.Fprintf(s.Out, format, a...) }
 func (s *Session) println(a ...any)               { fmt.Fprintln(s.Out, a...) }
 
+// say shows a phase's message on stdout, on a run someone watches.
+func (s *Session) say(a ...any) {
+	if s.watched {
+		fmt.Fprintln(s.Out, a...)
+	}
+}
+
 // warn takes warnings, a line each, into the report, showing each on a run
-// that shows warnings. One already given, such as resolve's settings step
+// someone watches. One already given, such as resolve's settings step
 // repeating the diff's, is given once.
 func (r *Run) warn(lines string) {
 	var added []string
@@ -184,10 +192,10 @@ func (r *Run) warn(lines string) {
 }
 
 // showWarning shows a warning's lines as it is raised, to stderr, on a run
-// that shows warnings, once no spinner turns.
+// someone watches, once no spinner turns.
 func (s *Session) showWarning(lines []string) {
 	switch {
-	case !s.showsWarnings:
+	case !s.watched:
 	case s.spinning:
 		s.heldWarnings = append(s.heldWarnings, lines)
 	default:

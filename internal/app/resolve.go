@@ -40,7 +40,7 @@ func (s *Session) interactive(name string, args ...string) int {
 func (s *Session) Resolve() int {
 	r := s.newRun()
 	r.argv = []string{"resolve"}
-	r.showsWarnings = true
+	r.watched = true
 	r.resolvePreFlight()
 	r.connect(existingConnection)
 	r.inspect()
@@ -217,10 +217,13 @@ func (r *Run) reachToChange(c connection) bool {
 // that, and reports whether the run stops: on a read-only connection, as
 // diff offers it, which goes on without a terminal.
 func (r *Run) offerNewerMacelium(c connection) bool {
+	if r.selfOffered {
+		return false
+	}
 	if c == readOnlyConnection {
 		return r.diffSelfUpgrade()
 	}
-	return !r.selfOffered && r.offerSelfUpgrade("")
+	return r.offerSelfUpgrade("")
 }
 
 // inspect is Inspect: it runs this Mac's checks against the current
@@ -460,8 +463,8 @@ func (r *Run) updateCheckout(conn connection) error {
 func (r *Run) printOverview(d *differences) {
 	secs, _, _ := sections(d.items)
 	r.readDiffs(secs)
-	r.println()
-	r.println(r.overviewLine(d))
+	r.say()
+	r.say(r.overviewLine(d))
 }
 
 // overviewLine says what couldn't be checked, if anything, and what

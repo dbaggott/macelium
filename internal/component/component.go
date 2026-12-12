@@ -188,7 +188,7 @@ const (
 // Check is one named check and what it found. On error, Detail says why: a
 // line naming what failed, then whatever the failing command printed.
 type Check struct {
-	// Name is the check's key in diff --notify's log line.
+	// Name is the check's key in the scheduled check's log line.
 	Name   string
 	Result Result
 	Detail string
@@ -291,7 +291,7 @@ type Env struct {
 	// and did not, and the scripts its push made pending that failed. It has the
 	// home directory when chezmoi could not say which those are.
 	Unwritten map[string]bool
-	// Unattended is a run no one is watching: diff --notify's.
+	// Unattended is a run no one is watching: the scheduled check's.
 	Unattended bool
 	// NeverShared is macelium's own files, which no Mac shares.
 	NeverShared NeverShared

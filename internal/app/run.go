@@ -47,7 +47,7 @@ type Run struct {
 	selfOffered bool
 	// driftCheckStarted is set once setup has started macelium's drift check.
 	driftCheckStarted bool
-	// machineRefusal is why diff --notify's run can't read this Mac's own
+	// machineRefusal is why the scheduled check's run can't read this Mac's own
 	// files, and configError the bad lines of this Mac's settings file, or why
 	// it could not be read, for its log line and notification.
 	machineRefusal error

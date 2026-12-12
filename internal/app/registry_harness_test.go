@@ -124,7 +124,7 @@ func TestARegisteredComponentShowsInDiff(t *testing.T) {
 // Its key goes after the last built-in check's and before notified=.
 func TestARegisteredComponentShowsInTheLogLine(t *testing.T) {
 	s, out := harnessSession(t)
-	if status := s.DiffNotify(); status != 2 {
+	if status := s.ScheduledCheck(false); status != 2 {
 		t.Errorf("status %d, want 2\n%s", status, out)
 	}
 	line := regexp.MustCompile(`^\S+ (.*)\n$`).FindStringSubmatch(out.String())

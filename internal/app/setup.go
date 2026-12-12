@@ -1025,10 +1025,10 @@ func (s *Session) Setup(args []string) int {
 	return setUpFrom(u)
 }
 
-// newSetup starts a run of setup, which shows each warning as it is raised.
+// newSetup starts a run of setup, which someone watches.
 func (s *Session) newSetup() *setup {
 	u := &setup{Run: s.newRun()}
-	u.showsWarnings = true
+	u.watched = true
 	return u
 }
 
