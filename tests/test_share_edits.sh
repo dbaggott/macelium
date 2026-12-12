@@ -86,6 +86,8 @@ assert_one_commit_of() {
     fail "the last commit is not macelium's: $(git --git-dir="$sandbox/state.git" log -1 --format=%B)"
 }
 
+# With the scan of the edit before the go-ahead failing, sharing it is still
+# offered, and the scan before committing stops it.
 test_share_edits_scans_an_edit_with_a_committing_config() {
   committing_mac home/dot_config/app/plain $'shared\n'
   local token
@@ -93,12 +95,45 @@ test_share_edits_scans_an_edit_with_a_committing_config() {
   printf 'shared\ntoken=%s\n' "$token" >"$HOME/.config/app/plain"
   local before
   before=$(state_now)
+  export MACELIUM_HARNESS_EDIT_SCAN_FAILS=1
   run_tty m y "$down" -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" "look like secrets"
+  assert_order "$out" "macelium could not scan what this adds for secrets now; it is scanned again before anything is committed." \
+    "Update state from this Mac  m" "look like secrets"
   assert_contains "$out" "stopped: nothing was committed"
   [[ $(state_now) == "$before" ]] || fail "the checkout, its history or the sync record changed: $(diff <(echo "$before") <(state_now))"
   [[ -z $(git --git-dir="$sandbox/state.git" log --all --format=%h -S "$token") ]] || fail "the state repo has the token"
+}
+
+# An edit that adds a line that looks like a secret lists it before the
+# go-ahead and is shared only with it included, which the scan before
+# committing then takes without asking.
+test_share_edits_lists_a_secret_an_edit_adds_and_includes_it_when_chosen() {
+  mac home/dot_zshrc $'shared\n'
+  local token
+  token=ghp_aB3$(openssl rand -hex 40 | cut -c 1-33)
+  printf 'shared\nexport GITHUB_TOKEN=%s\n' "$token" >"$HOME/.zshrc"
+  run_tty a y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── ~/.zshrc" "  ⚠ This line looks like a secret:" "      export GITHUB_TOKEN=…" \
+    "Update state from this Mac, including that line  a" "Commit this and push it"
+  assert_not_contains "$out" "Update state from this Mac  m"
+  assert_not_contains "$out" "Include these lines?"
+  [[ $(in_repo .gitleaksignore) == home/dot_zshrc:github-pat:2 ]] || fail ".gitleaksignore: $(in_repo .gitleaksignore)"
+  assert_contains <(in_repo home/dot_zshrc) "$token"
+}
+
+# Only the lines an edit adds are scanned: one the state repo has already is
+# not listed again.
+test_share_edits_scans_only_the_lines_an_edit_adds() {
+  local token
+  token=ghp_aB3$(openssl rand -hex 40 | cut -c 1-33)
+  mac home/dot_zshrc "export GITHUB_TOKEN=$token"$'\n'
+  printf 'export GITHUB_TOKEN=%s\nalias ll="ls -l"\n' "$token" >"$HOME/.zshrc"
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── ~/.zshrc" "  ✔ No secrets found." "Update state from this Mac  m"
+  assert_contains <(in_repo home/dot_zshrc) 'alias ll="ls -l"'
 }
 
 test_share_edits_a_file_made_executable_is_executable_in_a_new_home() {
@@ -240,7 +275,9 @@ test_share_edits_a_file_never_synced_is_shared_and_its_missing_entry_put_back() 
   printf 'mine\ntoken=%s\n' "$token" >"$HOME/.zshrc"
   local before
   before=$(state_now)
+  export MACELIUM_HARNESS_EDIT_SCAN_FAILS=1
   run_tty m y "$down" -- "$tool" resolve
+  unset MACELIUM_HARNESS_EDIT_SCAN_FAILS
   assert_status 1
   assert_order "$out" "── ~/.zshrc · already on this Mac, differs from state" "look like secrets" "stopped: nothing was committed"
   [[ $(state_now) == "$before" ]] || fail "the checkout, its history or the sync record changed: $(diff <(echo "$before") <(state_now))"

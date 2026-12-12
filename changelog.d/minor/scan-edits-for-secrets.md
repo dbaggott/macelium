@@ -1,0 +1,1 @@
+- `resolve` now scans an edited dotfile you share from this Mac for secrets while you decide, as it already did a new one: its screen lists the lines it adds that look like secrets, and sharing it includes them only when you choose that, so the scan before committing no longer stops on them.

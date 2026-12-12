@@ -176,7 +176,8 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
   assert_not_contains "$out" "Include these lines?"
   [[ $(remote_commits) == "$before" && -z $(git -C "$state" status --porcelain) ]] || fail "declining left something"
 
-  # A finding elsewhere in the same commit still stops it.
+  # A finding elsewhere in the same commit still stops it: an edit shared
+  # with the scan before the go-ahead failing.
   home_file .plain "shared"$'\n'
   printf 'shared\n' >"$state/home/dot_plain"
   git -C "$state" add -A
@@ -185,7 +186,9 @@ test_new_dotfiles_includes_secret_lines_only_when_accepted_again() {
   chezmoi apply "$HOME/.plain"
   echo "OTHER_TOKEN=${token%???}xY9" >>"$HOME/.plain"
   before=$(remote_commits)
+  export MACELIUM_HARNESS_EDIT_SCAN_FAILS=1
   run_tty m a y --after "Include these lines?" '' -- "$tool" resolve
+  unset MACELIUM_HARNESS_EDIT_SCAN_FAILS
   assert_status 1
   assert_contains "$out" "home/dot_plain:github-pat:2"
   assert_not_contains "$out" "Commit this and push it"
@@ -426,7 +429,7 @@ test_new_dotfiles_warns_of_lines_the_repos_version_would_lose() {
   home_file .zshrc $'if true; then\n  export DB_PASSWORD=hunter2\nfi\n'
   run_tty s -- "$tool" resolve
   assert_order "$out" "⚠ Updating this Mac loses 1 line that looks like a secret and can't be moved safely:" "      export DB_PASSWORD=…" \
-    "Update this Mac from state  r" "Update state from this Mac  m" "Ignore on this Mac  i" "Skip for now  s"
+    "Update this Mac from state  r" "Update state from this Mac, including that line  a" "Ignore on this Mac  i" "Skip for now  s"
 }
 
 test_new_dotfiles_a_declined_commit_leaves_no_source_behind() {
