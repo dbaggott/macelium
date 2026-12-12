@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"mvdan.cc/sh/v3/expand"
@@ -33,6 +34,27 @@ type Declaration struct {
 type File struct {
 	Declarations []Declaration
 	Stray        []string
+}
+
+// ContractNumber matches a contract number, as a `contract <n>` line names
+// one.
+var ContractNumber = regexp.MustCompile(`^[1-9][0-9]*$`)
+
+// Contract returns the word after `contract` on text's first line that
+// starts with it, "" when there is none, and whether there is such a line. A
+// reader takes it before parsing the rest, so a file written to a newer
+// contract, which may hold what this reader doesn't know, asks for an upgrade
+// rather than being refused as malformed.
+func Contract(text []byte) (string, bool) {
+	for _, line := range strings.Split(string(text), "\n") {
+		if fields := strings.Fields(line); len(fields) > 0 && fields[0] == "contract" {
+			if len(fields) > 1 {
+				return fields[1], true
+			}
+			return "", true
+		}
+	}
+	return "", false
 }
 
 // Read reads the file at path, taking the declarations names lists. It fails

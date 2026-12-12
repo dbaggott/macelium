@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/machine"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -116,29 +118,46 @@ func (s *Session) setupSelfUpgrade(args []string) (int, bool) {
 	return 1, true
 }
 
-// refuseManifest stops a command on the manifest's refusal. A manifest
-// written to a newer contract than this macelium reads is first offered,
-// on a terminal, the upgrade that would read it, after which the upgraded
-// macelium runs argv, unless this run has settled that already.
+// refuseManifest stops a command on the manifest's refusal, as
+// refuseContract does.
 func (s *Session) refuseManifest(argv []string) int {
-	if s.selfOffered || !s.newerContract || !interactive() {
-		s.printError(s.repoDetail)
+	return s.refuseContract(s.repoDetail, s.newerContract, argv)
+}
+
+// RefuseMachineContract stops a command that reads or writes this Mac's own
+// files, before it does, when the contract they are written to can't be
+// read, as refuseContract does. It reports whether the command stops, with
+// its exit status.
+func (s *Session) RefuseMachineContract(argv []string) (int, bool) {
+	if _, err := machine.ReadContract(s.home); err != nil {
+		return s.refuseContract(err.Error(), errors.As(err, new(machine.NewerContractError)), argv), true
+	}
+	return 0, false
+}
+
+// refuseContract stops a command on refusal, a contract's. One refused for
+// being newer than this macelium reads is first offered, on a terminal, the
+// upgrade that would read it, after which the upgraded macelium runs argv,
+// unless this run has settled that already.
+func (s *Session) refuseContract(refusal string, newer bool, argv []string) int {
+	if s.selfOffered || !newer || !interactive() {
+		s.printError(refusal)
 		return 1
 	}
-	status, _ := s.offerSelfUpgrade(s.repoDetail, argv)
+	status, _ := s.offerSelfUpgrade(refusal, argv)
 	return status
 }
 
 // offerSelfUpgrade is resolve's self-upgrade step, before it compares this
-// Mac with the state repo, and that of a command refusing the manifest. With
+// Mac with the state repo, and that of a command refusing a contract. With
 // macelium outdated and not pinned, it asks whether to upgrade it, which
 // replaces this process with the upgraded macelium running argv, to go on
 // without upgrading it, holding it back from this run's upgrades, or to
 // stop. Pinned, it names the newer release and goes on. A failed check warns
 // and goes on.
 //
-// refusal is the manifest's refusal for its contract, when this macelium
-// cannot read the state repo: then only the upgrade goes on, and with none
+// refusal is a contract's refusal, when this macelium can't read the state
+// repo or this Mac's own files: then only the upgrade goes on, and with none
 // to offer, the command stops with the refusal.
 //
 // It reports whether the command stops, with its exit status.
@@ -211,7 +230,7 @@ const (
 // askSelfUpgrade asks whether to upgrade macelium to release, which
 // replaces this process with the upgraded macelium run with argv, to go on without
 // upgrading it, holding it back from this run's upgrades, or to exit. With
-// refusal, the manifest's refusal, it offers no going on.
+// refusal, a contract's refusal, it offers no going on.
 func (s *Session) askSelfUpgrade(u component.SelfUpgrader, release component.Release, argv []string, refusal string) selfAnswer {
 	const upgrade, keep = "Upgrade macelium, then proceed", "Proceed without upgrading"
 	choices := []term.Choice{{Label: upgrade, Key: 'u'}, {Label: keep, Key: 'p'}, {Label: "Exit", Key: 'x'}}

@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/machine"
 )
 
 // History lists the runs that changed the home folder, newest first, or with
@@ -265,6 +267,10 @@ func (s *Session) restore(args []string) int {
 		s.printError(err.Error())
 		return 1
 	}
+	if err := s.refuseLowerContract(copy.Path, path); err != nil {
+		s.printError(err.Error())
+		return 1
+	}
 	if err := s.history.Save(history.Change{Path: path, Effect: history.Replace, By: restoreWriter, Why: history.Asked}).Err(); err != nil {
 		s.printError(err.Error())
 		return 1
@@ -276,6 +282,42 @@ func (s *Session) restore(args []string) int {
 	}
 	s.println("Restored " + shown + " as it was before " + run.Command + " on " + run.Started.Local().Format("2006-01-02 15:04") + ".")
 	return 0
+}
+
+// refuseLowerContract returns why the copy can't be put back at path when
+// the file declaring this Mac's contract is path or inside it: a copy that
+// would leave a lower contract than the file declares now, since nothing
+// macelium does lowers it, or one declaring none this macelium reads. A copy
+// of a folder without the file declares the base contract, as a Mac does.
+func (s *Session) refuseLowerContract(copy, path string) error {
+	file := machine.ContractFile(s.home)
+	lands, err := s.history.LandsOn(file)
+	if err != nil {
+		return err
+	}
+	inside, ok := strings.CutPrefix(lands, path)
+	if !ok || inside != "" && !strings.HasPrefix(inside, "/") {
+		return nil
+	}
+	shown := s.tilde(file)
+	current, err := machine.ReadContract(s.home)
+	if err != nil {
+		return err
+	}
+	restored := machine.BaseContract
+	data, err := os.ReadFile(copy + inside)
+	switch {
+	case err == nil:
+		if restored, err = machine.ParseContract(shown+"'s copy", data); err != nil {
+			return err
+		}
+	case !errors.Is(err, fs.ErrNotExist) || inside == "":
+		return err
+	}
+	if restored < current {
+		return fmt.Errorf("%s can't go back to Mac contract %d: this Mac's files are written to contract %d", shown, restored, current)
+	}
+	return nil
 }
 
 // restoreWriter is the writer a restore's entries name.

@@ -377,22 +377,12 @@ func (s *Session) printBadLines(f *localconfig.File) int {
 }
 
 // checkDue reports whether diff --notify's check is due at now, as the
-// schedule setting has it. It sets configError when the settings file has a
-// bad line or could not be read. A schedule the state repo sets that can't be
-// read is the default, since the check reports the state repo's problem.
+// schedule setting has it, or the default when this Mac's contract was
+// refused, which leaves its files unread.
 func (s *Session) checkDue(now time.Time) bool {
 	value := schedule.Default
-	if f, err := localconfig.Read(s.configFile(), configSettings); err != nil {
-		s.configError = "could not read " + configName + ": " + err.Error()
-	} else {
-		if inEffect, err := s.settingInEffect(f, "schedule"); err == nil {
-			value = inEffect
-		}
-		var bad []string
-		for _, b := range f.Bad {
-			bad = append(bad, badLine(b))
-		}
-		s.configError = strings.Join(bad, "; ")
+	if s.machineRefusal == nil {
+		value = s.scheduleInEffect()
 	}
 	sched, _ := schedule.Parse(value)
 	var last time.Time
@@ -401,6 +391,27 @@ func (s *Session) checkDue(now time.Time) bool {
 		last, _ = time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
 	}
 	return sched.Due(last, now)
+}
+
+// scheduleInEffect returns the schedule setting in effect for checkDue. It
+// sets configError when the settings file has a bad line or could not be
+// read. A schedule the state repo sets that can't be read is the default,
+// since the check reports the state repo's problem.
+func (s *Session) scheduleInEffect() string {
+	f, err := localconfig.Read(s.configFile(), configSettings)
+	if err != nil {
+		s.configError = "could not read " + configName + ": " + err.Error()
+		return schedule.Default
+	}
+	var bad []string
+	for _, b := range f.Bad {
+		bad = append(bad, badLine(b))
+	}
+	s.configError = strings.Join(bad, "; ")
+	if inEffect, err := s.settingInEffect(f, "schedule"); err == nil {
+		return inEffect
+	}
+	return schedule.Default
 }
 
 // recordCheck records started, when a check of diff --notify's started, as

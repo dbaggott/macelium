@@ -1,0 +1,10 @@
+brew:wget	formula wget
+cask:iterm2	cask iterm2
+tap:some/tap	tap some/tap
+mas:1234	App Store app From Store
+vscode:Me.Ext	VS Code extension Me.Ext
+app:com.example.app	Example App
+app-item:example:~/.appfile	app item example ~/.appfile
+macos:com.example.local:ignored	setting com.example.local ignored
+macos:touch_id_sudo	Touch ID for sudo
+file:.zshrc	file ~/.zshrc
