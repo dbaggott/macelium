@@ -67,6 +67,9 @@ upgrades, it finds what `resolve` finds.
 `diff --notify` (`Session.DiffNotify`), the background check no one watches:
 its PreFlight, `notifyPreFlight`, Inspect with the fetch beside it,
 `checkUnattended`, and Finish, `finishNotify`, which prints one log line.
+Unlike `diff`, it neither fast-forwards the checkout nor runs Compare, so it
+can miss what `diff` finds: https://github.com/dbaggott/macelium/issues/284
+runs it through `diff`'s phases.
 
 ## The phases
 
@@ -147,6 +150,3 @@ it:
   scripts, act on more than was decided, so Apply skips them when nothing is
   decided and no upgrade is to run, deciding for its steps (principle 1):
   https://github.com/dbaggott/macelium/issues/273.
-- `diff --notify` runs its own steps rather than `diff`'s phases, so what it
-  notifies of can differ from what `diff` reports (principle 3):
-  https://github.com/dbaggott/macelium/issues/284.
