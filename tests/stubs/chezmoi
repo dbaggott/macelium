@@ -7,8 +7,8 @@
 # scripts $STUB_CHEZMOI_STATUS lists. With --path-style=all, managed names no
 # file's source. data
 # prints $STUB_CHEZMOI_DATA, else {}, diff prints $STUB_CHEZMOI_DIFF, or
-# with $STUB_CHEZMOI_DIFF_FAILS set fails, and cat prints one line, the same
-# for every target. With
+# with $STUB_CHEZMOI_DIFF_FAILS set fails, cat prints one line, the same for
+# every target, and state fails, as macelium keeps its own record. With
 # $STUB_CHEZMOI_APPLY_READS set, apply reads a line from stdin and from fd 3,
 # as a script might, and records each it gets.
 #
@@ -109,6 +109,10 @@ case ${1:-} in
     printf '%s' "${STUB_CHEZMOI_DIFF:-}"
     ;;
   cat) echo "rendered from the source" ;;
+  state)
+    echo "chezmoi state: macelium keeps its own sync record" >&2
+    exit 1
+    ;;
   data) if [[ -n ${STUB_CHEZMOI_DATA:-} ]]; then printf "%s\n" "$STUB_CHEZMOI_DATA"; else echo "{}"; fi ;;
   init) echo "STUB chezmoi init" ;;
   apply)
