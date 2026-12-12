@@ -101,9 +101,7 @@ func (r *Run) resolveEnding() int {
 	r.printStopLines()
 	switch {
 	case r.stopping() && r.stop.status == 0 && r.failedSteps() > 0:
-		// Before the go-ahead, only chezmoi init can have failed.
-		r.println("chezmoi init failed. Run `macelium resolve` to try it again.")
-		return 1
+		return r.chezmoiInitFailed()
 	case r.stopping():
 		return r.stop.status
 	case !r.applied:
@@ -111,19 +109,30 @@ func (r *Run) resolveEnding() int {
 	}
 	r.printWarnings()
 	switch {
+	case r.chosen() == nothingChosen && r.failedSteps() > 0:
+		r.printNothingChosen()
+		return r.chezmoiInitFailed()
+	case r.chosen() == nothingChosen:
+		r.printNothingChosen()
+		return 0
 	case r.failedSteps() > 0:
 		r.printFailures()
 		return 1
 	case r.chosen() == nothingToDecide:
 		// Compare said so.
 		return 0
-	case r.chosen() == nothingChosen:
-		r.printNothingChosen()
-		return 0
 	}
 	r.println()
 	r.printOutcome("Changes applied")
 	return 0
+}
+
+// chezmoiInitFailed ends a run that changed nothing on this Mac, but for a
+// step that failed: stopped before the go-ahead, or with nothing decided,
+// only chezmoi init can have.
+func (r *Run) chezmoiInitFailed() int {
+	r.println("chezmoi init failed. Run `macelium resolve` to try it again.")
+	return 1
 }
 
 // printNothingChosen ends a run in which every item was skipped.

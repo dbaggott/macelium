@@ -59,10 +59,10 @@ type Session struct {
 	unattended bool
 	// showsWarnings is set on the runs that show a warning when it is raised:
 	// resolve's and setup's. Raised while a spinner turns, it is held until
-	// the spinner stops.
+	// the spinner stops, a warning's lines each.
 	showsWarnings bool
 	spinning      bool
-	heldWarnings  []string
+	heldWarnings  [][]string
 	// public is whether the state repo is public, once asked (isPublic).
 	public *bool
 
@@ -170,24 +170,31 @@ func (s *Session) println(a ...any)               { fmt.Fprintln(s.Out, a...) }
 // that shows warnings. One already given, such as resolve's settings step
 // repeating the diff's, is given once.
 func (r *Run) warn(lines string) {
+	var added []string
 	for _, line := range strings.Split(lines, "\n") {
 		if line == "" || slices.Contains(r.warnings, line) {
 			continue
 		}
 		r.warnings = append(r.warnings, line)
-		r.showWarning(line)
+		added = append(added, line)
+	}
+	if len(added) > 0 {
+		r.showWarning(added)
 	}
 }
 
-// showWarning shows a warning as it is raised, on a run that shows warnings,
-// once no spinner turns.
-func (s *Session) showWarning(line string) {
+// showWarning shows a warning's lines as it is raised, on a run that shows
+// warnings, once no spinner turns.
+func (s *Session) showWarning(lines []string) {
 	switch {
 	case !s.showsWarnings:
 	case s.spinning:
-		s.heldWarnings = append(s.heldWarnings, line)
+		s.heldWarnings = append(s.heldWarnings, lines)
 	default:
-		s.ui().Warn(line)
+		s.println()
+		for _, line := range lines {
+			s.println(s.ui().Warning(line))
+		}
 	}
 }
 
@@ -303,8 +310,8 @@ func (s *Session) withSpinner(label string, fn func()) {
 	s.spinning = true
 	term.WithSpinner(f, label, fn)
 	s.spinning = false
-	for _, line := range s.heldWarnings {
-		s.ui().Warn(line)
+	for _, lines := range s.heldWarnings {
+		s.showWarning(lines)
 	}
 	s.heldWarnings = nil
 }
