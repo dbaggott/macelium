@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.2.0 — 2026-12-12
+
+- The catalog takes folder patterns and exclusions: `macelium config catalog add '~/.zsh/*'` for a folder's own files, `'~/.zsh/**'` for every file below it, and `'!~/.zsh/*.local.zsh'` to leave files out, the last matching line deciding; a `\` before a `*` or `\` in a name makes it plain. `add` lists what a pattern matches before saving it, and asks twice before saving one that matches more than 200 files. `resolve` asks about a pattern's new files together, and can ignore the pattern on one Mac, which covers files it matches later. The first pattern or exclusion raises the state repo to contract 3, and the first ignored pattern raises the Mac to contract 2: older macelium asks to be upgraded. Removing a catalog entry now deletes its line rather than keeping a `removed` line. `diff` warns when the state repo's `.chezmoiignore` keeps files off this Mac.
+
 ## 2.1.1 — 2026-12-12
 
 - When `setup` finds a chezmoi setup that isn't macelium's, it now says which folders to delete to switch to macelium, and, for a state repo checkout that moved, to run `macelium setup` with its new path, rather than telling you to run chezmoi.
