@@ -11,6 +11,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/machine"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/settings"
 )
@@ -21,7 +22,12 @@ const (
 	appItemKind = "app-item"
 	settingKind = "macos"
 	dotfileKind = "file"
+	patternKind = "files"
 )
+
+// PatternContract is the first Mac contract whose record takes a catalog
+// pattern.
+const PatternContract = 2
 
 // entryLabels is what each kind of Brewfile entry is called, by its word.
 var entryLabels = map[string]string{
@@ -104,6 +110,21 @@ func DotfileOf(item component.Ignored) (string, bool) {
 	return strings.CutPrefix(item.Key, dotfileKind+":")
 }
 
+// Pattern is how a catalog pattern, from the home directory as its catalog
+// line holds it, is recorded: every file the pattern takes into the catalog.
+func Pattern(p string) component.Ignored {
+	if p == "" || strings.TrimSpace(p) != p || strings.ContainsAny(p, "\t\n") {
+		return component.Ignored{}
+	}
+	return component.Ignored{Key: patternKind + ":" + p, Name: "files ~/" + p}
+}
+
+// PatternOf returns the pattern of a recorded catalog pattern, and whether item
+// is one.
+func PatternOf(item component.Ignored) (string, bool) {
+	return strings.CutPrefix(item.Key, patternKind+":")
+}
+
 // Label is what a list of ignored items calls item.
 func Label(item component.Ignored) string {
 	if _, ok := BundleID(item); ok {
@@ -160,6 +181,9 @@ func parse(key string) (component.Ignored, bool) {
 		app, itemKey, _ := strings.Cut(rest, ":")
 		item := AppItem(app, itemKey)
 		return item, app != "" && item.Key != ""
+	case kind == patternKind:
+		item := Pattern(strings.TrimPrefix(rest, "~/"))
+		return item, item.Key != ""
 	case kind == dotfileKind:
 		// As written by hand, ~/.zshrc is .zshrc.
 		return Dotfile(strings.TrimPrefix(rest, "~/")), rest != "~/"
@@ -212,12 +236,18 @@ func Remove(rec *history.Record, home string, keys []string) error {
 // oneField keeps a name from ending its line or its field.
 var oneField = strings.NewReplacer("\t", " ", "\n", " ")
 
+// write writes the record, raising this Mac's contract to PatternContract when
+// it holds a pattern.
 func write(rec *history.Record, home string, items []component.Ignored) error {
 	var b strings.Builder
+	contract := machine.BaseContract
 	for _, item := range items {
 		b.WriteString(item.Key + "\t" + oneField.Replace(item.Name) + "\n")
+		if _, ok := PatternOf(item); ok {
+			contract = PatternContract
+		}
 	}
-	return component.WriteLocalFile(rec, "ignored-list", history.Asked, File(home), b.String())
+	return machine.WriteFile(rec, "ignored-list", history.Asked, home, contract, File(home), b.String())
 }
 
 // Settle brings the record in line with decisions, adding what they ignore and

@@ -67,7 +67,7 @@ test_notify_on_a_source_with_no_manifest_says_to_run_setup_or_stop_the_checks() 
 }
 
 test_notify_on_a_newer_contract_says_to_upgrade() {
-  make_state macelium.conf $'contract 3\n'
+  make_state macelium.conf $'contract 4\n'
   run_due_notify
   assert_status 1
   assert_notified "Macelium needs an upgrade" 'The state repo needs a newer macelium. Run `macelium resolve` to upgrade.'

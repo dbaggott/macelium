@@ -1,0 +1,4 @@
+# The files you added to macelium's catalog. Don't edit this by hand: run
+# `macelium config catalog add <path>` or `macelium config catalog remove <path>`.
+added ~/.zsh/**
+excluded ~/.zsh/*.local.zsh

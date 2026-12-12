@@ -45,14 +45,14 @@ func TestReadContractTakesCommentsAndBlankLines(t *testing.T) {
 }
 
 func TestReadContractRefusesANewerOneFirstAsAnUpgrade(t *testing.T) {
-	for _, text := range []string{"contract 2\n", "something_newer yes\ncontract 2\n", "contract 99999999999999999999\n"} {
+	for _, text := range []string{"contract 3\n", "something_newer yes\ncontract 3\n", "contract 99999999999999999999\n"} {
 		_, err := ReadContract(withContract(t, text))
 		if !errors.As(err, new(NewerContractError)) {
 			t.Fatalf("%q: got %v, not a newer contract", text, err)
 		}
 	}
-	_, err := ReadContract(withContract(t, "contract 2\n"))
-	const want = "~/.config/macelium/contract is written to Mac contract 2, and this macelium reads Mac contract 1: upgrade macelium (`brew upgrade macelium`)"
+	_, err := ReadContract(withContract(t, "contract 3\n"))
+	const want = "~/.config/macelium/contract is written to Mac contract 3, and this macelium reads Mac contract 2: upgrade macelium (`brew upgrade macelium`)"
 	if err.Error() != want {
 		t.Fatalf("got %q", err)
 	}

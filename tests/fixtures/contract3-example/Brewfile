@@ -1,0 +1,2 @@
+brew "hello"
+brew "dbaggott/tap/macelium", trusted: true, restart_service: :always

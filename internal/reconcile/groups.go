@@ -23,6 +23,9 @@ const (
 	Different
 	// Jobs are what to run, from every section.
 	Jobs
+	// Matched is the files the state repo lacks that a catalog pattern took
+	// in, asked about a pattern at a time (Item.Pattern).
+	Matched
 )
 
 // SectionGroups are the groups a section asks about, in order.
@@ -52,6 +55,8 @@ func GroupOf(item component.Item) Group {
 	switch {
 	case item.Kind == component.Pending:
 		return Jobs
+	case item.Pattern != "" && c != nil && c.Repo == nil:
+		return Matched
 	case c == nil, item.Alone, item.Several != nil, item.Question != "", isLocal(c), len(Offers(item)) == 1:
 		return Alone
 	case c.Repo == nil && c.Mac.ByHand:

@@ -152,7 +152,7 @@ test_resolve_rereads_the_manifest_after_pulling() {
   make_state macelium.conf $'contract 1\n'
   # Another clone pushes a manifest for a newer macelium.
   git clone -q "$sandbox/state.git" "$sandbox/other"
-  printf 'contract 3\n' >"$sandbox/other/macelium.conf"
+  printf 'contract 4\n' >"$sandbox/other/macelium.conf"
   git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -am newer
   git -C "$sandbox/other" push -q
   run_tty y -- "$tool" resolve
@@ -297,14 +297,14 @@ test_resolve_with_brew_update_failing_warns_once_and_goes_on() {
 # Takes the remote's newer manifest, which another clone pushes.
 push_newer_manifest() {
   git clone -q "$sandbox/state.git" "$sandbox/other"
-  printf 'contract 3\n' >"$sandbox/other/macelium.conf"
+  printf 'contract 4\n' >"$sandbox/other/macelium.conf"
   git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -am newer
   git -C "$sandbox/other" push -q
 }
 
 test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_nothing() {
   make_outdated_self
-  printf 'contract 3\n' >"$state/macelium.conf"
+  printf 'contract 4\n' >"$state/macelium.conf"
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am newer
   # A commit on the remote that a fetch would bring.
   git clone -q "$sandbox/state.git" "$sandbox/other"
@@ -314,7 +314,7 @@ test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_noth
   before=$(git -C "$state" rev-parse '@{u}')
   run_tty "$down" -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "is written to contract 3, and this macelium reads contract 2" "Upgrade macelium" "Exit" "No changes made."
+  assert_order "$out" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "Exit" "No changes made."
   assert_not_contains "$out" "Proceed without upgrading"
   [[ $(git -C "$state" rev-parse '@{u}') == "$before" ]] || fail "fetched"
   assert_not_contains "$STUB_LOG" "brew upgrade"
@@ -327,9 +327,9 @@ test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_noth
 test_resolve_for_a_newer_pulled_contract_offers_only_the_upgrade() {
   make_outdated_self
   push_newer_manifest
-  run_tty y --after "is written to contract 3" '' -- "$tool" resolve
+  run_tty y --after "is written to contract 4" '' -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Pull them now?" "is written to contract 3" "Exit"
+  assert_order "$out" "Pull them now?" "is written to contract 4" "Exit"
   assert_not_contains "$out" "Proceed without upgrading"
   assert_upgraded_and_execd resolve
   assert_compared_nothing
@@ -341,17 +341,17 @@ test_resolve_for_a_newer_contract_with_macelium_pinned_stops() {
   export STUB_BREW_SELF_PINNED=1
   run_tty y -- "$tool" resolve
   assert_status 1
-  assert_order "$out" "is written to contract 3" "macelium 0.21.0 → 0.99.0 is available, but macelium is pinned. Unpin it (\`brew unpin macelium\`"
+  assert_order "$out" "is written to contract 4" "macelium 0.21.0 → 0.99.0 is available, but macelium is pinned. Unpin it (\`brew unpin macelium\`"
   assert_not_contains "$out" "Exit"
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_compared_nothing
 }
 
 test_resolve_for_a_newer_contract_with_no_newer_macelium_stops() {
-  make_state macelium.conf $'contract 3\n'
+  make_state macelium.conf $'contract 4\n'
   run_tty -- "$tool" resolve
   assert_status 1
-  assert_order "$out" "is written to contract 3" "No newer macelium is available."
+  assert_order "$out" "is written to contract 4" "No newer macelium is available."
   assert_not_contains "$STUB_LOG" "brew upgrade"
 
   export STUB_BREW_UPDATE_FAILS=1
@@ -372,7 +372,7 @@ test_resolve_after_a_self_upgrade_stops_on_a_newer_contract() {
   export MACELIUM_UPGRADED_FROM=0.0.1
   run_tty y -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" "is written to contract 3"
+  assert_contains "$out" "is written to contract 4"
   assert_not_contains "$out" "Exit"
   assert_not_contains "$STUB_LOG" "brew outdated"
   assert_not_contains "$STUB_LOG" "brew upgrade"
