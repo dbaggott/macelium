@@ -23,6 +23,7 @@ mac_now() {
   find "$sandbox/home" -type f -print0 | sort -z | xargs -0 cat
 }
 
+# shellcheck disable=SC2016 # the backticks quote a command
 newer_refusal='is written to Mac contract 2, and this macelium reads Mac contract 1: upgrade macelium (`brew upgrade macelium`)'
 
 test_mac_contract_newer_stops_each_command_without_a_terminal_and_changes_nothing() {
