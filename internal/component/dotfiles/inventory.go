@@ -2,6 +2,7 @@ package dotfiles
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,9 +43,9 @@ type File struct {
 	// state repo removes, or has a file or a symlink in place of, is, with all
 	// it holds.
 	Unwritten bool
-	// AddBack is a dropped file the state repo has no source for at all:
-	// neither chezmoi managed nor chezmoi ignored lists it, nor a folder it is
-	// in.
+	// AddBack is a dropped file, not a symlink, that the state repo has no
+	// source for at all: neither chezmoi managed nor chezmoi ignored lists it,
+	// nor a folder it is in.
 	AddBack bool
 	// File is a target chezmoi manages as a file or a symlink, not a folder
 	// or a script, and every file the catalog matches.
@@ -174,7 +175,10 @@ func (inv Files) differing(env *component.Env, rel string, apply byte) File {
 	target := filepath.Join(env.Home, rel)
 	since := byte(' ')
 	entry, synced := inv.Record.Get(target)
-	hash, here := syncrecord.Hash(target)
+	_, err := os.Lstat(target)
+	here := err == nil
+	// One that can't be read was edited, for all that can be told.
+	hash, _ := syncrecord.Hash(target)
 	switch {
 	case apply == 'R':
 	case synced && !here:
@@ -200,14 +204,15 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 		}
 	}
 	var rels []string
+	regular := map[string]bool{}
 	for _, path := range inv.Record.Paths() {
 		rel, ok := strings.CutPrefix(path, env.Home+"/")
-		hash, here := syncrecord.Hash(path)
+		info, err := os.Lstat(path)
 		// A folder has no content of its own to drop: its files are dropped.
-		if !ok || !here || hash == "" || managed[paths.Comparable(path, false)] || differs[targetID(rel)] {
+		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] {
 			continue
 		}
-		rels = append(rels, rel)
+		rels, regular[rel] = append(rels, rel), info.Mode().IsRegular()
 	}
 	if len(rels) == 0 {
 		return nil, nil
@@ -218,7 +223,7 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 	}
 	files := make([]File, len(rels))
 	for i, rel := range rels {
-		files[i] = File{Rel: rel, Class: ClassDropped, AddBack: !within(sourced, rel) && !within(inv.managed, rel)}
+		files[i] = File{Rel: rel, Class: ClassDropped, AddBack: regular[rel] && !within(sourced, rel) && !within(inv.managed, rel)}
 	}
 	return files, nil
 }

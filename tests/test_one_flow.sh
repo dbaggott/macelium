@@ -278,14 +278,14 @@ failed_push_keeps_a_merge_and_an_own_value() {
   local base=$'one\ntwo\nthree\nfour\nfive\n' mac=$'ONE\ntwo\nthree\nfour\nfive\n'
   make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac speed int 2\n' .chezmoiroot $'home\n' home/dot_plain "$base"
   printf '%s' "$mac" >"$HOME/.plain"
+  synced .plain "$base"
   from_another_mac home/dot_plain $'one\ntwo\nthree\nfour\nFIVE\n'
   git -C "$state" pull -q
   mkdir -p "$(own)" "$sandbox/defaults"
   echo 'setting com.example.mac speed int 3' >"$(own)/macos.local.sh"
   printf '<plist version="1.0"><dict><key>speed</key><integer>5</integer></dict></plist>\n' >"$sandbox/defaults/com.example.mac.plist"
   export STUB_DEFAULTS_DIR=$sandbox/defaults STUB_CHEZMOI_STATUS=$'MM .plain\n' STUB_CHEZMOI_SOURCES=$'.plain\tdot_plain' \
-    STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}' STUB_CHEZMOI_STATE
-  STUB_CHEZMOI_STATE="{\"entryState\": {\"$HOME/.plain\": {\"type\": \"file\", \"mode\": 420, \"contentsSHA256\": \"$(printf '%s' "$base" | shasum -a 256 | cut -d ' ' -f 1)\"}}}"
+    STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
   refuse_pushes
   run_as b m y y
   assert_status 1

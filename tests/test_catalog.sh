@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets root, tool, sandbox, state, out, err and status
 # shellcheck disable=SC2088,SC2016 # a ~ or ` in quotes is text macelium prints
-# macelium config catalog, and the files resolve finds no longer tracked, with
-# the real chezmoi.
+# macelium config catalog, and the files resolve finds dropped from the state
+# repo, with the real chezmoi.
 
 # Takes the state repo's files, as mac does.
 catalog_mac() {
@@ -132,7 +132,7 @@ test_catalog_add_says_what_the_file_is_here_and_in_the_state_repo() {
   echo edited >"$HOME/.shared"
   run diff
   assert_contains "$out" "edited on this Mac"
-  assert_not_contains "$out" "no longer tracked"
+  assert_not_contains "$out" "no longer in"
 }
 
 test_catalog_add_says_when_the_state_repo_is_public() {
@@ -236,7 +236,7 @@ test_catalog_add_of_a_built_in_path_leaves_the_list() {
   home_file .zshrc $'a=1\n'
   run_tty s -- "$tool" resolve
   assert_order "$out" "── ~/.zshrc · Not in state" "Add to state  m"
-  assert_not_contains "$out" "no longer tracked"
+  assert_not_contains "$out" "no longer in"
 }
 
 test_catalog_add_stops_ignoring_the_file() {
@@ -510,58 +510,99 @@ test_catalog_offers_an_active_path_as_a_built_in_one() {
   assert_diff_is_clean
 }
 
-# A file whose path is retired, with another to keep.
-leftover() {
-  catalog_mac .macelium-catalog $'removed ~/.foo/settings\nremoved ~/.absent\n'
-  home_file .foo/settings $'one\ntwo\n'
+# A file synced here that the state repo then dropped, beside another it keeps.
+dropped() {
+  catalog_mac home/dot_foo/settings $'one\ntwo\n' home/dot_kept $'kept\n'
+  gone_from_repo home/dot_foo/settings
 }
 
-test_catalog_removes_a_file_no_longer_tracked() {
-  leftover
+test_catalog_removes_a_dropped_file() {
+  dropped
   run diff
   assert_status 2
-  assert_contains "$out" "~/.foo/settings   no longer tracked"
-  run_tty r y -- "$tool" resolve
+  assert_contains "$out" "~/.foo/settings   no longer in state"
+  # Removing it is the default, as it is as last synced.
+  run_tty '' y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.foo/settings · no longer tracked" "  │ one" "  │ two" "    Remove from this Mac  r" "    Ignore on this Mac  i" "    Skip for now  s" \
+  assert_order "$out" "── ~/.foo/settings · no longer in state" "  │ one" "  │ two" "Remove from this Mac  r" "    Add back to state  m" "    Ignore on this Mac  i" "    Skip for now  s" \
     "── Ready to apply" "  Remove from this Mac" "    ~/.foo/settings" "==> Removing ~/.foo/settings" "Changes applied"
-  [[ $(sed -n '/^── ~/,/^── Ready/p' "$out" | grep -cE '^    [A-Z].*  [a-z]$') == 3 ]] || fail "it offers other than three choices"
   [[ -d $HOME/.foo && ! -e $HOME/.foo/settings ]] || fail "~/.foo: $(ls -a "$HOME/.foo")"
+  assert_file .kept kept
+  assert_diff_is_clean
+  # Gone from both sides, it has no entry, so a file made there again is new.
+  grep -q "/.foo/settings$" "$HOME/.local/state/macelium/sync-record" && fail "the record keeps it"
+  home_file .foo/settings $'again\n'
+  from_repo .macelium-catalog $'added ~/.foo/settings\n'
+  run diff
+  assert_contains "$out" "~/.foo/settings   Not in state"
+}
+
+test_catalog_adds_back_a_dropped_file() {
+  dropped
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  [[ $(remote show HEAD:home/dot_foo/settings) == $'one\ntwo' ]] || fail "the state repo lacks it"
   assert_diff_is_clean
 }
 
-test_catalog_ignores_a_file_no_longer_tracked() {
-  leftover
+test_catalog_ignores_a_dropped_file() {
+  dropped
   run_tty i y -- "$tool" resolve
   assert_status 0
   assert_file .foo/settings $'one\ntwo'
   assert_diff_is_clean
 }
 
-test_catalog_leaves_a_file_no_longer_tracked_that_was_edited_since() {
-  leftover
+# Edited since it was synced, it shows the edits, and has no default.
+test_catalog_shows_the_edits_to_a_dropped_file() {
+  dropped
+  home_file .foo/settings $'one\nTWO\n'
+  run_tty '' r y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── ~/.foo/settings · no longer in state" "  Changed on this Mac since it was last synced" "  │ -two" "  │ +TWO" "    Remove from this Mac  r"
+  # Without a default, the Enter chose nothing.
+  [[ $(grep -c "Remove from this Mac  r" "$out") -ge 2 ]] || fail "the Enter chose"
+  [[ ! -e $HOME/.foo/settings ]] || fail "~/.foo/settings is there"
+}
+
+test_catalog_leaves_a_dropped_file_that_was_edited_since() {
+  dropped
   # An edit made while the go-ahead waits, beside an addition that pushes.
   home_file .zshrc $'a=1\n'
   on_push 'echo three >>"$HOME/.foo/settings"'
-  run_tty m r y y -- "$tool" resolve
+  run_tty r m y y -- "$tool" resolve
   assert_status 1
   assert_order "$out" "── Failed (1)" "Remove ~/.foo/settings: it was edited while resolve ran, so it is left as it is"
   assert_file .foo/settings $'one\ntwo\nthree'
 }
 
 test_catalog_removes_a_symlink_and_not_what_it_leads_to() {
-  leftover
+  catalog_mac home/symlink_dot_link.tmpl $'{{ .chezmoi.homeDir }}/real\n'
   home_file real $'one\n'
-  ln -sf "$HOME/real" "$HOME/.foo/settings"
-  run_tty r y -- "$tool" resolve
+  gone_from_repo home/symlink_dot_link.tmpl
+  run_tty '' y -- "$tool" resolve
   assert_status 0
   assert_file real one
-  [[ ! -L $HOME/.foo/settings ]] || fail "the symlink is there"
+  [[ ! -L $HOME/.link ]] || fail "the symlink is there"
 }
 
-test_catalog_leaves_alone_a_retired_path_chezmoi_ignores() {
-  leftover
-  from_repo home/dot_foo/settings $'theirs\n' home/.chezmoiignore $'.foo/settings\n'
+# A file the state repo's .chezmoiignore starts leaving out here has a source,
+# so it can't be added back.
+test_catalog_offers_a_file_chezmoiignore_leaves_out_as_dropped_without_adding_it_back() {
+  dropped
+  from_repo home/dot_foo/settings $'one\ntwo\n' home/.chezmoiignore $'.foo/settings\n'
+  run_tty '' y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "── ~/.foo/settings · no longer in state"
+  assert_not_contains "$out" "Add back"
+  [[ ! -e $HOME/.foo/settings ]] || fail "~/.foo/settings is there"
+}
+
+# An old removed line is read as not in the catalog, and nothing more: a file
+# it names that was never synced here is not shown.
+test_catalog_shows_no_file_only_a_removed_line_names() {
+  catalog_mac .macelium-catalog $'removed ~/.foo/settings\nremoved ~/.absent\n'
+  home_file .foo/settings $'one\n'
   assert_diff_is_clean
 }
 
@@ -574,18 +615,19 @@ test_catalog_leaves_alone_a_retired_path_that_is_another_files() {
   run_tty s -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "── ~/bin/mine · Not in state"
-  assert_not_contains "$out" "no longer tracked"
+  assert_not_contains "$out" "no longer in"
 }
 
 test_catalog_asks_about_files_it_cannot_read_or_print() {
-  catalog_mac .macelium-catalog $'added ~/.new\nremoved ~/.old\nadded ~/.escapes\n'
+  catalog_mac .macelium-catalog $'added ~/.new\nadded ~/.escapes\n' home/dot_old x
+  gone_from_repo home/dot_old
   home_file .new x
-  home_file .old x
   home_file .escapes $'a\033[2Jb\n'
   chmod 000 "$HOME/.new" "$HOME/.old"
-  run_tty s i i y -- "$tool" resolve
+  run_tty s s i y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── 1 of 3 · ~/.escapes" "  │ a^[[2Jb" "── 2 of 3 · ~/.new" "  │ (no permission to read it)" \
-    "macelium can't add this file. You don't have permission to read it." "    Ignore on this Mac  i" "── 3 of 3 · ~/.old" "  │ (no permission to read it)" "    Remove from this Mac  r"
+  assert_order "$out" "── 1 of 3 · ~/.old" "in ways that can't be shown" "  │ (no permission to read it)" "    Remove from this Mac  r" \
+    "── 2 of 3 · ~/.escapes" "  │ a^[[2Jb" "── 3 of 3 · ~/.new" "  │ (no permission to read it)" \
+    "macelium can't add this file. You don't have permission to read it." "    Ignore on this Mac  i"
   assert_not_contains "$out" "macelium could not scan"
 }

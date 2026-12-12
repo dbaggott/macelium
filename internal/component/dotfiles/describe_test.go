@@ -74,7 +74,7 @@ esac`)
 	env := &component.Env{Home: "/home", RepoName: "dotstate"}
 	record := syncrecord.Read("")
 	for _, rel := range []string{".same", ".both", ".deleted", ".changed"} {
-		record.Set("/home/"+rel, syncrecord.Entry{Commit: "c", Hash: syncrecord.Of([]byte("written\n"))})
+		record.Set("/home/"+rel, syncrecord.Entry{Commit: "c", Hash: "644:" + syncrecord.Of([]byte("written\n"))})
 	}
 	c := &Component{record: record, both: map[string]bool{}}
 	for _, tc := range []struct{ line, name, status string }{

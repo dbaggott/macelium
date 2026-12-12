@@ -13,6 +13,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -118,8 +119,9 @@ func (r *Record) Write(stateDir string) error {
 }
 
 // Hash returns the hash an entry holds of what is at path, and false when
-// nothing is: of a file, its contents' SHA-256, of a symlink, where it leads,
-// and of a directory, which has no contents of its own, "".
+// nothing is, or what is can't be read: of a file, its mode, which chezmoi
+// syncs too, and its contents' SHA-256 (Contents), of a symlink, where it
+// leads, and of a directory, which has no contents of its own, "".
 func Hash(path string) (string, bool) {
 	info, err := os.Lstat(path)
 	switch {
@@ -140,7 +142,17 @@ func Hash(path string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return Of(data), true
+	return fmt.Sprintf("%o:%s", info.Mode().Perm(), Of(data)), true
+}
+
+// Contents returns the SHA-256 of a file's contents in hash, which Hash
+// returned, or "" for anything but a file.
+func Contents(hash string) string {
+	if strings.HasPrefix(hash, "symlink:") {
+		return ""
+	}
+	_, sum, _ := strings.Cut(hash, ":")
+	return sum
 }
 
 // Of returns the hash of a file's contents.

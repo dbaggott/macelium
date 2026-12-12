@@ -2,6 +2,7 @@ package dotfiles
 
 import (
 	"errors"
+	"os"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -65,7 +66,7 @@ func RecordSync(env *component.Env, only ...string) error {
 			continue
 		}
 		// A folder has no content of its own to keep: its files are dropped.
-		if hash, ok := syncrecord.Hash(path); !ok || hash == "" {
+		if info, err := os.Lstat(path); err != nil || info.IsDir() {
 			record.Delete(path)
 		}
 	}

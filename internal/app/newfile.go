@@ -81,7 +81,7 @@ func (s *Session) printDropped(item component.Item) {
 		s.println("  " + s.ui().Paint("Changed on this Mac since it was last synced", ui.Bold+ui.Mac))
 		s.ui().SideDiff(d.Edits, ui.Mac, 0)
 	case d.Edited:
-		s.println("  " + s.ui().Warning("Changed on this Mac since it was last synced, though what was synced can't be found to compare."))
+		s.println("  " + s.ui().Warning("Changed on this Mac since it was last synced, in ways that can't be shown."))
 		s.ui().Text(d.Shown, ui.Mac, 0)
 	default:
 		s.ui().Text(d.Shown, ui.Mac, 0)

@@ -61,7 +61,7 @@ func mergeSetup(t *testing.T, mac, repo string) (*Component, *component.Env, com
 	commit(t, checkout, "dot_plain", synced)
 	componenttest.Write(t, source, repo)
 	record := syncrecord.Read("")
-	record.Set(target, syncrecord.Entry{Commit: headOf(t, checkout), Hash: hashOf([]byte(synced))})
+	record.Set(target, syncrecord.Entry{Commit: headOf(t, checkout), Hash: "644:" + hashOf([]byte(synced))})
 	c := &Component{record: record, both: map[string]bool{}, sides: map[string]Sides{}}
 	return c, env, component.Item{Key: "dotfile:~/.plain", Target: target, Source: source}
 }
@@ -121,7 +121,7 @@ func TestMergeRefusesOverlappingEditsAndAMissingBase(t *testing.T) {
 		t.Errorf("overlapping: merged %v, refused %v, err %v", merged, refused, err)
 	}
 	c, env, item = mergeSetup(t, mac, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
-	c.record.Set(item.Target, syncrecord.Entry{Commit: headOf(t, env.Repo), Hash: "0000"})
+	c.record.Set(item.Target, syncrecord.Entry{Commit: headOf(t, env.Repo), Hash: "644:0000"})
 	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}}); err != nil || len(merged) != 0 || len(refused) != 1 {
 		t.Errorf("no base: merged %v, refused %v, err %v", merged, refused, err)
 	}
@@ -168,7 +168,7 @@ func TestSyncedFileIsWhatTheRecordedCommitHad(t *testing.T) {
 	git(t, repo, "init", "-q", "-b", "main")
 	commit(t, repo, "dot_other", "other\n")
 	commit(t, repo, "dot_plain", synced)
-	entry := syncrecord.Entry{Commit: headOf(t, repo), Hash: hashOf([]byte(synced))}
+	entry := syncrecord.Entry{Commit: headOf(t, repo), Hash: "644:" + hashOf([]byte(synced))}
 	commit(t, repo, "dot_plain", synced+"nine\n")
 	git(t, repo, "rm", "-q", "dot_plain")
 	git(t, repo, "commit", "-q", "-m", "drop")
@@ -186,12 +186,12 @@ func TestSyncedFileIsWhatTheRecordedCommitHad(t *testing.T) {
 		remove()
 		assertEmpty(t, tmp)
 	}
-	for _, e := range []syncrecord.Entry{{Commit: entry.Commit, Hash: "0000"}, {Commit: "0123456789012345678901234567890123456789", Hash: entry.Hash}} {
+	for _, e := range []syncrecord.Entry{{Commit: entry.Commit, Hash: "644:0000"}, {Commit: "0123456789012345678901234567890123456789", Hash: entry.Hash}} {
 		if _, _, ok := syncedFile(env, e, "/home/.plain", "dot_plain"); ok {
 			t.Errorf("%+v: found one", e)
 		}
 	}
-	if _, _, ok := syncedFile(env, syncrecord.Entry{Commit: entry.Commit, Hash: "0000"}, "/home/.plain", ""); ok {
+	if _, _, ok := syncedFile(env, syncrecord.Entry{Commit: entry.Commit, Hash: "644:0000"}, "/home/.plain", ""); ok {
 		t.Error("found one with no file of the hash")
 	}
 }

@@ -105,13 +105,13 @@ test_copies_of_a_symlink_replaced_by_a_folder() {
 
 # The file is found through the symlink, and is no longer at that path once the
 # symlink is replaced.
-test_copies_a_file_no_longer_tracked_behind_a_replaced_symlink_stays() {
+test_copies_a_dropped_file_behind_a_replaced_symlink_stays() {
   linked_folder
   echo old >"$HOME/dots/nvim/old.lua"
-  from_repo .macelium-catalog $'removed ~/.nvim/old.lua\n'
+  synced .nvim/old.lua
   run_tty r r r y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.nvim/old.lua · no longer tracked"
+  assert_contains "$out" "~/.nvim/old.lua · no longer in state"
   [[ ! -L $HOME/.nvim && ! -e $HOME/.nvim/old.lua ]] || fail "~/.nvim: $(ls -la "$HOME/.nvim")"
   assert_file dots/nvim/old.lua old
 }
@@ -134,10 +134,11 @@ test_copies_a_symlink_that_cannot_be_copied_stays_with_what_it_leads_to() {
 }
 
 test_copies_a_file_that_cannot_be_copied_stays_and_the_rest_go_on() {
-  mac home/dot_edited $'old\n' .macelium-catalog $'removed ~/.foo\n'
+  mac home/dot_edited $'old\n'
   from_repo home/dot_edited $'new\n' home/dot_new $'new\n'
   echo mine >"$HOME/.edited"
   echo foo >"$HOME/.foo"
+  synced .foo
   unwritable
   run_tty r r r y -- "$tool" resolve
   assert_status 1
@@ -149,9 +150,10 @@ test_copies_a_file_that_cannot_be_copied_stays_and_the_rest_go_on() {
   assert_not_contains "$out" "replaced or removed"
 }
 
-test_copies_of_a_file_no_longer_tracked() {
-  mac .macelium-catalog $'removed ~/.foo\n'
+test_copies_of_a_dropped_file() {
+  mac
   echo foo >"$HOME/.foo"
+  synced .foo
   run_tty r y -- "$tool" resolve
   assert_status 0
   [[ ! -e $HOME/.foo ]] || fail "~/.foo is there"

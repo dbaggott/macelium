@@ -640,6 +640,8 @@ test_resolve_shows_a_change_of_mode_alone() {
 test_resolve_shows_a_files_diff_with_its_sides_labeled() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$'MM .zshrc\n M .vimrc\n'
+  echo mine >"$HOME/.zshrc"
+  synced .zshrc $'rendered from the source\n'
   local diff i
   diff=$'diff --git a/.vimrc b/.vimrc\nindex 1..2 100644\n--- a/.vimrc\n+++ b/.vimrc\n@@ -1 +1 @@\n-set number\n+set nonumber\n'
   diff+=$'diff --git a/.zshrc b/.zshrc\nindex 3..4 100644\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1,40 +1,1 @@\n+export EDITOR=vim\n'

@@ -26,7 +26,7 @@ func TestInventoryClassifiesEachFileWithItsApp(t *testing.T) {
 	state := filepath.Join(home, "state")
 	record := syncrecord.Read(state)
 	for _, rel := range []string{".zshrc", ".old", ".gone"} {
-		record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: "c", Hash: syncrecord.Of([]byte("synced\n"))})
+		record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: "c", Hash: "644:" + syncrecord.Of([]byte("synced\n"))})
 	}
 	if err := record.Write(state); err != nil {
 		t.Fatal(err)

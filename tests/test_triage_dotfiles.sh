@@ -16,11 +16,13 @@ remote_commits() {
 # Takes a target relative to $HOME, its source relative to home/, the
 # source's content and the target's. Makes a state repo whose chezmoi
 # source is home/, holding the source, and the target, which chezmoi status
-# lists as modified.
+# lists as modified, and was edited since it was synced with what chezmoi cat
+# renders now.
 dotfile() {
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' "home/$2" "$3"
   mkdir -p "$(dirname "$HOME/$1")"
   printf '%s' "$4" >"$HOME/$1"
+  synced "$1" $'rendered from the source\n'
   export STUB_CHEZMOI_STATUS="MM $1"$'\n' STUB_CHEZMOI_SOURCES="$1"$'\t'"$2"
 }
 
@@ -142,8 +144,11 @@ test_triage_dotfiles_the_example_has_a_plain_dotfile_the_contract_1_fixture_does
 # without a last-synced copy, and a status naming both columns, get none.
 test_triage_dotfiles_counts_the_changes_of_the_side_that_changed() {
   dotfile .config/app/plain dot_config/app/plain $'one\ntwo\n' $'one\nTWO\n'
-  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
+  synced .config/app/plain 'never committed'
   export STUB_CHEZMOI_STATUS=$'MM .zshrc\n M .vimrc\nMD .gone\nMM .config/app/plain\n'
+  echo mine | tee "$HOME/.zshrc" >"$HOME/.gone"
+  synced .zshrc $'rendered from the source\n'
+  synced .gone x
   local diff
   diff=$'diff --git a/.zshrc b/.zshrc\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1,3 +1 @@\n-a\n-b\n-c\n+d\n'
   diff+=$'diff --git a/.vimrc b/.vimrc\n--- a/.vimrc\n+++ b/.vimrc\n@@ -1 +1,2 @@\n-set number\n+set nonumber\n+set ruler\n'
@@ -154,7 +159,7 @@ test_triage_dotfiles_counts_the_changes_of_the_side_that_changed() {
   assert_status 2
   grep -qE '^  1\.   ~/\.zshrc +edited on this Mac +this Mac \+3 −1$' "$out" || fail "this Mac's side is not counted inverted"
   grep -qE '^  2\.   ~/\.vimrc +changed in state +state \+2 −1$' "$out" || fail "the repo's side is not counted as the diff"
-  grep -qE '^  3\.   ~/\.gone +edited since chezmoi last wrote it, to be removed$' "$out" || fail "a status naming both columns has counts"
+  grep -qE '^  3\.   ~/\.gone +edited since it was last synced, to be removed$' "$out" || fail "a status naming both columns has counts"
   grep -qE '^  4\.   ~/\.config/app/plain +⚠ edited on both sides +no last-synced copy$' "$out" ||
     fail "a file edited on both sides without a base does not say so"
   assert_not_contains "$out" "updating this Mac"
@@ -166,8 +171,8 @@ test_triage_dotfiles_counts_the_changes_of_the_side_that_changed() {
 # Only the ⚠ is yellow.
 test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   dotfile .config/app/plain dot_config/app/plain $'shared\n' $'shared\nmine\n'
-  # What chezmoi last wrote of the file is not what it renders now.
-  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
+  # What was last synced of the file is not what chezmoi renders now.
+  synced .config/app/plain 'never committed'
   run_tty m n -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── Files ─" "── ~/.config/app/plain · ⚠ edited on both sides" "Update this Mac from state  r" "Update state from this Mac  m" \
@@ -189,15 +194,13 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
-# Takes target paths relative to $HOME. Has chezmoi's state record each
-# one's contents now as what it last wrote.
+# Takes target paths relative to $HOME. Records each one's contents now as
+# last synced.
 record_written() {
-  local entries='' sep='' target
+  local target
   for target in "$@"; do
-    entries+="$sep\"$HOME/$target\": {\"contentsSHA256\": \"$(shasum -a 256 <"$HOME/$target" | cut -d ' ' -f 1)\"}"
-    sep=', '
+    synced "$target"
   done
-  export STUB_CHEZMOI_STATE="{\"entryState\": {$entries}}"
 }
 
 bases=.local/state/macelium/dotfile-bases
@@ -277,8 +280,8 @@ test_triage_dotfiles_falls_back_to_whole_file_choices_when_no_version_is_what_ch
   synced_dotfile .config/app/plain dot_config/app/plain
   printf 'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
   repo_edit dot_config/app/plain $'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n'
-  # chezmoi last wrote contents that were never committed.
-  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
+  # It was synced with contents that were never committed.
+  synced .config/app/plain 'never committed'
   run_tty s -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "── ~/.config/app/plain · ⚠ edited on both sides"
@@ -288,7 +291,7 @@ test_triage_dotfiles_falls_back_to_whole_file_choices_when_no_version_is_what_ch
 
 test_triage_dotfiles_falls_back_to_whole_file_choices_with_no_base() {
   dotfile .config/app/plain dot_config/app/plain $'one\ntwo\nSEVEN\n' $'one\nTWO\nseven\n'
-  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
+  synced .config/app/plain 'never committed'
   run_tty s -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "── ~/.config/app/plain · ⚠ edited on both sides"
@@ -297,7 +300,7 @@ test_triage_dotfiles_falls_back_to_whole_file_choices_with_no_base() {
 }
 
 # Takes a source that is not a plain file, relative to home/. Its history
-# holds what chezmoi's state records, which would be a plain file's base.
+# holds what the sync record has, which would be a plain file's base.
 assert_whole_file_choices() {
   dotfile .config/app/greeting "$1" "$synced" "$synced"
   record_written .config/app/greeting

@@ -21,7 +21,7 @@ func editedSinceSynced(t *testing.T, rel string) *component.Env {
 	env := &component.Env{Home: home, StateDir: filepath.Join(home, "state")}
 	componenttest.Write(t, filepath.Join(home, rel), "edited\n")
 	record := syncrecord.Read("")
-	record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: "c", Hash: syncrecord.Of([]byte("synced\n"))})
+	record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: "c", Hash: "644:" + syncrecord.Of([]byte("synced\n"))})
 	if err := record.Write(env.StateDir); err != nil {
 		t.Fatal(err)
 	}

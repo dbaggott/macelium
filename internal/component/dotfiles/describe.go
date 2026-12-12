@@ -136,27 +136,28 @@ func (c *Component) SideChange(item component.Item, d gitdiff.File) (mac bool, c
 }
 
 // bothSides reports whether a target's source has changed since the target
-// was last synced: the hash the sync record has differs from what the state
-// repo gives this Mac now. It is false whenever that cannot be told, as for a
-// symlink, whose hash is not of contents.
+// was last synced: the contents' hash the sync record has differs from what
+// the state repo gives this Mac now. It is false whenever that cannot be told,
+// as for a symlink, which has no contents.
 func (c *Component) bothSides(target string) bool {
 	if both, ok := c.both[target]; ok {
 		return both
 	}
 	both := false
-	if entry, ok := c.record.Get(target); ok && entry.Hash != "" && !strings.HasPrefix(entry.Hash, "symlink:") {
+	if entry, ok := c.record.Get(target); ok && syncrecord.Contents(entry.Hash) != "" {
 		both = c.repoChanged(target, entry)
 	}
 	c.both[target] = both
 	return both
 }
 
-// repoChanged reports whether what the state repo gives this Mac at target
-// now differs from what it was synced with, entry. chezmoi cat renders the
-// target, which can run a template's commands, so it runs once a target.
+// repoChanged reports whether the contents the state repo gives this Mac at
+// target now differ from those it was synced with, entry's. chezmoi cat
+// renders the target, which can run a template's commands, so it runs once a
+// target.
 func (c *Component) repoChanged(target string, entry syncrecord.Entry) bool {
 	cmd := exec.Command("chezmoi", "cat", target)
 	var out bytes.Buffer
 	cmd.Stdout = &out
-	return cmd.Run() == nil && hashOf(out.Bytes()) != entry.Hash
+	return cmd.Run() == nil && hashOf(out.Bytes()) != syncrecord.Contents(entry.Hash)
 }

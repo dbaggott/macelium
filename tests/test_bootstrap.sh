@@ -474,24 +474,26 @@ test_bootstrap_changes_nothing_before_the_go_ahead() {
   assert_changed_nothing
 }
 
-# A file already on this Mac that chezmoi never wrote: its state has no entry
-# of it.
+# A file already on this Mac that was never synced: macelium's sync record has
+# no entry of it.
 
 # Takes chezmoi status's code for ~/.zshrc. Makes a state repo whose
-# .zshrc is not this Mac's, which chezmoi never wrote.
+# .zshrc is not this Mac's, which was never synced.
 unwritten_zshrc() {
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_zshrc $'repo\n'
   printf 'mine\n' >"$HOME/.zshrc"
-  export STUB_CHEZMOI_STATUS="$1 .zshrc"$'\n' STUB_CHEZMOI_STATE='{"entryState": {}}' \
+  export STUB_CHEZMOI_STATUS="$1 .zshrc"$'\n' \
     STUB_CHEZMOI_SOURCES=$'.zshrc\tdot_zshrc' STUB_CHEZMOI_APPLY_COPIES=1
 }
 
-test_bootstrap_stops_when_chezmoi_state_cannot_be_read() {
+# A sync record that can't be read is empty, so the file is this Mac's own.
+test_bootstrap_reads_a_sync_record_it_cannot_parse_as_empty() {
   unwritten_zshrc ' M'
-  export STUB_CHEZMOI_STATE='not JSON'
-  run_tty -- "$harness" __bootstrap "$state"
-  assert_status 1
-  assert_order "$out" "stopped: couldn't check Files" "chezmoi state dump --format=json printed no JSON" "This Mac is connected to state. Nothing else was changed. Run \`macelium resolve\` once that's fixed."
+  mkdir -p "$HOME/.local/state/macelium"
+  echo 'not a record' >"$HOME/.local/state/macelium/sync-record"
+  run_tty s -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_contains "$out" "── ~/.zshrc · already on this Mac, differs from state"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
@@ -506,8 +508,8 @@ test_bootstrap_applies_a_directory_without_the_skipped_file_in_it() {
   grep -qxF "chezmoi apply --force --recursive=false $HOME/.priv --keep-going" "$STUB_LOG" || fail "applied: $(grep '^chezmoi apply' "$STUB_LOG")"
 }
 
-# Checks that a file chezmoi
-# never wrote is asked about on its own and left as it is when skipped, then
+# Checks that a file never
+# synced is asked about on its own and left as it is when skipped, then
 # written when the state repo's version is chosen.
 assert_asks_before_overwriting() {
   unwritten_zshrc ' M'
@@ -530,7 +532,7 @@ test_bootstrap_asks_before_overwriting_a_file_chezmoi_never_wrote() {
 test_bootstrap_asks_before_removing_a_file_chezmoi_never_wrote() {
   make_state macelium.conf $'contract 1\n' .chezmoiremove $'.old\n'
   printf 'mine\n' >"$HOME/.old"
-  export STUB_CHEZMOI_STATUS=$' D .old\n' STUB_CHEZMOI_STATE='{"entryState": {}}'
+  export STUB_CHEZMOI_STATUS=$' D .old\n'
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "── ~/.old · already on this Mac, state removes it" \
@@ -543,7 +545,7 @@ test_bootstrap_asks_before_overwriting_a_target_an_app_lists_that_chezmoi_never_
   make_state macelium.conf $'contract 1\n' apps/one/targets $'~/.config/app/greeting\n' apps/one/adopt $'exit 0\n'
   mkdir -p "$HOME/.config/app"
   printf 'mine\n' >"$HOME/.config/app/greeting"
-  export STUB_CHEZMOI_STATUS=$' M .config/app/greeting\n' STUB_CHEZMOI_STATE='{"entryState": {}}'
+  export STUB_CHEZMOI_STATUS=$' M .config/app/greeting\n'
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "── 1 of 1 · Apps" "one: ~/.config/app/greeting is already on this Mac, and differs from the state repo's" \

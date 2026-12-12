@@ -51,7 +51,7 @@ func fileHash(path string) (string, bool) {
 func syncedVersion(env *component.Env, entry syncrecord.Entry, source string) ([]byte, bool) {
 	if source != "" {
 		data, err := exec.Command("git", "-C", env.Repo, "show", entry.Commit+":"+filepath.ToSlash(source)).Output()
-		return data, err == nil && syncrecord.Of(data) == entry.Hash
+		return data, err == nil && syncrecord.Of(data) == syncrecord.Contents(entry.Hash)
 	}
 	tree, status := run.Output("git", "-C", env.Repo, "ls-tree", "-r", "--format=%(objecttype) %(objectname)", entry.Commit)
 	if status != 0 {
@@ -77,7 +77,7 @@ func syncedVersion(env *component.Env, entry syncrecord.Entry, source string) ([
 		if !ok || len(fields) != 3 || serr != nil || len(rest) < size+1 {
 			return nil, false
 		}
-		if data := rest[:size]; syncrecord.Of(data) == entry.Hash {
+		if data := rest[:size]; syncrecord.Of(data) == syncrecord.Contents(entry.Hash) {
 			return data, true
 		}
 		out = rest[size+1:]
@@ -150,7 +150,7 @@ func (c *Component) compareSides(env *component.Env, it component.Item) bool {
 	if !ok {
 		return false
 	}
-	both := repoHash != entry.Hash
+	both := repoHash != syncrecord.Contents(entry.Hash)
 	c.both[it.Target] = both
 	if !both {
 		return false
