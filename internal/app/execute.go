@@ -539,10 +539,10 @@ func (e *execution) stopUnsaved(err error) {
 	e.recordEnd("Stopped: "+first, fmt.Sprintf("Not run: %d", len(left)))
 	e.stopShowing(first, detail, state)
 	if len(left) > 0 {
-		e.stopWith(1, stopLine{text: fmt.Sprintf("Not run (%d)", len(left)), rule: true})
-		e.stopWith(1, out(component.Indent(strings.Join(left, "\n")))...)
+		e.stopWith(1, stopLine{kind: rule, text: fmt.Sprintf("Not run (%d)", len(left))})
+		e.stopWith(1, outLines(component.Indent(strings.Join(left, "\n")))...)
 	}
-	e.stopWith(1, out("Run `macelium resolve` again once that's fixed.")...)
+	e.stopWith(1, outLines("Run `macelium resolve` again once that's fixed.")...)
 }
 
 // left names what is decided and not yet done on this Mac.

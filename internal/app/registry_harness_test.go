@@ -100,6 +100,9 @@ func reconciled(r *Run) ([]component.Decision, int, bool) {
 	r.differences = &differences{items: r.triageItems(), upgrades: r.upgradeItems()}
 	r.reconcile()
 	r.printStopLines()
+	if r.decisions == nil && r.stop == nil {
+		panic("Reconcile left its result absent and recorded no stop")
+	}
 	if r.decisions == nil {
 		return nil, r.stop.status, false
 	}

@@ -22,7 +22,8 @@ A phase reads its input from the run and adds its result. When it has no
 result to pass on (a prerequisite is missing, a check failed, the user
 stopped, or the go-ahead was withheld), it leaves its result absent and
 records the stop. A phase whose input is absent does nothing. A command's own
-steps follow the same rule.
+steps follow the same rule. A run that reaches Finish with a result absent
+and no stop recorded panics (`unexplained`), since Finish could not say why.
 
 ## Each command's list
 
@@ -86,6 +87,8 @@ PreFlight settled that; offer to regenerate a stale chezmoi config.
 
 Finish prints every closing line: a stop's, "No changes made.", "Changes
 applied", "Setup complete", and the warnings and failures at the end.
+Compare's overview line ("No changes. This machine matches the state repo.",
+or what differs) is Compare's own message, shown as it compares.
 
 ## Design principles
 
@@ -99,7 +102,8 @@ applied", "Setup complete", and the warnings and failures at the end.
    Finish reports why.
 3. The shared phases, Connect to Apply, do not know which command runs them.
    Commands differ in their own steps, in what they give a phase (such as
-   where the checkout comes from), and in which phases their list holds.
+   where the checkout comes from, and the command's name, which a phase's
+   messages use), and in which phases their list holds.
    PreFlight and Finish are each command's own.
 4. Before the go-ahead, only these change anything: each step of Connect and
    the self-upgrade, after its own question where there is one (settling,

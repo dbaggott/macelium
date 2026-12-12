@@ -57,7 +57,7 @@ func (r *Run) stopBefore(err error) {
 // with why, first, the error indented under it, then each of lines that is
 // not "".
 func (r *Run) stopShowing(first, detail string, lines ...string) {
-	shown := []stopLine{r.recap(), errLine("\nstopped: " + first)}
+	shown := []stopLine{r.recapLine(), errLine("\nstopped: " + first)}
 	if detail = strings.TrimSpace(detail); detail != "" {
 		shown = append(shown, errLine(component.Indent(detail)))
 	}

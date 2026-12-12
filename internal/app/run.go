@@ -80,14 +80,24 @@ type stop struct {
 	quit, unanswered bool
 }
 
-// stopLine is a line a stop ends the run with: text, to stderr when err is
-// set, or a rule titled text when rule is; or, when warnings is set, the
-// warnings as the stop found them.
+// stopLine is a line a stop ends the run with: text, to where its kind
+// says, or for a recap, the warnings as the stop found them.
 type stopLine struct {
-	text      string
-	err, rule bool
-	warnings  []string
+	kind     lineKind
+	text     string
+	warnings []string
 }
+
+// lineKind is what a stop's line is: text to stdout or stderr, a rule titled
+// text, or a recap of the warnings.
+type lineKind int
+
+const (
+	toOut lineKind = iota
+	toErr
+	rule
+	recap
+)
 
 // newRun starts a run of the session's command.
 func (s *Session) newRun() *Run { return &Run{Session: s} }
@@ -105,20 +115,20 @@ func (r *Run) stopWith(status int, lines ...stopLine) {
 	r.stop.lines = append(r.stop.lines, lines...)
 }
 
-// out and errLine are a stop's lines, to stdout and stderr.
-func out(lines ...string) []stopLine {
+// outLines and errLine are a stop's lines, to stdout and stderr.
+func outLines(lines ...string) []stopLine {
 	var l []stopLine
 	for _, line := range lines {
-		l = append(l, stopLine{text: line})
+		l = append(l, stopLine{kind: toOut, text: line})
 	}
 	return l
 }
 
-func errLine(text string) stopLine { return stopLine{text: text, err: true} }
+func errLine(text string) stopLine { return stopLine{kind: toErr, text: text} }
 
-// recap is a stop's line for the warnings so far.
-func (r *Run) recap() stopLine {
-	return stopLine{warnings: slices.Clone(r.warnings)}
+// recapLine is a stop's line for the warnings so far.
+func (r *Run) recapLine() stopLine {
+	return stopLine{kind: recap, warnings: slices.Clone(r.warnings)}
 }
 
 // printStopLines prints the lines of the run's stop, if it stopped.
@@ -127,12 +137,12 @@ func (r *Run) printStopLines() {
 		return
 	}
 	for _, l := range r.stop.lines {
-		switch {
-		case l.warnings != nil:
+		switch l.kind {
+		case recap:
 			writeWarnings(r.Err, l.warnings)
-		case l.err:
+		case toErr:
 			fmt.Fprintln(r.Err, l.text)
-		case l.rule:
+		case rule:
 			r.ui().Rule(l.text)
 		default:
 			fmt.Fprintln(r.Out, l.text)
@@ -149,6 +159,18 @@ func writeWarnings(w io.Writer, warnings []string) {
 	for _, line := range warnings {
 		fmt.Fprintf(w, "Warning: %s\n", line)
 	}
+}
+
+// finished reports whether the run went on to its end with no stop: the
+// decisions were applied, or Compare found nothing differs.
+func (r *Run) finished() bool {
+	return r.applied || r.checked && r.differences == nil
+}
+
+// unexplained is a run that ends with a phase's result absent and no stop
+// recorded for it, which every phase that leaves its result absent records.
+func unexplained(command string) {
+	panic("macelium " + command + ": a phase left its result absent and recorded no stop")
 }
 
 // ended is how a command outside the phases ends, given its status: with the

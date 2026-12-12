@@ -1163,6 +1163,8 @@ func (u *setup) ending() int {
 		return u.stop.status
 	case u.stopping():
 		return u.stop.status
+	case !u.finished():
+		unexplained(u.Sub)
 	}
 	return u.finishSetup()
 }

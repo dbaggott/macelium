@@ -222,7 +222,7 @@ func (s *Session) errorLine(msg string) string {
 // warnings, with why, then any detail lines.
 func (r *Run) stopFor(why string, details ...string) {
 	r.recordEnd("Stopped: "+why, details...)
-	lines := []stopLine{r.recap(), errLine("\nstopped: " + why)}
+	lines := []stopLine{r.recapLine(), errLine("\nstopped: " + why)}
 	for _, line := range details {
 		lines = append(lines, errLine(line))
 	}
@@ -253,7 +253,7 @@ func (r *Run) refuse(msg string, more ...string) {
 // Mac, with lines to stdout: the operator chose to stop, or nothing was to be
 // done.
 func (r *Run) endWith(status int, lines ...string) {
-	r.stopWith(status, out(lines...)...)
+	r.stopWith(status, outLines(lines...)...)
 }
 
 // interactive reports whether stdin and stdout are a terminal, where

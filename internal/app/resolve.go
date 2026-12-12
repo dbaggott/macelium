@@ -104,6 +104,8 @@ func (r *Run) resolveEnding() int {
 		return 1
 	case r.stopping():
 		return r.stop.status
+	case !r.finished():
+		unexplained(r.Sub)
 	case r.failedSteps() > 0:
 		r.printWarnings()
 		r.printFailures()
