@@ -1,1 +1,0 @@
-- When `setup` finds a chezmoi setup that isn't macelium's, it now says which folders to delete to switch to macelium, and, for a state repo checkout that moved, to run `macelium setup` with its new path, rather than telling you to run chezmoi.
