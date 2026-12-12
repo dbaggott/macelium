@@ -336,6 +336,7 @@ func (r *Run) finishDiff() int {
 // schedule as it was. It returns diff's exit status.
 func (s *Session) ScheduledCheck(now bool) int {
 	r := s.newRun()
+	r.unattended = true
 	started := time.Now()
 	r.scheduledPreFlight(started, now)
 	r.connect(readOnlyConnection)
@@ -350,7 +351,6 @@ func (s *Session) ScheduledCheck(now bool) int {
 // result is the checkout. Not due, the run ends with status 0, saying so on
 // a terminal, and refused, or with no checkout, with 1.
 func (r *Run) scheduledPreFlight(started time.Time, now bool) {
-	r.unattended = true
 	r.selfOffered = true
 	if _, err := machine.ReadContract(r.home); err != nil {
 		r.machineRefusal = err

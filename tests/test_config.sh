@@ -239,10 +239,18 @@ test_diff_notify_still_runs_the_scheduled_check() {
 test_scheduled_check_prints_one_line_with_its_warnings() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED=extra
+  # A commit never pushed, behind the upstream, so the checkout can't be
+  # fast-forwarded and the run warns.
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m one
+  git -C "$state" push -q --no-verify 2>/dev/null
+  git -C "$state" reset -q --hard HEAD~1
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m mine
   run scheduled-check
   assert_status 2
   [[ $(wc -l <"$out") -eq 1 ]] || fail "stdout is not one line: $(cat "$out")"
   assert_contains "$out" " brew=drift "
+  assert_contains "$out" " warnings="
+  assert_contains "$out" "could not bring"
 }
 
 test_scheduled_check_catches_up_once_after_missed_checks() {
