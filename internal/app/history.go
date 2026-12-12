@@ -10,6 +10,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/machine"
 )
 
 // History lists the runs that changed the home folder, newest first, or with
@@ -265,6 +266,10 @@ func (s *Session) restore(args []string) int {
 		s.printError(err.Error())
 		return 1
 	}
+	if err := s.refuseLowerContract(copy.Path, path); err != nil {
+		s.printError(err.Error())
+		return 1
+	}
 	if err := s.history.Save(history.Change{Path: path, Effect: history.Replace, By: restoreWriter, Why: history.Asked}).Err(); err != nil {
 		s.printError(err.Error())
 		return 1
@@ -276,6 +281,34 @@ func (s *Session) restore(args []string) int {
 	}
 	s.println("Restored " + shown + " as it was before " + run.Command + " on " + run.Started.Local().Format("2006-01-02 15:04") + ".")
 	return 0
+}
+
+// refuseLowerContract returns why the copy can't be put back at path when
+// path is the file declaring this Mac's contract: a copy declaring a lower
+// contract than the file does now, since nothing macelium does lowers it, or
+// one declaring none this macelium reads.
+func (s *Session) refuseLowerContract(copy, path string) error {
+	file := machine.ContractFile(s.home)
+	if lands, err := s.history.LandsOn(file); err != nil || lands != path {
+		return nil
+	}
+	shown := s.tilde(file)
+	current, err := machine.ReadContract(s.home)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(copy)
+	if err != nil {
+		return err
+	}
+	restored, err := machine.ParseContract(shown+"'s copy", data)
+	if err != nil {
+		return err
+	}
+	if restored < current {
+		return fmt.Errorf("%s can't go back to Mac contract %d: this Mac's files are written to contract %d.", shown, restored, current)
+	}
+	return nil
 }
 
 // restoreWriter is the writer a restore's entries name.

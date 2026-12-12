@@ -149,15 +149,15 @@ func (s *Session) refuseContract(refusal string, newer bool, argv []string) int 
 }
 
 // offerSelfUpgrade is resolve's self-upgrade step, before it compares this
-// Mac with the state repo, and that of a command refusing the manifest. With
+// Mac with the state repo, and that of a command refusing a contract. With
 // macelium outdated and not pinned, it asks whether to upgrade it, which
 // replaces this process with the upgraded macelium running argv, to go on
 // without upgrading it, holding it back from this run's upgrades, or to
 // stop. Pinned, it names the newer release and goes on. A failed check warns
 // and goes on.
 //
-// refusal is the manifest's refusal for its contract, when this macelium
-// cannot read the state repo: then only the upgrade goes on, and with none
+// refusal is a contract's refusal, when this macelium can't read the state
+// repo or this Mac's own files: then only the upgrade goes on, and with none
 // to offer, the command stops with the refusal.
 //
 // It reports whether the command stops, with its exit status.
@@ -230,7 +230,7 @@ const (
 // askSelfUpgrade asks whether to upgrade macelium to release, which
 // replaces this process with the upgraded macelium run with argv, to go on without
 // upgrading it, holding it back from this run's upgrades, or to exit. With
-// refusal, the manifest's refusal, it offers no going on.
+// refusal, a contract's refusal, it offers no going on.
 func (s *Session) askSelfUpgrade(u component.SelfUpgrader, release component.Release, argv []string, refusal string) selfAnswer {
 	const upgrade, keep = "Upgrade macelium, then proceed", "Proceed without upgrading"
 	choices := []term.Choice{{Label: upgrade, Key: 'u'}, {Label: keep, Key: 'p'}, {Label: "Exit", Key: 'x'}}

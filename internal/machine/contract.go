@@ -26,8 +26,10 @@ import (
 // baseContract is the contract of a machine with no contract file.
 const baseContract = 1
 
-// KnownContract is the newest contract this macelium reads and writes.
-const KnownContract = baseContract
+// KnownContract is the newest contract this macelium reads and writes. The
+// test build takes a newer one from MACELIUM_HARNESS_MACHINE_CONTRACT, and the
+// tests set one, to exercise what a newer contract's writer does.
+var KnownContract = baseContract
 
 // ContractFile returns the path of the file declaring the contract.
 func ContractFile(home string) string {

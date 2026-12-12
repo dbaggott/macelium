@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 
 	"github.com/dbaggott/macelium/internal/app"
 	"github.com/dbaggott/macelium/internal/component/guard"
@@ -65,23 +64,16 @@ func session(cmd *cobra.Command) *app.Session {
 
 // gated is the RunE of a command that reads or writes this Mac's own files,
 // which runs it with args only once the contract they are written to is one
-// this macelium reads.
+// this macelium reads. An upgrade it offers runs the command line again as
+// typed: cobra drops a `--` from args, which os.Args keeps.
 func gated(run func(s *app.Session, args []string) int) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
 		s := session(cmd)
-		if code, stop := s.RefuseMachineContract(commandLine(cmd, args)); stop {
+		if code, stop := s.RefuseMachineContract(os.Args[1:]); stop {
 			return status(code)
 		}
 		return status(run(s, args))
 	}
-}
-
-// commandLine returns the command as macelium would run it again after an
-// upgrade: its name, the options set, then args.
-func commandLine(cmd *cobra.Command, args []string) []string {
-	argv := strings.Fields(name(cmd))
-	cmd.Flags().Visit(func(f *pflag.Flag) { argv = append(argv, "--"+f.Name+"="+f.Value.String()) })
-	return append(argv, args...)
 }
 
 // name returns the command's name after `macelium`, as its help and usage
