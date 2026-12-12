@@ -66,6 +66,9 @@ Options:
   -h, --help     Show this help
   -V, --version  Print macelium's version
 
+One command that fetches or changes anything runs at a time: one started
+while another runs waits for it on a terminal, and otherwise exits 75.
+
 Run ` + "`macelium <command> --help`" + ` for a command's options.
 `,
 	"setup": `Find the state repo, or create it, connect this Mac to it, then do what
@@ -100,7 +103,8 @@ git fetch in the checkout and a brew update. On a terminal, with a newer
 macelium available and not pinned, it first offers to upgrade macelium,
 which then runs the upgraded diff. Exits 0 when nothing differs, 2 when
 anything but an available upgrade does, and 1 when a check failed or the
-upgrade offer was answered Exit, or not at all.
+upgrade offer was answered Exit, or not at all. While another macelium
+command runs, it waits for it on a terminal, and otherwise exits 75.
 
 Options:
   --notify    Print one log line, without the brew update, and post a macOS
@@ -112,7 +116,8 @@ Options:
               unless only the fetch failed. The notification comes from
               Macelium: turn those on or off in System Settings >
               Notifications. While they are off it posts nothing, and the log
-              line has notified=off
+              line has notified=off. A check skipped while another
+              macelium command runs stays due
   -h, --help  Show this help
 `,
 	"resolve": `Say what differs, ask how to resolve each difference, then carry out your

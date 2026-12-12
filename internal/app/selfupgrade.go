@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/machine"
+	"github.com/dbaggott/macelium/internal/runlock"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -268,6 +269,10 @@ func (s *Session) upgradeSelf(u component.SelfUpgrader, argv []string) {
 		return
 	}
 	os.Setenv("MACELIUM_UPGRADED_FROM", s.Version)
+	// The exec releases macelium's lock, whose descriptor closes on exec, and
+	// the upgraded run takes it as its own, so it must not read itself as
+	// started by the holder.
+	_ = os.Unsetenv(runlock.HolderVar)
 	err := syscall.Exec(upgraded, append([]string{upgraded}, argv...), os.Environ())
 	s.printStopped("could not run the upgraded macelium: " + err.Error())
 }

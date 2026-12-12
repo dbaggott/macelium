@@ -56,6 +56,8 @@ brew install dbaggott/tap/macelium && macelium setup
 | `macelium history local [<path>]` | Lists the runs that changed files in your home folder on this Mac, newest first, and what each changed. With a path, lists each run that changed that file, who decided it, and whether a copy of it is kept. |
 | `macelium history restore <path> [<run>]` | Puts back a saved copy of a file, from the run you name or the newest one with a copy that wasn't itself a restore. It saves what is there first, so a restore can be undone too. It changes this Mac only. |
 
+**One at a time:** The commands that fetch or change anything (`setup`, `diff`, `resolve`, `config set`, `config unset`, `config ignored`, `config catalog add` and `remove`, and `history restore`) run one at a time on a Mac. One started while another runs waits for it on a terminal, saying which it is waiting for (`Waiting for macelium resolve (process 4182, started 10:02) to finish. Press Ctrl-C to stop.`). With no terminal, as in a script, it exits 75 instead, naming the one running. A macelium that the running one started, as from a hook, stops at once. A run that crashes or is killed holds nothing back.
+
 > **Tip:** Run `chezmoi cd` from anywhere to open a shell directly inside your local state repo clone (stored in `~/.local/share/macelium/<repo>` by default).
 
 ### How `setup` finds your state repo
@@ -247,6 +249,7 @@ The background Homebrew service runs on the hour and triggers `macelium diff --n
 * **Change the schedule:** Run `macelium config set schedule every 2h` (1–24 hours) or `macelium config set schedule daily 9` (0–23 in local time). Go back with `macelium config unset schedule`.
 * **Keep the schedule in your state repo:** Run `macelium config set schedule every 2h --state-repo` (see [Settings in the state repo](#settings-in-the-state-repo)).
 * **Notifications:** They come from Macelium, and each replaces the last. A check that finds nothing to tell you removes them; one that came from Script Editor stays until you dismiss it. macOS asks once whether to allow them, at the end of `macelium setup` or your next `macelium resolve`. Until then they come from Script Editor. Turn them on or off in **System Settings > Notifications > Macelium**. While they're off, macelium posts nothing, the log line in `~/Library/Logs/macelium/drift.log` has `notified=off`, and `diff`, `resolve` and `setup` tell you.
+* **While macelium runs:** A check that comes due while another `macelium` command runs is skipped without a notification and stays due, so the next hour's runs it.
 * **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium/drift.log` without firing or clearing a notification. If nothing else failed, the check doesn't count as done, so macelium checks again at the next hour.
 
 ---

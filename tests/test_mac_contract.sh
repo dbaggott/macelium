@@ -17,10 +17,12 @@ mac_contract() {
   printf '%s' "$1" >"$(contract_file)"
 }
 
-# What every file under the home folder and the state repo holds.
+# What every file under the home folder and the state repo holds, but
+# macelium's lock, which a refused command took first, with its folders.
 mac_now() {
-  (cd "$sandbox" && find home state -print0 | sort -z | xargs -0 ls -ld | awk '{ print $1, $NF }')
-  find "$sandbox/home" -type f -print0 | sort -z | xargs -0 cat
+  (cd "$sandbox" && find home state ! -path home/.local ! -path home/.local/state ! -path home/.local/state/macelium \
+    ! -path home/.local/state/macelium/lock -print0 | sort -z | xargs -0 ls -ld | awk '{ print $1, $NF }')
+  find "$sandbox/home" -type f ! -path "$sandbox/home/.local/state/macelium/lock" -print0 | sort -z | xargs -0 cat
 }
 
 # shellcheck disable=SC2016 # the backticks quote a command

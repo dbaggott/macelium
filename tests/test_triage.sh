@@ -284,7 +284,8 @@ test_triage_commits_nothing_on_a_secret_and_changes_nothing_on_this_mac() {
 
 # R23: diff --notify writes nothing macelium writes but the remote-tracking
 # refs its fetch updates and the state directory's last-check, the time of
-# the last check, which only its own schedule reads: not the state repo's
+# the last check, which only its own schedule reads, and its lock, which every
+# run that fetches or writes takes: not the state repo's
 # working tree, index, local branches, HEAD, config or hooks, any of this Mac's own files
 # file, the rest of the state directory or the resolve log.
 test_diff_notify_changes_nothing_macelium_writes() {
@@ -321,8 +322,8 @@ test_diff_notify_changes_nothing_macelium_writes() {
     git -C "$state" rev-parse HEAD
     git -C "$state" symbolic-ref HEAD
     cat "$state/.git/config"
-    find "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs" -mindepth 1 ! -name last-check | sort | xargs ls -ld
-    find "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs" -type f ! -name last-check | sort | xargs cat
+    find "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs" -mindepth 1 ! -name last-check ! -name lock | sort | xargs ls -ld
+    find "$hooks" "$HOME/.config/macelium" "$HOME/.local/state/macelium" "$HOME/Library/Logs" -type f ! -name last-check ! -name lock | sort | xargs cat
     find "$state" -path "$state/.git" -prune -o -type f -print | sort | xargs shasum
   }
   local before
