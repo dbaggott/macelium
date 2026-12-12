@@ -372,6 +372,12 @@ func shareLabel(d component.Decision, repo string, width int) string {
 	if len(d.Secrets) == 1 {
 		lines = "that line"
 	}
+	if d.WithSecrets {
+		including := ", including " + lines
+		without := d
+		without.WithSecrets, without.Secrets = false, nil
+		return shareLabel(without, repo, width-len(including)) + including
+	}
 	add := "Add to " + repo
 	// A file the state repo no longer has, that it deletes.
 	back := d.Compared.Repo != nil && d.Compared.Repo.Deletes
@@ -379,8 +385,6 @@ func shareLabel(d component.Decision, repo string, width int) string {
 		add = "Add back to " + repo
 	}
 	switch {
-	case d.WithSecrets:
-		return add + ", including " + lines
 	case len(d.Secrets) > 0:
 		return add + ", with " + lines + " moved to " + d.LocalFile + ", which is never committed"
 	case d.TakesOver():

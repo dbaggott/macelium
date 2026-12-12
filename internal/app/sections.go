@@ -877,6 +877,8 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 	}
 	r.printNewFile(item)
 	r.printDropped(item)
+	r.printSecrets(item)
+	r.printAdding(item)
 	r.printTaking(item)
 	// A choice's line has four spaces before its label, and two and its letter
 	// after it.

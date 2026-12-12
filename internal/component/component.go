@@ -103,9 +103,10 @@ type Item struct {
 	// LocalFile is the file that holds this Mac's own lines of the Target, such
 	// as ~/.zshrc.local, or "".
 	LocalFile string
-	// Secrets are the lines that look like secrets in a file the state repo
-	// lacks, each up to its value, and SecretsMove whether adding the file can
-	// move them to its LocalFile.
+	// Scan is how the scan for secrets of what sharing the item adds to the
+	// state repo went. Secrets are the lines it found, each up to its value,
+	// and SecretsMove whether sharing can move them to its LocalFile.
+	Scan        Scan
 	Secrets     []string
 	SecretsMove bool
 	// Silent is an item whose only resolution is a restore that loses and
@@ -146,6 +147,19 @@ type Item struct {
 	// the declared version and for skipping it, or "".
 	FollowLabel, SkipLabel string
 }
+
+// Scan is how the scan for secrets of what sharing an item adds went.
+type Scan int
+
+const (
+	// NotScanned is an item whose additions are scanned only before they
+	// are committed.
+	NotScanned Scan = iota
+	Scanned
+	// ScanFailed is an item whose scan failed, which the scan before
+	// committing makes again.
+	ScanFailed
+)
 
 // SharedValue is what the state repo declares for an item this Mac
 // declares too: Shared is the value, and Source its file, or "" when the

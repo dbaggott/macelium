@@ -3,11 +3,14 @@ package dotfiles
 import (
 	"fmt"
 	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/secrets"
 )
 
@@ -39,6 +42,41 @@ func findSecrets(s syntax, content string) (movable, fixed []int, err error) {
 		}
 	}
 	return movable, fixed, nil
+}
+
+// scanEdit scans what sharing it, an item edited on this Mac whose source is
+// a plain file in the checkout, adds to the state repo: the lines its target
+// adds over its source, as the scan before committing would find them. A
+// target deleted here adds nothing.
+func (c *Component) scanEdit(env *component.Env, it *component.Item) {
+	if !paths.IsFile(it.Target) {
+		return
+	}
+	it.Scan = component.ScanFailed
+	rel, err := sourcePath(env, *it)
+	if err != nil {
+		return
+	}
+	found, err := secrets.Edit(env.Repo, rel, it.Source, it.Target)
+	if err != nil {
+		return
+	}
+	live, err := os.ReadFile(it.Target)
+	if err != nil {
+		return
+	}
+	it.Scan = component.Scanned
+	var numbers []int
+	for _, f := range found {
+		for n := f.First; n <= f.Last; n++ {
+			numbers = append(numbers, n)
+		}
+	}
+	slices.Sort(numbers)
+	numbers = slices.Compact(numbers)
+	if len(numbers) > 0 {
+		it.Secrets, c.edits[it.Target] = shortened(strings.TrimRight(string(live), "\n"), numbers), numbers
+	}
 }
 
 // A line that stands on its own in a shell's file, when it closes what it opens and

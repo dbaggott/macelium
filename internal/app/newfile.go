@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
@@ -23,18 +22,30 @@ func (s *Session) files() *dotfiles.Component {
 
 const keepsIdentity = "Your git name and email on this Mac stay as they are, in ~/.gitconfig.local."
 
-// printNewFile shows a file the state repo lacks, and what adding it does.
+// printNewFile shows a file the state repo lacks.
 func (s *Session) printNewFile(item component.Item) {
+	if f, ok := s.newFile(item); ok {
+		s.ui().Text(f.Shown, ui.Mac, 0)
+	}
+}
+
+// newFile returns what the last full check read of a file the state repo
+// lacks.
+func (s *Session) newFile(item component.Item) (dotfiles.NewFile, bool) {
 	files := s.files()
 	if files == nil || item.Target == "" || !reconcile.IsNew(item) {
-		return
+		return dotfiles.NewFile{}, false
 	}
-	f, ok := files.NewFile(item.Target)
-	if !ok {
+	return files.NewFile(item.Target)
+}
+
+// printSecrets shows what the scan for secrets of what sharing an item adds
+// to the state repo found.
+func (s *Session) printSecrets(item component.Item) {
+	if item.Scan == component.NotScanned {
 		return
 	}
 	p := s.ui()
-	p.Text(f.Shown, ui.Mac, 0)
 	s.println()
 	switch {
 	case len(item.Secrets) > 0:
@@ -44,12 +55,18 @@ func (s *Session) printNewFile(item component.Item) {
 		}
 		s.println("  " + p.Warning(look))
 		s.printLines(item.Secrets)
-	case !f.Unscanned:
+	case item.Scan == component.Scanned:
 		s.println("  " + p.Ticked("No secrets found."))
+	case item.Compared != nil && item.Compared.Mac.CanShare:
+		s.println("  macelium could not scan what this adds for secrets now; it is scanned again before anything is committed.")
 	}
-	name := strings.TrimPrefix(item.Key, "dotfile:")
-	if f.Unscanned && item.Compared.Mac.CanShare {
-		s.println("  macelium could not scan " + name + " now; it is scanned again before anything is committed.")
+}
+
+// printAdding says what adding a file the state repo lacks does.
+func (s *Session) printAdding(item component.Item) {
+	f, ok := s.newFile(item)
+	if !ok {
+		return
 	}
 	if item.Description != "" {
 		s.println("  " + item.Description)

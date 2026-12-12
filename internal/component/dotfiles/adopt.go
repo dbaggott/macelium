@@ -288,7 +288,8 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 // $EDITOR, after which it checks whether the target still differs. It deletes the source of one to
 // remove.
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
-	var plain, edited []component.Item
+	var plain []component.Decision
+	var edited []component.Item
 	var refused []component.Refusal
 	for _, d := range decisions {
 		item := d.Item
@@ -306,7 +307,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 			}
 			refused = append(refused, r...)
 		case sourceKind(item.Source) == plainFile:
-			plain = append(plain, item)
+			plain = append(plain, d)
 		case sourceKind(item.Source) == editedFile:
 			edited = append(edited, item)
 		default:
@@ -314,7 +315,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		}
 	}
 	if len(plain) > 0 {
-		r, err := writePlain(w, env, plain)
+		r, err := c.writePlain(w, env, plain)
 		if err != nil {
 			return nil, err
 		}
@@ -350,45 +351,48 @@ func removeSource(w component.StateWriter, env *component.Env, item component.It
 	})
 }
 
-// writePlain writes the target of each of items, a file on this Mac whose
-// source is a plain file in the checkout, into its source under w's root, under
-// the name chezmoi would give that source now. Nothing but chezmoi's answers
-// comes from chezmoi, which writes nothing of the user's: the user's chezmoi
-// config can commit what chezmoi writes.
-func writePlain(w component.StateWriter, env *component.Env, items []component.Item) ([]component.Refusal, error) {
+// writePlain writes the target of each decision's item, a file on this Mac
+// whose source is a plain file in the checkout, into its source under w's
+// root, under the name chezmoi would give that source now, having w accept
+// the lines that look like secrets when the decision includes them. Nothing
+// but chezmoi's answers comes from chezmoi, which writes nothing of the
+// user's: the user's chezmoi config can commit what chezmoi writes.
+func (c *Component) writePlain(w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var refused []component.Refusal
-	for _, item := range items {
-		why, err := writeOnePlain(w, env, item, targetPath(env, item))
-		if err != nil {
+	for _, d := range decisions {
+		source, why, err := writeOnePlain(w, env, d.Item, targetPath(env, d.Item))
+		switch {
+		case err != nil:
 			return nil, err
-		}
-		if why != "" {
-			refused = append(refused, component.Refusal{Item: item, Why: why})
+		case why != "":
+			refused = append(refused, component.Refusal{Item: d.Item, Why: why})
+		case d.WithSecrets:
+			w.Accept(source, c.edits[d.Target], acceptedLines(d))
 		}
 	}
 	return refused, nil
 }
 
 // writeOnePlain writes target, item's, into its source under w's root,
-// returning why not when it can't.
-func writeOnePlain(w component.StateWriter, env *component.Env, item component.Item, target string) (why string, err error) {
+// returning the source, relative to the checkout, or why not when it can't.
+func writeOnePlain(w component.StateWriter, env *component.Env, item component.Item, target string) (source, why string, err error) {
 	info, err := os.Lstat(target)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	switch {
 	case info.IsDir():
-		return target + " is now a folder", nil
+		return "", target + " is now a folder", nil
 	case !info.Mode().IsRegular():
-		return target + " is no longer a file", nil
+		return "", target + " is no longer a file", nil
 	}
 	live, err := os.ReadFile(target)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	old, err := sourcePath(env, item)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	rel := homePath(item)
 	under := filepath.Dir(rel)
@@ -398,21 +402,21 @@ func writeOnePlain(w component.StateWriter, env *component.Env, item component.I
 	name, err := sourceNameOf(env.Home, rel, under, addedFile{source: string(live)})
 	switch {
 	case err != nil:
-		return "", err
+		return "", "", err
 	case name == "":
-		return target + " holds only blank space, which chezmoi doesn't keep", nil
+		return "", target + " holds only blank space, which chezmoi doesn't keep", nil
 	}
-	source := filepath.Join(filepath.Dir(old), name)
+	source = filepath.Join(filepath.Dir(old), name)
 	if source != old {
 		if paths.Exists(filepath.Join(env.Repo, source)) {
-			return source + ", the name chezmoi gives its source now, already exists", nil
+			return "", source + ", the name chezmoi gives its source now, already exists", nil
 		}
 		ignored, err := gitIgnores(env.Repo, source)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if ignored {
-			return "git ignores " + source + ", the name chezmoi gives its source now, so it would never be committed", nil
+			return "", "git ignores " + source + ", the name chezmoi gives its source now, so it would never be committed", nil
 		}
 	}
 	err = w.Edit(func(root string) ([]string, error) {
@@ -424,7 +428,7 @@ func writeOnePlain(w component.StateWriter, env *component.Env, item component.I
 		}
 		return []string{source, old}, os.Remove(filepath.Join(root, old))
 	})
-	return "", err
+	return source, "", err
 }
 
 // PlainSource returns the source of target, a file on this Mac, when it is
