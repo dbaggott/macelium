@@ -111,8 +111,8 @@ test_the_completion_offers_every_command_and_option_the_help_lists() {
   done
 }
 
-# The service's command, and diff --notify, the one it ran before, are no
-# user's.
+# The service's command, and diff --notify, the one it ran before, are left
+# out of the help and the completion: the README documents --now.
 test_the_scheduled_check_is_left_out_of_the_help_and_the_completion() {
   local help
   help=$("$tool" help)$("$tool" diff --help)
