@@ -157,19 +157,23 @@ func (s *Session) refuseMissingCheckout() int {
 // source directory that is not empty.
 func (s *Session) refuseForeignChezmoi() bool {
 	sourceDir := filepath.Join(s.dataHome(), "chezmoi")
+	// The source step 3 names: the one the config names, when it is found.
+	source := "the source it names, if that still exists"
 	var reason string
 	if found := s.chezmoiConfigFile(); found != "" {
 		out, err := chezmoiCheckout()
 		switch {
 		case err != nil:
-			reason = found + " names no source in a git checkout: " + err.Error() + "\nIf it named a macelium checkout that has moved or been removed, run `chezmoi init --source <checkout>` to name the checkout instead."
+			reason = found + " names no source in a git checkout: " + err.Error() + "\nIf it named a macelium checkout that has moved or been removed, delete " + found + ", then run `macelium setup <owner>/<repo> <checkout>`, naming where the checkout is now, or with no path to clone it again."
 		case !paths.IsFile(filepath.Join(out, "macelium.conf")):
 			reason = found + " names a source in " + out + ", which has no macelium.conf"
+			source = out
 		default:
 			return true
 		}
 	} else if paths.IsDir(sourceDir) && !paths.EmptyDir(sourceDir) {
 		reason = sourceDir + " holds a chezmoi source, and there is no chezmoi config"
+		source = sourceDir
 	} else {
 		return true
 	}
@@ -178,7 +182,7 @@ func (s *Session) refuseForeignChezmoi() bool {
 		"macelium manages chezmoi itself. To switch to macelium:",
 		"  1. Save the old chezmoi source if it holds anything not saved elsewhere, such as commits not pushed.",
 		"  2. Keep a copy of any age or gpg key file the old setup uses, such as one in " + s.chezmoiConfigDir() + ".",
-		"  3. Run `chezmoi purge`, which removes chezmoi's config, state and source, and leaves the files it manages in place.",
+		"  3. Delete " + s.chezmoiConfigDir() + ", which holds chezmoi's config and state, and " + source + ", chezmoi's source. The files chezmoi wrote to your home folder stay in place.",
 		"  4. Run macelium " + s.Sub + " again.",
 		"`macelium setup` then asks about the files left in place.",
 	}, "\n"))

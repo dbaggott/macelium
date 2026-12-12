@@ -326,7 +326,7 @@ test_bootstrap_refuses_a_config_naming_a_missing_source() {
   make_state macelium.conf $'contract 1\n'
   chezmoi_config "$sandbox/missing"
   assert_bootstrap_refused
-  assert_contains "$out" "If it named a macelium checkout that has moved or been removed, run \`chezmoi init --source <checkout>\`"
+  assert_contains "$out" "If it named a macelium checkout that has moved or been removed, delete $HOME/.config/chezmoi/chezmoi.toml, then run \`macelium setup <owner>/<repo> <checkout>\`"
 }
 
 test_bootstrap_names_a_missing_directory_before_refusing_a_setup() {
