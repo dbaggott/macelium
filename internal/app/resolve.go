@@ -458,22 +458,24 @@ func (r *Run) updateCheckout(conn connection) error {
 // printOverview says in a line what couldn't be checked, if anything, and
 // what differs, or that nothing does.
 func (r *Run) printOverview(d *differences) {
-	secs, jobs, silent := sections(d.items)
-	upgrades := d.upgrades
+	secs, _, _ := sections(d.items)
 	r.readDiffs(secs)
-	differs := len(secs)+len(jobs)+len(silent)+len(upgrades) > 0
-	line := r.overview(secs, jobs, silent, len(upgrades))
+	line := r.overviewOf(d)
 	r.println()
 	switch failed := r.couldNotCheck(); {
 	case failed != "":
 		r.println(strings.TrimSpace(failed + " " + line))
-	case differs:
-		r.println(line)
 	case line != "":
-		r.println("Nothing to resolve. " + line)
+		r.println(line)
 	default:
 		r.println(noChangesLine)
 	}
+}
+
+// overviewOf says in a line what differs, or is "" when nothing does.
+func (s *Session) overviewOf(d *differences) string {
+	secs, jobs, silent := sections(d.items)
+	return s.overview(secs, jobs, silent, len(d.upgrades))
 }
 
 // reconcile is Reconcile: it stops on a comparison a failed check left

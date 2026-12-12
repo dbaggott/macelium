@@ -58,7 +58,7 @@ type Session struct {
 	// Set on diff --notify's run, which no one watches.
 	unattended bool
 	// showsWarnings is set on the runs that show a warning when it is raised:
-	// resolve's and setup's. Raised while a spinner turns, it is held until
+	// those of the commands that run the phases. Raised while a spinner turns, it is held until
 	// the spinner stops, a warning's lines each.
 	showsWarnings bool
 	spinning      bool

@@ -116,7 +116,7 @@ func (r *Run) printDiff() {
 
 	r.noteNotificationsOff()
 
-	if d.failed == nil && len(secs)+len(jobs)+len(silent)+len(d.upgrades) > 0 {
+	if d.failed == nil && r.overviewOf(d) != "" {
 		r.println("\nRun `macelium resolve` to resolve differences between this Mac and your " + r.stateRepoName() + " repo.")
 	}
 }

@@ -495,6 +495,8 @@ test_write_files_diff_compares_a_checkout_it_cannot_fast_forward_as_it_is() {
   assert_status 2
   assert_contains "$err" "could not bring state's checkout up to date, so it is compared as it is"
   assert_contains "$out" "Repo: commits the checkout lacks"
+  assert_contains "$out" "Run \`macelium resolve\` to resolve differences"
+  assert_not_contains "$out" "Nothing to resolve"
   [[ $(git -C "$state" rev-parse HEAD) == "$mine" ]] || fail "the checkout moved"
   assert_file .file old
 }

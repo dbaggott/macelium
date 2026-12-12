@@ -1,1 +1,0 @@
-- `resolve` and `setup` now record which files this Mac last synced on a run with nothing to decide, and on one where every item is skipped, so a file another Mac removes from the state repo shows as dropped rather than as an ordinary difference. A warning is now shown when it is raised, and again in the recap at the end of the run.
