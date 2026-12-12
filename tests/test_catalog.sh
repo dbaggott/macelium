@@ -210,6 +210,22 @@ test_catalog_refuses_a_file_in_the_checkout_wherever_it_is() {
   assert_refuses "~/.local/share/macelium/state/notes is in state's checkout, so it can't be added." add "~/.local/share/macelium/state/notes"
 }
 
+test_a_file_of_macelium_s_own_in_the_state_repo_is_flagged_and_never_written() {
+  catalog_mac
+  from_repo home/dot_zshrc.local $'shared\n' home/dot_config/macelium/config $'schedule daily 9\n' home/dot_other $'other\n'
+  run diff
+  assert_status 2
+  assert_contains "$err" "Warning: the state repo has ~/.zshrc.local, one of macelium's own files, which are never shared, so macelium never writes it to a Mac. Remove it from the state repo."
+  assert_contains "$err" "Warning: the state repo has ~/.config/macelium/config, one of macelium's own files"
+  assert_not_contains "$err" "~/.config/macelium,"
+  assert_not_contains "$out" ".zshrc.local"
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "Warning: the state repo has ~/.zshrc.local"
+  [[ $(cat "$HOME/.other") == other ]] || fail "~/.other: $(cat "$HOME/.other")"
+  [[ ! -e $HOME/.zshrc.local && ! -e $HOME/.config/macelium/config ]] || fail "wrote a file of macelium's own"
+}
+
 test_catalog_add_of_a_built_in_path_leaves_the_list() {
   catalog_mac .macelium-catalog $'removed ~/.zshrc\n'
   snapshot

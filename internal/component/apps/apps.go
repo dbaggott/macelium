@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/apps/targets"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
@@ -297,7 +298,7 @@ func runHooks(x component.Executor, env *component.Env, hooks []string) bool {
 	ok := true
 	failures := x.Failures()
 	blocked := map[string]bool{}
-	for path, t := range Targets(env) {
+	for path, t := range targets.Read(env) {
 		if env.Unwritten[path] {
 			blocked[t.App] = true
 		}
