@@ -85,9 +85,11 @@ func Inventory(env *component.Env) (Files, error) {
 	if err != nil {
 		return inv, err
 	}
-	out, errs, status := chezmoi.Status()
+	stdout, stderr, status := chezmoi.Status()
+	// Its warnings, of a stale config say, are on stderr, and become Notes.
+	out := strings.Trim(stdout+"\n"+stderr, "\n")
 	if status != 0 {
-		return inv, errors.New(run.Failure("chezmoi status", strings.TrimSpace(out+"\n"+errs), status))
+		return inv, errors.New(run.Failure("chezmoi status", out, status))
 	}
 	// chezmoi status gives only what differs, and chezmoi dump, which renders
 	// every file's contents, neither what chezmoi last wrote nor what it removes.

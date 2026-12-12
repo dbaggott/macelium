@@ -467,9 +467,9 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			if x.Interactive(argv[0], argv[1:]...) != 0 {
 				return errors.New("the editor failed on " + path)
 			}
-			out, _, status := chezmoi.StatusFrom(sourceDir(root), target)
+			out, errs, status := chezmoi.StatusFrom(sourceDir(root), target)
 			if status != 0 {
-				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", out, status))
+				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", strings.TrimSpace(out+"\n"+errs), status))
 				return nil
 			}
 			for _, line := range strings.Split(out, "\n") {

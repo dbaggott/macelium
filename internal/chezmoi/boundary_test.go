@@ -14,10 +14,8 @@ import (
 
 // strays returns, as file:line, each place in the Go under root that names
 // chezmoi as a command outside internal/chezmoi, or the state subcommand
-// inside it. A command is named by a string literal: an argument to a call,
-// an element of a list, or the value of a constant or variable. A path
-// filepath.Join builds is not a command. Test files and testdata may run
-// chezmoi, and are skipped.
+// inside it, by a string literal where commandLiterals looks. Test files and
+// testdata may run chezmoi, and are skipped.
 func strays(t *testing.T, root string) []string {
 	t.Helper()
 	var found []string
@@ -62,8 +60,10 @@ func strays(t *testing.T, root string) []string {
 }
 
 // commandLiterals returns the string literals in file that can name a
-// command: call arguments but filepath.Join's, unkeyed list elements, and
-// the values of constants and variables.
+// command: call arguments but those of filepath.Join and path.Join, unkeyed
+// list elements, the values of constants and variables, assigned values and
+// returned ones. A keyed element is left out: it is a field, such as a check's
+// display name.
 func commandLiterals(file *ast.File) []*ast.BasicLit {
 	var lits []*ast.BasicLit
 	add := func(exprs []ast.Expr) {
@@ -76,9 +76,13 @@ func commandLiterals(file *ast.File) []*ast.BasicLit {
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
-			if sel, ok := n.Fun.(*ast.SelectorExpr); !ok || sel.Sel.Name != "Join" {
+			if !isPathJoin(n.Fun) {
 				add(n.Args)
 			}
+		case *ast.AssignStmt:
+			add(n.Rhs)
+		case *ast.ReturnStmt:
+			add(n.Results)
 		case *ast.CompositeLit:
 			add(n.Elts)
 		case *ast.ValueSpec:
@@ -87,6 +91,16 @@ func commandLiterals(file *ast.File) []*ast.BasicLit {
 		return true
 	})
 	return lits
+}
+
+// isPathJoin reports whether fun is filepath.Join or path.Join.
+func isPathJoin(fun ast.Expr) bool {
+	sel, ok := fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Join" {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && (pkg.Name == "filepath" || pkg.Name == "path")
 }
 
 func TestOnlyThisPackageRunsChezmoi(t *testing.T) {
@@ -98,9 +112,13 @@ func TestOnlyThisPackageRunsChezmoi(t *testing.T) {
 func TestStraysFindsPlantedCalls(t *testing.T) {
 	found := strays(t, filepath.Join("testdata", "planted"))
 	want := []string{
-		"testdata/planted/internal/app/app.go:8: chezmoi",
-		"testdata/planted/internal/app/app.go:11: chezmoi",
+		"testdata/planted/internal/app/app.go:9: chezmoi",
 		"testdata/planted/internal/app/app.go:12: chezmoi",
+		"testdata/planted/internal/app/app.go:13: chezmoi",
+		"testdata/planted/internal/app/app.go:16: chezmoi",
+		"testdata/planted/internal/app/app.go:19: chezmoi",
+		"testdata/planted/internal/app/app.go:19: chezmoi",
+		"testdata/planted/internal/app/app.go:24: chezmoi",
 		"testdata/planted/internal/chezmoi/chezmoi.go:6: state",
 	}
 	if !slices.Equal(found, want) {

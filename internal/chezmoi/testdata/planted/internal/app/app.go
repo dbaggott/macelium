@@ -3,6 +3,7 @@ package app
 import (
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
 const binary = "chezmoi"
@@ -12,6 +13,12 @@ func plantedCall() {
 	argv := []string{"chezmoi", "status"}
 	_ = exec.Command(argv[0], argv[1:]...).Run()
 	_ = exec.Command(binary).Run()
-	// A path is not a call.
+	bin := "chezmoi"
+	_ = exec.Command(bin).Run()
+	_ = exec.Command(name()).Run()
+	_ = exec.Command(strings.Join([]string{"chezmoi"}, ""), strings.Join(nil, "chezmoi")).Run()
+	// A path is not a command.
 	_ = filepath.Join("config", "chezmoi")
 }
+
+func name() string { return "chezmoi" }
