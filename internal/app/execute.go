@@ -598,14 +598,13 @@ func (e *execution) files() (files *dotfiles.Component, replacing []component.De
 	return files, replacing
 }
 
-// recordSync checks the sync record's fact of this Mac's files at or under
-// only, or of all of them, and writes it (dotfiles.RecordSync), warning when
-// it can't.
-func (s *Session) recordSync(only ...string) {
+// recordSync checks the sync record's fact of this Mac's files and writes it
+// (dotfiles.RecordSync), warning when it can't.
+func (s *Session) recordSync() {
 	if s.files() == nil {
 		return
 	}
-	if err := dotfiles.RecordSync(s.env(), only...); err != nil {
+	if err := dotfiles.RecordSync(s.env()); err != nil {
 		s.warn("could not record which files are as last synced: " + err.Error())
 	}
 }

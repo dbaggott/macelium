@@ -72,7 +72,7 @@ func TestDescribeNamesWhichSideChanged(t *testing.T) {
 cat) case "$2" in /home/.same|/home/.deleted) printf 'written\n' ;; *) printf 'changed\n' ;; esac ;;
 esac`)
 	env := &component.Env{Home: "/home", RepoName: "dotstate"}
-	record := syncrecord.Read("")
+	record := syncrecord.New()
 	for _, rel := range []string{".same", ".both", ".deleted", ".changed"} {
 		record.Set("/home/"+rel, syncrecord.Entry{Commit: "c", Hash: "644:" + syncrecord.Of([]byte("written\n"))})
 	}

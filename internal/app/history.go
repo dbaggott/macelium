@@ -10,6 +10,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/machine"
 )
@@ -283,7 +284,9 @@ func (s *Session) restore(args []string) int {
 	if s.repo == "" {
 		s.findCheckout()
 	}
-	s.recordSync(path)
+	if err := dotfiles.RecordSync(s.env(), path); err != nil {
+		fmt.Fprintln(s.Err, "Warning: could not record whether "+shown+" is as last synced: "+err.Error())
+	}
 	s.println("Restored " + shown + " as it was before " + run.Command + " on " + run.Started.Local().Format("2006-01-02 15:04") + ".")
 	return 0
 }

@@ -40,13 +40,16 @@ type stored struct {
 	Entry
 }
 
+// New returns an empty record.
+func New() *Record { return &Record{entries: map[string]stored{}} }
+
 // File returns the record's path in stateDir.
 func File(stateDir string) string { return filepath.Join(stateDir, "sync-record") }
 
 // Read returns the record in stateDir, which is empty when there is none or
 // it can't be read.
 func Read(stateDir string) *Record {
-	r := &Record{entries: map[string]stored{}}
+	r := New()
 	if stateDir == "" {
 		return r
 	}
@@ -61,7 +64,7 @@ func Read(stateDir string) *Record {
 	for _, line := range lines[1:] {
 		fields := strings.SplitN(line, "\t", 3)
 		if len(fields) != 3 || fields[0] == "" || !filepath.IsAbs(fields[2]) {
-			return &Record{entries: map[string]stored{}}
+			return New()
 		}
 		r.Set(fields[2], Entry{Commit: fields[0], Hash: fields[1]})
 	}

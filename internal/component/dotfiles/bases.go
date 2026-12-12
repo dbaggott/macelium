@@ -63,6 +63,9 @@ func syncedVersion(env *component.Env, entry syncrecord.Entry, source string) ([
 			blobs = append(blobs, id)
 		}
 	}
+	if len(blobs) == 0 {
+		return nil, false
+	}
 	cmd := exec.Command("git", "-C", env.Repo, "cat-file", "--batch")
 	cmd.Stdin = strings.NewReader(strings.Join(blobs, "\n") + "\n")
 	out, err := cmd.Output()
@@ -73,8 +76,11 @@ func syncedVersion(env *component.Env, entry syncrecord.Entry, source string) ([
 	for len(out) > 0 {
 		head, rest, ok := bytes.Cut(out, []byte("\n"))
 		fields := strings.Fields(string(head))
-		size, serr := strconv.Atoi(fields[len(fields)-1])
-		if !ok || len(fields) != 3 || serr != nil || len(rest) < size+1 {
+		if !ok || len(fields) != 3 {
+			return nil, false
+		}
+		size, err := strconv.Atoi(fields[2])
+		if err != nil || len(rest) < size+1 {
 			return nil, false
 		}
 		if data := rest[:size]; syncrecord.Of(data) == syncrecord.Contents(entry.Hash) {

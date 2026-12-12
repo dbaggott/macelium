@@ -219,7 +219,7 @@ func sourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diffs, c.appTargets = false, nil, false
-	c.record, c.both, c.sides = syncrecord.Read(""), map[string]bool{}, map[string]Sides{}
+	c.record, c.both, c.sides = syncrecord.New(), map[string]bool{}, map[string]Sides{}
 	c.unwritten, c.held = map[string]bool{}, nil
 	c.newFiles, c.taking = map[string]NewFile{}, map[string]Taking{}
 	c.snapshot, c.dropped = map[string]string{}, map[string]Dropped{}
