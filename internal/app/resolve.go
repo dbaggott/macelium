@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/history"
@@ -185,7 +186,7 @@ func (s *Session) offerConfig() bool {
 		s.recordFailure("chezmoi init", err.Error()+". Files were compared using the old config")
 		return true
 	}
-	if s.interactive("chezmoi", "init") != 0 {
+	if chezmoi.Init(s.interactive) != 0 {
 		s.recordFailure("chezmoi init", "it failed, so files were compared using the old config")
 		return true
 	}

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -56,11 +57,11 @@ func sourceNameOf(home, rel, under string, a addedFile) (name string, err error)
 	empty := []string{"--config", config, "--persistent-state", filepath.Join(own, "state.boltdb")}
 	flags := append(slices.Clip(empty), "--source", source, "--destination", filepath.Join(staged, under), file)
 	// macelium's own scan decides about secrets.
-	args := []string{"add", "--secrets", "ignore"}
-	if out, status := run.Capture(nil, "chezmoi", append(args, flags...)...); status != 0 {
+	args := []string{"--secrets", "ignore"}
+	if out, status := chezmoi.Add(append(args, flags...)...); status != 0 {
 		return "", errors.New(run.Failure("chezmoi add", out, status))
 	}
-	out, status := run.Output("chezmoi", append([]string{"source-path"}, flags...)...)
+	out, status := chezmoi.SourcePath(flags...)
 	if status != 0 {
 		return "", nil
 	}

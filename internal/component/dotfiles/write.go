@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps/targets"
 	"github.com/dbaggott/macelium/internal/history"
@@ -76,15 +77,15 @@ func (c *Component) edited(target string) bool {
 
 // repoHasDirectory reports whether target is a directory in the state repo.
 func repoHasDirectory(target string) bool {
-	source, status := run.Output("chezmoi", "source-path", target)
+	source, status := chezmoi.SourcePath(target)
 	return status == 0 && paths.IsDir(source)
 }
 
 // repoUnchanged reports whether the state repo's version of target, which
 // matched it, is still what the last full Check read on this Mac.
 func (c *Component) repoUnchanged(target string) bool {
-	out, err := run.Command("chezmoi", "cat", target).Output()
-	if err != nil {
+	out, _, status := chezmoi.Cat(target)
+	if status != 0 {
 		return false
 	}
 	before := c.snapshot[target]
@@ -102,21 +103,21 @@ func Managed(env *component.Env) ([]string, error) { return managedTargets(env, 
 
 // Manages reports whether chezmoi manages target, so that the state repo has it.
 func Manages(target string) bool {
-	_, status := run.Output("chezmoi", "source-path", target)
+	_, status := chezmoi.SourcePath(target)
 	return status == 0
 }
 
 // Seeded reports whether chezmoi only creates target, which it manages, when it
 // is missing, and leaves what it holds to this Mac.
 func Seeded(target string) bool {
-	source, status := run.Output("chezmoi", "source-path", target)
+	source, status := chezmoi.SourcePath(target)
 	return status == 0 && strings.HasPrefix(filepath.Base(source), "create_")
 }
 
 // managedTargets returns the targets chezmoi manages that filter names, as
 // absolute paths, what it is to delete among them while that exists.
 func managedTargets(env *component.Env, filter string) ([]string, error) {
-	out, errs, status := run.Split("chezmoi", "managed", filter)
+	out, errs, status := chezmoi.Managed(filter)
 	if status != 0 {
 		return nil, errors.New(run.Failure("chezmoi managed", errs, status))
 	}
@@ -133,14 +134,14 @@ func managedTargets(env *component.Env, filter string) ([]string, error) {
 // order as chezmoi would write or run them, and why chezmoi can't tell for any.
 func statuses(env *component.Env, filter string, targets []string) (order []string, codes, failed map[string]string) {
 	codes, failed = map[string]string{}, map[string]string{}
-	out, status := run.Output("chezmoi", "status", filter)
+	out, _, status := chezmoi.Status(filter)
 	if status != 0 {
 		// One template that fails has chezmoi list nothing.
 		findFailing(filter, targets, failed)
 		rest := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return failed[target] != "" })
 		out = ""
 		if len(rest) > 0 {
-			out, _ = run.Output("chezmoi", append([]string{"status", filter, "--recursive=false"}, rest...)...)
+			out, _, _ = chezmoi.Status(append([]string{filter, "--recursive=false"}, rest...)...)
 		}
 	}
 	for _, line := range strings.Split(out, "\n") {
@@ -160,7 +161,7 @@ func findFailing(filter string, targets []string, failed map[string]string) {
 	if len(targets) == 0 {
 		return
 	}
-	_, errs, status := run.Split("chezmoi", append([]string{"status", filter, "--recursive=false"}, targets...)...)
+	_, errs, status := chezmoi.Status(append([]string{filter, "--recursive=false"}, targets...)...)
 	switch {
 	case status == 0:
 	case len(targets) == 1:
@@ -475,7 +476,7 @@ func (c *Component) apply(x component.Executor, env *component.Env, targets []st
 		return
 	}
 	// Not recursive: what a directory holds can be skipped or ignored.
-	if x.Interactive("chezmoi", append(append([]string{"apply", "--force", "--recursive=false"}, targets...), "--keep-going")...) == 0 {
+	if chezmoi.Apply(x.Interactive, append(append([]string{"--force", "--recursive=false"}, targets...), "--keep-going")...) == 0 {
 		return
 	}
 	if managed, err := managedTargets(env, onlyFiles); err == nil {
@@ -537,7 +538,7 @@ func (c *Component) RunScripts(x component.Executor, env *component.Env, decisio
 		if c.differed[script] && !chosen {
 			continue
 		}
-		if x.LoggedStep(component.Tilde(env.Home, script), "chezmoi", "apply", "--force", script) != 0 && !c.differed[script] {
+		if chezmoi.Apply(logged(x, component.Tilde(env.Home, script)), "--force", script) != 0 && !c.differed[script] {
 			failed[script] = true
 		}
 	}
@@ -547,8 +548,8 @@ func (c *Component) RunScripts(x component.Executor, env *component.Env, decisio
 // ConfigStale reports whether chezmoi's config was rendered from an older
 // config template, as chezmoi status warns even when it then fails.
 func ConfigStale() bool {
-	out, _ := run.Capture(nil, "chezmoi", "status", onlyScripts)
-	return slices.ContainsFunc(strings.Split(out, "\n"), warnsOfStaleConfig)
+	out, errs, _ := chezmoi.Status(onlyScripts)
+	return slices.ContainsFunc(strings.Split(out+"\n"+errs, "\n"), warnsOfStaleConfig)
 }
 
 // warnsOfStaleConfig reports whether a line chezmoi printed is its warning of
@@ -560,3 +561,11 @@ func warnsOfStaleConfig(line string) bool {
 
 // LeaveConfig keeps a stale config out of what later Checks find.
 func (c *Component) LeaveConfig() { c.configLeft = true }
+
+// logged returns a chezmoi.Runner that runs its command through x as the step
+// named step.
+func logged(x component.Executor, step string) chezmoi.Runner {
+	return func(name string, args ...string) int {
+		return x.LoggedStep(step, append([]string{name}, args...)...)
+	}
+}

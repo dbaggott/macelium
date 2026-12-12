@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/paths"
@@ -61,7 +62,7 @@ func (e missingSourceError) Error() string { return e.msg }
 // was not found.
 func chezmoiCheckout() (string, error) {
 	command := "chezmoi source-path"
-	out, status := run.Capture(os.Stdin, "chezmoi", "source-path")
+	out, status := chezmoi.ConfiguredSource()
 	if status == 0 {
 		// chezmoi source-path may name the .chezmoiroot directory inside the
 		// checkout, so the checkout is the git top level of what it prints.

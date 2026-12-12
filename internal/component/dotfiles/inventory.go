@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps/targets"
 	"github.com/dbaggott/macelium/internal/paths"
@@ -84,13 +85,13 @@ func Inventory(env *component.Env) (Files, error) {
 	if err != nil {
 		return inv, err
 	}
-	out, status := run.Capture(nil, "chezmoi", "status")
+	out, errs, status := chezmoi.Status()
 	if status != 0 {
-		return inv, errors.New(run.Failure("chezmoi status", out, status))
+		return inv, errors.New(run.Failure("chezmoi status", strings.TrimSpace(out+"\n"+errs), status))
 	}
 	// chezmoi status gives only what differs, and chezmoi dump, which renders
 	// every file's contents, neither what chezmoi last wrote nor what it removes.
-	managed, errs, status := run.Split("chezmoi", "managed", "--include=files,symlinks")
+	managed, errs, status := chezmoi.Managed("--include=files,symlinks")
 	if status != 0 {
 		return inv, errors.New(run.Failure("chezmoi managed", errs, status))
 	}
@@ -233,15 +234,15 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 // out: those its .chezmoiignore leaves out here, and its externals, which are
 // listed without what they hold.
 func sourcedElsewhere() ([]string, error) {
-	var listed []string
-	for _, args := range [][]string{{"ignored"}, {"managed", "--include=externals"}} {
-		out, errs, status := run.Split("chezmoi", args...)
-		if status != 0 {
-			return nil, errors.New(run.Failure("chezmoi "+strings.Join(args, " "), errs, status))
-		}
-		listed = append(listed, strings.Split(out, "\n")...)
+	ignored, errs, status := chezmoi.Ignored()
+	if status != 0 {
+		return nil, errors.New(run.Failure("chezmoi ignored", errs, status))
 	}
-	return listed, nil
+	externals, errs, status := chezmoi.Managed("--include=externals")
+	if status != 0 {
+		return nil, errors.New(run.Failure("chezmoi managed --include=externals", errs, status))
+	}
+	return append(strings.Split(ignored, "\n"), strings.Split(externals, "\n")...), nil
 }
 
 // holds reports whether the state repo gives this Mac a file or symlink in the

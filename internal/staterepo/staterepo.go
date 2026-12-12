@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/repo"
 	"github.com/dbaggott/macelium/internal/gitdiff"
@@ -912,7 +913,7 @@ func ChezmoiData(root string) string {
 	if status != 0 {
 		gitDir = filepath.Join(root, ".git")
 	}
-	data, _ := run.Output("chezmoi", "data", "--source", root, "--config", gitDir+"/no-chezmoi-config.toml", "--format", "json")
+	data, _ := chezmoi.Data("--source", root, "--config", gitDir+"/no-chezmoi-config.toml", "--format", "json")
 	return data
 }
 

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
@@ -269,7 +270,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 // for the home directory itself.
 func closestSource(env *component.Env, rel string) (source, managed string) {
 	for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
-		if out, status := run.Output("chezmoi", "source-path", filepath.Join(env.Home, dir)); status == 0 {
+		if out, status := chezmoi.SourcePath(filepath.Join(env.Home, dir)); status == 0 {
 			return out, dir
 		}
 	}
@@ -399,7 +400,7 @@ func (c *Component) addNew(w component.StateWriter, env *component.Env, d compon
 		return nil, err
 	}
 	// A .chezmoiignore can name a file that had no source.
-	if _, status := run.Output("chezmoi", "source-path", d.Target); status != 0 {
+	if _, status := chezmoi.SourcePath(d.Target); status != 0 {
 		_, err := w.Revert(rel)
 		return []component.Refusal{{Item: d.Item, Why: "the state repo's .chezmoiignore leaves it out, so chezmoi would never write it"}}, err
 	}
@@ -476,11 +477,11 @@ func readTaking(env *component.Env, rel string, removes bool) (t Taking, err err
 	}
 	replacement := ""
 	if !removes {
-		out, errs, status := run.Split("chezmoi", "cat", filepath.Join(env.Home, rel))
+		out, errs, status := chezmoi.Cat(filepath.Join(env.Home, rel))
 		if status != 0 {
-			return t, errors.New(run.Failure("chezmoi cat", errs, status))
+			return t, errors.New(run.Failure("chezmoi cat", strings.TrimRight(errs, "\n"), status))
 		}
-		replacement = out
+		replacement = strings.TrimRight(string(out), "\n")
 	}
 	localFile := localOf(rel)
 	t.removes = removes

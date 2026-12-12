@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
@@ -158,7 +159,7 @@ func (s *Session) connect() bool {
 	s.printInitNotes()
 	s.ui().Step("Connecting this Mac to " + s.stateRepoName())
 	step := "Connect this Mac to " + s.stateRepoName()
-	if s.interactive("chezmoi", "init", "--source", s.repo) != 0 {
+	if chezmoi.Init(s.interactive, "--source", s.repo) != 0 {
 		s.recordStep(step, "failed")
 		s.printStopped("chezmoi init failed")
 		return false

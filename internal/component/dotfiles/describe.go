@@ -1,13 +1,12 @@
 package dotfiles
 
 import (
-	"bytes"
 	"errors"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
@@ -20,7 +19,7 @@ import (
 func Diffs(env *component.Env) (map[string]gitdiff.File, error) {
 	// Split: chezmoi warns on stderr, of a stale config say, which is no
 	// part of any file's diff.
-	out, errs, status := run.Split("chezmoi", "diff", "--no-pager", "--color=false")
+	out, errs, status := chezmoi.Diff("--no-pager", "--color=false")
 	if status != 0 {
 		return nil, errors.New(run.Failure("chezmoi diff", strings.TrimSpace(out+"\n"+errs), status))
 	}
@@ -156,8 +155,6 @@ func (c *Component) bothSides(target string) bool {
 // renders the target, which can run a template's commands, so it runs once a
 // target.
 func (c *Component) repoChanged(target string, entry syncrecord.Entry) bool {
-	cmd := exec.Command("chezmoi", "cat", target)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	return cmd.Run() == nil && hashOf(out.Bytes()) != syncrecord.Contents(entry.Hash)
+	out, _, status := chezmoi.Cat(target)
+	return status == 0 && hashOf(out) != syncrecord.Contents(entry.Hash)
 }
