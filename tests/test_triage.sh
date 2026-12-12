@@ -452,6 +452,37 @@ test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
+# With every item skipped, the entry brew bundle can't be kept from stops
+# nothing: Apply changes nothing on this Mac, so no brew bundle runs.
+test_triage_with_every_item_skipped_runs_no_brew_bundle_even_for_an_entry_it_cannot_leave_out() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  export STUB_BREW_MISSING='Formula wget'
+  run_tty s -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "No changes made."
+  assert_not_contains "$out" "A restore would still change these"
+  assert_not_contains "$out" "Go ahead?"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  assert_not_contains "$STUB_LOG" "brew install"
+}
+
+# Nothing to decide, and every item skipped, run no brew bundle or mise
+# install.
+test_triage_with_nothing_decided_runs_no_restore() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  run_tty -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "No changes. This machine matches the state repo."
+  export STUB_BREW_MISSING='Formula hello'
+  run_tty s -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "No changes made."
+  assert_not_contains "$out" "brew bundle"
+  assert_not_contains "$out" "mise install"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  assert_not_contains "$STUB_LOG" "mise -C $HOME install"
+}
+
 test_triage_stops_on_an_entry_one_brewfile_lists_on_a_single_line_and_the_other_across_lines() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget"\n'
   mkdir -p "$HOME/.config/macelium"

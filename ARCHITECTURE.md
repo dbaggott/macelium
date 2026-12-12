@@ -71,8 +71,8 @@ its PreFlight, `notifyPreFlight`, Inspect with the fetch beside it,
 | Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to pull, to regenerate a stale chezmoi config, to upgrade macelium | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check |
 | Inspect | `current` | `checked` | nothing | nothing |
 | Compare | `checked` | `differences` | nothing | nothing |
-| Reconcile | `differences` | `decisions`, given the go-ahead | a choice for each item, and the go-ahead | nothing |
-| Apply | `decisions` | `applied` | an edit by hand, where a choice can't be written line by line | the state repo, pushed, then this Mac |
+| Reconcile | `differences` | `decisions`, given the go-ahead where any is decided | a choice for each item, and the go-ahead | nothing |
+| Apply | `decisions` | `applied` | an edit by hand, where a choice can't be written line by line | the state repo, pushed, then this Mac, and the sync record |
 | Finish | the whole run | the exit status | whether to allow notifications | `setup`'s drift check, when it could not start before; the run's record |
 
 Connect's input is the checkout, and what the command gives it: a
@@ -85,10 +85,21 @@ the state repo's `init_notes`, chezmoi's config, the guard hooks, the drift
 check); settle the commits never pushed; pull; offer a newer macelium, unless
 PreFlight settled that; offer to regenerate a stale chezmoi config.
 
+Reconcile's result is empty when nothing differs, and holds no decided item
+when every item is skipped, which needs no go-ahead. Apply writes the sync
+record on every run that reaches it. Until
+https://github.com/dbaggott/macelium/issues/273 makes Homebrew's and mise's
+restores, and chezmoi's writing of files and scripts, act only on what was
+decided, Apply leaves this Mac as it is when nothing is decided and no
+upgrade is to run.
+
 Finish prints every closing line: a stop's, "No changes made.", "Changes
-applied", "Setup complete", and the warnings and failures at the end.
-Compare's overview line ("No changes. This machine matches the state repo.",
-or what differs) is Compare's own message, shown as it compares.
+applied", "Setup complete", and the recap of the warnings and the failures at
+the end. It tells a run that applied its decisions from Reconcile's result:
+none at all is nothing to decide, none decided is every item skipped ("No
+changes made."), and anything else is changes applied. Compare's overview
+line ("No changes. This machine matches the state repo.", or what differs) is
+Compare's own message, shown as it compares.
 
 ## Design principles
 
@@ -115,17 +126,11 @@ or what differs) is Compare's own message, shown as it compares.
 5. Apply pushes the state repo first, then changes this Mac. A push that
    fails changes nothing on this Mac.
 6. A phase shows its own messages as it raises them and records them in the
-   run's report. Finish alone sums up the run.
+   run's report, warnings included. Finish alone sums up the run, and recaps
+   the warnings on every ending that had any. `diff` shows nothing as it
+   runs: its Finish prints what it found, the warnings included.
 
 ## Departures
 
 Where the code does not yet follow a principle, with the issue that removes
-it:
-
-- Compare leaves its result absent when nothing differs, and Reconcile leaves
-  its result absent when every item is skipped, where each should pass on an
-  empty one, so that Reconcile and Apply do nothing on those runs
-  (principle 2): https://github.com/dbaggott/macelium/issues/271.
-- Warnings wait for Compare, or for an ending, to print them: those raised
-  before Compare, such as the history's, and those Apply raises
-  (principle 6): https://github.com/dbaggott/macelium/issues/271.
+it: none.
