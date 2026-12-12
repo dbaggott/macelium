@@ -232,26 +232,58 @@ test_sync_record_is_not_written_by_a_run_with_nothing_to_decide() {
   [[ ! -e $(record_file) ]] || fail "the record was written: $(cat "$(record_file)")"
 }
 
-# The record is of the state repo this Mac was connected to: setting it up
-# from another, a file only the first gave it is not dropped from the second.
-test_sync_record_is_forgotten_on_setting_up_from_another_state_repo() {
+# Takes a state repo's name. Makes one beside the first, with its files but
+# ~/.tigrc, and its own history.
+other_repo() {
+  local other=$sandbox/$1
+  git init -q --bare -b main "$other.git"
+  cp -R "$state" "$other"
+  rm -rf "$other/.git" "$other/home/dot_tigrc"
+  git -C "$other" init -q -b main
+  git -C "$other" remote add origin "$other.git"
+  git -C "$other" add -A
+  git -C "$other" -c user.name=test -c user.email=test@example.com commit -q -m "$1"
+  git -C "$other" push -q -u origin HEAD 2>/dev/null
+  "$harness" __install-guard "$other" >/dev/null
+}
+
+# An entry counts only while its commit is reachable from the checkout's HEAD
+# (259-D5): set up from another state repo, a file only the first gave this
+# Mac is not dropped from the second.
+test_sync_record_reads_another_state_repos_entries_as_none_after_setup() {
   mac home/dot_tigrc $'set tab-size = 4\n' home/dot_kept $'kept\n'
-  # A state repo of its own, with the first's files but ~/.tigrc.
-  local second=$sandbox/second
-  git init -q --bare -b main "$sandbox/second.git"
-  cp -R "$state" "$second"
-  rm -rf "$second/.git" "$second/home/dot_tigrc"
-  git -C "$second" init -q -b main
-  git -C "$second" remote add origin "$sandbox/second.git"
-  git -C "$second" add -A
-  git -C "$second" -c user.name=test -c user.email=test@example.com commit -q -m second
-  git -C "$second" push -q -u origin HEAD 2>/dev/null
-  "$harness" __install-guard "$second" >/dev/null
+  other_repo second
   [[ -n $(entry_of .tigrc) ]] || fail "the first repo's ~/.tigrc has no entry"
-  run_tty --after "Skip for now" s -- "$harness" __bootstrap "$second"
+  run_tty --after "Skip for now" s -- "$harness" __bootstrap "$sandbox/second"
   assert_status 0
   assert_contains "$out" "── ~/.tigrc · Not in second"
   assert_not_contains "$out" "no longer in"
-  [[ -z $(entry_of .tigrc 2>/dev/null) ]] || fail "the record keeps the first repo's ~/.tigrc: $(entry_of .tigrc)"
   assert_file .tigrc 'set tab-size = 4'
+}
+
+# The same, with chezmoi pointed at the other state repo by hand.
+test_sync_record_reads_another_state_repos_entries_as_none_after_a_hand_run_chezmoi_init() {
+  mac home/dot_tigrc $'set tab-size = 4\n' home/dot_kept $'kept\n'
+  other_repo second
+  chezmoi init --source "$sandbox/second" || fail "chezmoi init failed"
+  run diff
+  assert_status 2
+  grep -qE '~/\.tigrc +Not in second' "$out" || fail "~/.tigrc is not new"
+  assert_not_contains "$out" "no longer in"
+}
+
+# An entry whose commit a rewritten history left unreachable is no entry, though
+# git keeps the commit until it collects it.
+test_sync_record_reads_an_entry_of_a_rewritten_history_as_none() {
+  mac home/dot_tigrc $'set tab-size = 4\n' home/dot_kept $'kept\n'
+  local synced
+  synced=$(git -C "$state" rev-parse HEAD)
+  git -C "$state" rm -q home/dot_tigrc
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --amend -m rewritten
+  git -C "$state" push -q -f 2>/dev/null
+  git -C "$state" cat-file -e "$synced" || fail "git no longer has the synced commit"
+  run diff
+  assert_status 2
+  grep -qE '~/\.tigrc +Not in state' "$out" || fail "~/.tigrc is not new"
+  assert_not_contains "$out" "no longer in"
 }

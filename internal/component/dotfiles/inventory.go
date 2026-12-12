@@ -79,7 +79,7 @@ type Files struct {
 // source for, less macelium's own files, each with the app that lists it and
 // whether this Mac ignores it. It is the one place a file is found dropped.
 func Inventory(env *component.Env) (Files, error) {
-	inv := Files{Record: syncrecord.Read(env.StateDir)}
+	inv := Files{Record: readRecord(env)}
 	ignoring, err := targets.IgnoredFiles(env)
 	if err != nil {
 		return inv, err

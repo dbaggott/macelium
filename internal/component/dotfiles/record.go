@@ -53,7 +53,7 @@ func RecordSync(env *component.Env, only ...string) error {
 		}
 	}
 	_, differs, unknown := statuses(env, onlyFiles, checked)
-	record := syncrecord.Read(env.StateDir)
+	record := readRecord(env)
 	for _, target := range checked {
 		if differs[target] != "" || unknown[target] != "" {
 			continue
@@ -72,4 +72,29 @@ func RecordSync(env *component.Env, only ...string) error {
 		}
 	}
 	return record.Write(env.StateDir)
+}
+
+// readRecord returns the sync record, less each entry whose commit is not
+// reachable from the checkout's HEAD, which reads as no entry: it is of
+// another state repo, or of a history rewritten since. That the commit is in
+// the checkout is not enough, as a rewritten history's commits stay until
+// git collects them.
+func readRecord(env *component.Env) *syncrecord.Record {
+	record := syncrecord.Read(env.StateDir)
+	synced := record.Paths()
+	if len(synced) == 0 {
+		return record
+	}
+	reachable := map[string]bool{}
+	if out, status := run.Output("git", "-C", env.Repo, "rev-list", "HEAD"); status == 0 {
+		for _, commit := range strings.Fields(out) {
+			reachable[commit] = true
+		}
+	}
+	for _, path := range synced {
+		if entry, _ := record.Get(path); !reachable[entry.Commit] {
+			record.Delete(path)
+		}
+	}
+	return record
 }

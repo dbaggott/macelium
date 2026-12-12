@@ -14,14 +14,16 @@ import (
 )
 
 // editedSinceSynced returns the env of a home where the file rel was edited
-// since it was last synced.
-func editedSinceSynced(t *testing.T, rel string) *component.Env {
+// since it was last synced at repo's HEAD, which it makes a git repo of.
+func editedSinceSynced(t *testing.T, repo, rel string) *component.Env {
 	t.Helper()
 	home := t.TempDir()
-	env := &component.Env{Home: home, StateDir: filepath.Join(home, "state")}
+	env := &component.Env{Home: home, Repo: repo, StateDir: filepath.Join(home, "state")}
 	componenttest.Write(t, filepath.Join(home, rel), "edited\n")
+	git(t, repo, "init", "-q")
+	git(t, repo, "commit", "-q", "--allow-empty", "-m", "synced")
 	record := syncrecord.New()
-	record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: "c", Hash: "644:" + syncrecord.Of([]byte("synced\n"))})
+	record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: headOf(t, repo), Hash: "644:" + syncrecord.Of([]byte("synced\n"))})
 	if err := record.Write(env.StateDir); err != nil {
 		t.Fatal(err)
 	}
@@ -33,8 +35,7 @@ func TestItemsCarryEveryField(t *testing.T) {
 	repo := t.TempDir()
 	componenttest.Write(t, repo+"/.chezmoiroot", "home\n")
 	source := repo + "/home"
-	env := editedSinceSynced(t, ".zshrc")
-	env.Repo = repo
+	env := editedSinceSynced(t, repo, ".zshrc")
 	c := New()
 	c.Check(env, false)
 	want := []struct {
@@ -136,8 +137,7 @@ func TestKeepingLinesOnThisMacAddsNoLinesTheCompanionHas(t *testing.T) {
 
 func TestFilesCompareWithThoseThatMatchAndAllowIgnoringAFile(t *testing.T) {
 	componenttest.Stub(t, "chezmoi", `case "$1" in status) printf 'MM .zshrc\n D .old\n R run.sh\n' ;; managed) printf '.zshrc\n.vimrc\n' ;; esac`)
-	env := editedSinceSynced(t, ".zshrc")
-	env.Repo = t.TempDir()
+	env := editedSinceSynced(t, t.TempDir(), ".zshrc")
 	c := New()
 	c.Check(env, false)
 	check := c.Checks()[0]

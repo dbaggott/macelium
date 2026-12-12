@@ -23,11 +23,18 @@ func TestInventoryClassifiesEachFileWithItsApp(t *testing.T) {
 	componenttest.Write(t, filepath.Join(repo, ListFile), "removed ~/.old\nremoved ~/.never\nadded ~/.foo.local\nadded ~/.bashrc.local\nadded ~/.config/macelium/config\n")
 	// .zshrc was edited since it was synced, .old and .gone were synced and
 	// are no longer in the state repo, and .gone is gone from this Mac too.
+	// .tmux.conf was synced at a commit HEAD does not reach, of a history
+	// rewritten since, so it has no entry.
+	git(t, repo, "init", "-q")
+	git(t, repo, "commit", "-q", "--allow-empty", "-m", "rewritten")
+	rewritten := headOf(t, repo)
+	git(t, repo, "commit", "-q", "--amend", "--allow-empty", "-m", "synced")
 	state := filepath.Join(home, "state")
 	record := syncrecord.Read(state)
 	for _, rel := range []string{".zshrc", ".old", ".gone"} {
-		record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: "c", Hash: "644:" + syncrecord.Of([]byte("synced\n"))})
+		record.Set(filepath.Join(home, rel), syncrecord.Entry{Commit: headOf(t, repo), Hash: "644:" + syncrecord.Of([]byte("synced\n"))})
 	}
+	record.Set(filepath.Join(home, ".tmux.conf"), syncrecord.Entry{Commit: rewritten, Hash: "644:" + syncrecord.Of([]byte("x\n"))})
 	if err := record.Write(state); err != nil {
 		t.Fatal(err)
 	}

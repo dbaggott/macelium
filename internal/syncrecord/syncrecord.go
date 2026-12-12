@@ -126,14 +126,6 @@ func (r *Record) Write(stateDir string) error {
 	return nil
 }
 
-// Forget deletes the record in stateDir, when there is one.
-func Forget(stateDir string) error {
-	if err := os.Remove(File(stateDir)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
 // Hash returns the hash an entry holds of what is at path, and false when
 // nothing is, or what is can't be read: of a file, its mode, which chezmoi
 // syncs too, and its contents' SHA-256 (Contents), of a symlink, where it
