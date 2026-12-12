@@ -12,6 +12,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
@@ -33,7 +34,8 @@ import (
 // contract.
 var manifestDeclarations = map[int][]string{
 	baseContract:   pathDeclarations,
-	sharedContract: append(slices.Clone(pathDeclarations), SettingKeys()...),
+	sharedContract:           append(slices.Clone(pathDeclarations), SettingKeys()...),
+	dotfiles.PatternContract: append(slices.Clone(pathDeclarations), SettingKeys()...),
 }
 
 var pathDeclarations = []string{"contract", "brewfile", "settings", "apps", "init_notes"}

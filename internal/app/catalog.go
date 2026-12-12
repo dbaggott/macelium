@@ -3,14 +3,17 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/component/mise"
 	"github.com/dbaggott/macelium/internal/component/repo"
 	"github.com/dbaggott/macelium/internal/paths"
@@ -45,8 +48,8 @@ func (s *Session) userList() (list dotfiles.UserList, ok bool, err error) {
 func (s *Session) CatalogEntries(typed string) []string {
 	list, _, _ := s.userList()
 	var entries []string
-	for _, rel := range list.Added() {
-		if entry := "~/" + rel; strings.HasPrefix(entry, s.tilde(typed)) {
+	for _, entry := range list.Added() {
+		if strings.HasPrefix(entry, s.tilde(typed)) || strings.HasPrefix(entry, "!"+s.tilde(strings.TrimPrefix(typed, "!"))) {
 			entries = append(entries, entry)
 		}
 	}
@@ -67,7 +70,7 @@ func (s *Session) configCatalog(args []string) int {
 		s.printError("unknown command '" + args[0] + "': catalog takes add <path> or remove <path>")
 		return 1
 	case len(args) != 2:
-		s.printError(args[0] + " takes one path. Put quotes around one with spaces.")
+		s.printError(args[0] + " takes one path. Put quotes around one with spaces, or a pattern.")
 		return 1
 	}
 	s.findCheckout()
@@ -117,15 +120,15 @@ func (s *Session) printCatalog(argv []string) int {
 		s.printError(err.Error())
 		return 1
 	}
-	intro := "The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve."
+	intro := "The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve: files, patterns such as ~/.zsh/**, and exclusions such as\n!~/.zsh/*.local.zsh. Of the lines that match a file, the last decides."
 	if s.repo == "" {
 		s.println(intro)
 	} else {
 		s.println(intro + " Add to it, or remove what you added, with:")
-		s.println(s.ui().Paint("  macelium config catalog add|remove <path>", ui.Dim))
+		s.println(s.ui().Paint("  macelium config catalog add|remove <path or pattern>", ui.Dim))
 	}
 	if added := list.Added(); len(added) > 0 {
-		s.println("\nAdded by you:\n  " + strings.Join(fromHome(added), "\n  "))
+		s.println("\nAdded by you:\n  " + strings.Join(added, "\n  "))
 	}
 	s.println("\nDefault:")
 	var rows [][]string
@@ -197,7 +200,7 @@ func (s *Session) cannotCatalog(rel string) error {
 	own, refused := s.neverShared().Of(target)
 	switch {
 	case paths.IsDir(target):
-		return errors.New(shown + " is a folder. Add the files in it one at a time.")
+		return errors.New(shown + " is a folder. Add " + shown + "/* for its own files, or " + shown + "/** for every file in it.")
 	case refused:
 		return errors.New(own.Why(shown))
 	case !dotfiles.CanList(rel):
@@ -206,16 +209,120 @@ func (s *Session) cannotCatalog(rel string) error {
 	return nil
 }
 
+// catalogLine returns the catalog line a command was given: a path or a
+// pattern, absolute, from ~/ or from the current folder, starting ! for an
+// exclusion.
+func (s *Session) catalogLine(given string) (dotfiles.Line, error) {
+	rest, exclude := strings.CutPrefix(given, "!")
+	rel, err := s.pathFromHome(rest)
+	if err != nil {
+		return dotfiles.Line{}, err
+	}
+	return dotfiles.Line{Path: rel, Exclude: exclude}, nil
+}
+
 func (s *Session) addToCatalog(given string) error {
-	rel, err := s.pathFromHome(given)
+	line, err := s.catalogLine(given)
 	if err != nil {
 		return err
 	}
-	already := "~/" + rel + " is already in the catalog."
-	if dotfiles.IsBuiltIn(rel) {
-		s.println(already)
-		return s.stopIgnoring(rel)
+	if !line.Exclude && !line.IsPattern() {
+		return s.addFile(line)
 	}
+	if !dotfiles.CanList(line.Path) {
+		return errors.New(strconv.Quote(line.Shown()) + " can't be added: it has a tab, a line break, or a space at its start or end.")
+	}
+	list, err := s.latestList()
+	if err != nil {
+		return err
+	}
+	at := list.Index(line.Path)
+	if at >= 0 && list[at].Exclude == line.Exclude {
+		s.println(line.Shown() + " is already in the catalog.")
+		return s.stopIgnoringPattern(line)
+	}
+	before := dotfiles.NewCatalog(list).Matches(s.env())
+	if at >= 0 {
+		list = slices.Delete(list, at, at+1)
+	}
+	list = append(list, line)
+	after := dotfiles.NewCatalog(list).Matches(s.env())
+	var files []string
+	if line.Exclude {
+		for _, m := range before {
+			kept := slices.ContainsFunc(after, func(a dotfiles.Match) bool { return a.Rel == m.Rel })
+			if !kept && paths.IsFile(filepath.Join(s.home, m.Rel)) {
+				files = append(files, m.Rel)
+			}
+		}
+	} else {
+		for _, m := range after {
+			if m.Pattern == line.Path {
+				files = append(files, m.Rel)
+			}
+		}
+	}
+	slices.Sort(files)
+	if !s.previewLine(line, files) {
+		s.println("Nothing was changed.")
+		return nil
+	}
+	change := "add " + line.Shown() + " to the catalog"
+	if err := s.pushCatalog(list, change); err != nil {
+		return err
+	}
+	if line.Exclude {
+		s.println("Added " + line.Shown() + " to the catalog: macelium no longer looks at what it matches.")
+	} else {
+		s.println("Added " + line.Shown() + " to the catalog. Run `macelium resolve` to add the files " + s.stateRepoName() + " lacks.")
+	}
+	err = s.stopIgnoringPattern(line)
+	if s.isPublic() {
+		s.println(s.stateRepoName() + " is public: anyone can read this pattern.")
+	}
+	return err
+}
+
+// previewLine lists the files on this Mac a line adds to or, as an exclusion,
+// takes out of the catalog, and reports whether to save it. Past
+// dotfiles.WideMatches, it asks twice, saying that the pattern is likely a
+// mistake, then that it slows every check.
+func (s *Session) previewLine(line dotfiles.Line, files []string) bool {
+	what := "matches"
+	if line.Exclude {
+		what = "takes out"
+	}
+	switch n := len(files); {
+	case n == 0:
+		s.println(line.Shown() + " " + what + " no file on this Mac.")
+		return true
+	case n <= dotfiles.WideMatches:
+		s.println(fmt.Sprintf("%s %s %s on this Mac:", line.Shown(), what, plural(n, "file")))
+		for _, rel := range files {
+			s.println("  ~/" + rel)
+		}
+		return true
+	case line.Exclude:
+		s.println(fmt.Sprintf("%s %s %d files on this Mac.", line.Shown(), what, n))
+		return true
+	default:
+		mistake := fmt.Sprintf("%s matches %d files on this Mac, more than %d, so it is likely a mistake. Add it anyway?", line.Shown(), n, dotfiles.WideMatches)
+		slow := fmt.Sprintf("Every check, the scheduled one included, and every resolve will look at all %d files, which slows them. Add it?", n)
+		return s.confirm(mistake, false) == 0 && s.confirm(slow, false) == 0
+	}
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return strconv.Itoa(n) + " " + noun + "s"
+}
+
+// addFile adds the catalog line that names one file.
+func (s *Session) addFile(line dotfiles.Line) error {
+	rel := line.Path
+	already := "~/" + rel + " is already in the catalog."
 	if err := s.cannotCatalog(rel); err != nil {
 		return err
 	}
@@ -223,12 +330,15 @@ func (s *Session) addToCatalog(given string) error {
 	if err != nil {
 		return err
 	}
-	if list[rel] {
+	if dotfiles.NewCatalog(list).Has(rel) {
 		s.println(already)
 		return s.stopIgnoring(rel)
 	}
-	list[rel] = true
-	if err := s.pushStateFile(dotfiles.ListFile, []byte(list.String()), "add ~/"+rel+" to the catalog"); err != nil {
+	if at := list.Index(rel); at >= 0 {
+		list = slices.Delete(list, at, at+1)
+	}
+	list = append(list, line)
+	if err := s.pushCatalog(list, "add ~/"+rel+" to the catalog"); err != nil {
 		return err
 	}
 	target := filepath.Join(s.home, rel)
@@ -247,30 +357,80 @@ func (s *Session) addToCatalog(given string) error {
 }
 
 func (s *Session) removeFromCatalog(given string) error {
-	rel, err := s.pathFromHome(given)
+	line, err := s.catalogLine(given)
 	if err != nil {
 		return err
 	}
-	if dotfiles.IsBuiltIn(rel) {
-		return errors.New("~/" + rel + " is a default file, so it can't be removed. To ignore it on this Mac, run `macelium resolve`.")
+	shown := line.Shown()
+	if !line.Exclude && !line.IsPattern() {
+		shown = s.tilde(filepath.Join(s.home, line.Path))
+		if dotfiles.IsBuiltIn(line.Path) {
+			return errors.New("~/" + line.Path + " is a default file, so it can't be removed. To ignore it on this Mac, run `macelium resolve`.")
+		}
 	}
 	list, err := s.latestList()
 	if err != nil {
 		return err
 	}
-	if !list[rel] {
-		return errors.New(s.tilde(filepath.Join(s.home, rel)) + " isn't in the catalog.")
+	at := list.Index(line.Path)
+	if at < 0 || list[at].Exclude != line.Exclude {
+		if by, ok := dotfiles.NewCatalog(list).Decider(line.Path); ok && !line.Exclude && !line.IsPattern() && !by.Exclude {
+			return errors.New(shown + " is in the catalog through " + by.Shown() + ". To leave it out, run `macelium config catalog add '!" + shown + "'`.")
+		}
+		return errors.New(shown + " isn't in the catalog.")
 	}
-	list[rel] = false
-	if err := s.pushStateFile(dotfiles.ListFile, []byte(list.String()), "remove ~/"+rel+" from the catalog"); err != nil {
+	list = slices.Delete(list, at, at+1)
+	if err := s.pushCatalog(list, "remove "+line.Shown()+" from the catalog"); err != nil {
 		return err
 	}
-	removed := "Removed ~/" + rel + " from the catalog."
-	if dotfiles.Manages(filepath.Join(s.home, rel)) {
+	removed := "Removed " + shown + " from the catalog."
+	if !line.Exclude && !line.IsPattern() && dotfiles.Manages(filepath.Join(s.home, line.Path)) {
 		removed += " " + s.stateRepoName() + " still has the file, so it keeps syncing."
 	}
 	s.println(removed)
 	return nil
+}
+
+// pushCatalog pushes the user's part of the catalog as list, with the change it
+// makes, raising the state repo's contract to dotfiles.PatternContract with it
+// when the list needs that contract and the state repo is written to an
+// older one.
+func (s *Session) pushCatalog(list dotfiles.UserList, change string) error {
+	files := map[string][]byte{dotfiles.ListFile: []byte(list.String())}
+	if list.NeedsPatterns() {
+		path := filepath.Join(s.repo, "macelium.conf")
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		raised, err := withContract(path, text, dotfiles.PatternContract)
+		if err != nil {
+			return err
+		}
+		if raised != string(text) {
+			files["macelium.conf"] = []byte(raised)
+		}
+	}
+	return s.pushStateFiles(files, change)
+}
+
+// stopIgnoringPattern stops ignoring a pattern line's files on this Mac, and
+// says so when they were ignored.
+func (s *Session) stopIgnoringPattern(line dotfiles.Line) error {
+	if line.Exclude {
+		return nil
+	}
+	keys, err := ignored.Keys(s.home)
+	if err != nil {
+		return err
+	}
+	want := ignored.Pattern(line.Path).Key
+	keys = slices.DeleteFunc(keys, func(k string) bool { return !strings.EqualFold(k, want) })
+	if len(keys) == 0 {
+		return nil
+	}
+	s.println("Its files are no longer ignored on this Mac.")
+	return ignored.Remove(s.history, s.home, keys)
 }
 
 // stopIgnoring stops ignoring the file rel on this Mac, and says so when it was
@@ -318,21 +478,27 @@ func (s *Session) latestCheckout() error {
 	return nil
 }
 
-// pushStateFile commits data as the state repo's file rel, alone, with no
-// review, and pushes it, printing nothing unless it fails. When it fails the
-// checkout is as it was.
-func (s *Session) pushStateFile(rel string, data []byte, change string) error {
+// pushStateFiles commits files, the state repo's files by path with their
+// data, alone, with no review, and pushes them, printing nothing unless it
+// fails. When it fails the checkout is as it was.
+func (s *Session) pushStateFiles(files map[string][]byte, change string) error {
 	var printed strings.Builder
 	failed := func(err error) error {
 		fmt.Fprint(s.Err, printed.String())
 		return &stopError{first: "nothing was changed.", detail: err.Error()}
 	}
-	cs, err := staterepo.Open(s.child(&printed).changeSetUI(), s.repo, []string{rel})
+	rels := slices.Sorted(maps.Keys(files))
+	cs, err := staterepo.Open(s.child(&printed).changeSetUI(), s.repo, rels)
 	if err != nil {
 		return failed(err)
 	}
 	err = cs.Edit(func(root string) ([]string, error) {
-		return []string{rel}, os.WriteFile(filepath.Join(root, rel), data, 0o644)
+		for _, rel := range rels {
+			if err := os.WriteFile(filepath.Join(root, rel), files[rel], 0o644); err != nil {
+				return rels, err
+			}
+		}
+		return rels, nil
 	})
 	if err == nil {
 		err = cs.Commit(staterepo.Commit{Message: "macelium: " + change, Target: s.stateRepoName(), Resume: "run the command again", Validate: validateStateFiles})

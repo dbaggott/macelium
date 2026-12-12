@@ -2,12 +2,14 @@ package dotfiles
 
 import (
 	"fmt"
-	"maps"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/ignored"
 )
 
@@ -15,18 +17,42 @@ import (
 // the catalog. Its name starts with a dot, so chezmoi never deploys it.
 const ListFile = ".macelium-catalog"
 
+// PatternContract is the first state repo contract whose catalog takes
+// patterns and exclusions. Before it, every line names one file, whatever
+// characters its path has.
+const PatternContract = 3
+
 const listHeader = "# The files you added to macelium's catalog. Don't edit this by hand: run\n" +
 	"# `macelium config catalog add <path>` or `macelium config catalog remove <path>`.\n"
 
-// UserList is the user's part of the catalog, by path from the home directory:
-// true for a path macelium looks for, and false for a retired one, which was
-// removed. No entry is a path it was never told of.
-type UserList map[string]bool
+// Line is a line of the catalog: Path, from the home directory, names a file
+// or is a pattern (pattern.go), and Exclude takes what it matches out.
+type Line struct {
+	Path    string
+	Exclude bool
+}
 
-// The words that start a line of ListFile.
+// Shown returns the line as the operator types and sees it.
+func (l Line) Shown() string {
+	if l.Exclude {
+		return "!~/" + l.Path
+	}
+	return "~/" + l.Path
+}
+
+// IsPattern reports whether the line matches more than one path.
+func (l Line) IsPattern() bool { return isPattern(l.Path) }
+
+// UserList is the user's part of the catalog, its lines in order: of the lines
+// that match a file, the last decides.
+type UserList []Line
+
+// The words that start a line of ListFile. A removed line is from before
+// PatternContract, and means only that its path is not in the catalog.
 const (
-	addedWord   = "added"
-	removedWord = "removed"
+	addedWord    = "added"
+	excludedWord = "excluded"
+	removedWord  = "removed"
 )
 
 // CanList reports whether a line of ListFile, and of this Mac's record of what
@@ -43,18 +69,31 @@ func ReadList(repo string) (UserList, error) {
 	if err != nil {
 		return nil, err
 	}
-	list := UserList{}
+	patterns := false
+	if conf, err := os.ReadFile(filepath.Join(repo, "macelium.conf")); err == nil {
+		declared, _ := declare.Contract(conf)
+		n, _ := strconv.Atoi(declared)
+		patterns = n >= PatternContract
+	}
+	var list UserList
+	seen := map[string]bool{}
 	for i, line := range strings.Split(text, "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		word, path, _ := strings.Cut(line, " ")
 		rel, fromHome := strings.CutPrefix(path, "~/")
-		_, repeated := list[rel]
-		if word != addedWord && word != removedWord || !fromHome || !CanList(rel) || repeated {
+		known := word == addedWord || word == removedWord || patterns && word == excludedWord
+		if !known || !fromHome || !CanList(rel) || seen[rel] {
 			return nil, fmt.Errorf("couldn't read the catalog: %s:%d: not a line macelium wrote: %s", file, i+1, line)
 		}
-		list[rel] = word == addedWord
+		seen[rel] = true
+		if !patterns {
+			rel = escaped(rel)
+		}
+		if word != removedWord {
+			list = append(list, Line{Path: rel, Exclude: word == excludedWord})
+		}
 	}
 	return list, nil
 }
@@ -63,24 +102,107 @@ func ReadList(repo string) (UserList, error) {
 func (l UserList) String() string {
 	var b strings.Builder
 	b.WriteString(listHeader)
-	for _, rel := range slices.Sorted(maps.Keys(l)) {
-		word := removedWord
-		if l[rel] {
-			word = addedWord
+	for _, line := range l {
+		word := addedWord
+		if line.Exclude {
+			word = excludedWord
 		}
-		b.WriteString(word + " ~/" + rel + "\n")
+		b.WriteString(word + " ~/" + line.Path + "\n")
 	}
 	return b.String()
 }
 
-// Added returns the paths the user added that are not built in, sorted. A
-// removed line's path is not in the catalog, and nothing more.
+// NeedsPatterns reports whether the list has a line that only PatternContract
+// reads: a pattern, an exclusion, or a path with a character a pattern escapes.
+func (l UserList) NeedsPatterns() bool {
+	return slices.ContainsFunc(l, func(line Line) bool { return line.Exclude || line.Path != literal(line.Path) })
+}
+
+// Index returns the index of the line for path, from the home directory as a
+// line holds it, or -1.
+func (l UserList) Index(path string) int {
+	return slices.IndexFunc(l, func(line Line) bool { return strings.EqualFold(line.Path, path) })
+}
+
+// Added returns the lines the user added, as shown, but for the paths the
+// built-in catalog has.
 func (l UserList) Added() []string {
-	var paths []string
-	for _, rel := range slices.Sorted(maps.Keys(l)) {
-		if l[rel] && !IsBuiltIn(rel) {
-			paths = append(paths, rel)
+	var shown []string
+	for _, line := range l {
+		if line.Exclude || line.IsPattern() || !IsBuiltIn(literal(line.Path)) {
+			shown = append(shown, line.Shown())
 		}
 	}
-	return paths
+	return shown
+}
+
+// Catalog is the whole catalog: the built-in files, then the user's lines.
+type Catalog []Line
+
+// NewCatalog returns the catalog with the user's lines, list.
+func NewCatalog(list UserList) Catalog {
+	var c Catalog
+	for _, a := range BuiltIn() {
+		for _, rel := range a.Files {
+			c = append(c, Line{Path: escaped(rel)})
+		}
+	}
+	return append(c, list...)
+}
+
+// Decider returns the last line that matches rel, a file's path from the
+// home directory, and whether one does.
+func (c Catalog) Decider(rel string) (Line, bool) {
+	for i := len(c) - 1; i >= 0; i-- {
+		if matches(c[i].Path, rel) {
+			return c[i], true
+		}
+	}
+	return Line{}, false
+}
+
+// Has reports whether the catalog takes in rel, a file's path from the home
+// directory.
+func (c Catalog) Has(rel string) bool {
+	line, ok := c.Decider(rel)
+	return ok && !line.Exclude
+}
+
+// Match is a path the catalog has macelium look at, from the home directory,
+// with the pattern line that takes it in, or "" for a line naming it alone.
+type Match struct {
+	Rel, Pattern string
+}
+
+// Matches returns the paths, from the home directory, that the catalog has
+// macelium look at on this Mac, in the order of the lines that find them, but
+// for macelium's own: each a line names alone, whether or not this Mac has it,
+// and each regular file a pattern matches.
+func (c Catalog) Matches(env *component.Env) []Match {
+	var found []Match
+	seen := map[string]bool{}
+	for _, line := range c {
+		if line.Exclude {
+			continue
+		}
+		var rels []string
+		if line.IsPattern() {
+			rels = matchFiles(env, line.Path)
+		} else if rel := literal(line.Path); !env.NeverShared.Has(filepath.Join(env.Home, rel)) {
+			rels = []string{rel}
+		}
+		for _, rel := range rels {
+			decider, ok := c.Decider(rel)
+			if !ok || decider.Exclude || seen[strings.ToLower(rel)] {
+				continue
+			}
+			seen[strings.ToLower(rel)] = true
+			m := Match{Rel: rel}
+			if decider.IsPattern() {
+				m.Pattern = decider.Path
+			}
+			found = append(found, m)
+		}
+	}
+	return found
 }

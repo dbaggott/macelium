@@ -11,14 +11,16 @@ import (
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
-// KnownContract is the newest manifest contract this macelium reads.
-const KnownContract = sharedContract
+// KnownContract is the newest manifest contract this macelium reads:
+// dotfiles.PatternContract, the first whose catalog takes patterns.
+const KnownContract = dotfiles.PatternContract
 
 // Session is one run of a command: where it writes, the state repo it
 // found, its components, and the warnings it gives at its end.

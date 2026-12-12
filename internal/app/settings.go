@@ -199,7 +199,7 @@ func (s *Session) changeInStateRepo(key, value string) int {
 		if value == "" {
 			change = "remove " + key
 		}
-		if err := s.pushStateFile("macelium.conf", []byte(edited), change); err != nil {
+		if err := s.pushStateFiles(map[string][]byte{"macelium.conf": []byte(edited)}, change); err != nil {
 			return s.printFailure(err)
 		}
 		if !s.loadManifest(s.repo) {
@@ -229,6 +229,23 @@ func (s *Session) changeInStateRepo(key, value string) int {
 	}
 	s.printWarnings()
 	return status
+}
+
+// withContract returns text, the manifest at path, with its contract raised
+// to contract when it declares an older one. Only the declaration's own text
+// changes.
+func withContract(path string, text []byte, contract int) (string, error) {
+	f, _, err := declare.Parse(path, text, manifestDeclarations[KnownContract])
+	if err != nil {
+		return "", errors.New(path + " does not parse: " + err.Error())
+	}
+	for _, d := range f.Declarations {
+		if n, err := strconv.Atoi(strings.Join(d.Args, " ")); d.Name == "contract" && err == nil && n < contract {
+			end := d.Start + len(strings.TrimRight(string(text[d.Start:d.End]), "; \t"))
+			return string(text[:d.Start]) + fmt.Sprintf("contract %d", contract) + string(text[end:]), nil
+		}
+	}
+	return string(text), nil
 }
 
 // withShared returns text, the manifest at path, with the setting key set to

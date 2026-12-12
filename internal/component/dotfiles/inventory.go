@@ -10,6 +10,7 @@ import (
 	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps/targets"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/syncrecord"
@@ -55,6 +56,9 @@ type File struct {
 	App string
 	// Ignored is a file this Mac ignores.
 	Ignored bool
+	// Pattern is the catalog pattern that takes the file in, from the home
+	// directory as its line holds it, or "".
+	Pattern string
 }
 
 // Line returns chezmoi status's line of a managed target that differs.
@@ -72,7 +76,17 @@ type Files struct {
 	managed []string
 	// Record is the sync record it was read with.
 	Record *syncrecord.Record
+	// Wide is each catalog pattern, as shown, that matches more than
+	// WideMatches files on this Mac, with how many.
+	Wide map[string]int
+	// LeftOff are the targets, from the home directory, that the state repo
+	// has a source for and its .chezmoiignore leaves off this Mac.
+	LeftOff []string
 }
+
+// WideMatches is how many files a catalog pattern can match on a Mac before
+// macelium warns that it is likely a mistake, and slows every check.
+const WideMatches = 200
 
 // Inventory returns the files macelium inventories on this Mac: those the
 // state repo gives it, as chezmoi says, those it gave this Mac as last synced
@@ -80,10 +94,25 @@ type Files struct {
 // source for, less macelium's own files, each with the app that lists it and
 // whether this Mac ignores it. It is the one place a file is found dropped.
 func Inventory(env *component.Env) (Files, error) {
-	inv := Files{Record: readRecord(env)}
-	ignoring, err := targets.IgnoredFiles(env)
+	inv := Files{Record: readRecord(env), Wide: map[string]int{}}
+	// What the checkout has says what is shared, and the catalog only where else
+	// to look.
+	catalog, err := readCatalog(env)
 	if err != nil {
 		return inv, err
+	}
+	ignores, err := ignoring(env, catalog)
+	if err != nil {
+		return inv, err
+	}
+	left, errs, status := chezmoi.Ignored()
+	if status != 0 {
+		return inv, errors.New(run.Failure("chezmoi ignored", errs, status))
+	}
+	for _, rel := range strings.Split(left, "\n") {
+		if rel != "" {
+			inv.LeftOff = append(inv.LeftOff, rel)
+		}
 	}
 	stdout, stderr, status := chezmoi.Status()
 	// Its warnings, of a stale config say, are on stderr, and become Notes.
@@ -113,7 +142,10 @@ func Inventory(env *component.Env) (Files, error) {
 		if f.Class != ClassDropped {
 			f.App = listed[path].App
 		}
-		f.Ignored = ignoring[path]
+		if line, ok := catalog.Decider(f.Rel); ok && !line.Exclude && line.IsPattern() {
+			f.Pattern = line.Path
+		}
+		f.Ignored = ignores(path)
 		inv.Files = append(inv.Files, f)
 	}
 	differs := map[string]bool{}
@@ -142,21 +174,23 @@ func Inventory(env *component.Env) (Files, error) {
 	for _, f := range dropped {
 		keep(f)
 	}
-	// What the checkout has says what is shared, and the catalog only where else
-	// to look.
-	if env.Repo == "" {
+	if catalog == nil {
 		return inv, nil
 	}
-	list, err := ReadList(env.Repo)
-	if err != nil {
-		return inv, err
-	}
 	var looked []string
-	for _, a := range BuiltIn() {
-		looked = append(looked, a.Files...)
+	counts := map[string]int{}
+	for _, m := range catalog.Matches(env) {
+		looked = append(looked, m.Rel)
+		if m.Pattern != "" {
+			counts[m.Pattern]++
+		}
 	}
-	looked = append(looked, list.Added()...)
-	found, err := findUnmanaged(env, looked, differs, inv.managed)
+	for pattern, n := range counts {
+		if n > WideMatches {
+			inv.Wide[Line{Path: pattern}.Shown()] = n
+		}
+	}
+	found, err := inv.findUnmanaged(env, looked, differs)
 	if err != nil {
 		return inv, err
 	}
@@ -220,7 +254,7 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 	if len(rels) == 0 {
 		return nil, nil
 	}
-	sourced, err := sourcedElsewhere()
+	sourced, err := inv.sourcedElsewhere()
 	if err != nil {
 		return nil, err
 	}
@@ -235,20 +269,59 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 // repo has a source for that chezmoi managed --include=files,symlinks leaves
 // out: those its .chezmoiignore leaves out here, and its externals, which are
 // listed without what they hold.
-func sourcedElsewhere() ([]string, error) {
-	ignored, errs, status := chezmoi.Ignored()
-	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi ignored", errs, status))
-	}
-	externals, errs, status := chezmoi.Managed("--include=externals")
+func (inv Files) sourcedElsewhere() ([]string, error) {
+	out, errs, status := chezmoi.Managed("--include=externals")
 	if status != 0 {
 		return nil, errors.New(run.Failure("chezmoi managed --include=externals", errs, status))
 	}
-	return append(strings.Split(ignored, "\n"), strings.Split(externals, "\n")...), nil
+	return append(slices.Clone(inv.LeftOff), strings.Split(out, "\n")...), nil
 }
 
 // holds reports whether the state repo gives this Mac a file or symlink in the
 // folder rel.
 func (inv Files) holds(rel string) bool {
 	return slices.ContainsFunc(inv.managed, func(file string) bool { return strings.HasPrefix(file, rel+"/") })
+}
+
+// ignoring returns whether this Mac ignores the file at path: as a file, as an
+// app's item, or as one the catalog pattern that takes it in, of catalog,
+// matches.
+func ignoring(env *component.Env, catalog Catalog) (func(path string) bool, error) {
+	files, err := targets.IgnoredFiles(env)
+	if err != nil {
+		return nil, err
+	}
+	recorded, err := ignored.Read(env.Home)
+	if err != nil {
+		return nil, err
+	}
+	patterns := map[string]bool{}
+	for _, r := range recorded {
+		if p, ok := ignored.PatternOf(r); ok {
+			patterns[strings.ToLower(p)] = true
+		}
+	}
+	return func(path string) bool {
+		if files[path] {
+			return true
+		}
+		rel, ok := strings.CutPrefix(path, env.Home+"/")
+		if !ok || len(patterns) == 0 {
+			return false
+		}
+		line, ok := catalog.Decider(rel)
+		return ok && !line.Exclude && patterns[strings.ToLower(line.Path)]
+	}, nil
+}
+
+// readCatalog returns the catalog of the state repo env has, or nil for none.
+func readCatalog(env *component.Env) (Catalog, error) {
+	if env.Repo == "" {
+		return nil, nil
+	}
+	list, err := ReadList(env.Repo)
+	if err != nil {
+		return nil, err
+	}
+	return NewCatalog(list), nil
 }
