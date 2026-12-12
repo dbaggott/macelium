@@ -88,8 +88,8 @@ const noChangesLine = "No changes. This machine matches the state repo."
 // resolve's lists of what differs, without its questions: each section's,
 // the silent items', which resolve installs without asking, the jobs', and
 // the upgrades'. The failed checks and the recap of the warnings follow,
-// then what to run, which after a failed check is left out: resolve would
-// stop on it.
+// then the summary, Compare's overview line again, and what to run, which
+// after a failed check is left out: resolve would stop on it.
 func (r *Run) printDiff() {
 	d := r.differences
 	secs, jobs, silent := sections(d.items)
@@ -116,6 +116,8 @@ func (r *Run) printDiff() {
 
 	r.noteNotificationsOff()
 
+	r.println()
+	r.println(r.overviewLine(d))
 	if d.failed == nil && r.overviewOf(d) != "" {
 		r.println("\nRun `macelium resolve` to resolve differences between this Mac and your " + r.stateRepoName() + " repo.")
 	}

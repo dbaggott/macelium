@@ -460,16 +460,21 @@ func (r *Run) updateCheckout(conn connection) error {
 func (r *Run) printOverview(d *differences) {
 	secs, _, _ := sections(d.items)
 	r.readDiffs(secs)
-	line := r.overviewOf(d)
 	r.println()
+	r.println(r.overviewLine(d))
+}
+
+// overviewLine says what couldn't be checked, if anything, and what
+// differs, or that nothing does.
+func (r *Run) overviewLine(d *differences) string {
+	line := r.overviewOf(d)
 	switch failed := r.couldNotCheck(); {
 	case failed != "":
-		r.println(strings.TrimSpace(failed + " " + line))
+		return strings.TrimSpace(failed + " " + line)
 	case line != "":
-		r.println(line)
-	default:
-		r.println(noChangesLine)
+		return line
 	}
+	return noChangesLine
 }
 
 // overviewOf says in a line what differs, or is "" when nothing does.

@@ -117,7 +117,7 @@ test_diff_continuing_without_the_self_upgrade_holds_macelium_back() {
   export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello'
   run_tty "$down" -- "$tool" diff
   assert_status 0
-  assert_order "$out" "✔ Proceed without upgrading" "1 Homebrew upgrade." "── Homebrew upgrades (1) " "Formulae:" "    hello"
+  assert_order "$out" "✔ Proceed without upgrading" "── Homebrew upgrades (1) " "Formulae:" "    hello" "1 Homebrew upgrade."
   assert_not_contains "$out" "macelium (dbaggott/tap)"
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_not_contains "$STUB_LOG" "upgraded macelium"
@@ -208,9 +208,9 @@ test_diff_lists_the_upgrades_once_after_the_sections_and_names_each_silent_entry
   drift_state
   run diff
   assert_status 2
-  assert_order "$out" "2 files differ · 1 Homebrew item differs · 2 macOS settings differ · 1 guard hook needs installing · 1 Homebrew upgrade." \
-    "── macOS settings ─" "── Installed without asking (1) " "1.   pre-push hook   missing" \
-    "── Homebrew upgrades (1) " "Formulae:" "hello"
+  assert_order "$out" "── macOS settings ─" "── Installed without asking (1) " "1.   pre-push hook   missing" \
+    "── Homebrew upgrades (1) " "Formulae:" "hello" \
+    "2 files differ · 1 Homebrew item differs · 2 macOS settings differ · 1 guard hook needs installing · 1 Homebrew upgrade."
   [[ $(tail -n 1 "$out") == "Run \`macelium resolve\` to resolve differences between this Mac and your state repo." ]] ||
     fail "the last line is: $(tail -n 1 "$out")"
   local n
@@ -231,7 +231,7 @@ test_diff_reports_a_failed_chezmoi_diff_once() {
   assert_status 1
   assert_contains "$err" "Check 'chezmoi' failed: \`chezmoi diff\` exited 1"
   assert_not_contains "$err" "could not show the dotfiles' diffs"
-  assert_order "$out" "Couldn't check Files. 1 file differs." "── Files ─" "1.   ~/.zshrc   changed in state"
+  assert_order "$out" "── Files ─" "1.   ~/.zshrc   changed in state" "Couldn't check Files. 1 file differs."
   assert_not_contains "$out" "Run \`macelium resolve\`"
   local n
   n=$(grep -c "^chezmoi diff" "$STUB_LOG")

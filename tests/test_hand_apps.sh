@@ -67,7 +67,7 @@ test_hand_apps_are_reported_and_asked_about_as_a_group_of_their_own() {
   hand_app "Example App" com.example.app 2.0
   run diff
   assert_status 2
-  assert_order "$out" "1 Homebrew item differs." "── Homebrew ─" "1.   app Example App (cask example-app)"
+  assert_order "$out" "── Homebrew ─" "1.   app Example App (cask example-app)" "1 Homebrew item differs."
   run_tty s -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Apps you installed yourself (1)" "app Example App (cask example-app)" "Add to state, and let Homebrew manage it  m" \

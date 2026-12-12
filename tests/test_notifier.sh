@@ -200,7 +200,7 @@ test_diff_says_when_notifications_are_off_and_never_asks() {
   export STUB_CHEZMOI_STATUS=$' M .zshrc\n'
   run diff
   assert_status 2
-  assert_order "$out" "1 file differs." "$off" "Run \`macelium resolve\` to resolve differences"
+  assert_order "$out" "$off" "1 file differs." "Run \`macelium resolve\` to resolve differences"
   export STUB_NOTIFIER_STATUS=undetermined
   unset STUB_CHEZMOI_STATUS
   run diff

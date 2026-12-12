@@ -219,7 +219,7 @@ test_a_file_of_macelium_s_own_in_the_state_repo_is_flagged_and_never_written() {
   assert_contains "$err" "Warning: the state repo has ~/.zshrc.local, one of macelium's own files, which are never shared, so macelium never writes it to a Mac. Remove it from the state repo."
   assert_contains "$err" "Warning: the state repo has ~/.config/macelium/config, one of macelium's own files"
   assert_not_contains "$err" "~/.config/macelium,"
-  ! grep -v "⚠" "$out" | grep -qF ".zshrc.local" || fail "diff lists ~/.zshrc.local"
+  assert_not_contains "$out" ".zshrc.local"
   run_tty r y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Warning: the state repo has ~/.zshrc.local"

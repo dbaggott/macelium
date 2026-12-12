@@ -183,17 +183,17 @@ func (r *Run) warn(lines string) {
 	}
 }
 
-// showWarning shows a warning's lines as it is raised, on a run that shows
-// warnings, once no spinner turns.
+// showWarning shows a warning's lines as it is raised, to stderr, on a run
+// that shows warnings, once no spinner turns.
 func (s *Session) showWarning(lines []string) {
 	switch {
 	case !s.showsWarnings:
 	case s.spinning:
 		s.heldWarnings = append(s.heldWarnings, lines)
 	default:
-		s.println()
+		fmt.Fprintln(s.Err)
 		for _, line := range lines {
-			s.println(s.ui().Warning(line))
+			fmt.Fprintln(s.Err, s.ui().Warning(line))
 		}
 	}
 }
