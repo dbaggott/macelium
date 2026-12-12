@@ -205,13 +205,12 @@ edited_files() {
   local base=$'one\ntwo\nthree\nfour\nfive\n'
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_a "$base" home/dot_b "$base"
   printf 'ONE\ntwo\nthree\nfour\nfive\n' | tee "$HOME/.a" >"$HOME/.b"
+  synced .a "$base"
+  synced .b "$base"
   printf 'one\ntwo\nthree\nfour\nFIVE\n' >"$state/home/dot_a"
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am edit
   git -C "$state" push -q
-  local sha
-  sha=$(printf '%s' "$base" | shasum -a 256 | cut -d ' ' -f 1)
   export STUB_CHEZMOI_STATUS=$'MM .a\nMM .b\n' STUB_CHEZMOI_SOURCES=$'.a\tdot_a\n.b\tdot_b'
-  export STUB_CHEZMOI_STATE="{\"entryState\": {\"$HOME/.a\": {\"contentsSHA256\": \"$sha\"}, \"$HOME/.b\": {\"contentsSHA256\": \"$sha\"}}}"
 }
 
 ignores_every_file() {

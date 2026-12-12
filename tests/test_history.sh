@@ -30,10 +30,10 @@ assert_entry() {
 }
 
 test_history_records_a_replace_a_remove_and_a_create() {
-  mac home/dot_edited $'old\n' .macelium-catalog $'removed ~/.foo\n'
+  mac home/dot_edited $'old\n' home/dot_foo $'foo\n'
   from_repo home/dot_edited $'new\n' home/dot_new $'new\n'
+  gone_from_repo home/dot_foo
   echo mine >"$HOME/.edited"
-  echo foo >"$HOME/.foo"
   run_tty r r r y -- "$tool" resolve
   assert_status 0
   assert_entry .edited "replace asked changed true"

@@ -1,14 +1,13 @@
 package dotfiles
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"reflect"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/gitdiff"
+	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
 // Each file's part is keyed by its path on this Mac, with its git header
@@ -65,17 +64,19 @@ func TestSplitDiffUnquotesAQuotedPath(t *testing.T) {
 }
 
 // A target's status names which side changed. A target edited on this Mac
-// is edited on both sides when what chezmoi last wrote is not what it would
-// write now.
+// is edited on both sides when what was last synced is not what the state
+// repo gives it now, and one deleted here says when removing it from the
+// state repo would lose a change there.
 func TestDescribeNamesWhichSideChanged(t *testing.T) {
-	sum := sha256.Sum256([]byte("written\n"))
-	written := hex.EncodeToString(sum[:])
 	componenttest.Stub(t, "chezmoi", `case "$1" in
-state) printf '{"entryState": {"/home/.same": {"contentsSHA256": "`+written+`"}, "/home/.both": {"contentsSHA256": "`+written+`"}}}' ;;
-cat) if [ "$2" = /home/.same ]; then printf 'written\n'; else printf 'changed\n'; fi ;;
+cat) case "$2" in /home/.same|/home/.deleted) printf 'written\n' ;; *) printf 'changed\n' ;; esac ;;
 esac`)
 	env := &component.Env{Home: "/home", RepoName: "dotstate"}
-	c := &Component{}
+	record := syncrecord.New()
+	for _, rel := range []string{".same", ".both", ".deleted", ".changed"} {
+		record.Set("/home/"+rel, syncrecord.Entry{Commit: "c", Hash: "644:" + syncrecord.Of([]byte("written\n"))})
+	}
+	c := &Component{record: record, both: map[string]bool{}}
 	for _, tc := range []struct{ line, name, status string }{
 		{" M .a", "~/.a", "changed in dotstate"},
 		{"MM .same", "~/.same", "edited on this Mac"},
@@ -84,8 +85,9 @@ esac`)
 		{" A .new", "~/.new", "new in dotstate"},
 		{" D .gone", "~/.gone", "removed in dotstate"},
 		{"DA .deleted", "~/.deleted", "deleted on this Mac"},
+		{"DA .changed", "~/.changed", "deleted on this Mac; dotstate" + ChangedSince},
 		{" R .run.sh", "~/.run.sh", "script to run"},
-		{"AM .odd", "~/.odd", "created since chezmoi last wrote it, to be changed"},
+		{"MD .odd", "~/.odd", "edited since it was last synced, to be removed"},
 	} {
 		item := component.Item{Component: name, Summary: tc.line, Target: "/home/" + tc.line[3:]}
 		gotName, gotStatus, ok := c.Describe(env, item)

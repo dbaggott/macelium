@@ -11,6 +11,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/term"
@@ -98,4 +99,18 @@ func HarnessInstallGuard(repo string) error {
 	s := NewSession("", "")
 	_, err := guard.NewComponent().Install(s.executor(), &component.Env{Repo: repo})
 	return err
+}
+
+// HarnessRecordSync records which of this Mac's files are as the state repo
+// gives them, as the end of resolve's Apply does, for the tests to start from
+// a Mac that was synced.
+func HarnessRecordSync() error {
+	checkout, err := chezmoiCheckout()
+	if err != nil {
+		return err
+	}
+	s := NewSession("", "")
+	env := s.env()
+	env.Repo = checkout
+	return dotfiles.RecordSync(env)
 }

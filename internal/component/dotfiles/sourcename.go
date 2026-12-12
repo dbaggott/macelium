@@ -11,17 +11,16 @@ import (
 
 // sourceNameOf returns the path chezmoi gives the source of the file rel, from
 // the home directory, in the source of the directory under, which rel is in, or
-// "" for a file chezmoi does not keep, of only blank space, and the entry chezmoi
-// records in its state of the file as it writes it. Both depend on the modes of
-// the file and its directories, and on what goes into the state repo, a. They
-// come from chezmoi add, run on a private copy, with a source, a config and a
+// "" for a file chezmoi does not keep, of only blank space. It depends on the
+// modes of the file and its directories, and on what goes into the state repo,
+// a. It comes from chezmoi add, run on a private copy, with a source, a config and a
 // state that are empty, so that nothing of the user's decides them or is
 // changed.
-func sourceNameOf(home, rel, under string, a addedFile) (name, entry string, err error) {
+func sourceNameOf(home, rel, under string, a addedFile) (name string, err error) {
 	// Mode 0700, as the copy can hold secrets.
 	temp, err := os.MkdirTemp("", "macelium-add-")
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	// chezmoi adds nothing from its config's directory, or under it.
 	staged, source, own := filepath.Join(temp, "home"), filepath.Join(temp, "source"), filepath.Join(temp, "chezmoi")
@@ -43,15 +42,15 @@ func sourceNameOf(home, rel, under string, a addedFile) (name, entry string, err
 		os.WriteFile(file, []byte(a.source), 0o600),
 		os.WriteFile(config, []byte("{}"), 0o600),
 	); err != nil {
-		return "", "", err
+		return "", err
 	}
 	for at := rel; at != "."; at = filepath.Dir(at) {
 		info, err := os.Stat(filepath.Join(home, at))
 		if err != nil {
-			return "", "", err
+			return "", err
 		}
 		if err := os.Chmod(filepath.Join(staged, at), info.Mode().Perm()); err != nil {
-			return "", "", err
+			return "", err
 		}
 	}
 	empty := []string{"--config", config, "--persistent-state", filepath.Join(own, "state.boltdb")}
@@ -59,18 +58,11 @@ func sourceNameOf(home, rel, under string, a addedFile) (name, entry string, err
 	// macelium's own scan decides about secrets.
 	args := []string{"add", "--secrets", "ignore"}
 	if out, status := run.Capture(nil, "chezmoi", append(args, flags...)...); status != 0 {
-		return "", "", errors.New(run.Failure("chezmoi add", out, status))
+		return "", errors.New(run.Failure("chezmoi add", out, status))
 	}
 	out, status := run.Output("chezmoi", append([]string{"source-path"}, flags...)...)
 	if status != 0 {
-		return "", "", nil
+		return "", nil
 	}
-	if name, err = filepath.Rel(source, out); err != nil {
-		return "", "", err
-	}
-	entry, errs, status := run.Split("chezmoi", append([]string{"state", "get", "--bucket=entryState", "--key=" + file}, empty...)...)
-	if status != 0 {
-		return "", "", errors.New(run.Failure("chezmoi state get", errs, status))
-	}
-	return name, entry, nil
+	return filepath.Rel(source, out)
 }

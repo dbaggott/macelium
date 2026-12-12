@@ -174,7 +174,8 @@ drift_state() {
   printf 'shared\nmine\n' >"$HOME/.config/app/plain"
   rm "$(git -C "$state" rev-parse --path-format=absolute --git-path hooks)/pre-push"
   export STUB_CHEZMOI_STATUS=$'MM .config/app/plain\n M .zshrc\n' STUB_CHEZMOI_SOURCES=$'.config/app/plain\tdot_config/app/plain'
-  export STUB_CHEZMOI_STATE='{"entryState": {"'"$HOME"'/.config/app/plain": {"contentsSHA256": "0000"}}}'
+  # Edited on both sides since it was last synced.
+  synced .config/app/plain 'never committed'
   export STUB_CHEZMOI_DIFF=$'diff --git a/.zshrc b/.zshrc\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1 +1,2 @@\n-old\n+new\n+more\n'
   export STUB_BREW_UNLISTED_CASKS=firefox STUB_BREW_OUTDATED='Formula hello'
 }

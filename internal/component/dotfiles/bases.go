@@ -2,25 +2,24 @@ package dotfiles
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
-// A dotfile's base is its contents as last synced: what chezmoi last wrote
-// to it, so what both this Mac and the state repo started from. chezmoi
-// records only the hash of what it wrote, so the base is the version in the
-// source's git history whose contents hash to that. The hash proves the
-// contents, so any ref may supply them. Only a plain-file source has one:
-// its contents are what chezmoi writes.
+// A dotfile's base is its contents as last synced: what both this Mac and the
+// state repo started from. The sync record has the commit it was synced at and
+// the hash of its contents, so the base is its source in that commit, when
+// that hashes to it. Only a plain-file source has one: its contents are what
+// chezmoi writes.
 
 // removeSavedBases removes the copies of dotfiles that macelium 0.37.0 and
 // older saved as their bases, which nothing reads.
@@ -30,10 +29,7 @@ func removeSavedBases(env *component.Env) {
 	}
 }
 
-func hashOf(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
+func hashOf(data []byte) string { return syncrecord.Of(data) }
 
 // fileHash returns the hash of a regular file's contents, or false for
 // anything else.
@@ -49,55 +45,63 @@ func fileHash(path string) (string, bool) {
 	return hashOf(data), true
 }
 
-// findBase returns the version of source in the checkout's history whose
-// contents hash to recorded, or false when none does or git fails. It looks
-// under source's own path first, then follows renames: once git takes a
-// commit for a rename it looks only for the old name, on every branch, so
-// following can skip versions under the current one.
-func findBase(env *component.Env, source, recorded string) ([]byte, bool) {
-	rel, err := filepath.Rel(env.Repo, source)
+// syncedVersion returns the contents entry was synced with: those of source,
+// relative to the checkout, in entry's commit, or, with source "" or one that
+// had other contents there, of whichever file there has them. It returns
+// false when none does, or git fails.
+func syncedVersion(env *component.Env, entry syncrecord.Entry, source string) ([]byte, bool) {
+	if source != "" {
+		data, err := exec.Command("git", "-C", env.Repo, "show", entry.Commit+":"+filepath.ToSlash(source)).Output()
+		if err == nil && syncrecord.Of(data) == syncrecord.Contents(entry.Hash) {
+			return data, true
+		}
+		// The source was renamed since, as a change of mode renames it.
+	}
+	tree, status := run.Output("git", "-C", env.Repo, "ls-tree", "-r", "--format=%(objecttype) %(objectname)", entry.Commit)
+	if status != 0 {
+		return nil, false
+	}
+	var blobs []string
+	for _, line := range strings.Split(tree, "\n") {
+		if id, ok := strings.CutPrefix(line, "blob "); ok {
+			blobs = append(blobs, id)
+		}
+	}
+	if len(blobs) == 0 {
+		return nil, false
+	}
+	cmd := exec.Command("git", "-C", env.Repo, "cat-file", "--batch")
+	cmd.Stdin = strings.NewReader(strings.Join(blobs, "\n") + "\n")
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, false
 	}
-	read := map[string]bool{}
-	for _, follow := range []string{"--no-follow", "--follow"} {
-		// --diff-merges=separate, not -m, whose format the user's
-		// log.diffMerges sets.
-		out, status := run.Output("git", "-C", env.Repo, "--literal-pathspecs", "-c", "log.showRoot=true",
-			"log", "--all", "--full-history",
-			"--diff-merges=separate", "--format=", "--raw", "--no-abbrev", follow, "--", rel)
-		if status != 0 {
+	// Each is <id> blob <size>, its contents, and a newline.
+	for len(out) > 0 {
+		head, rest, ok := bytes.Cut(out, []byte("\n"))
+		fields := strings.Fields(string(head))
+		if !ok || len(fields) != 3 {
 			return nil, false
 		}
-		for _, line := range strings.Split(out, "\n") {
-			// :<old mode> <new mode> <old blob> <new blob> <status>	<path>
-			fields := strings.Fields(line)
-			if !strings.HasPrefix(line, ":") || len(fields) < 4 {
-				continue
-			}
-			// The new blob first, as it is the newer.
-			for _, id := range []string{fields[3], fields[2]} {
-				if read[id] || strings.Trim(id, "0") == "" {
-					continue
-				}
-				read[id] = true
-				data, err := exec.Command("git", "-C", env.Repo, "cat-file", "blob", id).Output()
-				if err == nil && hashOf(data) == recorded {
-					return data, true
-				}
-			}
+		size, err := strconv.Atoi(fields[2])
+		if err != nil || len(rest) < size+1 {
+			return nil, false
 		}
+		if data := rest[:size]; syncrecord.Of(data) == syncrecord.Contents(entry.Hash) {
+			return data, true
+		}
+		out = rest[size+1:]
 	}
 	return nil, false
 }
 
-// baseFile writes the base of target, whose source is source and whose
-// recorded hash is recorded, to a temporary file for git to read, and
-// returns its path and what removes it, or false when there is no base. The
-// file has target's name, which git attributes can go by, and only the user
-// can read it, as a dotfile can hold secrets.
-func baseFile(env *component.Env, target, source, recorded string) (path string, remove func(), ok bool) {
-	data, ok := findBase(env, source, recorded)
+// syncedFile writes what target was last synced with (syncedVersion) to a
+// temporary file for git to read, and returns its path and what removes it,
+// or false when there is none. The file has target's name, which git
+// attributes can go by, and only the user can read it, as a dotfile can hold
+// secrets.
+func syncedFile(env *component.Env, entry syncrecord.Entry, target, source string) (path string, remove func(), ok bool) {
+	data, ok := syncedVersion(env, entry, source)
 	if !ok {
 		return "", nil, false
 	}
@@ -112,6 +116,17 @@ func baseFile(env *component.Env, target, source, recorded string) (path string,
 		return "", nil, false
 	}
 	return path, remove, true
+}
+
+// baseFile is syncedFile of target, whose source is source, as the base of a
+// merge: what source held in the sync record's commit.
+func (c *Component) baseFile(env *component.Env, target, source string) (path string, remove func(), ok bool) {
+	entry, synced := c.record.Get(target)
+	rel, err := filepath.Rel(env.Repo, source)
+	if !synced || err != nil {
+		return "", nil, false
+	}
+	return syncedFile(env, entry, target, rel)
 }
 
 // Sides is what each side of a file edited on both sides changed since the
@@ -132,13 +147,12 @@ func (c *Component) Sides(target string) (Sides, bool) {
 }
 
 // compareSides tells, for an item edited on this Mac whose source is a
-// plain file in the checkout, whether the source has changed since chezmoi
-// last wrote the target, and, when it has and there is a base, what each
-// side changed. It reports whether the two merge. A plain file's source is
-// what chezmoi would write, so it is read as it is.
+// plain file in the checkout, whether the source has changed since the target
+// was last synced, and, when it has and there is a base, what each side
+// changed. It reports whether the two merge. A plain file's source is what
+// chezmoi would write, so it is read as it is.
 func (c *Component) compareSides(env *component.Env, it component.Item) bool {
-	c.readState()
-	recorded, ok := c.written[it.Target]
+	entry, ok := c.record.Get(it.Target)
 	if !ok {
 		return false
 	}
@@ -146,12 +160,12 @@ func (c *Component) compareSides(env *component.Env, it component.Item) bool {
 	if !ok {
 		return false
 	}
-	both := repoHash != recorded
+	both := repoHash != syncrecord.Contents(entry.Hash)
 	c.both[it.Target] = both
 	if !both {
 		return false
 	}
-	base, remove, ok := baseFile(env, it.Target, it.Source, recorded)
+	base, remove, ok := c.baseFile(env, it.Target, it.Source)
 	if !ok {
 		return false
 	}
@@ -214,7 +228,7 @@ func (c *Component) Merge(w component.StateWriter, env *component.Env, decisions
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is no longer a plain file in the checkout"})
 			continue
 		}
-		base, remove, ok := baseFile(env, target, item.Source, c.written[target])
+		base, remove, ok := c.baseFile(env, target, item.Source)
 		if !ok {
 			refused = append(refused, component.Refusal{Item: item, Why: "what was last synced to " + target + " is no longer in the state repo's history"})
 			continue

@@ -81,6 +81,10 @@ func init() {
 				return exitCode(1)
 			},
 		}
-		return []*cobra.Command{banner, step, spinner, installGuard, bootstrap, holdLock}
+		recordSync := &cobra.Command{
+			Use: "__record-sync", Hidden: true, Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, args []string) error { return app.HarnessRecordSync() },
+		}
+		return []*cobra.Command{banner, step, spinner, installGuard, bootstrap, holdLock, recordSync}
 	}
 }

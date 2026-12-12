@@ -16,7 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dbaggott/macelium/internal/chezmoistate"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps/targets"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
@@ -150,23 +149,25 @@ func runCheck(env *component.Env, app string) ([]line, error) {
 	return lines, nil
 }
 
-// targetStatus returns chezmoi status's line for each target an app lists
-// that differs, by path, from the file inventory.
-func targetStatus(env *component.Env, listed map[string]targets.Target) (map[string]string, error) {
-	out := map[string]string{}
+// targetStatus returns the status line of each target an app lists that
+// differs, by path, from the file inventory, and whether each is one never
+// synced (dotfiles.File's Unwritten).
+func targetStatus(env *component.Env, listed map[string]targets.Target) (lines map[string]string, unwritten map[string]bool, err error) {
+	lines, unwritten = map[string]string{}, map[string]bool{}
 	if len(listed) == 0 {
-		return out, nil
+		return lines, unwritten, nil
 	}
 	inv, err := dotfiles.Inventory(env)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, f := range inv.Files {
 		if f.App != "" && f.Status != "" {
-			out[filepath.Join(env.Home, f.Rel)] = f.Line()
+			path := filepath.Join(env.Home, f.Rel)
+			lines[path], unwritten[path] = f.Line(), f.Unwritten
 		}
 	}
-	return out, nil
+	return lines, unwritten, nil
 }
 
 // checkApps runs every app's check at once, and returns their items and the
@@ -202,12 +203,8 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 		wg.Go(func() { lines[i], errs[i] = runCheck(env, app) })
 	}
 	listed := targets.Read(env)
-	statuses, terr := targetStatus(env, listed)
-	var recorded map[string]chezmoistate.Entry
-	if len(statuses) > 0 && terr == nil {
-		recorded, terr = chezmoistate.Read()
-	}
-	unwritten := func(path string) bool { return chezmoistate.NeverWritten(recorded, statuses[path][:2], path) }
+	statuses, neverSynced, terr := targetStatus(env, listed)
+	unwritten := func(path string) bool { return neverSynced[path] }
 	wg.Wait()
 
 	reported := map[string]bool{}
@@ -276,7 +273,7 @@ func dotfileOf(env *component.Env, path string) component.Ignored {
 // drop-local deletes its own value. What a check reports is ignored as the
 // app's item, and any other target as a file.
 //
-// A target chezmoi never wrote (unwritten) is this Mac's own: it is asked
+// A target never synced (unwritten) is this Mac's own: it is asked
 // about alone, adopted as one edited on this Mac is, and, when the state
 // repo removes it, offers only its removal.
 func (c *Component) inspect(env *component.Env, app string, l *line, target *targets.Target, status string, unwritten bool) (it component.Item, mac component.Entry, repo *component.Entry) {

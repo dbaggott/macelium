@@ -250,7 +250,8 @@ test_triage_apps_stops_with_no_commit_when_adopt_fails() {
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout kept the failed adopt's edit"
 }
 
-# An app that lists a template's target, whose adopt records its call.
+# An app that lists a template's target, edited here since it was synced, whose
+# adopt records its call.
 target_app() {
   apps_state .chezmoiroot $'home\n' home/dot_config/app/greeting.tmpl $'{{ .greeting }}\n' \
     apps/one/targets $'~/.config/app/greeting\n' \
@@ -258,6 +259,7 @@ target_app() {
     config $'shared\n'
   mkdir -p "$HOME/.config/app"
   echo mine >"$HOME/.config/app/greeting"
+  synced .config/app/greeting $'rendered from the source\n'
   export STUB_CHEZMOI_STATUS=$'MM .config/app/greeting\n' STUB_CHEZMOI_SOURCES=$'.config/app/greeting\tdot_config/app/greeting.tmpl'
 }
 

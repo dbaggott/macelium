@@ -4,7 +4,7 @@
 # chezmoi.
 
 # Takes the state repo's files after its manifest. Connects this Mac to it, as
-# chezmoi last wrote it. Every chezmoi call is logged, after running
+# last synced. Every chezmoi call is logged, after running
 # $sandbox/on-chezmoi, when there is one, with the call's arguments. What
 # $sandbox/after-chezmoi holds runs after the call instead.
 mac() {
@@ -19,6 +19,7 @@ mac() {
     home/.chezmoidata.toml $'git_name = "Test"\ngit_email = "test@example.com"\n' "$@"
   chezmoi init --source "$state" || fail "chezmoi init failed"
   chezmoi apply --force || fail "chezmoi apply failed"
+  "$harness" __record-sync || fail "recording the sync failed"
   # Not ~/.gitconfig, which resolve would offer to add.
   export GIT_CONFIG_GLOBAL=$sandbox/gitconfig
 }
@@ -32,6 +33,13 @@ from_repo() {
   done
   git -C "$state" add -A
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m theirs
+  git -C "$state" push -q 2>/dev/null
+}
+
+# Takes state repo files. Deletes them and pushes, as another Mac would.
+gone_from_repo() {
+  git -C "$state" rm -q "$@"
+  git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -m gone
   git -C "$state" push -q 2>/dev/null
 }
 

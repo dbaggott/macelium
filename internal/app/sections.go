@@ -689,7 +689,7 @@ func (s *Session) pickItem(item component.Item, choices []component.Decision, at
 	heading := ""
 	name, status, described := s.describe(item)
 	switch {
-	case status == dotfiles.BothSides:
+	case status == dotfiles.BothSides, strings.HasSuffix(status, dotfiles.ChangedSince):
 		heading = name + " · " + ui.WarnSign + " " + status
 	case described:
 		heading = name + " · " + status
@@ -757,7 +757,7 @@ func (s *Session) pickItem(item component.Item, choices []component.Decision, at
 		truncated = s.ui().SidesDiff(d, s.stateRepoName(), ui.DiffLimit)
 	}
 	s.printNewFile(item)
-	s.printUntracked(item)
+	s.printDropped(item)
 	s.printTaking(item)
 	// A choice's line has four spaces before its label, and two and its letter
 	// after it.

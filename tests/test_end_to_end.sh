@@ -369,8 +369,9 @@ test_catalog_a1_a_listed_file_from_one_mac_to_the_other_and_away() {
   pull
   run diff
   assert_status 2
-  assert_contains "$out" "~/.foo/settings   no longer tracked"
-  run_tty r y -- "$harness" resolve
+  assert_contains "$out" "~/.foo/settings   no longer in new"
+  # Removing it is the default, as b's copy is as last synced.
+  run_tty '' y -- "$harness" resolve
   assert_status 0
   [[ ! -e $HOME/.foo/settings ]] || fail "b still has the file"
   assert_diff_clean

@@ -73,16 +73,12 @@ func (l UserList) String() string {
 	return b.String()
 }
 
-// Added returns the paths the user added that are not built in, sorted.
-func (l UserList) Added() []string { return l.paths(true) }
-
-// retired returns the retired paths that are not built in, sorted.
-func (l UserList) retired() []string { return l.paths(false) }
-
-func (l UserList) paths(active bool) []string {
+// Added returns the paths the user added that are not built in, sorted. A
+// removed line's path is not in the catalog, and nothing more.
+func (l UserList) Added() []string {
 	var paths []string
 	for _, rel := range slices.Sorted(maps.Keys(l)) {
-		if l[rel] == active && !IsBuiltIn(rel) {
+		if l[rel] && !IsBuiltIn(rel) {
 			paths = append(paths, rel)
 		}
 	}

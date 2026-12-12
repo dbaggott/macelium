@@ -182,9 +182,10 @@ func Replaces(d component.Decision) bool {
 	return d.Restores() || d.Outcome.Repo == component.RepoMerged || d.Component == name && (d.Outcome.Mac == component.MacLocal || adds(d))
 }
 
-// adds reports whether d adds its file to the state repo.
+// adds reports whether d adds its file to the state repo, or adds a dropped
+// one back.
 func adds(d component.Decision) bool {
-	return isNew(d.Item) && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow
+	return (isNew(d.Item) || isDropped(d.Item)) && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow
 }
 
 // editedSince is why a file changed since the last full Check is not written.
@@ -210,8 +211,8 @@ const (
 type write struct {
 	target string
 	effect effect
-	// untracked is a file chezmoi no longer manages, which macelium deletes.
-	untracked bool
+	// dropped is a file chezmoi no longer manages, which macelium deletes.
+	dropped bool
 	// asked is a write the user chose in this run.
 	asked bool
 }
@@ -238,7 +239,7 @@ type Plan []write
 func (p Plan) Targets() []string {
 	var targets []string
 	for _, w := range p {
-		if !w.untracked {
+		if !w.dropped {
 			targets = append(targets, w.target)
 		}
 	}
@@ -259,7 +260,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	manages := map[string]bool{}
 	var agreed []string
 	for _, d := range replacing {
-		if _, ok := c.untracked[d.Target]; ok {
+		if _, ok := c.dropped[d.Target]; ok && d.Outcome.Repo != component.RepoMacVersion {
 			switch {
 			case stateOf(d.Target) == absent:
 			case !c.asShown(d.Target):
@@ -380,7 +381,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		}
 	}
 	unsaved := x.History().Save(changes...)
-	// Files no longer tracked inside what is replaced or removed go with it:
+	// Dropped files inside what is replaced or removed go with it:
 	// deleted on their own, through a symlink, they could be files elsewhere.
 	var goWithOuter []string
 	plan = slices.DeleteFunc(plan, func(w write) bool {
@@ -392,7 +393,7 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		// while copies were saved is not overwritten.
 		case w.changes() && c.edited(w.target), w.effect == create && stateOf(w.target) != absent:
 			why = editedSince
-		case w.untracked && outerOf(saving, w.target) != "":
+		case w.dropped && outerOf(saving, w.target) != "":
 			goWithOuter = append(goWithOuter, w.target)
 			return true
 		default:
@@ -411,11 +412,11 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	}
 	var removing []string
 	for _, w := range plan {
-		if w.untracked {
+		if w.dropped {
 			removing = append(removing, w.target)
 		}
 	}
-	for _, f := range c.removeUntracked(x, env, removing) {
+	for _, f := range removeDropped(x, env, removing) {
 		fail(f)
 	}
 	targets := plan.Targets()
@@ -495,10 +496,10 @@ func (c *Component) apply(x component.Executor, env *component.Env, targets []st
 	}
 }
 
-// stepOf names the step that writes target, or removes it when it is a file no
-// longer tracked.
+// stepOf names the step that writes target, or removes it when it is a dropped
+// file not added back.
 func (c *Component) stepOf(env *component.Env, target string) string {
-	if _, ok := c.untracked[target]; ok {
+	if _, ok := c.dropped[target]; ok && !Manages(target) {
 		return "Remove " + component.Tilde(env.Home, target)
 	}
 	return FileStep(env, target)

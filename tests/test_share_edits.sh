@@ -38,7 +38,7 @@ state_now() {
   git -C "$state" status --porcelain
   git -C "$state" log --format=%H
   git --git-dir="$sandbox/state.git" log --format=%H
-  chezmoi state dump --format=json
+  cat "$HOME/.local/state/macelium/sync-record"
 }
 
 # Applies the state repo's main branch into an empty home, with no config of
@@ -64,7 +64,7 @@ test_share_edits_commits_and_pushes_nothing_before_the_review_with_a_committing_
   assert_contains "$out" "declined at the review"
   [[ ! -e $sandbox/re-add-hook ]] || fail "the re-add hook ran"
   assert_not_contains "$STUB_LOG" "re-add"
-  [[ $(state_now) == "$before" ]] || fail "the checkout, its history or chezmoi's records changed: $(diff <(echo "$before") <(state_now))"
+  [[ $(state_now) == "$before" ]] || fail "the checkout, its history or the sync record changed: $(diff <(echo "$before") <(state_now))"
 
   local commits
   commits=$(remote_commits)
@@ -97,7 +97,7 @@ test_share_edits_scans_an_edit_with_a_committing_config() {
   assert_status 1
   assert_contains "$out" "look like secrets"
   assert_contains "$out" "stopped: nothing was committed"
-  [[ $(state_now) == "$before" ]] || fail "the checkout, its history or chezmoi's records changed: $(diff <(echo "$before") <(state_now))"
+  [[ $(state_now) == "$before" ]] || fail "the checkout, its history or the sync record changed: $(diff <(echo "$before") <(state_now))"
   [[ -z $(git --git-dir="$sandbox/state.git" log --all --format=%h -S "$token") ]] || fail "the state repo has the token"
 }
 
@@ -111,18 +111,6 @@ test_share_edits_a_file_made_executable_is_executable_in_a_new_home() {
   local fresh
   fresh=$(empty_home)
   [[ -x $fresh/.config/app/run ]] || fail "not executable: $(ls -l "$fresh/.config/app/run")"
-  # What chezmoi add records of the same file.
-  local trial=$sandbox/trial
-  # chezmoi adds nothing from its config's folder.
-  mkdir -p "$trial/home" "$trial/source" "$trial/own"
-  cp -p "$HOME/.config/app/run" "$trial/home/run"
-  printf '{}' >"$trial/own/config.json"
-  local flags=(--config "$trial/own/config.json" --persistent-state "$trial/own/state.boltdb")
-  chezmoi add "${flags[@]}" --source "$trial/source" --destination "$trial/home" "$trial/home/run" || fail "chezmoi add failed"
-  local want got
-  want=$(chezmoi state get "${flags[@]}" --bucket=entryState --key="$trial/home/run")
-  got=$(chezmoi state get --bucket=entryState --key="$HOME/.config/app/run")
-  [[ $got == "$want" && $got == *'"mode": 493'* ]] || fail "chezmoi's entry: $got, expected $want"
   assert_clean_diff
 }
 
@@ -244,9 +232,9 @@ EOF
 
 # A file chezmoi never wrote has no entry in its state, and none is left when
 # a secret stops sharing it.
-test_share_edits_a_file_chezmoi_never_wrote_is_shared_and_its_missing_entry_put_back() {
+test_share_edits_a_file_never_synced_is_shared_and_its_missing_entry_put_back() {
   mac home/dot_zshrc $'repo\n'
-  chezmoi state delete --bucket=entryState --key="$HOME/.zshrc"
+  unsynced .zshrc
   local token
   token=ghp_aB3$(openssl rand -hex 40 | cut -c 1-33)
   printf 'mine\ntoken=%s\n' "$token" >"$HOME/.zshrc"
@@ -255,13 +243,14 @@ test_share_edits_a_file_chezmoi_never_wrote_is_shared_and_its_missing_entry_put_
   run_tty m y "$down" -- "$tool" resolve
   assert_status 1
   assert_order "$out" "── ~/.zshrc · already on this Mac, differs from state" "look like secrets" "stopped: nothing was committed"
-  [[ $(state_now) == "$before" ]] || fail "the checkout, its history or chezmoi's records changed: $(diff <(echo "$before") <(state_now))"
+  [[ $(state_now) == "$before" ]] || fail "the checkout, its history or the sync record changed: $(diff <(echo "$before") <(state_now))"
 
   printf 'mine\n' >"$HOME/.zshrc"
   run_tty m y y -- "$tool" resolve
   assert_status 0
   [[ $(in_repo home/dot_zshrc) == mine ]] || fail "the source: $(in_repo home/dot_zshrc)"
   assert_clean_diff
+  grep -q "	$HOME/.zshrc$" "$HOME/.local/state/macelium/sync-record" || fail "the record has no entry"
 }
 
 test_share_edits_commits_nothing_when_an_edit_by_hand_is_declined() {
@@ -277,7 +266,7 @@ test_share_edits_commits_nothing_when_an_edit_by_hand_is_declined() {
   run_tty e m m y n -- "$tool" resolve
   assert_status 1
   assert_order "$out" "still differs from its edited source" "The edit was undone." "stopped: nothing was committed"
-  [[ $(state_now) == "$before" ]] || fail "the checkout, its history or chezmoi's records changed: $(diff <(echo "$before") <(state_now))"
+  [[ $(state_now) == "$before" ]] || fail "the checkout, its history or the sync record changed: $(diff <(echo "$before") <(state_now))"
 }
 
 test_share_edits_no_code_runs_re_add() {

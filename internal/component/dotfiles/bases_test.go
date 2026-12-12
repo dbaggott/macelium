@@ -11,6 +11,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/reconcile"
+	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
 const synced = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n"
@@ -37,9 +38,19 @@ func commit(t *testing.T, repo, name, content string) {
 	git(t, repo, "commit", "-q", "-m", "edit "+name)
 }
 
+// headOf returns the commit repo's HEAD names.
+func headOf(t *testing.T, repo string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // mergeSetup writes a target edited to mac and its source edited to repo,
 // both from synced, with synced committed in the checkout and recorded as
-// what chezmoi last wrote.
+// synced there.
 func mergeSetup(t *testing.T, mac, repo string) (*Component, *component.Env, component.Item) {
 	t.Helper()
 	home, checkout := t.TempDir(), t.TempDir()
@@ -49,7 +60,9 @@ func mergeSetup(t *testing.T, mac, repo string) (*Component, *component.Env, com
 	git(t, checkout, "init", "-q", "-b", "main")
 	commit(t, checkout, "dot_plain", synced)
 	componenttest.Write(t, source, repo)
-	c := &Component{written: map[string]string{target: hashOf([]byte(synced))}}
+	record := syncrecord.New()
+	record.Set(target, syncrecord.Entry{Commit: headOf(t, checkout), Hash: "644:" + hashOf([]byte(synced))})
+	c := &Component{record: record, both: map[string]bool{}, sides: map[string]Sides{}}
 	return c, env, component.Item{Key: "dotfile:~/.plain", Target: target, Source: source}
 }
 
@@ -108,7 +121,7 @@ func TestMergeRefusesOverlappingEditsAndAMissingBase(t *testing.T) {
 		t.Errorf("overlapping: merged %v, refused %v, err %v", merged, refused, err)
 	}
 	c, env, item = mergeSetup(t, mac, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
-	c.written[item.Target] = "0000"
+	c.record.Set(item.Target, syncrecord.Entry{Commit: headOf(t, env.Repo), Hash: "644:0000"})
 	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}}); err != nil || len(merged) != 0 || len(refused) != 1 {
 		t.Errorf("no base: merged %v, refused %v, err %v", merged, refused, err)
 	}
@@ -145,87 +158,41 @@ func TestMergeTellsAnErrorFromAnOverlap(t *testing.T) {
 	}
 }
 
-// The base is found wherever the source's history has it, and the
-// temporary file it is written to is private, has the target's name, and
-// goes when removed.
-func TestBaseFileFindsWhatWasLastSyncedInHistory(t *testing.T) {
-	v2, v3 := synced+"nine\n", synced+"nine\nten\n"
-	for name, history := range map[string]func(t *testing.T, repo string){
-		"only in the first commit": func(t *testing.T, repo string) {
-			commit(t, repo, "dot_plain", synced)
-		},
-		"older than the version before the last edit": func(t *testing.T, repo string) {
-			commit(t, repo, "dot_plain", synced)
-			commit(t, repo, "dot_plain", v2)
-			commit(t, repo, "dot_plain", v3)
-		},
-		"under the source's old name": func(t *testing.T, repo string) {
-			commit(t, repo, "private_dot_plain", synced)
-			commit(t, repo, "private_dot_plain", v2)
-			git(t, repo, "mv", "private_dot_plain", "dot_plain")
-			git(t, repo, "commit", "-q", "-m", "rename")
-			commit(t, repo, "dot_plain", v3)
-		},
-		"only on an unmerged branch": func(t *testing.T, repo string) {
-			commit(t, repo, "dot_plain", v2)
-			git(t, repo, "switch", "-q", "-c", "try")
-			commit(t, repo, "dot_plain", synced)
-			git(t, repo, "switch", "-q", "main")
-			commit(t, repo, "dot_plain", v3)
-		},
-		// Following renames, git looks only for old_plain on every branch
-		// once it meets the rename, so it misses the branch's version.
-		"on a branch under the current name, with a later rename to it": func(t *testing.T, repo string) {
-			commit(t, repo, "old_plain", v2)
-			git(t, repo, "switch", "-q", "-c", "try")
-			git(t, repo, "rm", "-q", "old_plain")
-			commit(t, repo, "dot_plain", synced)
-			git(t, repo, "switch", "-q", "main")
-			git(t, repo, "mv", "old_plain", "dot_plain")
-			git(t, repo, "commit", "-q", "-m", "rename")
-			commit(t, repo, "dot_plain", v3)
-		},
-		"made by a merge": func(t *testing.T, repo string) {
-			commit(t, repo, "dot_plain", "first\n")
-			git(t, repo, "switch", "-q", "-c", "side")
-			commit(t, repo, "dot_plain", v2)
-			git(t, repo, "switch", "-q", "main")
-			commit(t, repo, "dot_plain", v3)
-			git(t, repo, "merge", "-q", "--no-commit", "-s", "ours", "side")
-			commit(t, repo, "dot_plain", synced)
-		},
-		"on a deleted side branch whose merge kept the other side": func(t *testing.T, repo string) {
-			commit(t, repo, "dot_plain", v2)
-			git(t, repo, "switch", "-q", "-c", "side")
-			commit(t, repo, "dot_plain", synced)
-			commit(t, repo, "dot_plain", "last\n")
-			git(t, repo, "switch", "-q", "main")
-			commit(t, repo, "dot_plain", v3)
-			git(t, repo, "merge", "-q", "-s", "ours", "-m", "merge", "side")
-			git(t, repo, "branch", "-q", "-D", "side")
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			tmp, repo := t.TempDir(), t.TempDir()
-			t.Setenv("TMPDIR", tmp)
-			git(t, repo, "init", "-q", "-b", "main")
-			git(t, repo, "config", "log.follow", "true")
-			git(t, repo, "config", "log.showRoot", "false")
-			git(t, repo, "config", "log.diffMerges", "combined")
-			history(t, repo)
-			path, remove, ok := baseFile(&component.Env{Repo: repo}, "/home/.plain", filepath.Join(repo, "dot_plain"), hashOf([]byte(synced)))
-			if !ok {
-				t.Fatal("no base")
-			}
-			if got, _ := os.ReadFile(path); string(got) != synced || filepath.Base(path) != ".plain" {
-				t.Errorf("%s holds %q", path, got)
-			}
-			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-				t.Errorf("%v, err %v", info, err)
-			}
-			remove()
-			assertEmpty(t, tmp)
-		})
+// What was synced is the source in the sync record's commit, or, for a file
+// with no source now or one renamed since, whichever file there has its hash; the temporary file it
+// is written to is private, has the target's name, and goes when removed.
+func TestSyncedFileIsWhatTheRecordedCommitHad(t *testing.T) {
+	tmp, repo := t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	env := &component.Env{Repo: repo}
+	git(t, repo, "init", "-q", "-b", "main")
+	commit(t, repo, "dot_other", "other\n")
+	commit(t, repo, "dot_plain", synced)
+	entry := syncrecord.Entry{Commit: headOf(t, repo), Hash: "644:" + hashOf([]byte(synced))}
+	commit(t, repo, "dot_plain", synced+"nine\n")
+	git(t, repo, "rm", "-q", "dot_plain")
+	git(t, repo, "commit", "-q", "-m", "drop")
+	for _, source := range []string{"dot_plain", "executable_dot_plain", ""} {
+		path, remove, ok := syncedFile(env, entry, "/home/.plain", source)
+		if !ok {
+			t.Fatalf("source %q: none", source)
+		}
+		if got, _ := os.ReadFile(path); string(got) != synced || filepath.Base(path) != ".plain" {
+			t.Errorf("%s holds %q", path, got)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("%v, err %v", info, err)
+		}
+		remove()
+		assertEmpty(t, tmp)
+	}
+	for _, e := range []syncrecord.Entry{{Commit: entry.Commit, Hash: "644:0000"}, {Commit: "0123456789012345678901234567890123456789", Hash: entry.Hash}} {
+		if _, _, ok := syncedFile(env, e, "/home/.plain", "dot_plain"); ok {
+			t.Errorf("%+v: found one", e)
+		}
+	}
+	if _, _, ok := syncedFile(env, syncrecord.Entry{Commit: entry.Commit, Hash: "644:0000"}, "/home/.plain", ""); ok {
+		t.Error("found one with no file of the hash")
 	}
 }
 
