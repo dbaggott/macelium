@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.4.0 — 2026-12-12
+
+- The background service now runs `macelium scheduled-check`, which finds what `macelium diff` finds: it fast-forwards the state repo's checkout and runs the full comparison before notifying. `macelium scheduled-check --now` runs a check whether or not one is due, without moving the schedule, to test the notifications. Run on a terminal with no check due, it says so rather than printing nothing. `diff --notify` is gone from the help and the completion, and still runs the scheduled check, so an existing service keeps working; `brew services restart macelium` moves it to the new command. The drift log's line gains `outdated=`, a `checkout=` key in place of each check's when the state repo's checkout is missing, and the run's warnings.
+
 ## 2.3.0 — 2026-12-12
 
 - `diff` now finds what `resolve` finds, apart from Homebrew upgrades. When the state repo's checkout is behind, `diff` fast-forwards it and shows what the new commits change. When it can't fast-forward, it warns and compares the checkout as it is. It now warns of a stale chezmoi config, and says in a line what differs before the sections as well as after them.
