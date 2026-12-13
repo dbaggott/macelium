@@ -190,6 +190,16 @@ test_resolve_upgrades_itself_first_when_the_brewfile_does_not_list_it() {
   assert_compared_nothing
 }
 
+test_resolve_offers_the_self_upgrade_before_a_fetch_that_fails() {
+  make_outdated_self_listed
+  rm -rf "$sandbox/state.git"
+  run_tty '' -- "$tool" resolve
+  assert_status 0
+  assert_upgraded_and_execd resolve
+  assert_not_contains "$out" "stopped:"
+  assert_compared_nothing
+}
+
 test_resolve_continuing_without_the_self_upgrade_holds_macelium_back() {
   make_outdated_self_listed
   export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello'
@@ -305,7 +315,7 @@ push_newer_manifest() {
   git -C "$sandbox/other" push -q
 }
 
-test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_nothing() {
+test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_again_and_fetches_nothing() {
   make_outdated_self
   printf 'contract 4\n' >"$state/macelium.conf"
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am newer
@@ -315,10 +325,10 @@ test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_noth
   git -C "$sandbox/other" push -q
   local before
   before=$(git -C "$state" rev-parse '@{u}')
-  run_tty "$down" -- "$tool" resolve
+  run_tty "$down" --after "is written to contract 4" "$down" -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "Exit" "No changes made."
-  assert_not_contains "$out" "Proceed without upgrading"
+  assert_order "$out" "✔ Proceed without upgrading" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "✔ Exit" "No changes made."
+  assert_order "$(resolve_log_path)" "Answer: Proceed without upgrading" "Answer: Exit"
   [[ $(git -C "$state" rev-parse '@{u}') == "$before" ]] || fail "fetched"
   assert_not_contains "$STUB_LOG" "brew upgrade"
 
@@ -327,13 +337,16 @@ test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_noth
   assert_upgraded_and_execd resolve
 }
 
-test_resolve_for_a_newer_pulled_contract_offers_only_the_upgrade() {
+test_resolve_for_a_newer_pulled_contract_offers_only_the_upgrade_again() {
   make_outdated_self
   push_newer_manifest
-  run_tty y --after "is written to contract 4" '' -- "$tool" resolve
+  run_tty "$down" y --after "is written to contract 4" '' -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Pull them now?" "is written to contract 4" "Exit"
-  assert_not_contains "$out" "Proceed without upgrading"
+  assert_order "$out" "✔ Proceed without upgrading" "Pull them now?" "is written to contract 4" "Upgrade macelium" "Exit"
+  assert_order "$(resolve_log_path)" "Answer: Proceed without upgrading" "Answer: Upgrade macelium, then proceed"
+  local n
+  n=$(grep -cxF "brew outdated --json=v2 dbaggott/tap/macelium" "$STUB_LOG")
+  ((n == 1)) || fail "checked for a newer macelium $n times"
   assert_upgraded_and_execd resolve
   assert_compared_nothing
 }

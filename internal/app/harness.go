@@ -79,10 +79,10 @@ func stubLog(line string) {
 
 // HarnessSetUpFrom sets this Mac up from the checkout, as setup does once it
 // has found it, after the checks of setup's PreFlight that it reads. Setup
-// has offered a newer macelium by then.
+// has offered a newer macelium by then, so this run offers none.
 func HarnessSetUpFrom(version, checkout string) int {
 	u := NewSession("setup", version).newSetup()
-	u.selfOffered = true
+	u.noSelfUpgrade = true
 	if u.requireTerminal() && u.requireIgnored() {
 		u.from = &checkout
 	}

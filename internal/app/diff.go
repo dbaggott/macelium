@@ -300,10 +300,20 @@ func (s *Session) Diff() int {
 	return r.finishDiff()
 }
 
-// diffPreFlight is diff's PreFlight: the checkout this Mac is connected to,
-// with a manifest this macelium reads. Its result is the checkout.
+// diffPreFlight is diff's PreFlight: it needs a Mac that was set up, which
+// setup's own offer covers, then offers a newer macelium before acting on
+// anything that could fail for want of one, then needs the checkout this Mac
+// is connected to, with a manifest this macelium reads. Its result is the
+// checkout.
 func (r *Run) diffPreFlight() {
 	r.findCheckout()
+	if r.neverSetUp() {
+		r.refuseMissingCheckout()
+		return
+	}
+	if r.diffSelfUpgrade() {
+		return
+	}
 	if r.manifestFailed {
 		r.refuse(r.repoDetail)
 		return
@@ -351,7 +361,7 @@ func (s *Session) ScheduledCheck(now bool) int {
 // result is the checkout. Not due, the run ends with status 0, saying so on
 // a terminal, and refused, or with no checkout, with 1.
 func (r *Run) scheduledPreFlight(started time.Time, now bool) {
-	r.selfOffered = true
+	r.noSelfUpgrade = true
 	if _, err := machine.ReadContract(r.home); err != nil {
 		r.machineRefusal = err
 	}

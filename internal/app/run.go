@@ -43,8 +43,11 @@ type Run struct {
 	// and checkoutMoved once it has pulled, pushed or undone commits, or
 	// regenerated chezmoi's config, for what a stop says was changed.
 	connected, checkoutMoved bool
-	// selfOffered is set once the run has settled whether to upgrade macelium.
-	selfOffered bool
+	// noSelfUpgrade is set when the run offers no newer macelium: it is the
+	// upgraded macelium's run, or its command offers none.
+	noSelfUpgrade bool
+	// selfCheck is the run's check for a newer macelium, once made.
+	selfCheck *selfCheck
 	// driftCheckStarted is set once setup has started macelium's drift check.
 	driftCheckStarted bool
 	// machineRefusal is why the scheduled check's run can't read this Mac's own

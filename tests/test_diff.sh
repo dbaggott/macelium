@@ -112,6 +112,15 @@ test_diff_upgrades_itself_first_then_execs_the_new_versions_diff() {
   assert_compared_nothing
 }
 
+test_diff_offers_the_self_upgrade_before_a_fetch_that_fails() {
+  make_outdated_self_listed
+  rm -rf "$sandbox/state.git"
+  run_tty '' -- "$tool" diff
+  assert_status 0
+  assert_upgraded_and_execd diff
+  assert_compared_nothing
+}
+
 test_diff_continuing_without_the_self_upgrade_holds_macelium_back() {
   make_outdated_self_listed
   export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello'
