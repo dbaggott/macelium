@@ -14,12 +14,12 @@ test_newer_contract_asks_for_an_upgrade_and_runs_nothing() {
   assert_status 1
   assert_contains "$out" "upgrade macelium"
 
-  # Each run asked chezmoi where the checkout is, and ran nothing else.
-  if grep -v '^chezmoi source-path$' "$STUB_LOG" | grep -q .; then
-    fail "ran more than chezmoi source-path: $(cat "$STUB_LOG")"
+  # Each run checked for a newer macelium, which diff does first, asked
+  # chezmoi where the checkout is, and ran nothing else.
+  if grep -v -e '^chezmoi source-path$' -e '^brew update --quiet$' -e '^brew outdated --json=v2 dbaggott/tap/macelium$' "$STUB_LOG" | grep -q .; then
+    fail "ran more than chezmoi source-path and the check for a newer macelium: $(cat "$STUB_LOG")"
   fi
 
-  # resolve also asks Homebrew for a newer macelium (test_resolve.sh).
   run_tty y -- "$tool" resolve
   assert_status 1
   assert_contains "$out" "upgrade macelium"

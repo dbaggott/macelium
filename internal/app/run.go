@@ -43,8 +43,14 @@ type Run struct {
 	// and checkoutMoved once it has pulled, pushed or undone commits, or
 	// regenerated chezmoi's config, for what a stop says was changed.
 	connected, checkoutMoved bool
-	// selfOffered is set once the run has settled whether to upgrade macelium.
-	selfOffered bool
+	// noSelfUpgrade is set when the run offers no newer macelium: it is the
+	// upgraded macelium's run, or its command offers none.
+	noSelfUpgrade bool
+	// selfCheck is the run's check for a newer macelium, once made.
+	selfCheck *selfCheck
+	// atExit is how the run ends when the operator exits at the
+	// self-upgrade's question, which is its command's to say.
+	atExit exitEnding
 	// driftCheckStarted is set once setup has started macelium's drift check.
 	driftCheckStarted bool
 	// machineRefusal is why the scheduled check's run can't read this Mac's own
@@ -98,7 +104,7 @@ const (
 )
 
 // newRun starts a run of the session's command.
-func (s *Session) newRun() *Run { return &Run{Session: s} }
+func (s *Session) newRun() *Run { return &Run{Session: s, atExit: noChangesMade} }
 
 // stopping reports whether the run has stopped.
 func (r *Run) stopping() bool { return r.stop != nil }

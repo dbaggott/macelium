@@ -84,8 +84,8 @@ phase's messages are recorded and not shown.
 
 | Phase | Input | Result | Asks | Changes |
 |---|---|---|---|---|
-| PreFlight | the command line | the checkout (`diff`, `resolve`, the scheduled check), or `ready` (`setup`) | whether to upgrade macelium | macelium, after its question; `resolve` prunes the history's old copies |
-| Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to pull, to regenerate a stale chezmoi config, to upgrade macelium; on a read-only connection, only whether to upgrade macelium | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check; on a read-only connection, only the checkout's fast-forward |
+| PreFlight | the command line | the checkout (`diff`, `resolve`, the scheduled check), or `ready` (`setup`) | whether to upgrade macelium, first; for a state repo written to a newer contract, only whether to upgrade it | macelium, after its question; `resolve` prunes the history's old copies |
+| Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to pull, to regenerate a stale chezmoi config, to upgrade macelium to read a state repo the pull brought to a newer contract; on a read-only connection, only that upgrade, where the run offers one | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check; on a read-only connection, only the checkout's fast-forward |
 | Inspect | `current` | `checked` | nothing | nothing |
 | Compare | `checked` | `differences`, with the checks that failed | nothing | nothing |
 | Reconcile | `differences` | `decisions`, given the go-ahead where any is decided | a choice for each item, and the go-ahead | nothing |
@@ -103,8 +103,12 @@ Mac, on a new connection (`connectThisMac`: the FileVault note, the state
 repo's `init_notes`, chezmoi's config, the guard hooks, the drift check);
 settle the commits never pushed (not read-only); pull (read-only, a
 fast-forward with no question where one can be made, and otherwise a
-warning); offer a newer macelium, unless PreFlight settled that; offer to
-regenerate a stale chezmoi config (read-only, warn of it).
+warning); offer to regenerate a stale chezmoi config (read-only, warn of
+it). PreFlight offers a newer macelium, once it has looked the checkout up
+and found this Mac was set up, before it acts on anything else that lookup
+found and before anything else that could fail for want of one. Connect
+offers it again only to read a state repo the pull brought to a newer
+contract, with no going on.
 
 Compare passes on the checks that failed with what differs, and Reconcile
 stops on them before any question: what differs can't be decided on a

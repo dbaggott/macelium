@@ -142,6 +142,12 @@ func (s *Session) chezmoiConfigFile() string {
 	return ""
 }
 
+// neverSetUp reports whether findCheckout found this Mac never set up: no
+// checkout, with no chezmoi config, and not for a manifest it can't read.
+func (s *Session) neverSetUp() bool {
+	return s.repo == "" && !s.manifestFailed && s.chezmoiConfigFile() == ""
+}
+
 // refuseMissingCheckout stops diff or resolve when findCheckout found no
 // checkout. With no chezmoi config this Mac was never set up, so why
 // chezmoi's default source is not a checkout is left out.

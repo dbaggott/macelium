@@ -123,7 +123,11 @@ test_an_unreadable_record_stops_resolve_and_setup_and_fails_diff() {
   run_tty -- "$harness" __bootstrap "$state"
   assert_status 1
   assert_contains "$out" "$why"
-  assert_not_contains "$STUB_LOG" brew
+  # resolve checks for a newer macelium first, and runs nothing else of
+  # Homebrew's.
+  if grep '^brew' "$STUB_LOG" | grep -v -e '^brew update --quiet$' -e '^brew outdated --json=v2 dbaggott/tap/macelium$' | grep -q .; then
+    fail "ran more of Homebrew than the check for a newer macelium: $(cat "$STUB_LOG")"
+  fi
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "chezmoi init"
 }

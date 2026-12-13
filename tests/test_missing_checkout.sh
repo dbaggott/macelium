@@ -1,10 +1,18 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, out and err
-# diff and resolve with no state repo: one message, and nothing else runs,
-# not even the offer of a newer macelium.
+# diff and resolve with no state repo: one message. On a Mac never set up,
+# nothing else runs, not even the offer of a newer macelium, which setup
+# makes. With the checkout gone or not looked up, they offer a newer
+# macelium first, which may be what fixes it.
 
 assert_only_looked_for_the_checkout() {
   if grep -v '^chezmoi source-path$' "$STUB_LOG" | grep -q .; then
     fail "ran more than chezmoi source-path: $(cat "$STUB_LOG")"
+  fi
+}
+
+assert_only_checked_for_macelium_and_looked_for_the_checkout() {
+  if grep -v -e '^chezmoi source-path$' -e '^brew update --quiet$' -e '^brew outdated --json=v2 dbaggott/tap/macelium$' "$STUB_LOG" | grep -q .; then
+    fail "ran more than the check for a newer macelium and chezmoi source-path: $(cat "$STUB_LOG")"
   fi
 }
 
@@ -34,12 +42,11 @@ test_diff_and_resolve_with_the_checkout_gone_say_why() {
   assert_order "$err" "macelium diff: $message" "  checkout not found: \`git -C $sandbox/gone rev-parse --show-toplevel\` exited 128:"
   assert_not_contains "$err" "Check '"
 
-  run_tty -- "$tool" resolve
+  run_tty "$down" -- "$tool" resolve
   assert_status 1
-  assert_order "$out" "macelium resolve: $message" "  checkout not found: "
+  assert_order "$out" "macelium 0.21.0 → 0.99.0 available." "✔ Proceed without upgrading" "macelium resolve: $message" "  checkout not found: "
   assert_not_contains "$out" "Check '"
-  assert_not_contains "$out" "0.99.0"
-  assert_only_looked_for_the_checkout
+  assert_only_checked_for_macelium_and_looked_for_the_checkout
 }
 
 # Takes how the lookup failed, as the error under the first line starts.
@@ -54,7 +61,7 @@ assert_diff_and_resolve_could_not_look_it_up() {
   assert_status 1
   assert_order "$out" "macelium resolve: couldn't look up the state repo:" "  checkout not found: $1"
   assert_not_contains "$out" "moved or deleted"
-  assert_only_looked_for_the_checkout
+  assert_only_checked_for_macelium_and_looked_for_the_checkout
 }
 
 test_diff_and_resolve_when_chezmoi_cannot_name_the_checkout_say_why() {

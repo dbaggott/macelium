@@ -51,9 +51,10 @@ func (s *Session) Resolve() int {
 }
 
 // resolvePreFlight is resolve's PreFlight: it needs a terminal, the checkout
-// this Mac is connected to, with a manifest this macelium reads, and what
-// this Mac ignores, readable. It deletes the history's old copies of
-// replaced files that are past keeping. Its result is the checkout.
+// this Mac is connected to, with a manifest this macelium reads, offering a
+// newer macelium as it finds it (findAndOffer), and what this Mac ignores,
+// readable. It deletes the history's old copies of replaced files that are
+// past keeping. Its result is the checkout.
 func (r *Run) resolvePreFlight() {
 	if !r.requireTerminal() {
 		return
@@ -63,13 +64,7 @@ func (r *Run) resolvePreFlight() {
 	if from := r.upgradedFrom(); from != "" {
 		r.runHeader += ", upgraded from " + from
 	}
-	r.findCheckout()
-	if r.manifestFailed {
-		r.refuseManifest()
-		return
-	}
-	if r.repo == "" {
-		r.refuseMissingCheckout()
+	if !r.findAndOffer(func() bool { return r.offerSelfUpgrade("") }) {
 		return
 	}
 	if !r.requireIgnored() {
@@ -82,6 +77,30 @@ func (r *Run) resolvePreFlight() {
 	}
 	checkout := r.repo
 	r.checkout = &checkout
+}
+
+// findAndOffer finds the checkout this Mac is connected to, and offers a
+// newer macelium through offer, which reports whether the run stops, before
+// it acts on anything that could fail for want of one. A Mac never set up
+// is refused with no offer, which setup makes, and a manifest written to a
+// newer contract with the contract's own offer, which offers no going on. It
+// reports whether the run goes on.
+func (r *Run) findAndOffer(offer func() bool) bool {
+	r.findCheckout()
+	switch {
+	case r.neverSetUp():
+		r.refuseMissingCheckout()
+		return false
+	case !r.noSelfUpgrade && !r.newerContract && offer():
+		return false
+	case r.manifestFailed:
+		r.refuseManifest()
+		return false
+	case r.repo == "":
+		r.refuseMissingCheckout()
+		return false
+	}
+	return true
 }
 
 // finishResolve is resolve's Finish: it ends the run from what each phase
@@ -157,11 +176,11 @@ const (
 // state repo. It reaches the repo, signing in to GitHub when pushing needs
 // that and the connection is new, settles the changes never committed,
 // connects this Mac when the connection is new, settles the commits never
-// pushed and pulls those the checkout lacks, offers a newer macelium, unless
-// the run has settled that, and to regenerate a stale chezmoi config. On a
-// read-only connection it only fetches, settles nothing, fast-forwards the
-// checkout where it can, and warns of a stale chezmoi config. Its input is
-// the checkout, and its result that the checkout is current.
+// pushed and pulls those the checkout lacks, and offers to regenerate a stale
+// chezmoi config. On a read-only connection it only fetches, settles
+// nothing, fast-forwards the checkout where it can, and warns of a stale
+// chezmoi config. Its input is the checkout, and its result that the
+// checkout is current.
 func (r *Run) connect(c connection) {
 	if r.checkout == nil {
 		return
@@ -187,9 +206,6 @@ func (r *Run) connect(c connection) {
 		r.refuseManifest()
 		return
 	}
-	if r.offerNewerMacelium(c) {
-		return
-	}
 	if c == readOnlyConnection {
 		r.warnConfigStale()
 	} else if !r.offerConfig() {
@@ -211,19 +227,6 @@ func (r *Run) reachToChange(c connection) bool {
 		return false
 	}
 	return r.settleUncommitted()
-}
-
-// offerNewerMacelium offers a newer macelium, unless the run has settled
-// that, and reports whether the run stops: on a read-only connection, as
-// diff offers it, which goes on without a terminal.
-func (r *Run) offerNewerMacelium(c connection) bool {
-	if r.selfOffered {
-		return false
-	}
-	if c == readOnlyConnection {
-		return r.diffSelfUpgrade()
-	}
-	return r.offerSelfUpgrade("")
 }
 
 // inspect is Inspect: it runs this Mac's checks against the current
