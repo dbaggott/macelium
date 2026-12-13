@@ -216,18 +216,14 @@ func Install(x component.Executor, env *component.Env, specs ...string) string {
 }
 
 // Restore runs mise install for each version that decisions install, and
-// each that a config written since the last Check newly requests of a tool
-// no decision names, read once the files are written: one missing now that
-// was not then, so not one that was skipped or is ignored. A tool a decision
-// names installs what that decision says alone, so removing this Mac's own
-// request installs nothing, and a tool that now follows the state repo, its
-// own request removed, installs what the config requests now. With none, it
-// runs nothing.
+// each that a config written since the last Check newly requests, read once
+// the files are written: one missing now that was not then (keepMissing),
+// so not one that was skipped or is ignored. A tool that now follows the
+// state repo, its own request removed, installs what the config requests
+// now. With none, it runs nothing.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
 	var specs []string
-	named := map[string]bool{}
 	for _, d := range decisions {
-		named[tool(d.Item)] = true
 		switch {
 		case d.Version != "":
 			specs = append(specs, strings.TrimPrefix(d.Key, "mise:"))
@@ -247,7 +243,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 	}
 	for _, t := range slices.Sorted(maps.Keys(now)) {
 		for _, v := range now[t] {
-			if spec := t + "@" + v.Version; !v.Installed && !named[t] && !c.missing[spec] {
+			if spec := t + "@" + v.Version; !v.Installed && !c.missing[spec] && !slices.Contains(specs, spec) {
 				specs = append(specs, spec)
 			}
 		}

@@ -150,8 +150,7 @@ func TestAdoptWritesUnderTheChangeSetsRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// One the Brewfile no longer lists is removed already.
-	if len(refused) != 0 {
+	if len(refused) != 1 || refused[0].Item.Key != "brew:formula:absent" || refused[0].Path != "Brewfile" {
 		t.Errorf("refused %+v", refused)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, "Brewfile"))
@@ -204,7 +203,6 @@ func TestAdoptRefusesARemovalThatLeavesTheEntryListed(t *testing.T) {
 		"brew \"wget\"\ninstance_eval File.read(\"extra.rb\")\n": true,
 		"brew \"wget\"\ncask \"wget\"\n":                         false,
 		"brew \"wget\" # wget, again\nbrew \"jq\" # not wget\n":  false,
-		"brew \"jq\"\n": false,
 	} {
 		root := t.TempDir()
 		env := &component.Env{Home: t.TempDir(), Repo: root, Brewfile: filepath.Join(root, "Brewfile")}

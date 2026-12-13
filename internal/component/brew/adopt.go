@@ -280,8 +280,7 @@ func (c *Component) notShared(env *component.Env, shared string, decisions []com
 // of an item to remove, appends one for an item to add, and rewrites the
 // option of an entry this Mac does not have as declared to say what it has.
 // It refuses to remove an entry it can't delete the line of, or that the
-// Brewfile still lists once it has, and removes none the Brewfile no longer
-// lists, as after an edit by hand.
+// Brewfile still lists once it has.
 func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	rel, err := brewfilePath(env)
 	if err != nil {
@@ -308,9 +307,7 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 			did, why := true, ""
 			if edit, edits := c.edits[d.Key]; d.Outcome.Repo == component.RepoRemove {
 				e := b.spelled(entryRef{word, name}, c.spellings[d.Compared.ID])
-				if !stillLists(b.String(), e) {
-					did = false
-				} else if why = b.remove(e.word, e.name); why == "" && stillLists(b.String(), e) {
+				if why = b.remove(e.word, e.name); why == "" && stillLists(b.String(), e) {
 					why = e.word + ` "` + e.name + `" is still listed another way, such as a second line, a loop or a file it reads`
 				}
 			} else if edits {

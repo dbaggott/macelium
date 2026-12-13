@@ -7,5 +7,3 @@
   several lines. Such an entry is refused when you choose to install or
   upgrade it instead, and the refusal asks you to give it a line of its own in
   the Brewfile.
-- Any upgrade can now be held back, App Store apps and VS Code extensions
-  included.

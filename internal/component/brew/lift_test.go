@@ -47,6 +47,8 @@ func TestLiftTakesOnlyTheDecidedEntriesAndWhatTheyNeed(t *testing.T) {
 			[]component.Item{{Kind: component.Outdated, Key: "brew:formula:jq"}, {Kind: component.Outdated, Key: "brew:cask:zen"}}, "brew \"homebrew/core/jq\"\ncask \"Zen\"\n"},
 		{"a tap's formula's service, by its short name", "brew \"me/tap/tool\", restart_service: :always\nbrew \"jq\"\n",
 			[]component.Item{{Kind: component.Missing, Key: "brew:service:tool"}}, "brew \"me/tap/tool\", restart_service: :always\n"},
+		{"a core formula over a tap's of the same short name", "brew \"me/tap/foo\"\nbrew \"foo\"\n",
+			[]component.Item{missingFormula("foo")}, "brew \"foo\"\n"},
 		{"nothing", "brew \"jq\"\n", nil, ""},
 	} {
 		shared, local, refused, _ := liftFrom(t, tc.brewfile, "", tc.items...)
@@ -62,6 +64,15 @@ func TestLiftTakesAnEntryOfBrewfileLocalFromThere(t *testing.T) {
 	shared, local, refused, _ := liftFrom(t, "tap \"me/tap\"\nbrew \"wget\"\nbrew \"jq\"\n",
 		"brew \"wget\", args: [\"HEAD\"]\nbrew \"me/tap/tool\"\n", missingFormula("wget"), missingFormula("me/tap/tool"), missingFormula("jq"))
 	if shared != "brew \"jq\"\n" || local != "tap \"me/tap\"\nbrew \"wget\", args: [\"HEAD\"]\nbrew \"me/tap/tool\"\n" || len(refused) > 0 {
+		t.Errorf("shared %q, local %q, refused %+v", shared, local, refused)
+	}
+}
+
+// mas, which an App Store app needs, may be listed in the other Brewfile.
+func TestLiftTakesMasFromTheOtherBrewfile(t *testing.T) {
+	shared, local, refused, _ := liftFrom(t, "brew \"mas\"\nbrew \"jq\"\n", "mas \"Xcode\", id: 497799835\n",
+		component.Item{Kind: component.Missing, Key: "brew:app:Xcode"})
+	if shared != "" || local != "brew \"mas\"\nmas \"Xcode\", id: 497799835\n" || len(refused) > 0 {
 		t.Errorf("shared %q, local %q, refused %+v", shared, local, refused)
 	}
 }

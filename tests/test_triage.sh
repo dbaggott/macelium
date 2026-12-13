@@ -546,15 +546,16 @@ test_triage_stops_with_no_restore_when_the_editor_is_declined_for_an_adopted_ent
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
 }
 
-test_triage_stops_when_the_edit_still_leaves_an_adopted_entry_spanning_lines() {
+test_triage_publishes_an_adoption_as_edited_by_hand() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  export_author
   export STUB_BREW_MISSING='Formula wget'
   editor_writes $'brew "hello"\nbrew "wget",\n  args: ["y"]\n'
   run_tty m y y y -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "stopped: nothing was committed: not adopted, even after the edit: Formula wget needs to be installed"
+  assert_status 0
   assert_not_contains "$STUB_LOG" "brew bundle --file"
-  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the edit was not reverted: $(git -C "$state" status --porcelain)"
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == $'brew "hello"\nbrew "wget",\n  args: ["y"]' ]] ||
+    fail "pushed: $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile)"
 }
 
 test_triage_edits_brewfile_local_directly_for_an_entry_adopted_for_this_mac_only() {

@@ -61,7 +61,10 @@ func (f *liftFile) mentions(e entryRef) bool {
 
 // take takes the entry's line, and those it needs, or returns why it can't.
 func (f *liftFile) take(e entryRef, files []*liftFile) string {
-	i := f.own(func(listed entryRef) bool { return lists(e, listed) })
+	i := f.own(func(listed entryRef) bool { return e.skippedAs(listed) || e.same(listed) })
+	if i < 0 {
+		i = f.own(func(listed entryRef) bool { return lists(e, listed) })
+	}
 	if i < 0 {
 		return e.word + ` "` + e.name + `" is not on a line of its own in ` + f.path + ", which it needs to be installed or upgraded alone"
 	}
@@ -76,26 +79,36 @@ func (f *liftFile) take(e entryRef, files []*liftFile) string {
 				needs = append(needs, j)
 			}
 		}
-	case "mas":
-		if j := f.own(func(listed entryRef) bool { return listed == entryRef{"brew", "mas"} }); j >= 0 {
-			needs = append(needs, j)
-		}
 	}
-	if tap := tapNamed(e); tap != "" {
-		for _, g := range append([]*liftFile{f}, slices.DeleteFunc(slices.Clone(files), func(o *liftFile) bool { return o == f })...) {
-			if !g.mentions(entryRef{"tap", tap}) {
+	// Each Brewfile, this one first, may list what it needs: mas for an App
+	// Store app, and the tap of a tap's formula or cask.
+	others := append([]*liftFile{f}, slices.DeleteFunc(slices.Clone(files), func(o *liftFile) bool { return o == f })...)
+	need := func(what entryRef, is func(entryRef) bool, required bool) string {
+		for _, g := range others {
+			if !g.mentions(what) {
 				continue
 			}
-			j := g.own(func(listed entryRef) bool { return listed.word == "tap" && listed.canonical() == tap })
-			if j < 0 {
-				return `its tap "` + tap + `" is not on a line of its own in ` + g.path + ", which it needs to be installed or upgraded alone"
-			}
-			if g == f {
+			j := g.own(is)
+			switch {
+			case j < 0 && required:
+				return what.word + ` "` + what.name + `" is not on a line of its own in ` + g.path + ", which it needs to be installed or upgraded alone"
+			case j < 0:
+			case g == f:
 				needs = append(needs, j)
-			} else if !slices.Contains(f.borrowed, g.lines[j]) {
+			case !slices.Contains(f.borrowed, g.lines[j]):
 				f.borrowed = append(f.borrowed, g.lines[j])
 			}
-			break
+			return ""
+		}
+		return ""
+	}
+	if e.word == "mas" {
+		mas := entryRef{"brew", "mas"}
+		need(mas, func(listed entryRef) bool { return listed == mas }, false)
+	}
+	if tap := tapNamed(e); tap != "" {
+		if why := need(entryRef{"tap", tap}, func(listed entryRef) bool { return listed.word == "tap" && listed.canonical() == tap }, true); why != "" {
+			return "its tap: " + why
 		}
 	}
 	if f.taken == nil {

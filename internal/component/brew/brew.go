@@ -1092,9 +1092,13 @@ var _ component.RestoreChecker = (*Component)(nil)
 // upgrade alone: one macelium cannot tell the Brewfile line of, or one a
 // Brewfile lists in a form it can't lift out (lift), such as in a loop or
 // spanning lines. The file to edit is the one that lists it so,
-// Brewfile.local first, else the state repo's Brewfile.
+// Brewfile.local first, else the state repo's Brewfile. A cask whose app
+// TakeOver installs needs no line of its own.
 func (c *Component) CannotRestore(env *component.Env, decisions []component.Decision) []component.Refusal {
-	items := c.restoring(decisions)
+	items := slices.DeleteFunc(c.restoring(decisions), func(item component.Item) bool {
+		_, taken := c.takeOvers[item.Key]
+		return taken
+	})
 	if len(items) == 0 {
 		return nil
 	}
@@ -1138,7 +1142,8 @@ func mentions(text string, e entryRef) bool {
 
 // Restore runs brew bundle over the lines of each Brewfile that restore
 // the entries decided and run the upgrades decided, and nothing else
-// (install), then pins each
+// (install), leaving out one whose line restores an undecided item too
+// (alone), then pins each
 // entry chosen whose package is not pinned and that the Brewfiles still list
 // with pin: true, then removes what no Brewfile lists: uninstalls the
 // extensions, then the packages, then untaps the taps. An item that follows

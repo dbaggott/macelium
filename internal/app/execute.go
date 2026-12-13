@@ -160,10 +160,8 @@ func (e *execution) markPublished(decisions []component.Decision) {
 }
 
 // writeShared writes c's items for every Mac through cs, with an edit by hand
-// for each it won't write line by line, and returns those it merged. Once an
-// adoption's edit by hand is made, it adopts that item again, which says
-// whether the edit did what the adoption needs. An item that can't be
-// written, or whose edit is declined or falls short, is an error.
+// for each it won't write line by line, and returns those it merged. An item
+// that can't be written, or whose edit is declined, is an error.
 func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) (merged []component.Decision, err error) {
 	merges := func(d component.Decision) bool { return d.Outcome.Repo == component.RepoMerged }
 	writing := only(of(c, e.decisions), component.Decision.WritesRepo)
@@ -173,33 +171,19 @@ func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) 
 			return nil, err
 		}
 	}
-	adopt := func(decisions []component.Decision) ([]component.Refusal, error) {
-		if len(decisions) == 0 {
-			return nil, nil
+	if adopting := slices.DeleteFunc(writing, merges); len(adopting) > 0 {
+		r, err := c.(component.Adopter).Adopt(e.executor(), cs, e.env(), adopting)
+		if err != nil {
+			return nil, err
 		}
-		return c.(component.Adopter).Adopt(e.executor(), cs, e.env(), decisions)
+		refused = append(refused, r...)
 	}
-	adopting := slices.DeleteFunc(writing, merges)
-	r, err := adopt(adopting)
-	if err != nil {
-		return nil, err
-	}
-	refused = append(refused, r...)
-	edited := map[string]bool{}
 	for _, r := range refused {
 		if ran, err := e.offerEditor(notAdopted, r, cs.Root, cs); err != nil {
 			return nil, err
 		} else if !ran {
 			return nil, errors.New("not adopted: " + strings.TrimSuffix(r.Item.Summary, "."))
 		}
-		edited[r.Item.Key] = true
-	}
-	still, err := adopt(only(adopting, func(d component.Decision) bool { return edited[d.Key] }))
-	if err != nil {
-		return nil, err
-	}
-	if len(still) > 0 {
-		return nil, errors.New("not adopted, even after the edit: " + strings.TrimSuffix(still[0].Item.Summary, ".") + " — " + still[0].Why)
 	}
 	return merged, nil
 }
