@@ -140,7 +140,16 @@ func statuses(env *component.Env, filter string, targets []string) (order []stri
 		rest := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return failed[target] != "" })
 		out = ""
 		if len(rest) > 0 {
-			out, _, _ = chezmoi.Status(append([]string{filter, "--recursive=false"}, rest...)...)
+			var errs string
+			out, errs, status = chezmoi.Status(append([]string{filter, "--recursive=false"}, rest...)...)
+			if status != 0 {
+				// No one target reproduces this failure, so chezmoi can't tell
+				// for any of them, whatever it printed.
+				out = ""
+				for _, target := range rest {
+					failed[target] = run.Failure("chezmoi status", errs, status)
+				}
+			}
 		}
 	}
 	for _, line := range strings.Split(out, "\n") {
