@@ -108,6 +108,7 @@ var lookedFor = []app{
 	{"Codex", plain(".codex/AGENTS.md")},
 	{"Gemini CLI", plain(".gemini/GEMINI.md", ".gemini/keybindings.json")},
 	{"OpenCode", plain(".config/opencode/AGENTS.md")},
+	{"dnbg plugins", plain(".config/dnbg-plugins/config.json")},
 	{"AeroSpace", plain(".aerospace.toml", ".config/aerospace/aerospace.toml")},
 	{"yabai", plain(".config/yabai/yabairc", ".yabairc")},
 	{"skhd", plain(".config/skhd/skhdrc", ".skhdrc")},

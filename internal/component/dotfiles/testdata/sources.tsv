@@ -84,6 +84,7 @@ Library/Application Support/Cursor/User/keybindings.json	https://forum.cursor.co
 .gemini/GEMINI.md	https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md
 .gemini/keybindings.json	https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/keyboard-shortcuts.md
 .config/opencode/AGENTS.md	https://opencode.ai/docs/rules/
+.config/dnbg-plugins/config.json	https://github.com/dbaggott/dnbg-plugins/blob/main/docs/configuration.md
 .aerospace.toml	https://nikitabobko.github.io/AeroSpace/guide
 .config/aerospace/aerospace.toml	https://nikitabobko.github.io/AeroSpace/guide
 .config/yabai/yabairc	https://github.com/asmvik/yabai/wiki/Configuration
