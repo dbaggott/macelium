@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dbaggott/macelium/internal/component"
 )
 
 // tendSession is a harness session whose state repo, pushed, has its
@@ -72,6 +74,15 @@ func tendRun(t *testing.T, r *Run) string {
 	run.findCheckout()
 	run.tend()
 	return run.tended
+}
+
+// checkoutChecks runs the checkout's checks, as Connect does, which tendRun
+// skips.
+func checkoutChecks(r *Run) {
+	run := r.newRun()
+	run.current = true
+	run.findCheckout()
+	run.runChecks(true, component.Checkout)
 }
 
 // checkoutHead is the checkout's commit, and whether its upstream has it too.
@@ -220,6 +231,22 @@ func TestTendSkips(t *testing.T) {
 				}
 			})
 		}},
+		{"behind the upstream", "skipped:behind", func(t *testing.T, r *Run, state string) {
+			other := filepath.Join(t.TempDir(), "other")
+			gitIn(t, state, "clone", "-q", gitIn(t, state, "remote", "get-url", "origin"), other)
+			writeFile(t, filepath.Join(other, "Brewfile"), "brew \"wget\"\n")
+			commitAll(t, other, "from another Mac")
+			gitIn(t, other, "push", "-q")
+			gitIn(t, state, "fetch", "-q")
+		}},
+		{"a failed fetch", "skipped:fetch-failed", func(t *testing.T, r *Run, state string) {
+			gitIn(t, state, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
+			checkoutChecks(r)
+		}},
+		{"no upstream, after the checkout's checks", "skipped:no-upstream", func(t *testing.T, r *Run, state string) {
+			gitIn(t, state, "branch", "--unset-upstream")
+			checkoutChecks(r)
+		}},
 		{"no author", "skipped:no-author", func(t *testing.T, r *Run, state string) {
 			t.Setenv("STUB_CHEZMOI_DATA", `{}`)
 		}},
@@ -227,12 +254,12 @@ func TestTendSkips(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r, _, state := tendSession(t)
 			c.arrange(t, r, state)
-			before, _ := checkoutHead(t, state)
+			before := gitIn(t, state, "rev-parse", "HEAD")
 			status := gitIn(t, state, "status", "--porcelain")
 			if got := tendRun(t, r); got != c.want {
 				t.Errorf("tended %q, want %q", got, c.want)
 			}
-			if after, _ := checkoutHead(t, state); after != before {
+			if after := gitIn(t, state, "rev-parse", "HEAD"); after != before {
 				t.Error("committed")
 			}
 			if got := gitIn(t, state, "status", "--porcelain"); got != status {

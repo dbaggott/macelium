@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -200,7 +199,7 @@ func (r *Run) tendFiles() (files map[string][]byte, skipped string) {
 // asking.
 func (r *Run) cannotTend() string {
 	for _, c := range r.checkTable() {
-		if c.Name == "behind" && c.Result == component.Error {
+		if c.FetchFailed {
 			return "fetch-failed"
 		}
 	}
