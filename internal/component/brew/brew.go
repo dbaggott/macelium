@@ -1045,12 +1045,14 @@ func (c *Component) install(x component.Executor, env *component.Env, items []co
 
 // restoring returns those of decisions that brew bundle restores: the
 // missing and changed entries and the upgrades, but for those every brew
-// bundle leaves out.
+// bundle leaves out and the casks whose apps TakeOver installs, which need no
+// Brewfile line.
 func (c *Component) restoring(decisions []component.Decision) []component.Item {
 	var items []component.Item
 	for _, d := range decisions {
 		_, kept := c.keptOut[d.Key]
-		if !kept && !d.Removes() && (d.Kind == component.Missing || d.Kind == component.Modified || d.Kind == component.Outdated) {
+		_, taken := c.takeOvers[d.Key]
+		if !kept && !taken && !d.Removes() && (d.Kind == component.Missing || d.Kind == component.Modified || d.Kind == component.Outdated) {
 			items = append(items, d.Item)
 		}
 	}
@@ -1092,13 +1094,9 @@ var _ component.RestoreChecker = (*Component)(nil)
 // upgrade alone: one macelium cannot tell the Brewfile line of, or one a
 // Brewfile lists in a form it can't lift out (lift), such as in a loop or
 // spanning lines. The file to edit is the one that lists it so,
-// Brewfile.local first, else the state repo's Brewfile. A cask whose app
-// TakeOver installs needs no line of its own.
+// Brewfile.local first, else the state repo's Brewfile.
 func (c *Component) CannotRestore(env *component.Env, decisions []component.Decision) []component.Refusal {
-	items := slices.DeleteFunc(c.restoring(decisions), func(item component.Item) bool {
-		_, taken := c.takeOvers[item.Key]
-		return taken
-	})
+	items := c.restoring(decisions)
 	if len(items) == 0 {
 		return nil
 	}

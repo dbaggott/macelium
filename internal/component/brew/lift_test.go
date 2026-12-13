@@ -1,10 +1,14 @@
 package brew
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 // liftFrom lifts items out of shared, the state repo's Brewfile, and local,
@@ -118,6 +122,34 @@ func TestCannotRestoreRefusesOnlyWhatInstallCannotLift(t *testing.T) {
 	refused := c.CannotRestore(env, []component.Decision{decided(missingFormula("jq")), decided(missingFormula("wget")), decided(component.Item{Kind: component.Outdated, Key: "brew:formula:tree"})})
 	if len(refused) != 1 || refused[0].Item.Key != "brew:formula:wget" || refused[0].Path != "Brewfile" {
 		t.Errorf("refused %+v", refused)
+	}
+}
+
+// A cask whose app TakeOver installs needs no Brewfile line, so neither the
+// check before the go-ahead nor the restore after TakeOver lifts it.
+func TestRestoreLiftsNoCaskTakeOverInstalls(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+ran+`"`)
+	env := ignoringEnv(t, "%w[zen].each { |c| cask c }\nbrew \"extra\"\n", "")
+	c := New().(*Component)
+	c.keptOut = map[string]keptOut{}
+	c.takeOvers = map[string]takeOver{"brew:cask:zen": {"zen", []string{"/Applications/Zen.app"}}}
+	decisions := []component.Decision{
+		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:cask:zen", Kind: component.Missing}, nil, &component.Entry{}),
+		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:formula:extra", Kind: component.Unlisted, Summary: "formula extra"}, &component.Entry{}, nil),
+	}
+	if refused := c.CannotRestore(env, decisions); len(refused) != 0 {
+		t.Errorf("refused %+v", refused)
+	}
+	x := &componenttest.Executor{}
+	if err := c.Restore(x, env, decisions); err != nil {
+		t.Fatal(err)
+	}
+	if len(x.Failures()) != 0 || len(x.Unrun) != 0 {
+		t.Errorf("failed %q, not run %q", x.Failures(), x.Unrun)
+	}
+	if data, _ := os.ReadFile(ran); strings.Contains(string(data), "bundle") || !strings.Contains(string(data), "brew uninstall extra") {
+		t.Errorf("ran %q", data)
 	}
 }
 
