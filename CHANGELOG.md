@@ -17,6 +17,23 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.9.0 — 2026-12-13
+
+- macelium also looks for the dnbg plugins' settings file
+  (`~/.config/dnbg-plugins/config.json`). After upgrading, `diff` and the drift
+  check's notification report it when this Mac has it and the state repo lacks
+  it. `resolve` adds or ignores it.
+
+- Your state repo now explains itself, to you and to your coding agent. A new
+  state repo starts with a `README.md`, and an `AGENTS.md` and `CLAUDE.md`
+  that point agents to macelium's guide for them, so an agent you ask for help
+  makes changes the way macelium expects. macelium's own guides live in
+  `.macelium/`, and `setup`, `diff`, `resolve` and the drift check keep them
+  up to date as you upgrade, with a commit of their own when their text
+  changes. An existing state repo gets them on its next run, its own
+  `README.md`, `AGENTS.md` and `CLAUDE.md` only where it has none and its
+  dotfiles are in a folder of their own (`.chezmoiroot`).
+
 ## 2.8.0 — 2026-12-13
 
 - macelium also looks for the Herdr app's keys, settings and program list
