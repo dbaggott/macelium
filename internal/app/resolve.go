@@ -71,7 +71,9 @@ func (r *Run) resolvePreFlight() {
 		r.refuseMissingCheckout()
 		return
 	}
-	if !r.noSelfUpgrade && r.offerSelfUpgrade("") {
+	// A manifest written to a newer contract is refused with an offer of
+	// its own, which offers no going on.
+	if !r.noSelfUpgrade && !r.newerContract && r.offerSelfUpgrade("") {
 		return
 	}
 	if r.manifestFailed {

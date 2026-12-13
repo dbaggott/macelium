@@ -315,7 +315,7 @@ push_newer_manifest() {
   git -C "$sandbox/other" push -q
 }
 
-test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_again_and_fetches_nothing() {
+test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_nothing() {
   make_outdated_self
   printf 'contract 4\n' >"$state/macelium.conf"
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am newer
@@ -325,10 +325,10 @@ test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_again_and_fetche
   git -C "$sandbox/other" push -q
   local before
   before=$(git -C "$state" rev-parse '@{u}')
-  run_tty "$down" --after "is written to contract 4" "$down" -- "$tool" resolve
+  run_tty "$down" -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "✔ Proceed without upgrading" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "✔ Exit" "No changes made."
-  assert_order "$(resolve_log_path)" "Answer: Proceed without upgrading" "Answer: Exit"
+  assert_order "$out" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "Exit" "No changes made."
+  assert_not_contains "$out" "Proceed without upgrading"
   [[ $(git -C "$state" rev-parse '@{u}') == "$before" ]] || fail "fetched"
   assert_not_contains "$STUB_LOG" "brew upgrade"
 
