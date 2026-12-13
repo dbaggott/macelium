@@ -17,6 +17,13 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.8.0 — 2026-12-13
+
+- macelium also looks for the Herdr app's keys, settings and program list
+  (`keys.json`, `settings.json` and `programs.json` in `~/.config/herdr-app`).
+  After upgrading, `diff` and the drift check's notification report those this
+  Mac has and the state repo lacks. `resolve` adds or ignores each.
+
 ## 2.7.0 — 2026-12-13
 
 - Any Homebrew upgrade can be held back, App Store apps and VS Code
