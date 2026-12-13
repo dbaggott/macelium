@@ -330,7 +330,7 @@ test_scheduled_check_changes_nothing_macelium_writes() {
   head=$(git -C "$state" rev-parse HEAD)
   run scheduled-check
   assert_status 2
-  assert_contains "$out" " guard=drift outdated=clean notified="
+  assert_contains "$out" " guard=drift outdated=clean tended=skipped:dev notified="
   [[ $(git -C "$state" rev-parse HEAD) == $(git --git-dir="$sandbox/state.git" rev-parse HEAD) ]] ||
     fail "the checkout was not fast-forwarded"
   # Undone, the fast-forward leaves the checkout as it was.

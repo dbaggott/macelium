@@ -1036,6 +1036,7 @@ func (s *Session) newSetup() *setup {
 func (u *setup) setUpFromCheckout() int {
 	u.takeCheckout()
 	u.connect(newConnection)
+	u.tend()
 	u.inspect()
 	u.compare()
 	u.reconcile()

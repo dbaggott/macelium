@@ -221,6 +221,9 @@ func (r *Run) printLogLine() {
 			}
 		}
 	}
+	if r.tended != "" {
+		line += " tended=" + r.tended
+	}
 	line += " notified=" + notified + errors
 	if notifyDetail != "" {
 		line += " notify_error=" + shellQuote(notifyDetail)
@@ -297,6 +300,7 @@ func (s *Session) Diff() int {
 	r.watched = true
 	r.diffPreFlight()
 	r.connect(readOnlyConnection)
+	r.tend()
 	r.inspect()
 	r.compare()
 	return r.finishDiff()
@@ -338,6 +342,7 @@ func (s *Session) ScheduledCheck(now bool) int {
 	started := time.Now()
 	r.scheduledPreFlight(started, now)
 	r.connect(readOnlyConnection)
+	r.tend()
 	r.inspect()
 	r.compare()
 	return r.finishScheduledCheck(started, now)

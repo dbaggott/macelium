@@ -43,6 +43,7 @@ func (s *Session) Resolve() int {
 	r.watched = true
 	r.resolvePreFlight()
 	r.connect(existingConnection)
+	r.tend()
 	r.inspect()
 	r.compare()
 	r.reconcile()

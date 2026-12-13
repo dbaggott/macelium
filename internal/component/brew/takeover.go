@@ -11,6 +11,7 @@ import (
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
+	"github.com/dbaggott/macelium/internal/versions"
 )
 
 // brew bundle installs a missing cask with --adopt, which fails, and the
@@ -242,7 +243,7 @@ func askIfDifferent(item *component.Item, apps []macApp, version string) {
 	theirs := shownVersion(version)
 	for _, a := range apps {
 		yours := plistValue(a.path, "CFBundleShortVersionString")
-		order, comparable := compareVersions(yours, theirs)
+		order, comparable := versions.Compare(yours, theirs)
 		if yours == "" || theirs == "" {
 			askToReplace(item, a.path, "", "", false)
 			return
@@ -281,38 +282,6 @@ func shownVersion(version string) string {
 		return ""
 	}
 	return version
-}
-
-var versionSeparator = regexp.MustCompile(`[^0-9A-Za-z]+`)
-
-// compareVersions compares two versions part by part, a part one lacks
-// being 0: order is negative when a is older than b, and positive when it
-// is newer. ok is false when the first parts to differ are not both numbers.
-func compareVersions(a, b string) (order int, ok bool) {
-	as, bs := versionSeparator.Split(a, -1), versionSeparator.Split(b, -1)
-	for i := range max(len(as), len(bs)) {
-		x, y := "0", "0"
-		if i < len(as) {
-			x = as[i]
-		}
-		if i < len(bs) {
-			y = bs[i]
-		}
-		if x == y {
-			continue
-		}
-		if strings.Trim(x, "0123456789")+strings.Trim(y, "0123456789") != "" {
-			return 0, false
-		}
-		x, y = strings.TrimLeft(x, "0"), strings.TrimLeft(y, "0")
-		if len(x) != len(y) {
-			return len(x) - len(y), true
-		}
-		if x != y {
-			return strings.Compare(x, y), true
-		}
-	}
-	return 0, true
 }
 
 // differentApp is in Homebrew's error when it won't adopt an app.

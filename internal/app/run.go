@@ -30,6 +30,9 @@ type Run struct {
 	// holds now is known, and for Connect, this Mac is connected to the
 	// checkout, which holds it.
 	current bool
+	// tended is what Tend did, for Finish and the drift log: tended,
+	// skipped:<why>, or failed. No phase reads it.
+	tended string
 	// checked is Inspect's: this Mac's checks ran.
 	checked bool
 	// differences is Compare's: what differs, to decide.

@@ -8,15 +8,18 @@
 package staterepo
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
@@ -76,7 +79,15 @@ type ChangeSet struct {
 	// resume says how to go on once a remedy is made, and target names
 	// where the change set publishes to.
 	resume, target string
+	// pushTimeout bounds the push, when it is set (BoundPush).
+	pushTimeout time.Duration
 }
+
+// BoundPush has Publish's push fail when it runs past timeout, or when git
+// would ask for credentials on the terminal, which no one may answer; a
+// timeout of 0 leaves it unbounded. The push runs in its own process group,
+// so that the timeout ends ssh too.
+func (c *ChangeSet) BoundPush(timeout time.Duration) { c.pushTimeout = timeout }
 
 // Open checks the preconditions for a change set at root that will touch
 // the paths named, relative to root: root is on a branch; a branch with an
@@ -919,13 +930,19 @@ func ChezmoiData(root string) string {
 
 const noAuthor = "The state repo's chezmoi data names no author for its commit"
 
+// SharedAuthor returns the git name and email the state repo at root gives
+// every machine in its chezmoi data, either empty where it gives none.
+func SharedAuthor(root string) (name, email string) {
+	data := ChezmoiData(root)
+	// A state repo created before 0.41.0 has them as name and email.
+	return cmp.Or(ChezmoiString(data, "git_name"), ChezmoiString(data, "name")),
+		cmp.Or(ChezmoiString(data, "git_email"), ChezmoiString(data, "email"))
+}
+
 // author returns the name and email the state repo's chezmoi data gives
 // every machine, asking for either it lacks, offering git's global config.
 func (c *ChangeSet) author() (name, email string, ok bool) {
-	data := ChezmoiData(c.Root)
-	// A state repo created before 0.41.0 has them as name and email.
-	name = cmp.Or(ChezmoiString(data, "git_name"), ChezmoiString(data, "name"))
-	email = cmp.Or(ChezmoiString(data, "git_email"), ChezmoiString(data, "email"))
+	name, email = SharedAuthor(c.Root)
 	if name == "" || email == "" {
 		// To the terminal, as the questions go, since the UI may hold back Out.
 		term.WriteTTY("\n" + noAuthor + ".\n")
@@ -978,8 +995,27 @@ func (c *ChangeSet) publish(before func() error) error {
 		}
 	}
 	c.ui.UI().Step("Pushing " + c.Root + " to " + c.target)
-	if out, status := run.Capture(nil, "git", "-C", c.Root, "push", "-u", c.Remote, "HEAD"); status != 0 {
+	if out, status := c.push(); status != 0 {
 		return &PushError{c.target, out}
 	}
 	return nil
+}
+
+// push pushes the branch to the remote, setting its upstream, within
+// pushTimeout when it is set, and returns what git printed and its status.
+func (c *ChangeSet) push() (string, int) {
+	args := []string{"-C", c.Root, "push", "-u", c.Remote, "HEAD"}
+	if c.pushTimeout == 0 {
+		return run.Capture(nil, "git", args...)
+	}
+	var out bytes.Buffer
+	status, timedOut := run.Bounded(c.pushTimeout, func(cmd *exec.Cmd) {
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		cmd.Stdout, cmd.Stderr = &out, &out
+	}, "git", args...)
+	printed := strings.TrimRight(out.String(), "\n")
+	if timedOut {
+		return strings.TrimLeft(printed+"\n", "\n") + fmt.Sprintf("git push ran past its %s timeout", c.pushTimeout), 1
+	}
+	return printed, status
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/versions"
 )
 
 // handApps adds an item for each cask that would install an app this Mac
@@ -232,11 +233,11 @@ func runsHere(dependsOn json.RawMessage) bool {
 // comparison it has to pass with one of them. A version such as 15 stands
 // for each of its releases.
 func meetsMacOS(version string, needs map[string][]string) bool {
-	for comparison, versions := range needs {
-		if !slices.ContainsFunc(versions, func(v string) bool {
+	for comparison, listed := range needs {
+		if !slices.ContainsFunc(listed, func(v string) bool {
 			parts := strings.Split(version, ".")
 			release := strings.Join(parts[:min(len(parts), strings.Count(v, ".")+1)], ".")
-			order, ok := compareVersions(release, v)
+			order, ok := versions.Compare(release, v)
 			switch comparison {
 			case ">=":
 				return ok && order >= 0

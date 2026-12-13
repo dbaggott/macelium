@@ -35,7 +35,7 @@ brew install dbaggott/tap/macelium && macelium setup
 
 `setup`, `diff` and `resolve` go through this Mac and the state repo item by item. An item needs nothing when the two match, or when this Mac has an exception for it: the item is **local** (this Mac keeps its own version) or **ignored** (macelium does nothing with it here). For each other item, one choice says both what the state repo should have and what this Mac should do, or skips the item. Your choices change nothing until you give the go-ahead, and then the state repo is pushed before this Mac changes.
 
-`diff` shows what differs and changes nothing. `setup` finds or creates the state repo and connects this Mac to it, then goes on as `resolve` does. A first Mac, a second and a brand-new one differ only in what macelium finds on them.
+`diff` shows what differs and changes nothing of yours. `setup` finds or creates the state repo and connects this Mac to it, then goes on as `resolve` does. A first Mac, a second and a brand-new one differ only in what macelium finds on them.
 
 ---
 
@@ -44,7 +44,7 @@ brew install dbaggott/tap/macelium && macelium setup
 | Command | What it does |
 | :--- | :--- |
 | `macelium setup` | Finds your state repo or creates one, connects this Mac to it, then does what `resolve` does. Pass `<owner>/<repo>` or a git URL to skip the questions about where the state repo is, and a `<path>` after it for where its clone is or goes. |
-| `macelium diff` | Shows how this Mac differs from your state repo without changing anything. |
+| `macelium diff` | Shows how this Mac differs from your state repo without changing anything of yours. |
 | `macelium resolve` | Walks through drift one section at a time, one group at a time, so you can update this Mac, adopt changes into the state repo for all Macs, keep something on this Mac only, ignore it, or skip it (see [Triage in `resolve`](#triage-in-resolve)). |
 | `macelium config [get\|set\|unset] …` | Shows macelium's settings (`schedule` and `history-days`) in a table: the current value, and its value on this Mac, in the state repo and by default. Then what the catalog adds and this Mac ignores, and where macelium keeps things. `macelium config set <setting> <value>` sets one on this Mac, in `~/.config/macelium/config`, and `macelium config unset <setting>` removes it from there. With `--state-repo`, either changes your state repo's `macelium.conf` instead (see [Settings in the state repo](#settings-in-the-state-repo)). `macelium config get <setting>` shows one. `macelium config ignored` shows what this Mac ignores, and undoes it. |
 | `macelium config catalog [add <path>\|remove <path>]` | Lists the files macelium looks for: those you added, and the default ones. `add` and `remove` change your part of that list, in the state repo (see [Files of your own](#files-of-your-own)). |
@@ -65,7 +65,7 @@ When run without arguments, `macelium setup` looks for an existing state repo in
 
 ### What a new state repo starts with
 
-`setup` asks who can read the repo, and for your git name and email. It then commits and pushes `macelium.conf`, a `Brewfile` that lists only macelium, an empty `macos.sh`, and the chezmoi files that hold your name and email. That commit is scanned for secrets, but not shown for review, since it holds nothing else of yours but this Mac's name.
+`setup` asks who can read the repo, and for your git name and email. It then commits and pushes `macelium.conf`, a `Brewfile` that lists only macelium, an empty `macos.sh`, the chezmoi files that hold your name and email, and a `README.md`, `AGENTS.md` and `CLAUDE.md` that say what the repo is, to you and to a coding agent you open it with (see [macelium's own files](#maceliums-own-files)). That commit is scanned for secrets, but not shown for review, since it holds nothing else of yours but this Mac's name.
 
 Next it connects this Mac, starts the drift check, and asks about your packages, apps, extensions, settings and dotfiles as `resolve` does (see [Triage in `resolve`](#triage-in-resolve)). If you quit partway, run `macelium resolve` to go on. If `setup` stops before the push, run it again: it finds the new repo on this Mac and pushes it, showing it for review first if you have changed it.
 
@@ -262,7 +262,16 @@ macos.sh             Declarative macOS defaults and hotkeys
 .macelium-catalog    The files you added to the catalog
 apps/<app>/          Per-app hooks, file watches, manual steps, and drift scripts
 <chezmoi source>     Your dotfiles (managed via chezmoi; optional .chezmoiroot)
+README.md            What the repo is, for you (yours to change)
+AGENTS.md, CLAUDE.md Instructions for coding agents (yours to change)
+.macelium/           macelium's guides to the repo, for people and for agents
 ```
+
+### macelium's own files
+
+`.macelium/README.md` and `.macelium/AGENTS.md` are macelium's guides to the state repo, for you and for coding agents. They belong to macelium, not to you: `setup`, `diff`, `resolve` and the drift check bring them up to the macelium that runs it, committing and pushing them alone, scanned for secrets, with no question, when their text changes. A release that leaves their text alone changes nothing. Edits to them are replaced. A failure to push is a warning and stops nothing, and the commit is undone; the next run tries again. A build that isn't a release, or a `.macelium/` that a newer macelium wrote, leaves them as they are, and so does a checkout with commits never pushed, newer commits not pulled, changes to `.macelium/` never committed, or anything staged.
+
+`README.md`, `AGENTS.md` and `CLAUDE.md` are yours. `setup` writes them in a new state repo, and the first of those commands to write `.macelium/` in an existing one adds any of them it lacks. macelium never writes them again, so you can rewrite or delete them. `AGENTS.md` sends agents to `.macelium/AGENTS.md` first, with your own instructions below, and `CLAUDE.md` imports `AGENTS.md` for Claude Code. In a state repo with no `.chezmoiroot`, whose own folder is chezmoi's source, macelium doesn't add them, since chezmoi would copy them to your home folder.
 
 ### Shared values and local ones
 

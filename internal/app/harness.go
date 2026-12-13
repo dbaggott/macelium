@@ -64,6 +64,13 @@ func init() {
 	}
 }
 
+// The test build is a release's to Tend with MACELIUM_HARNESS_TEND set.
+func init() {
+	if os.Getenv("MACELIUM_HARNESS_TEND") != "" {
+		releaseBuild = func() bool { return true }
+	}
+}
+
 func stubLog(line string) {
 	tty := "no"
 	if term.IsTerminal(os.Stdin) {

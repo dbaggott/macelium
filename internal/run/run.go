@@ -3,6 +3,7 @@ package run
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // localBin is where VS Code's own installer puts its command, and others
@@ -75,6 +77,23 @@ func CaptureIn(dir string, stdin io.Reader, name string, args ...string) (string
 		return name + ": command not found", 127
 	}
 	return strings.TrimRight(out.String(), "\n"), Status(err)
+}
+
+// Bounded runs a command within timeout, in a process group of its own that
+// is killed when the timeout passes, so whatever it started ends with it.
+// set is given the command before it starts, to set its directory,
+// environment and outputs. It returns the command's exit status and whether
+// it ran past timeout.
+func Bounded(timeout time.Duration, set func(*exec.Cmd), name string, args ...string) (status int, timedOut bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	set(cmd)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	return Status(err), ctx.Err() != nil
 }
 
 // Output runs a command with nothing on stdin, and returns its output

@@ -87,6 +87,9 @@ var authorLine = regexp.MustCompile(`(?m)^(git_name|git_email) = "(?:[^"\\]|\\.)
 func starterFiles(author staterepo.Author) []starterFile {
 	return []starterFile{
 		{".chezmoiroot", "home\n"},
+		{"AGENTS.md", stateDoc("AGENTS.md")},
+		{"CLAUDE.md", stateDoc("CLAUDE.md")},
+		{"README.md", stateDoc("README.md")},
 		{"Brewfile", brew.SelfLine + "\n"},
 		{"macos.sh", "# The macOS settings every machine has, a declaration a line:\n# https://github.com/dbaggott/macelium#configuration-reference\n"},
 		{"home/.chezmoi.toml.tmpl", "{{- /* macelium finds the state repo through chezmoi source-path, so the\n       config names this checkout as chezmoi's source. */ -}}\nsourceDir = {{ .chezmoi.workingTree | quote }}\n"},

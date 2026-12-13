@@ -344,7 +344,7 @@ func removeSource(w component.StateWriter, env *component.Env, item component.It
 			return nil, err
 		}
 		// os.Remove fails on a folder that is not empty.
-		for dir := filepath.Dir(path); dir != sourceDir(root) && os.Remove(dir) == nil; {
+		for dir := filepath.Dir(path); dir != SourceDir(root) && os.Remove(dir) == nil; {
 			dir = filepath.Dir(dir)
 		}
 		return []string{rel}, nil
@@ -473,7 +473,7 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			if x.Interactive(argv[0], argv[1:]...) != 0 {
 				return errors.New("the editor failed on " + path)
 			}
-			out, errs, status := chezmoi.StatusFrom(sourceDir(root), target)
+			out, errs, status := chezmoi.StatusFrom(SourceDir(root), target)
 			if status != 0 {
 				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", strings.TrimSpace(out+"\n"+errs), status))
 				return nil
