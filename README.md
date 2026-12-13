@@ -183,7 +183,7 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 
 * **Shells and prompts:** zsh, bash, Readline, fish, Starship, Powerlevel10k and Atuin.
 * **git and ssh:** `~/.gitconfig`, git's global ignore and attributes files, Tig, lazygit and `~/.ssh/config`.
-* **Terminals:** Ghostty, kitty, Alacritty, WezTerm, tmux, Zellij and herdr.
+* **Terminals:** Ghostty, kitty, Alacritty, WezTerm, tmux, Zellij, herdr and the Herdr app.
 * **Editors:** Vim, nano, Helix, micro, VS Code, VSCodium, Cursor, Zed's keymap, IdeaVim and `~/.editorconfig`.
 * **Coding agents:** The instructions of Claude Code (`~/.claude/CLAUDE.md`), Codex, Gemini CLI and OpenCode, and the keybindings of Claude Code and Gemini CLI.
 * **Keyboard and windows:** AeroSpace, yabai, skhd, JankyBorders, Karabiner-Elements and espanso's `default.yml` and `base.yml`.

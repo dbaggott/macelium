@@ -34,6 +34,9 @@ Library/Application Support/com.mitchellh.ghostty/config	https://github.com/ghos
 .config/tmux/tmux.conf	https://github.com/tmux/tmux/blob/master/Makefile.am
 .config/zellij/config.kdl	https://github.com/zellij-org/zellij-org.github.io/blob/main/docs/src/configuration.md
 .config/herdr/config.toml	https://github.com/herdrdev/herdr/blob/v0.9.5/docs/next/website/src/content/docs/configuration.mdx
+.config/herdr-app/keys.json	https://github.com/herdrdev/herdr-app/blob/v0.1.21/defaults/AGENTS.md
+.config/herdr-app/settings.json	https://github.com/herdrdev/herdr-app/blob/v0.1.21/defaults/AGENTS.md
+.config/herdr-app/programs.json	https://github.com/herdrdev/herdr-app/blob/v0.1.21/defaults/AGENTS.md
 .config/starship.toml	https://starship.rs/config/
 .p10k.zsh	https://github.com/romkatv/powerlevel10k/blob/master/README.md
 .atuin/config.toml	https://github.com/atuinsh/atuin/blob/main/crates/atuin-common/src/dirs.rs

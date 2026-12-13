@@ -76,6 +76,7 @@ var lookedFor = []app{
 	{"tmux", plain(".tmux.conf", ".config/tmux/tmux.conf")},
 	{"Zellij", plain(".config/zellij/config.kdl")},
 	{"herdr", plain(".config/herdr/config.toml")},
+	{"Herdr app", plain(".config/herdr-app/keys.json", ".config/herdr-app/settings.json", ".config/herdr-app/programs.json")},
 	{"Starship", plain(".config/starship.toml")},
 	{"Powerlevel10k", plain(".p10k.zsh")},
 	{"Atuin", plain(".atuin/config.toml", ".config/atuin/config.toml")},
