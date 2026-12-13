@@ -17,6 +17,12 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.6.0 — 2026-12-13
+
+- macelium also looks for the settings files of herdr and lazydocker. After
+  upgrading, `diff` and the drift check's notification report those this Mac
+  has and the state repo lacks. `resolve` adds or ignores each.
+
 ## 2.5.0 — 2026-12-12
 
 - `resolve` now scans an edited dotfile you share from this Mac for secrets while you decide, as it already did a new one: its screen lists the lines this Mac's version adds that look like secrets, and sharing it then means including them, which the scan before committing takes without asking again. A chezmoi template, a merge of both sides' edits, and anything written after the go-ahead are still scanned only before committing.
