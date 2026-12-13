@@ -215,8 +215,10 @@ test_a3_one_choice_a_section_sets_up_a_new_mac_past_a_cask_that_fails() {
   assert_diff_clean
 }
 
-# Prints what the last run asked, from its first section to its end.
-asked() { sed -n '/^── Files ─/,/^No changes made/p' "$out"; }
+# Prints what the last run asked, from its first section to its end, without
+# the terminal's echo of the end-of-file run_tty sends after the answers, which
+# a run still busy a second after its last answer shows and one done doesn't.
+asked() { sed -n '/^── Files ─/,/^No changes made/p' "$out" | sed $'s/\\^D\b\b//g'; }
 
 test_a4_setup_and_resolve_ask_the_same() {
   first_mac
