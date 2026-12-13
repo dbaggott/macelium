@@ -292,6 +292,7 @@ func ansiQuote(s string) string {
 // diff's exit status.
 func (s *Session) Diff() int {
 	r := s.newRun()
+	r.argv = []string{"diff"}
 	r.watched = true
 	r.diffPreFlight()
 	r.connect(readOnlyConnection)

@@ -54,8 +54,9 @@ func (s *Session) Resolve() int {
 // that was set up, which setup's own offer covers, then offers a newer
 // macelium before acting on anything that could fail for want of one, then
 // needs the checkout this Mac is connected to, with a manifest this macelium
-// reads, and what this Mac ignores, readable. It deletes the history's old copies of
-// replaced files that are past keeping. Its result is the checkout.
+// reads, and what this Mac ignores, readable. It deletes the history's old
+// copies of replaced files that are past keeping. Its result is the
+// checkout.
 func (r *Run) resolvePreFlight() {
 	if !r.requireTerminal() {
 		return
@@ -167,10 +168,10 @@ const (
 // that and the connection is new, settles the changes never committed,
 // connects this Mac when the connection is new, settles the commits never
 // pushed and pulls those the checkout lacks, and offers to regenerate a stale
-// chezmoi config. On a
-// read-only connection it only fetches, settles nothing, fast-forwards the
-// checkout where it can, and warns of a stale chezmoi config. Its input is
-// the checkout, and its result that the checkout is current.
+// chezmoi config. On a read-only connection it only fetches, settles
+// nothing, fast-forwards the checkout where it can, and warns of a stale
+// chezmoi config. Its input is the checkout, and its result that the
+// checkout is current.
 func (r *Run) connect(c connection) {
 	if r.checkout == nil {
 		return

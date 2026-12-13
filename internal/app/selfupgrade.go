@@ -100,10 +100,10 @@ func (r *Run) offerNewer(argv ...string) selfAnswer {
 	return r.askSelfUpgrade(u, release, argv, "")
 }
 
-// diffSelfUpgrade is diff's self-upgrade, the first step of its PreFlight.
-// It reports whether diff stops.
+// diffSelfUpgrade is diff's self-upgrade, in its PreFlight once it has found
+// this Mac was set up. It reports whether diff stops.
 func (r *Run) diffSelfUpgrade() bool {
-	switch r.offerNewer("diff") {
+	switch r.offerNewer(r.argv...) {
 	case selfProceed:
 		return false
 	case selfExit:
@@ -166,9 +166,8 @@ func (r *Run) refuseContract(refusal string, newer bool) {
 	r.offerSelfUpgrade(refusal)
 }
 
-// offerSelfUpgrade is resolve's self-upgrade, the first step of its
-// PreFlight after the terminal check, and that of a command refusing a
-// contract. With
+// offerSelfUpgrade is resolve's self-upgrade, in its PreFlight once it has
+// found this Mac was set up, and that of a command refusing a contract. With
 // macelium outdated and not pinned, it asks whether to upgrade it, which
 // replaces this process with the upgraded macelium running the run's argv, to go on
 // without upgrading it, holding it back from this run's upgrades, or to

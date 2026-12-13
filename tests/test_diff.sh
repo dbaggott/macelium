@@ -121,6 +121,19 @@ test_diff_offers_the_self_upgrade_before_a_fetch_that_fails() {
   assert_compared_nothing
 }
 
+test_diff_upgrading_for_a_newer_pulled_contract_runs_diff_again() {
+  make_outdated_self
+  git clone -q "$sandbox/state.git" "$sandbox/other"
+  printf 'contract 4\n' >"$sandbox/other/macelium.conf"
+  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -am newer
+  git -C "$sandbox/other" push -q
+  run_tty "$down" --after "is written to contract 4" '' -- "$tool" diff
+  assert_status 0
+  assert_order "$out" "✔ Proceed without upgrading" "is written to contract 4" "Upgrade macelium"
+  assert_upgraded_and_execd diff
+  assert_compared_nothing
+}
+
 test_diff_continuing_without_the_self_upgrade_holds_macelium_back() {
   make_outdated_self_listed
   export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello'
