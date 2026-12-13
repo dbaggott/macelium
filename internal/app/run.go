@@ -48,6 +48,9 @@ type Run struct {
 	noSelfUpgrade bool
 	// selfCheck is the run's check for a newer macelium, once made.
 	selfCheck *selfCheck
+	// atExit is how the run ends when the operator exits at the
+	// self-upgrade's question, which is its command's to say.
+	atExit exitEnding
 	// driftCheckStarted is set once setup has started macelium's drift check.
 	driftCheckStarted bool
 	// machineRefusal is why the scheduled check's run can't read this Mac's own
@@ -101,7 +104,7 @@ const (
 )
 
 // newRun starts a run of the session's command.
-func (s *Session) newRun() *Run { return &Run{Session: s} }
+func (s *Session) newRun() *Run { return &Run{Session: s, atExit: noChangesMade} }
 
 // stopping reports whether the run has stopped.
 func (r *Run) stopping() bool { return r.stop != nil }

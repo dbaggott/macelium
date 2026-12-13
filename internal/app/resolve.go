@@ -50,13 +50,11 @@ func (s *Session) Resolve() int {
 	return r.finishResolve()
 }
 
-// resolvePreFlight is resolve's PreFlight: it needs a terminal and a Mac
-// that was set up, which setup's own offer covers, then offers a newer
-// macelium before acting on anything that could fail for want of one, then
-// needs the checkout this Mac is connected to, with a manifest this macelium
-// reads, and what this Mac ignores, readable. It deletes the history's old
-// copies of replaced files that are past keeping. Its result is the
-// checkout.
+// resolvePreFlight is resolve's PreFlight: it needs a terminal, the checkout
+// this Mac is connected to, with a manifest this macelium reads, offering a
+// newer macelium as it finds it (findAndOffer), and what this Mac ignores,
+// readable. It deletes the history's old copies of replaced files that are
+// past keeping. Its result is the checkout.
 func (r *Run) resolvePreFlight() {
 	if !r.requireTerminal() {
 		return
@@ -66,22 +64,7 @@ func (r *Run) resolvePreFlight() {
 	if from := r.upgradedFrom(); from != "" {
 		r.runHeader += ", upgraded from " + from
 	}
-	r.findCheckout()
-	if r.neverSetUp() {
-		r.refuseMissingCheckout()
-		return
-	}
-	// A manifest written to a newer contract is refused with an offer of
-	// its own, which offers no going on.
-	if !r.noSelfUpgrade && !r.newerContract && r.offerSelfUpgrade("") {
-		return
-	}
-	if r.manifestFailed {
-		r.refuseManifest()
-		return
-	}
-	if r.repo == "" {
-		r.refuseMissingCheckout()
+	if !r.findAndOffer(func() bool { return r.offerSelfUpgrade("") }) {
 		return
 	}
 	if !r.requireIgnored() {
@@ -94,6 +77,30 @@ func (r *Run) resolvePreFlight() {
 	}
 	checkout := r.repo
 	r.checkout = &checkout
+}
+
+// findAndOffer finds the checkout this Mac is connected to, and offers a
+// newer macelium through offer, which reports whether the run stops, before
+// it acts on anything that could fail for want of one. A Mac never set up
+// is refused with no offer, which setup makes, and a manifest written to a
+// newer contract with the contract's own offer, which offers no going on. It
+// reports whether the run goes on.
+func (r *Run) findAndOffer(offer func() bool) bool {
+	r.findCheckout()
+	switch {
+	case r.neverSetUp():
+		r.refuseMissingCheckout()
+		return false
+	case !r.noSelfUpgrade && !r.newerContract && offer():
+		return false
+	case r.manifestFailed:
+		r.refuseManifest()
+		return false
+	case r.repo == "":
+		r.refuseMissingCheckout()
+		return false
+	}
+	return true
 }
 
 // finishResolve is resolve's Finish: it ends the run from what each phase

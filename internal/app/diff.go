@@ -293,6 +293,7 @@ func ansiQuote(s string) string {
 func (s *Session) Diff() int {
 	r := s.newRun()
 	r.argv = []string{"diff"}
+	r.atExit = exitEnding{1, "Stopped before comparing this Mac with the state repo."}
 	r.watched = true
 	r.diffPreFlight()
 	r.connect(readOnlyConnection)
@@ -301,26 +302,12 @@ func (s *Session) Diff() int {
 	return r.finishDiff()
 }
 
-// diffPreFlight is diff's PreFlight: it needs a Mac that was set up, which
-// setup's own offer covers, then offers a newer macelium before acting on
-// anything that could fail for want of one, then needs the checkout this Mac
-// is connected to, with a manifest this macelium reads. Its result is the
-// checkout.
+// diffPreFlight is diff's PreFlight: the checkout this Mac is connected to,
+// with a manifest this macelium reads, offering a newer macelium as it finds
+// it (findAndOffer). Its result is the checkout.
 func (r *Run) diffPreFlight() {
-	r.findCheckout()
-	if r.neverSetUp() {
-		r.refuseMissingCheckout()
-		return
-	}
-	if r.diffSelfUpgrade() {
-		return
-	}
-	if r.manifestFailed {
-		r.refuse(r.repoDetail)
-		return
-	}
-	if r.repo == "" {
-		r.refuseMissingCheckout()
+	r.upgradedFrom()
+	if !r.findAndOffer(r.diffSelfUpgrade) {
 		return
 	}
 	checkout := r.repo

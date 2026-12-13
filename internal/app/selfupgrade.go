@@ -51,6 +51,24 @@ func (r *Run) checkSelf(u component.SelfUpgrader) (release component.Release, up
 	return release, updateFailed, err
 }
 
+// exitEnding is how a run ends when the operator exits at the
+// self-upgrade's question: its exit status and closing line.
+type exitEnding struct {
+	status int
+	line   string
+}
+
+// noChangesMade is the exit of a command that ends well having changed
+// nothing, as resolve and setup do.
+var noChangesMade = exitEnding{0, "No changes made."}
+
+// endAtExit ends the run as the operator exiting at the self-upgrade's
+// question ends it.
+func (r *Run) endAtExit() {
+	r.recordEnd("Outcome: no changes made.")
+	r.endWith(r.atExit.status, r.atExit.line)
+}
+
 // availableLine names the newer release, and the pin that holds macelium
 // back from it.
 func availableLine(r component.Release) string {
@@ -77,9 +95,9 @@ func (r *Run) upgradedFrom() string {
 // with macelium outdated and not pinned, and stdin and stdout a terminal, it
 // asks what resolve asks (askSelfUpgrade), argv the command to run again;
 // otherwise it names a newer macelium and goes on. A failed check warns and
-// goes on. After a self-upgrade it asks nothing.
+// goes on. A run that offers no upgrade asks nothing.
 func (r *Run) offerNewer(argv ...string) selfAnswer {
-	if r.upgradedFrom() != "" {
+	if r.noSelfUpgrade {
 		return selfProceed
 	}
 	u := r.selfUpgrader()
@@ -107,7 +125,8 @@ func (r *Run) diffSelfUpgrade() bool {
 	case selfProceed:
 		return false
 	case selfExit:
-		r.endWith(1, "Stopped before comparing this Mac with the state repo.")
+		r.endAtExit()
+		return true
 	}
 	r.stopWith(1)
 	return true
@@ -122,11 +141,12 @@ func (r *Run) setupSelfUpgrade() bool {
 		r.noSelfUpgrade = true
 		return false
 	}
+	r.upgradedFrom()
 	switch r.offerNewer(r.argv...) {
 	case selfProceed:
 		return false
 	case selfExit:
-		r.endWith(0, "No changes made.")
+		r.endAtExit()
 		return true
 	}
 	r.stopWith(1)
@@ -216,8 +236,7 @@ func (r *Run) offerSelfUpgrade(refusal string) bool {
 	case selfProceed:
 		return false
 	case selfExit:
-		r.recordEnd("Outcome: no changes made.")
-		r.endWith(0, "No changes made.")
+		r.endAtExit()
 		return true
 	}
 	r.stopWith(1)
