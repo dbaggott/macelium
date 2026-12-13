@@ -33,6 +33,7 @@ Library/Application Support/com.mitchellh.ghostty/config	https://github.com/ghos
 .tmux.conf	https://github.com/tmux/tmux/blob/master/Makefile.am
 .config/tmux/tmux.conf	https://github.com/tmux/tmux/blob/master/Makefile.am
 .config/zellij/config.kdl	https://github.com/zellij-org/zellij-org.github.io/blob/main/docs/src/configuration.md
+.config/herdr/config.toml	https://github.com/herdrdev/herdr/blob/v0.9.5/docs/next/website/src/content/docs/configuration.mdx
 .config/starship.toml	https://starship.rs/config/
 .p10k.zsh	https://github.com/romkatv/powerlevel10k/blob/master/README.md
 .atuin/config.toml	https://github.com/atuinsh/atuin/blob/main/crates/atuin-common/src/dirs.rs
@@ -41,6 +42,10 @@ Library/Application Support/com.mitchellh.ghostty/config	https://github.com/ghos
 .config/direnv/direnv.toml	https://github.com/direnv/direnv/blob/master/man/direnv.toml.1.md
 .config/direnv/direnvrc	https://github.com/direnv/direnv/blob/master/man/direnv-stdlib.1.md
 .config/btop/btop.conf	https://github.com/aristocratos/btop/blob/main/README.md
+Library/Application Support/lazydocker/config.yml	https://github.com/jesseduffield/lazydocker/blob/master/pkg/config/app_config.go
+Library/Application Support/jesseduffield/lazydocker/config.yml	https://github.com/jesseduffield/lazydocker/blob/master/docs/Config.md
+.config/lazydocker/config.yml	https://github.com/OpenPeeDeeP/xdg/blob/master/xdg.go
+.config/jesseduffield/lazydocker/config.yml	https://github.com/OpenPeeDeeP/xdg/blob/master/xdg.go
 .config/bat/config	https://github.com/sharkdp/bat/blob/master/src/bin/bat/directories.rs
 .config/fd/ignore	https://github.com/sharkdp/fd/blob/master/README.md
 .ripgreprc	https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md
