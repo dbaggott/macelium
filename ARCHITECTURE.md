@@ -64,7 +64,8 @@ and no stop recorded panics (`unexplained`), since Finish could not say why.
 
 `diff` writes none of the user's setup and files. It may fetch, fast-forward
 the checkout, and write macelium's own state, `.macelium/` in the state repo
-among it, committed and pushed. Other than in Homebrew's
+among it, committed and pushed, with, once, the user's `README.md`,
+`AGENTS.md` and `CLAUDE.md` that Tend adds (below). Other than in Homebrew's
 upgrades, it finds what `resolve` finds.
 
 `scheduled-check` (`Session.ScheduledCheck`), the background service's check,
@@ -90,7 +91,7 @@ phase's messages are recorded and not shown.
 |---|---|---|---|---|
 | PreFlight | the command line | the checkout (`diff`, `resolve`, the scheduled check), or `ready` (`setup`) | whether to upgrade macelium, first; for a state repo written to a newer contract, only whether to upgrade it | macelium, after its question; `resolve` prunes the history's old copies |
 | Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to pull, to regenerate a stale chezmoi config, to upgrade macelium to read a state repo the pull brought to a newer contract; on a read-only connection, only that upgrade, where the run offers one | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check; on a read-only connection, only the checkout's fast-forward |
-| Tend | `current` | none | nothing | `.macelium/` in the state repo, committed and pushed alone |
+| Tend | `current` | none | nothing | `.macelium/` in the state repo, and on its first run the user's `README.md`, `AGENTS.md` and `CLAUDE.md` where missing, committed and pushed alone |
 | Inspect | `current` | `checked` | nothing | nothing |
 | Compare | `checked` | `differences`, with the checks that failed | nothing | nothing |
 | Reconcile | `differences` | `decisions`, given the go-ahead where any is decided | a choice for each item, and the go-ahead | nothing |
@@ -121,10 +122,12 @@ keeps equal to what the running macelium writes, as it keeps its logs and
 caches. Tend is that upkeep: where `.macelium/`'s text, the version stamp
 aside, differs from this macelium's, it commits `.macelium/` alone and pushes
 it, the push bounded by a timeout, and undoes the commit when the push fails.
-It skips a development build, a `.macelium/` a newer macelium wrote, and a
-checkout whose state its commit could disturb: unpushed commits, behind its
+It skips a development build (one not built for a release), a `.macelium/`
+a newer macelium wrote or that holds a link, and a checkout whose state its
+commit could disturb: unpushed commits, behind its
 upstream, uncommitted changes to `.macelium/`, anything staged, or no author
-in the chezmoi data. Its first run in a repo also adds the user's
+in the chezmoi data. Its first run in a repo, the first whose history holds no `.macelium/`, also
+adds the user's
 `README.md`, `AGENTS.md` and `CLAUDE.md` where they are missing and chezmoi's
 source is not the checkout's root; macelium never writes them again. What it
 did is recorded for the step log and the drift log line (`tended=`), and a
@@ -169,7 +172,7 @@ Compare's own message, shown as it compares.
    purpose (the pull; on `setup`, connecting this Mac: chezmoi's config, the
    guard hooks and the drift check). Macelium's own state, its logs,
    the history's old copies, and `.macelium/` in the state repo, is outside
-   this. Reconcile and Apply are divided by
+   this, as are the user's files Tend first adds beside it. Reconcile and Apply are divided by
    the go-ahead.
 5. Apply pushes the state repo first, then changes this Mac. A push that
    fails changes nothing on this Mac.

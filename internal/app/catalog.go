@@ -558,9 +558,7 @@ func (r *Run) publishStateFiles(files map[string][]byte, change string, pushTime
 	if err != nil {
 		return failed(errors.Join(err, cs.Discard()), false)
 	}
-	if pushTimeout > 0 {
-		cs.BoundPush(pushTimeout)
-	}
+	cs.BoundPush(pushTimeout)
 	r.withSpinner("Pushing to "+r.stateRepoName(), func() { err = cs.Publish(nil) })
 	if err == nil {
 		r.recordPushed(cs.Root)

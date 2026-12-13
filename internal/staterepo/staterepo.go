@@ -86,8 +86,9 @@ type ChangeSet struct {
 }
 
 // BoundPush has Publish's push fail when it runs past timeout, or when git
-// would ask for credentials on the terminal, which no one may answer. The
-// push runs in its own process group, so that the timeout ends ssh too.
+// would ask for credentials on the terminal, which no one may answer; a
+// timeout of 0 leaves it unbounded. The push runs in its own process group,
+// so that the timeout ends ssh too.
 func (c *ChangeSet) BoundPush(timeout time.Duration) { c.pushTimeout = timeout }
 
 // Open checks the preconditions for a change set at root that will touch

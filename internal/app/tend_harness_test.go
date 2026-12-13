@@ -18,7 +18,7 @@ import (
 func tendSession(t *testing.T) (*Run, *bytes.Buffer, string) {
 	t.Helper()
 	was := releaseBuild
-	releaseBuild = func(version string) bool { return version != "dev" }
+	releaseBuild = func() bool { return true }
 	t.Cleanup(func() { releaseBuild = was })
 	r, out := harnessSession(t)
 	r.Version = "2.0.0"
@@ -67,7 +67,7 @@ func readFile(t *testing.T, path string) string {
 // tendRun runs Tend on the checkout as Connect left it, and returns what it did.
 func tendRun(t *testing.T, r *Run) string {
 	t.Helper()
-	run := r.Session.newRun()
+	run := r.newRun()
 	run.current = true
 	run.findCheckout()
 	run.tend()
@@ -184,7 +184,9 @@ func TestTendSkips(t *testing.T) {
 		name, want string
 		arrange    func(t *testing.T, r *Run, state string)
 	}{
-		{"a development build", "skipped:dev", func(t *testing.T, r *Run, state string) { r.Version = "dev" }},
+		{"a development build", "skipped:dev", func(t *testing.T, r *Run, state string) {
+			releaseBuild = func() bool { return false }
+		}},
 		{"a newer writer", "skipped:newer", func(t *testing.T, r *Run, state string) {
 			writeFile(t, filepath.Join(state, ".macelium/README.md"), "> Written by macelium 3.0.0, which keeps this file up to date.\n")
 			commitAll(t, state, "newer")
@@ -200,6 +202,23 @@ func TestTendSkips(t *testing.T) {
 		{"something staged", "skipped:staged", func(t *testing.T, r *Run, state string) {
 			writeFile(t, filepath.Join(state, "Brewfile"), "brew \"wget\"\n")
 			gitIn(t, state, "add", "Brewfile")
+		}},
+		{"a link in .macelium", "skipped:not-a-file", func(t *testing.T, r *Run, state string) {
+			target := filepath.Join(t.TempDir(), "outside")
+			writeFile(t, target, "mine\n")
+			if err := os.MkdirAll(filepath.Join(state, maceliumDir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Join(state, maceliumDir, "AGENTS.md")); err != nil {
+				t.Fatal(err)
+			}
+			commitAll(t, state, "link")
+			gitIn(t, state, "push", "-q")
+			t.Cleanup(func() {
+				if got := readFile(t, target); got != "mine\n" {
+					t.Errorf("wrote through the link: %q", got)
+				}
+			})
 		}},
 		{"no author", "skipped:no-author", func(t *testing.T, r *Run, state string) {
 			t.Setenv("STUB_CHEZMOI_DATA", `{}`)
@@ -283,5 +302,31 @@ func TestATendThatFailsLeavesTheScheduledCheckAsItWas(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), " tended=failed notified=yes") {
 		t.Errorf("log line:\n%s", out)
+	}
+}
+
+// Whether Tend has run before is the repo's history, not what the checkout
+// holds: a .macelium/ left empty doesn't count, and one deleted doesn't
+// bring back the user's files.
+func TestTendSeedsTheUserFilesOnlyWhereItNeverCommitted(t *testing.T) {
+	r, out, state := tendSession(t)
+	if err := os.MkdirAll(filepath.Join(state, maceliumDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := tendRun(t, r); got != "tended" {
+		t.Fatalf("tended %q\n%s", got, out)
+	}
+	if _, err := os.Stat(filepath.Join(state, "README.md")); err != nil {
+		t.Errorf("README.md not added with an empty .macelium left in the checkout: %v", err)
+	}
+
+	gitIn(t, state, "rm", "-q", "-r", maceliumDir, "README.md")
+	commitAll(t, state, "removed")
+	gitIn(t, state, "push", "-q")
+	if got := tendRun(t, r); got != "tended" {
+		t.Fatalf("tended %q\n%s", got, out)
+	}
+	if _, err := os.Stat(filepath.Join(state, "README.md")); !os.IsNotExist(err) {
+		t.Errorf("README.md added again: %v", err)
 	}
 }

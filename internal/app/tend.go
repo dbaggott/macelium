@@ -47,9 +47,14 @@ var stamped = regexp.MustCompile(`(Written by macelium |github\.com/dbaggott/mac
 // stampLine matches the first line's stamp, the version it names.
 var stampLine = regexp.MustCompile(`\A> Written by macelium ([^,\s]+)`)
 
-// releaseBuild reports whether version is a release's. Tend writes nothing
-// for a development build, so that one never writes a real state repo.
-var releaseBuild = func(version string) bool { return version != "dev" }
+// release is "true" in a release's build, which .goreleaser.yaml sets; a
+// build from a checkout, whatever version it names, is a development build.
+var release string
+
+// releaseBuild reports whether this is a release's build. Tend writes
+// nothing for a development build, so that a build of unreleased text never
+// writes a real state repo.
+var releaseBuild = func() bool { return release == "true" }
 
 // tendPushTimeout bounds Tend's push.
 var tendPushTimeout = 30 * time.Second
@@ -142,21 +147,26 @@ func (r *Run) tendFailed(err error, printed, what string) {
 // tendFiles returns the files Tend writes, by path in the state repo, or
 // why it writes none.
 func (r *Run) tendFiles() (files map[string][]byte, skipped string) {
-	if !releaseBuild(r.Version) {
+	if !releaseBuild() {
 		return nil, "dev"
 	}
-	_, err := os.Stat(filepath.Join(r.repo, maceliumDir))
-	first := errors.Is(err, os.ErrNotExist)
+	if info, err := os.Lstat(filepath.Join(r.repo, maceliumDir)); err == nil && !info.IsDir() {
+		return nil, "not-a-folder"
+	}
 	files = map[string][]byte{}
 	for _, name := range generatedDocs {
 		rel := filepath.Join(maceliumDir, name)
 		want := generatedDoc(name, r.Version)
-		have, err := os.ReadFile(filepath.Join(r.repo, rel))
-		switch {
-		case errors.Is(err, os.ErrNotExist):
+		path := filepath.Join(r.repo, rel)
+		// What it writes through must be a file of the checkout's own.
+		if info, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			files[rel] = []byte(want)
 			continue
-		case err != nil:
+		} else if err != nil || !info.Mode().IsRegular() {
+			return nil, "not-a-file"
+		}
+		have, err := os.ReadFile(path)
+		if err != nil {
 			return nil, "unreadable"
 		}
 		// A stamp that doesn't parse is older.
@@ -173,7 +183,7 @@ func (r *Run) tendFiles() (files map[string][]byte, skipped string) {
 	if reason := r.cannotTend(); reason != "" {
 		return nil, reason
 	}
-	if first && filepath.Clean(dotfiles.SourceDir(r.repo)) != filepath.Clean(r.repo) {
+	if r.firstTend() && filepath.Clean(dotfiles.SourceDir(r.repo)) != filepath.Clean(r.repo) {
 		for _, rel := range userDocs {
 			if r.missing(rel) {
 				files[rel] = []byte(stateDoc(rel))
@@ -214,6 +224,13 @@ func (r *Run) cannotTend() string {
 		return "no-author"
 	}
 	return ""
+}
+
+// firstTend reports whether no commit of the checkout has ever held
+// .macelium/, so that Tend has never written it there.
+func (r *Run) firstTend() bool {
+	out, status := run.Output("git", "-C", r.repo, "rev-list", "-1", "HEAD", "--", maceliumDir)
+	return status == 0 && out == ""
 }
 
 // missing reports whether the state repo lacks the file at rel, relative to

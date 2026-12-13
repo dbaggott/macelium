@@ -64,11 +64,10 @@ func init() {
 	}
 }
 
-// The test build is a development build to Tend, which writes nothing,
-// unless MACELIUM_HARNESS_TEND is set.
+// The test build is a release's to Tend with MACELIUM_HARNESS_TEND set.
 func init() {
-	if os.Getenv("MACELIUM_HARNESS_TEND") == "" {
-		releaseBuild = func(string) bool { return false }
+	if os.Getenv("MACELIUM_HARNESS_TEND") != "" {
+		releaseBuild = func() bool { return true }
 	}
 }
 
