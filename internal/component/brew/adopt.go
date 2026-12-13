@@ -279,6 +279,9 @@ func (c *Component) notShared(env *component.Env, shared string, decisions []com
 // Adopt writes the state repo's Brewfile under w's root: it deletes the line
 // of an item to remove, appends one for an item to add, and rewrites the
 // option of an entry this Mac does not have as declared to say what it has.
+// It refuses to remove an entry it can't delete the line of, or that the
+// Brewfile still lists once it has, and removes none the Brewfile no longer
+// lists, as after an edit by hand.
 func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	rel, err := brewfilePath(env)
 	if err != nil {
@@ -305,7 +308,11 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 			did, why := true, ""
 			if edit, edits := c.edits[d.Key]; d.Outcome.Repo == component.RepoRemove {
 				e := b.spelled(entryRef{word, name}, c.spellings[d.Compared.ID])
-				why = b.remove(e.word, e.name)
+				if !stillLists(b.String(), e) {
+					did = false
+				} else if why = b.remove(e.word, e.name); why == "" && stillLists(b.String(), e) {
+					why = e.word + ` "` + e.name + `" is still listed another way, such as a second line, a loop or a file it reads`
+				}
 			} else if edits {
 				did, why = b.edit(word, name, edit)
 			} else {
@@ -325,4 +332,11 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 		return []string{rel}, os.WriteFile(path, []byte(b.String()), 0o644)
 	})
 	return refused, err
+}
+
+// stillLists reports whether a Brewfile's text may still list an entry: a
+// line starts it, or Ruby may bring it in.
+func stillLists(text string, e entryRef) bool {
+	_, err := leaveIgnored(text, "", []entryRef{e}, true)
+	return err != nil || mentions(text, e)
 }

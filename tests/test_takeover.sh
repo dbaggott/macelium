@@ -35,11 +35,10 @@ listed_in() {
   export STUB_BREW_UNLISTED=wget
 }
 
-# Checks that the other packages, Brewfile.local and the uninstall ran, with
-# the cask in neither brew bundle.
+# Checks that the uninstall ran, and that no brew bundle read the cask or
+# the packages nobody decided.
 assert_rest_ran() {
-  [[ $(brew_bundle_stdin 1) == 'brew "hello"' ]] || fail "shared bundle: $(brew_bundle_stdin 1)"
-  [[ $(brew_bundle_stdin 2) == 'brew "jq"' ]] || fail "local bundle: $(brew_bundle_stdin 2)"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
   assert_contains "$STUB_LOG" "brew uninstall wget"
   assert_not_contains "$out" "Warning:"
 }
@@ -156,7 +155,8 @@ test_takeover_skip_of_a_line_in_a_ruby_list_leaves_the_rest_to_run() {
   export STUB_BREW_UNLISTED=wget
   run_tty u s y -- "$harness" resolve
   assert_status 0
-  assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_CASK_SKIP=example-app" "brew uninstall wget"
+  assert_contains "$STUB_LOG" "brew uninstall wget"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
   assert_not_contains "$out" "Warning:"
 }
 
@@ -208,7 +208,7 @@ test_takeover_adopts_an_equal_version_without_asking() {
   assert_not_contains "$out" "can't take over"
   assert_contains "$STUB_LOG" "brew install --cask --adopt example-app"
   assert_not_contains "$STUB_LOG" "--force"
-  [[ $(brew_bundle_stdin 1) == 'brew "hello"' ]] || fail "shared bundle: $(brew_bundle_stdin 1)"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
   assert_not_contains "$out" "Warning:"
 }
 
@@ -218,7 +218,7 @@ test_takeover_shows_the_caveats_of_the_cask_it_adopts() {
   export STUB_BREW_CAVEATS='example-app Restart your Mac.'
   run_tty s r y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "==> brew install --cask --adopt example-app" "Caveats for example-app:" "  Restart your Mac." "==> brew bundle"
+  assert_order "$out" "==> brew install --cask --adopt example-app" "Caveats for example-app:" "  Restart your Mac."
 }
 
 # Takes the answers after the go-ahead, for an adoption Homebrew refuses with
@@ -239,7 +239,8 @@ takeover_refused() {
 test_takeover_refused_then_replaced() {
   takeover_refused r
   assert_status 0
-  assert_order "$STUB_LOG" "brew install --cask --adopt example-app" "brew install --cask --force example-app" "brew bundle --file=-"
+  assert_order "$STUB_LOG" "brew install --cask --adopt example-app" "brew install --cask --force example-app"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_takeover_refused_then_kept() {
@@ -286,7 +287,7 @@ test_takeover_of_a_taps_cask() {
   run_tty r y -- "$harness" resolve
   assert_status 0
   assert_contains "$STUB_LOG" "brew install --cask --force me/tap/example-app"
-  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_CASK_SKIP=example-app"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_takeover_leaves_a_cask_that_updates_itself_to_brew_bundle() {

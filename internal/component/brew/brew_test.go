@@ -105,12 +105,11 @@ func TestPrepareRestoreSkipsTheUpgradesHeldBack(t *testing.T) {
 			t.Setenv(v, "")
 			_ = os.Unsetenv(v)
 		}
-		c := &Component{}
-		c.outdated.Found([]component.Item{{Summary: "Formula jq"}})
-		c.HoldBack([]component.Item{
-			{Summary: "Formula someone/tap/hello"}, {Summary: "Cask zen"}, {Summary: "npm Package left-pad"},
-		})
-		c.PrepareRestore(upgrade)
+		upgrades := []component.Decision{{Item: component.Item{Summary: "Formula jq"}, Run: upgrade}}
+		for _, held := range []string{"Formula someone/tap/hello", "Cask zen", "npm Package left-pad"} {
+			upgrades = append(upgrades, component.Decision{Item: component.Item{Summary: held}})
+		}
+		new(Component).PrepareRestore(upgrades)
 		brews, casks, noUpgrade := os.Getenv("HOMEBREW_BUNDLE_BREW_SKIP"), os.Getenv("HOMEBREW_BUNDLE_CASK_SKIP"), os.Getenv("HOMEBREW_BUNDLE_NO_UPGRADE")
 		if upgrade && (brews != "someone/tap/hello" || casks != "zen" || noUpgrade != "") {
 			t.Errorf("upgrading: brew skip %q, cask skip %q, no upgrade %q", brews, casks, noUpgrade)

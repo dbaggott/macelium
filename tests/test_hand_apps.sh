@@ -151,7 +151,8 @@ test_hand_apps_added_to_this_mac_are_taken_over_and_stay_out_of_the_state_repo()
   hand_app "Example App" com.example.app 2.0
   run_tty l y -- "$tool" resolve
   assert_status 0
-  assert_order "$STUB_LOG" "skips casks: example-app" "brew install --cask --adopt example-app"
+  assert_contains "$STUB_LOG" "brew install --cask --adopt example-app"
+  assert_not_contains "$STUB_LOG" "skips casks:"
   [[ $(cat "$(local_brewfile)") == 'cask "example-app"' && $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "listed elsewhere"
   assert_diff_clean
 }
@@ -427,7 +428,7 @@ test_hand_apps_a_failed_take_over_leaves_the_rest_to_run() {
   export HOMEBREW_REFUSES="--force"
   run_tty l l r y -- "$tool" resolve
   assert_status 1
-  assert_order "$STUB_LOG" "brew bundle --file=-" "brew install --cask --force example-app" "brew install --cask --adopt second" "mise -C"
+  assert_order "$STUB_LOG" "brew install --cask --force example-app" "brew install --cask --adopt second"
   assert_contains "$out" "── Failed (1)"
 }
 

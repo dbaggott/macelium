@@ -398,8 +398,10 @@ func Indent(s string) string {
 
 // Restorer is a component that changes this Mac: it carries out decisions that
 // have this Mac follow the state repo, removing an item the repo does not have
-// (Decision.Removes), or go back to its recorded version, and runs jobs. resolve
-// runs each restorer in registry order. A restore goes on past what fails,
+// (Decision.Removes), or go back to its recorded version, and runs jobs and
+// the upgrades decided to run. It changes nothing those decisions do not
+// call for. resolve runs each restorer in registry order, after writing
+// this Mac's files. A restore goes on past what fails,
 // recording each failure and what it did not run for one, or returning an
 // error for resolve to record.
 type Restorer interface {
@@ -506,13 +508,14 @@ type Refusal struct {
 	Path, Why string
 }
 
-// SkipChecker is a component whose restore of some items would still change
-// others. CannotSkip returns a refusal for each of items, those
-// not to restore, that it would change: Path is the file to edit
-// so it would not, relative to the checkout for a file of the state repo
-// and absolute for this Mac's own, or "" when no edit can.
-type SkipChecker interface {
-	CannotSkip(env *Env, items []Item) []Refusal
+// RestoreChecker is a component that can't carry out some decisions on
+// their own, without changing what was not decided. CannotRestore returns a
+// refusal for each of decisions, those that restore an item or run an
+// upgrade, that it can't: Path is the file to edit so it could, relative to
+// the checkout for a file of the state repo and absolute for this Mac's own,
+// or "" when no edit can.
+type RestoreChecker interface {
+	CannotRestore(env *Env, decisions []Decision) []Refusal
 }
 
 // Withholder is a component whose restore could change items left undecided
@@ -522,22 +525,17 @@ type Withholder interface {
 	Withhold(items []Item)
 }
 
-// Preparer is a component with something to set before any restore runs:
-// upgrade is whether the restores may upgrade what is installed.
+// Preparer is a component with something to set before any restore runs,
+// a state repo's chezmoi scripts included: upgrades are its upgrades, each
+// decided to run or held back.
 type Preparer interface {
-	PrepareRestore(upgrade bool)
+	PrepareRestore(upgrades []Decision)
 }
 
 // UpgradeHolder is a component some of whose upgrades resolve can hold back
-// while it runs the rest. HoldBack keeps items, upgrades the component
-// found, out of this run's restores, a state repo's chezmoi script that
-// runs brew bundle included; CanHoldBack reports whether it can for item.
-// UpgradedAnyway returns those of held that running the upgrades of
-// upgrading makes anyway, which HoldBack does not stop, or an error when it
-// can't tell.
+// while it runs the rest. UpgradedAnyway returns those of held that running
+// the upgrades of upgrading makes anyway, or an error when it can't tell.
 type UpgradeHolder interface {
-	CanHoldBack(item Item) bool
-	HoldBack(items []Item)
 	UpgradedAnyway(upgrading, held []Item) ([]Item, error)
 }
 

@@ -9,23 +9,25 @@ test_resolve_runs_steps_in_order() {
     apps/one/after-apply $'echo "hook one ran" >>"$STUB_LOG"\n'
   mkdir -p "$HOME/.config/macelium"
   echo 'brew "tree"' >"$HOME/.config/macelium/Brewfile.local"
-  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r r r y -- "$tool" resolve
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_MISSING=$'Formula hello\nFormula tree'
+  run_tty r r o r r y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Changes applied"
   assert_order "$STUB_LOG" \
     "chezmoi apply --force" \
     "brew bundle --file=-" \
-    "mise -C $HOME install" \
     "defaults write com.example.macelium-test greeting -string hello" \
     "hook one ran"
   # The Brewfile.local step reads it on stdin too, after the shared step and
-  # before mise install.
+  # before the settings.
   local steps
   steps=$(grep -nxF "brew bundle --file=-" "$STUB_LOG" | cut -d : -f 1)
-  [[ $(wc -l <<<"$steps") -eq 2 && $(tail -n 1 <<<"$steps") -lt $(grep -nF "mise -C $HOME install" "$STUB_LOG" | cut -d : -f 1) ]] ||
-    fail "not two brew bundle steps before mise install"
+  [[ $(wc -l <<<"$steps") -eq 2 && $(tail -n 1 <<<"$steps") -lt $(grep -nF "defaults write" "$STUB_LOG" | cut -d : -f 1) ]] ||
+    fail "not two brew bundle steps before the settings"
+  [[ $(brew_bundle_stdin 1) == 'brew "hello"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
   [[ $(brew_bundle_stdin 2) == 'brew "tree"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
+  # No mise item was decided and no mise config written.
+  assert_not_contains "$STUB_LOG" "mise -C $HOME install"
 }
 
 # resolve's brew bundle and mise install steps run as logged steps: their
@@ -36,23 +38,23 @@ resolve_log_path() {
   echo "$HOME/Library/Logs/macelium/resolve.log"
 }
 
-test_resolve_logs_its_brew_bundle_and_mise_install_steps() {
+test_resolve_logs_its_brew_bundle_steps() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_OUTPUT=$'Using hello\nInstalling tree\nUpgrading wget\nTapping some/tap\nDownloading tree.tar.gz'
-  run_tty r y -- "$tool" resolve
+  export STUB_BREW_MISSING='Formula hello'
+  run_tty r r y -- "$tool" resolve
   assert_status 0
   local log
   log=$(resolve_log_path)
   assert_contains "$out" "==> brew bundle, the state repo's Brewfile (output in $log)"
-  assert_contains "$out" "==> mise install (output in $log)"
   assert_contains "$out" "Installing tree"
   assert_contains "$out" "Upgrading wget"
   assert_contains "$out" "Tapping some/tap"
   assert_not_contains "$out" "Using hello"
   assert_not_contains "$out" "Downloading tree.tar.gz"
-  assert_contains "$log" "brew bundle --file=-"
-  assert_contains "$log" "mise -C $HOME install"
+  # The steps' output stays between the lines resolve records.
+  assert_order "$log" "Go ahead? yes" "brew bundle --file=-" "Outcome: Changes applied"
   assert_contains "$log" "Using hello"
   assert_contains "$log" "Downloading tree.tar.gz"
   assert_contains "$log" "Installing tree"
@@ -62,10 +64,10 @@ test_resolve_logs_its_brew_bundle_and_mise_install_steps() {
 test_resolve_goes_on_past_a_brew_bundle_that_fails() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  export STUB_BREW_BUNDLE_FAILS=1
-  run_tty r y -- "$tool" resolve
+  export STUB_BREW_BUNDLE_FAILS=1 STUB_BREW_MISSING='Formula hello'
+  run_tty r r y -- "$tool" resolve
   assert_status 1
-  assert_order "$out" "Failed, exit status 1:" "Error: the bundle failed" "==> mise install" "── Failed (1)" \
+  assert_order "$out" "Failed, exit status 1:" "Error: the bundle failed" "── Failed (1)" \
     "brew bundle, the state repo's Brewfile: the bundle failed" "Everything else is done. Run \`macelium resolve\` to try again."
   assert_contains "$(resolve_log_path)" "Error: the bundle failed"
   assert_not_contains "$out" "Changes applied"
@@ -79,7 +81,8 @@ test_resolve_shows_the_caveats_of_what_brew_bundle_installed() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_OUTPUT=$'Installing hello\nInstalling x\nInstalling me.ext'
   export STUB_BREW_CAVEATS=$'hello Add hello to your PATH.\nme/tap/x Restart your Mac.'
-  run_tty r y -- "$tool" resolve
+  export STUB_BREW_MISSING=$'Formula hello\nCask me/tap/x\nVSCode Extension me.ext'
+  run_tty r r y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Installing x" "Caveats for hello:" "  Add hello to your PATH." "Caveats for x:" "  Restart your Mac." "Changes applied"
   assert_contains "$(resolve_log_path)" "Caveats for hello:"
@@ -94,8 +97,8 @@ test_resolve_shows_the_caveats_of_what_a_failed_brew_bundle_installed() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_OUTPUT=$'Installing hello\nInstalling tree\nInstalling tree has failed!'
   export STUB_BREW_BUNDLE_FAILS=1
-  export STUB_BREW_CAVEATS=$'hello Add hello to your PATH.\ntree Plant tree.'
-  run_tty r y -- "$tool" resolve
+  export STUB_BREW_CAVEATS=$'hello Add hello to your PATH.\ntree Plant tree.' STUB_BREW_MISSING=$'Formula hello\nFormula tree'
+  run_tty r r y -- "$tool" resolve
   assert_status 1
   assert_order "$out" "Caveats for hello:" "  Add hello to your PATH." "Failed, exit status 1:"
   assert_not_contains "$out" "Plant tree."
@@ -119,8 +122,8 @@ test_resolve_warns_once_when_it_cannot_read_the_caveats() {
   echo 'brew "tree"' >"$HOME/.config/macelium/Brewfile.local"
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_OUTPUT=$'Installing hello\nInstalling tree'
-  export STUB_BREW_INFO_ERROR='no network'
-  run_tty r y -- "$tool" resolve
+  export STUB_BREW_INFO_ERROR='no network' STUB_BREW_MISSING=$'Formula hello\nFormula tree'
+  run_tty r r o y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Changes applied"
   [[ $(grep -cF "⚠ macelium couldn't read the caveats" "$out") -eq 1 ]] || fail "not shown once"
@@ -132,8 +135,8 @@ test_resolve_says_what_to_do_when_macos_refuses_a_cask_upgrade() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_OUTPUT="chown: /Applications/Shottr.app/Contents: Operation not permitted
 Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app'."
-  export STUB_BREW_BUNDLE_FAILS=1
-  run_tty r y -- "$tool" resolve
+  export STUB_BREW_BUNDLE_FAILS=1 STUB_BREW_OUTDATED='Cask shottr'
+  run_tty r u y -- "$tool" resolve
   assert_status 1
   assert_order "$out" "Error: the bundle failed" "App Management (System Settings → Privacy & Security → App Management)" \
     "mv /opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app ~/.Trash/" "── Failed (1)"
@@ -449,7 +452,7 @@ test_resolve_declining_the_upgrades_still_applies_the_rest_without_upgrading() {
     "❯ Upgrade all 2  u" "✔ Skip for now" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Changes applied"
   assert_not_contains "$out" "Upgrade 2"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
-  assert_order "$STUB_LOG" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_resolve_running_the_upgrades_lets_brew_bundle_upgrade() {
@@ -552,7 +555,7 @@ test_resolve_choosing_no_upgrade_upgrades_none() {
   assert_order "$out" "✔ 0 of 2 checked" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Changes applied"
   assert_not_contains "$out" "Hold back"
   assert_not_contains "$STUB_LOG" "--dry-run"
-  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
   assert_order "$(resolve_log_path)" "Homebrew upgrades (2): Decide each" "brew brew:formula:hello" "Hold back:" "  brew brew:formula:hello" "  brew brew:formula:jq"
   assert_not_contains "$(resolve_log_path)" "Upgrade:"
 }
@@ -564,7 +567,7 @@ test_resolve_asks_about_one_upgrade_without_a_checklist_and_skipping_holds_it_ba
   assert_status 0
   assert_order "$out" "── Homebrew upgrades (1)" "Upgrade it  u" "Skip for now  s" "✔ Skip for now" "Changes applied"
   assert_not_contains "$out" "Decide each"
-  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE=1"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 # With no upgrade it can hold back, resolve offers no checklist.
@@ -602,14 +605,14 @@ test_resolve_holds_back_unchecked_upgrades_from_a_chezmoi_scripts_brew_bundle() 
 
 # An upgrade of a kind brew bundle has no skip list for stays checked, and
 # runs whenever any upgrade does.
-test_resolve_keeps_an_upgrade_it_cannot_hold_back_checked() {
+test_resolve_holds_back_an_upgrade_brew_bundle_has_no_skip_list_for() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nnpm "left-pad"\n'
   export STUB_BREW_OUTDATED=$'Formula hello\nnpm Package left-pad'
-  run_tty e n '' y -- "$tool" resolve
+  run_tty e n ' ' '' y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "[x] hello" "[x] left-pad   (can't hold back)" "[ ] hello" "[x] left-pad   (can't hold back)" "✔ 1 of 2 checked" \
-    "Upgrade 1" "left-pad" "Hold back 1" "hello" "Changes applied"
-  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=hello"
+  assert_order "$out" "[x] hello" "[x] left-pad" "✔ 1 of 2 checked" "Upgrade 1" "hello" "Hold back 1" "left-pad" "Changes applied"
+  assert_not_contains "$out" "can't hold back"
+  [[ $(brew_bundle_stdin 1) == 'brew "hello"' ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
 

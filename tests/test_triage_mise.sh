@@ -487,3 +487,16 @@ test_triage_mise_leaves_a_projects_own_file() {
   assert_local $'[tools]\nlua = "5.1"'
   [[ $(cat .tool-versions) == "node 20" ]] || fail ".tool-versions: $(cat .tool-versions)"
 }
+
+# A config the run writes, which mise's check could not see, has what it newly
+# requests installed, though no mise item was decided.
+test_triage_mise_installs_what_a_config_written_in_the_run_newly_requests() {
+  runtimes dot_config/mise/config.toml $'[tools]\ngo = "1.23"\n'
+  installed_tool go 1.23
+  printf '[tools]\ngo = "1.23"\nzig = "0.9"\n' >"$(shared_source)"
+  git -C "$state" commit -qam "zig" && git -C "$state" push -q 2>/dev/null
+  export STUB_CHEZMOI_STATUS=' M .config/mise/config.toml'$'\n'
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_installs "zig@0.9"
+}

@@ -137,7 +137,9 @@ test_resolve_uninstalls_an_extension_with_the_editor_it_was_listed_from() {
   mv "$sandbox/bin/code" "$sandbox/new-code"
   # The stub's brew bundle runs it from here on.
   sed -i '' "s|^echo \"brew |[[ \"\$*\" != \"bundle --file=-\" ]] \|\| cp \"$sandbox/new-code\" \"$sandbox/bin/code\"; &|" "$sandbox/bin/brew"
-  run_tty u y -- "$tool" resolve
+  # Something to install, so that brew bundle runs.
+  export STUB_BREW_MISSING='Formula hello'
+  run_tty u r y -- "$tool" resolve
   assert_status 0
   [[ -x $sandbox/bin/code ]] || fail "brew bundle put no code on PATH"
   assert_contains "$STUB_LOG" "cursor --uninstall-extension me.extension"
@@ -199,7 +201,8 @@ test_adding_an_app_goes_on_and_exits_1_when_mas_cannot_be_installed() {
   export STUB_BREW_INSTALL_FAILS=mas
   run_tty e ljs y -- "$tool" resolve
   assert_status 1
-  assert_order "$out" "==> brew bundle, the state repo's Brewfile" "==> brew install mas" "==> mise install" "── Failed (1)"
+  assert_order "$out" "==> brew install mas" "── Failed (1)"
+  assert_not_contains "$out" "==> brew bundle"
   assert_contains "$out" "without mas, the next diff reports the App Store apps as missing"
 }
 
@@ -225,7 +228,7 @@ test_a_missing_app_and_extension_are_recorded_as_ignored() {
   assert_order "$out" "Install both  r" "Ignore both on this Mac  i" "✔ 2 ignore" "── Ready to apply" "Ignore on this Mac"
   [[ $(cat "$HOME/.config/macelium/ignored") == $'mas:Example App\tApp Store app Example App\nvscode:Me.Extension\tVS Code extension Me.Extension' ]] ||
     fail "ignored: $(cat "$HOME/.config/macelium/ignored")"
-  [[ $(brew_bundle_stdin 1) == 'brew "hello"' ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_a_missing_app_and_extension_are_removed_from_the_state_repo() {
@@ -242,6 +245,6 @@ test_a_missing_app_and_extension_are_removed_from_brewfile_local() {
 
 test_a_missing_app_is_restored_and_a_skipped_extension_left_out() {
   resolve_missing e rjs y
-  [[ $(brew_bundle_stdin 1) == $'brew "hello"\nmas "Example App", id: 1234567' ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
+  [[ $(brew_bundle_stdin 1) == 'mas "Example App", id: 1234567' ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
 }
 

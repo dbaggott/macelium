@@ -97,7 +97,9 @@ test_adding_an_entry_to_brewfile_local_deletes_its_taps_record() {
   run_tty l y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$(record)") == $'brew:wget\tx' ]] || fail "ignored: $(cat "$(record)")"
-  [[ $(brew_bundle_stdin 2) == $'tap "some/tap"\nbrew "some/tap/tool", trusted: true' ]] || fail "brew bundle read: $(brew_bundle_stdin 2)"
+  [[ $(cat "$HOME/.config/macelium/Brewfile.local") == $'tap "some/tap"\nbrew "some/tap/tool", trusted: true' ]] ||
+    fail "Brewfile.local: $(cat "$HOME/.config/macelium/Brewfile.local")"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_an_unreadable_record_stops_resolve_and_setup_and_fails_diff() {

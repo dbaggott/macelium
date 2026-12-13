@@ -70,14 +70,13 @@ test_an_ignored_entry_is_left_out_of_the_checks_and_the_install() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty r y -- "$tool" resolve
   assert_status 0
-  local call read
-  for call in "bundle check --no-upgrade --verbose --file=-" "bundle --file=-"; do
-    read=$(brew_stdin_of "$call")
-    [[ $read == *'brew "hello"'* && $read == *'tap "some/tap"'* ]] || fail "brew $call did not read the rest of the Brewfile: $read"
-    [[ $read != *firefox* && $read != *wget* ]] || fail "brew $call read an ignored entry: $read"
-  done
-  [[ $(brew_stdin_of "bundle check --no-upgrade --verbose --file=-") == *'brew "tree"'* ]] || fail "the check did not read Brewfile.local"
-  [[ $(brew_bundle_stdin 2) == 'brew "tree"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
+  local read
+  read=$(brew_stdin_of "bundle check --no-upgrade --verbose --file=-")
+  [[ $read == *'brew "hello"'* && $read == *'tap "some/tap"'* ]] || fail "the check did not read the rest of the Brewfile: $read"
+  [[ $read != *firefox* && $read != *wget* ]] || fail "the check read an ignored entry: $read"
+  [[ $read == *'brew "tree"'* ]] || fail "the check did not read Brewfile.local"
+  # Nothing Homebrew has was decided, so nothing ran brew bundle.
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_an_ignored_entry_that_cannot_be_left_out_is_a_diff_error() {

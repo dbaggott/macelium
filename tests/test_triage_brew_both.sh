@@ -55,7 +55,7 @@ test_triage_brew_reads_only_the_local_entry_of_a_replaced_one() {
   run_tty r y -- "$tool" resolve
   assert_status 0
   [[ $(brew_bundle_stdin 1) == 'brew "jq"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
-  [[ $(brew_bundle_stdin 2) == $'# Mine\nbrew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
+  assert_not_contains "$out" "brew bundle, this machine's Brewfile.local"
 }
 
 test_triage_brew_shows_the_three_values_of_a_replaced_entry() {
@@ -108,8 +108,9 @@ test_triage_brew_restores_a_replaced_entrys_local_value() {
   replaced
   run_tty o y -- "$tool" resolve
   assert_status 0
-  [[ $(brew_bundle_stdin 1) == 'brew "jq"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
-  [[ $(brew_bundle_stdin 2) == $'# Mine\nbrew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
+  assert_order "$out" "brew bundle, this machine's Brewfile.local"
+  assert_not_contains "$out" "brew bundle, the state repo's Brewfile"
+  [[ $(brew_bundle_stdin 1) == 'brew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 1)"
 }
 
 test_triage_brew_restores_a_replaced_entrys_shared_value_and_removes_the_local_value() {
@@ -117,7 +118,7 @@ test_triage_brew_restores_a_replaced_entrys_shared_value_and_removes_the_local_v
   run_tty r y -- "$tool" resolve
   assert_status 0
   [[ $(cat "$(local_brewfile)") == '# Mine' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
-  [[ $(brew_bundle_stdin 1) == $'brew "jq"\nbrew "node" # shared' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
+  [[ $(brew_bundle_stdin 1) == 'brew "node" # shared' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
 }
 
 test_triage_brew_refuses_a_replaced_entry_inside_a_ruby_block_and_offers_the_editor() {

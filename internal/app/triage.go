@@ -1,7 +1,6 @@
 package app
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -40,51 +39,39 @@ func (s *Session) componentOf(item component.Item) component.Component {
 	return nil
 }
 
-// splitUpgrades returns the decisions but for the upgrades', the upgrades to
-// run, and, when any is, those to hold back.
-func splitUpgrades(decisions []component.Decision) (rest []component.Decision, run, held []component.Item) {
+// splitUpgrades returns the decisions but for the upgrades', and the
+// upgrades', each to run or held back.
+func splitUpgrades(decisions []component.Decision) (rest, upgrades []component.Decision) {
 	for _, d := range decisions {
-		switch {
-		case d.Kind != component.Outdated:
+		if d.Kind == component.Outdated {
+			upgrades = append(upgrades, d)
+		} else {
 			rest = append(rest, d)
-		case d.Run:
-			run = append(run, d.Item)
-		default:
-			held = append(held, d.Item)
 		}
 	}
-	if len(run) == 0 {
-		held = nil
-	}
-	return rest, run, held
+	return rest, upgrades
 }
 
-// keeps reports whether d is decided, and leaves what this Mac has as it is.
-func keeps(d component.Decision) bool { return !d.Undecided() && !d.Restores() }
-
-// cannotSkip returns the refusals of the components that say a restore would
-// still change the item of one of decisions that which holds for, each with
-// its decision.
-func (s *Session) cannotSkip(decisions []component.Decision, which func(component.Decision) bool) []refusedDecision {
+// cannotRestore returns the refusals of the components that can't carry out
+// one of decisions, those that restore an item or run an upgrade, on its
+// own, each with its decision.
+func (s *Session) cannotRestore(decisions []component.Decision) []refusedDecision {
 	env := s.env()
 	var out []refusedDecision
 	for _, c := range s.components {
-		sc, ok := c.(component.SkipChecker)
+		rc, ok := c.(component.RestoreChecker)
 		if !ok {
 			continue
 		}
-		byKey := map[string]component.Decision{}
-		var items []component.Item
-		for _, d := range of(c, decisions) {
-			if which(d) {
-				items = append(items, d.Item)
-				byKey[d.Key] = d
-			}
-		}
-		if len(items) == 0 {
+		mine := only(of(c, decisions), component.Decision.Restores)
+		if len(mine) == 0 {
 			continue
 		}
-		for _, r := range sc.CannotSkip(env, items) {
+		byKey := map[string]component.Decision{}
+		for _, d := range mine {
+			byKey[d.Key] = d
+		}
+		for _, r := range rc.CannotRestore(env, mine) {
 			out = append(out, refusedDecision{r, byKey[r.Item.Key]})
 		}
 	}
@@ -95,12 +82,6 @@ func (s *Session) cannotSkip(decisions []component.Decision, which func(componen
 type refusedDecision struct {
 	component.Refusal
 	decision component.Decision
-}
-
-// noEdit reports whether no edit by hand can resolve a refusal: it names no
-// file; or the file is the state repo's, and the decision leaves that as it is.
-func noEdit(r refusedDecision) bool {
-	return r.Path == "" || !filepath.IsAbs(r.Path) && !r.decision.WritesRepo()
 }
 
 // refusalLine returns a refusal on one line: its item, then why.
@@ -141,12 +122,12 @@ func only(decisions []component.Decision, which func(component.Decision) bool) [
 	return slices.DeleteFunc(slices.Clone(decisions), func(d component.Decision) bool { return !which(d) })
 }
 
-// prepareRestores readies every component for what runs next, upgrade
-// being whether brew bundle may upgrade.
-func (s *Session) prepareRestores(upgrade bool) {
+// prepareRestores readies every component for what runs next, given its
+// upgrades among upgrades.
+func (s *Session) prepareRestores(upgrades []component.Decision) {
 	for _, c := range s.components {
 		if p, ok := c.(component.Preparer); ok {
-			p.PrepareRestore(upgrade)
+			p.PrepareRestore(of(c, upgrades))
 		}
 	}
 }
