@@ -428,7 +428,7 @@ func TestPreparingARestoreSkipsWhatThisMacIgnores(t *testing.T) {
 	}
 	env, _ := oneApp(t, "both", "brew:wget\ntap:Me/homebrew-tap\ncask:me/tap/Other\nvscode:me.ext\napp:com.example.app", "by hand")
 	c, _ := checkAll(t, env)
-	c.PrepareRestore(false)
+	c.PrepareRestore(nil)
 	for list, want := range lists {
 		got := strings.Fields(os.Getenv(list))
 		slices.Sort(got)
@@ -493,7 +493,7 @@ func TestACaskBrewInfoCannotDescribeIsHeldBackBesideAnIgnoredCopy(t *testing.T) 
 			if offers := componenttest.Offers(item); !strings.Contains(offers, "m") || !strings.Contains(offers, "i") {
 				t.Errorf("offers %q", offers)
 			}
-			c.PrepareRestore(false)
+			c.PrepareRestore(nil)
 			if skipped := slices.Contains(strings.Fields(os.Getenv(caskSkip)), "unknown"); skipped != tt.held {
 				t.Errorf("%s=%q", caskSkip, os.Getenv(caskSkip))
 			}
@@ -503,7 +503,7 @@ func TestACaskBrewInfoCannotDescribeIsHeldBackBesideAnIgnoredCopy(t *testing.T) 
 				t.Fatal(err, x.Warnings)
 			}
 			data, _ := os.ReadFile(ran)
-			if strings.Contains(string(data), name) == tt.held || !strings.Contains(string(data), "hello") {
+			if strings.Contains(string(data), name) == tt.held || strings.Contains(string(data), "hello") {
 				t.Errorf("ran %q", data)
 			}
 		})

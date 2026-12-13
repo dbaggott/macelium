@@ -531,28 +531,21 @@ func (r *Run) reconcile() {
 	r.recordDecisions(decisions)
 	all := append(decisions, upgrades...)
 	if !slices.ContainsFunc(all, decided) {
-		// Nothing to carry out needs the go-ahead, or cannotSkip's check:
-		// Apply changes nothing on this Mac with nothing decided.
 		r.decisions = &all
 		return
 	}
-	// A skipped item a restore would still change, or an adopted one no edit
-	// can stop it changing, stops before anything runs.
-	refused := r.cannotSkip(decisions, component.Decision.Undecided)
-	for _, ref := range r.cannotSkip(decisions, keeps) {
-		if noEdit(ref) {
-			refused = append(refused, ref)
-		}
-	}
-	if len(refused) > 0 {
+	// A decision a restore can't carry out on its own stops before anything
+	// runs.
+	if refused := r.cannotRestore(all); len(refused) > 0 {
 		lines := make([]string, len(refused))
 		for i, ref := range refused {
 			lines[i] = refusalLine(ref.Refusal)
 		}
-		r.recordRefusals("A restore would still change these, which were skipped, or adopted with no edit that can stop it:", refused)
-		r.endWith(1, "\nA restore would still change these, which were skipped, or adopted with no edit that can stop it:",
+		const heading = "These can't be installed or upgraded on their own:"
+		r.recordRefusals(heading, refused)
+		r.endWith(1, "\n"+heading,
 			component.Indent(strings.Join(lines, "\n")),
-			"brew bundle cannot be kept from them. Choose to install them, or edit the Brewfile yourself, then run macelium resolve again.")
+			"Give each a line of its own in the Brewfile, or skip it, then run macelium resolve again.")
 		r.stopFor("no changes made")
 		return
 	}

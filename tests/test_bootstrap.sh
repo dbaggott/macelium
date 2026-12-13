@@ -48,7 +48,7 @@ test_bootstrap_skips_init_notes_with_a_chezmoi_config() {
 }
 
 test_bootstrap_asks_about_the_upgrades_and_offers_no_self_upgrade() {
-  make_outdated_self_listed
+  make_outdated_self Brewfile $'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always\nbrew "hello"\nbrew "extra"\n'
   export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello' STUB_BREW_MISSING='Formula extra'
   run_tty r s y -- "$harness" __bootstrap "$state"
   assert_status 0
@@ -624,7 +624,7 @@ test_setup_goes_on_past_its_own_line_and_a_failed_bundle_to_brewfile_local() {
   make_outdated_self_listed
   mkdir -p "$HOME/.config/macelium"
   printf 'brew "mine"\n' >"$HOME/.config/macelium/Brewfile.local"
-  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello' STUB_BREW_BUNDLE_FAILS=1
+  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello\nFormula mine' STUB_BREW_BUNDLE_FAILS=1
   chezmoi_config "$state"
   run_tty p --after "Set it up again from there" '' --after "── Homebrew upgrades" u y -- "$tool" setup
   assert_status 1

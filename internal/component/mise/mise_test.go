@@ -137,3 +137,49 @@ func TestToolsCompareByTheTable(t *testing.T) {
 		}
 	}
 }
+
+// Restore installs what was decided, and what a config written since the
+// Check newly requests, but never a version the Check found missing and
+// that was not decided.
+func TestRestoreInstallsWhatWasDecidedAndWhatTheConfigNowRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		decide bool
+		now    string
+		want   string
+	}{
+		{"nothing decided, nothing written", false, "", ""},
+		{"go decided", true, "", "install go@1.23.0"},
+		{"a config written", false, `,"zig":[` + lists("1.0", "1", sharedFile, "false") + `]`, "install zig@1.0"},
+		{"go decided and a config written", true, `,"zig":[` + lists("1.0", "1", sharedFile, "false") + `]`, "install go@1.23.0 zig@1.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := `"node":[` + lists("22.1.0", "22", ownFile, "false") + `],"go":[` + lists("1.23.0", "1.23", sharedFile, "false") + `]`
+			c, env := check(t, `{`+tools+`}`, `{}`, "")
+			ran := filepath.Join(t.TempDir(), "ran")
+			componenttest.Stub(t, "mise", `case "$*" in
+*"ls --current --json") echo '{`+strings.ReplaceAll(tools+tc.now, "HOME", env.Home)+`}' ;;
+*install*) echo "$*" >>"`+ran+`" ;;
+esac`)
+			var decisions []component.Decision
+			if tc.decide {
+				for _, item := range c.mise.Items {
+					if item.Title == "go" {
+						decisions = append(decisions, componenttest.Decide(reconcile.Follow, item)...)
+					}
+				}
+				if len(decisions) == 0 {
+					t.Fatalf("no go item: %+v", c.mise.Items)
+				}
+			}
+			if err := c.Restore(&componenttest.Executor{}, env, decisions); err != nil {
+				t.Fatal(err)
+			}
+			data, _ := os.ReadFile(ran)
+			got := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(data)), "-C "+env.Home+" "))
+			if got != tc.want {
+				t.Errorf("ran %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

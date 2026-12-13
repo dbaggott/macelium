@@ -158,10 +158,7 @@ Compare's own message, shown as it compares.
 
 ## Departures
 
-Where the code does not yet follow a principle, with the issue that removes
-it:
+Where the code does not yet follow a principle, each with the issue that
+removes it:
 
-- Homebrew's and mise's restores, and chezmoi's writing of files and
-  scripts, act on more than was decided, so Apply skips them when nothing is
-  decided and no upgrade is to run, deciding for its steps (principle 1):
-  https://github.com/dbaggott/macelium/issues/273.
+- None.

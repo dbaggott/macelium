@@ -37,8 +37,6 @@ test_resolve_log_records_each_choice_the_go_ahead_and_the_outcome() {
     "Skip for now:" "undecided: macos " \
     "Go ahead? yes" "Published: commit $(git -C "$state" rev-parse HEAD) pushed to origin/" \
     "Written on this Mac only: $HOME/.config/macelium/Brewfile.local" "Outcome: Changes applied"
-  # The steps' output stays between the lines resolve records.
-  assert_order "$log" "Go ahead? yes" "brew bundle --file=-" "Outcome: Changes applied"
 }
 
 test_resolve_log_records_an_editor_offer_and_the_stop_with_no_restore_after_them() {

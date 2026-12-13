@@ -79,13 +79,7 @@ func TestABraceBlockIsABlock(t *testing.T) {
 	}
 }
 
-func TestLeaveOutTakesAnyKindOfSimpleEntry(t *testing.T) {
-	left := map[entryRef]bool{}
-	got := leaveOut("brew \"jq\"\nvscode \"ms-python.python\"\nmas \"Xcode\", id: 497799835\n",
-		[]entryRef{{"vscode", "ms-python.python"}, {"mas", "Xcode"}}, left)
-	if got != "brew \"jq\"\n" || len(left) != 2 {
-		t.Errorf("got %q, left %v", got, left)
-	}
+func TestLeaveEntryNamesAnyKindOfEntry(t *testing.T) {
 	for key, want := range map[string]entryRef{
 		"brew:service:postgresql":                {"brew", "postgresql"},
 		"brew:vscode-extension:ms-python.python": {"vscode", "ms-python.python"},
@@ -200,36 +194,24 @@ func TestEachBrewfilesOwnNameOfAnEntryIsEdited(t *testing.T) {
 	}
 }
 
-func TestCannotSkipRefusesWhatBrewBundleWouldStillInstall(t *testing.T) {
-	home := t.TempDir()
-	env := &component.Env{Home: home, Repo: home, Brewfile: filepath.Join(home, "Brewfile")}
-	missing := func(name string) component.Item {
-		return component.Item{Kind: component.Missing, Key: "brew:formula:" + name, Summary: "Formula " + name + " needs to be installed."}
-	}
-	for _, c := range []struct {
-		shared, local string
-		path          string
-	}{
-		{"brew \"wget\"\n", "", ""},
-		{"brew \"jq\"\n", "", ""},
-		{"brew \"jq\"\nbrew \"wget2\"\n", "", ""},
-		{"brew \"wget\",\n  args: [\"x\"]\n", "", "Brewfile"},
-		{"brew \"wget\"\n", "brew \"wget\",\n  args: [\"x\"]\n", LocalBrewfile(home)},
-		{"%w[jq wget].each { |f| brew f }\n", "", "Brewfile"},
-		{"instance_eval File.read(\"extra.rb\")\n", "", "Brewfile"},
-		{"brew \"jq\" # wget lives elsewhere\n", "", "Brewfile"},
+// Removing an entry's line is refused when the Brewfile would still list it.
+func TestAdoptRefusesARemovalThatLeavesTheEntryListed(t *testing.T) {
+	for brewfile, refuses := range map[string]bool{
+		"brew \"jq\"\nbrew \"wget\"\n":                           false,
+		"brew \"wget\"\nbrew \"wget\", args: [\"x\"]\n":          true,
+		"brew \"wget\"\n%w[wget].each { |f| brew f }\n":          true,
+		"brew \"wget\"\ninstance_eval File.read(\"extra.rb\")\n": true,
+		"brew \"wget\"\ncask \"wget\"\n":                         false,
+		"brew \"wget\" # wget, again\nbrew \"jq\" # not wget\n":  false,
 	} {
-		componenttest.Write(t, env.Brewfile, c.shared)
-		_ = os.Remove(LocalBrewfile(home))
-		if c.local != "" {
-			componenttest.Write(t, LocalBrewfile(home), c.local)
-		}
-		refused := New().(*Component).CannotSkip(env, []component.Item{missing("wget")})
-		switch {
-		case c.path == "" && len(refused) != 0:
-			t.Errorf("%q %q: refused %+v", c.shared, c.local, refused)
-		case c.path != "" && (len(refused) != 1 || refused[0].Path != c.path):
-			t.Errorf("%q %q: refused %+v, want path %s", c.shared, c.local, refused, c.path)
+		root := t.TempDir()
+		env := &component.Env{Home: t.TempDir(), Repo: root, Brewfile: filepath.Join(root, "Brewfile")}
+		componenttest.Write(t, env.Brewfile, brewfile)
+		refused, err := New().(*Component).Adopt(nil, &writer{root: root}, env, []component.Decision{
+			componenttest.Decided(reconcile.Remove, component.Item{Kind: component.Missing, Key: "brew:formula:wget"}, nil, &component.Entry{}),
+		})
+		if err != nil || (len(refused) == 1) != refuses {
+			t.Errorf("%q: refused %+v, %v", brewfile, refused, err)
 		}
 	}
 }

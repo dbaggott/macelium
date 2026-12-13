@@ -18,8 +18,10 @@ const name = "mise"
 
 type Component struct {
 	mise component.Check
-	// stacks are the tools' requests at the last Check.
-	stacks map[string]stack
+	// stacks are the tools' requests at the last Check, and missing the
+	// versions they requested that were not installed, as <tool>@<version>.
+	stacks  map[string]stack
+	missing map[string]bool
 }
 
 var (
@@ -155,6 +157,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	var loaded []file
 	var shared map[string][]version
 	tools, err := current(env)
+	c.missing = missingVersions(tools)
 	if err == nil {
 		loaded, err = files(env)
 	}
@@ -212,44 +215,60 @@ func Install(x component.Executor, env *component.Env, specs ...string) string {
 	return ""
 }
 
-// Restore runs mise install: for every missing version when decisions install
-// something for all that was found, else for each that decisions name. A tool
-// that now follows the state repo, its own request removed, installs what the
-// config requests now.
+// Restore runs mise install for each version that decisions install, and
+// each that a config written since the last Check newly requests, read once
+// the files are written: one missing now that was not then (keepMissing),
+// so not one that was skipped or is ignored. A tool that now follows the
+// state repo, its own request removed, installs what the config requests
+// now. With none, it runs nothing.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
-	decided := func(item component.Item) bool {
-		return slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Key == item.Key })
-	}
-	all := !slices.ContainsFunc(c.mise.Items, func(item component.Item) bool {
-		each := item.Several != nil && len(item.Several.Items) > 0 &&
-			!slices.ContainsFunc(item.Several.Items, func(v component.Item) bool { return !decided(v) })
-		return !decided(item) && !each
-	})
 	var specs []string
-	if !all {
-		for _, d := range decisions {
-			switch {
-			case d.Version != "":
-				specs = append(specs, strings.TrimPrefix(d.Key, "mise:"))
-			case d.Local && d.Outcome.Mac == component.MacFollow:
-				specs = append(specs, tool(d.Item))
-			default:
-				for _, v := range c.stacks[tool(d.Item)].top().versions {
-					if !v.Installed {
-						specs = append(specs, tool(d.Item)+"@"+v.Version)
-					}
+	for _, d := range decisions {
+		switch {
+		case d.Version != "":
+			specs = append(specs, strings.TrimPrefix(d.Key, "mise:"))
+		case d.Local && d.Outcome.Mac == component.MacFollow:
+			specs = append(specs, tool(d.Item))
+		default:
+			for _, v := range c.stacks[tool(d.Item)].top().versions {
+				if !v.Installed {
+					specs = append(specs, tool(d.Item)+"@"+v.Version)
 				}
 			}
 		}
-		// With no names, mise would install what was skipped too.
-		if len(specs) == 0 {
-			return nil
+	}
+	now, err := current(env)
+	if err != nil {
+		x.FailedStep("reading what mise's config requests now", err.Error())
+	}
+	for _, t := range slices.Sorted(maps.Keys(now)) {
+		for _, v := range now[t] {
+			if spec := t + "@" + v.Version; !v.Installed && !c.missing[spec] && !slices.Contains(specs, spec) {
+				specs = append(specs, spec)
+			}
 		}
+	}
+	if len(specs) == 0 {
+		return nil
 	}
 	if failed := Install(x, env, specs...); failed != "" {
 		return errors.New(failed + " failed")
 	}
 	return nil
+}
+
+// missingVersions returns the versions in effect of tools that are not
+// installed, as <tool>@<version>.
+func missingVersions(tools map[string][]version) map[string]bool {
+	missing := map[string]bool{}
+	for t, versions := range tools {
+		for _, v := range versions {
+			if !v.Installed {
+				missing[t+"@"+v.Version] = true
+			}
+		}
+	}
+	return missing
 }
 
 // ownFiles returns this Mac's own files that removing an item's request edits:
@@ -371,7 +390,25 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 		}
 		wrote(LocalConfig(env.Home))
 	}
+	if len(written) > 0 {
+		c.keepMissing(env)
+	}
 	return written, refused, nil
+}
+
+// keepMissing adds to the versions missing at the last Check those that
+// this Mac's own files, as Record left them, request and lack: a request
+// those edits brought into effect, such as the state repo's once this Mac's
+// own is removed, is installed only by a decision, not taken for one a
+// config written in this run requests (Restore).
+func (c *Component) keepMissing(env *component.Env) {
+	now, err := current(env)
+	if err != nil {
+		return
+	}
+	for spec := range missingVersions(now) {
+		c.missing[spec] = true
+	}
 }
 
 // Touches returns the sources, relative to the checkout, of the state repo's

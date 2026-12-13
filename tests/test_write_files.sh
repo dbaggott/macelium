@@ -522,3 +522,23 @@ test_write_files_diff_warns_of_a_stale_chezmoi_config() {
   assert_contains "$err" "chezmoi's config is from an older config template, so the files are compared using it"
   assert_not_contains "$STUB_LOG" "chezmoi init"
 }
+
+# With nothing decided, resolve writes no file and runs no script, a run_
+# script, which chezmoi runs every time, included, and runs no brew bundle or
+# mise install.
+test_write_files_writes_and_runs_nothing_with_nothing_decided() {
+  mac Brewfile $'brew "hello"\n' home/dot_taken $'old\n' \
+    home/run_always.sh $'#!/bin/sh\necho "always ran" >>"$STUB_LOG"\n'
+  from_repo home/dot_taken $'new\n' home/run_onchange_script.sh $'#!/bin/sh\necho "script ran" >>"$STUB_LOG"\n'
+  : >"$STUB_LOG"
+  run_tty s s s -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "No changes made."
+  assert_file .taken old
+  assert_not_contains "$STUB_LOG" "always ran"
+  assert_not_contains "$STUB_LOG" "script ran"
+  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  assert_not_contains "$STUB_LOG" "mise -C $HOME install"
+  assert_not_contains "$out" "==> "
+}

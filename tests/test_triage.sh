@@ -51,8 +51,9 @@ test_triage_restores_an_unlisted_entry_only_when_chosen_on_its_own() {
   export STUB_BREW_UNLISTED=extra STUB_BREW_UNLISTED_CASKS=firefox
   run_tty e uju y -- "$tool" resolve
   assert_status 0
-  assert_order "$STUB_LOG" "brew bundle --file=-" "brew uninstall --cask firefox"
+  assert_contains "$STUB_LOG" "brew uninstall --cask firefox"
   assert_contains "$STUB_LOG" "brew uninstall extra"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_triage_adopts_an_unlisted_cask_for_all_macs_in_one_commit() {
@@ -146,9 +147,7 @@ test_triage_adopts_a_missing_entry_for_this_mac_only_by_ignoring_it() {
   assert_not_contains "$out" "Warning:"
   [[ $(cat "$(own_file ignored)") == $'brew:wget\tformula wget' ]] || fail "ignored: $(cat "$(own_file ignored)")"
   [[ $(stat -f %Lp "$(own_file ignored)") == 600 ]] || fail "mode $(stat -f %Lp "$(own_file ignored)")"
-  # What a state repo's script that runs brew bundle would skip.
-  assert_contains "$STUB_LOG" "HOMEBREW_BUNDLE_BREW_SKIP=wget"
-  [[ $(brew_bundle_stdin 1) != *wget* ]] || fail "brew bundle read wget: $(brew_bundle_stdin 1)"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
 test_triage_adopts_a_missing_entry_from_brewfile_local_for_this_mac_only_by_deleting_it_there() {
@@ -217,7 +216,7 @@ test_triage_leaves_a_skipped_missing_entry_of_brewfile_local_out_of_its_step() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty r s y -- "$tool" resolve
   assert_status 0
-  [[ $(brew_bundle_stdin 2) == 'brew "jq"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
   [[ $(cat "$(own_file Brewfile.local)") == $'brew "tree"\nbrew "jq"' ]] || fail "Brewfile.local changed"
 }
 
@@ -443,15 +442,20 @@ test_triage_review_off_github_defaults_to_no_and_calls_no_gh() {
   assert_not_contains "$STUB_LOG" "gh "
 }
 
-test_triage_stops_before_the_go_ahead_on_a_skipped_entry_it_cannot_leave_out() {
+test_triage_skips_an_entry_spanning_lines_and_stops_before_the_go_ahead_on_installing_it() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r s -- "$tool" resolve
+  run_tty r s y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$STUB_LOG" "chezmoi apply"
+  assert_not_contains "$STUB_LOG" "brew bundle --file"
+  : >"$STUB_LOG"
+  run_tty r r -- "$tool" resolve
   assert_status 1
-  assert_order "$out" "A restore would still change these, which were skipped, or adopted with no edit that can stop it:" \
-    'Formula wget needs to be installed — brew "wget" is not on a single line of its own in the Brewfile or Brewfile.local' \
-    "stopped: no changes made"
+  assert_order "$out" "These can't be installed or upgraded on their own:" \
+    'Formula wget needs to be installed — brew "wget" is not on a line of its own in Brewfile, which it needs to be installed or upgraded alone' \
+    "Give each a line of its own in the Brewfile, or skip it" "stopped: no changes made"
   assert_not_contains "$out" "Go ahead?"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
@@ -494,9 +498,9 @@ test_triage_stops_on_an_entry_one_brewfile_lists_on_a_single_line_and_the_other_
   printf 'brew "wget",\n  args: ["x"]\n' >"$(own_file Brewfile.local)"
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r s -- "$tool" resolve
+  run_tty r r -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" 'brew "wget" is not on a single line of its own'
+  assert_contains "$out" "brew \"wget\" is not on a line of its own in $HOME/.config/macelium/Brewfile.local"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
@@ -522,10 +526,10 @@ test_triage_offers_the_editor_on_adopting_a_missing_entry_that_spans_lines_befor
   run_tty m y y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── Ready to apply " "Not adopted: Formula wget needs to be installed" \
-    "Open $state/Brewfile in your editor to make the change yourself?" "Ready to push to" "==> brew bundle" "Changes applied"
-  assert_order "$STUB_LOG" "edit $state/Brewfile" "brew bundle --file=-"
+    "Open $state/Brewfile in your editor to make the change yourself?" "Ready to push to" "Changes applied"
+  assert_contains "$STUB_LOG" "edit $state/Brewfile"
   [[ $(grep -c "^edit " "$STUB_LOG") == 1 ]] || fail "the editor ran more than once"
-  [[ $(brew_bundle_stdin 1) != *wget* ]] || fail "brew bundle read wget: $(brew_bundle_stdin 1)"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == 'brew "hello"' ]] || fail "pushed: $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile)"
   [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%B HEAD) == *"brew:formula:wget"* ]] || fail "the commit does not name it"
 }
@@ -542,15 +546,16 @@ test_triage_stops_with_no_restore_when_the_editor_is_declined_for_an_adopted_ent
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
 }
 
-test_triage_stops_when_the_edit_still_leaves_an_adopted_entry_spanning_lines() {
+test_triage_publishes_an_adoption_as_edited_by_hand() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
+  export_author
   export STUB_BREW_MISSING='Formula wget'
   editor_writes $'brew "hello"\nbrew "wget",\n  args: ["y"]\n'
   run_tty m y y y -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "stopped: nothing was committed: brew bundle would still install these, which were adopted:"
+  assert_status 0
   assert_not_contains "$STUB_LOG" "brew bundle --file"
-  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the edit was not reverted: $(git -C "$state" status --porcelain)"
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == $'brew "hello"\nbrew "wget",\n  args: ["y"]' ]] ||
+    fail "pushed: $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile)"
 }
 
 test_triage_edits_brewfile_local_directly_for_an_entry_adopted_for_this_mac_only() {
@@ -563,7 +568,7 @@ test_triage_edits_brewfile_local_directly_for_an_entry_adopted_for_this_mac_only
   assert_status 0
   assert_contains "$STUB_LOG" "edit $(own_file Brewfile.local)"
   [[ $(cat "$(own_file Brewfile.local)") == 'brew "jq"' ]] || fail "Brewfile.local: $(cat "$(own_file Brewfile.local)")"
-  [[ $(brew_bundle_stdin 2) == 'brew "jq"' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 2)"
+  assert_not_contains "$STUB_LOG" "brew bundle --file=-"
   assert_contains "$out" "Written on this Mac only: $(own_file Brewfile.local)"
 }
 

@@ -24,8 +24,9 @@ import (
 // changes to this Mac (changeMac).
 type execution struct {
 	*Run
-	decisions []component.Decision
-	upgrades  []component.Item
+	// decisions are those decided but the upgrades, and upgrades the upgrades
+	// to run.
+	decisions, upgrades []component.Decision
 	// cs is the change set pushed, or nil when there was nothing to push, and
 	// published are the keys of the items the state repo now has as they were
 	// decided.
@@ -62,9 +63,8 @@ func (r *Run) apply() {
 
 // carryOut carries out decisions, reporting whether it went on to the end.
 func (r *Run) carryOut(decisions []component.Decision) bool {
-	decisions, upgrades, held := splitUpgrades(decisions)
-	r.holdBack(held)
-	e := &execution{Run: r, decisions: only(decisions, decided), upgrades: upgrades,
+	decisions, upgrades := splitUpgrades(decisions)
+	e := &execution{Run: r, decisions: only(decisions, decided), upgrades: only(upgrades, decided),
 		published: map[string]bool{}, saved: map[string]bool{}, undecided: map[string]bool{}, settled: map[string]bool{},
 		restored: map[component.Component]bool{}, changed: map[component.Component]bool{}}
 	if !e.publish() {
@@ -73,11 +73,9 @@ func (r *Run) carryOut(decisions []component.Decision) bool {
 	// Whatever is changed from here on, this Mac's files are checked against
 	// the state repo as it now is.
 	defer r.recordSync()
-	r.prepareRestores(len(upgrades) > 0)
+	r.prepareRestores(upgrades)
 	err := e.saveRecords()
-	// Temporary, until https://github.com/dbaggott/macelium/issues/273: with
-	// nothing decided, changeMac's steps would still change this Mac.
-	if err == nil && (len(e.decisions) > 0 || len(upgrades) > 0) {
+	if err == nil {
 		err = e.changeMac()
 	}
 	if err != nil {
@@ -120,10 +118,6 @@ func (e *execution) publish() bool {
 			return false
 		}
 		merged = append(merged, m...)
-	}
-	if err := e.editShared(cs); err != nil {
-		e.stopUnpublished(err, cs)
-		return false
 	}
 	if len(cs.Paths()) == 0 {
 		// A merge that is the state repo's file as it is still goes to this Mac.
@@ -194,33 +188,6 @@ func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) 
 	return merged, nil
 }
 
-// editShared offers to edit by hand each state repo file that would still
-// have brew bundle change an item adopted for every Mac, and fails when one
-// still does.
-func (e *execution) editShared(cs *staterepo.ChangeSet) error {
-	adopted := func(d component.Decision) bool {
-		return keeps(d) && d.WritesRepo() && d.Outcome.Repo != component.RepoMerged
-	}
-	still := func() []refusedDecision {
-		return slices.DeleteFunc(e.cannotSkip(e.decisions, adopted), func(r refusedDecision) bool { return filepath.IsAbs(r.Path) })
-	}
-	for _, r := range still() {
-		if _, err := e.offerEditor(notAdopted, r.Refusal, cs.Root, cs); err != nil {
-			return err
-		}
-	}
-	left := still()
-	if len(left) == 0 {
-		return nil
-	}
-	lines := make([]string, len(left))
-	for i, r := range left {
-		lines[i] = refusalLine(r.Refusal)
-	}
-	e.recordRefusals("brew bundle would still install these, which were adopted:", left)
-	return errors.New("brew bundle would still install these, which were adopted:\n" + component.Indent(strings.Join(lines, "\n")))
-}
-
 // stopUnpublished discards what cs wrote, unless it is nil, and says the run
 // stopped for err before the commit.
 func (e *execution) stopUnpublished(err error, cs *staterepo.ChangeSet) {
@@ -268,10 +235,7 @@ func (e *execution) saveRecords() error {
 			}
 		}
 	}
-	if err := e.protectIgnored(); err != nil {
-		return err
-	}
-	return e.editLocal()
+	return e.protectIgnored()
 }
 
 // keepLines saves what this Mac's version of a file has to keep in its .local
@@ -395,27 +359,6 @@ func (e *execution) leaveUndecided(item component.Item) {
 	e.warn("left undecided: " + item.Summary)
 }
 
-// editLocal offers to edit by hand each of this Mac's own files that would
-// still have brew bundle change an item kept as this Mac has it, and leaves one it still
-// would undecided.
-func (e *execution) editLocal() error {
-	still := func() []refusedDecision {
-		return slices.DeleteFunc(e.cannotSkip(e.decisions, keeps), func(r refusedDecision) bool { return e.undecided[r.Item.Key] })
-	}
-	for _, r := range still() {
-		if !filepath.IsAbs(r.Path) {
-			continue
-		}
-		if err := e.editByHand(notSaved, r.Refusal, func() (bool, error) { return false, nil }); err != nil {
-			return err
-		}
-	}
-	for _, r := range still() {
-		e.leaveUndecided(r.Item)
-	}
-	return nil
-}
-
 // changeMac makes the changes to this Mac: every file, each component's
 // other restores, what its adopted items need, and the apps hooks
 // the push changed. Its error is a record, of an app Homebrew refused to take
@@ -437,7 +380,8 @@ func (e *execution) changeMac() error {
 	return nil
 }
 
-// restore makes c's decisions that change what this Mac has.
+// restore makes c's decisions that change what this Mac has, and runs its
+// upgrades.
 func (e *execution) restore(c component.Component) error {
 	r, ok := c.(component.Restorer)
 	if !ok {
@@ -451,6 +395,7 @@ func (e *execution) restore(c component.Component) error {
 		}
 		restoring = slices.DeleteFunc(restoring, func(d component.Decision) bool { return asked[d.Key] })
 	}
+	restoring = append(restoring, of(c, e.upgrades)...)
 	failedBefore := e.failedSteps()
 	if err := r.Restore(e.executor(), e.env(), restoring); err != nil {
 		e.println("Failed: " + err.Error())
@@ -573,7 +518,11 @@ func (e *execution) left() []string {
 		if e.restored[c] {
 			continue
 		}
-		for _, name := range upgradeNames(slices.DeleteFunc(slices.Clone(e.upgrades), func(item component.Item) bool { return item.Component != c.Name() })) {
+		var items []component.Item
+		for _, d := range of(c, e.upgrades) {
+			items = append(items, d.Item)
+		}
+		for _, name := range upgradeNames(items) {
 			names = append(names, "Upgrade "+name)
 		}
 	}

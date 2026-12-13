@@ -1016,8 +1016,7 @@ func (r *Run) askUpgrades(items []component.Item) (decisions []component.Decisio
 		upgrade = "Upgrade it"
 	}
 	choices := []term.Choice{{Label: upgrade, Key: 'u'}, {Label: "Skip for now", Key: 's'}}
-	// A checklist whose every row stays checked would choose nothing.
-	if len(items) > 1 && slices.ContainsFunc(items, r.canHoldBack) {
+	if len(items) > 1 {
 		choices = slices.Insert(choices, 1, decideEach)
 	}
 	menu := term.Menu{Default: 0, Choices: choices}
@@ -1028,8 +1027,7 @@ func (r *Run) askUpgrades(items []component.Item) (decisions []component.Decisio
 	answer = menu.Choices[i].Label
 	run := slices.Repeat([]bool{answer == upgrade}, len(items))
 	if answer == decideEach.Label {
-		labels, locked := r.checklistRows(items)
-		if run, ok = r.checkOrStop(term.Checklist{Items: labels, Locked: locked}); !ok {
+		if run, ok = r.checkOrStop(term.Checklist{Items: checklistRows(items)}); !ok {
 			return nil, "", false
 		}
 	}
@@ -1149,30 +1147,24 @@ func upgradeRow(item component.Item) (kind, name, versions string) {
 
 // checklistRows are the upgrades as the checklist shows them, a row each
 // with its name, a tap's formula's tap after its short name, its note, and
-// its versions, and which of them no component can hold back, which stay
-// checked, marked so.
-func (s *Session) checklistRows(items []component.Item) (rows []string, locked []bool) {
+// its versions.
+func checklistRows(items []component.Item) []string {
 	cells := make([][]string, len(items))
-	locked = make([]bool, len(items))
 	for i, item := range items {
 		kind, name, versions := upgradeRow(item)
 		name = packageName(ui.Printer{}, kind, name)
 		if item.Note != "" {
 			name += " (" + ui.WarnSign + " " + item.Note + ")"
 		}
-		cells[i] = []string{name, versions, ""}
-		if !s.canHoldBack(item) {
-			locked[i] = true
-			cells[i][2] = "(can't hold back)"
-		}
+		cells[i] = []string{name, versions}
 	}
 	// A versions column no upgrade fills would only add space.
 	if !slices.ContainsFunc(cells, func(c []string) bool { return c[1] != "" }) {
 		for i, c := range cells {
-			cells[i] = []string{c[0], c[2]}
+			cells[i] = c[:1]
 		}
 	}
-	return checklistColumns(cells), locked
+	return checklistColumns(cells)
 }
 
 // checklistColumns lines up a checklist's rows, with no spaces at their
@@ -1183,13 +1175,6 @@ func checklistColumns(cells [][]string) []string {
 		rows[i] = strings.TrimRight(row, " ")
 	}
 	return rows
-}
-
-// canHoldBack reports whether the component that found an upgrade can hold
-// it back while the rest run.
-func (s *Session) canHoldBack(item component.Item) bool {
-	h, ok := s.componentOf(item).(component.UpgradeHolder)
-	return ok && h.CanHoldBack(item)
 }
 
 // checkOrStop asks a checklist's question, saying the run stopped when it
@@ -1237,7 +1222,7 @@ func (s *Session) groupLabel(g string) string {
 // group's commits go when its label does not.
 func (s *Session) printReady(decisions []component.Decision) {
 	upgrades, held := readyUpgrades(decisions)
-	decisions, _, _ = splitUpgrades(decisions)
+	decisions, _ = splitUpgrades(decisions)
 	headings := map[string]string{}
 	groups := map[string][]string{}
 	for g, ds := range grouped(decisions) {
@@ -1358,22 +1343,6 @@ func wrapNames(names []string, width int) []string {
 		lines = append(lines, line)
 	}
 	return lines
-}
-
-// holdBack has the components that can hold back some of their upgrades
-// hold back theirs among held.
-func (s *Session) holdBack(held []component.Item) {
-	for _, c := range s.components {
-		if h, ok := c.(component.UpgradeHolder); ok {
-			var mine []component.Item
-			for _, item := range held {
-				if item.Component == c.Name() {
-					mine = append(mine, item)
-				}
-			}
-			h.HoldBack(mine)
-		}
-	}
 }
 
 // loses says that a decision overwrites this Mac's edits of a file edited on

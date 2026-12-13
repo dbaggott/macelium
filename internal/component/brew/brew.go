@@ -79,11 +79,6 @@ type Component struct {
 	// The editor the last Check listed the extensions of, which a restore
 	// may put another ahead of.
 	editor string
-	// withheld are the undecided entries brew bundle has no skip list for
-	// (Withhold), which Brewfile.local is run without.
-	withheld []entryRef
-	// held are the upgrades resolve holds back while it runs the rest.
-	held []entry
 	// edits are the option edits that keep what this Mac has, by the key
 	// of the item they adopt.
 	edits map[string]optionEdit
@@ -173,7 +168,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.full = full
 	c.edits = map[string]optionEdit{}
 	c.takeOvers, c.keptOut = map[string]takeOver{}, map[string]keptOut{}
-	c.heldLate, c.changesApps, c.withheld = map[string]string{}, map[string][]string{}, nil
+	c.heldLate, c.changesApps = map[string]string{}, map[string][]string{}
 	c.ownersUnknown = ""
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
@@ -1015,16 +1010,12 @@ func firstError(lines []string, none string) string {
 	return none
 }
 
-// install runs brew bundle over each Brewfile, on stdin, each a logged
-// step of its own: the state repo's, then the local one, each less the
-// entries this Mac ignores. It leaves the entries leave names out of both,
-// warning of any it could not leave out that is not in skips, those brew
-// bundle skips (PrepareRestore), nor ignored. When the local one can't be run
-// without what is withheld, it is not run, which fails if that leaves any of
-// chosen, the items to restore, or an upgrade undone. It returns the entries
-// that failed, and whether nothing did.
-func (c *Component) install(x component.Executor, env *component.Env, chosen []component.Item, leave []entryRef, skips map[entryRef]bool) (failed []entryRef, ok bool) {
-	if !paths.Exists(env.Brewfile) {
+// install runs brew bundle over each Brewfile that lists any of items, on
+// stdin, the state repo's then the local one, each a logged step of its own,
+// over the lines that restore those items alone (lift). An item it can't lift
+// out fails. It returns the entries that failed, and whether nothing did.
+func (c *Component) install(x component.Executor, env *component.Env, items []component.Item) (failed []entryRef, ok bool) {
+	if len(items) == 0 || !paths.Exists(env.Brewfile) {
 		return nil, true
 	}
 	const sharedStep = "brew bundle, the state repo's Brewfile"
@@ -1033,123 +1024,87 @@ func (c *Component) install(x component.Executor, env *component.Env, chosen []c
 		x.FailedStep(sharedStep, err.Error())
 		return nil, false
 	}
-	left := map[entryRef]bool{}
-	failed, ok = c.runBundle(x, sharedStep, leaveOut(l.shared, leave, left))
-	if paths.IsFile(LocalBrewfile(env.Home)) {
-		const localStep = "brew bundle, this machine's Brewfile.local"
-		if local, stuck := leaveWithheld(leaveOut(l.local, leave, left), c.withheld); stuck == nil {
-			localFailed, localOK := c.runBundle(x, localStep, local)
-			failed, ok = append(failed, localFailed...), ok && localOK
-		} else if undone := c.onlyLocal(l, chosen); len(undone) > 0 {
-			x.FailedStep(localStep, "it can't be run without "+stuck.word+` "`+stuck.name+`", which was left undecided`)
-			for _, item := range undone {
-				word, name, _ := leaveEntry(item)
-				failed = append(failed, entryRef{word, name})
-				x.NotRun(strings.TrimSuffix(item.Summary, "."))
-			}
-			ok = false
+	shared, local, refused := l.lift(env, items)
+	ok = true
+	for _, r := range refused {
+		x.FailedStep(strings.TrimSuffix(r.Item.Summary, "."), r.Why)
+		if word, name, known := leaveEntry(r.Item); known {
+			failed = append(failed, entryRef{word, name})
 		}
+		ok = false
 	}
-	// readListing has read the record.
-	recorded, _ := ignored.Read(env.Home)
-	for _, e := range leave {
-		unlisted := gone(l.shared, e.name) && (gone(l.local, e.name) || slices.Contains(c.withheld, e))
-		if !left[e] && !skips[e] && !unlisted && !slices.ContainsFunc(entriesOf(recorded), e.skippedAs) {
-			x.Warn(e.word + ` "` + e.name + `" was not chosen to restore, but is no simple single-line entry of a Brewfile, so brew bundle was not kept from installing it`)
+	for _, step := range []struct{ name, text string }{{sharedStep, shared}, {"brew bundle, this machine's Brewfile.local", local}} {
+		if step.text == "" {
+			continue
 		}
+		stepFailed, stepOK := c.runBundle(x, step.name, step.text)
+		failed, ok = append(failed, stepFailed...), ok && stepOK
 	}
 	return failed, ok
 }
 
-// onlyLocal returns those of chosen, and of the upgrades to make, that only
-// Brewfile.local's brew bundle would do: not a pin, nor what is kept out of it.
-func (c *Component) onlyLocal(l *listing, chosen []component.Item) []component.Item {
-	items := slices.DeleteFunc(slices.Clone(chosen), func(item component.Item) bool {
+// restoring returns those of decisions that brew bundle restores: the
+// missing and changed entries and the upgrades, but for those every brew
+// bundle leaves out and the casks whose apps TakeOver installs, which need no
+// Brewfile line.
+func (c *Component) restoring(decisions []component.Decision) []component.Item {
+	var items []component.Item
+	for _, d := range decisions {
+		_, kept := c.keptOut[d.Key]
+		_, taken := c.takeOvers[d.Key]
+		if !kept && !taken && !d.Removes() && (d.Kind == component.Missing || d.Kind == component.Modified || d.Kind == component.Outdated) {
+			items = append(items, d.Item)
+		}
+	}
+	return items
+}
+
+// alone returns those of decisions that brew bundle restores whose entry
+// no item left undecided shares, since its line would restore that item too.
+// It warns of each it leaves out, but a pin, which brew pin restores.
+func (c *Component) alone(x component.Executor, decisions []component.Decision) []component.Item {
+	decided := map[string]bool{}
+	for _, d := range decisions {
+		decided[d.Key] = true
+	}
+	undecided := map[entryRef]string{}
+	for _, item := range c.missing.Items {
 		_, kept := c.keptOut[item.Key]
-		return item.Kind != component.Missing || kept
-	})
-	if os.Getenv("HOMEBREW_BUNDLE_NO_UPGRADE") == "" {
-		for _, item := range c.outdated.Items {
-			if !slices.Contains(c.held, checkEntry(item.Summary)) {
-				item.Summary = "Upgrade " + item.Summary
-				items = append(items, item)
-			}
+		if word, name, ok := leaveEntry(item); ok && !kept && !decided[item.Key] {
+			undecided[entryRef{word, name}] = item.Summary
 		}
 	}
-	return slices.DeleteFunc(items, func(item component.Item) bool {
-		_, name, ok := leaveEntry(item)
-		return !ok || gone(l.local, name) || wholeName(name).MatchString(withoutComments(l.shared))
+	return slices.DeleteFunc(c.restoring(decisions), func(item component.Item) bool {
+		word, name, ok := leaveEntry(item)
+		why, shares := undecided[entryRef{word, name}]
+		if !ok || !shares {
+			return false
+		}
+		kind, _, _ := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
+		if pinFlags[kind] == "" {
+			x.Warn(strings.TrimSuffix(item.Summary, ".") + " was not restored: brew bundle would also have restored " + strings.TrimSuffix(why, ".") + ", which was not chosen")
+		}
+		return true
 	})
 }
 
-// leaveOut returns a Brewfile's text without the simple single-line
-// entries leave names, marking each it left out in left.
-func leaveOut(text string, leave []entryRef, left map[entryRef]bool) string {
-	if len(leave) == 0 {
-		return text
-	}
-	var kept []string
-	for _, line := range strings.Split(text, "\n") {
-		word, name, ok := simpleAnyEntry(line)
-		if ok && slices.Contains(leave, entryRef{word, name}) {
-			left[entryRef{word, name}] = true
-			continue
-		}
-		kept = append(kept, line)
-	}
-	return strings.Join(kept, "\n")
-}
+var _ component.RestoreChecker = (*Component)(nil)
 
-var _ component.SkipChecker = (*Component)(nil)
-
-// CannotSkip refuses each missing entry of items that brew bundle would
-// still install: one macelium cannot tell the Brewfile line of, one a
-// Brewfile names but on no single line of its own, such as in a loop, or one
-// a Brewfile also lists in a form it cannot leave out, such as spanning
-// lines. The file to edit is the one
-// that lists it so, Brewfile.local first, else the state repo's Brewfile.
-func (c *Component) CannotSkip(env *component.Env, items []component.Item) []component.Refusal {
+// CannotRestore refuses each of decisions that brew bundle can't install or
+// upgrade alone: one macelium cannot tell the Brewfile line of, or one a
+// Brewfile lists in a form it can't lift out (lift), such as in a loop or
+// spanning lines. The file to edit is the one that lists it so,
+// Brewfile.local first, else the state repo's Brewfile.
+func (c *Component) CannotRestore(env *component.Env, decisions []component.Decision) []component.Refusal {
+	items := c.restoring(decisions)
+	if len(items) == 0 {
+		return nil
+	}
 	l, err := readListing(env)
 	if err != nil {
 		return nil
 	}
-	shared, local := l.shared, l.local
-	sharedPath, _ := brewfilePath(env)
-	localPath := LocalBrewfile(env.Home)
-	var refused []component.Refusal
-	for _, item := range items {
-		if item.Kind != component.Missing && item.Kind != component.Modified {
-			continue
-		}
-		// brew bundle skips it, whatever its line (PrepareRestore).
-		if c.keptOut[item.Key].as != "" {
-			continue
-		}
-		word, name, ok := leaveEntry(item)
-		if !ok {
-			refused = append(refused, component.Refusal{Item: item, Why: "macelium cannot tell which Brewfile line it is"})
-			continue
-		}
-		e := entryRef{word, name}
-		left, path := false, ""
-		for _, f := range []struct{ text, path string }{{local, localPath}, {shared, sharedPath}} {
-			dropped := map[entryRef]bool{}
-			kept := leaveOut(f.text, []entryRef{e}, dropped)
-			left = left || dropped[e]
-			if path == "" && mentions(kept, e) {
-				path = f.path
-			}
-		}
-		gone := gone(shared, name) && gone(local, name)
-		if (left || gone) && path == "" {
-			continue
-		}
-		if path == "" {
-			path = sharedPath
-		}
-		refused = append(refused, component.Refusal{Item: item, Path: path,
-			Why: word + ` "` + name + `" is not on a single line of its own in the Brewfile or Brewfile.local`})
-	}
+	_, _, refused := l.lift(env, items)
 	return refused
 }
 
@@ -1183,9 +1138,10 @@ func mentions(text string, e entryRef) bool {
 	return false
 }
 
-// Restore runs brew bundle over each Brewfile, leaving out the entry of
-// every missing item not chosen, every one in keptOut, and those of the
-// ignored apps, then pins each
+// Restore runs brew bundle over the lines of each Brewfile that restore
+// the entries decided and run the upgrades decided, and nothing else
+// (install), leaving out one whose line restores an undecided item too
+// (alone), then pins each
 // entry chosen whose package is not pinned and that the Brewfiles still list
 // with pin: true, then removes what no Brewfile lists: uninstalls the
 // extensions, then the packages, then untaps the taps. An item that follows
@@ -1194,53 +1150,19 @@ func mentions(text string, e entryRef) bool {
 // to install, and, when brew bundle did, the uninstalls, since what
 // failed to install may be what replaces a package to uninstall.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
-	chosen := map[string]bool{}
-	// Those brew bundle or brew pin restores, and those to uninstall.
+	// Those brew pin restores, and those to uninstall.
 	var items, removing []component.Item
 	for _, d := range decisions {
-		item := d.Item
 		if d.Removes() {
-			removing = append(removing, item)
+			removing = append(removing, d.Item)
 		} else {
-			items = append(items, item)
+			items = append(items, d.Item)
 		}
-		chosen[item.Key] = true
-		if why, held := c.heldLate[item.Key]; held {
+		if why, held := c.heldLate[d.Key]; held {
 			x.Warn(why)
 		}
 	}
-	var leave []entryRef
-	skipped := map[entryRef]string{}
-	skips := map[entryRef]bool{}
-	for _, k := range c.keptOut {
-		leave = append(leave, k.entryRef)
-		skips[k.entryRef] = k.as != ""
-	}
-	for _, e := range c.covered {
-		leave = append(leave, e)
-		skips[e] = true
-	}
-	for _, item := range c.missing.Items {
-		if _, kept := c.keptOut[item.Key]; kept || chosen[item.Key] {
-			continue
-		}
-		if word, name, ok := leaveEntry(item); ok {
-			leave = append(leave, entryRef{word, name})
-			skipped[entryRef{word, name}] = item.Summary
-		} else {
-			x.Warn(item.Summary + " was not chosen to restore, but macelium cannot tell which Brewfile line it is, so brew bundle was not kept from it")
-		}
-	}
-	// A pin is restored by brew pin, but anything else of an entry left out
-	// is not restored.
-	for _, item := range items {
-		kind, _, _ := strings.Cut(strings.TrimPrefix(item.Key, "brew:"), ":")
-		word, name, ok := leaveEntry(item)
-		if why, left := skipped[entryRef{word, name}]; ok && left && pinFlags[kind] == "" {
-			x.Warn(strings.TrimSuffix(item.Summary, ".") + " was not restored: brew bundle would also have restored " + strings.TrimSuffix(why, ".") + ", which was not chosen")
-		}
-	}
-	failed, ok := c.install(x, env, items, leave, skips)
+	failed, ok := c.install(x, env, c.alone(x, decisions))
 	if err := pin(x, env, items, failed); err != nil {
 		x.FailedStep("brew pin", err.Error())
 	}
@@ -1309,40 +1231,31 @@ func pin(x component.Executor, env *component.Env, items []component.Item, faile
 	return nil
 }
 
-// PrepareRestore keeps every step from upgrading when the diff has no
-// upgrade or the upgrades were declined, a state repo's chezmoi script that
-// runs brew bundle included. When they run, it leaves the upgrades held
-// back out of every brew bundle, which skipping an installed entry only
-// keeps from upgrading, under the name brew bundle check gave a formula, and
-// a cask's without its tap, the ones its skip lists match. It leaves out keptOut's entries, and those this
-// Mac ignores (skipIgnored), the same way, which reaches a line Restore can't
-// leave out and a brew bundle that a state repo's script runs.
-// With macelium held back, it also leaves macelium out of every brew
-// bundle, under both names a Brewfile may write for it, its full name and
-// its short one. When upgrades run, it leaves out what no Brewfile listed at
-// the check: one listed since is installed, and its upgrade was not offered.
-func (c *Component) PrepareRestore(upgrade bool) {
-	noUpgrade := !upgrade || len(c.outdated.Items) == 0
-	if noUpgrade {
+// PrepareRestore keeps every brew bundle from upgrading when no upgrade
+// runs, a state repo's chezmoi script that runs brew bundle included. When
+// any runs, it leaves the formulae and casks held back out of every brew
+// bundle, which skipping an installed entry only keeps from upgrading, so a
+// restore that installs or changes one does not upgrade it: under the name
+// brew bundle check gave a formula, and a cask's without its tap, the ones
+// its skip lists match. It leaves out keptOut's entries, and those this Mac
+// ignores (skipIgnored), the same way. With macelium held back, it also
+// leaves macelium out of every brew bundle, under both names a Brewfile may
+// write for it, its full name and its short one.
+func (c *Component) PrepareRestore(upgrades []component.Decision) {
+	running := slices.ContainsFunc(upgrades, func(d component.Decision) bool { return d.Run })
+	if !running {
 		os.Setenv("HOMEBREW_BUNDLE_NO_UPGRADE", "1")
 	}
 	var formulae, casks []string
 	if c.heldBack {
 		formulae = append(formulae, selfName, SelfFormula)
 	}
-	if !noUpgrade {
-		for _, item := range c.unlisted.Items {
-			switch word, name, _ := itemEntry(item); word {
-			case "brew":
-				formulae = append(formulae, name)
-			case "cask":
-				casks = append(casks, name)
+	if running {
+		for _, d := range upgrades {
+			if d.Run {
+				continue
 			}
-		}
-	}
-	if upgrade {
-		for _, e := range c.held {
-			switch e.kind {
+			switch e := checkEntry(d.Summary); e.kind {
 			case "Formula":
 				formulae = append(formulae, e.name)
 			case "Cask":
@@ -1372,10 +1285,9 @@ func (c *Component) PrepareRestore(upgrade bool) {
 
 var _ component.Withholder = (*Component)(nil)
 
-// Withhold keeps items' entries out of every brew bundle from here on, or,
-// when there is no skip list for one, has Restore leave it out of
-// Brewfile.local. An item that names no entry offers only Restore, so none is
-// left undecided here.
+// Withhold keeps items' entries out of every brew bundle a state repo's
+// script runs from here on, where brew bundle has a skip list for them.
+// Restore lifts out only what was decided, so it leaves them out already.
 func (c *Component) Withhold(items []component.Item) {
 	for _, item := range items {
 		word, name, ok := leaveEntry(item)
@@ -1385,7 +1297,6 @@ func (c *Component) Withhold(items []component.Item) {
 		e := entryRef{word, name}
 		unskippable := word == "mas" && (c.cs == nil || c.cs.masID(name) == "")
 		if unskippable || !slices.Contains([]string{"brew", "cask", "tap", "mas"}, word) {
-			c.withheld = append(c.withheld, e)
 			continue
 		}
 		c.keptOut[item.Key] = keptOut{entryRef: e, as: e.bundleName()}
@@ -1497,21 +1408,6 @@ func skipName(cask string) string {
 func addSkips(v string, names []string) {
 	if len(names) > 0 {
 		os.Setenv(v, strings.TrimSpace(os.Getenv(v)+" "+strings.Join(names, " ")))
-	}
-}
-
-// CanHoldBack reports whether brew bundle has a skip list for an upgrade's
-// kind: formulae and casks.
-func (c *Component) CanHoldBack(item component.Item) bool {
-	kind := checkEntry(item.Summary).kind
-	return kind == "Formula" || kind == "Cask"
-}
-
-func (c *Component) HoldBack(items []component.Item) {
-	for _, item := range items {
-		if c.CanHoldBack(item) {
-			c.held = append(c.held, checkEntry(item.Summary))
-		}
 	}
 }
 

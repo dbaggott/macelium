@@ -129,12 +129,13 @@ func TestAnIgnoredEntryThatCannotBeLeftOutFailsTheChecks(t *testing.T) {
 	}
 }
 
-func TestInstallSendsEachBrewfileLessWhatIsIgnored(t *testing.T) {
+func TestInstallSendsEachBrewfileOnlyTheEntriesDecided(t *testing.T) {
 	read := filepath.Join(t.TempDir(), "read")
 	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+read+`"; cat >>"`+read+`"`)
-	env := ignoringEnv(t, "brew \"hello\"\nbrew \"wget\"\n", "brew:wget\n")
-	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"wget\"\nbrew \"tree\"\n")
-	if failed, ok := new(Component).install(&componenttest.Executor{}, env, nil, nil, nil); !ok {
+	env := ignoringEnv(t, "brew \"hello\"\nbrew \"wget\"\nbrew \"jq\"\n", "brew:wget\n")
+	componenttest.Write(t, LocalBrewfile(env.Home), "brew \"wget\"\nbrew \"tree\"\nbrew \"git\"\n")
+	items := []component.Item{{Key: "brew:formula:hello"}, {Key: "brew:formula:tree"}}
+	if failed, ok := new(Component).install(&componenttest.Executor{}, env, items); !ok {
 		t.Fatalf("failed %q", failed)
 	}
 	data, err := os.ReadFile(read)
@@ -161,7 +162,7 @@ func TestInstallFailsTheSharedStepWhenAnIgnoredEntryCannotBeLeftOut(t *testing.T
 	componenttest.Stub(t, "brew", "exit 0")
 	env := ignoringEnv(t, "brew(\"wget\")\n", "brew:wget\n")
 	x := &componenttest.Executor{}
-	if _, ok := new(Component).install(x, env, nil, nil, nil); ok || !slices.Equal(x.Failures(), []string{"brew bundle, the state repo's Brewfile"}) {
+	if _, ok := new(Component).install(x, env, []component.Item{{Key: "brew:formula:jq"}}); ok || !slices.Equal(x.Failures(), []string{"brew bundle, the state repo's Brewfile"}) {
 		t.Errorf("failed %q", x.Failures())
 	}
 	if !strings.Contains(x.Output.String(), "Failed: macelium can't leave out") {
@@ -224,28 +225,5 @@ exit 1`)
 	}
 	if data, _ := os.ReadFile(ran); strings.Count(string(data), "\n") != 2 {
 		t.Errorf("brew bundle ran with the skip lists %q", data)
-	}
-}
-
-func TestLeaveWithheldLeavesOutOnlyAWholeStatement(t *testing.T) {
-	for text, want := range map[string]string{
-		"brew \"jq\"\nvscode \"me.ext\" if OS.mac?\n":                         "brew \"jq\"\n",
-		"brew \"jq\"\nvscode \"Me.Ext\" unless ENV[\"CI\"] # mine\n":          "brew \"jq\"\n",
-		"brew \"jq\"\nvscode \"me.ext\"\n":                                    "brew \"jq\"\n",
-		"brew \"jq\"\n":                                                       "brew \"jq\"\n",
-		"vscode \"me.ext\" if OS.mac? &&\n  true\n":                           "stuck",
-		"vscode \"me.ext\" if OS.mac? and\n  true\n":                          "stuck",
-		"vscode \"me.ext\" if [1,\n  2].any?\n":                               "stuck",
-		"%w[me.ext].each { |x| vscode x }\n":                                  "stuck",
-		"vscode \"me.ext\" if OS.mac?\n%w[me.ext].each { |x| vscode x }\n":    "stuck",
-		"vscode \"me.ext\" if OS.mac?\ninstance_eval(File.read(\"other\"))\n": "stuck",
-	} {
-		got, stuck := leaveWithheld(text, []entryRef{{"vscode", "me.ext"}})
-		if stuck != nil {
-			got = "stuck"
-		}
-		if got != want {
-			t.Errorf("%q: got %q, want %q", text, got, want)
-		}
 	}
 }

@@ -11,11 +11,10 @@ import (
 
 // Checklist is a question answered by checking some of its items, each a
 // line of its own. Question, when not "", is written once above them.
-// Every item is checked when it opens, and one Locked names stays so.
+// Every item is checked when it opens.
 type Checklist struct {
 	Question string
 	Items    []string
-	Locked   []bool
 }
 
 const checklistHint = "↑↓ move · space check · a all · n none · enter confirm · esc quit"
@@ -23,7 +22,7 @@ const checklistHint = "↑↓ move · space check · a all · n none · enter co
 // SelectMany asks a checklist's question on /dev/tty, reading its keys there
 // in raw mode, and returns whether each item is checked. Up and Down move
 // the cursor, wrapping around, Space checks or unchecks the item under it, a
-// checks them all, n none but the locked ones, and Enter confirms. Once
+// checks them all, n none, and Enter confirms. Once
 // confirmed, the items give way to one line saying how many are checked. It
 // returns false when Esc or Ctrl-D is pressed, at end-of-file, and when
 // /dev/tty cannot be opened. Ctrl-C ends macelium as an interrupt does, and
@@ -78,21 +77,16 @@ func (st *checklistState) press(k key) (confirmed, finished bool) {
 	}
 	switch k.kind {
 	case keySpace:
-		st.checked[st.cur] = !st.checked[st.cur] || st.locked(st.cur)
+		st.checked[st.cur] = !st.checked[st.cur]
 	case keyLetter:
 		switch k.letter {
 		case 'a', 'n':
 			for i := range st.checked {
-				st.checked[i] = k.letter == 'a' || st.locked(i)
+				st.checked[i] = k.letter == 'a'
 			}
 		}
 	}
 	return false, false
-}
-
-// locked reports whether item i stays checked.
-func (st *checklistState) locked(i int) bool {
-	return i < len(st.c.Locked) && st.c.Locked[i]
 }
 
 // done says how many of the items are checked.
