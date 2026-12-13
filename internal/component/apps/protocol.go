@@ -2,7 +2,6 @@ package apps
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -100,22 +98,15 @@ func runCheck(env *component.Env, app string) ([]line, error) {
 	if !ok {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), CheckTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", path)
-	cmd.Dir = env.Repo
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	// Its own process group, so a timeout ends whatever it started too.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	status, timedOut := run.Bounded(CheckTimeout, func(cmd *exec.Cmd) {
+		cmd.Dir = env.Repo
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	}, "bash", path)
 	name := "apps/" + app + "/check"
-	if ctx.Err() != nil {
+	if timedOut {
 		return nil, fmt.Errorf("%s ran past its %s timeout", name, CheckTimeout)
 	}
-	status := run.Status(err)
 	printed := strings.TrimRight(stdout.String()+stderr.String(), "\n")
 	switch status {
 	case 0:

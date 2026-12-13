@@ -10,7 +10,6 @@ package staterepo
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -20,7 +19,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
@@ -1010,19 +1008,14 @@ func (c *ChangeSet) push() (string, int) {
 	if c.pushTimeout == 0 {
 		return run.Capture(nil, "git", args...)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), c.pushTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = time.Second
-	err := cmd.Run()
+	status, timedOut := run.Bounded(c.pushTimeout, func(cmd *exec.Cmd) {
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		cmd.Stdout, cmd.Stderr = &out, &out
+	}, "git", args...)
 	printed := strings.TrimRight(out.String(), "\n")
-	if ctx.Err() != nil {
+	if timedOut {
 		return strings.TrimLeft(printed+"\n", "\n") + fmt.Sprintf("git push ran past its %s timeout", c.pushTimeout), 1
 	}
-	return printed, run.Status(err)
+	return printed, status
 }
