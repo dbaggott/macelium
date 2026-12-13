@@ -17,6 +17,22 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.7.0 — 2026-12-13
+
+- Any Homebrew upgrade can be held back, App Store apps and VS Code
+  extensions included. `resolve`'s "Decide each" checklist no longer keeps
+  some rows checked as "(can't hold back)".
+
+- `resolve` and `setup` install and upgrade only what you decided. Homebrew
+  runs `brew bundle` over just the decided entries, and mise installs just the
+  decided versions plus any that a config written in the same run asks for. A
+  run that decides nothing for Homebrew or mise shows no `brew bundle` or
+  `mise install` step.
+- Skipping a Homebrew item always works, even one in a loop or spread over
+  several lines. Such an entry is refused when you choose to install or
+  upgrade it instead, and the refusal asks you to give it a line of its own in
+  the Brewfile.
+
 ## 2.6.2 — 2026-12-13
 
 - When `chezmoi status` failed in a way no single file reproduced, `resolve`
