@@ -11,8 +11,10 @@ import (
 
 func TestARetryThatFailsLeavesEveryTargetItAskedAboutFailed(t *testing.T) {
 	// chezmoi status answers for one target at a time and fails on any more,
-	// so no single target reproduces the failure and the retry fails too.
+	// so no single target reproduces the failure and the retry fails too,
+	// after printing a line it can't be trusted on.
 	componenttest.Stub(t, "chezmoi", `[ "$3" = --recursive=false ] && [ $# -eq 4 ] && exit 0
+echo 'MM .zshrc'
 echo 'chezmoi: it failed' >&2
 exit 1`)
 	env := &component.Env{Home: t.TempDir()}

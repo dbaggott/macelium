@@ -143,8 +143,9 @@ func statuses(env *component.Env, filter string, targets []string) (order []stri
 			var errs string
 			out, errs, status = chezmoi.Status(append([]string{filter, "--recursive=false"}, rest...)...)
 			if status != 0 {
-				// A failure no single target reproduces leaves chezmoi's word on
-				// none of them.
+				// No one target reproduces this failure, so chezmoi can't tell
+				// for any of them, whatever it printed.
+				out = ""
 				for _, target := range rest {
 					failed[target] = run.Failure("chezmoi status", errs, status)
 				}
