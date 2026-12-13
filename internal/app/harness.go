@@ -64,6 +64,14 @@ func init() {
 	}
 }
 
+// The test build is a development build to Tend, which writes nothing,
+// unless MACELIUM_HARNESS_TEND is set.
+func init() {
+	if os.Getenv("MACELIUM_HARNESS_TEND") == "" {
+		releaseBuild = func(string) bool { return false }
+	}
+}
+
 func stubLog(line string) {
 	tty := "no"
 	if term.IsTerminal(os.Stdin) {

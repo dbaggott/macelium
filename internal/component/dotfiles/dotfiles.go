@@ -229,9 +229,9 @@ func staleConfig(source string) component.Item {
 	}
 }
 
-// sourceDir returns the directory chezmoi reads the state repo's dotfiles
+// SourceDir returns the directory chezmoi reads the state repo's dotfiles
 // from: the one its .chezmoiroot names, else the checkout itself.
-func sourceDir(repo string) string {
+func SourceDir(repo string) string {
 	if root, err := os.ReadFile(filepath.Join(repo, ".chezmoiroot")); err == nil {
 		if dir := strings.TrimSpace(string(root)); dir != "" {
 			return filepath.Join(repo, dir)
@@ -270,7 +270,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 	c.held, c.record, c.wide, c.leftOff = inv.Held, inv.Record, inv.Wide, inv.LeftOff
 	removeSavedBases(env)
-	source := sourceDir(env.Repo)
+	source := SourceDir(env.Repo)
 	var mac, repo component.Inventory
 	var jobs []component.Job
 	var shown []component.Shown

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -141,7 +142,7 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 		t.Errorf("diff: status %d\n%s", status, out)
 	}
 	out.Reset()
-	if status := s.ScheduledCheck(false); status != 0 || !strings.Contains(out.String(), " brew=clean notified=no") {
+	if status := s.ScheduledCheck(false); status != 0 || !regexp.MustCompile(` brew=clean tended=\S+ notified=no`).MatchString(out.String()) {
 		t.Errorf("scheduled-check: status %d\n%s", status, out)
 	}
 	// What resolve goes through.

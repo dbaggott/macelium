@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
@@ -490,22 +491,61 @@ func (s *Session) latestCheckout() error {
 
 // pushStateFiles commits files, the state repo's files by path with their
 // data, alone, with no review, and pushes them, printing nothing unless it
-// fails. When it fails the checkout is as it was.
+// fails. When it fails the checkout is as it was, unless the commit could be
+// neither pushed nor undone.
 func (r *Run) pushStateFiles(files map[string][]byte, change string) error {
+	err := r.publishStateFiles(files, change, 0)
+	var failed *stateFilesError
+	if !errors.As(err, &failed) {
+		return err
+	}
+	var refused *staterepo.PushError
+	switch {
+	case failed.kept:
+		return &stopError{
+			first:  "Could not push to " + r.stateRepoName() + ", or undo the commit. Run `macelium resolve`.",
+			detail: failed.err.Error(),
+		}
+	case errors.As(failed.err, &refused):
+		return &stopError{first: "Could not push to " + r.stateRepoName() + ", so nothing was changed.", detail: refused.Output}
+	}
+	fmt.Fprint(r.Err, failed.printed)
+	return &stopError{first: "nothing was changed.", detail: failed.err.Error()}
+}
+
+// stateFilesError is why publishStateFiles failed, with what it printed, and
+// whether its commit was kept, unpushed, because it could not be undone.
+type stateFilesError struct {
+	err     error
+	printed string
+	kept    bool
+}
+
+func (e *stateFilesError) Error() string { return e.err.Error() }
+func (e *stateFilesError) Unwrap() error { return e.err }
+
+// publishStateFiles commits files, the state repo's files by path with their
+// data, alone, with no review, and pushes them, within pushTimeout when it is
+// set, undoing the commit when the push fails. It prints nothing: a
+// *stateFilesError holds what it would have printed. When it fails the
+// checkout is as it was, unless the error says the commit was kept.
+func (r *Run) publishStateFiles(files map[string][]byte, change string, pushTimeout time.Duration) error {
 	var printed strings.Builder
 	quiet := r.child(&printed)
-	failed := func(err error) error {
+	failed := func(err error, kept bool) error {
 		quiet.printStopLines()
-		fmt.Fprint(r.Err, printed.String())
-		return &stopError{first: "nothing was changed.", detail: err.Error()}
+		return &stateFilesError{err: err, printed: printed.String(), kept: kept}
 	}
 	rels := slices.Sorted(maps.Keys(files))
 	cs, err := staterepo.Open(quiet.changeSetUI(), r.repo, rels)
 	if err != nil {
-		return failed(err)
+		return failed(err, false)
 	}
 	err = cs.Edit(func(root string) ([]string, error) {
 		for _, rel := range rels {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, rel)), 0o755); err != nil {
+				return rels, err
+			}
 			if err := os.WriteFile(filepath.Join(root, rel), files[rel], 0o644); err != nil {
 				return rels, err
 			}
@@ -516,7 +556,10 @@ func (r *Run) pushStateFiles(files map[string][]byte, change string) error {
 		err = cs.Commit(staterepo.Commit{Message: "macelium: " + change, Target: r.stateRepoName(), Resume: "run the command again", Validate: validateStateFiles})
 	}
 	if err != nil {
-		return failed(errors.Join(err, cs.Discard()))
+		return failed(errors.Join(err, cs.Discard()), false)
+	}
+	if pushTimeout > 0 {
+		cs.BoundPush(pushTimeout)
 	}
 	r.withSpinner("Pushing to "+r.stateRepoName(), func() { err = cs.Publish(nil) })
 	if err == nil {
@@ -527,15 +570,8 @@ func (r *Run) pushStateFiles(files map[string][]byte, change string) error {
 	if undoErr == nil {
 		undoErr = u.Undo()
 	}
-	var refused *staterepo.PushError
-	switch {
-	case undoErr != nil:
-		return &stopError{
-			first:  "Could not push to " + r.stateRepoName() + ", or undo the commit. Run `macelium resolve`.",
-			detail: errors.Join(err, undoErr).Error(),
-		}
-	case errors.As(err, &refused):
-		return &stopError{first: "Could not push to " + r.stateRepoName() + ", so nothing was changed.", detail: refused.Output}
+	if undoErr != nil {
+		return failed(errors.Join(err, undoErr), true)
 	}
-	return failed(err)
+	return failed(err, false)
 }

@@ -32,11 +32,12 @@ and no stop recorded panics (`unexplained`), since Finish could not say why.
 
 1. PreFlight, `resolvePreFlight`
 2. Connect, `connect(existingConnection)`
-3. Inspect, `inspect`
-4. Compare, `compare`
-5. Reconcile, `reconcile`
-6. Apply, `apply`
-7. Finish, `finishResolve`
+3. Tend, `tend`
+4. Inspect, `inspect`
+5. Compare, `compare`
+6. Reconcile, `reconcile`
+7. Apply, `apply`
+8. Finish, `finishResolve`
 
 `setup` (`Session.Setup`):
 
@@ -48,20 +49,22 @@ and no stop recorded panics (`unexplained`), since Finish could not say why.
    whose default is `setup.setUpFromCheckout`:
    1. Taking the checkout, `setup.takeCheckout`
    2. Connect, `connect(newConnection)`
-   3. Inspect, Compare, Reconcile and Apply, as `resolve` runs them
+   3. Tend, Inspect, Compare, Reconcile and Apply, as `resolve` runs them
    4. Finish, `setup.finish`
 
 `diff` (`Session.Diff`):
 
 1. PreFlight, `diffPreFlight`
 2. Connect, `connect(readOnlyConnection)`
-3. Inspect, `inspect`
-4. Compare, `compare`
-5. Finish, `finishDiff`, which prints every difference, since `diff` has no
+3. Tend, `tend`
+4. Inspect, `inspect`
+5. Compare, `compare`
+6. Finish, `finishDiff`, which prints every difference, since `diff` has no
    Reconcile to show them in.
 
 `diff` writes none of the user's setup and files. It may fetch, fast-forward
-the checkout, and write macelium's own state. Other than in Homebrew's
+the checkout, and write macelium's own state, `.macelium/` in the state repo
+among it, committed and pushed. Other than in Homebrew's
 upgrades, it finds what `resolve` finds.
 
 `scheduled-check` (`Session.ScheduledCheck`), the background service's check,
@@ -70,9 +73,10 @@ which no one watches, and `diff --notify`, its hidden alias:
 1. PreFlight, `scheduledPreFlight`: a check due on this Mac's schedule, or
    asked for with `--now`. It settles that the run offers no newer macelium.
 2. Connect, `connect(readOnlyConnection)`
-3. Inspect, `inspect`
-4. Compare, `compare`
-5. Finish, `finishScheduledCheck`, which prints one log line, with the
+3. Tend, `tend`
+4. Inspect, `inspect`
+5. Compare, `compare`
+6. Finish, `finishScheduledCheck`, which prints one log line, with the
    warnings, posts a notification for what Compare found, and records the
    check.
 
@@ -86,6 +90,7 @@ phase's messages are recorded and not shown.
 |---|---|---|---|---|
 | PreFlight | the command line | the checkout (`diff`, `resolve`, the scheduled check), or `ready` (`setup`) | whether to upgrade macelium, first; for a state repo written to a newer contract, only whether to upgrade it | macelium, after its question; `resolve` prunes the history's old copies |
 | Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to pull, to regenerate a stale chezmoi config, to upgrade macelium to read a state repo the pull brought to a newer contract; on a read-only connection, only that upgrade, where the run offers one | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check; on a read-only connection, only the checkout's fast-forward |
+| Tend | `current` | none | nothing | `.macelium/` in the state repo, committed and pushed alone |
 | Inspect | `current` | `checked` | nothing | nothing |
 | Compare | `checked` | `differences`, with the checks that failed | nothing | nothing |
 | Reconcile | `differences` | `decisions`, given the go-ahead where any is decided | a choice for each item, and the go-ahead | nothing |
@@ -109,6 +114,21 @@ and found this Mac was set up, before it acts on anything else that lookup
 found and before anything else that could fail for want of one. Connect
 offers it again only to read a state repo the pull brought to a newer
 contract, with no going on.
+
+The state repo holds two things: the user's state, which only the user's
+decisions change, and macelium's own files, in `.macelium/`, which macelium
+keeps equal to what the running macelium writes, as it keeps its logs and
+caches. Tend is that upkeep: where `.macelium/`'s text, the version stamp
+aside, differs from this macelium's, it commits `.macelium/` alone and pushes
+it, the push bounded by a timeout, and undoes the commit when the push fails.
+It skips a development build, a `.macelium/` a newer macelium wrote, and a
+checkout whose state its commit could disturb: unpushed commits, behind its
+upstream, uncommitted changes to `.macelium/`, anything staged, or no author
+in the chezmoi data. Its first run in a repo also adds the user's
+`README.md`, `AGENTS.md` and `CLAUDE.md` where they are missing and chezmoi's
+source is not the checkout's root; macelium never writes them again. What it
+did is recorded for the step log and the drift log line (`tended=`), and a
+failure is a warning.
 
 Compare passes on the checks that failed with what differs, and Reconcile
 stops on them before any question: what differs can't be decided on a
@@ -135,7 +155,9 @@ Compare's own message, shown as it compares.
    records why. Empty means it looked and found nothing, and the next phase
    acts on that. Absent means there is nothing to act on: a prerequisite is
    missing, a phase failed, the user stopped, or the go-ahead was withheld.
-   Finish reports why.
+   Finish reports why. A phase whose result no other phase reads, Tend,
+   never leaves anything absent: its failure is recorded, and the run goes
+   on.
 3. The shared phases, Connect to Apply, do not know which command runs them.
    Commands differ in their own steps, in what they give a phase (such as
    where the checkout comes from, and the command's name, which a phase's
@@ -145,8 +167,9 @@ Compare's own message, shown as it compares.
    the self-upgrade, after its own question where there is one (settling,
    regenerating chezmoi's config, upgrading macelium) or as the command's
    purpose (the pull; on `setup`, connecting this Mac: chezmoi's config, the
-   guard hooks and the drift check). Macelium's own state, its logs and the
-   history's old copies, is outside this. Reconcile and Apply are divided by
+   guard hooks and the drift check). Macelium's own state, its logs,
+   the history's old copies, and `.macelium/` in the state repo, is outside
+   this. Reconcile and Apply are divided by
    the go-ahead.
 5. Apply pushes the state repo first, then changes this Mac. A push that
    fails changes nothing on this Mac.

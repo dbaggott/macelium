@@ -277,7 +277,7 @@ func closestSource(env *component.Env, rel string) (source, managed string) {
 			return out, dir
 		}
 	}
-	return sourceDir(env.Repo), ""
+	return SourceDir(env.Repo), ""
 }
 
 // identityData returns the git name and email in the state repo's chezmoi data,
