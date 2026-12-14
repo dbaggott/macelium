@@ -87,7 +87,7 @@ func TestKeepIdentity(t *testing.T) {
 // and a plain one stays unquoted.
 func TestGitconfigWithKeepsIdentity(t *testing.T) {
 	for _, c := range []struct{ name, email, line string }{
-		{name: `Dan "D" Baggott #1`, email: "a;b@example.com"},
+		{name: `Dan "D" B\aggott #1`, email: "a;b@example.com"},
 		{name: "Repo Name", email: "repo@example.com", line: "\tname = Repo Name\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
