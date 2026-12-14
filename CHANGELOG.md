@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.0.1 — 2026-12-14
+
+- `macelium history local` and `macelium history restore` find the changes written through a symlink when given the symlink's path, such as `~/.zshrc` linked to a file in a dotfiles folder, so a restore made through a symlink can be undone by the path it was made with.
+
 ## 3.0.0 — 2026-12-14
 
 - A command that stops before it starts now exits 3, "did not start", so a script can tell it from one that ran. That covers any command stopped before reading this Mac's own files, as when they are written for a newer macelium, and a `setup`, `diff` or `resolve` that stops before connecting to the state repo, as with no state repo found, a state repo written for a newer macelium, or Exit at an upgrade offer. `resolve` and `setup` exit 3 there, where they exited 0 at Exit and 1 on a refusal, and `diff` no longer exits 0 when you choose Exit at the upgrade offer that this Mac's files need. A command that finds another macelium running when there's no terminal still exits 75. The README now lists `diff`'s exit statuses.
