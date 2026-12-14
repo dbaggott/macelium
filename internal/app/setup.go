@@ -1179,10 +1179,15 @@ func (u *setup) ending() int {
 }
 
 // goOnWithResolve ends a run that connected this Mac and chose nothing to
-// change, with status unless a step failed.
+// change, with status unless a step failed, which it lists first.
 func (u *setup) goOnWithResolve(status int) int {
+	failed := u.failedSteps() > 0
+	if failed {
+		u.listFailures()
+		u.println()
+	}
 	u.println("This Mac is connected to " + u.stateRepoName() + ". Run `macelium resolve` to go on.")
-	if u.failedSteps() > 0 {
+	if failed {
 		return 1
 	}
 	return status

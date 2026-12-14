@@ -96,6 +96,18 @@ func (s *Session) failedCheck(components []component.Component) error {
 // printFailures lists what failed and what was not run for it, then how to
 // try again.
 func (r *Run) printFailures() {
+	failed := r.listFailures()
+	r.println("\nEverything else is done. Run `macelium resolve` to try again.")
+	var notRun []string
+	for _, name := range r.notRun {
+		notRun = append(notRun, "Not run: "+name)
+	}
+	r.recordEnd(fmt.Sprintf("Outcome: %d failed.", failed), notRun...)
+}
+
+// listFailures lists the steps that failed, with why, and what was not run
+// for them, and returns how many failed.
+func (r *Run) listFailures() int {
 	var failed []string
 	for _, res := range r.stepResults {
 		if res.result == "failed" {
@@ -108,12 +120,7 @@ func (r *Run) printFailures() {
 		r.ui().Rule(fmt.Sprintf("Not run, because something they need failed (%d)", len(r.notRun)))
 		r.println(component.Indent(strings.Join(r.notRun, "\n")))
 	}
-	r.println("\nEverything else is done. Run `macelium resolve` to try again.")
-	var notRun []string
-	for _, name := range r.notRun {
-		notRun = append(notRun, "Not run: "+name)
-	}
-	r.recordEnd(fmt.Sprintf("Outcome: %d failed.", len(failed)), notRun...)
+	return len(failed)
 }
 
 // tilde shortens a path under the home directory.

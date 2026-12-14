@@ -604,6 +604,28 @@ test_bootstrap_quit_during_the_questions_leaves_the_drift_check_running() {
   assert_contains "$out" "This Mac is connected to state. Run \`macelium resolve\` to go on."
 }
 
+# A drift check that failed to start is listed by an ending that changed
+# nothing, before the way on.
+test_bootstrap_quit_during_the_questions_lists_a_drift_check_that_failed_to_start() {
+  make_state macelium.conf $'contract 1\n' Brewfile "brew \"hello\""$'\n'"$own_line"$'\n'
+  export STUB_BREW_MISSING='Formula hello' STUB_BREW_BUNDLE_FAILS=1
+  run_tty --after "── Homebrew ─" "$eof" -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$out" "── Failed (1)" "Starting macelium's drift check: the bundle failed" \
+    "This Mac is connected to state. Run \`macelium resolve\` to go on."
+}
+
+test_bootstrap_skipping_everything_lists_a_drift_check_that_failed_to_start() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_zshrc $'repo\n' Brewfile "$own_line"$'\n'
+  printf 'mine\n' >"$HOME/.zshrc"
+  export STUB_CHEZMOI_STATUS=$' M .zshrc\n' STUB_CHEZMOI_SOURCES=$'.zshrc\tdot_zshrc' STUB_BREW_BUNDLE_FAILS=1 \
+    STUB_CHEZMOI_DIFF=$'diff --git a/.zshrc b/.zshrc\n--- a/.zshrc\n+++ b/.zshrc\n@@ -1 +1 @@\n-mine\n+repo\n'
+  run_tty s -- "$harness" __bootstrap "$state"
+  assert_status 1
+  assert_order "$out" "No changes made." "── Failed (1)" "Starting macelium's drift check: the bundle failed" \
+    "This Mac is connected to state. Run \`macelium resolve\` to go on."
+}
+
 # The first try fails, as before its tap is trusted.
 test_bootstrap_tries_a_drift_check_it_could_not_start_again_at_the_end() {
   make_state macelium.conf $'contract 1\n' Brewfile "$own_line"$'\n'
