@@ -117,3 +117,12 @@ test_diff_and_resolve_when_git_fails_in_the_default_source_say_why() {
   echo "gitdir: $sandbox/nowhere" >"$STUB_SOURCE_PATH/.git"
   assert_diff_and_resolve_could_not_look_it_up "\`git -C $STUB_SOURCE_PATH rev-parse --show-toplevel\` exited 128:"
 }
+
+test_diff_before_setup_with_chezmoi_naming_no_source_says_to_run_setup() {
+  # No chezmoi config, and chezmoi source-path fails, as when it isn't
+  # installed.
+  unset STUB_SOURCE_PATH
+  run diff
+  assert_status 1
+  [[ $(cat "$err") == "macelium diff: macelium isn't set up: no state repo on this Mac. Run \`macelium setup\`." ]] || fail "printed: $(cat "$err")"
+}

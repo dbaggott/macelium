@@ -59,10 +59,13 @@ type manifest struct {
 type lookupCause int
 
 const (
-	// lookupFailed is a lookup that failed with the state repo possibly in
-	// place: chezmoi or git failed, or a checkout is there without the
-	// .chezmoiroot directory chezmoi names.
+	// lookupFailed is a lookup that failed in a source that may be the state
+	// repo: git failed in it, it can't be read, or a checkout is there without
+	// the .chezmoiroot directory chezmoi names.
 	lookupFailed lookupCause = iota
+	// chezmoiFailed is chezmoi naming no source: it failed, or is not
+	// installed.
+	chezmoiFailed
 	// checkoutGone is a source that does not exist, in no checkout.
 	checkoutGone
 	// notACheckout is a source that exists with no .git in it or above it.
@@ -89,8 +92,8 @@ func causeOf(err error) lookupCause {
 // lookupError saying why it was not found.
 func chezmoiCheckout() (string, error) {
 	source, errs, status := chezmoi.ConfiguredSource()
-	if status != 0 {
-		return "", lookupError{lookupFailed, run.Failure("chezmoi source-path", errs, status)}
+	if status != 0 || source == "" {
+		return "", lookupError{chezmoiFailed, run.Failure("chezmoi source-path", strings.TrimSpace(source+"\n"+errs), status)}
 	}
 	// chezmoi source-path may name the .chezmoiroot directory inside the
 	// checkout, so the checkout is the git top level of what it prints.
@@ -100,8 +103,8 @@ func chezmoiCheckout() (string, error) {
 		return out, nil
 	}
 	failure := run.Failure(command, out, status)
-	if paths.Exists(source) {
-		if gitTop(source) == "" {
+	if _, err := os.Stat(source); !errors.Is(err, fs.ErrNotExist) {
+		if err == nil && gitTop(source) == "" {
 			return "", lookupError{notACheckout, failure}
 		}
 		return "", lookupError{lookupFailed, failure}
@@ -211,11 +214,17 @@ func (s *Session) chezmoiConfigFile() string {
 }
 
 // neverSetUp reports whether findCheckout found this Mac never set up: no
-// checkout, with no chezmoi config, and chezmoi's default source missing or
-// not a checkout, rather than a lookup that failed or a manifest it can't
-// read.
+// checkout, for a lookup notSetUp counts as never set up, and not for a
+// manifest it can't read.
 func (s *Session) neverSetUp() bool {
-	return s.repo == "" && !s.manifestFailed && s.lookupCause != lookupFailed && s.chezmoiConfigFile() == ""
+	return s.repo == "" && !s.manifestFailed && s.notSetUp(s.lookupCause)
+}
+
+// notSetUp reports whether a lookup that failed for cause leaves this Mac
+// never set up: there is no chezmoi config, and the lookup did not fail in a
+// source that may be the state repo.
+func (s *Session) notSetUp(cause lookupCause) bool {
+	return cause != lookupFailed && s.chezmoiConfigFile() == ""
 }
 
 // refuseMissingCheckout stops diff or resolve when findCheckout found no
@@ -252,7 +261,7 @@ func (r *Run) refuseForeignChezmoi() bool {
 			r.refuse("can't find the state repo: "+found+" names a source that doesn't exist. It may have been moved or deleted.", component.Indent(err.Error()),
 				"Delete "+found+", then run `macelium setup <owner>/<repo> <checkout>`, naming where the checkout is now, or with no path to clone it again.")
 			return false
-		case err != nil && causeOf(err) == lookupFailed:
+		case err != nil && (causeOf(err) == lookupFailed || causeOf(err) == chezmoiFailed):
 			r.refuse("couldn't look up the state repo:", component.Indent(err.Error()))
 			return false
 		case err != nil:
