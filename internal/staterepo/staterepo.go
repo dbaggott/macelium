@@ -219,26 +219,27 @@ func (c *ChangeSet) Edit(write func(root string) ([]string, error)) error {
 // hook or a chezmoi config can have it do, fails with a *CommittedError, so
 // that nothing more is committed past the review.
 //
-// undo puts back every path the writer changed as it was before Run, and
+// undo puts back every file the writer changed as it was before Run, and
 // returns them: one that was clean as HEAD has it, out of the change set, and
-// one already in the change set as the earlier writers left it.
+// one that was already changed as it was, in the change set or not.
 func (c *ChangeSet) Run(write func(root string) error) (undo func() (undone []string, err error), err error) {
 	head := c.head()
 	before, err := changed(c.Root)
 	if err != nil {
 		return nil, err
 	}
-	// A path that was clean HEAD restores, so only the change set's own are
-	// read.
+	// A path that was clean HEAD restores, so only the changed ones are read.
+	// A folder git lists whole, such as a nested repository, is not.
 	var saved []snapshot
 	for _, p := range before {
-		if slices.Contains(c.paths, p) {
-			s, err := snap(c.Root, p)
-			if err != nil {
-				return nil, err
-			}
-			saved = append(saved, s)
+		if strings.HasSuffix(p, "/") {
+			continue
 		}
+		s, err := snap(c.Root, p)
+		if err != nil {
+			return nil, err
+		}
+		saved = append(saved, s)
 	}
 	werr := write(c.Root)
 	after, err := changed(c.Root)
@@ -310,16 +311,17 @@ func (s snapshot) restore(root string) (put bool, err error) {
 	if err := os.RemoveAll(full); err != nil {
 		return false, errors.New(s.path + ": " + err.Error())
 	}
-	switch {
-	case s.absent:
+	if s.absent {
+		removeEmptyParents(root, full)
 		return true, nil
+	}
+	err = os.MkdirAll(filepath.Dir(full), 0o755)
+	switch {
+	case err != nil:
 	case s.link != "":
 		err = os.Symlink(s.link, full)
 	default:
-		if err = os.MkdirAll(filepath.Dir(full), 0o755); err == nil {
-			err = os.WriteFile(full, s.data, s.mode)
-		}
-		if err == nil {
+		if err = os.WriteFile(full, s.data, s.mode); err == nil {
 			err = os.Chmod(full, s.mode)
 		}
 	}
@@ -512,7 +514,17 @@ func (c *ChangeSet) revert(path string) error {
 	if err := os.Remove(filepath.Join(c.Root, path)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New(path + ": " + err.Error())
 	}
+	removeEmptyParents(c.Root, filepath.Join(c.Root, path))
 	return nil
+}
+
+// removeEmptyParents removes the folders above path, a file removed under
+// root, that it leaves empty, since chezmoi makes an empty source folder on
+// this Mac. os.Remove fails on a folder that is not empty.
+func removeEmptyParents(root, path string) {
+	for dir := filepath.Dir(path); dir != root && strings.HasPrefix(dir, root+string(filepath.Separator)) && os.Remove(dir) == nil; {
+		dir = filepath.Dir(dir)
+	}
 }
 
 func revertFailure(failed []string) error {

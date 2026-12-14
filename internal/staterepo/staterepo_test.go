@@ -486,9 +486,12 @@ func TestRunTakesWhatTheWriterChanged(t *testing.T) {
 
 // Run's undo puts back what its writer changed as it was before: a file an
 // earlier writer had changed as that writer left it, still in the change set,
-// and one that was clean as HEAD has it, out of the change set.
+// one the operator had changed as they left it, out of it, and one that was
+// clean as HEAD has it, out of it, with no folder it leaves empty.
 func TestRunsUndoPutsBackWhatTheWriterChanged(t *testing.T) {
 	root, _ := sandbox(t)
+	notes := filepath.Join(root, "notes")
+	write(t, notes, "the operator's\n")
 	c, err := Open(&fakeUI{}, root, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -500,23 +503,31 @@ func TestRunsUndoPutsBackWhatTheWriterChanged(t *testing.T) {
 	})
 	undo, err := c.Run(func(root string) error {
 		write(t, data, "a = 1\nb = 2\n")
+		write(t, notes, "changed again\n")
 		write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
-		write(t, filepath.Join(root, "new"), "new\n")
+		write(t, filepath.Join(root, "apps/x/settings.json"), "{}\n")
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Paths(); !slices.Equal(got, []string{"Brewfile", "home/.chezmoidata.toml", "new"}) {
+	if got := c.Paths(); !slices.Equal(got, []string{"Brewfile", "apps/x/settings.json", "home/.chezmoidata.toml"}) {
 		t.Fatalf("paths before the undo %q", got)
 	}
-	if undone, err := undo(); err != nil || !slices.Equal(undone, []string{"Brewfile", "new", "home/.chezmoidata.toml"}) {
+	want := []string{"Brewfile", "apps/x/settings.json", "home/.chezmoidata.toml", "notes"}
+	if undone, err := undo(); err != nil || !slices.Equal(undone, want) {
 		t.Fatalf("undid %q, %v", undone, err)
 	}
 	if got := read(t, data); got != "a = 1\n" {
 		t.Errorf(".chezmoidata.toml %q", got)
 	}
-	if got := git(t, root, "status", "--porcelain", "--untracked-files=all"); got != "?? home/.chezmoidata.toml" {
+	if got := read(t, notes); got != "the operator's\n" {
+		t.Errorf("notes %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "apps")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("apps/ is left: %v", err)
+	}
+	if got := git(t, root, "status", "--porcelain", "--untracked-files=all"); got != "?? home/.chezmoidata.toml\n?? notes" {
 		t.Errorf("status %q", got)
 	}
 	if got := c.Paths(); !slices.Equal(got, []string{"home/.chezmoidata.toml"}) {

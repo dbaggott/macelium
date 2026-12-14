@@ -185,15 +185,14 @@ func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) 
 		refused = append(refused, r...)
 	}
 	for _, r := range refused {
-		switch r.Left {
-		case component.LeftFailed:
+		if r.Left != component.NotLeft {
 			e.printf("%s: %s\n  %s.\n", notAdopted, r.Item.Summary, r.Why)
-			e.executor().Failed("Adopt "+e.displayName(r.Item), r.Why)
-			e.leaveOut(r.Item)
-			continue
-		case component.LeftSkipped:
-			e.printf("%s: %s\n  %s.\n", notAdopted, r.Item.Summary, r.Why)
-			e.leaveUndecided(r.Item)
+			if r.Left == component.LeftFailed {
+				e.executor().Failed("Adopt "+e.displayName(r.Item), r.Why)
+				e.leaveOut(r.Item)
+			} else {
+				e.leaveUndecided(r.Item)
+			}
 			continue
 		}
 		if ran, err := e.offerEditor(notAdopted, r, cs.Root, cs); err != nil {
