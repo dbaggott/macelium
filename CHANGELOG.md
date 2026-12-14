@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.9.5 — 2026-12-14
+
+- When the background check can't fetch the state repo for a day, as with an expired credential or a remote that's gone, it now posts a notification saying so and goes back to its schedule. Before, it posted nothing and ran every hour. More than a day with the Mac shut or asleep, before it has told you, starts that day again.
+
 ## 2.9.4 — 2026-12-14
 
 - In `macelium resolve`, answering No to "Edit it again?" while sharing a template or `modify_` dotfile now skips only that file. Its edit is undone, including any change the editor made to other state repo files, and it is left undecided for the next run, while everything else you chose is still committed and applied. Before, the whole run stopped and nothing was committed. The question now says what No does.
