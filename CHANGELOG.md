@@ -17,6 +17,14 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.0.0 — 2026-12-14
+
+- A command that stops before it starts now exits 3, "did not start", so a script can tell it from one that ran. That covers any command stopped before reading this Mac's own files, as when they are written for a newer macelium, and a `setup`, `diff` or `resolve` that stops before connecting to the state repo, as with no state repo found, a state repo written for a newer macelium, or Exit at an upgrade offer. `resolve` and `setup` exit 3 there, where they exited 0 at Exit and 1 on a refusal, and `diff` no longer exits 0 when you choose Exit at the upgrade offer that this Mac's files need. A command that finds another macelium running when there's no terminal still exits 75. The README now lists `diff`'s exit statuses.
+
+- The background drift check now runs with your shell profile's environment, read by running your login shell once at its start, so it judges this Mac as `macelium diff` in a terminal does when your profile sets variables such as `XDG_CONFIG_HOME`, `MISE_CONFIG_DIR` or `HOMEBREW_*`. If your login shell fails or takes more than 10 seconds, the check goes on with the service's environment and logs why in `~/Library/Logs/macelium/drift.log`.
+
+- macelium now asks mise where its config folder is, so what this Mac ignores (`disable_tools` in `config.local.toml`) and the catalog's mise entry follow `MISE_CONFIG_DIR` or `XDG_CONFIG_HOME`. Before, macelium always used `~/.config/mise`, so with mise's config moved elsewhere, ignoring a mise tool on this Mac had no effect. If mise can't say where its folder is, macelium uses `~/.config/mise` and warns.
+
 ## 2.9.7 — 2026-12-14
 
 - When `chezmoi status` fails for every dotfile at once, such as for a config chezmoi can't read, `resolve` reports chezmoi's error once for the files and once for the scripts, rather than once per dotfile, and lists the dotfiles and scripts it held back as not run. It no longer runs a script whose status chezmoi can't report, which could run scripts out of chezmoi's order.
