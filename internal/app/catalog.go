@@ -38,7 +38,7 @@ func (s *Session) userList() (list dotfiles.UserList, ok bool, err error) {
 	case s.repo != "":
 		list, err = dotfiles.ReadList(s.repo)
 		return list, true, err
-	case s.missingManifest, !s.manifestFailed && s.chezmoiConfigFile() == "":
+	case s.missingManifest, s.neverSetUp():
 		return nil, false, nil
 	}
 	return nil, false, errors.New(s.repoDetail)

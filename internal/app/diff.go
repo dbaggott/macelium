@@ -138,9 +138,9 @@ func (r *Run) notification() (title, message string) {
 		return notSetUp, "This Mac's chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
 	case r.manifestFailed:
 		return checkFailed, "The state repo's macelium.conf has an error. Run `macelium diff` to see it."
-	case r.repo == "" && r.chezmoiConfigFile() == "":
+	case r.neverSetUp():
 		return notSetUp, "No state repo on this Mac. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
-	case r.repo == "" && r.missingSource:
+	case r.repo == "" && r.lookupCause == checkoutGone:
 		return "Macelium can't find its state repo", "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
 	case r.repo == "":
 		return checkFailed, "Couldn't look up the state repo. Run `macelium diff` to see why."

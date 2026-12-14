@@ -57,8 +57,7 @@ func (s *Session) sharedSettings() (map[string]string, error) {
 func (s *Session) readSharedSettings() (map[string]string, error) {
 	checkout, err := chezmoiCheckout()
 	switch {
-	case err != nil && s.chezmoiConfigFile() == "":
-		// This Mac was never set up.
+	case err != nil && s.notSetUp(causeOf(err)):
 		return nil, nil
 	case err != nil:
 		return nil, errors.New("checkout not found: " + err.Error())

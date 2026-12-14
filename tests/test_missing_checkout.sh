@@ -75,3 +75,54 @@ test_diff_and_resolve_when_git_fails_in_a_source_that_exists_say_why() {
   chezmoi_config "$sandbox/no-git"
   assert_diff_and_resolve_could_not_look_it_up "\`git -C $sandbox/no-git rev-parse --show-toplevel\` exited 128:"
 }
+
+test_diff_and_resolve_find_the_state_repo_when_chezmoi_warns() {
+  make_state macelium.conf $'contract 1\n'
+  export STUB_CHEZMOI_SOURCE_PATH_WARNS=1
+  run diff
+  assert_status 0
+  assert_not_contains "$err" "checkout not found"
+
+  run_tty -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "No changes. This machine matches the state repo."
+}
+
+test_diff_and_resolve_with_the_chezmoiroot_directory_missing_say_the_checkout_is_there() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n'
+  chezmoi_config "$state/home"
+  assert_diff_and_resolve_could_not_look_it_up "chezmoi's source, $state/home, is missing from the checkout $state"
+}
+
+test_diff_with_the_checkout_gone_inside_another_repo_says_moved_or_deleted() {
+  git init -q "$sandbox/outer"
+  chezmoi_config "$sandbox/outer/gone"
+  run diff
+  assert_status 1
+  assert_contains "$err" "macelium diff: can't find the state repo. It may have been moved or deleted."
+}
+
+test_diff_before_setup_with_home_in_git_says_to_run_setup() {
+  git init -q "$HOME"
+  export STUB_SOURCE_PATH=$HOME/.local/share/chezmoi
+  run diff
+  assert_status 1
+  [[ $(cat "$err") == "macelium diff: macelium isn't set up: no state repo on this Mac. Run \`macelium setup\`." ]] || fail "printed: $(cat "$err")"
+}
+
+test_diff_and_resolve_when_git_fails_in_the_default_source_say_why() {
+  # No chezmoi config, and chezmoi's default source a checkout git can't read.
+  export STUB_SOURCE_PATH=$HOME/.local/share/chezmoi
+  mkdir -p "$STUB_SOURCE_PATH"
+  echo "gitdir: $sandbox/nowhere" >"$STUB_SOURCE_PATH/.git"
+  assert_diff_and_resolve_could_not_look_it_up "\`git -C $STUB_SOURCE_PATH rev-parse --show-toplevel\` exited 128:"
+}
+
+test_diff_before_setup_with_chezmoi_naming_no_source_says_to_run_setup() {
+  # No chezmoi config, and chezmoi source-path fails, as when it isn't
+  # installed.
+  unset STUB_SOURCE_PATH
+  run diff
+  assert_status 1
+  [[ $(cat "$err") == "macelium diff: macelium isn't set up: no state repo on this Mac. Run \`macelium setup\`." ]] || fail "printed: $(cat "$err")"
+}

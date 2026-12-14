@@ -39,10 +39,9 @@ type Session struct {
 	// The checkout, once its manifest loads, or why it was not found; and
 	// whether the manifest refused, which stops diff and resolve before any
 	// check, and whether for being written to a newer contract or for not
-	// existing. missingSource is a checkout not found because the source
-	// directory chezmoi names does not exist.
+	// existing. lookupCause is why a checkout was not found.
 	repo, repoDetail string
-	missingSource    bool
+	lookupCause      lookupCause
 	// repoName is stateRepoName's answer, once it has been worked out.
 	repoName                                       string
 	manifestFailed, newerContract, missingManifest bool
