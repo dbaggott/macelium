@@ -166,6 +166,19 @@ test_notify_starts_the_count_again_after_a_day_with_no_attempt() {
   [[ $(failing_since) != "$since" ]] || fail "the count did not start again"
 }
 
+test_notify_keeps_counting_across_a_gap_once_it_has_notified() {
+  make_state macelium.conf $'contract 1\n'
+  # The last attempt notified, a day ago: the schedule, not a shut Mac,
+  # made the gap.
+  fetches_failing_for 50H 25H
+  local since
+  since=$(failing_since)
+  run_notify_with_the_fetch_failing
+  assert_status 1
+  assert_fetch_failure_notified "$(shown "$since")"
+  [[ $(failing_since) == "$since" ]] || fail "the failures' start changed: $(failing_since)"
+}
+
 test_notify_reads_a_fetch_record_later_than_now_as_absent() {
   make_state macelium.conf $'contract 1\n'
   mkdir -p "$(dirname "$(fetch_failing_since)")"

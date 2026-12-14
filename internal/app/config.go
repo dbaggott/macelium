@@ -442,10 +442,12 @@ func (s *Session) recordCheck(started time.Time) {
 // recordFetch records whether a scheduled check that started at started
 // could fetch the checkout, and returns when its fetches began failing
 // without a break, zero when it could. The record holds that time and the
-// last failed attempt's. A gap of more than fetchFailureTolerance since that
-// attempt, as when the Mac was shut or asleep, is a break, and the count
-// starts again at started. A record that does not parse, or holds a time
-// later than started, is read as absent.
+// last failed attempt's. Until the failure has lasted fetchFailureTolerance,
+// and so been notified, the check stays due and runs hourly, so a gap of more
+// than fetchFailureTolerance since the last attempt means the Mac was shut or
+// asleep: a break, and the count starts again at started. Once notified, the
+// schedule spaces the attempts, and no gap is a break. A record that does not
+// parse, or holds a time later than started, is read as absent.
 func (s *Session) recordFetch(started time.Time, fetched bool) time.Time {
 	file := s.fetchFailingSinceFile()
 	if fetched {
@@ -455,7 +457,8 @@ func (s *Session) recordFetch(started time.Time, fetched bool) time.Time {
 	since := started
 	if times := readTimes(file); len(times) == 2 {
 		began, last := times[0], times[1]
-		if !began.After(last) && !last.After(started) && started.Sub(last) <= fetchFailureTolerance {
+		notified := last.Sub(began) >= fetchFailureTolerance
+		if !began.After(last) && !last.After(started) && (notified || started.Sub(last) <= fetchFailureTolerance) {
 			since = began
 		}
 	}
