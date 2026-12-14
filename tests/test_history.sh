@@ -312,3 +312,67 @@ test_history_restore_deletes_no_copy_when_the_state_repos_history_days_cannot_be
   assert_status 0
   [[ -e $(replaced)/$old/files/.a ]] || fail "a copy 200 days old was deleted"
 }
+
+# Makes ~/.zshrc a symlink to ~/dotfiles/zshrc, holding "now", and a run
+# whose entry and copy are recorded at the file the symlink leads to, as a
+# write through it records them.
+zshrc_through_a_symlink() {
+  mac
+  mkdir -p "$HOME/dotfiles"
+  echo now >"$HOME/dotfiles/zshrc"
+  ln -s dotfiles/zshrc "$HOME/.zshrc"
+  past_run 2026-12-08-153012 resolve "[$(changed dotfiles/zshrc replace asked true)]"
+}
+
+test_history_of_a_symlink_lists_the_changes_to_the_file_it_leads_to() {
+  zshrc_through_a_symlink
+  run history local "~/.zshrc"
+  assert_status 0
+  [[ $(cat "$out") == $'RUN                COMMAND  CHANGE    DECIDED BY  COPY\n2026-12-08-153012  resolve  replaced  you         kept' ]] || fail "printed: $(cat "$out")"
+  local through
+  through=$(cat "$out")
+  run history local "~/dotfiles/zshrc"
+  [[ $(cat "$out") == "$through" ]] || fail "printed: $(cat "$out")"
+}
+
+test_history_restore_through_a_symlink_puts_back_the_file_it_leads_to() {
+  zshrc_through_a_symlink
+  run history restore "~/.zshrc" 2026-12-08-153012
+  assert_status 0
+  assert_contains "$out" "Restored ~/.zshrc as it was before resolve on 2026-12-08 15:30."
+  [[ $(readlink "$HOME/.zshrc") == dotfiles/zshrc ]] || fail "~/.zshrc is not the symlink: $(ls -l "$HOME/.zshrc")"
+  assert_file dotfiles/zshrc 2026-12-08-153012
+  # The restore is recorded at the file, and undone by the symlink's path.
+  assert_entry dotfiles/zshrc "replace asked changed true"
+  local restore
+  restore=$(runs | tail -1)
+  run history local "~/.zshrc"
+  [[ $(sed -n 2p "$out") == "$restore  history restore ~/.zshrc 2026-12-08-153012  replaced  you"* ]] || fail "printed: $(cat "$out")"
+  run history restore "~/.zshrc" "$restore"
+  assert_status 0
+  [[ -L $HOME/.zshrc ]] || fail "~/.zshrc is not the symlink"
+  assert_file dotfiles/zshrc now
+}
+
+test_history_restore_through_a_symlink_to_a_folder_leaves_the_symlink() {
+  mac
+  mkdir -p "$HOME/dotfiles/nvim"
+  echo now >"$HOME/dotfiles/nvim/init.lua"
+  ln -s dotfiles/nvim "$HOME/.nvim"
+  past_run 2026-12-08-153012 resolve "[$(changed dotfiles/nvim replace asked true)]"
+  local files
+  files=$(replaced)/2026-12-08-153012/files/dotfiles
+  rm "$files/nvim" && mkdir "$files/nvim" && echo saved >"$files/nvim/init.lua"
+  run history restore "~/.nvim" 2026-12-08-153012
+  assert_status 0
+  [[ $(readlink "$HOME/.nvim") == dotfiles/nvim ]] || fail "~/.nvim is not the symlink: $(ls -l "$HOME/.nvim")"
+  assert_file dotfiles/nvim/init.lua saved
+}
+
+test_history_of_a_symlink_lists_a_run_by_the_symlinks_own_entry_first() {
+  zshrc_through_a_symlink
+  # One run made the symlink and wrote the file it leads to.
+  past_run 2026-12-09-101500 resolve "[$(changed .zshrc create followed false), $(changed dotfiles/zshrc replace asked true)]"
+  run history local "~/.zshrc"
+  [[ $(sed -n 2p "$out") == "2026-12-09-101500  resolve  created   macelium    none" ]] || fail "printed: $(cat "$out")"
+}

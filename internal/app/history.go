@@ -75,12 +75,14 @@ func (s *Session) listRuns(runs []history.Run) {
 }
 
 // listEntries prints each run's entry for rel, a path from the home folder,
-// or for a folder or symlink that holds it.
+// or for a folder or symlink that holds it, or for the file a write to rel
+// lands on.
 func (s *Session) listEntries(runs []history.Run, rel string) {
+	keys := s.lookups(rel)
 	var lines []string
 	noted := false
 	for _, run := range runs {
-		e, ok := run.Holding(rel)
+		key, e, ok := holding(run, keys)
 		if !ok {
 			continue
 		}
@@ -92,7 +94,7 @@ func (s *Session) listEntries(runs []history.Run, rel string) {
 			what = "left"
 		}
 		copy := "none"
-		switch c := run.CopyOf(rel); {
+		switch c := run.CopyOf(key); {
 		case c.Link:
 			copy = "inside " + s.tilde(filepath.Join(s.home, c.Of)) + " (symlink)"
 		case c.Expired:
@@ -255,16 +257,17 @@ func (s *Session) restore(args []string) int {
 	if err != nil {
 		fmt.Fprintln(s.Err, "Warning: "+err.Error())
 	}
-	if !slices.ContainsFunc(runs, func(run history.Run) bool { _, ok := run.Holding(rel); return ok }) {
+	keys := s.lookups(rel)
+	if !slices.ContainsFunc(runs, func(run history.Run) bool { _, _, ok := holding(run, keys); return ok }) {
 		s.printError(s.noRecord(runs, rel))
 		return 1
 	}
-	run, copy, err := s.copyToRestore(runs, rel, args[1:])
+	run, key, copy, err := s.copyToRestore(runs, rel, keys, args[1:])
 	if err != nil {
 		s.printError(err.Error())
 		return 1
 	}
-	path, err := s.restoreTo(copy.Path, filepath.Join(s.home, rel))
+	path, err := s.restoreTo(copy.Path, filepath.Join(s.home, key))
 	if err != nil {
 		s.printError(err.Error())
 		return 1
@@ -337,20 +340,25 @@ func isRestore(run history.Run) bool {
 	return len(run.Entries) > 0 && !slices.ContainsFunc(run.Entries, func(e history.Entry) bool { return e.By != restoreWriter })
 }
 
-// copyToRestore returns the run and its copy of rel to restore: from the run
-// named in args, or the newest with one that isn't a restore.
-func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (history.Run, history.Copy, error) {
+// copyToRestore returns the run, the one of keys, rel's lookups, its copy is
+// of, and the copy to restore: from the run named in args, or the newest with
+// one that isn't a restore.
+func (s *Session) copyToRestore(runs []history.Run, rel string, keys []string, args []string) (history.Run, string, history.Copy, error) {
 	shown := s.tilde(filepath.Join(s.home, rel))
 	var had []string
 	expired := false
 	for _, run := range runs {
-		c := run.CopyOf(rel)
+		key, _, ok := holding(run, keys)
+		if !ok {
+			continue
+		}
+		c := run.CopyOf(key)
 		chosen := len(args) == 0 && !isRestore(run) || len(args) > 0 && run.Name == args[0]
 		switch {
 		case chosen && c.Link:
-			return history.Run{}, c, fmt.Errorf("%s was a symlink in %s, so its copy holds the symlink and not %s: restore %s instead", s.tilde(filepath.Join(s.home, c.Of)), run.Name, shown, s.tilde(filepath.Join(s.home, c.Of)))
+			return history.Run{}, "", c, fmt.Errorf("%s was a symlink in %s, so its copy holds the symlink and not %s: restore %s instead", s.tilde(filepath.Join(s.home, c.Of)), run.Name, shown, s.tilde(filepath.Join(s.home, c.Of)))
 		case chosen && c.Path != "":
-			return run, c, nil
+			return run, key, c, nil
 		case c.Path != "":
 			had = append(had, run.Name)
 		case c.Expired:
@@ -359,19 +367,19 @@ func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (
 	}
 	switch {
 	case len(args) > 0 && !slices.ContainsFunc(runs, func(r history.Run) bool { return r.Name == args[0] }):
-		return history.Run{}, history.Copy{}, fmt.Errorf("no run %s: `macelium history local %s` lists the runs with a copy", args[0], shown)
+		return history.Run{}, "", history.Copy{}, fmt.Errorf("no run %s: `macelium history local %s` lists the runs with a copy", args[0], shown)
 	case len(args) > 0 && len(had) > 0:
-		return history.Run{}, history.Copy{}, fmt.Errorf("%s has no copy of %s. These do: %s", args[0], shown, strings.Join(had, ", "))
+		return history.Run{}, "", history.Copy{}, fmt.Errorf("%s has no copy of %s. These do: %s", args[0], shown, strings.Join(had, ", "))
 	case len(had) > 0:
 		// Only restores kept one.
-		return history.Run{}, history.Copy{}, fmt.Errorf("only restores kept a copy of %s, which a run must be named to put back: %s", shown, strings.Join(had, ", "))
+		return history.Run{}, "", history.Copy{}, fmt.Errorf("only restores kept a copy of %s, which a run must be named to put back: %s", shown, strings.Join(had, ", "))
 	case expired:
 		if days, ok := s.historyDays(); ok {
-			return history.Run{}, history.Copy{}, fmt.Errorf("the copy of %s expired: copies are kept for %d days (macelium config get %s)", shown, days, historyDaysKey)
+			return history.Run{}, "", history.Copy{}, fmt.Errorf("the copy of %s expired: copies are kept for %d days (macelium config get %s)", shown, days, historyDaysKey)
 		}
-		return history.Run{}, history.Copy{}, fmt.Errorf("the copy of %s expired", shown)
+		return history.Run{}, "", history.Copy{}, fmt.Errorf("the copy of %s expired", shown)
 	}
-	return history.Run{}, history.Copy{}, errors.New("macelium kept no copy of " + shown)
+	return history.Run{}, "", history.Copy{}, errors.New("macelium kept no copy of " + shown)
 }
 
 // restoreTo returns where the copy of path goes: what is at path, through any
@@ -404,6 +412,35 @@ func (s *Session) restoreTo(copy, path string) (string, error) {
 		return "", errors.New(leads + ", which is outside your home folder")
 	}
 	return to, nil
+}
+
+// lookups returns the paths from the home folder that a run records a change
+// to rel under: rel, then the file a write to rel lands on when a symlink
+// leads elsewhere in the home folder, since a writer records the file it
+// changed. The symlink is followed as it is now; one that can't be followed
+// leaves rel alone, which is looked up as typed.
+func (s *Session) lookups(rel string) []string {
+	keys := []string{rel}
+	lands, err := s.history.LandsOn(filepath.Join(s.home, rel))
+	if err != nil {
+		return keys
+	}
+	if landed, ok := strings.CutPrefix(lands, s.home+"/"); ok && landed != rel {
+		keys = append(keys, landed)
+	}
+	return keys
+}
+
+// holding returns the first of keys the run holds an entry for, and that
+// entry. The run's copy is looked up under the same key, so both are of one
+// change.
+func holding(run history.Run, keys []string) (string, history.Entry, bool) {
+	for _, key := range keys {
+		if e, ok := run.Holding(key); ok {
+			return key, e, true
+		}
+	}
+	return "", history.Entry{}, false
 }
 
 // fromHome returns arg, a path as the user types it, from the home folder.

@@ -1,0 +1,1 @@
+- `macelium history local` and `macelium history restore` find the changes written through a symlink when given the symlink's path, such as `~/.zshrc` linked to a file in a dotfiles folder, so a restore made through a symlink can be undone by the path it was made with.
