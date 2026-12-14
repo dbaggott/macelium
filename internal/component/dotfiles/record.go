@@ -52,10 +52,10 @@ func RecordSync(env *component.Env, only ...string) error {
 			checked = append(checked, target)
 		}
 	}
-	_, differs, unknown := statuses(env, onlyFiles, checked)
+	_, differs, unknown, shared := statuses(env, onlyFiles, checked)
 	record := readRecord(env)
 	for _, target := range checked {
-		if differs[target] != "" || unknown[target] != "" {
+		if differs[target] != "" || unknown[target] != "" || shared != "" {
 			continue
 		}
 		if hash, ok := syncrecord.Hash(target); ok {

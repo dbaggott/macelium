@@ -552,3 +552,38 @@ test_write_files_writes_and_runs_nothing_with_nothing_decided() {
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
   assert_not_contains "$out" "==> "
 }
+
+# Not once per file: one failed step for the files, and one for the scripts,
+# each with chezmoi's error.
+test_write_files_reports_a_chezmoi_status_failure_every_file_shares_once() {
+  mac home/dot_a $'old\n' home/dot_b $'old\n' home/dot_c $'old\n' home/dot_mine $'old\n'
+  from_repo home/dot_a $'new\n' home/dot_b $'new\n' home/dot_c $'new\n' \
+    home/run_once_script.sh $'#!/bin/sh\necho "script ran" >>"$STUB_LOG"\n'
+  echo mine >"$HOME/.mine"
+  # Every chezmoi status fails from the push on, for no one file.
+  printf '%s\n' '[[ $1 != status ]] || { printf "chezmoi: first line\nsecond line\n" >&2; exit 1; }' >"$sandbox/fails"
+  on_push "cp '$sandbox/fails' '$sandbox/on-chezmoi'"
+  : >"$STUB_LOG"
+  run_tty m r r r r y y -- "$tool" resolve
+  assert_status 1
+  [[ $(grep -c '^second line$' "$out") == 2 && $(grep -c '^  second line$' "$out") == 2 ]] || fail "chezmoi's error, not once per step: $(cat "$out")"
+  assert_order "$out" "── Failed (2)" "  chezmoi apply: \`chezmoi status\` exited 1:" "  chezmoi's scripts: \`chezmoi status\` exited 1:" \
+    "── Not run, because something they need failed (4)" "  chezmoi apply ~/.a" "  chezmoi apply ~/.b" "  chezmoi apply ~/.c" "  ~/script.sh"
+  assert_not_contains "$STUB_LOG" "script ran"
+  assert_file .a old
+}
+
+test_write_files_runs_a_due_script_beside_one_chezmoi_cannot_tell_about() {
+  mac home/dot_mine $'old\n'
+  from_repo home/run_once_good.sh $'#!/bin/sh\necho "good ran" >>"$STUB_LOG"\n' \
+    home/run_once_broken.sh.tmpl $'#!/bin/sh\necho "broken ran" >>"$STUB_LOG"\n'
+  echo mine >"$HOME/.mine"
+  # The push breaks its template, after it was chosen to run.
+  on_push "echo '{{ .none }}' >>'$state/home/run_once_broken.sh.tmpl'"
+  : >"$STUB_LOG"
+  run_tty m r r y y -- "$tool" resolve
+  assert_status 1
+  assert_order "$out" "── Failed (1)" "  ~/broken.sh: \`chezmoi status\` exited 1:" "map has no entry for key"
+  assert_contains "$STUB_LOG" "good ran"
+  assert_not_contains "$STUB_LOG" "broken ran"
+}

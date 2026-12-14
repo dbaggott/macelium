@@ -555,7 +555,7 @@ func (e *execution) left() []string {
 		return names
 	}
 	if files, replacing := e.files(); files != nil && !e.changing {
-		plan, _, _ := files.ToWrite(e.env(), replacing)
+		plan, _, _, _ := files.ToWrite(e.env(), replacing)
 		for _, target := range plan.Targets() {
 			if !slices.ContainsFunc(replacing, func(d component.Decision) bool { return d.Target == target }) {
 				names = append(names, dotfiles.FileStep(e.env(), target))
