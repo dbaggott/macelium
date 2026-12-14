@@ -37,9 +37,10 @@ type execution struct {
 	hooksErr     error
 	hooksCurrent bool
 	// localFiles are this Mac's own files written, saved the items whose records
-	// are, and undecided those whose file's edit by hand was declined.
-	localFiles       []string
-	saved, undecided map[string]bool
+	// are, and leftOut those that go on to no later step: left undecided once
+	// their file's edit by hand was declined, or written nothing of (leaveOut).
+	localFiles     []string
+	saved, leftOut map[string]bool
 	// settled are the items taken over, or skipped once Homebrew refused to.
 	settled map[string]bool
 	// restored are the components whose restores are made, changed those whose
@@ -65,7 +66,7 @@ func (r *Run) apply() {
 func (r *Run) carryOut(decisions []component.Decision) bool {
 	decisions, upgrades := splitUpgrades(decisions)
 	e := &execution{Run: r, decisions: only(decisions, decided), upgrades: only(upgrades, decided),
-		published: map[string]bool{}, saved: map[string]bool{}, undecided: map[string]bool{}, settled: map[string]bool{},
+		published: map[string]bool{}, saved: map[string]bool{}, leftOut: map[string]bool{}, settled: map[string]bool{},
 		restored: map[component.Component]bool{}, changed: map[component.Component]bool{}}
 	if !e.publish() {
 		return false
@@ -119,17 +120,20 @@ func (e *execution) publish() bool {
 		}
 		merged = append(merged, m...)
 	}
+	writing := only(e.decisions, func(d component.Decision) bool { return d.WritesRepo() && !e.leftOut[d.Key] })
 	if len(cs.Paths()) == 0 {
 		// A merge that is the state repo's file as it is still goes to this Mac.
 		e.markPublished(merged)
 		if err := cs.Discard(); err != nil {
 			e.warn(err.Error())
 		}
-		e.println("Nothing to commit: " + e.stateRepoName() + " already has these changes.")
+		// What was left out says itself how it ended.
+		if len(writing) > 0 {
+			e.println("Nothing to commit: " + e.stateRepoName() + " already has these changes.")
+		}
 		e.record("Nothing to commit.")
 		return true
 	}
-	writing := only(e.decisions, component.Decision.WritesRepo)
 	err = cs.Commit(staterepo.Commit{
 		Message:  adoptMessage(writing),
 		Validate: validateStateFiles,
@@ -161,7 +165,9 @@ func (e *execution) markPublished(decisions []component.Decision) {
 
 // writeShared writes c's items for every Mac through cs, with an edit by hand
 // for each it won't write line by line, and returns those it merged. An item
-// that can't be written, or whose edit is declined, is an error.
+// the writer left out (component.Leaving) is left out of every later step, as
+// it ended. Any other item that can't be written, or whose edit is declined,
+// is an error.
 func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) (merged []component.Decision, err error) {
 	merges := func(d component.Decision) bool { return d.Outcome.Repo == component.RepoMerged }
 	writing := only(of(c, e.decisions), component.Decision.WritesRepo)
@@ -179,6 +185,11 @@ func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) 
 		refused = append(refused, r...)
 	}
 	for _, r := range refused {
+		if r.Left == component.LeftFailed {
+			e.executor().FailedStep("Adopt "+e.displayName(r.Item), r.Why)
+			e.leaveOut(r.Item)
+			continue
+		}
 		if ran, err := e.offerEditor(notAdopted, r, cs.Root, cs); err != nil {
 			return nil, err
 		} else if !ran {
@@ -214,10 +225,10 @@ func (e *execution) stopUnpublished(err error, cs *staterepo.ChangeSet) {
 
 // written returns c's decisions that can go on to this Mac: those the state
 // repo has as they were decided, or that leave it as it is, less those left
-// undecided since.
+// left out since.
 func (e *execution) written(c component.Component) []component.Decision {
 	return only(of(c, e.decisions), func(d component.Decision) bool {
-		return (e.published[d.Key] || !d.WritesRepo()) && !e.undecided[d.Key]
+		return (e.published[d.Key] || !d.WritesRepo()) && !e.leftOut[d.Key]
 	})
 }
 
@@ -306,7 +317,7 @@ func (e *execution) saveRecordsOf(c component.Component, answer component.MacAns
 		}
 	}
 	for _, d := range decisions {
-		e.saved[d.Key] = !e.undecided[d.Key]
+		e.saved[d.Key] = !e.leftOut[d.Key]
 	}
 	return nil
 }
@@ -346,17 +357,26 @@ func (e *execution) editByHand(lead string, r component.Refusal, again func() (r
 
 // leaveUndecided keeps item out of every later step, as a skipped one is.
 func (e *execution) leaveUndecided(item component.Item) {
-	if e.undecided[item.Key] {
+	if !e.leaveOut(item) {
 		return
 	}
-	e.undecided[item.Key] = true
+	e.record("Left undecided: " + itemRef(item))
+	e.warn("left undecided: " + item.Summary)
+}
+
+// leaveOut keeps item out of every later step, reporting whether it was not
+// already.
+func (e *execution) leaveOut(item component.Item) bool {
+	if e.leftOut[item.Key] {
+		return false
+	}
+	e.leftOut[item.Key] = true
 	for _, c := range e.components {
 		if w, ok := c.(component.Withholder); ok && c.Name() == item.Component {
 			w.Withhold([]component.Item{item})
 		}
 	}
-	e.record("Left undecided: " + itemRef(item))
-	e.warn("left undecided: " + item.Summary)
+	return true
 }
 
 // changeMac makes the changes to this Mac: every file, each component's
@@ -497,7 +517,7 @@ func (e *execution) left() []string {
 	var names []string
 	for _, d := range e.decisions {
 		c := e.componentOf(d.Item)
-		if e.undecided[d.Key] || e.changed[c] || e.changing && dotfiles.Replaces(d) {
+		if e.leftOut[d.Key] || e.changed[c] || e.changing && dotfiles.Replaces(d) {
 			continue
 		}
 		done := e.saved[d.Key]

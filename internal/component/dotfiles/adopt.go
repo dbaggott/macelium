@@ -63,16 +63,12 @@ func isSection(line string) bool {
 	return strings.HasPrefix(strings.TrimSpace(line), "[")
 }
 
-// addedLines returns the lines an item's target, in syntax s, has that its plain source
-// does not, and whether the target only adds lines: the source's are all in
+// addedLines returns the lines target, an item's target's contents in syntax s,
+// has that the item's plain source does not, and whether the target only adds lines: the source's are all in
 // it, in order. In a gitconfig, a run of added lines inside a section
 // starts with that section's line, so it means the same on its own, and a
 // line added before the first section, which has none, is not only adding.
-func addedLines(env *component.Env, s syntax, item component.Item) ([]string, bool) {
-	target, err := os.ReadFile(targetPath(env, item))
-	if err != nil {
-		return nil, false
-	}
+func addedLines(s syntax, target []byte, item component.Item) ([]string, bool) {
 	source, err := os.ReadFile(item.Source)
 	if err != nil {
 		return nil, false
@@ -102,11 +98,11 @@ func addedLines(env *component.Env, s syntax, item component.Item) ([]string, bo
 	return added, matched == len(want) && len(added) > 0
 }
 
-// localLines returns the lines adopting an item for this Mac only moves
-// into its companion, and whether it can: the target is one with a
-// companion, its source names the companion, so it reads it, the target
+// localLines returns the lines adopting an item, whose target holds target,
+// for this Mac only moves into its companion, and whether it can: the target
+// is one with a companion, its source names the companion, so it reads it, the target
 // only adds lines, and none of them names the companion.
-func localLines(env *component.Env, item component.Item) ([]string, bool) {
+func localLines(item component.Item, target []byte) ([]string, bool) {
 	local := localOf(homePath(item))
 	companion := local.path
 	if companion == "" {
@@ -116,7 +112,7 @@ func localLines(env *component.Env, item component.Item) ([]string, bool) {
 	if err != nil || !strings.Contains(string(source), companion) {
 		return nil, false
 	}
-	added, ok := addedLines(env, local.syntax, item)
+	added, ok := addedLines(local.syntax, target, item)
 	if !ok {
 		return nil, false
 	}
@@ -158,11 +154,15 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 		if companion == "" || d.Outcome.Mac != component.MacLocal {
 			continue
 		}
-		if !c.asShown(target) {
+		data, why, err := c.readShown(target)
+		if err != nil {
+			return written, refused, err
+		}
+		if why != "" {
 			c.unsaved[target] = true
 			continue
 		}
-		added, ok := localLines(env, item)
+		added, ok := localLines(item, data)
 		if !ok {
 			refused = append(refused, component.Refusal{Item: item, Why: target + " no longer only adds lines to a source that reads ~/" + companion})
 			continue
@@ -353,45 +353,41 @@ func removeSource(w component.StateWriter, env *component.Env, item component.It
 
 // writePlain writes the target of each decision's item, a file on this Mac
 // whose source is a plain file in the checkout, into its source under w's
-// root, under the name chezmoi would give that source now, having w accept
-// the lines that look like secrets when the decision includes them and the
-// file is as it was shown, so that the scan before committing asks about any
-// other line. Nothing
-// but chezmoi's answers comes from chezmoi, which writes nothing of the
-// user's: the user's chezmoi config can commit what chezmoi writes.
+// root, as it was shown, under the name chezmoi would give that source now,
+// having w accept the lines that look like secrets when the decision includes
+// them, so that the scan before committing asks about any other line. A target
+// edited since it was shown is left out, as a failure, for the next run.
+// Nothing but chezmoi's answers comes from chezmoi, which writes nothing of
+// the user's: the user's chezmoi config can commit what chezmoi writes.
 func (c *Component) writePlain(w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var refused []component.Refusal
 	for _, d := range decisions {
-		source, why, err := writeOnePlain(w, env, d.Item, targetPath(env, d.Item))
+		live, why, err := c.readShown(targetPath(env, d.Item))
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			refused = append(refused, component.Refusal{Item: d.Item, Why: why, Left: component.LeftFailed})
+			continue
+		}
+		source, why, err := writeOnePlain(w, env, d.Item, live)
 		switch {
 		case err != nil:
 			return nil, err
 		case why != "":
 			refused = append(refused, component.Refusal{Item: d.Item, Why: why})
-		case d.WithSecrets && c.asShown(d.Target):
+		case d.WithSecrets:
 			w.Accept(source, c.edits[d.Target], acceptedLines(d))
 		}
 	}
 	return refused, nil
 }
 
-// writeOnePlain writes target, item's, into its source under w's root,
-// returning the source, relative to the checkout, or why not when it can't.
-func writeOnePlain(w component.StateWriter, env *component.Env, item component.Item, target string) (source, why string, err error) {
-	info, err := os.Lstat(target)
-	if err != nil {
-		return "", "", err
-	}
-	switch {
-	case info.IsDir():
-		return "", target + " is now a folder", nil
-	case !info.Mode().IsRegular():
-		return "", target + " is no longer a file", nil
-	}
-	live, err := os.ReadFile(target)
-	if err != nil {
-		return "", "", err
-	}
+// writeOnePlain writes live, item's target's contents, into its source under
+// w's root, returning the source, relative to the checkout, or why not when it
+// can't.
+func writeOnePlain(w component.StateWriter, env *component.Env, item component.Item, live []byte) (source, why string, err error) {
+	target := targetPath(env, item)
 	old, err := sourcePath(env, item)
 	if err != nil {
 		return "", "", err

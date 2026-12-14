@@ -311,3 +311,43 @@ test_share_edits_no_code_runs_re_add() {
   found=$(grep -rn 're-add' "$root/internal" --include='*.go')
   [[ -z $found ]] || fail "$found"
 }
+
+# Takes what runs once, after the chezmoi diff that shows the files: after the
+# last full Check read them, and before any is written.
+after_shown() {
+  printf 'if [[ $1 == diff && ! -e "%s/once" ]]; then touch "%s/once"\n%s\nfi\n' "$sandbox" "$sandbox" "$1" >"$sandbox/after-chezmoi"
+}
+
+test_share_edits_leaves_out_a_file_edited_after_it_was_shown_and_shares_the_other() {
+  mac home/dot_config/app/plain $'shared\n' home/dot_config/app/other $'other\n'
+  printf 'shared\nmine\n' >"$HOME/.config/app/plain"
+  printf 'other\nmine\n' >"$HOME/.config/app/other"
+  after_shown 'echo theirs >>"$HOME/.config/app/plain"'
+  local commits
+  commits=$(remote_commits)
+  run_tty e m m y y -- "$tool" resolve
+  assert_status 1
+  assert_contains "$out" "Adopt ~/.config/app/plain"
+  assert_contains "$out" "Failed: it was edited while resolve ran, so it is left as it is"
+  assert_one_commit_of home/dot_config/app/other "$commits"
+  [[ $(in_repo home/dot_config/app/other) == $'other\nmine' ]] || fail "the other file: $(in_repo home/dot_config/app/other)"
+  [[ $(in_repo home/dot_config/app/plain) == shared ]] || fail "the edited file's source: $(in_repo home/dot_config/app/plain)"
+  local message
+  message=$(git --git-dir="$sandbox/state.git" log -1 --format=%B)
+  [[ $message == *"dotfile:~/.config/app/other"* && $message != *plain* ]] || fail "the commit message: $message"
+  assert_file .config/app/plain $'shared\nmine\ntheirs'
+}
+
+test_share_edits_commits_nothing_when_the_only_file_was_edited_after_it_was_shown() {
+  mac home/dot_config/app/plain $'shared\n'
+  printf 'shared\nmine\n' >"$HOME/.config/app/plain"
+  after_shown 'echo theirs >>"$HOME/.config/app/plain"'
+  local before
+  before=$(remote_commits)
+  run_tty m y -- "$tool" resolve
+  assert_status 1
+  assert_contains "$out" "Failed: it was edited while resolve ran, so it is left as it is"
+  assert_not_contains "$out" "Nothing to commit"
+  [[ $(remote_commits) == "$before" ]] || fail "it pushed"
+  assert_file .config/app/plain $'shared\nmine\ntheirs'
+}
