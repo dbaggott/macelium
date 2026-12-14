@@ -160,13 +160,18 @@ func managedTargets(env *component.Env, filter string) ([]string, error) {
 }
 
 // statuses returns chezmoi status's code for each of targets that differs, in
-// order as chezmoi would write or run them, and why chezmoi can't tell for any.
-func statuses(env *component.Env, filter string, targets []string) (order []string, codes, failed map[string]string) {
+// order as chezmoi would write or run them, and why chezmoi can't tell for any
+// one of them. A failure no one target accounts for, which keeps chezmoi from
+// telling for every target not in failed, is shared instead.
+func statuses(env *component.Env, filter string, targets []string) (order []string, codes, failed map[string]string, shared string) {
 	codes, failed = map[string]string{}, map[string]string{}
 	out, _, status := chezmoi.Status(filter)
 	if status != 0 {
 		// One template that fails has chezmoi list nothing.
 		findFailing(filter, targets, failed)
+		if shared = sharedBy(targets, failed); shared != "" {
+			return nil, codes, map[string]string{}, shared
+		}
 		rest := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return failed[target] != "" })
 		out = ""
 		if len(rest) > 0 {
@@ -175,10 +180,7 @@ func statuses(env *component.Env, filter string, targets []string) (order []stri
 			if status != 0 {
 				// No one target reproduces this failure, so chezmoi can't tell
 				// for any of them, whatever it printed.
-				out = ""
-				for _, target := range rest {
-					failed[target] = run.Failure("chezmoi status", errs, status)
-				}
+				return nil, codes, failed, run.Failure("chezmoi status", errs, status)
 			}
 		}
 	}
@@ -190,7 +192,22 @@ func statuses(env *component.Env, filter string, targets []string) (order []stri
 			order, codes[target] = append(order, target), line[:2]
 		}
 	}
-	return order, codes, failed
+	return order, codes, failed, ""
+}
+
+// sharedBy returns the failure every one of targets failed with, such as a
+// config chezmoi can't read, or "" when they don't all fail alike. One target's
+// failure is its own, as chezmoi's error for a template names it.
+func sharedBy(targets []string, failed map[string]string) string {
+	if len(targets) < 2 {
+		return ""
+	}
+	for _, target := range targets {
+		if failed[target] != failed[targets[0]] {
+			return ""
+		}
+	}
+	return failed[targets[0]]
 }
 
 // findFailing adds to failed each of targets that chezmoi status fails on, and
@@ -232,6 +249,13 @@ const editedSince = "it was edited while resolve ran, so it is left as it is"
 
 // failure is a target that has something to write to it, and why it was not.
 type failure struct{ target, why string }
+
+// withheld is a failure of chezmoi status that no one target accounts for, and
+// the decided targets it keeps from being written, which are not run.
+type withheld struct {
+	why     string
+	targets []string
+}
 
 // effect is what writing a target does to what this Mac has at it.
 type effect int
@@ -286,15 +310,16 @@ func (p Plan) Targets() []string {
 }
 
 // ToWrite returns what writing the files does, given the decisions that
-// replace theirs, and the targets that can't be written.
-func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (plan Plan, failed []failure, err error) {
+// replace theirs, the targets that can't be written, and what a failure of
+// chezmoi status no one target accounts for holds back.
+func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (plan Plan, failed []failure, held withheld, err error) {
 	ignores, err := ignoring(env)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, held, err
 	}
 	managed, err := managedTargets(env, onlyFiles)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, held, err
 	}
 	manages := map[string]bool{}
 	var agreed []string
@@ -321,7 +346,8 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			candidates = append(candidates, target)
 		}
 	}
-	_, codes, unknown := statuses(env, onlyFiles, candidates)
+	_, codes, unknown, shared := statuses(env, onlyFiles, candidates)
+	held.why = shared
 	for _, target := range candidates {
 		isAgreed := slices.Contains(agreed, target)
 		code, differs := codes[target]
@@ -334,6 +360,11 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			}
 		case unknown[target] != "":
 			failed = append(failed, failure{target, unknown[target]})
+		case shared != "":
+			// What chezmoi would write is unknown, so nothing is.
+			if isAgreed {
+				held.targets = append(held.targets, target)
+			}
 		case !differs:
 			// chezmoi apply changes nothing, but has chezmoi record it as
 			// written, without which its next change in the state repo reads as
@@ -361,7 +392,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			}
 		}
 	}
-	return plan, failed, nil
+	return plan, failed, held, nil
 }
 
 // effectOf returns what writing target does, given chezmoi status's code for it.
@@ -392,7 +423,7 @@ func writeOf(dir string) write {
 // failed. What can't be saved is left as it is.
 func (c *Component) WriteFiles(x component.Executor, env *component.Env, replacing []component.Decision) map[string]bool {
 	unwritten := map[string]bool{}
-	plan, failed, err := c.ToWrite(env, replacing)
+	plan, failed, held, err := c.ToWrite(env, replacing)
 	if err != nil {
 		x.FailedStep(filesStep, err.Error())
 		// Which of the rest have something to write to them is unknown.
@@ -445,6 +476,15 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		x.FailedStep(c.stepOf(env, f.target), f.why)
 		x.History().Left(f.target, f.why)
 		unwritten[f.target] = true
+	}
+	if held.why != "" {
+		x.FailedStep(filesStep, held.why)
+		// Which of the rest have something to write to them is unknown.
+		unwritten[env.Home] = true
+		for _, target := range held.targets {
+			x.NotRun(FileStep(env, target))
+			unwritten[target] = true
+		}
 	}
 	for _, f := range failed {
 		fail(f)
@@ -521,10 +561,10 @@ func (c *Component) apply(x component.Executor, env *component.Env, targets []st
 		// What it deleted, it no longer manages.
 		targets = slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return !slices.Contains(managed, target) })
 	}
-	_, codes, unknown := statuses(env, onlyFiles, targets)
+	_, codes, unknown, shared := statuses(env, onlyFiles, targets)
 	shown := false
 	for _, target := range targets {
-		if codes[target] != "" || unknown[target] != "" {
+		if codes[target] != "" || unknown[target] != "" || shared != "" {
 			x.Failed(FileStep(env, target), "it failed")
 			x.History().Left(target, "chezmoi apply failed")
 			unwritten[target], shown = true, true
@@ -554,26 +594,45 @@ func FileStep(env *component.Env, path string) string {
 }
 
 // RunScripts runs each of chezmoi's scripts that is pending, as a step of its
-// own, but for those the last Check found that decisions do not run. It
-// returns, by path, those that failed and were not pending then, which the
-// state repo's new commit made so, or the home directory when chezmoi can't
-// list them.
+// own, but for those the last Check found that decisions do not run. A script
+// whose status chezmoi can't tell is not run. It returns, by path, those that
+// failed and were not pending then, which the state repo's new commit made so,
+// or the home directory when chezmoi can't list them or tell for every one.
 func (c *Component) RunScripts(x component.Executor, env *component.Env, decisions []component.Decision) map[string]bool {
 	failed := map[string]bool{}
 	scripts, err := managedTargets(env, onlyScripts)
 	if err != nil {
-		x.FailedStep("chezmoi's scripts", err.Error())
+		x.FailedStep(scriptsStep, err.Error())
 		return map[string]bool{env.Home: true}
 	}
-	pending, _, unknown := statuses(env, onlyScripts, scripts)
+	pending, _, unknown, shared := statuses(env, onlyScripts, scripts)
+	// A script the last Check found pending that decisions do not run is left
+	// as it is, whatever chezmoi says of it now.
+	left := func(script string) bool {
+		return c.differed[script] && !slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Run && d.Target == script })
+	}
+	reported := false
 	for _, script := range scripts {
-		if unknown[script] != "" {
-			pending = append(pending, script)
+		switch {
+		case left(script):
+		case unknown[script] != "":
+			x.FailedStep(component.Tilde(env.Home, script), unknown[script])
+			if !c.differed[script] {
+				failed[script] = true
+			}
+		case shared != "":
+			if !reported {
+				x.FailedStep(scriptsStep, shared)
+				failed[env.Home], reported = true, true
+			}
+			if c.differed[script] {
+				// Chosen to run, so not run for the failure.
+				x.NotRun(component.Tilde(env.Home, script))
+			}
 		}
 	}
 	for _, script := range pending {
-		chosen := slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Run && d.Target == script })
-		if c.differed[script] && !chosen {
+		if left(script) {
 			continue
 		}
 		if chezmoi.Apply(logged(x, component.Tilde(env.Home, script)), "--force", script) != 0 && !c.differed[script] {
@@ -582,6 +641,9 @@ func (c *Component) RunScripts(x component.Executor, env *component.Env, decisio
 	}
 	return failed
 }
+
+// scriptsStep is the step that finds which of chezmoi's scripts to run.
+const scriptsStep = "chezmoi's scripts"
 
 // ConfigStale reports whether chezmoi's config was rendered from an older
 // config template, as chezmoi status warns even when it then fails.
