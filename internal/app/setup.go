@@ -1184,6 +1184,7 @@ func (u *setup) goOnWithResolve(status int) int {
 	failed := u.failedSteps() > 0
 	if failed {
 		u.listFailures()
+		u.println()
 	}
 	u.println("This Mac is connected to " + u.stateRepoName() + ". Run `macelium resolve` to go on.")
 	if failed {

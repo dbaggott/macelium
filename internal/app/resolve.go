@@ -152,7 +152,7 @@ func (r *Run) resolveEnding() int {
 // only chezmoi init can have. It lists the failure, with why.
 func (r *Run) chezmoiInitFailed() int {
 	r.listFailures()
-	r.println("Run `macelium resolve` to try it again.")
+	r.println("\nRun `macelium resolve` to try it again.")
 	return 1
 }
 

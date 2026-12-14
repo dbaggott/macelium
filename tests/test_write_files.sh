@@ -426,6 +426,15 @@ test_write_files_exits_1_when_chezmoi_init_failed_and_nothing_was_chosen() {
     "Run \`macelium resolve\` to try it again."
 }
 
+test_write_files_lists_a_failed_chezmoi_init_when_the_go_ahead_is_declined() {
+  newer_config home/dot_other $'new\n'
+  echo '[[ $1 != init ]] || exit 1' >"$sandbox/on-chezmoi"
+  run_tty y --after "1 file differs." r n -- "$tool" resolve
+  assert_status 1
+  assert_order "$out" "Go ahead?" "── Failed (1)" "chezmoi init: it failed, so files were compared using the old config" \
+    "Run \`macelium resolve\` to try it again."
+}
+
 test_write_files_holds_the_hooks_when_chezmoi_cannot_list_the_files() {
   pushing 'echo "{{ .none }}" >home/.chezmoiignore' apps/two/watches $'config\n' apps/two/after-apply $'echo "two hook ran" >>"$STUB_LOG"\n'
   run_tty s r y -- "$tool" resolve
