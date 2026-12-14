@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.9.6 — 2026-12-14
+
+- `setup` and `resolve` now list the steps that failed, with why, when they exit 1 having changed nothing. Before, `setup` said nothing about a drift check that failed to start, and `resolve` said only "chezmoi init failed.", even when it was saving a copy of chezmoi's config that had failed.
+
 ## 2.9.5 — 2026-12-14
 
 - When the background check can't fetch the state repo for a day, as with an expired credential or a remote that's gone, it now posts a notification saying so and goes back to its schedule. Before, it posted nothing and ran every hour. More than a day with the Mac shut or asleep, before it has told you, starts that day again.
