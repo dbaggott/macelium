@@ -69,7 +69,9 @@ Options:
   -V, --version  Print macelium's version
 
 One command that fetches or changes anything runs at a time: one started
-while another runs waits for it on a terminal, and otherwise exits 75.
+while another runs waits for it on a terminal, and otherwise exits 75. A
+command that stops before it starts, as for this Mac's files being written
+for a newer macelium, exits 3.
 
 Run ` + "`macelium <command> --help`" + ` for a command's options.
 `,
@@ -90,7 +92,8 @@ those questions, macelium resolve goes on. Running setup again goes on from
 where it stopped. It needs a terminal.
 
 With a newer macelium available and not pinned, it first offers to upgrade
-macelium, which then runs the upgraded setup. Answered Exit, it exits 0.
+macelium, which then runs the upgraded setup. Answered Exit, it exits 3, as
+it does whenever it stops before connecting this Mac to the state repo.
 
 <owner>/<repo> or <git URL> names the state repo, and <path> where its clone
 is or goes. Without <path>, it is a clone of that repo in one of the
@@ -104,9 +107,10 @@ Options:
 git fetch in the checkout and a brew update. On a terminal, with a newer
 macelium available and not pinned, it first offers to upgrade macelium,
 which then runs the upgraded diff. Exits 0 when nothing differs, 2 when
-anything but an available upgrade does, and 1 when a check failed or the
-upgrade offer was answered Exit, or not at all. While another macelium
-command runs, it waits for it on a terminal, and otherwise exits 75.
+anything but an available upgrade does, 1 when a check failed, and 3 when it
+stopped before comparing, as with no state repo found or the upgrade offer
+answered Exit, or not at all. While another macelium command runs, it waits
+for it on a terminal, and otherwise exits 75.
 
 Options:
   -h, --help  Show this help

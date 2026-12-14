@@ -4,7 +4,7 @@
 test_bootstrap_refuses_a_directory_without_manifest() {
   mkdir -p "$sandbox/not-state"
   run_tty -- "$harness" __bootstrap "$sandbox/not-state"
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "macelium setup: no macelium.conf in $sandbox/not-state"
 }
 
@@ -338,7 +338,7 @@ assert_bootstrap_refused_without_switching() {
 }
 
 assert_refused_without_switching() {
-  assert_status 1
+  assert_status 3
   assert_order "$out" "macelium setup: $1" "$2"
   assert_not_contains "$out" "not macelium's"
   assert_not_contains "$out" "Delete chezmoi's config and state"
@@ -356,7 +356,7 @@ test_bootstrap_names_a_missing_directory_before_refusing_a_setup() {
   other_source
   chezmoi_config "$other"
   run_tty -- "$harness" __bootstrap "$sandbox/missing"
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "macelium setup: no directory $sandbox/missing"
   assert_not_contains "$out" "not macelium's"
 }

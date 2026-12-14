@@ -28,6 +28,12 @@ and no stop recorded panics (`unexplained`), since Finish could not say why.
 
 ## Each command's list
 
+Every command that reads or writes this Mac's own files, `setup`, `diff` and
+`resolve` among them, first passes the gate (`Session.Gate`): macelium's
+lock, when the command locks, then this Mac's contract. The gate runs before
+PreFlight, and the command runs only once it has passed. The scheduled check
+takes the lock alone, and reports this Mac's contract in its log line.
+
 `resolve` (`Session.Resolve`):
 
 1. PreFlight, `resolvePreFlight`
@@ -71,13 +77,17 @@ upgrades, it finds what `resolve` finds.
 `scheduled-check` (`Session.ScheduledCheck`), the background service's check,
 which no one watches, and `diff --notify`, its hidden alias:
 
-1. PreFlight, `scheduledPreFlight`: a check due on this Mac's schedule, or
+1. Taking the login shell's environment, `TakeLoginEnvironment`, the command's
+   own step before the run is made: started with no terminal, it runs with the
+   environment the user's login shell ends with, or, when that can't be read,
+   with the one it was started with, and a drift log line saying why.
+2. PreFlight, `scheduledPreFlight`: a check due on this Mac's schedule, or
    asked for with `--now`. It settles that the run offers no newer macelium.
-2. Connect, `connect(readOnlyConnection)`
-3. Tend, `tend`
-4. Inspect, `inspect`
-5. Compare, `compare`
-6. Finish, `finishScheduledCheck`, which records when the fetches began
+3. Connect, `connect(readOnlyConnection)`
+4. Tend, `tend`
+5. Inspect, `inspect`
+6. Compare, `compare`
+7. Finish, `finishScheduledCheck`, which records when the fetches began
    failing, or that the fetch worked, prints one log line, with the
    warnings, posts a notification for what Compare found, and records the
    check. When only the fetch failed, and fetches have failed for less than
@@ -183,6 +193,13 @@ Compare's own message, shown as it compares.
    as they are raised. Whether a run is watched is the command's, set when it
    makes the run, and no phase reads it. Finish alone sums up the run, and
    recaps the warnings on every ending that had any.
+7. A command stopped by the gate (its lock or this Mac's contract), and a run
+   of `setup`, `diff` or `resolve` that stops before Connect starts (PreFlight,
+   or `setup`'s steps before Connect), exits 3, "did not start", whatever
+   stopped it, and its lines say why. Exit 75, another macelium running with
+   no terminal, stays the lock's. The scheduled check, whose status only
+   launchd reads, and the own refusals of commands without phases keep
+   theirs.
 
 ## Departures
 

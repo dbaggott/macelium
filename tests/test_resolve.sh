@@ -230,7 +230,7 @@ test_resolve_continuing_with_only_macelium_to_upgrade_has_nothing_to_do() {
 test_resolve_stopping_at_the_self_upgrade_runs_nothing() {
   make_outdated_self_listed
   run_tty "$down$down" -- "$tool" resolve
-  assert_status 0
+  assert_status 3
   assert_contains "$out" "No changes made."
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_not_contains "$STUB_LOG" "upgraded macelium"
@@ -241,7 +241,7 @@ test_resolve_stops_when_the_self_upgrade_fails() {
   make_outdated_self_listed
   export STUB_BREW_UPGRADE_FAILS=1
   run_tty '' -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_order "$out" "the upgrade failed" "No changes made."
   assert_not_contains "$STUB_LOG" "upgraded macelium"
   assert_compared_nothing
@@ -251,7 +251,7 @@ test_resolve_stops_when_the_upgraded_macelium_is_not_under_the_prefix() {
   make_outdated_self_listed
   export STUB_BREW_PREFIX=$sandbox/empty-prefix
   run_tty '' -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_order "$STUB_LOG" "brew upgrade dbaggott/tap/macelium" "brew --prefix"
   assert_contains "$out" "stopped: macelium was upgraded, but not found under brew --prefix to run"
   assert_compared_nothing
@@ -329,7 +329,7 @@ test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_noth
   local before
   before=$(git -C "$state" rev-parse '@{u}')
   run_tty "$down" -- "$tool" resolve
-  assert_status 0
+  assert_status 3
   assert_order "$out" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "Exit" "No changes made."
   assert_not_contains "$out" "Proceed without upgrading"
   [[ $(git -C "$state" rev-parse '@{u}') == "$before" ]] || fail "fetched"
@@ -369,19 +369,19 @@ test_resolve_for_a_newer_contract_with_macelium_pinned_stops() {
 test_resolve_for_a_newer_contract_with_no_newer_macelium_stops() {
   make_state macelium.conf $'contract 4\n'
   run_tty -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_order "$out" "is written to contract 4" "No newer macelium is available."
   assert_not_contains "$STUB_LOG" "brew upgrade"
 
   export STUB_BREW_UPDATE_FAILS=1
   run_tty -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "No newer macelium is available as of Homebrew's last update: brew update failed: Error: Fetching /opt/homebrew failed!"
 
   unset STUB_BREW_UPDATE_FAILS
   export STUB_BREW_OUTDATED_FAILS=1
   run_tty -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "No newer macelium is known to be available: the check for one failed:"
 }
 

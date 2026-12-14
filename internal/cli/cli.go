@@ -70,20 +70,13 @@ func always([]string) bool { return true }
 func never([]string) bool  { return false }
 
 // gated is the RunE of a command that reads or writes this Mac's own files,
-// which runs it with args only once the contract they are written to is one
-// this macelium reads, and, when it locks, once it holds macelium's lock,
-// which it takes first, so that nothing it reads is being written. An upgrade
-// it offers runs the command line again as typed: cobra drops a `--` from
-// args, which os.Args keeps.
+// which runs it with args only once it has passed the gate (app.Gate). An
+// upgrade the gate offers runs the command line again as typed: cobra drops a
+// `--` from args, which os.Args keeps.
 func gated(lock locks, run func(s *app.Session, args []string) int) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
 		s := session(cmd)
-		if lock(args) {
-			if code, stop := s.LockRun(); stop {
-				return status(code)
-			}
-		}
-		if code, stop := s.RefuseMachineContract(os.Args[1:]); stop {
+		if code, stop := s.Gate(lock(args), os.Args[1:]); stop {
 			return status(code)
 		}
 		return status(run(s, args))
@@ -141,9 +134,12 @@ func newRoot() *cobra.Command {
 
 	// scheduledCheck runs the service's check, which no one watches: it
 	// reports this Mac's contract in its log line and notification, so the
-	// contract does not gate it.
+	// contract does not gate it. It takes the login shell's environment
+	// before anything reads the environment.
 	scheduledCheck := func(now bool) func(*cobra.Command, []string) error {
 		return func(cmd *cobra.Command, _ []string) error {
+			app.TakeLoginEnvironment(os.Stderr)
+			setOwnEnvironment()
 			s := session(cmd)
 			if code, stop := s.LockRun(); stop {
 				return status(code)
@@ -400,10 +396,16 @@ func filesFor(c *cobra.Command) func(*cobra.Command, []string, string) ([]string
 // Execute runs macelium with the process's arguments, and returns its exit
 // status.
 func Execute() int {
+	setOwnEnvironment()
+	return execute(newRoot(), os.Args[1:], os.Stderr)
+}
+
+// setOwnEnvironment sets what macelium needs in the environment of the tools
+// it runs, whatever the user's environment says.
+func setOwnEnvironment() {
 	// brew bundle runs brew update first unless this is set, which in resolve
 	// would upgrade past what the diff showed; diff runs brew update itself.
 	os.Setenv("HOMEBREW_NO_AUTO_UPDATE", "1")
-	return execute(newRoot(), os.Args[1:], os.Stderr)
 }
 
 func execute(root *cobra.Command, args []string, stderr io.Writer) int {

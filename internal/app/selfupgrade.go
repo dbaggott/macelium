@@ -159,18 +159,40 @@ func (r *Run) refuseManifest() {
 	r.refuseContract(r.repoDetail, r.newerContract)
 }
 
-// RefuseMachineContract stops a command that reads or writes this Mac's own
+// Gate is what every command that reads or writes this Mac's own files
+// passes before it starts: macelium's lock, when the command locks, then this
+// Mac's contract (refuseMachineContract). A command it stops exits
+// didNotStart, but for one that found another macelium running with no
+// terminal, which exits lockBusy. It reports whether the command stops, with
+// its exit status. An upgrade it offers runs argv.
+func (s *Session) Gate(locks bool, argv []string) (int, bool) {
+	if locks {
+		if code, stop := s.LockRun(); stop {
+			if code != lockBusy {
+				code = didNotStart
+			}
+			return code, true
+		}
+	}
+	if s.refuseMachineContract(argv) {
+		return didNotStart, true
+	}
+	return 0, false
+}
+
+// refuseMachineContract stops a command that reads or writes this Mac's own
 // files, before it does, when the contract they are written to can't be
-// read, as refuseContract does. It reports whether the command stops, with
-// its exit status.
-func (s *Session) RefuseMachineContract(argv []string) (int, bool) {
+// read, as refuseContract does, printing why. It reports whether the command
+// stops.
+func (s *Session) refuseMachineContract(argv []string) bool {
 	r := s.newRun()
 	r.argv = argv
 	if _, err := machine.ReadContract(r.home); err != nil {
 		r.refuseContract(err.Error(), errors.As(err, new(machine.NewerContractError)))
-		return r.ended(1), true
+		r.ended(didNotStart)
+		return true
 	}
-	return 0, false
+	return false
 }
 
 // refuseContract stops a command on refusal, a contract's. One refused for

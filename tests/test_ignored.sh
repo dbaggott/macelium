@@ -117,13 +117,13 @@ test_an_unreadable_record_stops_resolve_and_setup_and_fails_diff() {
   assert_contains "$err" "$why"
   : >"$STUB_LOG"
   run_tty -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "macelium resolve: $why"
   run_tty -- "$harness" setup me/state
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "macelium setup: $why"
   run_tty -- "$harness" __bootstrap "$state"
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "$why"
   # resolve checks for a newer macelium first, and runs nothing else of
   # Homebrew's.

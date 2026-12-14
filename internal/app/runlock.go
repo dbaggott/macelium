@@ -10,11 +10,16 @@ import (
 	"github.com/dbaggott/macelium/internal/runlock"
 )
 
+// lockBusy is the exit status of a command that found another macelium
+// running with no terminal to wait on: EX_TEMPFAIL, which a script can wait
+// and retry on.
+const lockBusy = 75
+
 // LockRun takes the lock every command that fetches or writes holds from its
 // start to its end, before anything else it does. With another run holding
 // it, a command someone can stop waits for it, saying for what; one started
 // by that run stops at once, since waiting would wait on its own parent; and
-// any other exits 75 (EX_TEMPFAIL), naming it, which leaves the scheduled
+// any other exits lockBusy, naming it, which leaves the scheduled
 // check due. It reports whether the command stops, with its exit status.
 func (s *Session) LockRun() (int, bool) {
 	status := 0
@@ -33,7 +38,7 @@ func (s *Session) LockRun() (int, bool) {
 			return true
 		}
 		s.printError(holder + " is running: run this again once it has finished")
-		status = 75
+		status = lockBusy
 		return false
 	})
 	switch {

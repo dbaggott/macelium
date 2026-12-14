@@ -105,6 +105,6 @@ test_resolve_log_records_nothing_for_a_run_with_no_terminal() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run resolve
-  assert_status 1
+  assert_status 3
   [[ ! -e $(resolve_log) ]] || fail "it wrote the log: $(cat "$(resolve_log)")"
 }

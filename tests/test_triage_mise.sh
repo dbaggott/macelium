@@ -500,3 +500,39 @@ test_triage_mise_installs_what_a_config_written_in_the_run_newly_requests() {
   assert_status 0
   assert_installs "zig@0.9"
 }
+
+# A state repo whose chezmoi source deploys mise's config to a folder
+# MISE_CONFIG_DIR names, ~/.mise-elsewhere, requesting go, which is missing,
+# and zig.
+relocated_runtimes() {
+  real_mise
+  export MISE_CONFIG_DIR=$HOME/.mise-elsewhere
+  local content=$'[tools]\ngo = "1.23"\nzig = "0.9"\n'
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_mise-elsewhere/config.toml "$content"
+  mkdir -p "$MISE_CONFIG_DIR"
+  printf '%s' "$content" >"$MISE_CONFIG_DIR/config.toml"
+  export STUB_CHEZMOI_SOURCES=.mise-elsewhere/config.toml$'\t'dot_mise-elsewhere/config.toml \
+    STUB_CHEZMOI_MANAGED=$'.mise-elsewhere\n.mise-elsewhere/config.toml\n' STUB_CHEZMOI_APPLY_COPIES=1
+  installed_tool zig 0.9
+}
+
+test_triage_mise_ignores_a_tool_in_the_config_folder_mise_reports() {
+  relocated_runtimes
+  run_tty i y -- "$tool" resolve
+  assert_status 0
+  [[ $(cat "$MISE_CONFIG_DIR/config.local.toml") == $'[settings]\ndisable_tools = ["go"]' ]] ||
+    fail "config.local.toml: $(cat "$MISE_CONFIG_DIR/config.local.toml" 2>&1)"
+  [[ ! -e $HOME/.config/mise ]] || fail "it wrote under ~/.config/mise: $(ls -R "$HOME/.config/mise")"
+  run diff
+  assert_status 0
+}
+
+test_triage_mise_counts_the_relocated_config_chezmoi_deploys_as_the_state_repos() {
+  relocated_runtimes
+  export_author
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "Remove from state  m"
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_mise-elsewhere/config.toml) == $'[tools]\nzig = "0.9"' ]] ||
+    fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_mise-elsewhere/config.toml)"
+}

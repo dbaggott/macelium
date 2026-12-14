@@ -139,7 +139,7 @@ test_diff_for_a_newer_local_contract_offers_only_the_upgrade() {
   printf 'contract 4\n' >"$state/macelium.conf"
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am newer
   run_tty "$down" -- "$tool" diff
-  assert_status 1
+  assert_status 3
   assert_order "$out" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "✔ Exit" \
     "Stopped before comparing this Mac with the state repo."
   assert_not_contains "$out" "Proceed without upgrading"
@@ -176,13 +176,36 @@ test_diff_continuing_without_the_self_upgrade_holds_macelium_back() {
   assert_not_contains "$STUB_LOG" "upgraded macelium"
 }
 
-test_diff_exiting_at_the_self_upgrade_compares_nothing_and_exits_1() {
+test_diff_exiting_at_the_self_upgrade_compares_nothing_and_did_not_start() {
   make_outdated_self_listed
   run_tty "$down$down" -- "$tool" diff
-  assert_status 1
+  assert_status 3
   assert_order "$out" "✔ Exit" "Stopped before comparing this Mac with the state repo."
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_compared_nothing
+}
+
+# Takes the command. With this Mac's contract newer than the test build reads
+# and a newer macelium available, Exit at the upgrade offer runs no check and
+# exits 3.
+assert_exit_at_the_mac_contracts_offer_did_not_start() {
+  make_state macelium.conf $'contract 1\n'
+  mkdir -p "$HOME/.config/macelium"
+  printf 'contract 3\n' >"$HOME/.config/macelium/contract"
+  make_outdated_self_prefix
+  run_tty "$down" -- "$tool" "$1"
+  assert_status 3
+  assert_order "$out" "✔ Exit" "No changes made."
+  assert_not_contains "$STUB_LOG" "brew upgrade"
+  assert_compared_nothing
+}
+
+test_diff_exiting_at_the_mac_contracts_upgrade_did_not_start() {
+  assert_exit_at_the_mac_contracts_offer_did_not_start diff
+}
+
+test_resolve_exiting_at_the_mac_contracts_upgrade_did_not_start() {
+  assert_exit_at_the_mac_contracts_offer_did_not_start resolve
 }
 
 test_diff_after_a_self_upgrade_asks_nothing_of_it() {

@@ -343,6 +343,9 @@ func (r *Run) diffPreFlight() {
 func (r *Run) finishDiff() int {
 	if r.stopping() {
 		r.printStop()
+		if r.checkout == nil {
+			return didNotStart
+		}
 		return r.stop.status
 	}
 	if r.differences == nil {

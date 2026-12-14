@@ -1,0 +1,23 @@
+#!/bin/bash
+# Stands in for the user's login shell, which the scheduled check runs with
+# no terminal as `<shell> -l -i -c <command>`, so no test reads a real
+# profile. As a profile might, it prints $STUB_SHELL_NOISE and exports each
+# NAME=value line of $STUB_SHELL_ENV, then runs the command. With
+# STUB_SHELL_HANGS set it never finishes, with STUB_SHELL_FAILS it exits 1, and
+# with STUB_SHELL_BACKGROUND it leaves a process running that holds its output
+# open for a minute.
+[[ $# -eq 4 && $1 == -l && $2 == -i && $3 == -c ]] || {
+  echo "login-shell: unexpected arguments: $*" >&2
+  exit 2
+}
+[[ -z ${STUB_SHELL_NOISE:-} ]] || printf '%s\n' "$STUB_SHELL_NOISE"
+if [[ -n ${STUB_SHELL_FAILS:-} ]]; then
+  echo "login-shell: .zshrc: parse error" >&2
+  exit 1
+fi
+[[ -z ${STUB_SHELL_HANGS:-} ]] || sleep 60
+[[ -z ${STUB_SHELL_BACKGROUND:-} ]] || sleep 60 &
+while IFS= read -r line; do
+  [[ -z $line ]] || export "${line?}"
+done <<<"${STUB_SHELL_ENV:-}"
+exec /bin/bash -c "$4"

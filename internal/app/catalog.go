@@ -14,9 +14,9 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
-	"github.com/dbaggott/macelium/internal/component/mise"
 	"github.com/dbaggott/macelium/internal/component/repo"
 	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/miseconfig"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/ui"
@@ -178,7 +178,7 @@ func (s *Session) neverShared() component.NeverShared {
 		component.NewOwn(paths.MaceliumConfig(s.home), true, thisMac),
 		component.NewOwn(s.stateDir(), true, thisMac),
 		component.NewOwn(s.logsDir(), true, thisMac),
-		component.NewOwn(mise.LocalConfig(s.home), false, thisMac),
+		component.NewOwn(miseconfig.LocalConfig(s.home), false, thisMac),
 		component.NewOwn(s.reposDir(), true, func(shown string) string {
 			return shown + " is in a state repo's clone, so it can't be added."
 		}),

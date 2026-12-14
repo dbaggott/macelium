@@ -44,7 +44,7 @@ test_mac_contract_newer_stops_each_command_without_a_terminal_and_changes_nothin
     : >"$STUB_LOG"
     # shellcheck disable=SC2086 # the command's words
     run $name $args
-    assert_status 1
+    assert_status 3
     [[ $(cat "$err") == "macelium $name: ~/.config/macelium/contract $newer_refusal" ]] ||
       fail "$command: $(cat "$err")"
     [[ ! -s $out ]] || fail "$command printed: $(cat "$out")"
@@ -95,14 +95,14 @@ test_mac_contract_newer_exits_changing_nothing_and_a_pinned_macelium_stops() {
   local before
   before=$(mac_now)
   run_tty "$down" -- "$tool" config ignored
-  assert_status 0
+  assert_status 3
   assert_order "$out" "✔ Exit" "No changes made."
   assert_not_contains "$STUB_LOG" "brew upgrade"
   [[ $(mac_now) == "$before" ]] || fail "files changed: $(diff <(printf '%s\n' "$before") <(mac_now))"
 
   export STUB_BREW_SELF_PINNED=1
   run_tty -- "$tool" diff
-  assert_status 1
+  assert_status 3
   assert_order "$out" "macelium diff: ~/.config/macelium/contract $newer_refusal" "macelium is pinned"
 }
 
@@ -111,7 +111,7 @@ test_mac_contract_that_is_not_a_number_stops_with_no_upgrade_offer() {
   mac_contract $'contract two\n'
   make_outdated_self_prefix
   run_tty -- "$tool" diff
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "macelium diff: ~/.config/macelium/contract: contract two: not a contract number"
   assert_not_contains "$out" "Upgrade macelium"
   assert_not_contains "$STUB_LOG" "brew"

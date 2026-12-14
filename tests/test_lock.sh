@@ -93,7 +93,7 @@ test_lock_held_has_a_command_its_holder_started_stop_at_once() {
   hold_lock resolve
   export MACELIUM_LOCK_HOLDER=$holder
   run_tty -- "$tool" diff
-  assert_status 1
+  assert_status 3
   grep -qE "^macelium diff: macelium resolve \\(process $holder, started [0-9]{2}:[0-9]{2}\\) started this command, and is already running macelium$" "$out" ||
     fail "out: $(cat "$out")"
   assert_not_contains "$out" "Waiting for"

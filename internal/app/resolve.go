@@ -120,6 +120,8 @@ func (r *Run) finishResolve() int {
 func (r *Run) resolveEnding() int {
 	r.printStop()
 	switch {
+	case r.stopping() && r.checkout == nil:
+		return didNotStart
 	case r.stopping() && r.stop.status == 0 && r.failedSteps() > 0:
 		return r.chezmoiInitFailed()
 	case r.stopping():

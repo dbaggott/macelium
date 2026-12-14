@@ -1,8 +1,20 @@
 #!/bin/bash
 # Records the call. No config requests any tool. ls --current fails with
-# $STUB_MISE_FAILS set. Tests of mise's tools run the real mise (real_mise).
+# $STUB_MISE_FAILS set. doctor --json names mise's config folder, as mise
+# finds it from MISE_CONFIG_DIR, XDG_CONFIG_HOME or HOME, and fails with
+# $STUB_MISE_DOCTOR_FAILS set. Tests of mise's tools run the real mise
+# (real_mise).
 echo "mise $*" >>"$STUB_LOG"
 if [[ ${1:-} == -C ]]; then shift 2; fi
+if [[ "${1:-} ${2:-}" == "doctor --json" ]]; then
+  if [[ -n ${STUB_MISE_DOCTOR_FAILS:-} ]]; then
+    echo "mise ERROR stub doctor failure" >&2
+    exit 1
+  fi
+  dir=${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}
+  printf '{"dirs":{"config":"%s"}}\n' "$dir"
+  exit 0
+fi
 if [[ "${1:-} ${2:-}" == "ls --current" && -n ${STUB_MISE_FAILS:-} ]]; then
   echo "mise ERROR stub failure" >&2
   exit 1

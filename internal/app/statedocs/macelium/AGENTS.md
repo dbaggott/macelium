@@ -26,7 +26,7 @@ What is in this repo goes to every Mac. When the user wants something on one Mac
 | Homebrew packages and apps | `Brewfile` | `~/.config/macelium/Brewfile.local` |
 | macOS settings | `macos.sh` | `~/.config/macelium/macos.local.sh` |
 | Dotfile lines | the dotfile, such as `~/.zshrc` | its `.local` file, such as `~/.zshrc.local` or `~/.gitconfig.local` |
-| `mise` tools | `~/.config/mise/config.toml` | `~/.config/mise/config.local.toml` |
+| `mise` tools | `config.toml` in mise's config folder (`~/.config/mise` by default) | `config.local.toml` in that folder |
 | macelium's settings | `macelium config set <setting> <value> --state-repo` | `macelium config set <setting> <value>` |
 
 `resolve` asks which the user wants for each difference, and moves the value for them, so the choice is usually the user's to make there, not yours to make in a file. What the user chose to ignore on a Mac is in `~/.config/macelium/ignored`; `macelium config ignored` undoes it.
