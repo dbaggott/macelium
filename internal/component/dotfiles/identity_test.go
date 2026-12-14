@@ -82,3 +82,32 @@ func TestKeepIdentity(t *testing.T) {
 		})
 	}
 }
+
+// git reads back the name and email gitconfigWith writes as they were given,
+// and a plain one stays unquoted.
+func TestGitconfigWithKeepsIdentity(t *testing.T) {
+	for _, c := range []struct{ name, email, line string }{
+		{name: `Dan "D" B\aggott #1`, email: "a;b@example.com"},
+		{name: "Repo Name", email: "repo@example.com", line: "\tname = Repo Name\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			content := gitconfigWith("[user]\n\tname = Them\n\temail = them@example.com\n", c.name, c.email)
+			if c.line != "" && !strings.Contains(content, c.line) {
+				t.Errorf("gitconfig:\n%s\nwant the line %q", content, c.line)
+			}
+			file := filepath.Join(t.TempDir(), ".gitconfig")
+			if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range map[string]string{"user.name": c.name, "user.email": c.email} {
+				out, err := exec.Command("git", "config", "--file", file, "--get", key).Output()
+				if err != nil {
+					t.Fatalf("git config --get %s: %v\n%s", key, err, content)
+				}
+				if got := strings.TrimSuffix(string(out), "\n"); got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+		})
+	}
+}

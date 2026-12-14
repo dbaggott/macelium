@@ -1,0 +1,1 @@
+- A `.gitconfig` that `resolve` adds to the state repo keeps a git name or email containing `"`, `\`, `#` or `;` as written, where git used to read it back as something else.

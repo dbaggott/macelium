@@ -26,7 +26,7 @@ var (
 )
 
 // gitconfigWith returns a gitconfig with its [user] name and email replaced,
-// and loading ~/.gitconfig.local last.
+// each written as git reads it back, and loading ~/.gitconfig.local last.
 func gitconfigWith(content, name, email string) string {
 	var out []string
 	user := false
@@ -37,9 +37,9 @@ func gitconfigWith(content, name, email string) string {
 			user = userHeader.MatchString(lower)
 			out = append(out, line)
 		case user && nameKey.MatchString(lower):
-			out = append(out, line[:len(nameKey.FindString(lower))]+" "+name)
+			out = append(out, line[:len(nameKey.FindString(lower))]+" "+gitValue(name))
 		case user && emailKey.MatchString(lower):
-			out = append(out, line[:len(emailKey.FindString(lower))]+" "+email)
+			out = append(out, line[:len(emailKey.FindString(lower))]+" "+gitValue(email))
 		default:
 			out = append(out, line)
 		}
