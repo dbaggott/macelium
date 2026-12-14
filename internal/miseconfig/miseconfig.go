@@ -51,8 +51,6 @@ func doctor(home string) answer {
 	cmd.Env = append(os.Environ(), "MISE_OFFLINE=1")
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
-	// mise doctor exits non-zero for a problem it reports, with its answer
-	// printed, so the answer decides.
 	err := cmd.Run()
 	var report struct {
 		Dirs struct {
