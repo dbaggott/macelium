@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.9.4 — 2026-12-14
+
+- In `macelium resolve`, answering No to "Edit it again?" while sharing a template or `modify_` dotfile now skips only that file. Its edit is undone, including any change the editor made to other state repo files, and it is left undecided for the next run, while everything else you chose is still committed and applied. Before, the whole run stopped and nothing was committed. The question now says what No does.
+
 ## 2.9.3 — 2026-12-14
 
 - A `.gitconfig` that `resolve` adds to the state repo keeps a git name or email containing `"`, `\`, `#` or `;` as written, where git used to read it back as something else.
