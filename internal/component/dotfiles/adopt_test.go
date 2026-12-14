@@ -1,9 +1,12 @@
 package dotfiles
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"syscall"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -63,5 +66,60 @@ func TestADeclinedEditSavedAfterTheEditorReturnedIsLeftAndNotCalledUndone(t *tes
 	}
 	if got := cs.Paths(); len(got) != 0 {
 		t.Errorf("paths %q", got)
+	}
+}
+
+// A plain file is shared only as it was shown: one whose contents or mode
+// changed since then is left out, as a failure, with nothing written.
+func TestWritePlainSharesAFileOnlyAsItWasShown(t *testing.T) {
+	for name, change := range map[string]func(target string) error{
+		"unchanged":  func(string) error { return nil },
+		"contents":   func(target string) error { return os.WriteFile(target, []byte("shared\nmine\nlater\n"), 0o644) },
+		"mode":       func(target string) error { return os.Chmod(target, 0o755) },
+		"unreadable": func(target string) error { return os.Chmod(target, 0o000) },
+		"removed":    os.Remove,
+		"folder": func(target string) error {
+			return errors.Join(os.Remove(target), os.Mkdir(target, 0o755))
+		},
+		"symlink to it as shown": func(target string) error {
+			moved := filepath.Dir(target) + "/moved"
+			return errors.Join(os.Rename(target, moved), os.Symlink(moved, target))
+		},
+		"pipe": func(target string) error { return errors.Join(os.Remove(target), syscall.Mkfifo(target, 0o644)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, _ := stateRepo(t, "")
+			source := env.Repo + "/home/dot_config/app/plain"
+			componenttest.Write(t, source, "shared\n")
+			target := env.Home + "/.config/app/plain"
+			componenttest.Write(t, target, "shared\nmine\n")
+			c := New().(*Component)
+			c.snapshot = map[string]string{target: stateOf(target)}
+			if err := change(target); err != nil {
+				t.Fatal(err)
+			}
+			// The writer's root is a copy of the checkout.
+			root := t.TempDir()
+			componenttest.Write(t, root+"/home/dot_config/app/plain", "shared\n")
+			item := component.Item{Key: "dotfile:~/.config/app/plain", Source: source, Target: target}
+
+			refused, err := c.writePlain(editWriter{root: root}, env, []component.Decision{{Item: item}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			copied, _ := os.ReadFile(root + "/home/dot_config/app/plain")
+			files, _ := filepath.Glob(root + "/home/dot_config/app/*")
+			t.Cleanup(func() { _ = os.Chmod(target, 0o644) })
+			if name == "unchanged" {
+				if got, err := os.ReadFile(root + "/home/dot_config/app/plain"); len(refused) != 0 || err != nil || string(got) != "shared\nmine\n" {
+					t.Errorf("refused %+v, wrote %q, %v", refused, got, err)
+				}
+				return
+			}
+			want := []component.Refusal{{Item: item, Why: editedSince, Left: component.LeftFailed}}
+			if !reflect.DeepEqual(refused, want) || string(copied) != "shared\n" || len(files) != 1 {
+				t.Errorf("refused %+v, left %q in %q; want %+v and nothing written", refused, copied, files, want)
+			}
+		})
 	}
 }

@@ -502,11 +502,23 @@ type AdoptFinisher interface {
 // Refusal is an item a writer would not edit line by line, since its
 // declaration is not one simple line: Path is the file to edit by hand,
 // relative to the writer's root for an adoption for every Mac, and Why
-// says what is in the way.
+// says what is in the way. With Left set, it is instead an item the writer
+// wrote nothing of, which goes on to no later step, and Left is how it ended.
 type Refusal struct {
 	Item      Item
 	Path, Why string
+	Left      Leaving
 }
+
+// Leaving is how an item a writer left out of what it wrote ended.
+type Leaving int
+
+const (
+	// NotLeft is a refusal to edit by hand.
+	NotLeft Leaving = iota
+	// LeftFailed is an item whose step failed, for its refusal's Why.
+	LeftFailed
+)
 
 // RestoreChecker is a component that can't carry out some decisions on
 // their own, without changing what was not decided. CannotRestore returns a

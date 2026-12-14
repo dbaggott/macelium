@@ -478,12 +478,8 @@ func (c *Component) Taking(target string) (Taking, bool) {
 }
 
 // readTaking works out what taking the state repo's version of a file never
-// synced keeps, removes being whether that version is none.
-func readTaking(env *component.Env, rel string, removes bool) (t Taking, err error) {
-	data, err := os.ReadFile(filepath.Join(env.Home, rel))
-	if err != nil {
-		return t, err
-	}
+// synced, which holds data, keeps, removes being whether that version is none.
+func readTaking(env *component.Env, rel string, data []byte, removes bool) (t Taking, err error) {
 	replacement := ""
 	if !removes {
 		out, errs, status := chezmoi.Cat(filepath.Join(env.Home, rel))
@@ -532,12 +528,16 @@ func (c *Component) KeepLines(rec *history.Record, env *component.Env, target st
 	if !ok {
 		return "", nil
 	}
-	if !c.asShown(target) {
+	data, why, err := c.readShown(target)
+	if err != nil {
+		return "", err
+	}
+	if why != "" {
 		c.unsaved[target] = true
 		return "", nil
 	}
 	rel := strings.TrimPrefix(target, env.Home+"/")
-	t, err := readTaking(env, rel, was.removes)
+	t, err := readTaking(env, rel, data, was.removes)
 	if err != nil || t.lines == "" && t.identity == "" {
 		return "", err
 	}

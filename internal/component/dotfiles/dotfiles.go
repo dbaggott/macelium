@@ -196,7 +196,9 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 	switch sourceKind(it.Source) {
 	case plainFile:
 		mac.CanShare = true
-		_, mac.CanKeep = localLines(env, it)
+		if data, err := os.ReadFile(it.Target); err == nil {
+			_, mac.CanKeep = localLines(it, data)
+		}
 	case editedFile:
 		mac.CanShare = true
 	}
@@ -301,7 +303,12 @@ func (c *Component) Check(env *component.Env, full bool) {
 			c.differed[target] = true
 			unwritten := f.Unwritten
 			if unwritten && localOf(f.Rel).path != "" && !f.Ignored && full && paths.IsFile(target) {
-				t, err := readTaking(env, f.Rel, f.Status[1] == 'D')
+				data, err := os.ReadFile(target)
+				if err != nil {
+					c.chezmoi.Fail(err.Error())
+					return
+				}
+				t, err := readTaking(env, f.Rel, data, f.Status[1] == 'D')
 				if err != nil {
 					c.chezmoi.Fail(err.Error())
 					return

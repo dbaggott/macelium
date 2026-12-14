@@ -3,11 +3,13 @@ package dotfiles
 import (
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
@@ -56,6 +58,34 @@ func stateOf(path string) string {
 
 // asShown reports whether target is still what the last full Check read.
 func (c *Component) asShown(target string) bool { return stateOf(target) == c.snapshot[target] }
+
+// readShown returns the contents of target, a regular file, when they and its
+// mode are what the last full Check read, from one read, so that a write
+// between a check and a read can't get through; else why not (editedSince).
+// Its error is a file opened as shown that can't be read.
+func (c *Component) readShown(target string) (data []byte, why string, err error) {
+	// Not through a symlink, and not waiting on a pipe. What was shown is a
+	// file that could be read, so a path that can't be opened as one changed.
+	f, err := os.OpenFile(target, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, editedSince, nil
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, "", err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, editedSince, nil
+	}
+	if data, err = io.ReadAll(f); err != nil {
+		return nil, "", err
+	}
+	if fileState(info.Mode(), data) != c.snapshot[target] {
+		return nil, editedSince, nil
+	}
+	return data, "", nil
+}
 
 // isFolder reports whether path is a directory, which a symlink to one is not.
 func isFolder(path string) bool {

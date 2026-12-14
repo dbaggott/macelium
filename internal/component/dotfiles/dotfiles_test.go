@@ -107,10 +107,9 @@ func TestAddedLines(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
-			componenttest.Write(t, home+"/"+tc.target, tc.text)
 			componenttest.Write(t, home+"/source", tc.source)
 			item := component.Item{Key: "dotfile:~/" + tc.target, Source: home + "/source"}
-			got, ok := addedLines(&component.Env{Home: home}, localOf(tc.target).syntax, item)
+			got, ok := addedLines(localOf(tc.target).syntax, []byte(tc.text), item)
 			if ok != tc.ok || (ok && !slices.Equal(got, tc.want)) {
 				t.Errorf("got %q, %v; want %q, %v", got, ok, tc.want, tc.ok)
 			}
