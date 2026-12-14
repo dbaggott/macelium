@@ -149,9 +149,10 @@ func (r *Run) resolveEnding() int {
 
 // chezmoiInitFailed ends a run that changed nothing on this Mac, but for a
 // step that failed: stopped before the go-ahead, or with nothing decided,
-// only chezmoi init can have.
+// only chezmoi init can have. It lists the failure, with why.
 func (r *Run) chezmoiInitFailed() int {
-	r.println("chezmoi init failed. Run `macelium resolve` to try it again.")
+	r.listFailures()
+	r.println("Run `macelium resolve` to try it again.")
 	return 1
 }
 

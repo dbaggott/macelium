@@ -422,7 +422,8 @@ test_write_files_exits_1_when_chezmoi_init_failed_and_nothing_was_chosen() {
   echo '[[ $1 != init ]] || exit 1' >"$sandbox/on-chezmoi"
   run_tty y --after "1 file differs." s -- "$tool" resolve
   assert_status 1
-  assert_order "$out" "No changes made." "chezmoi init failed."
+  assert_order "$out" "No changes made." "── Failed (1)" "chezmoi init: it failed, so files were compared using the old config" \
+    "Run \`macelium resolve\` to try it again."
 }
 
 test_write_files_holds_the_hooks_when_chezmoi_cannot_list_the_files() {
