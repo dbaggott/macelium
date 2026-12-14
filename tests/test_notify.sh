@@ -27,25 +27,33 @@ run_notify_with_the_fetch_failing() {
 
 fetch_failing_since() { echo "$HOME/.local/state/macelium/fetch-failing-since"; }
 
-# Takes how long ago, as date -v takes it (25H). Records that fetches began
-# failing that long ago.
+# Takes how long ago fetches began failing and, optionally, how long ago the
+# last attempt failed, an hour by default, as date -v takes them (25H).
+# Records them.
 fetches_failing_for() {
   mkdir -p "$(dirname "$(fetch_failing_since)")"
-  date -u -v-"$1" +%Y-%m-%dT%H:%M:%SZ >"$(fetch_failing_since)"
+  {
+    date -u -v-"$1" +%Y-%m-%dT%H:%M:%SZ
+    date -u -v-"${2:-1H}" +%Y-%m-%dT%H:%M:%SZ
+  } >"$(fetch_failing_since)"
 }
+
+# Prints when the record says fetches began failing.
+failing_since() { head -1 "$(fetch_failing_since)"; }
 
 # Checks that the run left the check due and recorded when fetches began
 # failing.
 assert_fetch_failure_silenced() {
   assert_not_notified
   [[ ! -e $HOME/.local/state/macelium/last-check ]] || fail "a fetch failing under a day wrote last-check"
-  [[ $(cat "$(fetch_failing_since)") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
+  local stamp='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
+  [[ $(cat "$(fetch_failing_since)") =~ ^$stamp$'\n'$stamp$ ]] ||
     fail "fetch-failing-since: $(cat "$(fetch_failing_since)" 2>&1)"
 }
 
 # Takes an RFC 3339 UTC time. Prints it in local time, as a message shows it.
 shown() {
-  date -r "$(TZ=UTC date -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s)" '+%H:%M on %b %-d'
+  LC_ALL=C date -r "$(TZ=UTC date -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s)" '+%H:%M on %b %-d'
 }
 
 # Takes the time fetches began failing as the message shows it. Checks that
@@ -130,12 +138,12 @@ test_notify_posts_nothing_when_only_the_fetch_failed_with_drift() {
   export STUB_BREW_UNLISTED=extra
   fetches_failing_for 23H
   local since
-  since=$(cat "$(fetch_failing_since)")
+  since=$(failing_since)
   run_notify_with_the_fetch_failing
   assert_status 1
   assert_contains "$out" " brew=drift "
   assert_fetch_failure_silenced
-  [[ $(cat "$(fetch_failing_since)") == "$since" ]] || fail "fetch-failing-since changed: $(cat "$(fetch_failing_since)")"
+  [[ $(failing_since) == "$since" ]] || fail "the failures' start changed: $(failing_since)"
 }
 
 test_notify_posts_nothing_and_rewrites_a_fetch_record_that_does_not_parse() {
@@ -147,15 +155,41 @@ test_notify_posts_nothing_and_rewrites_a_fetch_record_that_does_not_parse() {
   assert_fetch_failure_silenced
 }
 
+test_notify_starts_the_count_again_after_a_day_with_no_attempt() {
+  make_state macelium.conf $'contract 1\n'
+  fetches_failing_for 63H 62H
+  local since
+  since=$(failing_since)
+  run_notify_with_the_fetch_failing
+  assert_status 1
+  assert_fetch_failure_silenced
+  [[ $(failing_since) != "$since" ]] || fail "the count did not start again"
+}
+
+test_notify_reads_a_fetch_record_later_than_now_as_absent() {
+  make_state macelium.conf $'contract 1\n'
+  mkdir -p "$(dirname "$(fetch_failing_since)")"
+  {
+    date -u -v-25H +%Y-%m-%dT%H:%M:%SZ
+    date -u -v+1d +%Y-%m-%dT%H:%M:%SZ
+  } >"$(fetch_failing_since)"
+  local since
+  since=$(failing_since)
+  run_notify_with_the_fetch_failing
+  assert_status 1
+  assert_fetch_failure_silenced
+  [[ $(failing_since) != "$since" ]] || fail "the record later than now was kept"
+}
+
 test_notify_says_the_fetch_failed_once_it_has_failed_for_a_day() {
   make_state macelium.conf $'contract 1\n'
   fetches_failing_for 25H
   local since
-  since=$(cat "$(fetch_failing_since)")
+  since=$(failing_since)
   run_notify_with_the_fetch_failing
   assert_status 1
   assert_fetch_failure_notified "$(shown "$since")"
-  [[ $(cat "$(fetch_failing_since)") == "$since" ]] || fail "fetch-failing-since changed: $(cat "$(fetch_failing_since)")"
+  [[ $(failing_since) == "$since" ]] || fail "the failures' start changed: $(failing_since)"
 }
 
 test_notify_says_the_fetch_failed_for_a_day_whatever_drifted() {
@@ -163,7 +197,7 @@ test_notify_says_the_fetch_failed_for_a_day_whatever_drifted() {
   export STUB_BREW_UNLISTED=extra
   fetches_failing_for 25H
   local since
-  since=$(cat "$(fetch_failing_since)")
+  since=$(failing_since)
   run_notify_with_the_fetch_failing
   assert_status 1
   assert_contains "$out" " brew=drift "

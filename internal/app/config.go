@@ -404,12 +404,10 @@ func (r *Run) checkDue(now time.Time) bool {
 // lastCheck returns when the last scheduled check started, zero with no
 // record of one or one that does not parse, which is due.
 func (s *Session) lastCheck() time.Time {
-	data, err := os.ReadFile(s.lastCheckFile())
-	if err != nil {
-		return time.Time{}
+	if times := readTimes(s.lastCheckFile()); len(times) == 1 {
+		return times[0]
 	}
-	last, _ := time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
-	return last
+	return time.Time{}
 }
 
 // scheduleInEffect returns the schedule setting in effect for checkDue. It
@@ -438,27 +436,59 @@ func (r *Run) scheduleInEffect() string {
 func (s *Session) recordCheck(started time.Time) {
 	// A record that fails to write leaves the next tick due, which runs
 	// the check again rather than skipping one.
-	_ = paths.WriteAtomic(s.lastCheckFile(), []byte(started.UTC().Format(time.RFC3339)+"\n"), 0o644)
+	writeTimes(s.lastCheckFile(), started)
 }
 
 // recordFetch records whether a scheduled check that started at started
 // could fetch the checkout, and returns when its fetches began failing
-// without a break: started for the first failure, or the record's time for
-// a later one. With fetched, it removes the record and returns zero. A record
-// that does not parse is read as absent, and rewritten.
+// without a break, zero when it could. The record holds that time and the
+// last failed attempt's. A gap of more than fetchFailureTolerance since that
+// attempt, as when the Mac was shut or asleep, is a break, and the count
+// starts again at started. A record that does not parse, or holds a time
+// later than started, is read as absent.
 func (s *Session) recordFetch(started time.Time, fetched bool) time.Time {
 	file := s.fetchFailingSinceFile()
 	if fetched {
 		_ = os.Remove(file)
 		return time.Time{}
 	}
-	if data, err := os.ReadFile(file); err == nil {
-		if since, err := time.Parse(time.RFC3339, strings.TrimSpace(string(data))); err == nil {
-			return since
+	since := started
+	if times := readTimes(file); len(times) == 2 {
+		began, last := times[0], times[1]
+		if !began.After(last) && !last.After(started) && started.Sub(last) <= fetchFailureTolerance {
+			since = began
 		}
 	}
 	// A record that fails to write starts the count again on the next
 	// run, which delays the notification rather than posting it early.
-	_ = paths.WriteAtomic(file, []byte(started.UTC().Format(time.RFC3339)+"\n"), 0o644)
-	return started
+	writeTimes(file, since, started)
+	return since
+}
+
+// readTimes returns the RFC 3339 times file holds, a line each, or nil when
+// it can't be read or a line does not parse.
+func readTimes(file string) []time.Time {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	var times []time.Time
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		t, err := time.Parse(time.RFC3339, line)
+		if err != nil {
+			return nil
+		}
+		times = append(times, t)
+	}
+	return times
+}
+
+// writeTimes writes times to file in RFC 3339, a line each. A failed write is
+// left unreported: each record's reader treats a missing one as the safe case.
+func writeTimes(file string, times ...time.Time) {
+	var b strings.Builder
+	for _, t := range times {
+		b.WriteString(t.UTC().Format(time.RFC3339) + "\n")
+	}
+	_ = paths.WriteAtomic(file, []byte(b.String()), 0o644)
 }
