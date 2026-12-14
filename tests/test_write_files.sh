@@ -587,3 +587,33 @@ test_write_files_runs_a_due_script_beside_one_chezmoi_cannot_tell_about() {
   assert_contains "$STUB_LOG" "good ran"
   assert_not_contains "$STUB_LOG" "broken ran"
 }
+
+test_write_files_leaves_a_declined_script_chezmoi_cannot_tell_about() {
+  mac home/dot_mine $'old\n'
+  from_repo home/run_once_declined.sh.tmpl $'#!/bin/sh\necho "declined ran" >>"$STUB_LOG"\n' \
+    home/run_once_good.sh $'#!/bin/sh\necho "good ran" >>"$STUB_LOG"\n'
+  echo mine >"$HOME/.mine"
+  # The push breaks its template, after it was declined.
+  on_push "echo '{{ .none }}' >>'$state/home/run_once_declined.sh.tmpl'"
+  : >"$STUB_LOG"
+  run_tty m e s r y y -- "$tool" resolve
+  assert_status 0
+  assert_not_contains "$out" "~/declined.sh: "
+  assert_contains "$STUB_LOG" "good ran"
+  assert_not_contains "$STUB_LOG" "declined ran"
+}
+
+test_write_files_reports_no_shared_script_failure_when_every_script_is_declined() {
+  mac home/dot_mine $'old\n'
+  from_repo home/run_once_one.sh $'#!/bin/sh\necho "script ran" >>"$STUB_LOG"\n' \
+    home/run_once_two.sh $'#!/bin/sh\necho "script ran" >>"$STUB_LOG"\n'
+  echo mine >"$HOME/.mine"
+  printf '%s\n' '[[ $1 != status ]] || { echo "chezmoi: it failed" >&2; exit 1; }' >"$sandbox/fails"
+  on_push "cp '$sandbox/fails' '$sandbox/on-chezmoi'"
+  : >"$STUB_LOG"
+  run_tty m s y y -- "$tool" resolve
+  # chezmoi status failed for the scripts, so it was asked about each.
+  assert_contains "$STUB_LOG" "chezmoi status --include=scripts --recursive=false"
+  assert_not_contains "$out" "chezmoi's scripts"
+  assert_not_contains "$STUB_LOG" "script ran"
+}
