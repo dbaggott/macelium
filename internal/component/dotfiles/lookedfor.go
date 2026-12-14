@@ -1,9 +1,13 @@
 package dotfiles
 
 import (
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/dbaggott/macelium/internal/miseconfig"
 )
 
 // syntax is how a dotfile is written, which says what a line in it means once
@@ -138,16 +142,40 @@ type BuiltInApp struct {
 	Files []string
 }
 
-// BuiltIn returns the built-in catalog.
+// miseApp is the app whose file is in a folder mise reports, not at a fixed
+// path: lookedFor holds it at mise's default folder.
+const miseApp = "mise"
+
+// BuiltIn returns the built-in catalog. mise's config is config.toml in the
+// folder mise reports, and is left out where that folder is outside the home
+// folder.
 func BuiltIn() []BuiltInApp {
-	apps := make([]BuiltInApp, len(lookedFor))
-	for i, a := range lookedFor {
-		apps[i].Name = a.name
+	var apps []BuiltInApp
+	for _, a := range lookedFor {
+		b := BuiltInApp{Name: a.name}
 		for _, f := range a.files {
-			apps[i].Files = append(apps[i].Files, f.path)
+			b.Files = append(b.Files, f.path)
+		}
+		if a.name == miseApp {
+			b.Files = miseConfig()
+		}
+		if len(b.Files) > 0 {
+			apps = append(apps, b)
 		}
 	}
 	return apps
+}
+
+// miseConfig returns mise's config.toml, from the home directory, where mise's
+// config folder is in the home folder.
+func miseConfig() []string {
+	home := os.Getenv("HOME")
+	dir, _ := miseconfig.Dir(home)
+	rel, err := filepath.Rel(home, filepath.Join(dir, "config.toml"))
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil
+	}
+	return []string{filepath.ToSlash(rel)}
 }
 
 // IsBuiltIn reports whether the built-in catalog has the file rel.

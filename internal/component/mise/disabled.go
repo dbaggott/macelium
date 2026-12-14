@@ -9,6 +9,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/miseconfig"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -18,7 +19,7 @@ const disableTools = "settings.disable_tools"
 // Disabled returns the tools that disable_tools in this Mac's own config
 // turns off.
 func Disabled(home string) ([]string, error) {
-	path := LocalConfig(home)
+	path := miseconfig.LocalConfig(home)
 	if !paths.Exists(path) {
 		return nil, nil
 	}
@@ -49,7 +50,7 @@ func Enable(rec *history.Record, home string, tools []string) error {
 // setDisabled has mise edit disable_tools, how being its flag for the edit, in
 // this Mac's own config, which it creates, with LocalFileMode.
 func setDisabled(rec *history.Record, home, how string, tools []string) error {
-	path := LocalConfig(home)
+	path := miseconfig.LocalConfig(home)
 	// Whether a tool is disabled is the user's choice.
 	if err := rec.SaveFile(history.Change{Path: path, Effect: history.Edit, By: "mise", Why: history.Asked}); err != nil {
 		return err

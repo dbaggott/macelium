@@ -197,6 +197,27 @@ test_catalog_refuses_macelium_s_own_folders_and_files() {
   [[ $(pushed_list) == $'added ~/.config/mise/tasks.toml\nadded ~/.foo.local' ]] || fail "list: $(pushed_list)"
 }
 
+test_catalog_follows_the_config_folder_mise_reports() {
+  catalog_mac
+  export MISE_CONFIG_DIR=$HOME/.mise-elsewhere
+  home_file .mise-elsewhere/config.local.toml x
+  assert_refuses "~/.mise-elsewhere/config.local.toml is for this Mac only, so it can't be added." add "~/.mise-elsewhere/config.local.toml"
+  run config catalog
+  assert_status 0
+  assert_contains "$out" "~/.mise-elsewhere/config.toml"
+  assert_not_contains "$out" "~/.config/mise/config.toml"
+}
+
+test_catalog_with_mise_unable_to_say_uses_its_default_folder_and_diff_warns() {
+  catalog_mac
+  export MISE_CONFIG_DIR=$HOME/.mise-elsewhere STUB_MISE_DOCTOR_FAILS=1
+  home_file .config/mise/config.local.toml x
+  assert_refuses "~/.config/mise/config.local.toml is for this Mac only, so it can't be added." add "~/.config/mise/config.local.toml"
+  run diff
+  assert_contains "$err" "Warning: Couldn't ask mise where its config folder is, so macelium used ~/.config/mise"
+  assert_contains "$err" "mise ERROR stub doctor failure"
+}
+
 test_catalog_refuses_a_file_in_the_checkout_wherever_it_is() {
   catalog_mac
   move_checkout "$HOME/code/state"

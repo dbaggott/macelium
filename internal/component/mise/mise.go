@@ -11,6 +11,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/miseconfig"
 	"github.com/dbaggott/macelium/internal/run"
 )
 
@@ -18,6 +19,9 @@ const name = "mise"
 
 type Component struct {
 	mise component.Check
+	// configDirFailure is why mise couldn't say where its config folder is,
+	// at the last Check.
+	configDirFailure string
 	// stacks are the tools' requests at the last Check, and missing the
 	// versions they requested that were not installed, as <tool>@<version>.
 	stacks  map[string]stack
@@ -35,11 +39,12 @@ func New() component.Component { return &Component{} }
 func (*Component) Name() string                 { return name }
 func (*Component) Stage() component.Stage       { return component.Machine }
 func (c *Component) Checks() []*component.Check { return []*component.Check{&c.mise} }
-func (c *Component) Warnings() []string         { return nil }
-
-// LocalConfig is this Mac's own config, whose disable_tools is what this Mac
-// ignores.
-func LocalConfig(home string) string { return filepath.Join(home, ".config/mise/config.local.toml") }
+func (c *Component) Warnings() []string {
+	if c.configDirFailure == "" {
+		return nil
+	}
+	return []string{c.configDirFailure}
+}
 
 // tool returns the tool of an item, which is a tool or one of its versions.
 func tool(item component.Item) string {
@@ -154,6 +159,7 @@ func versionItem(it component.Item, v version) component.Item {
 func (c *Component) Check(env *component.Env, _ bool) {
 	c.mise = component.Check{Name: "mise"}
 	c.stacks = nil
+	_, c.configDirFailure = miseconfig.Dir(env.Home)
 	var loaded []file
 	var shared map[string][]version
 	tools, err := current(env)
@@ -388,7 +394,7 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 		if err := edit.make(x.History(), env.Home, edit.tools); err != nil {
 			return written, refused, err
 		}
-		wrote(LocalConfig(env.Home))
+		wrote(miseconfig.LocalConfig(env.Home))
 	}
 	if len(written) > 0 {
 		c.keepMissing(env)
