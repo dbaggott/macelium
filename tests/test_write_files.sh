@@ -558,17 +558,17 @@ test_write_files_writes_and_runs_nothing_with_nothing_decided() {
 test_write_files_reports_a_chezmoi_status_failure_every_file_shares_once() {
   mac home/dot_a $'old\n' home/dot_b $'old\n' home/dot_c $'old\n' home/dot_mine $'old\n'
   from_repo home/dot_a $'new\n' home/dot_b $'new\n' home/dot_c $'new\n' \
-    home/run_once_script.sh $'#!/bin/sh\necho "script ran" >>"$STUB_LOG"\n'
+    home/run_once_script.sh $'#!/bin/sh\necho "script ran" >>"$STUB_LOG"\n' home/run_once_other.sh $'#!/bin/sh\necho "script ran" >>"$STUB_LOG"\n'
   echo mine >"$HOME/.mine"
   # Every chezmoi status fails from the push on, for no one file.
   printf '%s\n' '[[ $1 != status ]] || { printf "chezmoi: first line\nsecond line\n" >&2; exit 1; }' >"$sandbox/fails"
   on_push "cp '$sandbox/fails' '$sandbox/on-chezmoi'"
   : >"$STUB_LOG"
-  run_tty m r r r r y y -- "$tool" resolve
+  run_tty m r r r r r y y -- "$tool" resolve
   assert_status 1
   [[ $(grep -c '^second line$' "$out") == 2 && $(grep -c '^  second line$' "$out") == 2 ]] || fail "chezmoi's error, not once per step: $(cat "$out")"
   assert_order "$out" "── Failed (2)" "  chezmoi apply: \`chezmoi status\` exited 1:" "  chezmoi's scripts: \`chezmoi status\` exited 1:" \
-    "── Not run, because something they need failed (4)" "  chezmoi apply ~/.a" "  chezmoi apply ~/.b" "  chezmoi apply ~/.c" "  ~/script.sh"
+    "── Not run, because something they need failed (5)" "  chezmoi apply ~/.a" "  chezmoi apply ~/.b" "  chezmoi apply ~/.c" "  ~/other.sh" "  ~/script.sh"
   assert_not_contains "$STUB_LOG" "script ran"
   assert_file .a old
 }

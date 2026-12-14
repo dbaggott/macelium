@@ -70,3 +70,14 @@ echo ' M .zshrc'`)
 		t.Errorf("order %v, codes %v, want ~/.zshrc changed", order, codes)
 	}
 }
+
+func TestALoneTargetsFailureIsItsOwn(t *testing.T) {
+	componenttest.Stub(t, "chezmoi", `echo 'chezmoi: .zshrc: template error' >&2
+exit 1`)
+	env := &component.Env{Home: t.TempDir()}
+	targets := targetsIn(env, ".zshrc")
+	_, _, failed, shared := statuses(env, onlyFiles, targets)
+	if shared != "" || !strings.Contains(failed[targets[0]], "template error") {
+		t.Errorf("failed %v, shared %q, want ~/.zshrc's template error as its own", failed, shared)
+	}
+}

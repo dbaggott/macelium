@@ -196,9 +196,10 @@ func statuses(env *component.Env, filter string, targets []string) (order []stri
 }
 
 // sharedBy returns the failure every one of targets failed with, such as a
-// config chezmoi can't read, or "" when they don't all fail alike.
+// config chezmoi can't read, or "" when they don't all fail alike. One target's
+// failure is its own, as chezmoi's error for a template names it.
 func sharedBy(targets []string, failed map[string]string) string {
-	if len(targets) == 0 {
+	if len(targets) < 2 {
 		return ""
 	}
 	for _, target := range targets {
@@ -482,7 +483,6 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		unwritten[env.Home] = true
 		for _, target := range held.targets {
 			x.NotRun(FileStep(env, target))
-			x.History().Left(target, "chezmoi status failed")
 			unwritten[target] = true
 		}
 	}
@@ -606,25 +606,33 @@ func (c *Component) RunScripts(x component.Executor, env *component.Env, decisio
 		return map[string]bool{env.Home: true}
 	}
 	pending, _, unknown, shared := statuses(env, onlyScripts, scripts)
-	chosen := func(script string) bool {
-		return slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Run && d.Target == script })
+	// A script the last Check found pending that decisions do not run is left
+	// as it is, whatever chezmoi says of it now.
+	left := func(script string) bool {
+		return c.differed[script] && !slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Run && d.Target == script })
 	}
-	if shared != "" {
-		x.FailedStep(scriptsStep, shared)
-		failed[env.Home] = true
-	}
+	reported := false
 	for _, script := range scripts {
 		switch {
-		case c.differed[script] && !chosen(script):
+		case left(script):
 		case unknown[script] != "":
 			x.FailedStep(component.Tilde(env.Home, script), unknown[script])
-			failed[script] = !c.differed[script]
-		case shared != "" && chosen(script):
-			x.NotRun(component.Tilde(env.Home, script))
+			if !c.differed[script] {
+				failed[script] = true
+			}
+		case shared != "":
+			if !reported {
+				x.FailedStep(scriptsStep, shared)
+				failed[env.Home], reported = true, true
+			}
+			if c.differed[script] {
+				// Chosen to run, so not run for the failure.
+				x.NotRun(component.Tilde(env.Home, script))
+			}
 		}
 	}
 	for _, script := range pending {
-		if c.differed[script] && !chosen(script) {
+		if left(script) {
 			continue
 		}
 		if chezmoi.Apply(logged(x, component.Tilde(env.Home, script)), "--force", script) != 0 && !c.differed[script] {
