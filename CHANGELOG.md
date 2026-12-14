@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.9.7 — 2026-12-14
+
+- When `chezmoi status` fails for every dotfile at once, such as for a config chezmoi can't read, `resolve` reports chezmoi's error once for the files and once for the scripts, rather than once per dotfile, and lists the dotfiles and scripts it held back as not run. It no longer runs a script whose status chezmoi can't report, which could run scripts out of chezmoi's order.
+
 ## 2.9.6 — 2026-12-14
 
 - `setup` and `resolve` now list the steps that failed, with why, when they exit 1 having changed nothing. Before, `setup` said nothing about a drift check that failed to start, and `resolve` said only "chezmoi init failed.", even when it was saving a copy of chezmoi's config that had failed.
