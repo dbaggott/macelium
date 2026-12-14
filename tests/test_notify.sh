@@ -57,6 +57,14 @@ test_notify_when_git_fails_in_a_source_that_exists_points_at_diff() {
   assert_notified "Macelium check failed" 'Couldn'\''t look up the state repo. Run `macelium diff` to see why.'
 }
 
+test_notify_with_the_chezmoiroot_directory_missing_points_at_diff() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n'
+  chezmoi_config "$state/home"
+  run_due_check
+  assert_status 1
+  assert_notified "Macelium check failed" 'Couldn'\''t look up the state repo. Run `macelium diff` to see why.'
+}
+
 test_notify_on_a_source_with_no_manifest_says_to_run_setup_or_stop_the_checks() {
   other_source
   chezmoi_config "$other"

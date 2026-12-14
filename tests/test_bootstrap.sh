@@ -322,11 +322,34 @@ test_bootstrap_refuses_a_config_naming_a_git_tree_without_manifest() {
   assert_contains "$out" "names a source in $other, which has no macelium.conf"
 }
 
+# Takes the first line setup refuses with, and what follows it. Checks that
+# __bootstrap and setup refuse with them, changing nothing, and without the
+# steps that delete chezmoi's source.
+assert_bootstrap_refused_without_switching() {
+  local before
+  listing_now
+  before=$listing
+  run_tty -- "$harness" __bootstrap "$state"
+  assert_refused_without_switching "$@"
+  run_tty -- "$tool" setup
+  assert_refused_without_switching "$@"
+  listing_now
+  [[ $listing == "$before" ]] || fail "files changed: $(diff <(printf '%s\n' "$before") <(printf '%s\n' "$listing"))"
+}
+
+assert_refused_without_switching() {
+  assert_status 1
+  assert_order "$out" "macelium setup: $1" "$2"
+  assert_not_contains "$out" "not macelium's"
+  assert_not_contains "$out" "Delete chezmoi's config and state"
+  assert_not_contains "$STUB_LOG" "chezmoi init"
+}
+
 test_bootstrap_refuses_a_config_naming_a_missing_source() {
   make_state macelium.conf $'contract 1\n'
   chezmoi_config "$sandbox/missing"
-  assert_bootstrap_refused
-  assert_contains "$out" "If it named a macelium checkout that has moved or been removed, delete $HOME/.config/chezmoi/chezmoi.toml, then run \`macelium setup <owner>/<repo> <checkout>\`"
+  assert_bootstrap_refused_without_switching "can't find the state repo: $HOME/.config/chezmoi/chezmoi.toml names a source that doesn't exist. It may have been moved or deleted." \
+    "Delete $HOME/.config/chezmoi/chezmoi.toml, then run \`macelium setup <owner>/<repo> <checkout>\`"
 }
 
 test_bootstrap_names_a_missing_directory_before_refusing_a_setup() {
@@ -341,7 +364,15 @@ test_bootstrap_names_a_missing_directory_before_refusing_a_setup() {
 test_bootstrap_refuses_a_config_chezmoi_cannot_read() {
   make_state macelium.conf $'contract 1\n'
   chezmoi_config
-  assert_bootstrap_refused
+  assert_bootstrap_refused_without_switching "couldn't look up the state repo:" "\`chezmoi source-path\` exited 1:"
+}
+
+test_bootstrap_refuses_a_config_naming_a_checkout_git_fails_in() {
+  make_state macelium.conf $'contract 1\n'
+  mkdir "$sandbox/broken"
+  echo "gitdir: $sandbox/nowhere" >"$sandbox/broken/.git"
+  chezmoi_config "$sandbox/broken"
+  assert_bootstrap_refused_without_switching "couldn't look up the state repo:" "\`git -C $sandbox/broken rev-parse --show-toplevel\` exited 128:"
 }
 
 test_bootstrap_refuses_a_source_without_config() {

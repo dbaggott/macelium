@@ -54,40 +54,108 @@ type manifest struct {
 	paths, settings map[string]string
 }
 
-// missingSourceError is chezmoiCheckout's failure when the source directory
-// chezmoi names does not exist.
-type missingSourceError struct{ msg string }
+// lookupCause is why chezmoiCheckout found no checkout, told from facts on
+// disk rather than from what chezmoi or git printed.
+type lookupCause int
 
-func (e missingSourceError) Error() string { return e.msg }
+const (
+	// lookupFailed is a lookup that failed with the state repo possibly in
+	// place: chezmoi or git failed, or a checkout is there without the
+	// .chezmoiroot directory chezmoi names.
+	lookupFailed lookupCause = iota
+	// checkoutGone is a source that does not exist, in no checkout.
+	checkoutGone
+	// notACheckout is a source that exists with no .git in it or above it.
+	notACheckout
+)
 
-// chezmoiCheckout returns the checkout chezmoi's config names, or why it
-// was not found.
+// lookupError is chezmoiCheckout's failure: why, and what failed.
+type lookupError struct {
+	cause lookupCause
+	msg   string
+}
+
+func (e lookupError) Error() string { return e.msg }
+
+// causeOf returns why err, chezmoiCheckout's failure, found no checkout.
+func causeOf(err error) lookupCause {
+	if e, ok := errors.AsType[lookupError](err); ok {
+		return e.cause
+	}
+	return lookupFailed
+}
+
+// chezmoiCheckout returns the checkout chezmoi's config names, or a
+// lookupError saying why it was not found.
 func chezmoiCheckout() (string, error) {
-	command := "chezmoi source-path"
-	out, status := chezmoi.ConfiguredSource()
+	source, errs, status := chezmoi.ConfiguredSource()
+	if status != 0 {
+		return "", lookupError{lookupFailed, run.Failure("chezmoi source-path", errs, status)}
+	}
+	// chezmoi source-path may name the .chezmoiroot directory inside the
+	// checkout, so the checkout is the git top level of what it prints.
+	command := "git -C " + source + " rev-parse --show-toplevel"
+	out, status := run.Capture(nil, "git", "-C", source, "rev-parse", "--show-toplevel")
 	if status == 0 {
-		// chezmoi source-path may name the .chezmoiroot directory inside the
-		// checkout, so the checkout is the git top level of what it prints.
-		source := out
-		command = "git -C " + source + " rev-parse --show-toplevel"
-		out, status = run.Capture(nil, "git", "-C", source, "rev-parse", "--show-toplevel")
-		if status == 0 {
-			return out, nil
+		return out, nil
+	}
+	failure := run.Failure(command, out, status)
+	if paths.Exists(source) {
+		if gitTop(source) == "" {
+			return "", lookupError{notACheckout, failure}
 		}
-		if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
-			return "", missingSourceError{run.Failure(command, out, status)}
+		return "", lookupError{lookupFailed, failure}
+	}
+	if top := chezmoiRootCheckout(source); top != "" {
+		return "", lookupError{lookupFailed, "chezmoi's source, " + source + ", is missing from the checkout " + top}
+	}
+	return "", lookupError{checkoutGone, failure}
+}
+
+// gitTop returns the nearest directory at or above dir that holds a .git,
+// or "" when there is none.
+func gitTop(dir string) string {
+	for dir = filepath.Clean(dir); ; dir = filepath.Dir(dir) {
+		if paths.Exists(filepath.Join(dir, ".git")) {
+			return dir
+		}
+		if dir == filepath.Dir(dir) {
+			return ""
 		}
 	}
-	return "", errors.New(run.Failure(command, out, status))
+}
+
+// chezmoiRootCheckout returns the checkout that source, which does not
+// exist, is the .chezmoiroot directory of or lies under, or "" when there is
+// none: the git top level above source's nearest existing parent, whose
+// .chezmoiroot names a directory at or above source.
+func chezmoiRootCheckout(source string) string {
+	parent := filepath.Dir(filepath.Clean(source))
+	for !paths.Exists(parent) && parent != filepath.Dir(parent) {
+		parent = filepath.Dir(parent)
+	}
+	top := gitTop(parent)
+	if top == "" {
+		return ""
+	}
+	root, err := os.ReadFile(filepath.Join(top, ".chezmoiroot"))
+	if err != nil {
+		return ""
+	}
+	named := filepath.Join(top, strings.TrimSpace(string(root)))
+	if rel, err := filepath.Rel(named, source); err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	return top
 }
 
 // findCheckout sets the session's checkout to the one chezmoi's config
-// names, or repoDetail to why it was not found.
+// names, or repoDetail and lookupCause to why it was not found.
 func (s *Session) findCheckout() {
 	checkout, err := chezmoiCheckout()
 	if err != nil {
 		s.repo, s.repoDetail = "", "checkout not found: "+err.Error()
-		s.missingSource = errors.As(err, new(missingSourceError))
+		s.lookupCause = causeOf(err)
 		return
 	}
 	s.useCheckout(checkout)
@@ -143,19 +211,21 @@ func (s *Session) chezmoiConfigFile() string {
 }
 
 // neverSetUp reports whether findCheckout found this Mac never set up: no
-// checkout, with no chezmoi config, and not for a manifest it can't read.
+// checkout, with no chezmoi config, and chezmoi's default source missing or
+// not a checkout, rather than a lookup that failed or a manifest it can't
+// read.
 func (s *Session) neverSetUp() bool {
-	return s.repo == "" && !s.manifestFailed && s.chezmoiConfigFile() == ""
+	return s.repo == "" && !s.manifestFailed && s.lookupCause != lookupFailed && s.chezmoiConfigFile() == ""
 }
 
 // refuseMissingCheckout stops diff or resolve when findCheckout found no
-// checkout. With no chezmoi config this Mac was never set up, so why
-// chezmoi's default source is not a checkout is left out.
+// checkout. On a Mac never set up, why chezmoi's default source is not a
+// checkout is left out.
 func (r *Run) refuseMissingCheckout() {
 	switch {
-	case r.chezmoiConfigFile() == "":
+	case r.neverSetUp():
 		r.refuse("macelium isn't set up: no state repo on this Mac. Run `macelium setup`.")
-	case r.missingSource:
+	case r.lookupCause == checkoutGone:
 		r.refuse("can't find the state repo. It may have been moved or deleted. Run `macelium setup` to see how to fix it.", component.Indent(r.repoDetail))
 	default:
 		r.refuse("couldn't look up the state repo:", component.Indent(r.repoDetail))
@@ -166,26 +236,33 @@ func (r *Run) refuseMissingCheckout() {
 // remove it, when this Mac has a chezmoi setup that is not macelium's, whose config
 // setup's chezmoi init would replace: a config file whose source is not
 // in a checkout with macelium.conf at its root, or no config file and a
-// source directory that is not empty.
+// source directory that is not empty. It fails too when the config's source
+// can't be looked up, or is gone, saying why, without the steps that delete
+// chezmoi's source.
 func (r *Run) refuseForeignChezmoi() bool {
 	sourceDir := filepath.Join(r.dataHome(), "chezmoi")
 	// The source step 3 names, which is the one chezmoi's config names, when
 	// chezmoi can say.
 	source := "wherever its config names it"
-	switchTo := "macelium manages chezmoi itself. To switch to macelium:"
 	var reason string
 	if found := r.chezmoiConfigFile(); found != "" {
 		out, err := chezmoiCheckout()
 		switch {
+		case err != nil && causeOf(err) == checkoutGone:
+			r.refuse("can't find the state repo: "+found+" names a source that doesn't exist. It may have been moved or deleted.", component.Indent(err.Error()),
+				"Delete "+found+", then run `macelium setup <owner>/<repo> <checkout>`, naming where the checkout is now, or with no path to clone it again.")
+			return false
+		case err != nil && causeOf(err) == lookupFailed:
+			r.refuse("couldn't look up the state repo:", component.Indent(err.Error()))
+			return false
 		case err != nil:
-			reason = found + " names no source in a git checkout: " + err.Error() + "\nIf it named a macelium checkout that has moved or been removed, delete " + found + ", then run `macelium setup <owner>/<repo> <checkout>`, naming where the checkout is now, or with no path to clone it again."
-			switchTo = "If it is a chezmoi setup of your own, macelium manages chezmoi itself. To switch to macelium:"
+			reason = found + " names a source that is not in a git checkout: " + err.Error()
 		case !paths.IsFile(filepath.Join(out, "macelium.conf")):
 			reason = found + " names a source in " + out + ", which has no macelium.conf"
 		default:
 			return true
 		}
-		if named, status := chezmoi.ConfiguredSource(); status == 0 {
+		if named, _, status := chezmoi.ConfiguredSource(); status == 0 {
 			source = named
 		}
 	} else if paths.IsDir(sourceDir) && !paths.EmptyDir(sourceDir) {
@@ -195,7 +272,7 @@ func (r *Run) refuseForeignChezmoi() bool {
 		return true
 	}
 	r.refuse("this Mac has a chezmoi setup that is not macelium's: "+reason, "\n"+strings.Join([]string{
-		switchTo,
+		"macelium manages chezmoi itself. To switch to macelium:",
 		"  1. Save the old chezmoi source if it holds anything not saved elsewhere, such as commits not pushed.",
 		"  2. Keep a copy of any age or gpg key file the old setup uses, such as one in " + r.chezmoiConfigDir() + ".",
 		"  3. Delete chezmoi's config and state, in " + r.chezmoiConfigDir() + ", its cache, in " + r.chezmoiCacheDir() + ", and its source, " + source + ". The files chezmoi wrote to your home folder stay in place.",

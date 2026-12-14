@@ -23,10 +23,11 @@ type Runner func(name string, args ...string) int
 // Installed reports whether chezmoi is on PATH.
 func Installed() bool { return run.Lookable(name) }
 
-// ConfiguredSource returns the source directory chezmoi's config names, or,
-// when the exit status is not 0, chezmoi's output and errors together.
-func ConfiguredSource() (string, int) {
-	return run.Capture(os.Stdin, name, "source-path")
+// ConfiguredSource returns the source directory chezmoi's config names, and
+// chezmoi's errors apart, as it may warn on stderr and still exit 0, and its
+// exit status.
+func ConfiguredSource() (source, errs string, status int) {
+	return run.SplitInput(os.Stdin, name, "source-path")
 }
 
 // SourcePath runs chezmoi source-path with args, which end with the targets,

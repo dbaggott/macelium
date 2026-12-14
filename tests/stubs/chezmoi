@@ -1,5 +1,6 @@
 #!/bin/bash
-# Records the call. source-path names $STUB_SOURCE_PATH, status prints
+# Records the call. source-path names $STUB_SOURCE_PATH, with
+# $STUB_CHEZMOI_SOURCE_PATH_WARNS also warning on stderr, status prints
 # $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED. With
 # --exclude=scripts, managed adds the files $STUB_CHEZMOI_STATUS lists, and
 # status the targets in both $STUB_CHEZMOI_MANAGED and $STUB_CHEZMOI_SOURCES
@@ -79,6 +80,7 @@ case ${1:-} in
       echo "chezmoi: no source directory" >&2
       exit 1
     else
+      if [[ -n ${STUB_CHEZMOI_SOURCE_PATH_WARNS:-} ]]; then echo "chezmoi: warning: config file template has changed, run chezmoi init to regenerate config file" >&2; fi
       printf '%s\n' "$STUB_SOURCE_PATH"
     fi
     ;;
