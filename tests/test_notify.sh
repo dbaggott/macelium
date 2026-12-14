@@ -25,6 +25,36 @@ run_notify_with_the_fetch_failing() {
   assert_contains "$out" 'behind_error=\`git\ fetch\`'
 }
 
+fetch_failing_since() { echo "$HOME/.local/state/macelium/fetch-failing-since"; }
+
+# Takes how long ago, as date -v takes it (25H). Records that fetches began
+# failing that long ago.
+fetches_failing_for() {
+  mkdir -p "$(dirname "$(fetch_failing_since)")"
+  date -u -v-"$1" +%Y-%m-%dT%H:%M:%SZ >"$(fetch_failing_since)"
+}
+
+# Checks that the run left the check due and recorded when fetches began
+# failing.
+assert_fetch_failure_silenced() {
+  assert_not_notified
+  [[ ! -e $HOME/.local/state/macelium/last-check ]] || fail "a fetch failing under a day wrote last-check"
+  [[ $(cat "$(fetch_failing_since)") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
+    fail "fetch-failing-since: $(cat "$(fetch_failing_since)" 2>&1)"
+}
+
+# Takes an RFC 3339 UTC time. Prints it in local time, as a message shows it.
+shown() {
+  date -r "$(TZ=UTC date -j -f %Y-%m-%dT%H:%M:%SZ "$1" +%s)" '+%H:%M on %b %-d'
+}
+
+# Takes the time fetches began failing as the message shows it. Checks that
+# the run posted that the fetch has failed since then, and recorded the check.
+assert_fetch_failure_notified() {
+  assert_notified "Macelium check failed" "Couldn't fetch the state repo since $1. Run \`macelium diff\` to see why."
+  [[ -s $HOME/.local/state/macelium/last-check ]] || fail "last-check was not written"
+}
+
 test_notify_before_setup_says_to_run_setup_or_stop_the_checks() {
   # chezmoi with no config names its default source, which does not exist.
   export STUB_SOURCE_PATH=$HOME/.local/share/chezmoi
@@ -92,16 +122,61 @@ test_notify_posts_nothing_when_only_the_fetch_failed() {
   make_state macelium.conf $'contract 1\n'
   run_notify_with_the_fetch_failing
   assert_status 1
-  assert_not_notified
+  assert_fetch_failure_silenced
 }
 
 test_notify_posts_nothing_when_only_the_fetch_failed_with_drift() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   export STUB_BREW_UNLISTED=extra
+  fetches_failing_for 23H
+  local since
+  since=$(cat "$(fetch_failing_since)")
   run_notify_with_the_fetch_failing
   assert_status 1
   assert_contains "$out" " brew=drift "
-  assert_not_notified
+  assert_fetch_failure_silenced
+  [[ $(cat "$(fetch_failing_since)") == "$since" ]] || fail "fetch-failing-since changed: $(cat "$(fetch_failing_since)")"
+}
+
+test_notify_posts_nothing_and_rewrites_a_fetch_record_that_does_not_parse() {
+  make_state macelium.conf $'contract 1\n'
+  mkdir -p "$(dirname "$(fetch_failing_since)")"
+  echo "not a time" >"$(fetch_failing_since)"
+  run_notify_with_the_fetch_failing
+  assert_status 1
+  assert_fetch_failure_silenced
+}
+
+test_notify_says_the_fetch_failed_once_it_has_failed_for_a_day() {
+  make_state macelium.conf $'contract 1\n'
+  fetches_failing_for 25H
+  local since
+  since=$(cat "$(fetch_failing_since)")
+  run_notify_with_the_fetch_failing
+  assert_status 1
+  assert_fetch_failure_notified "$(shown "$since")"
+  [[ $(cat "$(fetch_failing_since)") == "$since" ]] || fail "fetch-failing-since changed: $(cat "$(fetch_failing_since)")"
+}
+
+test_notify_says_the_fetch_failed_for_a_day_whatever_drifted() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_UNLISTED=extra
+  fetches_failing_for 25H
+  local since
+  since=$(cat "$(fetch_failing_since)")
+  run_notify_with_the_fetch_failing
+  assert_status 1
+  assert_contains "$out" " brew=drift "
+  assert_fetch_failure_notified "$(shown "$since")"
+}
+
+test_notify_removes_the_fetch_record_once_the_fetch_works() {
+  make_state macelium.conf $'contract 1\n'
+  fetches_failing_for 25H
+  run_due_check
+  assert_status 0
+  assert_contains "$out" " behind=clean "
+  [[ ! -e $(fetch_failing_since) ]] || fail "fetch-failing-since was kept"
 }
 
 test_notify_names_the_state_repo_too_when_the_fetch_and_another_check_failed() {

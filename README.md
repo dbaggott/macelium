@@ -247,7 +247,7 @@ The background Homebrew service runs on the hour and checks whenever a check is 
 * **Notifications:** They come from Macelium, and each replaces the last. A check that finds nothing to tell you removes them; one that came from Script Editor stays until you dismiss it. macOS asks once whether to allow them, at the end of `macelium setup` or your next `macelium resolve`. Until then they come from Script Editor. Turn them on or off in **System Settings > Notifications > Macelium**. While they're off, macelium posts nothing, the log line in `~/Library/Logs/macelium/drift.log` has `notified=off`, and `diff`, `resolve` and `setup` tell you.
 * **Test the notifications:** Run `macelium scheduled-check --now`. It checks whether or not one is due, as the service does, and leaves the schedule where it was.
 * **While macelium runs:** A check that comes due while another `macelium` command runs is skipped without a notification and stays due, so the next hour's runs it.
-* **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium/drift.log` without firing or clearing a notification. If nothing else failed, the check doesn't count as done, so macelium checks again at the next hour.
+* **Offline behavior:** If `git fetch` fails while offline, macelium logs the error to `~/Library/Logs/macelium/drift.log` without firing or clearing a notification. If nothing else failed, the check doesn't count as done, so macelium checks again at the next hour. Once fetches have failed for a day without a break, as with an expired credential or a remote that's gone, the check notifies you that it couldn't fetch the state repo, and goes back to the schedule.
 
 ---
 

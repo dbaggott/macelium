@@ -42,6 +42,10 @@ func (s *Session) lastCheckFile() string {
 	return filepath.Join(s.stateDir(), "last-check")
 }
 
+func (s *Session) fetchFailingSinceFile() string {
+	return filepath.Join(s.stateDir(), "fetch-failing-since")
+}
+
 // SettingCompletions returns what completes `config set`'s next argument,
 // after args: a setting, then the first word of its value.
 func SettingCompletions(args []string) []string {
@@ -435,4 +439,26 @@ func (s *Session) recordCheck(started time.Time) {
 	// A record that fails to write leaves the next tick due, which runs
 	// the check again rather than skipping one.
 	_ = paths.WriteAtomic(s.lastCheckFile(), []byte(started.UTC().Format(time.RFC3339)+"\n"), 0o644)
+}
+
+// recordFetch records whether a scheduled check that started at started
+// could fetch the checkout, and returns when its fetches began failing
+// without a break: started for the first failure, or the record's time for
+// a later one. With fetched, it removes the record and returns zero. A record
+// that does not parse is read as absent, and rewritten.
+func (s *Session) recordFetch(started time.Time, fetched bool) time.Time {
+	file := s.fetchFailingSinceFile()
+	if fetched {
+		_ = os.Remove(file)
+		return time.Time{}
+	}
+	if data, err := os.ReadFile(file); err == nil {
+		if since, err := time.Parse(time.RFC3339, strings.TrimSpace(string(data))); err == nil {
+			return since
+		}
+	}
+	// A record that fails to write starts the count again on the next
+	// run, which delays the notification rather than posting it early.
+	_ = paths.WriteAtomic(file, []byte(started.UTC().Format(time.RFC3339)+"\n"), 0o644)
+	return started
 }

@@ -1,0 +1,1 @@
+- When the background check can't fetch the state repo for a day, as with an expired credential or a remote that's gone, it now posts a notification saying so and goes back to its schedule. Before, it stayed silent, even about drift, and ran every hour.
