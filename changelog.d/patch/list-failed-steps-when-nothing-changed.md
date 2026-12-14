@@ -1,1 +1,0 @@
-- `setup` and `resolve` now list the steps that failed, with why, when they exit 1 having changed nothing. Before, `setup` said nothing about a drift check that failed to start, and `resolve` said only "chezmoi init failed.", even when it was saving a copy of chezmoi's config that had failed.
