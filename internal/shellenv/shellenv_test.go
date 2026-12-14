@@ -5,9 +5,10 @@ import (
 	"testing"
 )
 
-func TestParseTakesTheEnvironmentAfterTheMarker(t *testing.T) {
+func TestParseTakesTheEnvironmentBetweenTheMarkers(t *testing.T) {
 	out := []byte("Last login: today\nwelcome FOO=noise\x00\n" +
-		"MARK" + "PATH=/bin\x00MULTI=one\ntwo\x00SHLVL=2\x00_=/usr/bin/env\x00PWD=/x\x00OLDPWD=/y\x00EMPTY=\x00")
+		"MARK" + "PATH=/bin\x00MULTI=one\ntwo\x00SHLVL=2\x00_=/usr/bin/env\x00PWD=/x\x00OLDPWD=/y\x00EMPTY=\x00" +
+		"MARK" + "LOGOUT=printed by .zlogout\x00")
 	env, err := Parse(out, "MARK", "zsh")
 	if err != nil {
 		t.Fatal(err)
@@ -19,7 +20,7 @@ func TestParseTakesTheEnvironmentAfterTheMarker(t *testing.T) {
 }
 
 func TestParseFailsWithNoMarkerOrNoEnvironment(t *testing.T) {
-	for _, out := range []string{"PATH=/bin\x00", "noiseMARK", "MARKSHLVL=1\x00"} {
+	for _, out := range []string{"PATH=/bin\x00", "noiseMARK", "MARKPATH=/bin\x00", "MARKSHLVL=1\x00MARK"} {
 		if env, err := Parse([]byte(out), "MARK", "zsh"); err == nil {
 			t.Errorf("Parse(%q) = %q, want an error", out, env)
 		}

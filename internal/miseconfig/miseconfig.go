@@ -6,10 +6,13 @@ package miseconfig
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -20,6 +23,9 @@ var (
 )
 
 type answer struct{ dir, failure string }
+
+// timeout is how long mise has to say where its config folder is.
+const timeout = 10 * time.Second
 
 // Dir returns mise's config folder for the home folder home, asking mise
 // once per process, and why mise couldn't be asked, or "". With no mise on
@@ -47,11 +53,11 @@ func doctor(home string) answer {
 	if !run.Lookable("mise") {
 		return answer{dir: fallback}
 	}
-	cmd := run.Command("mise", "-C", home, "doctor", "--json")
-	cmd.Env = append(os.Environ(), "MISE_OFFLINE=1")
 	var out, errs bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errs
-	err := cmd.Run()
+	status, timedOut := run.Bounded(timeout, func(cmd *exec.Cmd) {
+		cmd.Env = append(os.Environ(), "MISE_OFFLINE=1")
+		cmd.Stdout, cmd.Stderr = &out, &errs
+	}, "mise", "-C", home, "doctor", "--json")
 	var report struct {
 		Dirs struct {
 			Config string `json:"config"`
@@ -61,8 +67,11 @@ func doctor(home string) answer {
 		return answer{dir: report.Dirs.Config}
 	}
 	why := "`mise doctor --json` named no config folder"
-	if err != nil {
-		why = run.Failure("mise doctor --json", strings.TrimSpace(errs.String()), run.Status(err))
+	switch {
+	case timedOut:
+		why = fmt.Sprintf("`mise doctor --json` did not answer within %s", timeout)
+	case status != 0:
+		why = run.Failure("mise doctor --json", strings.TrimSpace(errs.String()), status)
 	}
 	return answer{dir: fallback, failure: "Couldn't ask mise where its config folder is, so macelium used ~/.config/mise: " + why}
 }

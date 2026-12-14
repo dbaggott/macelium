@@ -35,6 +35,16 @@ test_scheduled_check_takes_the_login_shells_environment() {
   assert_not_contains "$err" "shell_env"
 }
 
+test_scheduled_check_takes_the_environment_of_a_login_shell_that_leaves_a_process_running() {
+  chezmoi_config_elsewhere
+  local started=$SECONDS
+  run_check_with_only STUB_SHELL_BACKGROUND=1 MACELIUM_HARNESS_SHELL_ENV_TIMEOUT=20s STUB_SHELL_ENV="XDG_CONFIG_HOME=$sandbox/xdg"
+  assert_status 1
+  assert_found_the_chezmoi_config
+  assert_not_contains "$err" "shell_env"
+  ((SECONDS - started < 15)) || fail "the check took $((SECONDS - started))s"
+}
+
 test_scheduled_check_without_the_login_shells_environment_finds_no_chezmoi_config() {
   chezmoi_config_elsewhere
   run_check_with_only

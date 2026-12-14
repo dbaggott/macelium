@@ -39,30 +39,50 @@ func Read() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out, errs bytes.Buffer
+	// Files, not pipes, take the shell's output, so that a process its
+	// profile starts in the background, holding the output open, neither
+	// keeps the read waiting nor is killed with the shell's process group.
+	out, err := os.CreateTemp("", "macelium-shell-env")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.Remove(out.Name()) }()
+	defer out.Close()
+	errs, err := os.CreateTemp("", "macelium-shell-env-errors")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.Remove(errs.Name()) }()
+	defer errs.Close()
 	status, timedOut := run.Bounded(Timeout, func(cmd *exec.Cmd) {
-		cmd.Stdout, cmd.Stderr = &out, &errs
-	}, shell, "-l", "-i", "-c", "printf %s "+marker+"; /usr/bin/env -0")
+		cmd.Stdout, cmd.Stderr = out, errs
+	}, shell, "-l", "-i", "-c", "printf %s "+marker+"; /usr/bin/env -0; printf %s "+marker)
 	switch {
 	case timedOut:
 		return nil, fmt.Errorf("%s did not print its environment within %s", shell, Timeout)
 	case status != 0:
-		return nil, errors.New(run.Failure(shell+" -l -i -c", lastLine(errs.String()), status))
+		printed, _ := os.ReadFile(errs.Name())
+		return nil, errors.New(run.Failure(shell+" -l -i -c", lastLine(string(printed)), status))
 	}
-	return Parse(out.Bytes(), marker, shell)
+	printed, err := os.ReadFile(out.Name())
+	if err != nil {
+		return nil, err
+	}
+	return Parse(printed, marker, shell)
 }
 
-// Parse returns the environment out holds after marker, NUL-separated, as
-// NAME=value entries, leaving out processOnly. What comes before the marker
-// is what the shell's profile printed, and is ignored. shell names the shell
-// in its errors.
+// Parse returns the environment out holds between two markers,
+// NUL-separated, as NAME=value entries, leaving out processOnly. What comes
+// before and after the markers is what the shell's profile and logout
+// scripts printed, and is ignored. shell names the shell in its errors.
 func Parse(out []byte, marker, shell string) ([]string, error) {
-	i := bytes.Index(out, []byte(marker))
-	if i < 0 {
+	_, rest, found := bytes.Cut(out, []byte(marker))
+	printed, _, closed := bytes.Cut(rest, []byte(marker))
+	if !found || !closed {
 		return nil, fmt.Errorf("%s printed no environment", shell)
 	}
 	var env []string
-	for _, entry := range strings.Split(string(out[i+len(marker):]), "\x00") {
+	for _, entry := range strings.Split(string(printed), "\x00") {
 		name, _, ok := strings.Cut(entry, "=")
 		if !ok || name == "" || slices.Contains(processOnly, name) {
 			continue
