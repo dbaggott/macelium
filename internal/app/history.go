@@ -75,12 +75,14 @@ func (s *Session) listRuns(runs []history.Run) {
 }
 
 // listEntries prints each run's entry for rel, a path from the home folder,
-// or for a folder or symlink that holds it.
+// or for a folder or symlink that holds it, or for the file a write to rel
+// lands on.
 func (s *Session) listEntries(runs []history.Run, rel string) {
+	keys := s.lookups(rel)
 	var lines []string
 	noted := false
 	for _, run := range runs {
-		e, ok := run.Holding(rel)
+		e, ok := holding(run, keys)
 		if !ok {
 			continue
 		}
@@ -92,7 +94,7 @@ func (s *Session) listEntries(runs []history.Run, rel string) {
 			what = "left"
 		}
 		copy := "none"
-		switch c := run.CopyOf(rel); {
+		switch c := copyOf(run, keys); {
 		case c.Link:
 			copy = "inside " + s.tilde(filepath.Join(s.home, c.Of)) + " (symlink)"
 		case c.Expired:
@@ -255,11 +257,12 @@ func (s *Session) restore(args []string) int {
 	if err != nil {
 		fmt.Fprintln(s.Err, "Warning: "+err.Error())
 	}
-	if !slices.ContainsFunc(runs, func(run history.Run) bool { _, ok := run.Holding(rel); return ok }) {
+	keys := s.lookups(rel)
+	if !slices.ContainsFunc(runs, func(run history.Run) bool { _, ok := holding(run, keys); return ok }) {
 		s.printError(s.noRecord(runs, rel))
 		return 1
 	}
-	run, copy, err := s.copyToRestore(runs, rel, args[1:])
+	run, copy, err := s.copyToRestore(runs, rel, keys, args[1:])
 	if err != nil {
 		s.printError(err.Error())
 		return 1
@@ -337,14 +340,15 @@ func isRestore(run history.Run) bool {
 	return len(run.Entries) > 0 && !slices.ContainsFunc(run.Entries, func(e history.Entry) bool { return e.By != restoreWriter })
 }
 
-// copyToRestore returns the run and its copy of rel to restore: from the run
-// named in args, or the newest with one that isn't a restore.
-func (s *Session) copyToRestore(runs []history.Run, rel string, args []string) (history.Run, history.Copy, error) {
+// copyToRestore returns the run and its copy of rel to restore, looked up
+// under keys: from the run named in args, or the newest with one that isn't a
+// restore.
+func (s *Session) copyToRestore(runs []history.Run, rel string, keys []string, args []string) (history.Run, history.Copy, error) {
 	shown := s.tilde(filepath.Join(s.home, rel))
 	var had []string
 	expired := false
 	for _, run := range runs {
-		c := run.CopyOf(rel)
+		c := copyOf(run, keys)
 		chosen := len(args) == 0 && !isRestore(run) || len(args) > 0 && run.Name == args[0]
 		switch {
 		case chosen && c.Link:
@@ -404,6 +408,43 @@ func (s *Session) restoreTo(copy, path string) (string, error) {
 		return "", errors.New(leads + ", which is outside your home folder")
 	}
 	return to, nil
+}
+
+// lookups returns the paths from the home folder that a run records a change
+// to rel under: rel, then the file a write to rel lands on when a symlink
+// leads elsewhere in the home folder, since a writer records the file it
+// changed. The symlink is followed as it is now; one that can't be followed
+// leaves rel alone, which is looked up as typed.
+func (s *Session) lookups(rel string) []string {
+	keys := []string{rel}
+	lands, err := s.history.LandsOn(filepath.Join(s.home, rel))
+	if err != nil {
+		return keys
+	}
+	if landed, ok := strings.CutPrefix(lands, s.home+"/"); ok && landed != rel {
+		keys = append(keys, landed)
+	}
+	return keys
+}
+
+// holding is run.Holding for the first of keys the run holds an entry for.
+func holding(run history.Run, keys []string) (history.Entry, bool) {
+	for _, key := range keys {
+		if e, ok := run.Holding(key); ok {
+			return e, true
+		}
+	}
+	return history.Entry{}, false
+}
+
+// copyOf is run.CopyOf for the first of keys the run kept anything of.
+func copyOf(run history.Run, keys []string) history.Copy {
+	for _, key := range keys {
+		if c := run.CopyOf(key); c != (history.Copy{}) {
+			return c
+		}
+	}
+	return history.Copy{}
 }
 
 // fromHome returns arg, a path as the user types it, from the home folder.
