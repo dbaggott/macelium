@@ -71,13 +71,17 @@ upgrades, it finds what `resolve` finds.
 `scheduled-check` (`Session.ScheduledCheck`), the background service's check,
 which no one watches, and `diff --notify`, its hidden alias:
 
-1. PreFlight, `scheduledPreFlight`: a check due on this Mac's schedule, or
+1. Taking the login shell's environment, `TakeLoginEnvironment`, the command's
+   own step before the run is made: started with no terminal, it runs with the
+   environment the user's login shell ends with, or, when that can't be read,
+   with the one it was started with, and a drift log line saying why.
+2. PreFlight, `scheduledPreFlight`: a check due on this Mac's schedule, or
    asked for with `--now`. It settles that the run offers no newer macelium.
-2. Connect, `connect(readOnlyConnection)`
-3. Tend, `tend`
-4. Inspect, `inspect`
-5. Compare, `compare`
-6. Finish, `finishScheduledCheck`, which records when the fetches began
+3. Connect, `connect(readOnlyConnection)`
+4. Tend, `tend`
+5. Inspect, `inspect`
+6. Compare, `compare`
+7. Finish, `finishScheduledCheck`, which records when the fetches began
    failing, or that the fetch worked, prints one log line, with the
    warnings, posts a notification for what Compare found, and records the
    check. When only the fetch failed, and fetches have failed for less than

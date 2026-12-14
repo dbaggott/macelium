@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
+	"github.com/dbaggott/macelium/internal/shellenv"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
@@ -45,6 +46,15 @@ func init() {
 func init() {
 	if d, err := time.ParseDuration(os.Getenv("MACELIUM_HARNESS_APP_CHECK_TIMEOUT")); err == nil {
 		apps.CheckTimeout = d
+	}
+}
+
+// The test build's timeout for reading the login shell's environment,
+// MACELIUM_HARNESS_SHELL_ENV_TIMEOUT when set, a duration as
+// time.ParseDuration reads it.
+func init() {
+	if d, err := time.ParseDuration(os.Getenv("MACELIUM_HARNESS_SHELL_ENV_TIMEOUT")); err == nil {
+		shellenv.Timeout = d
 	}
 }
 
