@@ -77,9 +77,11 @@ which no one watches, and `diff --notify`, its hidden alias:
 3. Tend, `tend`
 4. Inspect, `inspect`
 5. Compare, `compare`
-6. Finish, `finishScheduledCheck`, which prints one log line, with the
+6. Finish, `finishScheduledCheck`, which records when the fetches began
+   failing, or that the fetch worked, prints one log line, with the
    warnings, posts a notification for what Compare found, and records the
-   check.
+   check. When only the fetch failed, and fetches have failed for less than
+   a day, it posts nothing and leaves the check due.
 
 It finds what `diff` finds. Its run is unattended: the command gives the
 phases `unattended`, so the fetch retries, and the run is not watched, so a

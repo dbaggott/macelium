@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/gitdiff"
@@ -61,6 +62,12 @@ type Run struct {
 	// it could not be read, for its log line and notification.
 	machineRefusal error
 	configError    string
+	// fetchFailingSince is when the scheduled check's fetches began failing
+	// without a break, and fetchFailingFor how long they had been failing at
+	// its start, both zero while the fetch works, for its notification and
+	// whether it records the check.
+	fetchFailingSince time.Time
+	fetchFailingFor   time.Duration
 	// fileDiffs is each dotfile target's diff, read once a run.
 	fileDiffs map[string]gitdiff.File
 }

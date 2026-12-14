@@ -144,8 +144,10 @@ func (r *Run) notification() (title, message string) {
 		return "Macelium can't find its state repo", "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
 	case r.repo == "":
 		return checkFailed, "Couldn't look up the state repo. Run `macelium diff` to see why."
-	case r.onlyFetchFailed():
+	case r.fetchFailureSilenced():
 		return "", ""
+	case r.onlyFetchFailed():
+		return checkFailed, "Couldn't fetch the state repo since " + r.fetchFailingSince.Local().Format("15:04 on Jan 2") + ". Run `macelium diff` to see why."
 	}
 	switch r.diffStatus() {
 	case 0:
@@ -172,6 +174,24 @@ func (s *Session) onlyFetchFailed() bool {
 		fetchFailed = true
 	}
 	return fetchFailed
+}
+
+// fetchFailureTolerance is how long a scheduled check's fetches can fail
+// without a break before the check says so: long enough for a laptop closed or
+// offline overnight, short enough that a broken credential or remote is
+// noticed within a day.
+const fetchFailureTolerance = 24 * time.Hour
+
+// fetchFailureSilenced reports whether the scheduled check posts nothing and
+// leaves the next tick due: only the fetch failed, and fetches have not yet
+// failed for fetchFailureTolerance.
+func (r *Run) fetchFailureSilenced() bool {
+	return r.onlyFetchFailed() && r.fetchFailingFor < fetchFailureTolerance
+}
+
+// fetchFailed reports whether the checkout's fetch failed.
+func (s *Session) fetchFailed() bool {
+	return slices.ContainsFunc(s.checkTable(), func(c *component.Check) bool { return c.FetchFailed })
 }
 
 // couldNotCheck names the section of each component with a failed check, in
@@ -386,10 +406,11 @@ func (r *Run) notDueLine() string {
 		". Run `macelium scheduled-check --now` to check now, or `macelium diff` to see how this Mac differs."
 }
 
-// finishScheduledCheck is the scheduled check's Finish: its log line, and
-// the check recorded, for a run that was due and not asked for now, unless
-// only the fetch failed, which leaves the next tick due. A run with no check
-// due ends with its stop's line, if it has one.
+// finishScheduledCheck is the scheduled check's Finish: the record of when
+// its fetches began failing, its log line, and the check recorded, for a run
+// that was due and not asked for now, unless only the fetch failed and has
+// not failed for fetchFailureTolerance, which leaves the next tick due. A run
+// with no check due ends with its stop's line, if it has one.
 func (r *Run) finishScheduledCheck(started time.Time, now bool) int {
 	if r.stopping() && r.stop.status == 0 {
 		r.printStopLines()
@@ -398,8 +419,14 @@ func (r *Run) finishScheduledCheck(started time.Time, now bool) int {
 	if !r.stopping() && r.differences == nil {
 		unexplained(r.Sub)
 	}
+	if !r.stopping() {
+		r.fetchFailingSince = r.recordFetch(started, !r.fetchFailed())
+		if !r.fetchFailingSince.IsZero() {
+			r.fetchFailingFor = started.Sub(r.fetchFailingSince)
+		}
+	}
 	r.printLogLine()
-	if !now && (r.stopping() || !r.onlyFetchFailed()) {
+	if !now && (r.stopping() || !r.fetchFailureSilenced()) {
 		r.recordCheck(started)
 	}
 	if r.stopping() {
