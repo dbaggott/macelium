@@ -1,1 +1,0 @@
-- When `chezmoi status` fails for every dotfile at once, such as for a config chezmoi can't read, `resolve` reports chezmoi's error once for the files and once for the scripts, rather than once per dotfile, and lists the dotfiles and scripts it held back as not run. It no longer runs a script whose status chezmoi can't report, which could run scripts out of chezmoi's order.
