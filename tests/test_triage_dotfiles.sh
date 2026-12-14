@@ -59,12 +59,15 @@ test_triage_dotfiles_offers_to_edit_a_modify_script_again_while_its_target_still
   local before
   before=$(remote_commits)
   run_tty m y y n -- "$tool" resolve
-  assert_status 1
+  assert_status 0
   [[ $(grep -c . "$sandbox/edited") == 2 ]] || fail "the editor ran: $(cat "$sandbox/edited")"
-  assert_contains "$out" "$HOME/.config/app/merged still differs from its edited source (MM .config/app/merged). Edit it again?"
-  assert_order "$out" "Not adopted: MM .config/app/merged" "$HOME/.config/app/merged still differs from its edited source." \
-    "stopped: nothing was committed"
+  assert_contains "$out" "$HOME/.config/app/merged still differs from its edited source (MM .config/app/merged). Edit it again? No undoes this edit and leaves $HOME/.config/app/merged for the next run."
+  assert_order "$out" "Not adopted: MM .config/app/merged" "$HOME/.config/app/merged still differs from its edited source, and its edit was undone." \
+    "left undecided: MM .config/app/merged"
+  assert_not_contains "$out" "stopped"
+  assert_not_contains "$out" "Nothing to commit"
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout: $(git -C "$state" status --porcelain)"
 }
 
 test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_mac_only() {

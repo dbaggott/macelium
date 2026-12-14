@@ -299,7 +299,9 @@ func (w editWriter) Edit(edit func(root string) ([]string, error)) error {
 	return err
 }
 
-func (w editWriter) Run(write func(root string) error) error { return write(w.root) }
+func (w editWriter) Run(write func(root string) error) (func() ([]string, error), error) {
+	return func() ([]string, error) { return nil, nil }, write(w.root)
+}
 
 func (editWriter) Revert(...string) ([]string, error) { return nil, nil }
 

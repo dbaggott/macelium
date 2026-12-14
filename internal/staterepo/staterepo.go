@@ -218,32 +218,119 @@ func (c *ChangeSet) Edit(write func(root string) ([]string, error)) error {
 // clean before it ran and is changed after. A writer that commits, as a git
 // hook or a chezmoi config can have it do, fails with a *CommittedError, so
 // that nothing more is committed past the review.
-func (c *ChangeSet) Run(write func(root string) error) error {
+//
+// undo puts back every path the writer changed as it was before Run, and
+// returns them: one that was clean as HEAD has it, out of the change set, and
+// one already in the change set as the earlier writers left it.
+func (c *ChangeSet) Run(write func(root string) error) (undo func() (undone []string, err error), err error) {
 	head := c.head()
 	before, err := changed(c.Root)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	// A path that was clean HEAD restores, so only the change set's own are
+	// read.
+	var saved []snapshot
+	for _, p := range before {
+		if slices.Contains(c.paths, p) {
+			s, err := snap(c.Root, p)
+			if err != nil {
+				return nil, err
+			}
+			saved = append(saved, s)
+		}
 	}
 	werr := write(c.Root)
 	after, err := changed(c.Root)
+	var added []string
 	if err == nil {
 		dirty := map[string]bool{}
 		for _, p := range before {
 			dirty[p] = true
 		}
-		var paths []string
 		for _, p := range after {
 			if !dirty[p] {
-				paths = append(paths, p)
+				added = append(added, p)
 			}
 		}
-		c.edited = union(c.edited, paths)
-		c.paths = union(c.paths, paths)
+		c.edited = union(c.edited, added)
+		c.paths = union(c.paths, added)
+	}
+	undo = func() ([]string, error) {
+		undone, rerr := c.Revert(added...)
+		var failed []string
+		for _, s := range saved {
+			if put, err := s.restore(c.Root); err != nil {
+				failed = append(failed, err.Error())
+			} else if put {
+				undone = append(undone, s.path)
+			}
+		}
+		return undone, errors.Join(rerr, revertFailure(failed))
 	}
 	if now := c.head(); now != head {
-		return errors.Join(c.committed(head, now), werr, err)
+		return undo, errors.Join(c.committed(head, now), werr, err)
 	}
-	return errors.Join(err, werr)
+	return undo, errors.Join(err, werr)
+}
+
+// snapshot is a path, relative to a root, as it was: its bytes and mode, the
+// target of a symbolic link, or absent.
+type snapshot struct {
+	path   string
+	absent bool
+	mode   os.FileMode
+	data   []byte
+	link   string
+}
+
+func snap(root, path string) (snapshot, error) {
+	full := filepath.Join(root, path)
+	info, err := os.Lstat(full)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return snapshot{path: path, absent: true}, nil
+	case err != nil:
+		return snapshot{}, err
+	case info.Mode()&os.ModeSymlink != 0:
+		link, err := os.Readlink(full)
+		return snapshot{path: path, mode: info.Mode(), link: link}, err
+	}
+	data, err := os.ReadFile(full)
+	return snapshot{path: path, mode: info.Mode().Perm(), data: data}, err
+}
+
+// restore puts s's path under root back as s has it, reporting whether it
+// was not already.
+func (s snapshot) restore(root string) (put bool, err error) {
+	if now, err := snap(root, s.path); err == nil && now.same(s) {
+		return false, nil
+	}
+	full := filepath.Join(root, s.path)
+	if err := os.RemoveAll(full); err != nil {
+		return false, errors.New(s.path + ": " + err.Error())
+	}
+	switch {
+	case s.absent:
+		return true, nil
+	case s.link != "":
+		err = os.Symlink(s.link, full)
+	default:
+		if err = os.MkdirAll(filepath.Dir(full), 0o755); err == nil {
+			err = os.WriteFile(full, s.data, s.mode)
+		}
+		if err == nil {
+			err = os.Chmod(full, s.mode)
+		}
+	}
+	if err != nil {
+		return false, errors.New(s.path + ": " + err.Error())
+	}
+	return true, nil
+}
+
+func (s snapshot) same(t snapshot) bool {
+	return s.absent == t.absent && s.mode == t.mode && s.link == t.link && bytes.Equal(s.data, t.data)
 }
 
 // head returns the commit HEAD names, or "" for none.

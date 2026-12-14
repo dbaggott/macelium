@@ -128,7 +128,9 @@ func (w *writer) Edit(write func(string) ([]string, error)) error {
 	return err
 }
 
-func (w *writer) Run(write func(string) error) error { return write(w.root) }
+func (w *writer) Run(write func(string) error) (func() ([]string, error), error) {
+	return func() ([]string, error) { return nil, nil }, write(w.root)
+}
 
 func (*writer) Revert(...string) ([]string, error) { return nil, nil }
 
