@@ -1,1 +1,0 @@
-- When the background check can't fetch the state repo for a day, as with an expired credential or a remote that's gone, it now posts a notification saying so and goes back to its schedule. Before, it posted nothing and ran every hour. More than a day with the Mac shut or asleep, before it has told you, starts that day again.
