@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 2.9.2 — 2026-12-14
+
+- `macelium setup` no longer tells you to delete chezmoi's source when the state repo is in place but chezmoi or git failed to look it up; it shows the command that failed instead. `diff`, `resolve` and the scheduled check say the state repo "may have been moved or deleted" only when the checkout is really gone, and a warning chezmoi prints no longer stops macelium from finding it.
+
 ## 2.9.1 — 2026-12-14
 
 - Choosing "Update state from this Mac" for a dotfile shares it as `resolve`
