@@ -62,15 +62,13 @@ func (c *Component) asShown(target string) bool { return stateOf(target) == c.sn
 // readShown returns the contents of target, a regular file, when they and its
 // mode are what the last full Check read, from one read, so that a write
 // between a check and a read can't get through; else why not (editedSince).
-// Its error is a file that can't be read.
+// Its error is a file opened as shown that can't be read.
 func (c *Component) readShown(target string) (data []byte, why string, err error) {
-	// Not through a symlink, and not waiting on a pipe: either is no file shown.
+	// Not through a symlink, and not waiting on a pipe. What was shown is a
+	// file that could be read, so a path that can't be opened as one changed.
 	f, err := os.OpenFile(target, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
-		return nil, editedSince, nil
-	}
 	if err != nil {
-		return nil, "", err
+		return nil, editedSince, nil
 	}
 	defer f.Close()
 	info, err := f.Stat()

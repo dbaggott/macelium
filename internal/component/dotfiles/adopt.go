@@ -63,9 +63,9 @@ func isSection(line string) bool {
 	return strings.HasPrefix(strings.TrimSpace(line), "[")
 }
 
-// addedLines returns the lines target, an item's target's contents in syntax s,
-// has that the item's plain source does not, and whether the target only adds lines: the source's are all in
-// it, in order. In a gitconfig, a run of added lines inside a section
+// addedLines returns the lines target, an item's target's contents in syntax
+// s, has that the item's plain source does not, and whether the target only
+// adds lines: the source's are all in it, in order. In a gitconfig, a run of added lines inside a section
 // starts with that section's line, so it means the same on its own, and a
 // line added before the first section, which has none, is not only adding.
 func addedLines(s syntax, target []byte, item component.Item) ([]string, bool) {
@@ -100,8 +100,8 @@ func addedLines(s syntax, target []byte, item component.Item) ([]string, bool) {
 
 // localLines returns the lines adopting an item, whose target holds target,
 // for this Mac only moves into its companion, and whether it can: the target
-// is one with a companion, its source names the companion, so it reads it, the target
-// only adds lines, and none of them names the companion.
+// is one with a companion, its source names the companion, so it reads it,
+// the target only adds lines, and none of them names the companion.
 func localLines(item component.Item, target []byte) ([]string, bool) {
 	local := localOf(homePath(item))
 	companion := local.path

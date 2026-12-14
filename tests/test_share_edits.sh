@@ -327,8 +327,7 @@ test_share_edits_leaves_out_a_file_edited_after_it_was_shown_and_shares_the_othe
   commits=$(remote_commits)
   run_tty e m m y y -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" "Adopt ~/.config/app/plain"
-  assert_contains "$out" "Failed: it was edited while resolve ran, so it is left as it is"
+  assert_contains "$out" "Adopt ~/.config/app/plain: it was edited while resolve ran, so it is left as it is"
   assert_one_commit_of home/dot_config/app/other "$commits"
   [[ $(in_repo home/dot_config/app/other) == $'other\nmine' ]] || fail "the other file: $(in_repo home/dot_config/app/other)"
   [[ $(in_repo home/dot_config/app/plain) == shared ]] || fail "the edited file's source: $(in_repo home/dot_config/app/plain)"
@@ -346,8 +345,10 @@ test_share_edits_commits_nothing_when_the_only_file_was_edited_after_it_was_show
   before=$(remote_commits)
   run_tty m y -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" "Failed: it was edited while resolve ran, so it is left as it is"
+  assert_contains "$out" "Adopt ~/.config/app/plain: it was edited while resolve ran, so it is left as it is"
   assert_not_contains "$out" "Nothing to commit"
+  assert_not_contains "$HOME/Library/Logs/macelium/resolve.log" "Nothing to commit"
+  assert_contains "$HOME/Library/Logs/macelium/resolve.log" "Failed step: Adopt ~/.config/app/plain"
   [[ $(remote_commits) == "$before" ]] || fail "it pushed"
   assert_file .config/app/plain $'shared\nmine\ntheirs'
 }

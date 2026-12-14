@@ -130,8 +130,8 @@ func (e *execution) publish() bool {
 		// What was left out says itself how it ended.
 		if len(writing) > 0 {
 			e.println("Nothing to commit: " + e.stateRepoName() + " already has these changes.")
+			e.record("Nothing to commit.")
 		}
-		e.record("Nothing to commit.")
 		return true
 	}
 	err = cs.Commit(staterepo.Commit{
@@ -186,7 +186,8 @@ func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) 
 	}
 	for _, r := range refused {
 		if r.Left == component.LeftFailed {
-			e.executor().FailedStep("Adopt "+e.displayName(r.Item), r.Why)
+			e.printf("%s: %s\n  %s.\n", notAdopted, r.Item.Summary, r.Why)
+			e.executor().Failed("Adopt "+e.displayName(r.Item), r.Why)
 			e.leaveOut(r.Item)
 			continue
 		}
