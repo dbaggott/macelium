@@ -99,10 +99,10 @@ test_starter_picked_up_with_anything_more_is_reviewed() {
   for change in "echo x >notes" "echo 'host = \"work\"' >>home/.chezmoidata.toml" "echo 'brew \"jq\"' >>Brewfile"; do
     rm -rf "$repo"
     MACELIUM_HARNESS_SCAN_FAILS=1 start '' ''
-    assert_status 1
+    assert_status 3
     (cd "$repo" && eval "$change")
     run_tty "$down" "$url" --after "Commit this and push it" n -- macelium-setup
-    assert_status 0
+    assert_status 3
     assert_contains "$out" "Nothing was committed or pushed."
     [[ -z $(git --git-dir="$sandbox/new.git" for-each-ref) ]] || fail "it pushed"
   done
@@ -113,7 +113,7 @@ test_starter_goes_into_an_empty_repo_named_as_an_argument_and_is_picked_up_there
   starter_mac
   git_user
   MACELIUM_HARNESS_SCAN_FAILS=1 run_tty '' '' -- macelium-setup "$url"
-  assert_status 1
+  assert_status 3
   export STUB_CHEZMOI_DATA='{"git_name": "Git Name", "git_email": "git@example.com"}'
   run_tty -- macelium-setup "$url"
   assert_status 0
@@ -131,7 +131,7 @@ test_starter_refuses_a_clone_made_while_the_repo_was_empty_once_it_is_not() {
   git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -m other
   git -C "$sandbox/other" push -q
   run_tty -- macelium-setup "$url"
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "stopped: $repo was made while $url was empty, and has none of its commits"
 }
 
@@ -174,7 +174,7 @@ test_starter_with_no_answer_writes_nothing() {
   local answer
   for answer in "$eof" "Part$eof$eof"; do
     start --after "Git name" "$answer" "$eof"
-    assert_status 1
+    assert_status 3
     assert_contains "$out" "stopped: no answer"
     [[ ! -e $repo ]] || fail "it wrote $repo"
   done

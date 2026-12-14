@@ -308,7 +308,7 @@ listing_now() {
 # before: exit 1, the refusal's guidance, and nothing changed.
 assert_refused() {
   local before=$listing
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "macelium $1: this Mac has a chezmoi setup that is not macelium's:"
   assert_contains "$out" "Save the old chezmoi source if it holds anything not saved elsewhere"
   assert_contains "$out" "Keep a copy of any age or gpg key file"

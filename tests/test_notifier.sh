@@ -188,7 +188,7 @@ test_resolve_that_fails_does_not_ask() {
   install_keg undetermined
   make_state macelium.conf $'contract 1\nbrewfiel Brewfile\n'
   run_tty -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_not_contains "$STUB_LOG" "notifier"
 }
 

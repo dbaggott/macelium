@@ -31,7 +31,7 @@ test_staterepo_setup_commits_nothing_on_a_finding_whatever_is_answered() {
     else
       run_tty '' me '' '' "$answer" -- macelium-setup
     fi
-    assert_status 1
+    assert_status 3
     assert_order "$out" "Finding:     export DB_PASSWORD=REDACTED" "Include these lines?" \
       "Stop here" "Include them anyway, and add their fingerprints to .gitleaksignore"
     assert_not_contains "$out" hunter2

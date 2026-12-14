@@ -113,6 +113,11 @@ const (
 	rule
 )
 
+// didNotStart is the exit status of a command the gate stopped (Gate), and
+// of a run of setup, diff or resolve that stopped before Connect had its
+// input, the checkout, whatever stopped it.
+const didNotStart = 3
+
 // newRun starts a run of the session's command.
 func (s *Session) newRun() *Run { return &Run{Session: s, atExit: noChangesMade} }
 

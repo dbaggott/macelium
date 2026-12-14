@@ -53,6 +53,8 @@ brew install dbaggott/tap/macelium && macelium setup
 
 **One at a time:** The commands that fetch or change anything (`setup`, `diff`, `resolve`, `config set`, `config unset`, `config ignored`, `config catalog add` and `remove`, and `history restore`) run one at a time on a Mac. One started while another runs waits for it on a terminal, saying which it is waiting for (`Waiting for macelium resolve (process 4182, started 10:02) to finish. Press Ctrl-C to stop.`). With no terminal, as in a script, it exits 75 instead, naming the one running. A macelium that the running one started, as from a hook, stops at once. A run that crashes or is killed holds nothing back.
 
+**Exit statuses:** `diff` exits 0 when this Mac matches the state repo, 2 when something differs, and 1 when a check failed or the run stopped once it had started comparing. Any command exits 3, "did not start", when it stops before reading or writing this Mac's own files, as when they are written for a newer macelium. `setup`, `diff` and `resolve` also exit 3 when they stop before connecting to the state repo, whether macelium refused, as with no state repo found, or you chose Exit, as at an upgrade offer. A command that finds another macelium running when there's no terminal exits 75.
+
 > **Tip:** Your local state repo clone is in `~/.local/share/macelium/<repo>` by default.
 
 ### How `setup` finds your state repo

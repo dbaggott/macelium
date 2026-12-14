@@ -456,7 +456,7 @@ test_catalog_on_a_newer_contract_without_a_terminal_refuses_as_diff_does() {
   catalog_mac macelium.conf $'contract 4\n' .macelium-catalog $'added ~/.active\n'
   make_outdated_self_prefix
   run diff
-  assert_status 1
+  assert_status 3
   local refusal change
   refusal=$(grep -F "is written to contract 4" "$err") || fail "diff does not refuse"
   snapshot

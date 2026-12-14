@@ -70,20 +70,13 @@ func always([]string) bool { return true }
 func never([]string) bool  { return false }
 
 // gated is the RunE of a command that reads or writes this Mac's own files,
-// which runs it with args only once the contract they are written to is one
-// this macelium reads, and, when it locks, once it holds macelium's lock,
-// which it takes first, so that nothing it reads is being written. An upgrade
-// it offers runs the command line again as typed: cobra drops a `--` from
-// args, which os.Args keeps.
+// which runs it with args only once it has passed the gate (app.Gate). An
+// upgrade the gate offers runs the command line again as typed: cobra drops a
+// `--` from args, which os.Args keeps.
 func gated(lock locks, run func(s *app.Session, args []string) int) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
 		s := session(cmd)
-		if lock(args) {
-			if code, stop := s.LockRun(); stop {
-				return status(code)
-			}
-		}
-		if code, stop := s.RefuseMachineContract(os.Args[1:]); stop {
+		if code, stop := s.Gate(lock(args), os.Args[1:]); stop {
 			return status(code)
 		}
 		return status(run(s, args))

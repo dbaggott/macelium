@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2154 # tests/lib.sh sets sandbox, tool, out, err and status
+# shellcheck shell=bash disable=SC2154,SC2034 # tests/lib.sh sets sandbox, tool, out, err and status, and reads out, err and status
 # The scheduled check started with no terminal, as the background service
 # starts it, runs with the environment the user's login shell ends with.
 

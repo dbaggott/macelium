@@ -21,12 +21,12 @@ test_diff_and_resolve_before_setup_say_to_run_setup() {
   export STUB_SOURCE_PATH=$HOME/.local/share/chezmoi STUB_BREW_SELF_OUTDATED='0.21.0 0.99.0'
   local message="macelium isn't set up: no state repo on this Mac. Run \`macelium setup\`."
   run diff
-  assert_status 1
+  assert_status 3
   [[ $(cat "$err") == "macelium diff: $message" ]] || fail "printed: $(cat "$err")"
   [[ ! -s $out ]] || fail "printed: $(cat "$out")"
 
   run_tty -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_contains "$out" "macelium resolve: $message"
   assert_not_contains "$out" "checkout not found"
   assert_not_contains "$out" "0.99.0"
@@ -38,12 +38,12 @@ test_diff_and_resolve_with_the_checkout_gone_say_why() {
   export STUB_BREW_SELF_OUTDATED='0.21.0 0.99.0'
   local message="can't find the state repo. It may have been moved or deleted. Run \`macelium setup\` to see how to fix it."
   run diff
-  assert_status 1
+  assert_status 3
   assert_order "$err" "macelium diff: $message" "  checkout not found: \`git -C $sandbox/gone rev-parse --show-toplevel\` exited 128:"
   assert_not_contains "$err" "Check '"
 
   run_tty "$down" -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_order "$out" "macelium 0.21.0 → 0.99.0 available." "✔ Proceed without upgrading" "macelium resolve: $message" "  checkout not found: "
   assert_not_contains "$out" "Check '"
   assert_only_checked_for_macelium_and_looked_for_the_checkout
@@ -52,13 +52,13 @@ test_diff_and_resolve_with_the_checkout_gone_say_why() {
 # Takes how the lookup failed, as the error under the first line starts.
 assert_diff_and_resolve_could_not_look_it_up() {
   run diff
-  assert_status 1
+  assert_status 3
   assert_order "$err" "macelium diff: couldn't look up the state repo:" "  checkout not found: $1"
   assert_not_contains "$err" "moved or deleted"
   assert_not_contains "$err" "macelium setup"
 
   run_tty -- "$tool" resolve
-  assert_status 1
+  assert_status 3
   assert_order "$out" "macelium resolve: couldn't look up the state repo:" "  checkout not found: $1"
   assert_not_contains "$out" "moved or deleted"
   assert_only_checked_for_macelium_and_looked_for_the_checkout
@@ -98,7 +98,7 @@ test_diff_with_the_checkout_gone_inside_another_repo_says_moved_or_deleted() {
   git init -q "$sandbox/outer"
   chezmoi_config "$sandbox/outer/gone"
   run diff
-  assert_status 1
+  assert_status 3
   assert_contains "$err" "macelium diff: can't find the state repo. It may have been moved or deleted."
 }
 
@@ -106,7 +106,7 @@ test_diff_before_setup_with_home_in_git_says_to_run_setup() {
   git init -q "$HOME"
   export STUB_SOURCE_PATH=$HOME/.local/share/chezmoi
   run diff
-  assert_status 1
+  assert_status 3
   [[ $(cat "$err") == "macelium diff: macelium isn't set up: no state repo on this Mac. Run \`macelium setup\`." ]] || fail "printed: $(cat "$err")"
 }
 
@@ -123,6 +123,6 @@ test_diff_before_setup_with_chezmoi_naming_no_source_says_to_run_setup() {
   # installed.
   unset STUB_SOURCE_PATH
   run diff
-  assert_status 1
+  assert_status 3
   [[ $(cat "$err") == "macelium diff: macelium isn't set up: no state repo on this Mac. Run \`macelium setup\`." ]] || fail "printed: $(cat "$err")"
 }

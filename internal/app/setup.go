@@ -1164,6 +1164,8 @@ func (u *setup) finish() int {
 func (u *setup) ending() int {
 	u.printStop()
 	switch {
+	case u.stopping() && u.checkout == nil:
+		return didNotStart
 	case u.stopping() && u.stop.quit && u.connected:
 		return u.goOnWithResolve(u.stop.status)
 	case u.stopping():
