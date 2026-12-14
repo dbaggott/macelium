@@ -361,7 +361,7 @@ func TestDiscardRunsTheUndosOnceUnlessPushed(t *testing.T) {
 func TestRevertTakesItsPathsOutOfTheChangeSet(t *testing.T) {
 	root, _ := sandbox(t)
 	c := edited(t, root, &fakeUI{})
-	err := c.Run(func(root string) error {
+	_, err := c.Run(func(root string) error {
 		for _, p := range []string{"kept", "new", "staged"} {
 			write(t, filepath.Join(root, p), "new\n")
 		}
@@ -442,7 +442,7 @@ func TestRevertLeavesWhatItWasNotAskedToOrDidNotWrite(t *testing.T) {
 	c := edited(t, root, &fakeUI{})
 	conf := filepath.Join(root, "macelium.conf")
 	write(t, conf, "the operator's\n")
-	err := c.Run(func(string) error {
+	_, err := c.Run(func(string) error {
 		write(t, glob, "changed\n")
 		write(t, conf, "the operator's, changed again\n")
 		return nil
@@ -470,7 +470,7 @@ func TestRunTakesWhatTheWriterChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = c.Run(func(root string) error {
+	_, err = c.Run(func(root string) error {
 		write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
 		write(t, filepath.Join(root, "apps/x/settings.json"), "{}\n")
 		write(t, filepath.Join(root, "notes"), "changed again\n")
@@ -484,6 +484,57 @@ func TestRunTakesWhatTheWriterChanged(t *testing.T) {
 	}
 }
 
+// Run's undo puts back what its writer changed as it was before: a file an
+// earlier writer had changed as that writer left it, still in the change set,
+// one the operator had changed as they left it, out of it, and one that was
+// clean as HEAD has it, out of it, with no folder it leaves empty.
+func TestRunsUndoPutsBackWhatTheWriterChanged(t *testing.T) {
+	root, _ := sandbox(t)
+	notes := filepath.Join(root, "notes")
+	write(t, notes, "the operator's\n")
+	c, err := Open(&fakeUI{}, root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(root, "home/.chezmoidata.toml")
+	_ = c.Edit(func(string) ([]string, error) {
+		write(t, data, "a = 1\n")
+		return []string{"home/.chezmoidata.toml"}, nil
+	})
+	undo, err := c.Run(func(root string) error {
+		write(t, data, "a = 1\nb = 2\n")
+		write(t, notes, "changed again\n")
+		write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
+		write(t, filepath.Join(root, "apps/x/settings.json"), "{}\n")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Paths(); !slices.Equal(got, []string{"Brewfile", "apps/x/settings.json", "home/.chezmoidata.toml"}) {
+		t.Fatalf("paths before the undo %q", got)
+	}
+	want := []string{"Brewfile", "apps/x/settings.json", "home/.chezmoidata.toml", "notes"}
+	if undone, err := undo(); err != nil || !slices.Equal(undone, want) {
+		t.Fatalf("undid %q, %v", undone, err)
+	}
+	if got := read(t, data); got != "a = 1\n" {
+		t.Errorf(".chezmoidata.toml %q", got)
+	}
+	if got := read(t, notes); got != "the operator's\n" {
+		t.Errorf("notes %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "apps")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("apps/ is left: %v", err)
+	}
+	if got := git(t, root, "status", "--porcelain", "--untracked-files=all"); got != "?? home/.chezmoidata.toml\n?? notes" {
+		t.Errorf("status %q", got)
+	}
+	if got := c.Paths(); !slices.Equal(got, []string{"home/.chezmoidata.toml"}) {
+		t.Errorf("paths %q", got)
+	}
+}
+
 // A writer that commits stops the change set, which names its commit and says
 // whether the upstream has it.
 func TestRunStopsAWriterThatCommits(t *testing.T) {
@@ -493,7 +544,7 @@ func TestRunStopsAWriterThatCommits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = c.Run(func(root string) error {
+		_, err = c.Run(func(root string) error {
 			write(t, filepath.Join(root, "Brewfile"), "brew \"tree\"\n")
 			git(t, root, "commit", "-qam", "the writer's commit")
 			if pushed {

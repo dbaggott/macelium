@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
@@ -452,18 +453,20 @@ func PlainSource(env *component.Env, target string) (source, why string) {
 // editSource opens an item's source under w's root in $EDITOR, then asks
 // chezmoi, reading that source, whether apply would still change the
 // target, offering to edit again while it would. An item left differing is
-// refused and its source reverted, so the commit neither names it nor holds
-// its edit. A source w did not record as changed is left as it is, and is
-// not in the commit either.
+// left undecided, with what w saw its editor sessions change under the root
+// undone, so the commit neither names it nor holds any of its edit. A file
+// saved after the editor returned, which w did not see, is left as it is,
+// and is not in the commit either.
 func editSource(x component.Executor, w component.StateWriter, env *component.Env, item component.Item) ([]component.Refusal, error) {
 	rel, err := sourcePath(env, item)
 	if err != nil {
 		return nil, err
 	}
 	target := targetPath(env, item)
+	var undos []func() ([]string, error)
 	for {
 		var differs string
-		err := w.Run(func(root string) error {
+		undo, err := w.Run(func(root string) error {
 			path := filepath.Join(root, rel)
 			argv := run.EditArgv(path)
 			if x.Interactive(argv[0], argv[1:]...) != 0 {
@@ -484,16 +487,19 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 		if err != nil || differs == "" {
 			return nil, err
 		}
-		if !x.Confirm(target+" still differs from its edited source ("+differs+"). Edit it again?", true) {
-			reverted, err := w.Revert(rel)
-			if err != nil {
-				return nil, err
-			}
+		undos = append(undos, undo)
+		if !x.Confirm(target+" still differs from its edited source ("+differs+"). Edit it again? No undoes this edit and leaves "+target+" for the next run.", true) {
 			why := target + " still differs from its edited source"
-			if len(reverted) > 0 {
-				why += ". The edit was undone"
+			for _, undo := range slices.Backward(undos) {
+				undone, err := undo()
+				if err != nil {
+					return nil, err
+				}
+				if len(undone) > 0 {
+					why = target + " still differs from its edited source, and its edit was undone"
+				}
 			}
-			return []component.Refusal{{Item: item, Why: why}}, nil
+			return []component.Refusal{{Item: item, Why: why, Left: component.LeftSkipped}}, nil
 		}
 	}
 }

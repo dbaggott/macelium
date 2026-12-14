@@ -443,7 +443,7 @@ func relSource(env *component.Env, path string) (rel, why string) {
 // is not a plain file, such as a template, or when mise finds no request there.
 func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var refused []component.Refusal
-	err := w.Run(func(root string) error {
+	_, err := w.Run(func(root string) error {
 		for _, d := range decisions {
 			target := c.sharedFile(d.Item)
 			rel, why := relSource(env, target)

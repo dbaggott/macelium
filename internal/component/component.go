@@ -454,8 +454,10 @@ type StateWriter interface {
 	// relative to the root.
 	Edit(write func(root string) ([]string, error)) error
 	// Run runs an external writer: what it changed is every path that was
-	// clean before it ran and is changed after.
-	Run(write func(root string) error) error
+	// clean before it ran and is changed after. undo puts back every path it
+	// changed as it was before, taking a path that was clean out of the change
+	// set, and returns them.
+	Run(write func(root string) error) (undo func() (undone []string, err error), err error)
 	// Revert puts those of paths, relative to the root, that the writers
 	// changed back as HEAD has them and takes them out of the change set,
 	// returning them. It is for a refused item's own files, since it drops
@@ -518,6 +520,9 @@ const (
 	NotLeft Leaving = iota
 	// LeftFailed is an item whose step failed, for its refusal's Why.
 	LeftFailed
+	// LeftSkipped is an item whose writes were undone when the operator
+	// declined to finish them, left undecided for its refusal's Why.
+	LeftSkipped
 )
 
 // RestoreChecker is a component that can't carry out some decisions on

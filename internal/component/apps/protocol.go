@@ -375,7 +375,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 	for _, item := range decisions {
 		meta := c.items[item.Key]
 		fmt.Fprintf(x.Out(), "%s: adopt %s\n", meta.app, meta.key)
-		err := w.Run(func(root string) error {
+		_, err := w.Run(func(root string) error {
 			path, _ := script(filepath.Join(root, rel), meta.app, "adopt")
 			return runScript(x, path, root, meta.key, "MACELIUM_REPO="+root)
 		})

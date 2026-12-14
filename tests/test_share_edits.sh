@@ -290,20 +290,43 @@ test_share_edits_a_file_never_synced_is_shared_and_its_missing_entry_put_back() 
   grep -q "	$HOME/.zshrc$" "$HOME/.local/state/macelium/sync-record" || fail "the record has no entry"
 }
 
-test_share_edits_commits_nothing_when_an_edit_by_hand_is_declined() {
+test_share_edits_a_declined_edit_by_hand_leaves_only_its_file_out_of_the_commit() {
   mac home/dot_config/app/greeting.tmpl $'hi\n' home/dot_config/app/plain $'shared\n'
   printf 'hi there\n' >"$HOME/.config/app/greeting"
   printf 'shared\nmine\n' >"$HOME/.config/app/plain"
   printf '#!/bin/bash\necho edited >>"$1"\n' >"$sandbox/bin/editor"
   chmod +x "$sandbox/bin/editor"
   export EDITOR=$sandbox/bin/editor
-  local before
-  before=$(state_now)
-  # Both shared, then the template's edit not made again.
-  run_tty e m m y n -- "$tool" resolve
-  assert_status 1
-  assert_order "$out" "still differs from its edited source" "The edit was undone." "stopped: nothing was committed"
-  [[ $(state_now) == "$before" ]] || fail "the checkout, its history or the sync record changed: $(diff <(echo "$before") <(state_now))"
+  # Both shared, the template's edit not made again, then the plain file's
+  # committed.
+  run_tty e m m y n y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "still differs from its edited source" "its edit was undone." "left undecided:"
+  assert_not_contains "$out" "stopped"
+  [[ $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD) == home/dot_config/app/plain ]] ||
+    fail "the commit holds: $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)"
+  [[ $(in_repo home/dot_config/app/plain) == $'shared\nmine' ]] || fail "the plain source: $(in_repo home/dot_config/app/plain)"
+  [[ $(in_repo home/dot_config/app/greeting.tmpl) == hi ]] || fail "the template: $(in_repo home/dot_config/app/greeting.tmpl)"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout: $(git -C "$state" status --porcelain)"
+}
+
+test_share_edits_a_declined_edit_by_hand_undoes_what_its_editor_changed_beside_the_source() {
+  mac home/dot_config/app/greeting.tmpl $'hi\n'
+  printf 'hi there\n' >"$HOME/.config/app/greeting"
+  printf '#!/bin/bash\necho edited >>"$1"\necho "# edited" >>"%s/home/.chezmoidata.toml"\n' "$state" >"$sandbox/bin/editor"
+  chmod +x "$sandbox/bin/editor"
+  export EDITOR=$sandbox/bin/editor
+  local before data
+  before=$(git --git-dir="$sandbox/state.git" rev-parse HEAD)
+  data=$(cat "$state/home/.chezmoidata.toml")
+  # The template shared, edited twice, then the edit not made again.
+  run_tty m y y n -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "left undecided:"
+  [[ $(cat "$state/home/.chezmoidata.toml") == "$data" ]] || fail ".chezmoidata.toml: $(cat "$state/home/.chezmoidata.toml")"
+  [[ -z $(git --git-dir="$sandbox/state.git" log --format= --name-only "$before..HEAD" -- home/.chezmoidata.toml) ]] ||
+    fail "a commit holds .chezmoidata.toml"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout: $(git -C "$state" status --porcelain)"
 }
 
 test_share_edits_no_code_runs_re_add() {
