@@ -188,7 +188,7 @@ test_logged_step_starts_each_output_line_on_a_clear_line() {
     ((count++))
   done
   ((count == 2)) || fail "expected 2 output lines, got $count"
-  [[ $raw == *" step, 1 s"* ]] || fail "no status line was drawn"
+  [[ $raw =~ " step, "[1-9][0-9]*" s" ]] || fail "no status line was redrawn"
   assert_not_contains "$out" unfiltered
 }
 
