@@ -362,11 +362,11 @@ test_history_restore_through_a_symlink_to_a_folder_leaves_the_symlink() {
   past_run 2026-12-08-153012 resolve "[$(changed dotfiles/nvim replace asked true)]"
   local files
   files=$(replaced)/2026-12-08-153012/files/dotfiles
-  rm "$files/nvim" && mkdir "$files/nvim" && echo then >"$files/nvim/init.lua"
+  rm "$files/nvim" && mkdir "$files/nvim" && echo saved >"$files/nvim/init.lua"
   run history restore "~/.nvim" 2026-12-08-153012
   assert_status 0
   [[ $(readlink "$HOME/.nvim") == dotfiles/nvim ]] || fail "~/.nvim is not the symlink: $(ls -l "$HOME/.nvim")"
-  assert_file dotfiles/nvim/init.lua then
+  assert_file dotfiles/nvim/init.lua saved
 }
 
 test_history_of_a_symlink_lists_a_run_by_the_symlinks_own_entry_first() {
