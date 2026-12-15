@@ -355,6 +355,22 @@ stops_at_an_unwritable_mise_config() {
 }
 test_one_flow_stops_at_an_unwritable_mise_config() { each_command stops_at_an_unwritable_mise_config; }
 
+# A mise config the run writes from a home that had none requests a tool this
+# Mac lacks, which the run installs, though mise's check, made before the file
+# was written, had nothing to install.
+installs_what_a_mise_config_written_in_the_run_newly_requests() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' \
+    home/dot_config/mise/config.toml $'[tools]\nzig = "0.9"\n'
+  real_mise
+  export STUB_CHEZMOI_SOURCES=$'.config/mise/config.toml\tdot_config/mise/config.toml' \
+    STUB_CHEZMOI_MANAGED=$'.config\n.config/mise\n.config/mise/config.toml\n' STUB_CHEZMOI_APPLY_COPIES=1
+  run_as r y
+  assert_status 0
+  assert_not_contains "$out" "── mise ─"
+  assert_contains "$STUB_LOG" "mise -C $HOME install zig@0.9"
+}
+test_one_flow_installs_what_a_mise_config_written_in_the_run_newly_requests() { each_command installs_what_a_mise_config_written_in_the_run_newly_requests; }
+
 leaves_a_declined_hand_edit_undecided() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   mkdir -p "$(own)"

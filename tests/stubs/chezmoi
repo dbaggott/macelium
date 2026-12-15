@@ -22,9 +22,9 @@
 # $HOME that the source's path under the source directory names, failing for a
 # source outside it. With
 # $STUB_CHEZMOI_APPLY_COPIES set, apply copies each mapped target's source
-# over it, and with $STUB_CHEZMOI_APPLY_FAILS set, apply fails. With
-# $STUB_CHEZMOI_APPLY_BUNDLES set, apply runs brew bundle, as a state repo's
-# script might.
+# over it, making the target's directory as chezmoi does, and with
+# $STUB_CHEZMOI_APPLY_FAILS set, apply fails. With $STUB_CHEZMOI_APPLY_BUNDLES
+# set, apply runs brew bundle, as a state repo's script might.
 echo "chezmoi $*" >>"$STUB_LOG"
 source_dir='' recheck=''
 if [[ ${1:-} == --source ]]; then
@@ -124,7 +124,10 @@ case ${1:-} in
     fi
     if [[ -n ${STUB_CHEZMOI_APPLY_COPIES:-} ]]; then
       for target in "${@:2}"; do
-        if [[ $target != --* ]] && source=$(source_of "$target" 2>/dev/null); then cp "$source" "$target"; fi
+        if [[ $target != --* ]] && source=$(source_of "$target" 2>/dev/null); then
+          mkdir -p "$(dirname "$target")"
+          cp "$source" "$target"
+        fi
       done
     fi
     if [[ -n ${STUB_CHEZMOI_APPLY_BUNDLES:-} ]]; then
