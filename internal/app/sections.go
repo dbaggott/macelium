@@ -155,11 +155,10 @@ func (s *Session) overview(secs []section, jobs, silent []component.Item, upgrad
 	return strings.TrimSpace(line)
 }
 
-// printItemRule prints an item's heading, with the state repo's name and a
-// warning's sign in color.
+// printItemRule prints an item's heading, with a warning's sign in color. The
+// status comes painted: it is what names the state repo.
 func (s *Session) printItemRule(title string) {
 	p := s.ui()
-	title = s.paintRepo(title, ui.Bold)
 	p.Rule(strings.Replace(title, ui.WarnSign, p.PaintIn(ui.WarnSign, ui.Bold+ui.Mac, ui.Bold), 1))
 }
 
@@ -177,16 +176,25 @@ func (s *Session) shownRepoName() string {
 }
 
 // paintRepo draws the state repo's name, its last occurrence in text, in
-// its color, going back to outer after it. The last, since the name ends
-// the text that names it, as an item's status ends its heading, after a
-// path that may hold the same word.
-func (s *Session) paintRepo(text, outer string) string {
+// its color, going back to outer after it. The last, since the name ends the
+// status that names it, which callers pass on its own rather than as part of a
+// heading, where a path may hold the same word.
+func (s *Session) paintRepo(p ui.Printer, text, outer string) string {
 	for _, name := range []string{s.stateRepoName(), s.shownRepoName()} {
 		if i := strings.LastIndex(text, name); i >= 0 {
-			return text[:i] + s.ui().PaintIn(name, ui.Repo, outer) + text[i+len(name):]
+			return text[:i] + p.PaintIn(name, ui.Repo, outer) + text[i+len(name):]
 		}
 	}
 	return text
+}
+
+// itemHeading is an item's heading: its name, then its status, the state repo's
+// name in color there alone, and a warning's sign before a status that warns.
+func (s *Session) itemHeading(p ui.Printer, name, status string) string {
+	if status == dotfiles.BothSides || strings.HasSuffix(status, dotfiles.ChangedSince) {
+		return name + " · " + ui.WarnSign + " " + s.paintRepo(p, status, ui.Bold)
+	}
+	return name + " · " + s.paintRepo(p, status, ui.Bold)
 }
 
 // bothSides reports whether an item is a file edited on both sides.
@@ -321,7 +329,7 @@ func (r *Run) listLine(item component.Item) []string {
 		if status == dotfiles.BothSides {
 			status = r.ui().Warning(status)
 		} else {
-			status = r.paintRepo(status, "")
+			status = r.paintRepo(r.ui(), status, "")
 		}
 		cols := []string{name, status}
 		if counts != "" {
@@ -805,15 +813,10 @@ func (r *Run) askItem(item component.Item, choices []component.Decision, at plac
 
 // pickItem is askItem, saying nothing at end-of-file.
 func (r *Run) pickItem(item component.Item, choices []component.Decision, at place) (chosen component.Decision, ok bool) {
-	heading := ""
 	name, status, described := r.describe(item)
-	switch {
-	case status == dotfiles.BothSides, strings.HasSuffix(status, dotfiles.ChangedSince):
-		heading = name + " · " + ui.WarnSign + " " + status
-	case described:
-		heading = name + " · " + status
-	default:
-		heading = item.Title
+	heading := item.Title
+	if described {
+		heading = r.itemHeading(r.ui(), name, status)
 	}
 	named := heading != ""
 	if !named {
@@ -1269,7 +1272,7 @@ func (s *Session) printReady(decisions []component.Decision) {
 			continue
 		}
 		if heading == "" {
-			heading = s.paintRepo(s.groupLabel(g), "")
+			heading = s.paintRepo(s.ui(), s.groupLabel(g), "")
 		}
 		if g == reconcile.MergesBoth {
 			heading += " " + s.commitsTo()
