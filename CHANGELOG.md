@@ -17,6 +17,13 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.0.3 — 2026-12-15
+
+- macelium now looks for the dnbg plugins' settings file where the plugins read
+  it when `XDG_CONFIG_HOME` is set: `$XDG_CONFIG_HOME/dnbg-plugins/config.json`.
+  Before, it always looked in `~/.config`. Where that folder is outside your
+  home folder, macelium doesn't look for the file.
+
 ## 3.0.2 — 2026-12-15
 
 - `macelium setup` asks "Found … Set up this Mac from it?" before using the `<you>/macelium-state` it found on GitHub, and on no lets you name another repo, once you chose "Use a different state repo", turned down a state repo found on this Mac, or signed in to GitHub during setup to find a private repo. Signed in to GitHub before setup on a Mac never set up, it goes on without asking, as before.
