@@ -17,6 +17,11 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.0.2 — 2026-12-15
+
+- `macelium setup` asks "Found … Set up this Mac from it?" before using the `<you>/macelium-state` it found on GitHub, and on no lets you name another repo, once you chose "Use a different state repo", turned down a state repo found on this Mac, or signed in to GitHub during setup to find a private repo. Signed in to GitHub before setup on a Mac never set up, it goes on without asking, as before.
+- `macelium setup` no longer sets this Mac up from the state repo you turned down when you press Enter at "Where do you want to clone the state repo?": that path is no longer the default, and answering it asks for another.
+
 ## 3.0.1 — 2026-12-14
 
 - `macelium history local` and `macelium history restore` find the changes written through a symlink when given the symlink's path, such as `~/.zshrc` linked to a file in a dotfiles folder, so a restore made through a symlink can be undone by the path it was made with.
