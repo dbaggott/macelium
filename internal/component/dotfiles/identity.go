@@ -49,12 +49,8 @@ var errIncludeLoop = errors.New("its includes nest too deeply")
 
 // events returns what sets the identity in the global config, in order.
 func (g gitFiles) events() ([]identityEvent, error) {
-	xdg := os.Getenv("XDG_CONFIG_HOME")
-	if xdg == "" {
-		xdg = filepath.Join(g.home, ".config")
-	}
 	var out []identityEvent
-	for _, path := range []string{filepath.Join(xdg, "git/config"), filepath.Join(g.home, gitconfigPath)} {
+	for _, path := range []string{filepath.Join(xdgConfigHome(g.home), "git/config"), filepath.Join(g.home, gitconfigPath)} {
 		events, err := g.eventsIn(path, 0)
 		if err != nil {
 			return nil, err

@@ -142,40 +142,51 @@ type BuiltInApp struct {
 	Files []string
 }
 
-// miseApp is the app whose file is in a folder mise reports, not at a fixed
-// path: lookedFor holds it at mise's default folder.
-const miseApp = "mise"
+// configDirs are the apps whose config folder can be moved, each with what says
+// where it is for the home folder home. lookedFor holds their files at the
+// default folder.
+var configDirs = map[string]func(home string) string{
+	"mise": func(home string) string {
+		dir, _ := miseconfig.Dir(home)
+		return dir
+	},
+	"dnbg plugins": func(home string) string { return filepath.Join(xdgConfigHome(home), "dnbg-plugins") },
+}
 
-// BuiltIn returns the built-in catalog. mise's config is config.toml in the
-// folder mise reports, and is left out where that folder is outside the home
-// folder.
+// xdgConfigHome returns XDG_CONFIG_HOME, or its default when it is unset or
+// empty.
+func xdgConfigHome(home string) string {
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return dir
+	}
+	return filepath.Join(home, ".config")
+}
+
+// BuiltIn returns the built-in catalog, with the files of an app in configDirs
+// in the folder it uses on this Mac, and left out where that folder is outside
+// the home folder.
 func BuiltIn() []BuiltInApp {
+	home := os.Getenv("HOME")
 	var apps []BuiltInApp
 	for _, a := range lookedFor {
 		b := BuiltInApp{Name: a.name}
+		configDir := configDirs[a.name]
 		for _, f := range a.files {
-			b.Files = append(b.Files, f.path)
-		}
-		if a.name == miseApp {
-			b.Files = miseConfig()
+			rel := f.path
+			if configDir != nil {
+				var err error
+				rel, err = filepath.Rel(home, filepath.Join(configDir(home), path.Base(f.path)))
+				if err != nil || !filepath.IsLocal(rel) {
+					continue
+				}
+			}
+			b.Files = append(b.Files, filepath.ToSlash(rel))
 		}
 		if len(b.Files) > 0 {
 			apps = append(apps, b)
 		}
 	}
 	return apps
-}
-
-// miseConfig returns mise's config.toml, from the home directory, where mise's
-// config folder is in the home folder.
-func miseConfig() []string {
-	home := os.Getenv("HOME")
-	dir, _ := miseconfig.Dir(home)
-	rel, err := filepath.Rel(home, filepath.Join(dir, "config.toml"))
-	if err != nil || !filepath.IsLocal(rel) {
-		return nil
-	}
-	return []string{filepath.ToSlash(rel)}
 }
 
 // IsBuiltIn reports whether the built-in catalog has the file rel.
