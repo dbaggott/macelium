@@ -1,1 +1,0 @@
-- `macelium resolve` colors the state repo's name in an item's heading only where the status names it. A file's path that holds the same word as the repo, as `~/.config/config/settings` does for a repo called `config`, is no longer partly colored.
