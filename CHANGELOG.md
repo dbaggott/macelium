@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.0.4 — 2026-12-15
+
+- `macelium resolve` colors the state repo's name in an item's heading only where the status names it. A file's path that holds the same word as the repo, as `~/.config/config/settings` does for a repo called `config`, is no longer partly colored.
+
 ## 3.0.3 — 2026-12-15
 
 - macelium now looks for the dnbg plugins' settings file where the plugins read
