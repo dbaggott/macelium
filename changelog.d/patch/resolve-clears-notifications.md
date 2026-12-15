@@ -1,1 +1,1 @@
-`macelium resolve` clears Macelium notifications when it finishes with no remaining differences.
+`macelium resolve` and `macelium setup` clear Macelium notifications when they exit successfully.
