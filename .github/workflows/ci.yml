@@ -491,7 +491,8 @@ jobs:
       # Each bootstrap step's output goes to its log, not the job's.
       - name: Print the setup log
         if: failure()
-        run: cat ~/Library/Logs/macelium/setup.log
+        run: |
+          [[ ! -f ~/Library/Logs/macelium/setup.log ]] || cat ~/Library/Logs/macelium/setup.log
 
   # install.sh, then install.sh with no argument, on one runner, since the
   # second starts from the chezmoi config the first leaves.
@@ -527,11 +528,9 @@ jobs:
           echo "$RUNNER_TEMP/branch-bin" >>"$GITHUB_PATH"
 
       # install.sh as a new Mac runs it, on a runner with no macelium
-      # installed; one that has it, as after a bootstrap, has it removed
-      # first, for the installer to install. The example's GitHub URL resolves
-      # to a local copy, which the installer clones, and git reads it without
-      # a sign-in. The runner has Homebrew. A second run must skip every step
-      # but the bootstrap.
+      # installed. The example's GitHub URL resolves to a local copy, which
+      # the installer clones, and git reads it without a sign-in. The runner
+      # has Homebrew. A second run must skip every step but the bootstrap.
       #
       # .github/setup.exp answers install.sh's prompts by their text: under
       # script, only the first read of the terminal gets end-of-file. It
@@ -544,11 +543,6 @@ jobs:
           HOMEBREW_NO_ASK: 1
         run: |
           set -euo pipefail
-          if brew list --formula macelium &>/dev/null; then
-            brew services stop macelium
-            brew uninstall macelium
-          fi
-
           src="$RUNNER_TEMP/example-src" remote="$RUNNER_TEMP/example.git"
           git init -q --bare "$remote"
           cp -R example "$src"
@@ -698,7 +692,8 @@ jobs:
       # Each bootstrap step's output goes to its log, not the job's.
       - name: Print the setup log
         if: failure()
-        run: cat ~/Library/Logs/macelium/setup.log
+        run: |
+          [[ ! -f ~/Library/Logs/macelium/setup.log ]] || cat ~/Library/Logs/macelium/setup.log
 
   ci-required:
     needs: [static, go-tests, shell-tests, e2e-bootstrap, e2e-install]
