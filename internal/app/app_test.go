@@ -195,6 +195,24 @@ func TestUpgradeNamesKeepATapOnlyWhenShortNamesClash(t *testing.T) {
 	}
 }
 
+// An item's heading draws the state repo's name in color in its status alone,
+// since the status is what names it: a path that holds the same word is not
+// colored, and a status that names it nowhere leaves the heading uncolored.
+func TestItemHeadingColorsTheStateRepoNameOnlyInItsStatus(t *testing.T) {
+	t.Setenv("NO_COLOR", "")
+	p := ui.New(new(strings.Builder), true)
+	s := &Session{repoName: "config"}
+	const path = "~/.config/config/settings"
+	for _, c := range []struct{ status, want string }{
+		{"no longer in config", path + " · no longer in " + ui.Repo + "config" + ui.Reset + ui.Bold},
+		{"deleted on this Mac", path + " · deleted on this Mac"},
+	} {
+		if got := s.itemHeading(p, path, c.status); got != c.want {
+			t.Errorf("status %q: heading %q, want %q", c.status, got, c.want)
+		}
+	}
+}
+
 func TestClockGivesTheDateOnlyWhenItIsNotToday(t *testing.T) {
 	now := time.Date(2026, 12, 11, 17, 30, 0, 0, time.Local)
 	if got := clock(time.Date(2026, 12, 11, 10, 2, 0, 0, time.Local), now); got != "10:02" {
