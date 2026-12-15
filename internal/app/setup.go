@@ -107,14 +107,13 @@ type setup struct {
 	stateRepo
 	path, pathState string
 	// unpushed is a state repo checkout on this Mac that was never pushed,
-	// which the new one is pushed from rather than asking its path; declined
-	// says a clone found on this Mac was turned down, so it is not offered
-	// again.
+	// which the new one is pushed from rather than asking its path.
 	unpushed string
-	declined bool
-	// replacing is the checkout this Mac is set up from, once the operator
-	// asks for a different state repo.
-	replacing          string
+	// turnedDown holds the top level of each checkout on this Mac the user
+	// turned down: the one this Mac is set up from, once they ask for a
+	// different state repo, or the clones found here they declined. None is
+	// offered or taken as the state repo's path again.
+	turnedDown         []string
 	login              string
 	signedIn, toldSign bool
 	found              string
@@ -175,6 +174,21 @@ func (u *setup) readPathState() {
 	} else if paths.IsFile(filepath.Join(u.path, "macelium.conf")) {
 		u.pathState = "unpushed"
 	}
+}
+
+// turnDown records the checkout at path as turned down.
+func (u *setup) turnDown(path string) {
+	if top, ok := gitTopLevel(path); ok {
+		path = top
+	}
+	u.turnedDown = append(u.turnedDown, path)
+}
+
+// isTurnedDown reports whether path is the top level of a checkout the user
+// turned down.
+func (u *setup) isTurnedDown(path string) bool {
+	top, ok := gitTopLevel(path)
+	return ok && slices.Contains(u.turnedDown, top)
 }
 
 // gitTopLevel returns the directory, with its symlinks resolved, when it is
@@ -345,14 +359,24 @@ func (r *Run) askYesShowing(question string, def bool, whole func()) (yes, ok bo
 }
 
 // askPath sets path to the answer to where the state repo goes,
-// defaultPath offered, with a leading ~ expanded and a relative path made
-// absolute. A missing directory to hold it is created on a yes, and a no
-// asks again; the default's is left for the clone or git init to create.
+// defaultPath offered unless it was turned down, with a leading ~ expanded
+// and a relative path made absolute. A turned-down checkout is asked again,
+// as is an empty answer with no default. A missing directory to hold it is
+// created on a yes, and a no asks again; the default's is left for the clone
+// or git init to create.
 func (u *setup) askPath(question string) bool {
+	def := u.defaultPath()
+	if u.isTurnedDown(def) {
+		def = ""
+	}
 	for {
-		answer, ok := u.ask(question, u.defaultPath())
+		answer, ok := u.ask(question, def)
 		if !ok {
 			return false
+		}
+		if answer == "" {
+			u.printError("answer a path")
+			continue
 		}
 		path := answer
 		if path == "~" || strings.HasPrefix(path, "~/") {
@@ -362,9 +386,13 @@ func (u *setup) askPath(question string) bool {
 			wd, _ := os.Getwd()
 			path = wd + "/" + path
 		}
+		if u.isTurnedDown(path) {
+			u.printError(path + " is the checkout you turned down: answer another path")
+			continue
+		}
 		u.path = path
 		parent := dirname(path)
-		if paths.IsDir(parent) || path == u.defaultPath() {
+		if paths.IsDir(parent) || path == def {
 			return true
 		}
 		yes, ok := u.askYes("The path "+parent+" does not exist, should I create it?", true)
@@ -527,22 +555,19 @@ func (u *setup) setUpFromPath() {
 }
 
 // cloneAskedPath is the guided form's clone: it offers the clone at
-// clonePath when there is one, unless it is the one being replaced or a
-// clone found on this Mac was turned down, else asks the path, then clones
-// and takes it.
+// clonePath when there is one the user did not turn down, else asks the
+// path, then clones and takes it.
 func (u *setup) cloneAskedPath() {
-	if !u.declined {
-		u.path = u.clonePath()
-		u.readPathState()
-		if top, _ := gitTopLevel(u.path); u.pathState == "named" && top != u.replacing {
-			yes, ok := u.askYes("It is already cloned at "+u.path+". Set up this Mac from that clone?", true)
-			if !ok {
-				return
-			}
-			if yes {
-				u.cloneAndUse(true)
-				return
-			}
+	u.path = u.clonePath()
+	u.readPathState()
+	if u.pathState == "named" && !u.isTurnedDown(u.path) {
+		yes, ok := u.askYes("It is already cloned at "+u.path+". Set up this Mac from that clone?", true)
+		if !ok {
+			return
+		}
+		if yes {
+			u.cloneAndUse(true)
+			return
 		}
 	}
 	if !u.askPath("Where do you want to clone the state repo?") {
@@ -817,6 +842,13 @@ func (u *setup) guided() {
 	if !u.findRepo(false) {
 		return
 	}
+	// The repo is a guess from the login. Once the user signed in here or
+	// turned down the state repo on this Mac, the guess may not be the repo
+	// they are after, so it is offered rather than taken.
+	if u.found != "missing" && (!signedIn || len(u.turnedDown) > 0) {
+		u.confirmFound()
+		return
+	}
 	switch u.found {
 	case "refs":
 		u.ui().Done("Found " + u.url + ".")
@@ -858,7 +890,7 @@ func (u *setup) fromThisMac() (done bool) {
 				return true
 			}
 			if choice == 1 {
-				u.replacing = checkout
+				u.turnDown(checkout)
 				return false
 			}
 			u.path = checkout
@@ -880,7 +912,7 @@ func (u *setup) fromThisMac() (done bool) {
 				return true
 			}
 			if !yes {
-				u.declined = true
+				u.turnDown(clone.path)
 				return false
 			}
 		}
@@ -895,7 +927,9 @@ func (u *setup) fromThisMac() (done bool) {
 			return true
 		}
 		if choice == len(clones) {
-			u.declined = true
+			for _, c := range clones {
+				u.turnDown(c.path)
+			}
 			return false
 		}
 		clone = clones[choice]
@@ -953,7 +987,7 @@ func (u *setup) askUsername() (goOn bool) {
 		u.stateRepo, _ = parseStateRepo(user + "/macelium-state")
 		u.findRepo(true)
 		if u.found != "missing" {
-			u.foundWithoutSignIn()
+			u.confirmFound()
 			return false
 		}
 		u.ui().Note("No public " + user + "/macelium-state found; signing in to look for a private one.")
@@ -984,9 +1018,9 @@ func (u *setup) askUsername() (goOn bool) {
 	return true
 }
 
-// foundWithoutSignIn takes the state repo findRepo found without a
-// sign-in: it confirms it, then goes on from it, or asks for another repo.
-func (u *setup) foundWithoutSignIn() {
+// confirmFound takes the state repo findRepo found, guessed from the
+// username: it confirms it, then goes on from it, or asks for another repo.
+func (u *setup) confirmFound() {
 	question := "Found " + u.url + ". Set up this Mac from it?"
 	if u.found != "refs" {
 		question = "Found " + u.url + ", with nothing in it yet. Use it as your state repo?"
@@ -1003,11 +1037,11 @@ func (u *setup) foundWithoutSignIn() {
 }
 
 // clonePath returns where the state repo's clone is when no path is given:
-// the first clone of it findClones finds, past the one being replaced, else
+// the first clone of it findClones finds that was not turned down, else
 // defaultPath.
 func (u *setup) clonePath() string {
 	for _, c := range u.findClones() {
-		if c.pushed && c.path != u.replacing && u.names(c.origin) {
+		if c.pushed && !slices.Contains(u.turnedDown, c.path) && u.names(c.origin) {
 			return c.path
 		}
 	}
