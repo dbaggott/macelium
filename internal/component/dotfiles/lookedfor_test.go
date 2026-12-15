@@ -94,3 +94,31 @@ func TestLooksForTheSettingsOfCommonTools(t *testing.T) {
 		}
 	}
 }
+
+func TestDnbgSettingsFollowXDGConfigHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "")
+	for _, c := range []struct{ name, xdg, want string }{
+		{"unset or empty", "", ".config/dnbg-plugins/config.json"},
+		{"in the home folder", filepath.Join(home, "xdg"), "xdg/dnbg-plugins/config.json"},
+		{"outside the home folder", filepath.Join(filepath.Dir(home), "elsewhere"), ""},
+		{"relative", "xdg", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", c.xdg)
+			var got []string
+			for _, a := range BuiltIn() {
+				if a.Name == "dnbg plugins" {
+					got = append(got, a.Files...)
+				}
+			}
+			if strings.Join(got, " ") != c.want {
+				t.Errorf("looked for at %q, want %q", got, c.want)
+			}
+			if def := ".config/dnbg-plugins/config.json"; IsBuiltIn(def) != (c.want == def) {
+				t.Errorf("IsBuiltIn(%q) = %t", def, IsBuiltIn(def))
+			}
+		})
+	}
+}
