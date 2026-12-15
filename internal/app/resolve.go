@@ -108,11 +108,25 @@ func (r *Run) findAndOffer(offer func() bool) bool {
 // produced, or why one produced nothing, and ends the run's record. A run
 // that exits 0 ends by asking to allow notifications.
 func (r *Run) finishResolve() int {
+	if r.shouldClearNotifications() {
+		if failure := clearNotifications(); failure != "" {
+			r.warn("could not clear notifications: " + failure)
+		}
+	}
 	status := r.endHistory(r.resolveEnding())
 	if status == 0 {
 		r.askToNotify()
 	}
 	return status
+}
+
+// shouldClearNotifications reports whether resolve completed every decision
+// without failures, leaving no differences for the next scheduled check.
+func (r *Run) shouldClearNotifications() bool {
+	if r.stopping() || r.decisions == nil || r.failedSteps() > 0 {
+		return false
+	}
+	return !slices.ContainsFunc(*r.decisions, func(d component.Decision) bool { return !decided(d) })
 }
 
 // resolveEnding prints resolve's closing lines, after the recap of the
