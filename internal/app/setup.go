@@ -817,6 +817,12 @@ func (u *setup) guided() {
 	if !u.findRepo(false) {
 		return
 	}
+	// Once the state repo on this Mac was turned down, the one found may be
+	// that same repo, so it is confirmed rather than taken.
+	if u.found != "missing" && (u.replacing != "" || u.declined) {
+		u.confirmFound()
+		return
+	}
 	switch u.found {
 	case "refs":
 		u.ui().Done("Found " + u.url + ".")
@@ -953,7 +959,7 @@ func (u *setup) askUsername() (goOn bool) {
 		u.stateRepo, _ = parseStateRepo(user + "/macelium-state")
 		u.findRepo(true)
 		if u.found != "missing" {
-			u.foundWithoutSignIn()
+			u.confirmFound()
 			return false
 		}
 		u.ui().Note("No public " + user + "/macelium-state found; signing in to look for a private one.")
@@ -984,9 +990,10 @@ func (u *setup) askUsername() (goOn bool) {
 	return true
 }
 
-// foundWithoutSignIn takes the state repo findRepo found without a
-// sign-in: it confirms it, then goes on from it, or asks for another repo.
-func (u *setup) foundWithoutSignIn() {
+// confirmFound takes the state repo findRepo found when the user has not
+// named it, signed out or after turning down the one on this Mac: it confirms
+// it, then goes on from it, or asks for another repo.
+func (u *setup) confirmFound() {
 	question := "Found " + u.url + ". Set up this Mac from it?"
 	if u.found != "refs" {
 		question = "Found " + u.url + ", with nothing in it yet. Use it as your state repo?"

@@ -1,0 +1,1 @@
+- Signed in to GitHub, `macelium setup` asks "Found … Set up this Mac from it?" before using `<you>/macelium-state` once you chose "Use a different state repo" or turned down the state repo found on this Mac, and on no lets you name another repo.
