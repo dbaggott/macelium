@@ -108,7 +108,7 @@ phase's messages are recorded and not shown.
 | Compare | `checked` | `differences`, with the checks that failed | nothing | nothing |
 | Reconcile | `differences` | `decisions`, given the go-ahead where any is decided | a choice for each item, and the go-ahead | nothing |
 | Apply | `decisions` | `applied` | an edit by hand, where a choice can't be written line by line | the state repo, pushed, then this Mac, and the sync record |
-| Finish | the whole run | the exit status | whether to allow notifications | `setup`'s drift check, when it could not start before; the run's record |
+| Finish | the whole run | the exit status | whether to allow notifications | `setup`'s drift check, when it could not start before; Macelium notifications, cleared when `resolve` or `setup` exits 0; the run's record |
 
 Connect's input is the checkout, and what the command gives it: a
 `newConnection` (`setup`) connects this Mac to the checkout, and may sign in

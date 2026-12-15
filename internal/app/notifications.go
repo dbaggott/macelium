@@ -104,6 +104,12 @@ func clearNotifications() (failure string) {
 	return ""
 }
 
+func (s *Session) clearNotifications() {
+	if failure := clearNotifications(); failure != "" {
+		s.ui().Warn("Couldn't clear notifications: " + failure)
+	}
+}
+
 // noteNotificationsOff says so when notifications are denied, which
 // dismissing macOS's prompt can do unnoticed. It returns the app and its
 // permission, each "" when unknown: why is in the drift check's log.

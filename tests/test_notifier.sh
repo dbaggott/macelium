@@ -116,6 +116,26 @@ test_notifier_does_not_clear_when_only_the_fetch_failed() {
   assert_not_contains "$STUB_LOG" "notifier"
 }
 
+test_resolve_does_not_clear_after_a_failed_run() {
+  install_keg allowed
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_BUNDLE_FAILS=1 STUB_BREW_MISSING='Formula hello'
+  run_tty r r y -- "$tool" resolve
+  assert_status 1
+  assert_not_contains "$STUB_LOG" "notifier clear"
+}
+
+test_resolve_and_setup_warn_when_clearing_fails() {
+  install_keg allowed
+  export STUB_NOTIFIER_FAILS=clear
+  after_each_command assert_clear_failed
+}
+
+test_resolve_and_setup_clear_notifications_on_success() {
+  install_keg allowed
+  after_each_command assert_cleared
+}
+
 # Takes a function, and runs it after a resolve, then after a setup, of a
 # state repo this Mac matches, with the log of calls cleared before each.
 after_each_command() {
@@ -126,6 +146,16 @@ after_each_command() {
   : >"$STUB_LOG"
   run_tty -- "$tool" __bootstrap "$state"
   "$1"
+}
+
+assert_cleared() {
+  assert_status 0
+  assert_contains "$STUB_LOG" "notifier clear"
+}
+
+assert_clear_failed() {
+  assert_status 0
+  assert_contains "$out" "Couldn't clear notifications: \`Macelium.app clear\` exited 1: stub notifier failure"
 }
 
 assert_asked() {
