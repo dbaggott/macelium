@@ -489,6 +489,7 @@ test_write_files_diff_fast_forwards_the_checkout_and_shows_what_the_new_commits_
   run diff
   assert_status 2
   assert_contains "$out" "~/.file"
+  assert_not_contains "$out" "Pulled"
   [[ $(git -C "$state" rev-parse HEAD) == $(git --git-dir="$sandbox/state.git" rev-parse HEAD) ]] || fail "the checkout was not fast-forwarded"
   assert_file .file old
 }

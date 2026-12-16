@@ -150,14 +150,63 @@ test_one_flow_setup_has_a_github_user_sign_in_to_push_and_declining_stops_it() {
   assert_order "$STUB_LOG" "gh auth login" "gh auth setup-git" "chezmoi init"
 }
 
-stops_when_the_pull_is_declined_or_fails() {
+pulls_ahead_commits_without_asking() {
   differing
   from_another_mac Brewfile $'brew "hello"\nbrew "jq"\n'
-  run_as n
-  assert_stopped_before "state has 1 commit this Mac doesn't have yet:" "from another Mac" "Pull them now?" \
-    "stopped: state has newer commits" "resolve needs them, so that it compares this Mac with the latest."
+  run_as --after "── Files ─" s s s s
+  assert_status 0
+  assert_order "$out" "Pulled 1 commit from state:" "from another Mac" "── Files ─"
+  assert_not_contains "$out" "Pull them now?"
+  if [[ $as == resolve ]]; then
+    assert_contains "$HOME/Library/Logs/macelium/resolve.log" "Pulled 1 commit from state"
+    assert_not_contains "$HOME/Library/Logs/macelium/resolve.log" "from another Mac"
+  fi
 }
-test_one_flow_stops_when_the_pull_is_declined_or_fails() { each_command stops_when_the_pull_is_declined_or_fails; }
+test_one_flow_pulls_ahead_commits_without_asking() { each_command pulls_ahead_commits_without_asking; }
+
+pulls_multiple_ahead_commits_without_asking() {
+  differing
+  from_another_mac Brewfile $'brew "hello"\nbrew "jq"\n'
+  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m "another change from another Mac"
+  git -C "$sandbox/other" push -q
+  run_as --after "── Files ─" s s s s
+  assert_status 0
+  assert_order "$out" "Pulled 2 commits from state:" "another change from another Mac" "from another Mac" "── Files ─"
+  assert_not_contains "$out" "Pull them now?"
+}
+test_one_flow_pulls_multiple_ahead_commits_without_asking() { each_command pulls_multiple_ahead_commits_without_asking; }
+
+fast_forward_failure_stops_the_run() {
+  differing
+  from_another_mac Brewfile $'brew "hello"\nbrew "jq"\n'
+  local head real_git
+  head=$(git -C "$state" rev-parse HEAD)
+  real_git=$(command -v git)
+  # shellcheck disable=SC2016 # the script expands it
+  printf '#!/bin/bash\nreal_git=%q\nif [[ " $* " == *" merge --ff-only "* ]]; then\n  echo "injected fast-forward failure" >&2\n  exit 1\nfi\nexec "$real_git" "$@"\n' "$real_git" >"$sandbox/bin/git"
+  chmod +x "$sandbox/bin/git"
+  hash -r
+  if [[ $as == setup ]]; then run_as y; else run_as; fi
+  assert_stopped_before "stopped: couldn't pull state" "injected fast-forward failure"
+  assert_not_contains "$out" "Pulled"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "the failed pull moved the checkout"
+}
+test_one_flow_resolve_stops_when_the_fast_forward_fails() {
+  as=resolve
+  state=$sandbox/state
+  chmod -R u+w "$HOME"
+  rm -rf "$HOME"
+  mkdir -p "$HOME"
+  fast_forward_failure_stops_the_run
+}
+test_one_flow_setup_stops_when_the_fast_forward_fails() {
+  as=setup
+  state=$sandbox/state
+  chmod -R u+w "$HOME"
+  rm -rf "$HOME"
+  mkdir -p "$HOME"
+  fast_forward_failure_stops_the_run
+}
 
 stops_when_a_section_cannot_be_checked() {
   differing
@@ -178,11 +227,11 @@ test_one_flow_stops_when_the_settings_list_cannot_be_read() { each_command stops
 
 test_one_flow_stops_when_a_section_cannot_be_checked() { each_command stops_when_a_section_cannot_be_checked; }
 
-# It passes on a clone that is merely behind, which then offers the pull.
+# It passes on a clone that is merely behind, which pulls before comparing.
 leaves_no_branch_behind() {
   differing
   from_another_mac more x
-  run_as y --after "── Files ─" s s s s
+  run_as --after "── Files ─" s s s s
   assert_status 0
   [[ $(git --git-dir="$sandbox/state.git" for-each-ref refs/heads | wc -l | tr -d ' ') == 1 ]] || fail "the push check left a branch"
 }

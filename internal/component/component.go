@@ -5,7 +5,6 @@
 package component
 
 import (
-	"errors"
 	"io"
 	"strings"
 
@@ -563,15 +562,11 @@ type Describer interface {
 	Describe(env *Env, item Item) (name, status string, ok bool)
 }
 
-// ErrDeclined is an Updater's update that was offered and declined.
-var ErrDeclined = errors.New("declined")
-
 // Updater is a checkout-stage component that brings the checkout up to date
-// before this Mac is compared with it: after asking, with ask, or else
-// without. It reports whether the checkout changed. Its error is
-// ErrDeclined, or what git printed.
+// before this Mac is compared with it. It returns the summaries of commits
+// pulled, or the error that prevented the update.
 type Updater interface {
-	Update(x Executor, env *Env, ask bool) (changed bool, err error)
+	Update(env *Env) (pulled []string, err error)
 }
 
 // SelfUpgrader is the component through which macelium upgrades itself,
