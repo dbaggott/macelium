@@ -1,1 +1,0 @@
-- `resolve` and `setup` pull newer state repo commits without asking and list the commits they pulled.
