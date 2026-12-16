@@ -227,6 +227,37 @@ func TestTendUpdatesAnUnchangedReadmeAndLeavesAnEditedOne(t *testing.T) {
 	}
 }
 
+// A README from an earlier macelium has no hash line, so Tend leaves it and
+// its images as they are, even when an image is missing or changed.
+func TestTendLeavesAReadmeWithoutAHashAndItsImagesAlone(t *testing.T) {
+	r, out, state := tendSession(t)
+	if got := tendRun(t, r); got != "tended" {
+		t.Fatalf("tended %q\n%s", got, out)
+	}
+	writeFile(t, filepath.Join(state, "README.md"), "# my own readme\n")
+	dark := filepath.Join(state, "macelium-flow-dark.png")
+	if err := os.Remove(dark); err != nil {
+		t.Fatal(err)
+	}
+	light := filepath.Join(state, "macelium-flow-light.png")
+	writeFile(t, light, "changed\n")
+	commitAll(t, state, "readme from an earlier macelium")
+	gitIn(t, state, "push", "-q")
+
+	if got := tendRun(t, r); got != "skipped:up-to-date" {
+		t.Fatalf("tended %q\n%s", got, out)
+	}
+	if got := readFile(t, filepath.Join(state, "README.md")); got != "# my own readme\n" {
+		t.Errorf("README.md changed:\n%s", got)
+	}
+	if _, err := os.Stat(dark); !os.IsNotExist(err) {
+		t.Errorf("missing image restored: %v", err)
+	}
+	if got := readFile(t, light); got != "changed\n" {
+		t.Errorf("image changed:\n%s", got)
+	}
+}
+
 func TestTendWritesTheReadmeImagesAtTheReposRoot(t *testing.T) {
 	r, out, state := tendSession(t)
 	if got := tendRun(t, r); got != "tended" {

@@ -278,7 +278,7 @@ AGENTS.md, CLAUDE.md Instructions for coding agents (yours to change)
 
 `AGENTS.md` and `CLAUDE.md` are yours. `setup` writes them in a new state repo, and the first of those commands to write `.macelium/` in an existing one adds any of them it lacks. macelium never writes them again, so you can rewrite or delete them. `AGENTS.md` sends agents to `.macelium/AGENTS.md` first, with your own instructions below, and `CLAUDE.md` imports `AGENTS.md` for Claude Code.
 
-`README.md` and the flow diagrams it shows are macelium's until you edit the README. `setup` writes them in a new state repo, and in any state repo macelium keeps them current as it keeps `.macelium/`: a missing README comes back, an unchanged one is brought up to date with its diagrams, and a README you edit is left alone along with its diagrams. The README carries a hidden hash of its own text, which stops matching once you edit it. In a state repo with no `.chezmoiroot`, whose own folder is chezmoi's source, macelium doesn't write them, since chezmoi would copy them to your home folder.
+`README.md` and the flow diagrams it shows are macelium's until you edit the README. `setup` writes them in a new state repo, and macelium keeps them current as it keeps `.macelium/`: a missing README is restored, and a README whose hidden hash still matches its own text is brought up to date with its diagrams. If you edit the README, or it came from an earlier macelium and has no hash, macelium leaves the README and its diagrams alone; delete the README to have macelium write the current one. In a state repo with no `.chezmoiroot`, whose own folder is chezmoi's source, macelium doesn't write them, since chezmoi would copy them to your home folder.
 
 ### Shared values and local ones
 
