@@ -5,7 +5,6 @@
 package component
 
 import (
-	"errors"
 	"io"
 	"strings"
 
