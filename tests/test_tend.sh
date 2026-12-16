@@ -16,7 +16,7 @@ assert_tended() {
   subject=$(git --git-dir="$sandbox/state.git" log -1 --format=%s)
   [[ $subject == "macelium: update its files for $version" ]] || fail "$1: last commit pushed: $subject"
   files=$(git --git-dir="$sandbox/state.git" show --name-only --format= HEAD)
-  [[ $files == $'.macelium/AGENTS.md\n.macelium/README.md\nAGENTS.md\nCLAUDE.md\nREADME.md' ]] || fail "$1: committed: $files"
+  [[ $files == $'.macelium/AGENTS.md\n.macelium/README.md\nAGENTS.md\nCLAUDE.md\nREADME.md\nmacelium-flow-dark.png\nmacelium-flow-light.png' ]] || fail "$1: committed: $files"
 }
 
 test_tend_runs_in_every_command_and_diff_shows_nothing_of_what_it_wrote() {

@@ -21,6 +21,22 @@ func TestReconcileKnowsMaceliumsOwnPackage(t *testing.T) {
 	}
 }
 
+// The README macelium writes carries the hash of its own text, which taking
+// the hash out and hashing again reproduces.
+func TestUserReadmeCarriesItsOwnHash(t *testing.T) {
+	if template := stateDoc(readme); !strings.Contains(template, readmeHashMark) {
+		t.Fatalf("README template has no hash line:\n%s", template)
+	}
+	text := userReadme()
+	hash := readmeHashIn(text)
+	if hash == "" || readmeHashOf(readmeWithoutHash(text)) != hash {
+		t.Errorf("README hash %q does not match its text", hash)
+	}
+	if strings.Contains(text, readmeHashMark) {
+		t.Error("README still holds the template's empty hash line")
+	}
+}
+
 // A choice's color is that of the version it keeps: blue for the state
 // repo's, and yellow for this Mac's and for one saved for this Mac only.
 func TestChoiceColorsNameTheVersionKept(t *testing.T) {

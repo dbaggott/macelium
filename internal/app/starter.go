@@ -75,8 +75,11 @@ func (r *Run) askAuthor() (*staterepo.Author, bool) {
 	return &staterepo.Author{Name: name, Email: email}, true
 }
 
-// starterFile is a file of a new state repo, by its path there.
-type starterFile struct{ path, content string }
+// stateFile is a file of the state repo, by its path there and its content.
+type stateFile struct {
+	path    string
+	content []byte
+}
 
 // authorLine matches each line of a starter file that gives the git name or
 // email.
@@ -84,18 +87,19 @@ var authorLine = regexp.MustCompile(`(?m)^(git_name|git_email) = "(?:[^"\\]|\\.)
 
 // starterFiles returns a new state repo's files, macelium.conf last, so that
 // a checkout that has it has them all.
-func starterFiles(author staterepo.Author) []starterFile {
-	return []starterFile{
-		{".chezmoiroot", "home\n"},
-		{"AGENTS.md", stateDoc("AGENTS.md")},
-		{"CLAUDE.md", stateDoc("CLAUDE.md")},
-		{"README.md", stateDoc("README.md")},
-		{"Brewfile", brew.SelfLine + "\n"},
-		{"macos.sh", "# The macOS settings every machine has, a declaration a line:\n# https://github.com/dbaggott/macelium#configuration-reference\n"},
-		{"home/.chezmoi.toml.tmpl", "{{- /* macelium finds the state repo through chezmoi source-path, so the\n       config names this checkout as chezmoi's source. */ -}}\nsourceDir = {{ .chezmoi.workingTree | quote }}\n"},
-		{"home/.chezmoidata.toml", "# Values every machine shares: the author of macelium's commits, and the\n# name and email of the ~/.gitconfig it adds. Templates read them as\n# {{ .git_name }} and {{ .git_email }}. One machine's differences go in\n# ~/.gitconfig.local and ~/.zshrc.local, never here.\ngit_name = " + settings.Quote(author.Name) + "\ngit_email = " + settings.Quote(author.Email) + "\n"},
-		{"macelium.conf", fmt.Sprintf("# The manifest: https://github.com/dbaggott/macelium#configuration-reference\ncontract %d\n", baseContract)},
+func starterFiles(author staterepo.Author) []stateFile {
+	files := []stateFile{
+		{".chezmoiroot", []byte("home\n")},
+		{"AGENTS.md", []byte(stateDoc("AGENTS.md"))},
+		{"CLAUDE.md", []byte(stateDoc("CLAUDE.md"))},
+		{readme, []byte(userReadme())},
+		{"Brewfile", []byte(brew.SelfLine + "\n")},
+		{"macos.sh", []byte("# The macOS settings every machine has, a declaration a line:\n# https://github.com/dbaggott/macelium#configuration-reference\n")},
+		{"home/.chezmoi.toml.tmpl", []byte("{{- /* macelium finds the state repo through chezmoi source-path, so the\n       config names this checkout as chezmoi's source. */ -}}\nsourceDir = {{ .chezmoi.workingTree | quote }}\n")},
+		{"home/.chezmoidata.toml", []byte("# Values every machine shares: the author of macelium's commits, and the\n# name and email of the ~/.gitconfig it adds. Templates read them as\n# {{ .git_name }} and {{ .git_email }}. One machine's differences go in\n# ~/.gitconfig.local and ~/.zshrc.local, never here.\ngit_name = " + settings.Quote(author.Name) + "\ngit_email = " + settings.Quote(author.Email) + "\n")},
 	}
+	files = append(files, readmeImages...)
+	return append(files, stateFile{"macelium.conf", []byte(fmt.Sprintf("# The manifest: https://github.com/dbaggott/macelium#configuration-reference\ncontract %d\n", baseContract))})
 }
 
 // writeStarter writes a new state repo's files at path, a missing or empty
@@ -109,7 +113,7 @@ func (s *Session) writeStarter(path string, author staterepo.Author) error {
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(file, []byte(f.content), 0o644); err != nil {
+		if err := os.WriteFile(file, f.content, 0o644); err != nil {
 			return err
 		}
 	}
@@ -131,7 +135,7 @@ func onlyStarter(path string) bool {
 	anyAuthor := func(content string) string { return authorLine.ReplaceAllString(content, "$1") }
 	want := map[string]string{}
 	for _, f := range starterFiles(staterepo.Author{}) {
-		want[f.path] = anyAuthor(f.content)
+		want[f.path] = anyAuthor(string(f.content))
 	}
 	for _, file := range have {
 		content, ok := want[file]

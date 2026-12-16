@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dbaggott/macelium/img"
 	"github.com/dbaggott/macelium/internal/component"
 )
 
@@ -146,7 +147,7 @@ func TestTendCommitsNothingWhenOnlyTheVersionDiffers(t *testing.T) {
 	}
 }
 
-func TestTendRewritesAHandEditAndLeavesDeletedUserFilesDeleted(t *testing.T) {
+func TestTendRewritesAHandEditAndRestoresADeletedReadme(t *testing.T) {
 	r, out, state := tendSession(t)
 	if got := tendRun(t, r); got != "tended" {
 		t.Fatalf("tended %q\n%s", got, out)
@@ -166,11 +167,112 @@ func TestTendRewritesAHandEditAndLeavesDeletedUserFilesDeleted(t *testing.T) {
 	if got := readFile(t, guide); got != want {
 		t.Errorf("hand edit kept:\n%s", got)
 	}
-	if _, err := os.Stat(filepath.Join(state, "README.md")); !os.IsNotExist(err) {
-		t.Errorf("README.md recreated: %v", err)
+	if got := readFile(t, filepath.Join(state, "README.md")); got != userReadme() {
+		t.Errorf("README.md not restored:\n%s", got)
 	}
-	if changed := gitIn(t, state, "show", "--name-only", "--format=", "HEAD"); changed != ".macelium/AGENTS.md" {
+	if changed := gitIn(t, state, "show", "--name-only", "--format=", "HEAD"); changed != ".macelium/AGENTS.md\nREADME.md" {
 		t.Errorf("committed %q", changed)
+	}
+}
+
+// hashedReadme returns a README template with the hash macelium would write
+// into it.
+func hashedReadme(template string) string {
+	return strings.Replace(template, readmeHashMark, "<!-- macelium:readme-hash "+readmeHashOf(template)+" -->", 1)
+}
+
+func TestTendUpdatesAnUnchangedReadmeAndLeavesAnEditedOne(t *testing.T) {
+	for _, c := range []struct {
+		name, edit, want string
+	}{
+		{"unchanged", "", ""},
+		{"edited", "my edit\n", "my edit\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, out, state := tendSession(t)
+			if got := tendRun(t, r); got != "tended" {
+				t.Fatalf("tended %q\n%s", got, out)
+			}
+			path := filepath.Join(state, "README.md")
+			old := hashedReadme("old readme\n" + readmeHashMark + "\n")
+			edited := ""
+			if c.edit == "" {
+				writeFile(t, path, old)
+			} else {
+				edited = readFile(t, path) + c.edit
+				writeFile(t, path, edited)
+			}
+			commitAll(t, state, "readme before the update")
+			gitIn(t, state, "push", "-q")
+
+			want := "tended"
+			if c.edit != "" {
+				want = "skipped:up-to-date"
+			}
+			if got := tendRun(t, r); got != want {
+				t.Fatalf("tended %q, want %q\n%s", got, want, out)
+			}
+			got := readFile(t, path)
+			if c.edit == "" {
+				if got != userReadme() {
+					t.Errorf("README.md not updated:\n%s", got)
+				}
+				if changed := gitIn(t, state, "show", "--name-only", "--format=", "HEAD"); changed != "README.md" {
+					t.Errorf("committed %q", changed)
+				}
+			} else if got != edited {
+				t.Errorf("edited README.md changed:\n%s", got)
+			}
+		})
+	}
+}
+
+// A README from an earlier macelium has no hash line, so Tend leaves it and
+// its images as they are, even when an image is missing or changed.
+func TestTendLeavesAReadmeWithoutAHashAndItsImagesAlone(t *testing.T) {
+	r, out, state := tendSession(t)
+	if got := tendRun(t, r); got != "tended" {
+		t.Fatalf("tended %q\n%s", got, out)
+	}
+	writeFile(t, filepath.Join(state, "README.md"), "# my own readme\n")
+	dark := filepath.Join(state, "macelium-flow-dark.png")
+	if err := os.Remove(dark); err != nil {
+		t.Fatal(err)
+	}
+	light := filepath.Join(state, "macelium-flow-light.png")
+	writeFile(t, light, "changed\n")
+	commitAll(t, state, "readme from an earlier macelium")
+	gitIn(t, state, "push", "-q")
+
+	if got := tendRun(t, r); got != "skipped:up-to-date" {
+		t.Fatalf("tended %q\n%s", got, out)
+	}
+	if got := readFile(t, filepath.Join(state, "README.md")); got != "# my own readme\n" {
+		t.Errorf("README.md changed:\n%s", got)
+	}
+	if _, err := os.Stat(dark); !os.IsNotExist(err) {
+		t.Errorf("missing image restored: %v", err)
+	}
+	if got := readFile(t, light); got != "changed\n" {
+		t.Errorf("image changed:\n%s", got)
+	}
+}
+
+func TestTendWritesTheReadmeImagesAtTheReposRoot(t *testing.T) {
+	r, out, state := tendSession(t)
+	if got := tendRun(t, r); got != "tended" {
+		t.Fatalf("tended %q\n%s", got, out)
+	}
+	if got := readFile(t, filepath.Join(state, "README.md")); got != userReadme() {
+		t.Errorf("README.md:\n%s", got)
+	}
+	for name, want := range map[string]string{
+		"macelium-flow-dark.png":  string(img.FlowDark),
+		"macelium-flow-light.png": string(img.FlowLight),
+	} {
+		if got := readFile(t, filepath.Join(state, name)); got != want {
+			t.Errorf("%s not copied byte for byte", name)
+		}
 	}
 }
 
@@ -334,8 +436,8 @@ func TestATendThatFailsLeavesTheScheduledCheckAsItWas(t *testing.T) {
 
 // Whether Tend has run before is the repo's history, not what the checkout
 // holds: a .macelium/ left empty doesn't count, and one deleted doesn't
-// bring back the user's files.
-func TestTendSeedsTheUserFilesOnlyWhereItNeverCommitted(t *testing.T) {
+// bring back the user's docs it seeded, but README.md always comes back.
+func TestTendSeedsTheUserDocsOnlyWhereItNeverCommitted(t *testing.T) {
 	r, out, state := tendSession(t)
 	if err := os.MkdirAll(filepath.Join(state, maceliumDir), 0o755); err != nil {
 		t.Fatal(err)
@@ -347,13 +449,16 @@ func TestTendSeedsTheUserFilesOnlyWhereItNeverCommitted(t *testing.T) {
 		t.Errorf("README.md not added with an empty .macelium left in the checkout: %v", err)
 	}
 
-	gitIn(t, state, "rm", "-q", "-r", maceliumDir, "README.md")
+	gitIn(t, state, "rm", "-q", "-r", maceliumDir, "README.md", "AGENTS.md")
 	commitAll(t, state, "removed")
 	gitIn(t, state, "push", "-q")
 	if got := tendRun(t, r); got != "tended" {
 		t.Fatalf("tended %q\n%s", got, out)
 	}
-	if _, err := os.Stat(filepath.Join(state, "README.md")); !os.IsNotExist(err) {
-		t.Errorf("README.md added again: %v", err)
+	if got := readFile(t, filepath.Join(state, "README.md")); got != userReadme() {
+		t.Errorf("README.md not restored:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(state, "AGENTS.md")); !os.IsNotExist(err) {
+		t.Errorf("AGENTS.md added again: %v", err)
 	}
 }
