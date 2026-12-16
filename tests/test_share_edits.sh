@@ -196,6 +196,19 @@ test_share_edits_updates_each_from_the_side_that_changed() {
     fail "the sources: $(in_repo home/dot_here) $(in_repo home/dot_there) $(in_repo home/dot_both)"
 }
 
+# A file the state repo removes is its change too.
+test_share_edits_keeps_an_edit_made_here_as_the_state_repo_removes_another_file() {
+  mac home/dot_here $'old\n' home/dot_gone $'old\n'
+  echo mine >"$HOME/.here"
+  git -C "$state" rm -q home/dot_gone
+  from_repo home/.chezmoiremove $'.gone\n'
+  run_tty k y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Different on this Mac (2)" "Update each from the side that changed: 1 in state, 1 on this Mac  k" "Decide each  e" "Changes applied"
+  assert_not_contains "$out" "Update both"
+  [[ $(cat "$HOME/.here") == mine && $(in_repo home/dot_here) == mine && ! -e $HOME/.gone ]] || fail "not each side's change"
+}
+
 # A mode the state repo changed is its change too, and so is one to a file
 # deleted here, so neither is this Mac's change alone.
 test_share_edits_takes_no_side_for_a_file_whose_mode_changed_there() {

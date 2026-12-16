@@ -127,7 +127,10 @@ func (c *Component) Check(env *component.Env, _ bool) {
 		}
 		here := component.Entry{ID: item.Key, Value: item.Declared}
 		if differs {
-			here.Value, here.Absent, here.Edited = item.Current, item.Kind == component.Missing, item.Current == Edited
+			here.Value, here.Absent = item.Current, item.Kind == component.Missing
+			if item.Current == Edited {
+				here.Changed = component.ChangedHereAtLeast
+			}
 			if dir.Foreign != "" || item.Blocked {
 				here.CannotFollow = item.Summary
 			}

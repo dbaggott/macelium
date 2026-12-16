@@ -107,8 +107,8 @@ func Pick(item component.Item, key byte) (component.Decision, bool) {
 // false for one it leaves to be asked about. Saving in the state repo leaves
 // out an item whose saving removes something there, and keeping on this Mac
 // only leaves out a file, where that can mean moving lines out of it. A file
-// edited on this Mac is left out unless the state repo's is known to be as last
-// synced, since either side's version could lose the other's edits.
+// edited on this Mac is left out unless only this Mac is known to have changed
+// it, since either side's version could lose the other's edits.
 func Covers(item component.Item, key byte) (component.Decision, bool) {
 	if key == Changed {
 		side, ok := changedSide(item)
@@ -117,26 +117,34 @@ func Covers(item component.Item, key byte) (component.Decision, bool) {
 		}
 		key = side
 	}
-	if c := item.Compared; key != skip && GroupOf(item) == Different && c.Mac.Edited && !c.Mac.RepoAsSynced {
-		return component.Decision{}, false
+	if key != skip && GroupOf(item) == Different {
+		switch item.Compared.Mac.Changed {
+		case component.ChangedBoth, component.ChangedHereAtLeast:
+			return component.Decision{}, false
+		}
 	}
 	d, ok := Pick(item, key)
 	return d, ok && (key != 'm' || !item.AdoptAlone) && (key != 'l' || !isFile(item))
 }
 
 // changedSide returns the letter of the answer that keeps the version of the
-// one side that changed an item since the last sync, or false when both did or
-// it isn't known.
+// one side that changed an item since the last sync, whether or not the item
+// offers it, or false when both did or it isn't known.
 func changedSide(item component.Item) (byte, bool) {
-	c := item.Compared
-	switch {
-	case c == nil || c.Mac == nil:
-	case c.Mac.Edited && c.Mac.RepoAsSynced:
-		return 'm', true
-	case !c.Mac.Edited && c.Mac.RepoEdited:
-		return 'r', true
+	if c := item.Compared; c != nil && c.Mac != nil {
+		switch c.Mac.Changed {
+		case component.ChangedHere:
+			return 'm', true
+		case component.ChangedInRepo:
+			return 'r', true
+		}
 	}
 	return 0, false
+}
+
+// changedBy reports whether changedSide is key for any of items.
+func changedBy(items []component.Item, key byte) bool {
+	return slices.ContainsFunc(items, func(item component.Item) bool { side, ok := changedSide(item); return ok && side == key })
 }
 
 // SidesKept counts the items whose state repo's version the group's answer
@@ -171,10 +179,9 @@ func Mergeable(items []component.Item) int {
 // changes.
 func (g Group) GroupAnswers(items []component.Item) []byte {
 	var keys []byte
-	inRepo, onMac := SidesKept(items)
-	bothWays := inRepo > 0 && onMac > 0
+	here, there := changedBy(items, 'm'), changedBy(items, 'r')
 	for _, key := range []byte(groupKeys[g].all) {
-		if g == Different && (bothWays != (key == Changed) || key == 'm' && onMac > 0) {
+		if g == Different && ((here && there) != (key == Changed) || key == 'm' && there) {
 			continue
 		}
 		if slices.ContainsFunc(items, func(item component.Item) bool { _, ok := Covers(item, key); return ok }) {
@@ -259,8 +266,15 @@ func (g Group) GroupLabel(key byte, repo string, n, total int, supply string) st
 }
 
 // ChangedLabel is the words of the group's answer Changed, for total items of
-// which it updates inRepo in the state repo and onMac on this Mac.
+// which it updates inRepo in the state repo and onMac on this Mac. Either is 0
+// when none of that side's changes can be kept without asking.
 func ChangedLabel(repo string, inRepo, onMac, total int) string {
+	switch {
+	case inRepo == 0:
+		return Different.GroupLabel('r', repo, onMac, total, "")
+	case onMac == 0:
+		return Different.GroupLabel('m', repo, inRepo, total, "")
+	}
 	return "Update each from the side that changed: " + strconv.Itoa(inRepo) + " in " + repo + ", " +
 		strconv.Itoa(onMac) + " on this Mac" + TheRest(inRepo+onMac, total)
 }

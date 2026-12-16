@@ -127,6 +127,20 @@ test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write
   assert_not_contains "$out" "Keep on this Mac only"
 }
 
+# An edit made here that can't go to the state repo is still this Mac's change,
+# which no answer for the group undoes when the state repo changed another file.
+test_triage_dotfiles_asks_about_an_edit_that_cannot_be_shared() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/encrypted_dot_secret.age x
+  echo mine >"$HOME/.secret"
+  synced .secret $'rendered from the source\n'
+  export STUB_CHEZMOI_STATUS=$'MM .secret\n M .vimrc\n' STUB_CHEZMOI_SOURCES=$'.secret\tencrypted_dot_secret.age'
+  run_tty k s n -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Different on this Mac (2)" "Update 1 on this Mac from state, then ask about the other 1  k" "Decide each  e" \
+    "── ~/.secret · edited on this Mac" "✔ Skip for now" "── Ready to apply" "Update this Mac from state" "    ~/.vimrc"
+  assert_not_contains "$out" "Update both"
+}
+
 test_triage_dotfiles_offers_chezmoi_init_for_a_stale_config_before_comparing() {
   make_state macelium.conf $'contract 1\n'
   export STUB_CHEZMOI_STATUS=$' M .zshrc\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'

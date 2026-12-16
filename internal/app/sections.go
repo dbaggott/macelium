@@ -197,12 +197,6 @@ func (s *Session) itemHeading(p ui.Printer, name, status string) string {
 	return name + " · " + s.paintRepo(p, status, ui.Bold)
 }
 
-// bothSides reports whether an item is a file edited on both sides.
-func (s *Session) bothSides(item component.Item) bool {
-	_, status, ok := s.describe(item)
-	return ok && status == dotfiles.BothSides
-}
-
 // describe returns an item's short name and how it differs, from its
 // component's Describer, or false when it has none.
 func (s *Session) describe(item component.Item) (name, status string, ok bool) {
@@ -1369,11 +1363,11 @@ func wrapNames(names []string, width int) []string {
 	return lines
 }
 
-// loses says that a decision overwrites this Mac's edits of a file edited on
+// loses says that a decision overwrites this Mac's edits of a file changed on
 // both sides, or is "". Edits in the state repo go unmentioned: its history
 // keeps them.
 func (s *Session) loses(d component.Decision) string {
-	if d.Outcome != reconcile.Follow || !s.bothSides(d.Item) {
+	if d.Outcome != reconcile.Follow || d.Compared.Mac == nil || d.Compared.Mac.Changed != component.ChangedBoth {
 		return ""
 	}
 	return "loses edits on this Mac"

@@ -109,28 +109,53 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 	return path.Join("~", item.Summary[3:]), strings.ReplaceAll(label, "{repo}", repo), true
 }
 
-// SideChange returns the one side a target's status says changed since it
+// SideChange returns the one side that changed a target since it
 // was last synced, mac true for this Mac and false for the state
 // repo, and that side's change, from the target's diff. The other side is
 // still as last synced, so the diff between them is that change:
 // as it is for the repo's, and inverted for this Mac's, since chezmoi diff
-// shows what chezmoi apply would do to this Mac. ok is false for a status
-// naming both sides or a script, for a file never synced, which no side
-// changed since, and for this Mac's change unless the state repo's version is
-// known to be as last synced.
+// shows what chezmoi apply would do to this Mac. ok is false unless one side
+// alone is known to have changed it.
 func (c *Component) SideChange(item component.Item, d gitdiff.File) (mac bool, change gitdiff.File, ok bool) {
-	if len(item.Summary) < 2 || c.unwritten[item.Target] {
+	if item.Compared == nil || item.Compared.Mac == nil {
 		return false, gitdiff.File{}, false
 	}
-	switch item.Summary[:2] {
-	case " M", " A", " D":
+	switch item.Compared.Mac.Changed {
+	case component.ChangedInRepo:
 		return false, d, true
-	case "MM", "DA":
-		if c.repoAsSynced(item.Target, item.Source) {
-			return true, d.Invert(), true
-		}
+	case component.ChangedHere:
+		return true, d.Invert(), true
 	}
 	return false, gitdiff.File{}, false
+}
+
+// ChangedBy returns which side a target's chezmoi status says changed it since
+// it was last synced. That doesn't say whether the state repo also changed one
+// edited on this Mac. A target never synced (unwritten) is this Mac's own.
+func ChangedBy(status string, unwritten bool) component.Changed {
+	switch {
+	case status == "":
+		return component.ChangedUnknown
+	case unwritten:
+		return component.ChangedHereAtLeast
+	case status[0] == ' ':
+		return component.ChangedInRepo
+	case status[1] == 'D':
+		return component.ChangedBoth
+	}
+	return component.ChangedHereAtLeast
+}
+
+// changedHere returns which side changed a target that this Mac changed, by
+// the sync record.
+func (c *Component) changedHere(target, source string) component.Changed {
+	switch {
+	case c.bothSides(target):
+		return component.ChangedBoth
+	case c.repoAsSynced(target, source):
+		return component.ChangedHere
+	}
+	return component.ChangedHereAtLeast
 }
 
 // repoState is what is known of the contents the state repo gives this Mac for

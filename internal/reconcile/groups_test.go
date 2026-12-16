@@ -137,12 +137,14 @@ func TestEachItemIsInOneGroupWithTheAnswersItAllows(t *testing.T) {
 }
 
 func TestKeepingTheChangedVersionOfEachFile(t *testing.T) {
-	file := func(mac, repo bool) component.Item {
+	file := func(changed component.Changed, canShare bool) component.Item {
 		return compared(component.Item{Kind: component.Modified, Target: "/home/.f"},
-			&component.Entry{Value: "1", Edited: mac, RepoEdited: repo, RepoAsSynced: mac && !repo, CanShare: mac}, &component.Entry{Value: "2", Ignore: component.Ignored{Key: "x"}})
+			&component.Entry{Value: "1", Changed: changed, CanShare: canShare}, &component.Entry{Value: "2", Ignore: component.Ignored{Key: "x"}})
 	}
-	here, there, both, unknown := file(true, false), file(false, true), file(true, true), file(false, false)
-	unsure := compared(component.Item{Kind: component.Modified, Target: "/home/.f"}, &component.Entry{Value: "1", Edited: true, CanShare: true}, &component.Entry{Value: "2"})
+	here, there, both := file(component.ChangedHere, true), file(component.ChangedInRepo, false), file(component.ChangedBoth, true)
+	unknown, unsure := file(component.ChangedUnknown, false), file(component.ChangedHereAtLeast, true)
+	// One edited here that can't be saved in the state repo.
+	stuck := file(component.ChangedHere, false)
 	for _, tt := range []struct {
 		name  string
 		items []component.Item
@@ -154,6 +156,9 @@ func TestKeepingTheChangedVersionOfEachFile(t *testing.T) {
 		{"all changed in the state repo", []component.Item{there, there}, "r"},
 		{"none changed there alone", []component.Item{here, both}, "rm"},
 		{"all edited on both sides", []component.Item{both, both}, ""},
+		{"one each way, the one here stuck", []component.Item{stuck, there}, "k"},
+		{"all edited here, one stuck", []component.Item{stuck, here}, "rm"},
+		{"all edited here and stuck", []component.Item{stuck, stuck}, "r"},
 	} {
 		if got := Different.GroupAnswers(tt.items); string(got) != tt.keys {
 			t.Errorf("%s: the group answers %q, want %q", tt.name, got, tt.keys)
@@ -162,7 +167,7 @@ func TestKeepingTheChangedVersionOfEachFile(t *testing.T) {
 	for _, tt := range []struct {
 		item component.Item
 		key  byte
-	}{{here, 'm'}, {there, 'r'}, {both, 0}, {unknown, 0}, {unsure, 0}} {
+	}{{here, 'm'}, {there, 'r'}, {both, 0}, {unknown, 0}, {unsure, 0}, {stuck, 0}} {
 		d, ok := Covers(tt.item, Changed)
 		if ok != (tt.key != 0) || ok && Key(d) != tt.key {
 			t.Errorf("%+v: decides %+v, %v, want %q", tt.item.Compared.Mac, d.Outcome, ok, tt.key)
@@ -172,6 +177,12 @@ func TestKeepingTheChangedVersionOfEachFile(t *testing.T) {
 		t.Error("skipping the group asks about a file edited on both sides")
 	}
 	if got, want := ChangedLabel("state", 2, 1, 3), "Update each from the side that changed: 2 in state, 1 on this Mac"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if got, want := ChangedLabel("state", 0, 1, 2), "Update 1 on this Mac from state, then ask about the other 1"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if got, want := ChangedLabel("state", 1, 0, 2), "Update 1 in state from this Mac, then ask about the other 1"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 	if got, want := ChangedLabel("state", 2, 1, 4), "Update each from the side that changed: 2 in state, 1 on this Mac, then ask about the other 1"; got != want {

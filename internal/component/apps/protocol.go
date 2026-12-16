@@ -295,7 +295,7 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *tar
 	it.Key = "app:" + app + ":" + meta.key
 	edited := strings.HasPrefix(status, "MM") || unwritten && strings.HasPrefix(status, " M")
 	mac = component.Entry{
-		ID: it.Key, Value: "this Mac's", Drifted: true, Stays: true, Edited: edited || unwritten,
+		ID: it.Key, Value: "this Mac's", Drifted: true, Stays: true, Changed: dotfiles.ChangedBy(status, unwritten),
 		CanShare: has("adopt") && (target == nil || edited), CanKeep: has("adopt-local") && l != nil,
 	}
 	repo = &component.Entry{ID: it.Key, Value: "the state repo's", Deletes: status != "" && status[1] == 'D'}

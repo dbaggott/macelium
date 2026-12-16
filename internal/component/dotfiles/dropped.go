@@ -60,7 +60,10 @@ func (c *Component) inspectDropped(env *component.Env, f File, full bool) (it co
 	it.Kind, it.Current, it.Declared = component.Modified, "on this Mac", droppedValue
 	it.Summary = path.Join("~", f.Rel) + " (" + droppedValue + ")"
 	it.Alone, it.Destructive, it.RestoreByDefault = true, true, !edited
-	mac.Value, mac.Edited, mac.Stays = it.Current, edited, false
+	mac.Value, mac.Changed, mac.Stays = it.Current, component.ChangedInRepo, false
+	if edited {
+		mac.Changed = component.ChangedBoth
+	}
 	repo = component.Entry{ID: it.Key, Value: it.Declared, Deletes: true, Ignore: mac.Ignore}
 	c.dropped[target] = Dropped{Edited: edited}
 	if !full {

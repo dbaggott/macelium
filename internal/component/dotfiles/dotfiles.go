@@ -168,7 +168,7 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 	}
 	mac = component.Entry{
 		ID: it.Key, Value: it.Current, Absent: line[1] == 'A', Drifted: true,
-		Edited: unwritten || line[0] == 'M' || line[0] == 'A',
+		Changed: ChangedBy(line, unwritten),
 	}
 	repo = component.Entry{ID: it.Key, Value: it.Declared, Deletes: line[1] == 'D'}
 	if unwritten {
@@ -340,11 +340,12 @@ func (c *Component) Check(env *component.Env, full bool) {
 					}
 				}
 				ignore(f, &here, &there)
-				here.RepoEdited = f.Status == " M" || (f.Status == "MM" || f.Status == "DA") && c.bothSides(target)
-				here.RepoAsSynced = f.Status == "MM" && c.repoAsSynced(target, it.Source)
+				if here.Changed == component.ChangedHereAtLeast && !unwritten {
+					here.Changed = c.changedHere(target, it.Source)
+				}
 				// Removing from the state repo a file deleted here by hand loses what
 				// changed there since, so it is asked about alone, saying so.
-				if f.Status == "DA" && there.CanRemove && here.RepoEdited {
+				if f.Status == "DA" && there.CanRemove && here.Changed == component.ChangedBoth {
 					it.Alone = true
 				}
 				mac, repo = append(mac, here), append(repo, there)

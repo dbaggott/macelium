@@ -38,11 +38,8 @@ type Entry struct {
 	NeededBy   []string
 	// ByHand is an app installed by hand, which Homebrew would take over.
 	ByHand bool
-	// Edited is a value with edits of the operator's own, which replacing it
-	// loses. RepoEdited is whether the state repo's has edits this Mac's lacks.
-	// RepoAsSynced is whether the state repo's is known to be as last synced, so
-	// that with neither, it isn't known.
-	Edited, RepoEdited, RepoAsSynced bool
+	// Changed is which side changed the item since it was last synced.
+	Changed Changed
 	// Copy is an app of the item's that this Mac has from elsewhere, though not
 	// the item itself, and that stays when the item's declaration goes.
 	Copy bool
@@ -55,6 +52,26 @@ type Entry struct {
 	// it for this Mac only, and merge it with the state repo's.
 	CanShare, CanKeep, CanMerge bool
 }
+
+// Changed is which side changed an item since it was last synced.
+type Changed string
+
+const (
+	// ChangedUnknown is an item with no record of a sync to tell from.
+	ChangedUnknown Changed = ""
+	ChangedHere    Changed = "on this Mac"
+	ChangedInRepo  Changed = "in the state repo"
+	ChangedBoth    Changed = "on both sides"
+	// ChangedHereAtLeast is changed on this Mac, and maybe in the state repo.
+	ChangedHereAtLeast Changed = "on this Mac at least"
+)
+
+// Here reports whether this Mac's version has edits that replacing it loses.
+func (c Changed) Here() bool { return c == ChangedHere || c == ChangedBoth || c == ChangedHereAtLeast }
+
+// InRepo reports whether the state repo's version is known to have edits that
+// replacing it loses.
+func (c Changed) InRepo() bool { return c == ChangedInRepo || c == ChangedBoth }
 
 // Inventory is what one side has.
 type Inventory []Entry
@@ -317,10 +334,10 @@ func (c *Compared) costs(r RepoAnswer, a MacAnswer, declared bool) []Cost {
 		costs = append(costs, CostRemoves)
 	}
 	replaced := a == MacRecorded || a == MacFollow && r != RepoMacVersion && r != RepoMerged && c.Difference != Same
-	if replaced && c.Mac.Edited {
+	if replaced && c.Mac.Changed.Here() {
 		costs = append(costs, CostMacEdits)
 	}
-	if r == RepoMacVersion && c.Mac.RepoEdited {
+	if r == RepoMacVersion && c.Mac.Changed.InRepo() {
 		costs = append(costs, CostRepoEdits)
 	}
 	if a != MacIgnore && c.Mac.ByHand {
