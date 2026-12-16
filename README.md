@@ -67,7 +67,7 @@ When run without arguments, `macelium setup` looks for an existing state repo in
 
 ### What a new state repo starts with
 
-`setup` asks who can read the repo, and for your git name and email. It then commits and pushes `macelium.conf`, a `Brewfile` that lists only macelium, an empty `macos.sh`, the chezmoi files that hold your name and email, and a `README.md`, `AGENTS.md` and `CLAUDE.md` that say what the repo is, to you and to a coding agent you open it with (see [macelium's own files](#maceliums-own-files)). That commit is scanned for secrets, but not shown for review, since it holds nothing else of yours but this Mac's name.
+`setup` asks who can read the repo, and for your git name and email. It then commits and pushes `macelium.conf`, a `Brewfile` that lists only macelium, an empty `macos.sh`, the chezmoi files that hold your name and email, and a `README.md` with its flow diagrams, `AGENTS.md` and `CLAUDE.md` that say what the repo is, to you and to a coding agent you open it with (see [macelium's own files](#maceliums-own-files)). That commit is scanned for secrets, but not shown for review, since it holds nothing else of yours but this Mac's name.
 
 Next it connects this Mac, starts the drift check, and asks about your packages, apps, extensions, settings and dotfiles as `resolve` does (see [Triage in `resolve`](#triage-in-resolve)). If you quit partway, run `macelium resolve` to go on. If `setup` stops before the push, run it again: it finds the new repo on this Mac and pushes it, showing it for review first if you have changed it.
 
@@ -266,7 +266,8 @@ macos.sh             Declarative macOS defaults and hotkeys
 .macelium-catalog    The files you added to the catalog
 apps/<app>/          Per-app hooks, file watches, manual steps, and drift scripts
 <chezmoi source>     Your dotfiles (managed via chezmoi; optional .chezmoiroot)
-README.md            What the repo is, for you (yours to change)
+README.md            What the repo is, for you (kept current until you edit it)
+macelium-flow-*.png  README.md's flow diagrams (kept current with it)
 AGENTS.md, CLAUDE.md Instructions for coding agents (yours to change)
 .macelium/           macelium's guides to the repo, for people and for agents
 ```
@@ -275,7 +276,9 @@ AGENTS.md, CLAUDE.md Instructions for coding agents (yours to change)
 
 `.macelium/README.md` and `.macelium/AGENTS.md` are macelium's guides to the state repo, for you and for coding agents. They belong to macelium, not to you: `setup`, `diff`, `resolve` and the drift check bring them up to the macelium that runs it, committing and pushing them alone, scanned for secrets, with no question, when their text changes. A release that leaves their text alone changes nothing. Edits to them are replaced. A failure to push is a warning and stops nothing, and the commit is undone; the next run tries again. A build that isn't a release, or a `.macelium/` that a newer macelium wrote, leaves them as they are, and so does a checkout with commits never pushed, newer commits not pulled, changes to `.macelium/` never committed, or anything staged.
 
-`README.md`, `AGENTS.md` and `CLAUDE.md` are yours. `setup` writes them in a new state repo, and the first of those commands to write `.macelium/` in an existing one adds any of them it lacks. macelium never writes them again, so you can rewrite or delete them. `AGENTS.md` sends agents to `.macelium/AGENTS.md` first, with your own instructions below, and `CLAUDE.md` imports `AGENTS.md` for Claude Code. In a state repo with no `.chezmoiroot`, whose own folder is chezmoi's source, macelium doesn't add them, since chezmoi would copy them to your home folder.
+`AGENTS.md` and `CLAUDE.md` are yours. `setup` writes them in a new state repo, and the first of those commands to write `.macelium/` in an existing one adds any of them it lacks. macelium never writes them again, so you can rewrite or delete them. `AGENTS.md` sends agents to `.macelium/AGENTS.md` first, with your own instructions below, and `CLAUDE.md` imports `AGENTS.md` for Claude Code.
+
+`README.md` and the flow diagrams it shows are macelium's until you edit the README. `setup` writes them in a new state repo, and in any state repo macelium keeps them current as it keeps `.macelium/`: a missing README comes back, an unchanged one is brought up to date with its diagrams, and a README you edit is left alone along with its diagrams. The README carries a hidden hash of its own text, which stops matching once you edit it. In a state repo with no `.chezmoiroot`, whose own folder is chezmoi's source, macelium doesn't write them, since chezmoi would copy them to your home folder.
 
 ### Shared values and local ones
 

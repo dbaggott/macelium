@@ -1,19 +1,29 @@
 # macelium state repo
 
-This repo holds the setup your Macs share: their Homebrew packages and apps, macOS settings, dotfiles, `mise` tools and the settings of some apps. [macelium](https://github.com/dbaggott/macelium) keeps each of them in line with it.
+This repo holds your standard Mac setup: Homebrew packages and apps, macOS settings, dotfiles, `mise` tools, and some app settings. [**macelium**](https://github.com/dbaggott/macelium) keeps your Mac and this repo in sync in both directions.
 
-## Working with it
+## The macelium way
 
-Use your Mac as you always would: install apps, edit your dotfiles, change settings. macelium checks in the background and tells you when your Mac and this repo differ. You then decide, for each difference, whether it becomes part of every Mac's setup, stays on that Mac only, or is undone.
+Use your Mac as usual — changes can flow in either direction:
 
-Changes start on your Mac, not here. Don't run `chezmoi` on this repo yourself: macelium uses it underneath for your dotfiles, and works out what to write and where.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="macelium-flow-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="macelium-flow-light.png">
+  <img alt="macelium drift detection and self-guided resolve flow" src="macelium-flow-light.png">
+</picture>
 
-Run `macelium help` to see what macelium can do. [`.macelium/README.md`](.macelium/README.md) says more about how this repo works.
+Install apps, edit dotfiles, and adjust settings as you always would. A scheduled background process checks for differences between your Mac and this repo and notifies you when they drift. From there, the self-guided resolve flow walks you through deciding whether each difference updates your standard setup in this repo, updates this Mac from the repo, or stays on this Mac only.
+
+## The catalog
+
+macelium does not inventory your entire Mac. It only looks for items covered by its built-in catalog.
+
+If there are files or folders on your Mac that you want macelium to manage, add them to your personal catalog. Your catalog accepts files, patterns (including directories), and exclusions for paths you want to leave out; when multiple entries match a file, the last match wins. Once covered by your catalog, macelium detects changes automatically and walks you through adding them.
 
 ## Getting help from a coding agent
 
-This repo carries instructions for coding agents. If you get stuck, open this repo with your agent and ask it for help: it learns how macelium works, and helps you make the change the way macelium expects.
+macelium is agent-friendly, and this repo carries instructions for coding agents. Open this repo with your agent and ask for help whenever you want advice — it learns how macelium works and guides you through changes the way macelium expects.
 
 ---
-
-macelium wrote this file when it set up the repo, and never changes it. It's yours to rewrite or delete.
+Note: macelium will keep this file up to date automatically. If you edit it to make it yours, macelium will honor that and stop updating it.
+<!-- macelium:readme-hash -->
