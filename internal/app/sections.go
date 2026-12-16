@@ -310,15 +310,21 @@ func (r *Run) countsPhrase(item component.Item, status string) string {
 	if status == dotfiles.BothSides {
 		return r.ui().Paint("no last-synced copy", ui.Dim)
 	}
-	d, has := r.diffOf(item)
-	dc, isDotfiles := r.componentOf(item).(*dotfiles.Component)
-	if !has || !isDotfiles {
-		return ""
-	}
-	if mac, change, ok := dc.SideChange(item, d); ok {
+	if mac, change, ok := r.sideChange(item); ok {
 		return r.sidePhrase(mac, change)
 	}
 	return ""
+}
+
+// sideChange returns what the one side that changed a dotfile since the last
+// sync changed, mac true for this Mac (dotfiles.Component.SideChange).
+func (r *Run) sideChange(item component.Item) (mac bool, change gitdiff.File, ok bool) {
+	d, has := r.diffOf(item)
+	dc, isDotfiles := r.componentOf(item).(*dotfiles.Component)
+	if !has || !isDotfiles {
+		return false, gitdiff.File{}, false
+	}
+	return dc.SideChange(item, d)
 }
 
 // listLine is an item's line in its section's list: its name, its status,
@@ -542,6 +548,10 @@ func (r *Run) askGroup(g reconcile.Group, items []component.Item) ([]component.D
 			}
 		}
 		label := g.GroupLabel(key, r.stateRepoName(), n, len(items), reconcile.Supply(items))
+		if key == reconcile.Changed {
+			inRepo, onMac := reconcile.SidesKept(items)
+			label = reconcile.ChangedLabel(r.stateRepoName(), inRepo, onMac, len(items))
+		}
 		menu.Choices = append(menu.Choices, r.choice(label, key))
 	}
 	each := decideEach
@@ -759,6 +769,8 @@ func (s *Session) choice(label string, key byte) term.Choice {
 		bold("this Mac")
 	case 'm', 'a', 'b':
 		bold(s.stateRepoName())
+	case reconcile.Changed:
+		bold(s.stateRepoName(), "this Mac")
 	case 'l':
 		bold("Brewfile.local", "macos.local.sh", "config.local.toml", "this Mac only")
 		bold(dotfiles.LocalFiles()...)
@@ -781,12 +793,21 @@ func (r *Run) pickOrStop(m term.Menu) (int, bool) {
 // at most limit lines of each when limit is not 0, and reports whether it
 // left any out.
 func (s *Session) printSides(sides dotfiles.Sides, limit int) bool {
-	p := s.ui()
-	s.println("  " + p.Paint("Changed on this Mac", ui.Bold+ui.Mac))
-	cut := p.SideDiff(sides.Mac, ui.Mac, limit)
+	cut := s.printSide(true, sides.Mac, limit)
 	s.println()
-	s.println("  " + p.Paint("Changed in "+s.stateRepoName(), ui.Bold+ui.Repo))
-	return p.SideDiff(sides.Repo, ui.Repo, limit) || cut
+	return s.printSide(false, sides.Repo, limit) || cut
+}
+
+// printSide prints what one side of a file changed since the last sync, this
+// Mac's when mac is true and else the state repo's, as printSides does.
+func (s *Session) printSide(mac bool, change gitdiff.File, limit int) bool {
+	heading, sgr := "Changed in "+s.stateRepoName(), ui.Repo
+	if mac {
+		heading, sgr = "Changed on this Mac", ui.Mac
+	}
+	p := s.ui()
+	s.println("  " + p.Paint(heading, ui.Bold+sgr))
+	return p.SideDiff(change, sgr, limit)
 }
 
 // wholeDiffChoice is offered beside a question's answers when the diff
@@ -865,18 +886,25 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 		}
 	}
 	// A file edited on both sides whose sides can be compared shows what
-	// each changed since the last sync, and the two copies on request.
+	// each changed since the last sync, and the two copies on request. One that
+	// a single side changed shows that change.
 	sides, hasSides := r.sidesOf(item)
-	truncated := false
-	switch {
-	case hasSides:
-		truncated = r.printSides(sides, ui.DiffLimit)
-		if sides.Overlap {
-			r.println()
-			r.println("  Edits overlap; choose one side.")
+	mac, change, oneSide := r.sideChange(item)
+	printDiff := func(limit int) bool {
+		switch {
+		case hasSides:
+			return r.printSides(sides, limit)
+		case oneSide:
+			return r.printSide(mac, change, limit)
+		case hasDiff:
+			return r.ui().SidesDiff(d, r.stateRepoName(), limit)
 		}
-	case hasDiff:
-		truncated = r.ui().SidesDiff(d, r.stateRepoName(), ui.DiffLimit)
+		return false
+	}
+	truncated := printDiff(ui.DiffLimit)
+	if hasSides && sides.Overlap {
+		r.println()
+		r.println("  Edits overlap; choose one side.")
 	}
 	r.printNewFile(item)
 	r.printDropped(item)
@@ -920,22 +948,18 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 			return choices[i], true
 		}
 		r.println()
-		switch {
-		case extras[i-len(choices)] == copies:
+		if extras[i-len(choices)] == copies {
 			r.ui().SidesDiff(d, r.stateRepoName(), 0)
-		case hasSides:
-			r.printSides(sides, 0)
-			truncated = false
-		default:
-			r.ui().SidesDiff(d, r.stateRepoName(), 0)
-			truncated = false
+		} else {
+			truncated = printDiff(0)
 		}
 	}
 }
 
 // sideColor is the color of the side whose version the choice under key keeps
 // (reconcile.Key): the repo's for r and u, this Mac's for what it has or has
-// saved, and none for a skip, an ignore or a merge, which keep both.
+// saved, and none for a skip, an ignore, a merge or reconcile.Changed, which
+// keep both.
 func sideColor(key byte) string {
 	switch key {
 	case 'r', 'u':

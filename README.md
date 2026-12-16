@@ -128,11 +128,12 @@ On this Mac, not in macelium-state (12)
 | On this Mac, not in `macelium-state` | Add, or keep on this Mac only | The same, or uninstall |
 | Apps you installed yourself | Add, keep on this Mac only (both let Homebrew manage them), or ignore | The same |
 | In `macelium-state`, not on this Mac | Install, or ignore | The same, or remove from `macelium-state` |
-| Different on this Mac | Update this Mac, update `macelium-state`, or ignore files and keep anything else on this Mac only | Update this Mac, update `macelium-state`, or keep on this Mac only. Files have more choices, below |
+| Different on this Mac | Update this Mac, update `macelium-state`, or ignore files and keep anything else on this Mac only. For files that changed on different sides, keep the changed version of each | Update this Mac, update `macelium-state`, or keep on this Mac only. Files have more choices, below |
 
 * **A group of one** goes straight to the item's own question, with every choice it has.
 * **Decide each** is one list: `↑` / `↓` move, a letter sets the row's answer, and `Enter` confirms them all. A letter the item can't have does nothing: an App Store app, or a formula that another package needs, can't be uninstalled, and macelium itself is always shared. Files are shown one at a time instead, with their diffs, and `Decide each` says how many can be merged.
 * **An answer that some items can't have** says how many it covers, and goes through the others one at a time. Updating `macelium-state` never includes something whose saving would remove a line there for all your Macs.
+* **Keep the changed version of each** is offered when some files changed only on this Mac and others only in `macelium-state`. It updates each from the side that changed it, and goes through any edited on both sides one at a time.
 * **Asked on its own:** a file `macelium-state` doesn't have, or one this Mac had before macelium wrote it; a guard hook you changed; something that has drifted from what you saved for this Mac only; and an app that Homebrew can't simply take over, or that matches its cask by file name alone.
 
 When chezmoi's config is from an older config template, `resolve` offers to run `chezmoi init` before it compares anything, and runs it as soon as you accept.
@@ -170,7 +171,7 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 * **Remove from `macelium-state`**, or **from Brewfile.local:** Deletes the line of something this Mac doesn't have, for all Macs or for this one. If it's an app and this Mac has its own copy, the copy stays and is ignored on this Mac.
 * **Replace it with Homebrew's version:** Offered when your `Brewfile` lists a cask and this Mac already has a different version of the app that doesn't update itself, which Homebrew won't take over. Homebrew deletes your copy and installs its own; if the app is running, `resolve` asks you to quit it first. **Keep your copy, and ignore on this Mac** leaves it as it is, and **Remove from `macelium-state`** stops listing it for all Macs. When this Mac has the app from another cask, as `iterm2@beta` is for `iterm2`, or from the App Store, or your `Brewfile` lists an App Store app and this Mac has another copy, you can only ignore or remove it. To switch from a cask no `Brewfile` lists to the listed one, uninstall the old one and skip the question, then run `macelium resolve` again. Whatever you choose, everything else still installs.
 
-**A file** shows its diff:
+**A file** shows what changed since it was last synced, under the side that changed it, or each side's changes when both did. One with nothing to tell that from shows how the two versions differ:
 
 * **Update this Mac from `macelium-state`:** Replaces this Mac's version with the state repo's. If this Mac's version of a [file with a `.local` file](#shared-values-and-local-ones) is one macelium never wrote, its lines that look like secrets are first saved in that `.local` file, as are a git name or email that differs, in `~/.gitconfig.local`. `resolve` warns about any that can't be moved safely.
 * **Update `macelium-state` from this Mac:** Commits this Mac's version to the state repo. Not offered for a file that is now a folder, and refused for one that holds only blank space, which chezmoi doesn't keep. For a file that isn't a chezmoi template, the screen lists the lines this Mac's version adds that look like secrets, as below, or says none were found.

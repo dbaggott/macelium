@@ -220,15 +220,14 @@ func (p Printer) SidesDiff(f gitdiff.File, repo string, limit int) bool {
 // SideDiff prints what changed on one side as a block, in sgr, that side's
 // color.
 func (p Printer) SideDiff(f gitdiff.File, sgr string, limit int) bool {
-	return p.Block(p.hunks(f, sgr, sgr), limit)
+	return p.Block(append(f.Header[:len(f.Header):len(f.Header)], p.hunks(f, sgr, sgr)...), limit)
 }
 
 // CommitDiff prints what a commit to the state repo does to a file as a
 // block: a new file's content, and else its changes.
 func (p Printer) CommitDiff(f gitdiff.File, limit int) bool {
 	if !f.New {
-		lines := f.Header[:len(f.Header):len(f.Header)]
-		return p.Block(append(lines, p.hunks(f, Repo, Repo)...), limit)
+		return p.SideDiff(f, Repo, limit)
 	}
 	var lines []string
 	for _, line := range f.Header {

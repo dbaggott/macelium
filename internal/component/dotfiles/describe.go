@@ -122,14 +122,14 @@ func (c *Component) SideChange(item component.Item, d gitdiff.File) (mac bool, c
 	}
 	switch item.Summary[:2] {
 	case " M", " A", " D":
-		return false, gitdiff.File{Added: d.Added, Removed: d.Removed}, true
+		return false, d, true
 	case "MM":
 		if c.bothSides(item.Target) {
 			return false, gitdiff.File{}, false
 		}
 		fallthrough
 	case "DA":
-		return true, gitdiff.File{Added: d.Removed, Removed: d.Added}, true
+		return true, d.Invert(), true
 	}
 	return false, gitdiff.File{}, false
 }

@@ -195,6 +195,7 @@ func diffFiles(a, b string) (gitdiff.File, error) {
 	if len(files) == 0 {
 		return gitdiff.File{}, nil
 	}
+	files[0].Header = nil
 	return files[0], nil
 }
 

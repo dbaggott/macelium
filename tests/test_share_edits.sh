@@ -174,6 +174,28 @@ test_share_edits_an_edit_shared_leaves_diff_clean_and_a_later_one_shows_as_this_
   grep -qE '~/\.config/app/plain +edited on this Mac' "$out" || fail "the later edit is not this Mac's: $(cat "$out")"
 }
 
+# An edit made here goes to the state repo, one made there comes to this Mac,
+# each shown as that side's change, and a file edited on both sides is asked
+# about.
+test_share_edits_keeps_the_changed_version_of_each() {
+  mac home/dot_both $'old\n' home/dot_here $'old\n' home/dot_there $'old\n'
+  echo mine >"$HOME/.both"
+  echo mine >"$HOME/.here"
+  from_repo home/dot_both $'theirs\n' home/dot_there $'theirs\n'
+  run_tty e s s s -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── 2 of 3 · ~/.here · edited on this Mac" "Changed on this Mac" "│ -old" "│ +mine" \
+    "── 3 of 3 · ~/.there · changed in state" "Changed in state" "│ -old" "│ +theirs" "No changes made."
+  run_tty k s y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Different on this Mac (3)" "Keep the changed version of each: update 1 in state, 1 on this Mac, and" \
+    "Update all 3 on this Mac from state  r" "── ~/.both · ⚠ edited on both sides" "── Ready to apply" "Changes applied"
+  assert_not_contains "$out" "Update 2 in state"
+  [[ $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both") == $'mine\ntheirs\nmine' ]] || fail "this Mac's: $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both")"
+  [[ $(in_repo home/dot_here) == mine && $(in_repo home/dot_there) == theirs && $(in_repo home/dot_both) == theirs ]] ||
+    fail "the sources: $(in_repo home/dot_here) $(in_repo home/dot_there) $(in_repo home/dot_both)"
+}
+
 test_share_edits_an_emptied_file_comes_back_empty() {
   mac home/dot_config/app/plain $'shared\n'
   : >"$HOME/.config/app/plain"
