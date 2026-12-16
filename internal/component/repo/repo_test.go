@@ -41,15 +41,15 @@ func TestBehindItemsCarryEveryFieldAndUpdatePullsThem(t *testing.T) {
 		t.Errorf("summary %q", got)
 	}
 	pulled, err := c.Update(env)
-	if len(pulled) != 1 || pulled[0] != "second" || err != nil || c.Behind() {
+	if len(pulled) != 1 || !strings.HasSuffix(pulled[0], " second") || err != nil || c.Behind() {
 		t.Errorf("update: pulled %q, err %v, still behind %v", pulled, err, c.Behind())
 	}
-	// The same update path is quiet for diff, which reports no pull summary.
+	// git log lists the newest pulled commit first.
 	git(t, upstream, "commit", "-q", "--allow-empty", "-m", "third")
 	git(t, upstream, "commit", "-q", "--allow-empty", "-m", "fourth")
 	c.Check(env, false)
 	pulled, err = c.Update(env)
-	if len(pulled) != 2 || pulled[0] != "fourth" || pulled[1] != "third" || err != nil || c.Behind() {
+	if len(pulled) != 2 || !strings.HasSuffix(pulled[0], " fourth") || !strings.HasSuffix(pulled[1], " third") || err != nil || c.Behind() {
 		t.Errorf("second update: pulled %q, err %v, still behind %v", pulled, err, c.Behind())
 	}
 }

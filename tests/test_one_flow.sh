@@ -176,6 +176,37 @@ pulls_multiple_ahead_commits_without_asking() {
 }
 test_one_flow_pulls_multiple_ahead_commits_without_asking() { each_command pulls_multiple_ahead_commits_without_asking; }
 
+fast_forward_failure_stops_the_run() {
+  differing
+  from_another_mac Brewfile $'brew "hello"\nbrew "jq"\n'
+  local head real_git
+  head=$(git -C "$state" rev-parse HEAD)
+  real_git=$(command -v git)
+  printf '#!/bin/bash\nreal_git=%q\nif [[ " $* " == *" merge --ff-only "* ]]; then\n  echo "injected fast-forward failure" >&2\n  exit 1\nfi\nexec "$real_git" "$@"\n' "$real_git" >"$sandbox/bin/git"
+  chmod +x "$sandbox/bin/git"
+  hash -r
+  if [[ $as == setup ]]; then run_as y; else run_as; fi
+  assert_stopped_before "stopped: couldn't pull state" "injected fast-forward failure"
+  assert_not_contains "$out" "Pulled"
+  [[ $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "the failed pull moved the checkout"
+}
+test_one_flow_resolve_stops_when_the_fast_forward_fails() {
+  as=resolve
+  state=$sandbox/state
+  chmod -R u+w "$HOME"
+  rm -rf "$HOME"
+  mkdir -p "$HOME"
+  fast_forward_failure_stops_the_run
+}
+test_one_flow_setup_stops_when_the_fast_forward_fails() {
+  as=setup
+  state=$sandbox/state
+  chmod -R u+w "$HOME"
+  rm -rf "$HOME"
+  mkdir -p "$HOME"
+  fast_forward_failure_stops_the_run
+}
+
 stops_when_a_section_cannot_be_checked() {
   differing
   STUB_BREW_INSTALLED_FAILS=1 run_as

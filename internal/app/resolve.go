@@ -171,13 +171,6 @@ func (r *Run) printNothingChosen() {
 // and changes none of the user's setup.
 type connection int
 
-func pulledCommitsPhrase(n int) string {
-	if n == 1 {
-		return "1 commit"
-	}
-	return fmt.Sprintf("%d commits", n)
-}
-
 const (
 	newConnection connection = iota
 	existingConnection
@@ -467,7 +460,7 @@ func (r *Run) updateCheckout(conn connection) error {
 		if len(pulled) > 0 {
 			r.useMovedCheckout()
 			if conn != readOnlyConnection {
-				line := fmt.Sprintf("Pulled %s from %s", pulledCommitsPhrase(len(pulled)), r.stateRepoName())
+				line := fmt.Sprintf("Pulled %s from %s", plural(len(pulled), "commit"), r.stateRepoName())
 				r.println("\n" + line + ":")
 				for _, summary := range pulled {
 					r.println("  " + summary)
