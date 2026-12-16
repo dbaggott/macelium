@@ -657,7 +657,8 @@ test_resolve_shows_a_change_of_mode_alone() {
 # counts; its screen shows what that side changed, in a gutter, cut
 # short when long, and d shows it all, then the choices again.
 test_resolve_shows_what_the_side_that_changed_a_file_changed() {
-  make_state macelium.conf $'contract 1\n'
+  make_state macelium.conf $'contract 1\n' dot_zshrc.tmpl x
+  export STUB_CHEZMOI_SOURCES=$'.zshrc\tdot_zshrc.tmpl'
   export STUB_CHEZMOI_STATUS=$'MM .zshrc\n M .vimrc\n'
   echo mine >"$HOME/.zshrc"
   synced .zshrc $'rendered from the source\n'

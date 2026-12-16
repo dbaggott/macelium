@@ -160,9 +160,8 @@ func (c *Component) compareSides(env *component.Env, it component.Item) bool {
 	if !ok {
 		return false
 	}
-	both := repoHash != syncrecord.Contents(entry.Hash)
-	c.both[it.Target] = both
-	if !both {
+	c.repo[it.Target] = sinceSync(repoHash, entry)
+	if c.repo[it.Target] != repoChanged {
 		return false
 	}
 	base, remove, ok := c.baseFile(env, it.Target, it.Source)

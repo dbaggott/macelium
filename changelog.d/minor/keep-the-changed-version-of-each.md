@@ -1,2 +1,0 @@
-* When some files changed on this Mac and others in the state repo, `resolve` and `setup` offer one answer that keeps the changed version of each: `Keep the changed version of each: update 1 in <repo>, 1 on this Mac`.
-* A file that only one side changed shows that change, under `Changed on this Mac` or `Changed in <repo>`, with `+` for the lines that side added. An edit made on this Mac used to show its new lines as `-`.

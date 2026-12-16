@@ -1,0 +1,4 @@
+* When some files changed on this Mac and others in the state repo, `resolve` and `setup` offer one answer for both: `Update each from the side that changed: 1 in <repo>, 1 on this Mac`.
+* Fewer answers for a whole group of things that differ. Files changed only in the state repo offer to update this Mac, and those changed only on this Mac to update either side. Ignoring them all, or keeping them all on this Mac only, is gone: `Decide each` still has both. A file edited on both sides is always asked about on its own.
+* A file that only one side changed shows that change, under `Changed on this Mac` or `Changed in <repo>`, with `+` for the lines that side added. An edit made on this Mac used to show its new lines as `-`.
+* An answer that covers only some of a group ends with `then ask about the other 1`, in place of `and go through the other 1`.

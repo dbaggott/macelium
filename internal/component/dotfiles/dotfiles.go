@@ -40,7 +40,7 @@ type Component struct {
 	// edited on both sides, and the sides of those that can be compared
 	// (Sides).
 	record *syncrecord.Record
-	both   map[string]bool
+	repo   map[string]repoState
 	sides  map[string]Sides
 	// The targets on this Mac never synced, which differ from the state repo's.
 	unwritten map[string]bool
@@ -247,7 +247,7 @@ func SourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diffs, c.appTargets = false, nil, false
-	c.record, c.both, c.sides = syncrecord.New(), map[string]bool{}, map[string]Sides{}
+	c.record, c.repo, c.sides = syncrecord.New(), map[string]repoState{}, map[string]Sides{}
 	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
 	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
 	c.snapshot, c.dropped = map[string]string{}, map[string]Dropped{}
@@ -341,6 +341,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 				}
 				ignore(f, &here, &there)
 				here.RepoEdited = f.Status == " M" || (f.Status == "MM" || f.Status == "DA") && c.bothSides(target)
+				here.RepoAsSynced = f.Status == "MM" && c.repoAsSynced(target, it.Source)
 				// Removing from the state repo a file deleted here by hand loses what
 				// changed there since, so it is asked about alone, saying so.
 				if f.Status == "DA" && there.CanRemove && here.RepoEdited {

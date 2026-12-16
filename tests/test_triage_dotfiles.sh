@@ -149,6 +149,8 @@ test_triage_dotfiles_counts_the_changes_of_the_side_that_changed() {
   dotfile .config/app/plain dot_config/app/plain $'one\ntwo\n' $'one\nTWO\n'
   synced .config/app/plain 'never committed'
   export STUB_CHEZMOI_STATUS=$'MM .zshrc\n M .vimrc\nMD .gone\nMM .config/app/plain\n'
+  echo x >"$state/home/dot_zshrc.tmpl"
+  STUB_CHEZMOI_SOURCES+=$'\n.zshrc\tdot_zshrc.tmpl'
   echo mine | tee "$HOME/.zshrc" >"$HOME/.gone"
   synced .zshrc $'rendered from the source\n'
   synced .gone x

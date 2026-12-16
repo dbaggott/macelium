@@ -476,10 +476,7 @@ func (r *Run) askPattern(items []component.Item) ([]component.Decision, bool) {
 		}
 	}
 	if adds > 0 {
-		label := "Add " + what(adds) + " to " + r.stateRepoName()
-		if adds < len(items) {
-			label += fmt.Sprintf(", and go through the other %d", len(items)-adds)
-		}
+		label := "Add " + what(adds) + " to " + r.stateRepoName() + reconcile.TheRest(adds, len(items))
 		menu.Choices = append(menu.Choices, r.choice(label, 'm'))
 	}
 	if slices.ContainsFunc(items, func(item component.Item) bool { _, ok := reconcile.Pick(item, 'i'); return ok }) {

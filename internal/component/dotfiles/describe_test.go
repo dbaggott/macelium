@@ -1,6 +1,8 @@
 package dotfiles
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -76,7 +78,7 @@ esac`)
 	for _, rel := range []string{".same", ".both", ".deleted", ".changed"} {
 		record.Set("/home/"+rel, syncrecord.Entry{Commit: "c", Hash: "644:" + syncrecord.Of([]byte("written\n"))})
 	}
-	c := &Component{record: record, both: map[string]bool{}}
+	c := &Component{record: record, repo: map[string]repoState{}}
 	for _, tc := range []struct{ line, name, status string }{
 		{" M .a", "~/.a", "changed in dotstate"},
 		{"MM .same", "~/.same", "edited on this Mac"},
@@ -97,5 +99,38 @@ esac`)
 	}
 	if gotName, gotStatus, _ := c.Describe(env, staleConfig("/repo")); gotName != "chezmoi's config" || gotStatus != "from an older config template" {
 		t.Errorf("the stale config: got %q, %q", gotName, gotStatus)
+	}
+}
+
+// Only a file whose mode the record and the source's name agree on has an
+// unchanged source.
+func TestWhetherASourcesModeIsAsSynced(t *testing.T) {
+	dir := t.TempDir()
+	for _, tt := range []struct {
+		source, mode string
+		want         bool
+	}{
+		{"dot_f", "644", true},
+		{"executable_f", "644", false},
+		{"f", "755", false},
+		{"executable_f.tmpl", "755", true},
+		{"private_executable_dot_f", "700", true},
+		{"private_f", "644", false},
+		{"readonly_f", "444", true},
+		{"my_executable_f", "644", true},
+		{"f_gone", "", false},
+	} {
+		source := filepath.Join(dir, tt.source)
+		if tt.mode != "" {
+			if err := os.WriteFile(source, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := modeAsSynced(source, syncrecord.Entry{Hash: tt.mode + ":x"}); got != tt.want {
+			t.Errorf("%s synced at %s: %v, want %v", tt.source, tt.mode, got, tt.want)
+		}
+	}
+	if modeAsSynced(filepath.Join(dir, "dot_f"), syncrecord.Entry{Hash: "symlink:x"}) {
+		t.Error("a symlink's mode is as synced")
 	}
 }

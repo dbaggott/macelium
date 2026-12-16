@@ -41,7 +41,7 @@ var groupKeys = map[Group]struct {
 	OnlyMac:   {each: "mlu", all: "ml"},
 	ByHand:    {each: "mli", all: "mli"},
 	OnlyRepo:  {each: "rim", all: "ri"},
-	Different: {each: "rml", all: "krmli", startsSkip: true},
+	Different: {each: "rml", all: "krm", startsSkip: true},
 	Jobs:      {each: "r", all: "r"},
 }
 
@@ -106,7 +106,9 @@ func Pick(item component.Item, key byte) (component.Decision, bool) {
 // Covers returns what the group's answer under key decides for an item, or
 // false for one it leaves to be asked about. Saving in the state repo leaves
 // out an item whose saving removes something there, and keeping on this Mac
-// only leaves out a file, where that can mean moving lines out of it.
+// only leaves out a file, where that can mean moving lines out of it. A file
+// edited on this Mac is left out unless the state repo's is known to be as last
+// synced, since either side's version could lose the other's edits.
 func Covers(item component.Item, key byte) (component.Decision, bool) {
 	if key == Changed {
 		side, ok := changedSide(item)
@@ -114,6 +116,9 @@ func Covers(item component.Item, key byte) (component.Decision, bool) {
 			return component.Decision{}, false
 		}
 		key = side
+	}
+	if c := item.Compared; key != skip && GroupOf(item) == Different && c.Mac.Edited && !c.Mac.RepoAsSynced {
+		return component.Decision{}, false
 	}
 	d, ok := Pick(item, key)
 	return d, ok && (key != 'm' || !item.AdoptAlone) && (key != 'l' || !isFile(item))
@@ -124,13 +129,14 @@ func Covers(item component.Item, key byte) (component.Decision, bool) {
 // it isn't known.
 func changedSide(item component.Item) (byte, bool) {
 	c := item.Compared
-	if c == nil || c.Mac == nil || c.Mac.Edited == c.Mac.RepoEdited {
-		return 0, false
-	}
-	if c.Mac.Edited {
+	switch {
+	case c == nil || c.Mac == nil:
+	case c.Mac.Edited && c.Mac.RepoAsSynced:
 		return 'm', true
+	case !c.Mac.Edited && c.Mac.RepoEdited:
+		return 'r', true
 	}
-	return 'r', true
+	return 0, false
 }
 
 // SidesKept counts the items whose state repo's version the group's answer
@@ -160,14 +166,15 @@ func Mergeable(items []component.Item) int {
 }
 
 // GroupAnswers returns the letters of the answers for the whole group that
-// cover any of items. Changed is one when the items' changes go both ways, in
-// place of updating the state repo, which would leave out those it changed.
+// cover any of items. Changed stands in for updating either side when the
+// items' changes go both ways, and the state repo isn't updated over its own
+// changes.
 func (g Group) GroupAnswers(items []component.Item) []byte {
 	var keys []byte
 	inRepo, onMac := SidesKept(items)
 	bothWays := inRepo > 0 && onMac > 0
 	for _, key := range []byte(groupKeys[g].all) {
-		if key == Changed && !bothWays || key == 'm' && bothWays {
+		if g == Different && (bothWays != (key == Changed) || key == 'm' && onMac > 0) {
 			continue
 		}
 		if slices.ContainsFunc(items, func(item component.Item) bool { _, ok := Covers(item, key); return ok }) {
@@ -248,23 +255,23 @@ func (g Group) GroupLabel(key byte, repo string, n, total int, supply string) st
 	default:
 		label = "Update " + what + " on this Mac from " + repo
 	}
-	return label + theRest(n, total)
+	return label + TheRest(n, total)
 }
 
 // ChangedLabel is the words of the group's answer Changed, for total items of
 // which it updates inRepo in the state repo and onMac on this Mac.
 func ChangedLabel(repo string, inRepo, onMac, total int) string {
-	return "Keep the changed version of each: update " + strconv.Itoa(inRepo) + " in " + repo + ", " +
-		strconv.Itoa(onMac) + " on this Mac" + theRest(inRepo+onMac, total)
+	return "Update each from the side that changed: " + strconv.Itoa(inRepo) + " in " + repo + ", " +
+		strconv.Itoa(onMac) + " on this Mac" + TheRest(inRepo+onMac, total)
 }
 
-// theRest ends the words of an answer for n of total items with what happens
+// TheRest ends the words of an answer for n of total items with what happens
 // to the others.
-func theRest(n, total int) string {
+func TheRest(n, total int) string {
 	if n == total {
 		return ""
 	}
-	return ", and go through the other " + strconv.Itoa(total-n)
+	return ", then ask about the other " + strconv.Itoa(total-n)
 }
 
 // RowAnswer is an answer in a group's list: its letter, its words in the

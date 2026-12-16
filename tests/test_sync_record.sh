@@ -163,7 +163,7 @@ test_sync_record_is_not_written_before_the_go_ahead() {
   before=$(cat "$(record_file)")
   run diff
   assert_status 2
-  run_tty r n -- "$tool" resolve
+  run_tty k n -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "No changes made."
   [[ $(cat "$(record_file)") == "$before" ]] || fail "the record changed: $(cat "$(record_file)")"

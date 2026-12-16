@@ -28,14 +28,12 @@ func TestAGroupsAnswersSayWhatTheyDecide(t *testing.T) {
 		{OnlyRepo, 'i', Installs, "Ignore both on this Mac", "Ignore all 5 on this Mac", "Ignore 3 on this Mac"},
 		{Different, 'r', AddsToMac, "Update both on this Mac from macelium-state", "Update all 5 on this Mac from macelium-state", "Update 3 on this Mac from macelium-state"},
 		{Different, 'm', UpdatesMac, "Update both in macelium-state from this Mac", "Update all 5 in macelium-state from this Mac", "Update 3 in macelium-state from this Mac"},
-		{Different, 'l', UpdatesMac, "Keep both on this Mac only", "Keep all 5 on this Mac only", "Keep 3 on this Mac only"},
-		{Different, 'i', AddsToMac, "Ignore both on this Mac", "Ignore all 5 on this Mac", "Ignore 3 on this Mac"},
 		{Jobs, 'r', UpdatesMac, "Run both", "Run all 5", "Run 3"},
 	} {
 		for _, of := range []struct {
 			n, total int
 			want     string
-		}{{2, 2, tt.both}, {5, 5, tt.all}, {3, 5, tt.some + ", and go through the other 2"}} {
+		}{{2, 2, tt.both}, {5, 5, tt.all}, {3, 5, tt.some + ", then ask about the other 2"}} {
 			if got := tt.g.GroupLabel(tt.key, "macelium-state", of.n, of.total, tt.supply); got != of.want {
 				t.Errorf("%q, want %q", got, of.want)
 			}
@@ -114,8 +112,8 @@ func TestEachItemIsInOneGroupWithTheAnswersItAllows(t *testing.T) {
 		{"an app installed by hand", compared(unlisted, with(func(e *component.Entry) { e.ByHand, e.Stays = true, true }), nil), ByHand, "smli", 'm', "mli"},
 		{"a missing package", compared(pkg, nil, listed), OnlyRepo, "srim", 'r', "ri"},
 		{"a listed app installed by hand", compared(pkg, &component.Entry{ByHand: true, Stays: true, Drifted: true, Ignore: ignore}, listed), OnlyRepo, "srim", 'r', "ri"},
-		{"a setting", compared(setting, &here, differs), Different, "srml", 's', "rml"},
-		{"a file", compared(component.Item{Kind: component.Modified, Target: "/home/.zshrc", LocalFile: "~/.zshrc.local"}, &here, &component.Entry{Value: "2", Ignore: ignore}), Different, "srml", 's', "rmi"},
+		{"a setting", compared(setting, &here, differs), Different, "srml", 's', "rm"},
+		{"a file", compared(component.Item{Kind: component.Modified, Target: "/home/.zshrc", LocalFile: "~/.zshrc.local"}, &here, &component.Entry{Value: "2", Ignore: ignore}), Different, "srml", 's', "rm"},
 		{"a service not started", compared(pkg, &component.Entry{Drifted: true, Stays: true}, listed), Different, "sr", 's', "r"},
 		{"one saved for this Mac only", compared(setting, with(func(e *component.Entry) { e.Exception = &component.Exception{As: component.AsLocal, Value: "3"} }), differs), Alone, "", 0, ""},
 		{"one to ask about alone", compared(alone, &here, nil), Alone, "", 0, ""},
@@ -141,19 +139,21 @@ func TestEachItemIsInOneGroupWithTheAnswersItAllows(t *testing.T) {
 func TestKeepingTheChangedVersionOfEachFile(t *testing.T) {
 	file := func(mac, repo bool) component.Item {
 		return compared(component.Item{Kind: component.Modified, Target: "/home/.f"},
-			&component.Entry{Value: "1", Edited: mac, RepoEdited: repo, CanShare: mac}, &component.Entry{Value: "2", Ignore: component.Ignored{Key: "x"}})
+			&component.Entry{Value: "1", Edited: mac, RepoEdited: repo, RepoAsSynced: mac && !repo, CanShare: mac}, &component.Entry{Value: "2", Ignore: component.Ignored{Key: "x"}})
 	}
 	here, there, both, unknown := file(true, false), file(false, true), file(true, true), file(false, false)
+	unsure := compared(component.Item{Kind: component.Modified, Target: "/home/.f"}, &component.Entry{Value: "1", Edited: true, CanShare: true}, &component.Entry{Value: "2"})
 	for _, tt := range []struct {
 		name  string
 		items []component.Item
 		keys  string
 	}{
-		{"one each way", []component.Item{here, there}, "kri"},
-		{"one each way, and others", []component.Item{here, there, both, unknown}, "kri"},
-		{"all edited here", []component.Item{here, here}, "rmi"},
-		{"all changed in the state repo", []component.Item{there, there}, "ri"},
-		{"none changed there alone", []component.Item{here, both}, "rmi"},
+		{"one each way", []component.Item{here, there}, "k"},
+		{"one each way, and others", []component.Item{here, there, both, unknown}, "k"},
+		{"all edited here", []component.Item{here, here}, "rm"},
+		{"all changed in the state repo", []component.Item{there, there}, "r"},
+		{"none changed there alone", []component.Item{here, both}, "rm"},
+		{"all edited on both sides", []component.Item{both, both}, ""},
 	} {
 		if got := Different.GroupAnswers(tt.items); string(got) != tt.keys {
 			t.Errorf("%s: the group answers %q, want %q", tt.name, got, tt.keys)
@@ -162,16 +162,19 @@ func TestKeepingTheChangedVersionOfEachFile(t *testing.T) {
 	for _, tt := range []struct {
 		item component.Item
 		key  byte
-	}{{here, 'm'}, {there, 'r'}, {both, 0}, {unknown, 0}} {
+	}{{here, 'm'}, {there, 'r'}, {both, 0}, {unknown, 0}, {unsure, 0}} {
 		d, ok := Covers(tt.item, Changed)
 		if ok != (tt.key != 0) || ok && Key(d) != tt.key {
 			t.Errorf("%+v: decides %+v, %v, want %q", tt.item.Compared.Mac, d.Outcome, ok, tt.key)
 		}
 	}
-	if got, want := ChangedLabel("state", 2, 1, 3), "Keep the changed version of each: update 2 in state, 1 on this Mac"; got != want {
+	if d, ok := Covers(both, skip); !ok || !d.Undecided() {
+		t.Error("skipping the group asks about a file edited on both sides")
+	}
+	if got, want := ChangedLabel("state", 2, 1, 3), "Update each from the side that changed: 2 in state, 1 on this Mac"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
-	if got, want := ChangedLabel("state", 2, 1, 4), "Keep the changed version of each: update 2 in state, 1 on this Mac, and go through the other 1"; got != want {
+	if got, want := ChangedLabel("state", 2, 1, 4), "Update each from the side that changed: 2 in state, 1 on this Mac, then ask about the other 1"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 }

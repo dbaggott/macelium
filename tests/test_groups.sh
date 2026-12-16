@@ -118,7 +118,7 @@ locks_maceliums_row() {
   # s, l and u do nothing to its row, the third.
   run_as e sjsjslu s s s s s y y
   assert_status 0
-  assert_contains "$out" "Keep 2 on this Mac only, and go through the other 1  l"
+  assert_contains "$out" "Keep 2 on this Mac only, then ask about the other 1  l"
   assert_contains <(published) 'brew "dbaggott/tap/macelium"'
 }
 test_groups_maceliums_own_row_is_always_shared() { in_both locks_maceliums_row; }
@@ -217,11 +217,11 @@ ignores_every_file() {
   edited_files
   local head before
   head=$(git -C "$state" rev-parse HEAD) before=$(cat "$HOME/.a" "$HOME/.b")
-  run_as i y
+  run_as e i i y
   assert_status 0
-  assert_order "$out" "Different on this Mac (2)" "⚠ edited on both sides" "Update both on this Mac from state  r" "Update both in state from this Mac  m" \
-    "Ignore both on this Mac  i" "Decide each (1 can be merged)  e" "Skip for now  s" "── Ready to apply" "Ignore on this Mac"
-  assert_not_contains "$out" "Keep both"
+  assert_order "$out" "Different on this Mac (2)" "⚠ edited on both sides" "Decide each (1 can be merged)  e" "Skip for now  s" "── Ready to apply" "Ignore on this Mac"
+  assert_not_contains "$out" "Update both"
+  assert_not_contains "$out" "Ignore both"
   assert_not_contains "$out" "loses edits"
   [[ $(sort "$(record)" | cut -f 1) == $'file:.a\nfile:.b' ]] || fail "ignored: $(cat "$(record)")"
   [[ $(cat "$HOME/.a" "$HOME/.b") == "$before" && $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "a file changed"
@@ -229,10 +229,10 @@ ignores_every_file() {
   rm "$(record)"
   run_as e b s n
   assert_order "$out" "✔ Decide each (1 can be merged)" "── 1 of 2 · ~/.a" "✔ Merge both" "── 2 of 2 · ~/.b" "── Ready to apply" "Merge both"
-  run_as r n
+  run_as e r r n
   assert_order "$out" "── Ready to apply" "Update this Mac from state" "    ~/.a ⚠ loses edits on this Mac"
 }
-test_groups_one_answer_ignores_every_file_that_differs() { in_both ignores_every_file; }
+test_groups_files_edited_on_both_sides_have_no_answer_for_all() { in_both ignores_every_file; }
 
 keeps_every_setting() {
   make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac one int 1\nsetting com.example.mac two int 1\n'
@@ -241,12 +241,13 @@ keeps_every_setting() {
   export STUB_DEFAULTS_DIR=$sandbox/defaults
   local head
   head=$(git -C "$state" rev-parse HEAD)
-  run_as l y
+  run_as e ljl y
   assert_status 0
-  assert_order "$out" "Different on this Mac (2)" "Keep both on this Mac only  l" "Decide each  e" "── Ready to apply" "Keep on this Mac only"
+  assert_order "$out" "Different on this Mac (2)" "Update both on this Mac from state  r" "Update both in state from this Mac  m" "Decide each  e" "── Ready to apply" "Keep on this Mac only"
   assert_not_contains "$out" "can be merged"
+  assert_not_contains "$out" "Keep both"
   [[ $(cat "$HOME/.config/macelium/macos.local.sh") == $'setting com.example.mac one int 5\nsetting com.example.mac two int 6' ]] ||
     fail "macos.local.sh: $(cat "$HOME/.config/macelium/macos.local.sh")"
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && -z $(git -C "$state" status --porcelain) ]] || fail "the state repo changed"
 }
-test_groups_one_answer_keeps_every_setting_on_this_mac_only() { in_both keeps_every_setting; }
+test_groups_keep_settings_on_this_mac_only_one_by_one() { in_both keeps_every_setting; }

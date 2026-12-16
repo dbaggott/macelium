@@ -40,7 +40,9 @@ type Entry struct {
 	ByHand bool
 	// Edited is a value with edits of the operator's own, which replacing it
 	// loses. RepoEdited is whether the state repo's has edits this Mac's lacks.
-	Edited, RepoEdited bool
+	// RepoAsSynced is whether the state repo's is known to be as last synced, so
+	// that with neither, it isn't known.
+	Edited, RepoEdited, RepoAsSynced bool
 	// Copy is an app of the item's that this Mac has from elsewhere, though not
 	// the item itself, and that stays when the item's declaration goes.
 	Copy bool
