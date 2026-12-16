@@ -1367,10 +1367,11 @@ func wrapNames(names []string, width int) []string {
 // both sides, or is "". Edits in the state repo go unmentioned: its history
 // keeps them.
 func (s *Session) loses(d component.Decision) string {
-	if d.Outcome != reconcile.Follow || d.Compared.Mac == nil || d.Compared.Mac.Changed != component.ChangedBoth {
+	c := d.Compared
+	if c == nil || !slices.Contains(c.Costs(d.Outcome.Repo, d.Outcome.Mac), component.CostMacEdits) || c.Mac.Changed != component.ChangedBoth {
 		return ""
 	}
-	return "loses edits on this Mac"
+	return string(component.CostMacEdits)
 }
 
 // grouped returns each of the go-ahead summary's headings with its decisions.

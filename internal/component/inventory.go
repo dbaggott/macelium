@@ -66,11 +66,10 @@ const (
 	ChangedHereAtLeast Changed = "on this Mac at least"
 )
 
-// Here reports whether this Mac's version has edits that replacing it loses.
+// Here reports whether this Mac changed the item, by deleting it too.
 func (c Changed) Here() bool { return c == ChangedHere || c == ChangedBoth || c == ChangedHereAtLeast }
 
-// InRepo reports whether the state repo's version is known to have edits that
-// replacing it loses.
+// InRepo reports whether the state repo is known to have changed the item.
 func (c Changed) InRepo() bool { return c == ChangedInRepo || c == ChangedBoth }
 
 // Inventory is what one side has.

@@ -127,6 +127,16 @@ test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write
   assert_not_contains "$out" "Keep on this Mac only"
 }
 
+test_triage_dotfiles_warns_when_removing_a_file_edited_here_loses_the_edits() {
+  make_state macelium.conf $'contract 1\n'
+  echo mine >"$HOME/.old"
+  synced .old x
+  export STUB_CHEZMOI_STATUS=$'MD .old\n'
+  run_tty r n -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── Ready to apply" "Remove from this Mac" "    ~/.old ⚠ loses edits on this Mac"
+}
+
 # An edit made here that can't go to the state repo is still this Mac's change,
 # which no answer for the group undoes when the state repo changed another file.
 test_triage_dotfiles_asks_about_an_edit_that_cannot_be_shared() {

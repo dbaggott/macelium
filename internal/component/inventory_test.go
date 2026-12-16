@@ -91,6 +91,7 @@ func TestCompareAllowsOnlyWhatCanBeDoneAndSaysItsCost(t *testing.T) {
 			[]string{follow + takeOver, removeIgnore}},
 		{"a file edited on both sides", &Entry{Value: "2", Changed: ChangedBoth, CanShare: true, CanMerge: true}, &Entry{Value: "1"},
 			[]string{follow + " [loses edits on this Mac]", share + " [loses edits in the state repo]", "merged/follow the repo"}},
+		{"a file deleted here and changed in the repo", &Entry{Absent: true, Changed: ChangedBoth}, &Entry{Value: "1", CanRemove: true}, []string{follow, remove}},
 		{"a file the repo deletes", &Entry{Value: "2", Changed: ChangedHereAtLeast, Stays: true}, &Entry{Deletes: true},
 			[]string{follow + " [removes it from this Mac loses edits on this Mac]"}},
 		{"a drifted local value", &Entry{Value: "3", CanShare: true, CanKeep: true, Stays: true, Exception: local}, &Entry{Value: "1"},
