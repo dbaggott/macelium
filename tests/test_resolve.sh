@@ -343,9 +343,9 @@ test_resolve_for_a_newer_local_contract_offers_only_the_upgrade_and_fetches_noth
 test_resolve_for_a_newer_pulled_contract_offers_only_the_upgrade_again() {
   make_outdated_self
   push_newer_manifest
-  run_tty "$down" y --after "is written to contract 4" '' -- "$tool" resolve
+  run_tty "$down" --after "is written to contract 4" '' -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "✔ Proceed without upgrading" "Pull them now?" "is written to contract 4" "Upgrade macelium" "Exit"
+  assert_order "$out" "✔ Proceed without upgrading" "Pulled 1 commit from state:" "is written to contract 4" "Upgrade macelium" "Exit"
   assert_order "$(resolve_log_path)" "Answer: Proceed without upgrading" "Answer: Upgrade macelium, then proceed"
   local n
   n=$(grep -cxF "brew outdated --json=v2 dbaggott/tap/macelium" "$STUB_LOG")

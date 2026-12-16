@@ -1,7 +1,6 @@
 package repo
 
 import (
-	"errors"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -19,8 +18,7 @@ func git(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// A clone one commit behind its upstream: the item, and the offer to pull
-// it.
+// A clone behind its upstream: the item and the commits Update pulls.
 func TestBehindItemsCarryEveryFieldAndUpdatePullsThem(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	upstream, clone := filepath.Join(dir, "upstream"), filepath.Join(dir, "clone")
@@ -42,22 +40,16 @@ func TestBehindItemsCarryEveryFieldAndUpdatePullsThem(t *testing.T) {
 	if got := c.Summary(); got != " Behind origin/main by 1 commit." {
 		t.Errorf("summary %q", got)
 	}
-	if changed, err := c.Update(&componenttest.Executor{}, env, true); changed || !errors.Is(err, component.ErrDeclined) {
-		t.Errorf("declined: changed %v, err %v", changed, err)
+	pulled, err := c.Update(env)
+	if len(pulled) != 1 || pulled[0] != "second" || err != nil || c.Behind() {
+		t.Errorf("update: pulled %q, err %v, still behind %v", pulled, err, c.Behind())
 	}
-	x := &componenttest.Executor{Answer: true}
-	changed, err := c.Update(x, env, true)
-	if !changed || err != nil || c.Behind() {
-		t.Errorf("update: changed %v, err %v, still behind %v\n%s", changed, err, c.Behind(), x.Output.String())
-	}
-	if len(x.Asked) != 1 || x.Asked[0] != "Pull them now?" {
-		t.Errorf("asked %q", x.Asked)
-	}
-	// Without asking, as diff brings the checkout up to date.
+	// The same update path is quiet for diff, which reports no pull summary.
 	git(t, upstream, "commit", "-q", "--allow-empty", "-m", "third")
+	git(t, upstream, "commit", "-q", "--allow-empty", "-m", "fourth")
 	c.Check(env, false)
-	quiet := &componenttest.Executor{}
-	if changed, err := c.Update(quiet, env, false); !changed || err != nil || c.Behind() || len(quiet.Asked) > 0 || quiet.Output.Len() > 0 {
-		t.Errorf("unasked: changed %v, err %v, still behind %v, asked %q\n%s", changed, err, c.Behind(), quiet.Asked, quiet.Output.String())
+	pulled, err = c.Update(env)
+	if len(pulled) != 2 || pulled[0] != "fourth" || pulled[1] != "third" || err != nil || c.Behind() {
+		t.Errorf("second update: pulled %q, err %v, still behind %v", pulled, err, c.Behind())
 	}
 }

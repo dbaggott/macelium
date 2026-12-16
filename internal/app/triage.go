@@ -13,7 +13,7 @@ import (
 // decisions, and works out the steps.
 
 // triageItems returns the items resolve triages, in registry order: all
-// but the commits the checkout lacks, which resolve offers to pull first, and
+// but the commits the checkout lacks, which resolve pulls first, and
 // the upgrades, which run as part of brew bundle.
 func (s *Session) triageItems() []component.Item {
 	var items []component.Item

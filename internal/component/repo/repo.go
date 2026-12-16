@@ -130,23 +130,16 @@ func (c *Component) Summary() string {
 func (c *Component) Behind() bool { return len(c.behind.Items) > 0 }
 
 // Update fast-forwards the checkout to its upstream, as the last check
-// fetched it, when it is behind, then checks it again: with ask, once the
-// operator agrees.
-func (c *Component) Update(x component.Executor, env *component.Env, ask bool) (bool, error) {
+// fetched it, when it is behind, then checks it again.
+func (c *Component) Update(env *component.Env) ([]string, error) {
 	if !c.Behind() {
-		return false, nil
+		return nil, nil
 	}
-	if ask {
-		fmt.Fprintf(x.Out(), "\n%s has %s this Mac doesn't have yet:\n", env.RepoName, commitsPhrase(len(c.behind.Items)))
-		fmt.Fprintln(x.Out(), component.Indent(strings.Join(component.Summaries(c.behind.Items), "\n")))
-		if !x.Confirm("Pull them now?", true) {
-			return false, component.ErrDeclined
-		}
-	}
+	pulled := component.Summaries(c.behind.Items)
 	if err := c.FastForward(env); err != nil {
-		return false, err
+		return nil, err
 	}
-	return true, nil
+	return pulled, nil
 }
 
 // FastForward brings the checkout to its upstream, as the last check fetched

@@ -171,6 +171,13 @@ func (r *Run) printNothingChosen() {
 // and changes none of the user's setup.
 type connection int
 
+func pulledCommitsPhrase(n int) string {
+	if n == 1 {
+		return "1 commit"
+	}
+	return fmt.Sprintf("%d commits", n)
+}
+
 const (
 	newConnection connection = iota
 	existingConnection
@@ -181,7 +188,8 @@ const (
 // state repo. It reaches the repo, signing in to GitHub when pushing needs
 // that and the connection is new, settles the changes never committed,
 // connects this Mac when the connection is new, settles the commits never
-// pushed and pulls those the checkout lacks, and offers to regenerate a stale
+// pushed and pulls those the checkout lacks, listing them on a writable
+// connection, and offers to regenerate a stale
 // chezmoi config. On a read-only connection it only fetches, settles
 // nothing, fast-forwards the checkout where it can, and warns of a stale
 // chezmoi config. Its input is the checkout, and its result that the
@@ -438,10 +446,9 @@ func (s *Session) pushFailure(err error) *stopError {
 	return &stopError{first: "couldn't push to " + s.stateRepoName(), detail: detail}
 }
 
-// updateCheckout offers each Updater's update of the checkout, loading the
-// manifest again after one that changed it. A declined one is a problem, as
-// one that failed is. On a read-only connection it updates the checkout
-// without asking, and one that fails is a warning: the commits stay listed.
+// updateCheckout updates each Updater's checkout, loading the manifest again
+// after one that changed it. On a read-only connection a failed update is a
+// warning: the commits stay listed.
 func (r *Run) updateCheckout(conn connection) error {
 	env := r.env()
 	env.RepoName = r.stateRepoName()
@@ -450,17 +457,23 @@ func (r *Run) updateCheckout(conn connection) error {
 		if !ok {
 			continue
 		}
-		changed, err := u.Update(r.executor(), env, conn != readOnlyConnection)
+		pulled, err := u.Update(env)
 		switch {
 		case err != nil && conn == readOnlyConnection:
 			r.warn("could not bring " + r.stateRepoName() + "'s checkout up to date, so it is compared as it is: " + err.Error())
-		case errors.Is(err, component.ErrDeclined):
-			return &stopError{first: r.stateRepoName() + " has newer commits", fix: "resolve needs them, so that it compares this Mac with the latest."}
 		case err != nil:
 			return &stopError{"couldn't pull " + r.stateRepoName(), err.Error(), "Commit or discard your changes in " + r.repo + "."}
 		}
-		if changed {
+		if len(pulled) > 0 {
 			r.useMovedCheckout()
+			if conn != readOnlyConnection {
+				line := fmt.Sprintf("Pulled %s from %s", pulledCommitsPhrase(len(pulled)), r.stateRepoName())
+				r.println("\n" + line + ":")
+				for _, summary := range pulled {
+					r.println("  " + summary)
+				}
+				r.record(line)
+			}
 		}
 	}
 	return nil
