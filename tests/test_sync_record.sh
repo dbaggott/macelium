@@ -163,7 +163,7 @@ test_sync_record_is_not_written_before_the_go_ahead() {
   before=$(cat "$(record_file)")
   run diff
   assert_status 2
-  run_tty r n -- "$tool" resolve
+  run_tty k n -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "No changes made."
   [[ $(cat "$(record_file)") == "$before" ]] || fail "the record changed: $(cat "$(record_file)")"
@@ -181,6 +181,11 @@ test_sync_record_a_file_deleted_here_keeps_its_entry_and_warns_of_changes_there(
   assert_status 0
   assert_order "$out" "── ~/.tigrc · ⚠ deleted on this Mac; state's copy changed since it was last synced" "Remove from state  m"
   [[ $(entry_of .tigrc) == "$before" ]] || fail "the entry: $(entry_of .tigrc)"
+  # Restoring it loses nothing here.
+  run_tty r n -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── Ready to apply" "Add to this Mac" "    ~/.tigrc"
+  assert_not_contains "$out" "loses edits"
 }
 
 # A removed catalog line is read as not in the catalog: a file it names that

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
@@ -108,53 +109,127 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 	return path.Join("~", item.Summary[3:]), strings.ReplaceAll(label, "{repo}", repo), true
 }
 
-// SideChange returns the one side a target's status says changed since it
+// SideChange returns the one side that changed a target since it
 // was last synced, mac true for this Mac and false for the state
 // repo, and that side's change, from the target's diff. The other side is
 // still as last synced, so the diff between them is that change:
 // as it is for the repo's, and inverted for this Mac's, since chezmoi diff
-// shows what chezmoi apply would do to this Mac. ok is false for a status
-// naming both sides, a file edited on both sides among them, or a script,
-// and for a file never synced, which no side changed since.
+// shows what chezmoi apply would do to this Mac. ok is false unless one side
+// alone is known to have changed it.
 func (c *Component) SideChange(item component.Item, d gitdiff.File) (mac bool, change gitdiff.File, ok bool) {
-	if len(item.Summary) < 2 || c.unwritten[item.Target] {
+	if item.Compared == nil || item.Compared.Mac == nil {
 		return false, gitdiff.File{}, false
 	}
-	switch item.Summary[:2] {
-	case " M", " A", " D":
-		return false, gitdiff.File{Added: d.Added, Removed: d.Removed}, true
-	case "MM":
-		if c.bothSides(item.Target) {
-			return false, gitdiff.File{}, false
-		}
-		fallthrough
-	case "DA":
-		return true, gitdiff.File{Added: d.Removed, Removed: d.Added}, true
+	switch item.Compared.Mac.Changed {
+	case component.ChangedInRepo:
+		return false, d, true
+	case component.ChangedHere:
+		return true, d.Invert(), true
 	}
 	return false, gitdiff.File{}, false
 }
 
-// bothSides reports whether a target's source has changed since the target
-// was last synced: the contents' hash the sync record has differs from what
-// the state repo gives this Mac now. It is false whenever that cannot be told,
-// as for a symlink, which has no contents.
-func (c *Component) bothSides(target string) bool {
-	if both, ok := c.both[target]; ok {
-		return both
+// ChangedBy returns which side a target's chezmoi status says changed it since
+// it was last synced. That doesn't say whether the state repo also changed one
+// edited on this Mac. A target never synced (unwritten) is this Mac's own.
+func ChangedBy(status string, unwritten bool) component.Changed {
+	switch {
+	case status == "":
+		return component.ChangedUnknown
+	case unwritten:
+		return component.ChangedHereAtLeast
+	case status[0] == ' ':
+		return component.ChangedInRepo
+	case status[1] == 'D':
+		return component.ChangedBoth
 	}
-	both := false
-	if entry, ok := c.record.Get(target); ok && syncrecord.Contents(entry.Hash) != "" {
-		both = c.repoChanged(target, entry)
-	}
-	c.both[target] = both
-	return both
+	return component.ChangedHereAtLeast
 }
 
-// repoChanged reports whether the contents the state repo gives this Mac at
-// target now differ from those it was synced with, entry's. chezmoi cat
-// renders the target, which can run a template's commands, so it runs once a
-// target.
-func (c *Component) repoChanged(target string, entry syncrecord.Entry) bool {
-	out, _, status := chezmoi.Cat(target)
-	return status == 0 && hashOf(out) != syncrecord.Contents(entry.Hash)
+// changedHere returns which side changed a target that this Mac changed, by
+// the sync record.
+func (c *Component) changedHere(target, source string) component.Changed {
+	switch {
+	case c.bothSides(target):
+		return component.ChangedBoth
+	case c.repoAsSynced(target, source):
+		return component.ChangedHere
+	}
+	return component.ChangedHereAtLeast
+}
+
+// repoState is what is known of the contents the state repo gives this Mac for
+// a target, against those it was last synced with.
+type repoState int
+
+const (
+	repoUnknown repoState = iota
+	repoSame
+	repoChanged
+)
+
+// sinceSync compares the hash of the contents the state repo gives now with
+// entry's, which can't be told for a symlink, as it has no contents.
+func sinceSync(now string, entry syncrecord.Entry) repoState {
+	switch syncrecord.Contents(entry.Hash) {
+	case "":
+		return repoUnknown
+	case now:
+		return repoSame
+	}
+	return repoChanged
+}
+
+// bothSides reports whether a target's source is known to have changed since
+// the target was last synced.
+func (c *Component) bothSides(target string) bool { return c.repoState(target) == repoChanged }
+
+// repoAsSynced reports whether what the state repo gives this Mac at target,
+// from source, is known to be as it was last synced, contents and mode.
+func (c *Component) repoAsSynced(target, source string) bool {
+	entry, ok := c.record.Get(target)
+	return ok && c.repoState(target) == repoSame && modeAsSynced(source, entry)
+}
+
+// repoState returns a target's repoState. chezmoi cat renders the target,
+// which can run a template's commands, so it runs once a target.
+func (c *Component) repoState(target string) repoState {
+	if state, ok := c.repo[target]; ok {
+		return state
+	}
+	state := repoUnknown
+	if entry, ok := c.record.Get(target); ok && syncrecord.Contents(entry.Hash) != "" {
+		if out, _, status := chezmoi.Cat(target); status == 0 {
+			state = sinceSync(hashOf(out), entry)
+		}
+	}
+	c.repo[target] = state
+	return state
+}
+
+// modeAsSynced reports whether the mode source's name gives its target, by
+// chezmoi's attribute prefixes, is the one entry was synced with, as far as
+// those say. It is false for a source that is no file, whose mode isn't known.
+func modeAsSynced(source string, entry syncrecord.Entry) bool {
+	octal, _, _ := strings.Cut(entry.Hash, ":")
+	mode, err := strconv.ParseUint(octal, 8, 32)
+	if err != nil || !regular(source) {
+		return false
+	}
+	var private, readonly, executable bool
+	for name := filepath.Base(source); ; {
+		prefix, rest, _ := strings.Cut(name, "_")
+		switch prefix {
+		case "private":
+			private = true
+		case "readonly":
+			readonly = true
+		case "executable":
+			executable = true
+		case "modify", "create", "encrypted", "empty":
+		default:
+			return private == (mode&0o077 == 0) && readonly == (mode&0o200 == 0) && executable == (mode&0o100 != 0)
+		}
+		name = rest
+	}
 }

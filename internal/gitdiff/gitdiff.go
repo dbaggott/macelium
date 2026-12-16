@@ -2,6 +2,8 @@
 package gitdiff
 
 import (
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -25,6 +27,58 @@ func (f File) Name() string {
 		return strconv.Quote(f.Path)
 	}
 	return f.Path
+}
+
+// hunkRanges are a hunk header's line ranges, the old version's and the new's.
+var hunkRanges = regexp.MustCompile(`^@@ -(\S+) \+(\S+) @@`)
+
+// Invert returns the diff the other way round, from the new version to the
+// old.
+func (f File) Invert() File {
+	f.Added, f.Removed = f.Removed, f.Added
+	f.New, f.Deleted = f.Deleted, f.New
+	f.Header = slices.Clone(f.Header)
+	for i, line := range f.Header {
+		if mode, ok := strings.CutPrefix(line, "new file mode "); ok {
+			f.Header[i] = "deleted file mode " + mode
+		} else if mode, ok := strings.CutPrefix(line, "deleted file mode "); ok {
+			f.Header[i] = "new file mode " + mode
+		} else if was, ok := strings.CutPrefix(line, "old mode "); ok && i+1 < len(f.Header) {
+			if now, ok := strings.CutPrefix(f.Header[i+1], "new mode "); ok {
+				f.Header[i], f.Header[i+1] = "old mode "+now, "new mode "+was
+			}
+		}
+	}
+	// A change's removed lines come before its added ones, so each run of both
+	// is held until it ends.
+	var lines, removed, added []string
+	var last *[]string
+	flush := func() {
+		lines = append(append(lines, removed...), added...)
+		removed, added, last = nil, nil, nil
+	}
+	for _, line := range f.Lines {
+		switch {
+		case strings.HasPrefix(line, "+"):
+			last = &removed
+			removed = append(removed, "-"+line[1:])
+		case strings.HasPrefix(line, "-"):
+			if len(removed) > 0 {
+				flush()
+			}
+			last = &added
+			added = append(added, "+"+line[1:])
+		case strings.HasPrefix(line, `\`) && last != nil:
+			// It says the line before it has no newline.
+			*last = append(*last, line)
+		default:
+			flush()
+			lines = append(lines, hunkRanges.ReplaceAllString(line, "@@ -$2 +$1 @@"))
+		}
+	}
+	flush()
+	f.Lines = lines
+	return f
 }
 
 // Parse returns each file's part of a diff, in order.

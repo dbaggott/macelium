@@ -62,7 +62,7 @@ func mergeSetup(t *testing.T, mac, repo string) (*Component, *component.Env, com
 	componenttest.Write(t, source, repo)
 	record := syncrecord.New()
 	record.Set(target, syncrecord.Entry{Commit: headOf(t, checkout), Hash: "644:" + hashOf([]byte(synced))})
-	c := &Component{record: record, both: map[string]bool{}, sides: map[string]Sides{}}
+	c := &Component{record: record, repo: map[string]repoState{}, sides: map[string]Sides{}}
 	return c, env, component.Item{Key: "dotfile:~/.plain", Target: target, Source: source}
 }
 

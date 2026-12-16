@@ -654,10 +654,11 @@ test_resolve_shows_a_change_of_mode_alone() {
 }
 
 # A dotfile's line says which side changed and how, in that side's
-# counts; its screen shows its diff with the sides labeled, in a gutter, cut
+# counts; its screen shows what that side changed, in a gutter, cut
 # short when long, and d shows it all, then the choices again.
-test_resolve_shows_a_files_diff_with_its_sides_labeled() {
-  make_state macelium.conf $'contract 1\n'
+test_resolve_shows_what_the_side_that_changed_a_file_changed() {
+  make_state macelium.conf $'contract 1\n' dot_zshrc.tmpl x
+  export STUB_CHEZMOI_SOURCES=$'.zshrc\tdot_zshrc.tmpl'
   export STUB_CHEZMOI_STATUS=$'MM .zshrc\n M .vimrc\n'
   echo mine >"$HOME/.zshrc"
   synced .zshrc $'rendered from the source\n'
@@ -670,18 +671,17 @@ test_resolve_shows_a_files_diff_with_its_sides_labeled() {
   assert_status 0
   assert_order "$out" "2 files differ" "── Files ─" "1.   ~/.zshrc   edited on this Mac   this Mac +40 −1" \
     "2.   ~/.vimrc   changed in state     state +1 −1" \
-    "── 1 of 2 · ~/.zshrc · edited on this Mac" "- only on this Mac   + only in state" "line 1" "export EDITOR=vim" "-line 26" \
-    "… 13 more lines" "Show the whole diff  d" "-line 40" \
-    "── 2 of 2 · ~/.vimrc · changed in state" "+set nonumber" "No changes made."
-  assert_contains "$out" "  │ - only on this Mac   + only in state"
+    "── 1 of 2 · ~/.zshrc · edited on this Mac" "Changed on this Mac" "line 1" "-export EDITOR=vim" "+line 26" \
+    "… 12 more lines" "Show the whole diff  d" "+line 40" \
+    "── 2 of 2 · ~/.vimrc · changed in state" "Changed in state" "-set number" "+set nonumber" "No changes made."
   assert_not_contains "$out" "+++ repo"
   # This Mac's side is yellow and the repo's blue, a pair red-green color
   # blindness keeps apart.
-  assert_contains "$sandbox/typescript" $'\033[33m- only on this Mac\033[0m   \033[94m+ only in state'
-  assert_contains "$sandbox/typescript" $'\033[33m-line 26'
+  assert_contains "$sandbox/typescript" $'\033[94m+set nonumber'
+  assert_contains "$sandbox/typescript" $'\033[33m+line 26'
   # The whole diff scrolls the choices away, so they are asked again below
   # it, with nothing more to show.
-  sed -n '/-line 40/,/── 2 of 2/p' "$out" >"$sandbox/after-diff"
+  sed -n '/+line 40/,/── 2 of 2/p' "$out" >"$sandbox/after-diff"
   assert_contains "$sandbox/after-diff" "Update this Mac from state  r"
   assert_not_contains "$sandbox/after-diff" "Show the whole diff"
   assert_not_contains "$out" "a/.zshrc"

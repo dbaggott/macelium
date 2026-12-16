@@ -174,6 +174,68 @@ test_share_edits_an_edit_shared_leaves_diff_clean_and_a_later_one_shows_as_this_
   grep -qE '~/\.config/app/plain +edited on this Mac' "$out" || fail "the later edit is not this Mac's: $(cat "$out")"
 }
 
+# An edit made here goes to the state repo, one made there comes to this Mac,
+# each shown as that side's change, and a file edited on both sides is asked
+# about.
+test_share_edits_updates_each_from_the_side_that_changed() {
+  mac home/dot_both $'old\n' home/dot_here $'old\n' home/dot_there $'old\n'
+  echo mine >"$HOME/.both"
+  echo mine >"$HOME/.here"
+  from_repo home/dot_both $'theirs\n' home/dot_there $'theirs\n'
+  run_tty e s s s -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── 2 of 3 · ~/.here · edited on this Mac" "Changed on this Mac" "│ -old" "│ +mine" \
+    "── 3 of 3 · ~/.there · changed in state" "Changed in state" "│ -old" "│ +theirs" "No changes made."
+  run_tty k s y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Different on this Mac (3)" "Update each from the side that changed: 1 in state, 1 on this Mac, then" \
+    "Decide each  e" "── ~/.both · ⚠ edited on both sides" "── Ready to apply" "Changes applied"
+  assert_not_contains "$out" "Update 2 in state"
+  [[ $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both") == $'mine\ntheirs\nmine' ]] || fail "this Mac's: $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both")"
+  [[ $(in_repo home/dot_here) == mine && $(in_repo home/dot_there) == theirs && $(in_repo home/dot_both) == theirs ]] ||
+    fail "the sources: $(in_repo home/dot_here) $(in_repo home/dot_there) $(in_repo home/dot_both)"
+}
+
+# A file the state repo removes is its change too.
+test_share_edits_keeps_an_edit_made_here_as_the_state_repo_removes_another_file() {
+  mac home/dot_here $'old\n' home/dot_gone $'old\n'
+  echo mine >"$HOME/.here"
+  git -C "$state" rm -q home/dot_gone
+  from_repo home/.chezmoiremove $'.gone\n'
+  run_tty k y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Different on this Mac (2)" "Update each from the side that changed: 1 in state, 1 on this Mac  k" "Decide each  e" "Changes applied"
+  assert_not_contains "$out" "Update both"
+  [[ $(cat "$HOME/.here") == mine && $(in_repo home/dot_here) == mine && ! -e $HOME/.gone ]] || fail "not each side's change"
+}
+
+# A mode the state repo changed is its change too, and so is one to a file
+# deleted here, so neither is this Mac's change alone.
+test_share_edits_takes_no_side_for_a_file_whose_mode_changed_there() {
+  mac home/dot_here $'old\n' home/dot_mode $'old\n' home/dot_there $'old\n' home/dot_deleted $'old\n'
+  echo mine >"$HOME/.here"
+  echo mine >"$HOME/.mode"
+  rm "$HOME/.deleted"
+  git -C "$state" mv home/dot_mode home/executable_dot_mode
+  from_repo home/dot_there $'theirs\n' home/dot_deleted $'theirs\n'
+  run_tty k s s n -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Update each from the side that changed: 1 in state, 1 on this Mac, then" \
+    "── ~/.mode" "- only on this Mac   + only in state" \
+    "── ~/.deleted" "- only on this Mac   + only in state" "+theirs" "No changes made."
+}
+
+# With every change made here, one answer also undoes them all.
+test_share_edits_undoes_every_edit_made_here() {
+  mac home/dot_one $'old\n' home/dot_two $'old\n'
+  echo mine | tee "$HOME/.one" >"$HOME/.two"
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Update both on this Mac from state  r" "Update both in state from this Mac  m" "Decide each  e" "Skip for now  s" "Changes applied"
+  assert_not_contains "$out" "Ignore both"
+  [[ $(cat "$HOME/.one" "$HOME/.two") == $'old\nold' ]] || fail "not undone: $(cat "$HOME/.one" "$HOME/.two")"
+}
+
 test_share_edits_an_emptied_file_comes_back_empty() {
   mac home/dot_config/app/plain $'shared\n'
   : >"$HOME/.config/app/plain"

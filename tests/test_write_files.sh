@@ -280,7 +280,7 @@ test_write_files_a_run_killed_before_the_files_ends_the_same_when_run_again() {
   assert_file .taken old
   assert_file .merged $'one\n2\n3\n4\n5'
   assert_file .zshrc.local moved=1
-  run_tty r r s r r r r y -- "$tool" resolve
+  run_tty r e r r r r s r r r r y -- "$tool" resolve
   assert_status 0
   diff "$sandbox/uninterrupted" <(home_files) || fail "the files differ"
 }
@@ -564,7 +564,7 @@ test_write_files_reports_a_chezmoi_status_failure_every_file_shares_once() {
   printf '%s\n' '[[ $1 != status ]] || { printf "chezmoi: first line\nsecond line\n" >&2; exit 1; }' >"$sandbox/fails"
   on_push "cp '$sandbox/fails' '$sandbox/on-chezmoi'"
   : >"$STUB_LOG"
-  run_tty m r r r r r y y -- "$tool" resolve
+  run_tty k r y y -- "$tool" resolve
   assert_status 1
   [[ $(grep -c '^second line$' "$out") == 2 && $(grep -c '^  second line$' "$out") == 2 ]] || fail "chezmoi's error, not once per step: $(cat "$out")"
   assert_order "$out" "── Failed (2)" "  chezmoi apply: \`chezmoi status\` exited 1:" "  chezmoi's scripts: \`chezmoi status\` exited 1:" \

@@ -41,11 +41,15 @@ var groupKeys = map[Group]struct {
 	OnlyMac:   {each: "mlu", all: "ml"},
 	ByHand:    {each: "mli", all: "mli"},
 	OnlyRepo:  {each: "rim", all: "ri"},
-	Different: {each: "rml", all: "rmli", startsSkip: true},
+	Different: {each: "rml", all: "krm", startsSkip: true},
 	Jobs:      {each: "r", all: "r"},
 }
 
 const skip = 's'
+
+// Changed is the letter of the group's answer that keeps, of each file only
+// one side changed since the last sync, that side's version.
+const Changed = 'k'
 
 // GroupOf returns an item's group. One that has drifted from what is saved for
 // this Mac only is asked about alone, since neither side's answer is the one
@@ -102,10 +106,60 @@ func Pick(item component.Item, key byte) (component.Decision, bool) {
 // Covers returns what the group's answer under key decides for an item, or
 // false for one it leaves to be asked about. Saving in the state repo leaves
 // out an item whose saving removes something there, and keeping on this Mac
-// only leaves out a file, where that can mean moving lines out of it.
+// only leaves out a file, where that can mean moving lines out of it. A file
+// edited on this Mac is left out unless only this Mac is known to have changed
+// it, since either side's version could lose the other's edits.
 func Covers(item component.Item, key byte) (component.Decision, bool) {
+	if key == Changed {
+		side, ok := changedSide(item)
+		if !ok {
+			return component.Decision{}, false
+		}
+		key = side
+	}
+	if key != skip && GroupOf(item) == Different {
+		switch item.Compared.Mac.Changed {
+		case component.ChangedBoth, component.ChangedHereAtLeast:
+			return component.Decision{}, false
+		}
+	}
 	d, ok := Pick(item, key)
 	return d, ok && (key != 'm' || !item.AdoptAlone) && (key != 'l' || !isFile(item))
+}
+
+// changedSide returns the letter of the answer that keeps the version of the
+// one side that changed an item since the last sync, whether or not the item
+// offers it, or false when both did or it isn't known.
+func changedSide(item component.Item) (byte, bool) {
+	if c := item.Compared; c != nil && c.Mac != nil {
+		switch c.Mac.Changed {
+		case component.ChangedHere:
+			return 'm', true
+		case component.ChangedInRepo:
+			return 'r', true
+		}
+	}
+	return 0, false
+}
+
+// changedBy reports whether changedSide is key for any of items.
+func changedBy(items []component.Item, key byte) bool {
+	return slices.ContainsFunc(items, func(item component.Item) bool { side, ok := changedSide(item); return ok && side == key })
+}
+
+// SidesKept counts the items whose state repo's version the group's answer
+// Changed updates, and those it updates on this Mac.
+func SidesKept(items []component.Item) (inRepo, onMac int) {
+	for _, item := range items {
+		if d, ok := Covers(item, Changed); ok {
+			if Key(d) == 'm' {
+				inRepo++
+			} else {
+				onMac++
+			}
+		}
+	}
+	return inRepo, onMac
 }
 
 // Mergeable counts the items that offer to merge both sides' edits.
@@ -120,10 +174,16 @@ func Mergeable(items []component.Item) int {
 }
 
 // GroupAnswers returns the letters of the answers for the whole group that
-// cover any of items.
+// cover any of items. Changed stands in for updating either side when the
+// items' changes go both ways, and the state repo isn't updated over its own
+// changes.
 func (g Group) GroupAnswers(items []component.Item) []byte {
 	var keys []byte
+	here, there := changedBy(items, 'm'), changedBy(items, 'r')
 	for _, key := range []byte(groupKeys[g].all) {
+		if g == Different && ((here && there) != (key == Changed) || key == 'm' && there) {
+			continue
+		}
 		if slices.ContainsFunc(items, func(item component.Item) bool { _, ok := Covers(item, key); return ok }) {
 			keys = append(keys, key)
 		}
@@ -202,10 +262,30 @@ func (g Group) GroupLabel(key byte, repo string, n, total int, supply string) st
 	default:
 		label = "Update " + what + " on this Mac from " + repo
 	}
-	if n < total {
-		label += ", and go through the other " + strconv.Itoa(total-n)
+	return label + TheRest(n, total)
+}
+
+// ChangedLabel is the words of the group's answer Changed, for total items of
+// which it updates inRepo in the state repo and onMac on this Mac. Either is 0
+// when none of that side's changes can be kept without asking.
+func ChangedLabel(repo string, inRepo, onMac, total int) string {
+	switch {
+	case inRepo == 0:
+		return Different.GroupLabel('r', repo, onMac, total, "")
+	case onMac == 0:
+		return Different.GroupLabel('m', repo, inRepo, total, "")
 	}
-	return label
+	return "Update each from the side that changed: " + strconv.Itoa(inRepo) + " in " + repo + ", " +
+		strconv.Itoa(onMac) + " on this Mac" + TheRest(inRepo+onMac, total)
+}
+
+// TheRest ends the words of an answer for n of total items with what happens
+// to the others.
+func TheRest(n, total int) string {
+	if n == total {
+		return ""
+	}
+	return ", then ask about the other " + strconv.Itoa(total-n)
 }
 
 // RowAnswer is an answer in a group's list: its letter, its words in the

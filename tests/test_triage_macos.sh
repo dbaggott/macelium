@@ -67,7 +67,7 @@ test_triage_macos_adopts_a_section_without_deleting_a_declaration() {
   assert_status 0
   assert_order "$out" "── macOS settings ─" "In state, not on this Mac (2)" "gone: (not set) → x" "Touch ID for sudo: off → on" \
     "Update both on this Mac from state  r" "Ignore both on this Mac  i" "✔ Skip for now" "Different on this Mac (2)" \
-    "Update both on this Mac from state  r" "Update 1 in state from this Mac, and go through the other 1  m" \
+    "Update both on this Mac from state  r" "Update 1 in state from this Mac, then ask about the other 1  m" \
     "── com.example.mac shape" "Update this Mac to flat, from state  r" "Skip for now  s" "── Ready to apply" \
     "Update state from this Mac" "macos: com.example.mac speed: 5 → 2" "✔ Stop, change nothing" "No changes made."
 }
@@ -445,7 +445,7 @@ test_catalog_value_with_the_home_folder_inside_is_not_offered_for_all_macs() {
   export_author
   run_tty m s y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Add 2 to state, and go through the other" "── Folder new Finder windows show"
+  assert_order "$out" "Add 2 to state, then ask about the other" "── Folder new Finder windows show"
   [[ $(last_diff | wc -l | tr -d ' ') == 2 ]] || fail "the commit: $(last_diff)"
   assert_not_contains "$state/macos.sh" NewWindowTargetPath
 }
@@ -469,7 +469,7 @@ test_catalog_finder_target_is_not_offered_for_all_macs_without_its_folder() {
   run_tty m l s y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Finder view: list (macOS default: icons)" "What new Finder windows show: another folder (macOS default: Recents)" \
-    "Add 2 to state, and go through the other" "── 1 of 2 · What new Finder windows show" "Keep on this Mac only  l" "── 2 of 2 · "
+    "Add 2 to state, then ask about the other" "── 1 of 2 · What new Finder windows show" "Keep on this Mac only  l" "── 2 of 2 · "
   assert_not_contains "$out" "    Add to state  m"
   [[ $(last_diff) == $'+setting com.apple.finder ShowPathbar bool true # Show the path bar in Finder\n+setting com.apple.finder FXPreferredViewStyle string Nlsv # Finder view' ]] ||
     fail "the commit: $(last_diff)"
