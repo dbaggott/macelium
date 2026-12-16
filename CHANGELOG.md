@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.2.0 — 2026-12-16
+
+- The state repo's `README.md` now explains how macelium syncs a Mac, the catalog and asking a coding agent for help, with a flow diagram at the repo's root. In a state repo with this README, macelium keeps `README.md` and its diagram up to date, restoring a deleted one, and stops once you edit the README. A README from an earlier macelium, without the hash, is left alone; delete it to get the current one.
+
 ## 3.1.0 — 2026-12-16
 
 * When some files changed on this Mac and others in the state repo, `resolve` and `setup` offer one answer for both: `Update each from the side that changed: 1 in <repo>, 1 on this Mac`.
