@@ -182,6 +182,7 @@ fast_forward_failure_stops_the_run() {
   local head real_git
   head=$(git -C "$state" rev-parse HEAD)
   real_git=$(command -v git)
+  # shellcheck disable=SC2016 # the script expands it
   printf '#!/bin/bash\nreal_git=%q\nif [[ " $* " == *" merge --ff-only "* ]]; then\n  echo "injected fast-forward failure" >&2\n  exit 1\nfi\nexec "$real_git" "$@"\n' "$real_git" >"$sandbox/bin/git"
   chmod +x "$sandbox/bin/git"
   hash -r
