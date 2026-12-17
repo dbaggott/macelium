@@ -17,6 +17,11 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.4.0 — 2026-12-17
+
+- Adds opencode and gh configs to the built-in catalog
+- Adds missing dnbg-plugin configs to the built-in catalog
+
 ## 3.3.0 — 2026-12-16
 
 - `resolve` and `setup` pull newer state repo commits without asking and list the commits they pulled.
