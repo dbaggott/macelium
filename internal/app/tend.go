@@ -49,11 +49,12 @@ const readmeHashMark = "<!-- macelium:readme-hash -->"
 // hash.
 var readmeHashLine = regexp.MustCompile(`(?m)^<!-- macelium:readme-hash(?: ([0-9a-f]{64}))? -->$`)
 
-// readmeImages are the flow images the README shows, by path in the state
-// repo and content.
+// readmeImages are the images the README shows, by path in the state repo and content.
 var readmeImages = []stateFile{
 	{"macelium-flow-dark.png", img.FlowDark},
 	{"macelium-flow-light.png", img.FlowLight},
+	{"macelium-way-dark.png", img.WayDark},
+	{"macelium-way-light.png", img.WayLight},
 }
 
 // generatedDocs are macelium's files, by name in maceliumDir and in
