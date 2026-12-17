@@ -390,12 +390,20 @@ Each app folder can include the files below, each optional. The scripts run with
 
 ### Development
 
-Run `go` and `make` through `mise exec --`, which uses the Go version `.tool-versions` pins:
+macelium builds on macOS with the Go version pinned in [`.tool-versions`](.tool-versions). With mise activated in your shell, it switches Go automatically when you enter the checkout; in a shell where it isn't (agent shells and scripts don't run mise's prompt hook), prefix `go` and `make` with `mise exec --`.
 
-```sh
-mise exec -- make test   # Go tests, then the shell tests
-mise exec -- make lint   # golangci-lint and gofmt
-```
+| Command | What it runs |
+| :--- | :--- |
+| `make gotest` | The Go tests: `go test -race -cover -tags harness ./...`. Some run the real `chezmoi`, so it must be on `PATH`. |
+| `make shelltest` | Builds `macelium` and the test build (`make harness`), then runs every shell test in `tests/`; some use the real `chezmoi` and `mise`. |
+| `make test` | `gotest`, then `shelltest`. |
+| `tests/run.sh [<name pattern>]` | Only the shell tests whose name contains the pattern, such as `tests/run.sh diff`; builds first if needed. |
+| `tests/run.sh --shard=<k>/<n>` | One share of the shell tests, as CI splits them into two jobs. |
+| `make lint` | `golangci-lint` with and without the `harness` build tag, then checks `gofmt`; `make fmt` fixes formatting. |
+| `make notifier` | Builds `Macelium.app`. `.github/verify-notifier.sh notifier/.build/Macelium.app` checks its signature, architectures and notification status. |
+| `.github/check.sh [<range>]` | Every check CI runs locally except the end-to-end jobs: static checks (`.github/static.sh`: gitleaks over `<range>`, Go version pin, release-script tests, changelog check, shellcheck, lint), Go tests, `Macelium.app` build and checks, and shell tests. It needs `gitleaks`, `shellcheck`, `golangci-lint` and `jq` on `PATH`, and exits 2 naming any that is missing. |
+
+`e2e-bootstrap` and `e2e-install` run only in CI, since they run `install.sh` and `setup` against this Mac. `make build` builds `./macelium` and `make clean` removes build output.
 
 ### Releasing
 
