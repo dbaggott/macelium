@@ -405,7 +405,7 @@ test_catalog_a2_a_first_mac_adds_a_secret_free_zprofile_a_config_and_a_script() 
   chmod 755 "$HOME/bin/backup.sh"
   run_tty "$down" "$url" '' '' '' --after "── Files ─" m m y y -- "$harness" setup
   assert_status 0
-  assert_order "$out" "~/.zprofile · Not in new" "~/.config/ghostty/config · Not in new" "Setup complete"
+  assert_order "$out" "~/.config/ghostty/config · Not in new" "~/.zprofile · Not in new" "Setup complete"
   assert_not_contains "$out" backup.sh
   run config catalog add "$HOME/bin/backup.sh"
   assert_status 0

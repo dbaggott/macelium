@@ -110,6 +110,16 @@ func TestLooksForTheSettingsOfCommonTools(t *testing.T) {
 	}
 }
 
+func TestLookedForIsSortedByName(t *testing.T) {
+	names := make([]string, len(lookedFor))
+	for i, a := range lookedFor {
+		names[i] = strings.ToLower(a.name)
+	}
+	if !slices.IsSorted(names) {
+		t.Errorf("lookedFor is not sorted by name: %q", names)
+	}
+}
+
 func TestDnbgSettingsFollowXDGConfigHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
