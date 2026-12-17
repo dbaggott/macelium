@@ -269,8 +269,8 @@ func TestTendWritesTheReadmeImagesAtTheReposRoot(t *testing.T) {
 	for name, want := range map[string]string{
 		"macelium-flow-dark.png":  string(img.FlowDark),
 		"macelium-flow-light.png": string(img.FlowLight),
-		"macelium-way-dark.png":  string(img.WayDark),
-		"macelium-way-light.png": string(img.WayLight),
+		"macelium-way-dark.png":   string(img.WayDark),
+		"macelium-way-light.png":  string(img.WayLight),
 	} {
 		if got := readFile(t, filepath.Join(state, name)); got != want {
 			t.Errorf("%s not copied byte for byte", name)

@@ -33,7 +33,7 @@ git_user() {
 # Takes the answers from the git name on. Runs setup, its bootstrap stubbed.
 start() { run_tty "$down" "$url" '' "$@" -- macelium-setup; }
 
-starter_files=$'.chezmoiroot\nAGENTS.md\nBrewfile\nCLAUDE.md\nREADME.md\nhome/.chezmoi.toml.tmpl\nhome/.chezmoidata.toml\nmacelium-flow-dark.png\nmacelium-flow-light.png\nmacelium.conf\nmacos.sh'
+starter_files=$'.chezmoiroot\nAGENTS.md\nBrewfile\nCLAUDE.md\nREADME.md\nhome/.chezmoi.toml.tmpl\nhome/.chezmoidata.toml\nmacelium-flow-dark.png\nmacelium-flow-light.png\nmacelium-way-dark.png\nmacelium-way-light.png\nmacelium.conf\nmacos.sh'
 
 test_starter_commit_holds_only_what_macelium_needs_and_names_this_mac() {
   starter_mac
