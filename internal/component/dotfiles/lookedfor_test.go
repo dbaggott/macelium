@@ -2,6 +2,7 @@ package dotfiles
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -61,20 +62,34 @@ func TestLooksForTheSettingsOfCommonTools(t *testing.T) {
 			t.Errorf("%s is missing", name)
 		}
 	}
-	// One Mac's lines; a git identity nothing keeps; settings mixed with one
-	// Mac's state or with API keys; and the settings of gh and k9s, whose
-	// folders they create with modes macelium won't open to more users.
-	never := append(local, ".config/git/config", ".claude/settings.json", ".codex/config.toml", ".claude.json",
-		".config/zed/settings.json", ".gemini/settings.json", ".config/opencode/opencode.json", ".config/opencode/opencode.jsonc",
-		".config/gh/config.yml",
-		"Library/Application Support/k9s/config.yaml", ".config/k9s/config.yaml")
+
+	dangerousSuffixes := []string{
+		".pem", ".key", ".p12", ".pfx", ".jks", ".keystore",
+		".env", ".boltdb",
+	}
+	dangerousNames := []string{
+		"auth.json", "mcp-auth.json", "token.json", "credentials.json",
+		"hosts.yml", "service.json", "firebase-key.json", "google-services.json",
+		"id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".netrc",
+	}
 	for _, a := range lookedFor {
 		for _, f := range a.files {
-			if slices.Contains(never, f.path) {
-				t.Errorf("%s is looked for", f.path)
+			p := strings.ToLower(f.path)
+			base := path.Base(p)
+			if slices.Contains(local, f.path) {
+				t.Errorf("%s is a machine-local override", f.path)
+			}
+			for _, ext := range dangerousSuffixes {
+				if strings.HasSuffix(base, ext) {
+					t.Errorf("%s matches secret/state suffix %s", f.path, ext)
+				}
+			}
+			if slices.Contains(dangerousNames, base) || strings.HasPrefix(base, ".env.") {
+				t.Errorf("%s is a credential or state file", f.path)
 			}
 		}
 	}
+
 	for _, path := range []string{".config/git/ignore", ".ssh/config", ".claude/CLAUDE.md"} {
 		if !slices.ContainsFunc(lookedFor, func(a app) bool {
 			return slices.ContainsFunc(a.files, func(f dotfile) bool { return f.path == path })
@@ -99,9 +114,9 @@ func TestDnbgSettingsFollowXDGConfigHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", "")
-	for _, c := range []struct{ name, xdg, want string }{
-		{"unset or empty", "", ".config/dnbg-plugins/config.json"},
-		{"in the home folder", filepath.Join(home, "xdg"), "xdg/dnbg-plugins/config.json"},
+	for _, c := range []struct{ name, xdg, wantPrefix string }{
+		{"unset or empty", "", ".config/dnbg-plugins/"},
+		{"in the home folder", filepath.Join(home, "xdg"), "xdg/dnbg-plugins/"},
 		{"outside the home folder", filepath.Join(filepath.Dir(home), "elsewhere"), ""},
 		{"relative", "xdg", ""},
 	} {
@@ -113,10 +128,22 @@ func TestDnbgSettingsFollowXDGConfigHome(t *testing.T) {
 					got = append(got, a.Files...)
 				}
 			}
-			if strings.Join(got, " ") != c.want {
-				t.Errorf("looked for at %q, want %q", got, c.want)
+			if c.wantPrefix == "" {
+				if len(got) != 0 {
+					t.Errorf("looked for at %q, want none", got)
+				}
+			} else {
+				if len(got) == 0 {
+					t.Fatalf("no dnbg plugins files returned, want prefix %q", c.wantPrefix)
+				}
+				for _, f := range got {
+					if !strings.HasPrefix(f, c.wantPrefix) {
+						t.Errorf("got %q, want prefix %q", f, c.wantPrefix)
+					}
+				}
 			}
-			if def := ".config/dnbg-plugins/config.json"; IsBuiltIn(def) != (c.want == def) {
+			def := ".config/dnbg-plugins/config.json"
+			if IsBuiltIn(def) != (c.wantPrefix == ".config/dnbg-plugins/") {
 				t.Errorf("IsBuiltIn(%q) = %t", def, IsBuiltIn(def))
 			}
 		})

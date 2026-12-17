@@ -64,7 +64,12 @@ var lookedFor = []app{
 	{"Codex", plain(".codex/AGENTS.md")},
 	{"Cursor", plain("Library/Application Support/Cursor/User/settings.json", "Library/Application Support/Cursor/User/keybindings.json")},
 	{"direnv", plain(".config/direnv/direnv.toml", ".config/direnv/direnvrc")},
-	{"dnbg plugins", plain(".config/dnbg-plugins/config.json")},
+	{"dnbg plugins", plain(
+		".config/dnbg-plugins/config.json",
+		".config/dnbg-plugins/reviewer/config.json",
+		".config/dnbg-plugins/author/config.json",
+		".config/dnbg-plugins/orchestrator/config.json",
+	)},
 	{"EditorConfig", plain(".editorconfig")},
 	{"espanso", plain("Library/Application Support/espanso/config/default.yml", "Library/Application Support/espanso/match/base.yml")},
 	{"eza", plain("Library/Application Support/eza/theme.yml", ".config/eza/theme.yml")},
@@ -80,6 +85,7 @@ var lookedFor = []app{
 		[]dotfile{{gitconfigPath, dotLocal{".gitconfig.local", gitconfigSyntax}}},
 		plain(".config/git/ignore", ".config/git/attributes")...,
 	)},
+	{"GitHub CLI", plain(".config/gh/config.yml")},
 	{"Helix", plain(".config/helix/config.toml", ".config/helix/languages.toml")},
 	{"herdr", plain(".config/herdr/config.toml")},
 	{"Herdr app", plain(".config/herdr-app/keys.json", ".config/herdr-app/settings.json", ".config/herdr-app/programs.json")},
@@ -98,7 +104,7 @@ var lookedFor = []app{
 	{"micro", plain(".config/micro/settings.json", ".config/micro/bindings.json")},
 	{"mise", plain(".config/mise/config.toml")},
 	{"nano", plain(".nanorc", ".config/nano/nanorc")},
-	{"OpenCode", plain(".config/opencode/AGENTS.md")},
+	{"OpenCode", plain(".config/opencode/AGENTS.md", ".config/opencode/opencode.jsonc", ".config/opencode/opencode.json")},
 	{"Powerlevel10k", plain(".p10k.zsh")},
 	{"psql", plain(".psqlrc")},
 	{"Readline", plain(".inputrc")},
@@ -117,14 +123,14 @@ var lookedFor = []app{
 	{"Yazi", plain(".config/yazi/yazi.toml", ".config/yazi/keymap.toml", ".config/yazi/theme.toml")},
 	{"Zed", plain(".config/zed/keymap.json")},
 	{"Zellij", plain(".config/zellij/config.kdl")},
-	{"Zsh", []dotfile{ {".zshenv", dotLocal{".zshenv.local", shellSyntax}},
+	{"Zsh", []dotfile{
+		{".zshenv", dotLocal{".zshenv.local", shellSyntax}},
 		{".zprofile", dotLocal{".zprofile.local", shellSyntax}},
 		{".zshrc", dotLocal{".zshrc.local", shellSyntax}},
 		{".zlogin", dotLocal{".zlogin.local", shellSyntax}},
 		{".zlogout", dotLocal{".zlogout.local", shellSyntax}},
 	}},
 }
-
 
 // plain returns files with no .local file.
 func plain(paths ...string) []dotfile {
