@@ -1,2 +1,0 @@
-- Adds opencode and gh configs to the built-in catalog
-- Adds missing dnbg-plugin configs to the built-in catalog
