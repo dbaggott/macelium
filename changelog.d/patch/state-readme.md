@@ -1,0 +1,1 @@
+- Updates the installed README.md for state repos to provide clear instructions
