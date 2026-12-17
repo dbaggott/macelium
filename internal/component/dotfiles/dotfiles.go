@@ -77,8 +77,9 @@ type Component struct {
 	// full Check scanned it.
 	edits map[string][]int
 	// The dropped files, by target, with what their screens show once a full
-	// Check read them.
-	dropped map[string]Dropped
+	// Check read them, and the symlink notes for items on their screens.
+	dropped   map[string]Dropped
+	linkNotes map[string]LinkNote
 }
 
 var (
@@ -181,6 +182,10 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 		}
 		return it, mac, repo
 	}
+	if !mac.Absent && inNixStore(it.Target) {
+		mac.CannotFollow = it.Target + " is a symlink into /nix/store"
+		return it, mac, repo
+	}
 	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it, mac, repo
 	}
@@ -190,7 +195,7 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 	}
 	it.Source = out
 	// Only a file on this Mac goes into a file's source.
-	if !regular(it.Target) || !regular(it.Source) {
+	if !isFileTarget(it.Target) || !regular(it.Source) {
 		return it, mac, repo
 	}
 	switch sourceKind(it.Source) {
@@ -250,7 +255,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.record, c.repo, c.sides = syncrecord.New(), map[string]repoState{}, map[string]Sides{}
 	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
 	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
-	c.snapshot, c.dropped = map[string]string{}, map[string]Dropped{}
+	c.snapshot, c.dropped, c.linkNotes = map[string]string{}, map[string]Dropped{}, map[string]LinkNote{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	c.withFiles, c.removableErr = map[string]bool{}, nil
 	var compared []string
@@ -302,7 +307,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			line := f.Line()
 			c.differed[target] = true
 			unwritten := f.Unwritten
-			if unwritten && localOf(f.Rel).path != "" && !f.Ignored && full && paths.IsFile(target) {
+			if unwritten && localOf(f.Rel).path != "" && !f.Ignored && full && paths.IsFile(target) && !inNixStore(target) {
 				data, err := os.ReadFile(target)
 				if err != nil {
 					c.chezmoi.Fail(err.Error())
@@ -347,6 +352,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 				// changed there since, so it is asked about alone, saying so.
 				if f.Status == "DA" && there.CanRemove && here.Changed == component.ChangedBoth {
 					it.Alone = true
+				}
+				if full && !f.Ignored {
+					c.recordManagedLinkNote(env, f, target, &here)
 				}
 				mac, repo = append(mac, here), append(repo, there)
 			}
@@ -418,6 +426,38 @@ func (c *Component) FileDiffs() (map[string]gitdiff.File, bool) {
 		return map[string]gitdiff.File{}, true
 	}
 	return c.diffs, c.diffs != nil
+}
+
+// LinkNote returns the symlink note for target from the last full Check, if any.
+func (c *Component) LinkNote(target string) (LinkNote, bool) {
+	n, ok := c.linkNotes[target]
+	return n, ok
+}
+
+func (c *Component) recordManagedLinkNote(env *component.Env, f File, target string, here *component.Entry) {
+	var note LinkNote
+	switch {
+	case !here.Absent && inNixStore(target):
+		c.linkNotes[target] = LinkNote{Target: path.Join("~", f.Rel), NixStore: true}
+		return
+	case f.Status[1] == 'D':
+		if ft, err := readFileTarget(target); err == nil && ft.isLink {
+			note.Target = path.Join("~", f.Rel)
+			note.Dest = linkDisplayPath(env.Home, target, ft.linkTo)
+			note.Removes = true
+		}
+	default:
+		if ft, err := readFileTarget(target); err == nil && ft.isLink && !isSymlinkSource(target) {
+			note.Target = path.Join("~", f.Rel)
+			note.Dest = linkDisplayPath(env.Home, target, ft.linkTo)
+		}
+	}
+	if localOf(f.Rel).path != "" && (here.CanKeep || c.taking[target].Moves > 0 || c.taking[target].KeepsIdentity) {
+		note.LocalTarget, note.LocalDest = localLinkNote(env.Home, f.Rel)
+	}
+	if note.Target != "" || note.LocalTarget != "" {
+		c.linkNotes[target] = note
+	}
 }
 
 // Diff returns no sections: diff lists the files as resolve does.

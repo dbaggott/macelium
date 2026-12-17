@@ -3,8 +3,10 @@ package dotfiles
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
@@ -53,10 +55,37 @@ func RecordSync(env *component.Env, only ...string) error {
 		}
 	}
 	_, differs, unknown, shared := statuses(env, onlyFiles, checked)
+	var links []string
+	linked := map[string]fileTarget{}
+	for _, target := range checked {
+		if differs[target] != "" || unknown[target] != "" || shared != "" {
+			continue
+		}
+		if ft, err := readFileTarget(target); err == nil && ft.isLink {
+			links = append(links, target)
+			linked[target] = ft
+		}
+	}
+	var dumped map[string]chezmoi.DumpEntry
+	if len(links) > 0 {
+		var dumpErrs string
+		var dumpStatus int
+		dumped, dumpErrs, dumpStatus = chezmoi.Dump(links...)
+		if dumpStatus != 0 {
+			return errors.New(run.Failure("chezmoi dump", dumpErrs, dumpStatus))
+		}
+	}
 	record := readRecord(env)
 	for _, target := range checked {
 		if differs[target] != "" || unknown[target] != "" || shared != "" {
 			continue
+		}
+		if ft, isLink := linked[target]; isLink {
+			rel, _ := filepath.Rel(env.Home, target)
+			if entry, ok := dumped[rel]; ok && entry.Type == "file" {
+				record.Set(target, syncrecord.Entry{Commit: strings.TrimSpace(head), Hash: ft.syncHash()})
+				continue
+			}
 		}
 		if hash, ok := syncrecord.Hash(target); ok {
 			record.Set(target, syncrecord.Entry{Commit: strings.TrimSpace(head), Hash: hash})

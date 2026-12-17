@@ -2,6 +2,9 @@ package dotfiles
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -17,6 +20,8 @@ import (
 // Diffs runs chezmoi diff, without color, and returns each target's part,
 // by its path on this Mac. chezmoi diff shows what chezmoi apply would do,
 // so a line it removes is on this Mac now, and one it adds is the repo's.
+// For a target on this Mac that is a symlink to a regular file whose source
+// gives a regular file, it diffs the file the link leads to against chezmoi cat.
 func Diffs(env *component.Env) (map[string]gitdiff.File, error) {
 	// Split: chezmoi warns on stderr, of a stale config say, which is no
 	// part of any file's diff.
@@ -24,7 +29,73 @@ func Diffs(env *component.Env) (map[string]gitdiff.File, error) {
 	if status != 0 {
 		return nil, errors.New(run.Failure("chezmoi diff", strings.TrimSpace(out+"\n"+errs), status))
 	}
-	return splitDiff(env.Home, out), nil
+	diffs := splitDiff(env.Home, out)
+	var links []string
+	linked := map[string]fileTarget{}
+	for target, f := range diffs {
+		if f.Deleted {
+			continue
+		}
+		if ft, err := readFileTarget(target); err == nil && ft.isLink {
+			links = append(links, target)
+			linked[target] = ft
+		}
+	}
+	if len(links) == 0 {
+		return diffs, nil
+	}
+	dumped, errs, status := chezmoi.Dump(links...)
+	if status != 0 {
+		return nil, errors.New(run.Failure("chezmoi dump", errs, status))
+	}
+	for _, target := range links {
+		rel, _ := filepath.Rel(env.Home, target)
+		entry, ok := dumped[rel]
+		if !ok || entry.Type != "file" {
+			continue
+		}
+		catData, errs, status := chezmoi.Cat(target)
+		if status != 0 {
+			return nil, errors.New(run.Failure("chezmoi cat", strings.TrimRight(errs, "\n"), status))
+		}
+		f, err := diffLinkedFile(rel, linked[target], catData, fs.FileMode(entry.Perm))
+		if err != nil {
+			return nil, err
+		}
+		diffs[target] = f
+	}
+	return diffs, nil
+}
+
+func diffLinkedFile(rel string, ft fileTarget, repoData []byte, repoPerm fs.FileMode) (gitdiff.File, error) {
+	dir, err := os.MkdirTemp("", "macelium-diff-")
+	if err != nil {
+		return gitdiff.File{}, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	tmp := filepath.Join(dir, filepath.Base(rel))
+	if err := os.WriteFile(tmp, repoData, 0o600); err != nil {
+		return gitdiff.File{}, err
+	}
+	f, err := rawDiffFiles(ft.resolved, tmp)
+	if err != nil {
+		return gitdiff.File{}, err
+	}
+	f.Path = rel
+	var header []string
+	if ft.mode.Perm() != repoPerm {
+		header = append(header,
+			fmt.Sprintf("old mode %o", 0o100000|ft.mode.Perm()),
+			fmt.Sprintf("new mode %o", 0o100000|repoPerm),
+		)
+	}
+	for _, h := range f.Header {
+		if !strings.HasPrefix(h, "old mode ") && !strings.HasPrefix(h, "new mode ") {
+			header = append(header, h)
+		}
+	}
+	f.Header = header
+	return f, nil
 }
 
 // splitDiff splits a git-format diff, whose paths are relative to home,

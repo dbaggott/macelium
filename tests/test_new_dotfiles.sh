@@ -257,14 +257,21 @@ test_new_dotfiles_adds_a_plain_gitconfig_without_an_identity_in_the_data() {
 test_new_dotfiles_refuses_to_add_a_symlink_or_open_up_a_mode() {
   new_mac
   home_file dotfiles/zshrc $'a=1\n'
+  chmod 600 "$HOME/dotfiles/zshrc"
   ln -s dotfiles/zshrc "$HOME/.zshrc"
   home_file .gitconfig $'[core]\n\teditor = vim\n'
   chmod 640 "$HOME/.gitconfig"
-  run_tty s s -- "$tool" resolve
+  run_tty s m y y -- "$tool" resolve
+  assert_status 0
   assert_contains "$out" "Other users would get more access to ~/.gitconfig than its mode, 640, gives them. Make it 600 or 644 first."
-  assert_contains "$out" "~/.zshrc is a symlink, which chezmoi would replace with a copy."
-  assert_contains "$out" "Ignore on this Mac  i"
-  assert_not_contains "$out" "Add to state"
+  assert_contains "$out" "~/.zshrc is a symlink to ~/dotfiles/zshrc. macelium will put a regular file here instead."
+  assert_contains "$out" "~/dotfiles/zshrc stays as it is, but changes to it will no longer reach this Mac's ~/.zshrc."
+  [[ -f $HOME/.zshrc && ! -L $HOME/.zshrc ]] || fail "~/.zshrc is still a symlink"
+  assert_mode "$HOME/.zshrc" 600
+  assert_file dotfiles/zshrc a=1
+  [[ $(in_repo home/private_dot_zshrc) == $'a=1\nsource ~/.zshrc.local' ]] || fail "committed: $(in_repo home/private_dot_zshrc)"
+  run diff
+  assert_status 0
 }
 
 # ~/.gitconfig.local can't load a file that loads it.

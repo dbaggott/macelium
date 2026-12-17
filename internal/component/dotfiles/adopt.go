@@ -185,8 +185,12 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 
 // appendLines appends lines to the file at path, unless it already ends with
 // them. It creates the file with mode 0600, which private also gives one that
-// exists, before the lines are in it.
+// exists, before the lines are in it. When path is a symlink to a regular
+// file, it saves the symlink in history and replaces it with a regular file
+// holding its old contents and the new lines at mode 0600.
 func appendLines(rec *history.Record, path string, added []string, private bool) error {
+	linfo, lerr := os.Lstat(path)
+	isLink := lerr == nil && linfo.Mode()&os.ModeSymlink != 0 && isFileTarget(path)
 	text, err := os.ReadFile(path)
 	created := errors.Is(err, os.ErrNotExist)
 	if err != nil && !created {
@@ -195,6 +199,15 @@ func appendLines(rec *history.Record, path string, added []string, private bool)
 	block := strings.Join(added, "\n") + "\n"
 	if strings.HasSuffix("\n"+string(text), "\n"+block) {
 		return nil
+	}
+	if isLink {
+		if err := rec.Save(history.Change{Path: path, Effect: history.Replace, By: "dotfiles", Why: history.Followed}).Err(); err != nil {
+			return err
+		}
+		if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
+			block = "\n" + block
+		}
+		return paths.WriteAtomic(path, append(text, block...), 0o600)
 	}
 	if err := rec.SaveFile(history.Change{Path: path, Effect: history.Edit, By: "dotfiles", Why: history.Followed}); err != nil {
 		return err
@@ -477,10 +490,13 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", strings.TrimSpace(out+"\n"+errs), status))
 				return nil
 			}
-			for _, line := range strings.Split(out, "\n") {
-				if statusLine.MatchString(line) && line[1] != ' ' {
-					differs = line
-				}
+			lines, _, err := differingStatusLines(env.Home, SourceDir(root), out, []string{target})
+			if err != nil {
+				x.Warn("could not check " + target + " against its edited source: " + err.Error())
+				return nil
+			}
+			if len(lines) > 0 {
+				differs = lines[len(lines)-1]
 			}
 			return nil
 		})

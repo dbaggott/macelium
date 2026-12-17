@@ -186,6 +186,21 @@ func (c *Component) compareSides(env *component.Env, it component.Item) bool {
 // diffFiles returns what changed from file a to file b, its hunks only,
 // with the lines each adds and removes counted.
 func diffFiles(a, b string) (gitdiff.File, error) {
+	f, err := rawDiffFiles(a, b)
+	if err != nil {
+		return gitdiff.File{}, err
+	}
+	f.Header = nil
+	return f, nil
+}
+
+func rawDiffFiles(a, b string) (gitdiff.File, error) {
+	if resolved, ok := resolveFileTarget(a); ok {
+		a = resolved
+	}
+	if resolved, ok := resolveFileTarget(b); ok {
+		b = resolved
+	}
 	out, errs, status := run.Split("git", "diff", "--no-index", "--no-color", "--no-ext-diff", "-U3", "--", a, b)
 	if status > 1 {
 		return gitdiff.File{}, errors.New(run.Failure("git diff", strings.TrimSpace(out+"\n"+errs), status))
@@ -194,7 +209,6 @@ func diffFiles(a, b string) (gitdiff.File, error) {
 	if len(files) == 0 {
 		return gitdiff.File{}, nil
 	}
-	files[0].Header = nil
 	return files[0], nil
 }
 
@@ -202,6 +216,9 @@ func diffFiles(a, b string) (gitdiff.File, error) {
 // base, and how many of them overlap, or an error when git merge-file
 // cannot merge them at all.
 func merge(base, target, source string) (merged []byte, conflicts int, err error) {
+	if resolved, ok := resolveFileTarget(target); ok {
+		target = resolved
+	}
 	cmd := exec.Command("git", "merge-file", "-p", "-q", target, base, source)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs

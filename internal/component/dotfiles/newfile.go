@@ -58,17 +58,28 @@ func ownerOnly(info os.FileInfo) bool { return info.Mode().Perm()&0o077 == 0 }
 // directory managed, from the home directory, or "", it and those above it
 // keep their modes.
 func targetsFrom(home, managed, rel string) (targets []string, why string) {
-	for ; rel != "."; rel = filepath.Dir(rel) {
-		file := filepath.Join(home, rel)
+	for at := rel; at != "."; at = filepath.Dir(at) {
+		file := filepath.Join(home, at)
 		info, err := os.Lstat(file)
 		if err != nil {
 			return nil, err.Error()
 		}
-		shown := path.Join("~", rel)
+		shown := path.Join("~", at)
 		if info.Mode()&os.ModeSymlink != 0 {
-			return nil, shown + " is a symlink, which chezmoi would replace with a copy."
+			if at == rel {
+				if inNixStore(file) {
+					return nil, shown + " is a symlink into /nix/store, which another tool, such as home-manager, manages."
+				}
+				if statInfo, serr := os.Stat(file); serr == nil && statInfo.Mode().IsRegular() {
+					info = statInfo
+				} else {
+					return nil, shown + " is a symlink, which chezmoi would replace with a copy."
+				}
+			} else {
+				return nil, shown + " is a symlink, which chezmoi would replace with a copy."
+			}
 		}
-		if managed != "" && (rel == managed || strings.HasPrefix(managed, rel+"/")) {
+		if managed != "" && (at == managed || strings.HasPrefix(managed, at+"/")) {
 			continue
 		}
 		// What chezmoi gives a target marked private, and one not.
@@ -218,13 +229,18 @@ func within(listed []string, rel string) bool {
 func (c *Component) inspectNew(env *component.Env, rel string, full bool) (component.Item, component.Entry, error) {
 	target := filepath.Join(env.Home, rel)
 	in, managed := closestSource(env, rel)
-	targets, why := targetsFrom(env.Home, managed, rel)
+	nix := inNixStore(target)
+	var targets []string
+	var why string
+	if !nix {
+		targets, why = targetsFrom(env.Home, managed, rel)
+	}
 	it := component.Item{
 		Component: name, Kind: component.Unlisted, Key: targetID(rel), Noun: component.File,
 		Current: "on this Mac", Declared: component.NotDeclared, Source: in, Target: target,
 		Summary: path.Join("~", rel) + " (not in the state repo)", Alone: true, LocalFile: localOf(rel).shown(),
 	}
-	mac := component.Entry{ID: it.Key, Value: it.Current, Stays: true, CanShare: why == "", Ignore: ignored.Dotfile(rel)}
+	mac := component.Entry{ID: it.Key, Value: it.Current, Stays: true, CanShare: !nix && why == "", Ignore: ignored.Dotfile(rel)}
 	refuse := func(why string) {
 		mac.CanShare, it.Description = false, "macelium can't add this file. "+why
 	}
@@ -232,6 +248,19 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 		refuse(why)
 	}
 	if !full {
+		return it, mac, nil
+	}
+	if nix {
+		c.linkNotes[target] = LinkNote{Target: path.Join("~", rel), NixStore: true}
+		ft, err := readFileTarget(target)
+		switch {
+		case errors.Is(err, os.ErrPermission):
+			c.newFiles[target] = NewFile{Shown: unreadable}
+		case err != nil:
+			c.newFiles[target] = NewFile{Shown: "(" + stateOf(target) + ")"}
+		default:
+			c.newFiles[target] = NewFile{Shown: shownText(ft.data)}
+		}
 		return it, mac, nil
 	}
 	if _, err := os.ReadFile(target); errors.Is(err, os.ErrPermission) {
@@ -264,6 +293,19 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	}
 	f.targets = targets
 	it.Secrets, it.SecretsMove = shortened(f.content, f.secrets), movable
+	if mac.CanShare {
+		var note LinkNote
+		if ft, err := readFileTarget(target); err == nil && ft.isLink {
+			note.Target = path.Join("~", rel)
+			note.Dest = linkDisplayPath(env.Home, target, ft.linkTo)
+		}
+		if (len(it.Secrets) > 0 && it.SecretsMove) || f.KeepsIdentity {
+			note.LocalTarget, note.LocalDest = localLinkNote(env.Home, rel)
+		}
+		if note.Target != "" || note.LocalTarget != "" {
+			c.linkNotes[target] = note
+		}
+	}
 	c.newFiles[target], c.snapshot[target] = f, f.state
 	return it, mac, nil
 }
@@ -295,15 +337,12 @@ func identityData(repo string) (name, email string, ok bool) {
 // same, and scanned whether the scan for secrets could be made.
 func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentity, scanned bool, err error) {
 	file := filepath.Join(env.Home, rel)
-	live, err := os.ReadFile(file)
+	ft, err := readFileTarget(file)
 	if err != nil {
 		return f, false, false, false, err
 	}
-	info, err := os.Stat(file)
-	if err != nil {
-		return f, false, false, false, err
-	}
-	f.state = fileState(info.Mode(), live)
+	live := ft.data
+	f.state = ft.state()
 	local := localOf(rel)
 	f.Shown = shownText(live)
 	f.content = strings.TrimRight(string(live), "\n")
