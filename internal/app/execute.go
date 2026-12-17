@@ -517,12 +517,28 @@ func (e *execution) stopUnsaved(err error) {
 	e.stopWith(1, outLines("Run `macelium resolve` again once that's fixed.")...)
 }
 
+func (e *execution) dotfiles() *dotfiles.Component {
+	for _, c := range e.components {
+		if f, ok := c.(*dotfiles.Component); ok {
+			return f
+		}
+	}
+	return nil
+}
+
+func (e *execution) replaces(d component.Decision) bool {
+	if f := e.dotfiles(); f != nil {
+		return f.Replaces(d)
+	}
+	return dotfiles.Replaces(d)
+}
+
 // left names what is decided and not yet done on this Mac.
 func (e *execution) left() []string {
 	var names []string
 	for _, d := range e.decisions {
 		c := e.componentOf(d.Item)
-		if e.leftOut[d.Key] || e.changed[c] || e.changing && dotfiles.Replaces(d) {
+		if e.leftOut[d.Key] || e.changed[c] || e.changing && e.replaces(d) {
 			continue
 		}
 		done := e.saved[d.Key]
@@ -534,7 +550,7 @@ func (e *execution) left() []string {
 		}
 		// What is left once an item is adopted: an app to take over, or a
 		// dotfile to write.
-		more := d.TakesOver() && !e.settled[d.Key] || dotfiles.Replaces(d)
+		more := d.TakesOver() && !e.settled[d.Key] || e.replaces(d)
 		if !done || more {
 			names = append(names, e.displayName(d.Item))
 		}
@@ -574,11 +590,9 @@ func (e *execution) left() []string {
 // files returns the dotfiles component, or nil, and the decisions, the apps'
 // among them, that replace a file on this Mac.
 func (e *execution) files() (files *dotfiles.Component, replacing []component.Decision) {
+	files = e.dotfiles()
 	for _, c := range e.components {
-		if f, ok := c.(*dotfiles.Component); ok {
-			files = f
-		}
-		replacing = append(replacing, only(e.written(c), dotfiles.Replaces)...)
+		replacing = append(replacing, only(e.written(c), e.replaces)...)
 	}
 	return files, replacing
 }

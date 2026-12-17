@@ -197,6 +197,9 @@ func managedTargets(env *component.Env, filter string) ([]string, error) {
 // telling for every target not in failed, is shared instead.
 func statuses(env *component.Env, filter string, targets []string) (order []string, codes, failed map[string]string, shared string) {
 	codes, failed = map[string]string{}, map[string]string{}
+	if len(targets) == 0 {
+		return nil, codes, failed, ""
+	}
 	out, _, status := chezmoi.Status(filter)
 	if status != 0 {
 		// One template that fails has chezmoi list nothing.
@@ -261,14 +264,23 @@ func findFailing(filter string, targets []string, failed map[string]string) {
 }
 
 // Replaces reports whether d agrees to replace its target on this Mac. Saving
-// an app's version in the state repo does not: an app's adopt can take only
-// part of a file. Sharing a dotfile does, since what is shared may replace a
-// symlink with a regular file or update chezmoi's state.
+// this Mac's version in the state repo does not: an app's adopt can take only
+// part of a file. Adding a file does, since what is added can differ from it.
 func Replaces(d component.Decision) bool {
 	if d.Target == "" || d.Kind == component.Pending {
 		return false
 	}
-	return d.Restores() || d.Outcome.Repo == component.RepoMerged || d.Component == name && (d.Outcome.Mac == component.MacLocal || d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow)
+	return d.Restores() || d.Outcome.Repo == component.RepoMerged || d.Component == name && (d.Outcome.Mac == component.MacLocal || adds(d))
+}
+
+// Replaces reports whether d agrees to replace its target on this Mac,
+// including sharing a dotfile that was a symlink when the last full Check ran.
+func (c *Component) Replaces(d component.Decision) bool {
+	if Replaces(d) {
+		return true
+	}
+	_, hasLink := stateLinkDest(c.snapshot[d.Target])
+	return d.Component == name && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow && hasLink
 }
 
 // adds reports whether d adds its file to the state repo, or adds a dropped

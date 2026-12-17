@@ -261,15 +261,15 @@ test_new_dotfiles_refuses_to_add_a_symlink_or_open_up_a_mode() {
   ln -s dotfiles/zshrc "$HOME/.zshrc"
   home_file .gitconfig $'[core]\n\teditor = vim\n'
   chmod 640 "$HOME/.gitconfig"
-  run_tty s m y y -- "$tool" resolve
+  run_tty i m y y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Other users would get more access to ~/.gitconfig than its mode, 640, gives them. Make it 600 or 644 first."
   assert_contains "$out" "~/.zshrc is a symlink to ~/dotfiles/zshrc. macelium will put a regular file here instead."
   assert_contains "$out" "~/dotfiles/zshrc stays as it is, but changes to it will no longer reach this Mac's ~/.zshrc."
   [[ -f $HOME/.zshrc && ! -L $HOME/.zshrc ]] || fail "~/.zshrc is still a symlink"
   assert_mode "$HOME/.zshrc" 600
-  assert_file dotfiles/zshrc a=1
-  [[ $(in_repo home/private_dot_zshrc) == $'a=1\nsource ~/.zshrc.local' ]] || fail "committed: $(in_repo home/private_dot_zshrc)"
+  [[ $(cat "$HOME/dotfiles/zshrc") == a=1 ]] || fail "dotfiles/zshrc: $(cat "$HOME/dotfiles/zshrc")"
+  [[ $(in_repo home/private_dot_zshrc) == $'a=1\n[ ! -r ~/.zshrc.local ] || . ~/.zshrc.local' ]] || fail "committed: $(in_repo home/private_dot_zshrc)"
   run diff
   assert_status 0
 }
@@ -319,7 +319,7 @@ test_new_dotfiles_uses_the_directory_source_the_repo_has() {
   home_file .config/other $'x\n'
   chmod 700 "$HOME/.config"
   chezmoi apply --force "$HOME/.config/other"
-  run_tty s m y y -- "$tool" resolve
+  run_tty i m y y -- "$tool" resolve
   assert_status 0
   in_repo home/dot_config/mise/config.toml >/dev/null || fail "added: $(git -C "$state" ls-files)"
   assert_mode "$HOME/.config" 700

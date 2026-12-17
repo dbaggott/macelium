@@ -80,7 +80,7 @@ func (c *Component) inspectDropped(env *component.Env, f File, full bool) (it co
 		c.linkNotes[target] = LinkNote{Target: path.Join("~", f.Rel), NixStore: true}
 	} else if linfo, lerr := os.Lstat(target); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
 		if to, rerr := os.Readlink(target); rerr == nil {
-			note := LinkNote{Target: path.Join("~", f.Rel), Dest: linkDisplayPath(env.Home, target, to), Removes: true, AddBack: f.AddBack}
+			note := LinkNote{Target: path.Join("~", f.Rel), Dest: linkDisplayPath(env.Home, target, to), Removes: true, AddBack: f.AddBack && mac.CanShare}
 			if f.AddBack {
 				if nf, ok := c.newFiles[target]; ok && ((len(it.Secrets) > 0 && it.SecretsMove) || nf.KeepsIdentity) {
 					note.LocalTarget, note.LocalDest = localLinkNote(env.Home, f.Rel)
