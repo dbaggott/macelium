@@ -84,7 +84,12 @@ Library/Application Support/Cursor/User/keybindings.json	https://forum.cursor.co
 .gemini/GEMINI.md	https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/gemini-md.md
 .gemini/keybindings.json	https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/keyboard-shortcuts.md
 .config/opencode/AGENTS.md	https://opencode.ai/docs/rules/
+.config/opencode/opencode.jsonc	https://opencode.ai/docs/plugins/
+.config/opencode/opencode.json	https://opencode.ai/docs/plugins/
 .config/dnbg-plugins/config.json	https://github.com/dbaggott/dnbg-plugins/blob/main/docs/configuration.md
+.config/dnbg-plugins/reviewer/config.json	https://github.com/dbaggott/dnbg-plugins/blob/main/docs/configuration.md
+.config/dnbg-plugins/author/config.json	https://github.com/dbaggott/dnbg-plugins/blob/main/docs/configuration.md
+.config/dnbg-plugins/orchestrator/config.json	https://github.com/dbaggott/dnbg-plugins/blob/main/docs/configuration.md
 .aerospace.toml	https://nikitabobko.github.io/AeroSpace/guide
 .config/aerospace/aerospace.toml	https://nikitabobko.github.io/AeroSpace/guide
 .config/yabai/yabairc	https://github.com/asmvik/yabai/wiki/Configuration
@@ -102,3 +107,4 @@ Library/Application Support/espanso/match/base.yml	https://github.com/espanso/we
 .irbrc	https://github.com/ruby/irb/blob/master/doc/Configurations.md
 .config/irb/irbrc	https://github.com/ruby/irb/blob/master/doc/Configurations.md
 .lldbinit	https://lldb.llvm.org/man/lldb.html
+.config/gh/config.yml	https://cli.github.com/manual/gh_help_environment
