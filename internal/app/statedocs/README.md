@@ -4,7 +4,27 @@ This repo holds your standard Mac setup: Homebrew packages and apps, macOS setti
 
 ## The macelium way
 
-Use your Mac as usual — changes can flow in either direction:
+1. **Use your Mac normally** — install apps, edit dotfiles, and adjust settings as you always would.
+2. **Resolve differences when notified** — macelium checks for drift on a schedule (every 4 hours by default, or on wake if your Mac slept) and alerts you when your Mac and this repo differ. Run `macelium resolve` and it walks you through each choice, so there's nothing to memorize.
+3. **Customize the catalog as needed** — macelium ships with a built-in catalog of common tools and config files. If there are other files or folders you want tracked, add them with `macelium config catalog add <path or pattern>`.
+
+macelium handles the heavy lifting — tracking changes across machines, keeping machine-specific choices local, and scanning every commit and push for secrets with `betterleaks` before anything leaves your Mac.
+
+### The catalog
+
+macelium does not inventory your entire Mac. It only looks for items covered by its built-in catalog and the entries you add to your personal catalog (`.macelium-catalog`).
+
+Your catalog accepts files, patterns (such as `~/.zsh/**`), and exclusions (such as `!~/.zsh/*.local.zsh`). When multiple lines match a file, the last match decides. Add or remove entries with:
+
+```sh
+macelium config catalog add <path or pattern>
+macelium config catalog remove <path or pattern>
+macelium resolve
+```
+
+Once covered by your catalog, macelium detects changes automatically and walks you through adopting them into this repo.
+
+## For the visual
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="macelium-flow-dark.png">
@@ -12,17 +32,9 @@ Use your Mac as usual — changes can flow in either direction:
   <img alt="macelium drift detection and self-guided resolve flow" src="macelium-flow-light.png">
 </picture>
 
-Install apps, edit dotfiles, and adjust settings as you always would. A scheduled background process checks for differences between your Mac and this repo and notifies you when they drift. From there, the self-guided resolve flow walks you through deciding whether each difference updates your standard setup in this repo, updates this Mac from the repo, or stays on this Mac only.
+## Getting help from an AI agent
 
-## The catalog
-
-macelium does not inventory your entire Mac. It only looks for items covered by its built-in catalog.
-
-If there are files or folders on your Mac that you want macelium to manage, add them to your personal catalog. Your catalog accepts files, patterns (including directories), and exclusions for paths you want to leave out; when multiple entries match a file, the last match wins. Once covered by your catalog, macelium detects changes automatically and walks you through adding them.
-
-## Getting help from a coding agent
-
-macelium is agent-friendly, and this repo carries instructions for coding agents. Open this repo with your agent and ask for help whenever you want advice — it learns how macelium works and guides you through changes the way macelium expects.
+macelium is agent-friendly, and this repo carries instructions (`AGENTS.md`, `CLAUDE.md`, and `.macelium/AGENTS.md`) for coding agents. Open this repo with your agent and ask for help whenever you want advice — it learns how macelium works and guides you through changes the way macelium expects.
 
 ---
 Note: macelium will keep this file up to date automatically. If you edit it to make it yours, macelium will honor that and stop updating it.
