@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.4.1 — 2026-12-17
+
+- Updates the installed README.md for state repos to provide clear instructions
+
 ## 3.4.0 — 2026-12-17
 
 - Adds opencode and gh configs to the built-in catalog
