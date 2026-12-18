@@ -260,6 +260,10 @@ nix_store_file() {
 
 home_manager_line="It leads into /nix/store. If home-manager still manages it, its next switch fails, or moves the file aside, until you remove it from your home-manager configuration."
 
+assert_no_readonly_source() {
+  ! git --git-dir="$sandbox/state.git" ls-tree -r --name-only HEAD | grep -q readonly_ || fail "state repo has a readonly_ source"
+}
+
 assert_writable_file() {
   [[ -f $HOME/$1 && ! -L $HOME/$1 && -w $HOME/$1 ]] || fail "~/$1 is not a regular file its owner can write"
 }
@@ -275,7 +279,7 @@ test_new_symlink_into_nix_store_is_added_as_a_writable_file() {
   assert_contains "$out" "$home_manager_line"
   assert_writable_file .zshrc
   [[ $(in_repo home/dot_zshrc) == hm=1* ]] || fail "state repo lacks dot_zshrc"
-  [[ -z $(git --git-dir="$sandbox/state.git" ls-tree -r --name-only HEAD | grep readonly_) ]] || fail "state repo has a readonly_ source"
+  assert_no_readonly_source
   [[ $(cat "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc") == hm=1 ]] || fail "the store file changed"
   assert_mode "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc" 444
 }
@@ -301,7 +305,7 @@ test_managed_symlink_into_nix_store_is_adopted_by_either_update() {
   assert_writable_file .vimrc
   assert_file .vimrc "set rnu"
   [[ $(in_repo home/dot_vimrc) == "set rnu" ]] || fail "state repo: $(in_repo home/dot_vimrc)"
-  [[ -z $(git --git-dir="$sandbox/state.git" ls-tree -r --name-only HEAD | grep readonly_) ]] || fail "state repo has a readonly_ source"
+  assert_no_readonly_source
   assert_clean
 }
 
