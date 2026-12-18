@@ -1,8 +1,10 @@
 package dotfiles
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -70,28 +72,61 @@ func adoptsFolder(d component.Decision) bool {
 	return d.LinkedFolder && d.Component == name && d.Outcome.Mac == component.MacFollow
 }
 
-// adoptFolder puts a copy of the folder the symlink at target leads to in the
-// link's place, unless it leads elsewhere than at the last full Check: every file,
-// hidden ones included, with each folder's mode, and each symlink as a
-// symlink, one leading out of the folder by an absolute path to where it led.
-// It returns why it did not.
-func (c *Component) adoptFolder(target string) string {
-	from, err := filepath.EvalSymlinks(target)
-	if err != nil || from != c.folderLinks[target] {
-		return editedSince
+// adoptFolders puts a copy of the folder the symlink at target leads to in
+// the link's place, copying through each of nested, the linked folders in it
+// adopted with it, as the folders they lead to, unless target leads elsewhere
+// than at the last full Check. It returns why it did not, and why each of
+// nested left out of the copy, as one that leads elsewhere, stays a link.
+//
+// The copy holds every file, hidden ones included, with each folder's mode.
+// A symlink in it is decided by where it leads: into what is copied, it leads
+// to the copy, by a relative path; elsewhere, where it led, by its full path.
+func (c *Component) adoptFolders(env *component.Env, target string, nested []string) (why string, left map[string]string) {
+	left = map[string]string{}
+	if from, err := filepath.EvalSymlinks(target); err != nil || from != c.folderLinks[target] {
+		return editedSince, left
 	}
-	relink := func(path, to string) string {
-		if filepath.IsAbs(to) {
-			return to
+	// Where each folder copied is now, and where its copy goes.
+	copies := map[string]string{c.folderLinks[target]: target}
+	follow := map[string]bool{}
+	slices.Sort(nested)
+	for _, n := range nested {
+		if outer := outerOf(slices.Collect(maps.Keys(left)), n); outer != "" {
+			left[n] = leftWith(env, outer)
+			continue
 		}
-		dest := filepath.Join(filepath.Dir(path), to)
-		if dest == from || strings.HasPrefix(dest, from+"/") {
-			return to
+		real, err := filepath.EvalSymlinks(n)
+		dir, errDir := filepath.EvalSymlinks(filepath.Dir(n))
+		if err != nil || errDir != nil || real != c.folderLinks[n] {
+			left[n] = editedSince
+			continue
 		}
-		return dest
+		copies[real] = n
+		follow[filepath.Join(dir, filepath.Base(n))] = true
 	}
-	if err := history.PutFolder(from, target, relink); err != nil {
-		return "it could not be copied into the symlink's place, so it is left as it is: " + err.Error()
+	relink := func(path, rel, to string) string {
+		dest := to
+		if !filepath.IsAbs(dest) {
+			dest = filepath.Join(filepath.Dir(path), to)
+		}
+		from := ""
+		for real := range copies {
+			if (dest == real || strings.HasPrefix(dest, real+"/")) && len(real) > len(from) {
+				from = real
+			}
+		}
+		if from == "" {
+			return dest
+		}
+		inCopy := copies[from] + strings.TrimPrefix(dest, from)
+		if r, err := filepath.Rel(filepath.Dir(filepath.Join(target, rel)), inCopy); err == nil {
+			return r
+		}
+		return inCopy
 	}
-	return ""
+	err := history.PutFolder(c.folderLinks[target], target, func(path string) bool { return follow[path] }, relink)
+	if err != nil {
+		return "it could not be copied into the symlink's place, so it is left as it is: " + err.Error(), left
+	}
+	return "", left
 }

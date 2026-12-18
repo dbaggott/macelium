@@ -499,6 +499,9 @@ func holds(path, dir string) bool {
 // says besides each file's mode and contents. A socket or pipe has nothing to
 // copy.
 func copyTree(from, to string, keep keeping) error {
+	if keep.root == "" {
+		keep.root = to
+	}
 	var folders []string
 	err := filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -512,12 +515,19 @@ func copyTree(from, to string, keep keeping) error {
 			}
 			return os.Mkdir(dest, 0o700)
 		case entry.Type() == fs.ModeSymlink:
+			if keep.follow != nil && keep.follow(path) {
+				real, err := filepath.EvalSymlinks(path)
+				if err != nil {
+					return err
+				}
+				return copyTree(real, dest, keep)
+			}
 			link, err := os.Readlink(path)
 			if err != nil {
 				return err
 			}
 			if keep.link != nil {
-				link = keep.link(path, link)
+				link = keep.link(path, strings.TrimPrefix(dest, keep.root+"/"), link)
 			}
 			return os.Symlink(link, dest)
 		case entry.Type().IsRegular():
@@ -544,9 +554,14 @@ type keeping struct {
 	// that the copy can be moved into place and written, as a read-only
 	// folder's, in /nix/store say, could not be.
 	modes bool
-	// link returns where the copy of the symlink at path leads, given where it
-	// leads, to.
-	link func(path, to string) string
+	// follow reports whether the symlink at path is copied as the folder it
+	// leads to.
+	follow func(path string) bool
+	// link returns where the copy of the symlink at path leads, given the
+	// copy's path in the whole copy, rel, and where the symlink leads, to.
+	link func(path, rel, to string) string
+	// root is the whole copy's path, which copyTree sets.
+	root string
 }
 
 // The flags chflags calls uchg and uappnd, which keep a file from being deleted.

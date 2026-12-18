@@ -200,11 +200,13 @@ func Put(copy, path string) error {
 
 // PutFolder puts a copy of the folder from at path in place of what is there,
 // with every folder's own mode and its owner's access added, hidden files
-// included, and each symlink in it
-// leading where link, given the symlink's path in from and where it leads,
-// says. On an error it leaves what was at path.
-func PutFolder(from, path string, link func(path, to string) string) error {
-	return swapIn(path, func(put string) error { return copyTree(from, put, keeping{modes: true, link: link}) })
+// included. A symlink in it that follow reports is copied as the folder it
+// leads to, and any other leads where link says, given its path, its copy's
+// path from path, and where it leads. On an error it leaves what was at path.
+func PutFolder(from, path string, follow func(path string) bool, link func(path, rel, to string) string) error {
+	return swapIn(path, func(put string) error {
+		return copyTree(from, put, keeping{modes: true, follow: follow, link: link})
+	})
 }
 
 // swapIn has fill make, at the path it is given, what is to take path's

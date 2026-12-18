@@ -559,19 +559,44 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		}
 		return true
 	}
-	plan = slices.DeleteFunc(plan, func(w write) bool {
-		if w.effect != adopt {
-			return false
+	// Each adopted folder is copied with the outermost one it is adopted with.
+	var adopting []string
+	for _, w := range plan {
+		if w.effect == adopt {
+			adopting = append(adopting, w.target)
 		}
-		if !under(w) {
-			x.UI().Step("Adopting " + component.Tilde(env.Home, w.target))
-			if why := c.adoptFolder(w.target); why != "" {
-				fail(failure{w.target, why})
+	}
+	for _, w := range plan {
+		if w.effect != adopt || outerOf(adopting, w.target) != "" {
+			continue
+		}
+		var nested []string
+		for _, n := range adopting {
+			if outerOf([]string{w.target}, n) != "" {
+				nested = append(nested, n)
 			}
 		}
-		return true
-	})
-	plan = slices.DeleteFunc(plan, under)
+		if under(w) {
+			for _, n := range nested {
+				fail(failure{n, leftWith(env, w.target)})
+			}
+			continue
+		}
+		x.UI().Step("Adopting " + component.Tilde(env.Home, w.target))
+		why, left := c.adoptFolders(env, w.target, nested)
+		if why != "" {
+			fail(failure{w.target, why})
+		}
+		for _, n := range nested {
+			switch {
+			case why != "":
+				fail(failure{n, leftWith(env, w.target)})
+			case left[n] != "":
+				fail(failure{n, left[n]})
+			}
+		}
+	}
+	plan = slices.DeleteFunc(plan, func(w write) bool { return w.effect == adopt || under(w) })
 	var removing []string
 	for _, w := range plan {
 		if w.dropped {

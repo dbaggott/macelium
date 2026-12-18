@@ -195,13 +195,13 @@ func TestPutFolderKeepsEveryFolderModeAndRelinks(t *testing.T) {
 	if err := os.Symlink("from", path); err != nil {
 		t.Fatal(err)
 	}
-	relink := func(p, to string) string {
+	relink := func(p, _, to string) string {
 		if filepath.Base(p) == "out" {
 			return "/abs/" + to
 		}
 		return to
 	}
-	if err := PutFolder(from, path, relink); err != nil {
+	if err := PutFolder(from, path, nil, relink); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
@@ -233,7 +233,7 @@ func TestPutFolderThatFailsLeavesWhatWasThere(t *testing.T) {
 	if err := os.Symlink("nowhere", path); err != nil {
 		t.Fatal(err)
 	}
-	if err := PutFolder(filepath.Join(dir, "missing"), path, nil); err == nil {
+	if err := PutFolder(filepath.Join(dir, "missing"), path, nil, nil); err == nil {
 		t.Fatal("no error")
 	}
 	if to, err := os.Readlink(path); err != nil || to != "nowhere" {

@@ -144,7 +144,9 @@ test_linked_folders_mac_contract3_fixture_is_read() {
   assert_status 0
 }
 
-test_linked_folders_nested_ones_are_asked_in_turn() {
+# ~/.config/nvim, a link to ~/dots/nvim, holding init.lua and lua, a link to
+# ~/shared/lua holding plugins.lua, which the state repo has another version of.
+linked_nvim() {
   mac
   from_repo home/dot_config/nvim/init.lua $'init\n' home/dot_config/nvim/lua/plugins.lua $'repo\n'
   mkdir -p "$HOME/dots/nvim" "$HOME/shared/lua"
@@ -153,7 +155,10 @@ test_linked_folders_nested_ones_are_asked_in_turn() {
   # Relative, so adopting nvim rewrites it to lead to the same folder.
   ln -s ../../shared/lua "$HOME/dots/nvim/lua"
   ln -s ../dots/nvim "$HOME/.config/nvim"
+}
 
+test_linked_folders_nested_ones_are_asked_in_turn() {
+  linked_nvim
   # Skipping lua leaves it a link inside the real nvim.
   run_tty r s y -- "$tool" resolve
   assert_status 0
@@ -171,6 +176,24 @@ test_linked_folders_nested_ones_are_asked_in_turn() {
   assert_file shared/lua/plugins.lua mine
   run diff
   assert_status 0
+}
+
+# Both adopted in one run: lua is copied with nvim, and a link in lua to nvim's
+# init.lua leads to the copy.
+test_linked_folders_nested_ones_adopted_together_are_one_copy() {
+  linked_nvim
+  ln -s ../../dots/nvim/init.lua "$HOME/shared/lua/init"
+  run_tty r r r y -- "$tool" resolve
+  assert_status 0
+  [[ -d $HOME/.config/nvim/lua && ! -L $HOME/.config/nvim/lua ]] || fail "~/.config/nvim/lua is not a real folder"
+  assert_file .config/nvim/lua/plugins.lua repo
+  assert_file shared/lua/plugins.lua mine
+  [[ $(readlink "$HOME/.config/nvim/lua/init") == ../init.lua ]] || fail "init leads to $(readlink "$HOME/.config/nvim/lua/init")"
+  run diff
+  assert_status 0
+  run history restore "~/.config/nvim"
+  assert_status 0
+  [[ $(readlink "$HOME/.config/nvim") == ../dots/nvim ]] || fail "history restore did not put the symlink back"
 }
 
 test_linked_folders_adopted_with_all_in_it_skipped() {
@@ -216,6 +239,7 @@ test_linked_folders_keep_each_folder_mode_and_relink() {
   echo outside >"$HOME/dots/outside"
   ln -s ../outside "$HOME/dots/ghostty/out"
   ln -s themes/mine "$HOME/dots/ghostty/in"
+  ln -s "$(cd -P "$HOME" && pwd)/dots/ghostty/themes/mine" "$HOME/dots/ghostty/absolute"
   run_tty r r y -- "$tool" resolve
   assert_status 0
   chmod 755 "$HOME/dots/ghostty/readonly"
@@ -223,6 +247,7 @@ test_linked_folders_keep_each_folder_mode_and_relink() {
     $(stat -f %Lp "$HOME/.config/ghostty/readonly") == 755 ]] ||
     fail "modes: $(ls -l "$HOME/.config/ghostty")"
   [[ $(readlink "$HOME/.config/ghostty/in") == themes/mine ]] || fail "in leads to $(readlink "$HOME/.config/ghostty/in")"
+  [[ $(readlink "$HOME/.config/ghostty/absolute") == themes/mine ]] || fail "absolute leads to $(readlink "$HOME/.config/ghostty/absolute")"
   [[ $(cat "$HOME/.config/ghostty/out") == outside && $(readlink "$HOME/.config/ghostty/out") == /* ]] ||
     fail "out leads to $(readlink "$HOME/.config/ghostty/out")"
 }
