@@ -1,1 +1,0 @@
-- Clarifies what ctrl-c stops when waiting on another process
