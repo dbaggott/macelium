@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.8.0 — 2026-12-18
+
+- A dotfile folder that is a symlink, such as a `~/.config/nvim` that GNU Stow linked whole, can now be adopted: `resolve` asks about the folder first, then replaces the link with a real folder holding a copy of everything it led to, and asks about the files in it in the same run. Before, a new file inside one couldn't be added, a catalog pattern found nothing in it, and updating a file there left the folder with only that file. The folder can also be ignored on this Mac, with everything in it, which raises this Mac's contract to 3.
+
 ## 3.7.0 — 2026-12-18
 
 - A dotfile linked into `/nix/store`, as home-manager makes them, can now be adopted like any other symlinked dotfile, and adopting any symlinked dotfile leaves a file you can write, even when the file it led to was read-only. If home-manager still manages that file, its note says that home-manager's next switch fails, or moves the file aside, until you remove it from your home-manager configuration.
