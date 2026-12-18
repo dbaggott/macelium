@@ -22,12 +22,14 @@ import (
 // it leads, from the home folder, and whether it leads into /nix/store, where
 // home-manager may still manage it. Removes is a link that resolving the item
 // deletes rather than adopts. Local and LocalDest name the item's
-// .local file when it is a symlink that keeping lines there adopts too.
+// .local file when it is a symlink that keeping lines there adopts too, and
+// LocalNixStore whether that one leads into /nix/store.
 type LinkNote struct {
 	Target, Dest     string
 	NixStore         bool
 	Removes          bool
 	Local, LocalDest string
+	LocalNixStore    bool
 }
 
 var nixStoreDir = "/nix/store"
@@ -250,6 +252,7 @@ func (c *Component) linkNote(home, rel string, keepsLocal bool) (LinkNote, bool)
 		p := filepath.Join(home, local.path)
 		if ft, err := readFileTarget(p); err == nil && ft.kind == linkedTarget {
 			note.Local, note.LocalDest = local.shown(), linkDisplayPath(home, p, ft.linkTo)
+			note.LocalNixStore = inNixStore(p)
 		}
 	}
 	return note, note.Target != "" || note.Local != ""

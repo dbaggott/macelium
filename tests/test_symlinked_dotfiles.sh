@@ -327,7 +327,26 @@ test_catalog_pattern_counts_a_symlink_into_nix_store_among_those_adopted() {
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "1 is a symlink: any choice but Ignore or Skip adopts it, putting a regular file in its place."
+  assert_contains "$out" "$home_manager_line"
   assert_writable_file .config/app/two.conf
   [[ $(in_repo home/dot_config/app/two.conf) == "two=2" ]] || fail "state repo lacks two.conf"
   assert_clean
+}
+
+test_local_file_linked_into_nix_store_is_adopted_with_the_home_manager_line() {
+  sym_mac home/dot_zshrc $'a=1\nsource ~/.zshrc.local\n'
+  unsynced .zshrc
+  home_file dotfiles/zshrc $'a=old\nexport DB_PASSWORD=hunter2\n'
+  ln -sf dotfiles/zshrc "$HOME/.zshrc"
+  nix_store_file zshrc.local $'export HM=1\n'
+  ln -sf "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc.local" "$HOME/.zshrc.local"
+
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "~/.zshrc.local is a symlink to $MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc.local. Keeping lines there adopts it too."
+  assert_contains "$out" "$home_manager_line"
+  assert_writable_file .zshrc.local
+  assert_mode "$HOME/.zshrc.local" 600
+  assert_file .zshrc.local $'export HM=1\nexport DB_PASSWORD=hunter2'
+  [[ $(cat "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc.local") == "export HM=1" ]] || fail "the store file changed"
 }
