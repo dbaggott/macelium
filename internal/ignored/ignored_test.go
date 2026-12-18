@@ -8,6 +8,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/machine"
 )
 
 func TestAddAndRemove(t *testing.T) {
@@ -72,5 +73,32 @@ func TestALineOfAnUnknownKindIsAnError(t *testing.T) {
 		if err := Remove(history.New(t.TempDir(), t.TempDir()), home, []string{"brew:hello"}); err == nil {
 			t.Errorf("%s: rewrote a record it can't read", line)
 		}
+	}
+}
+
+func TestAFolderRaisesTheContractAndReadsBack(t *testing.T) {
+	home := t.TempDir()
+	if _, err := Add(history.New(t.TempDir(), t.TempDir()), home, []component.Ignored{Pattern(".zsh/**")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := machine.ReadContract(home); err != nil || got != PatternContract {
+		t.Fatalf("contract %d, %v after a pattern", got, err)
+	}
+	if _, err := Add(history.New(t.TempDir(), t.TempDir()), home, []component.Ignored{Folder(".config/nvim")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := machine.ReadContract(home); err != nil || got != FolderContract {
+		t.Errorf("contract %d, %v after a folder", got, err)
+	}
+	items, err := Read(home)
+	if err != nil || len(items) != 2 || Label(items[1]) != "folder ~/.config/nvim" {
+		t.Fatalf("read %v, %v", items, err)
+	}
+	if rel, ok := FolderOf(items[1]); !ok || rel != ".config/nvim" {
+		t.Errorf("FolderOf: %q, %v", rel, ok)
+	}
+	// As written by hand.
+	if item, ok := parse("folder:~/.config/nvim/"); !ok || item != Folder(".config/nvim") {
+		t.Errorf("parse: %v, %v", item, ok)
 	}
 }

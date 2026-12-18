@@ -284,8 +284,8 @@ func (inv Files) holds(rel string) bool {
 }
 
 // ignoring returns whether this Mac ignores the file at path: as a file, as an
-// app's item, or as one that a catalog pattern this Mac ignores matches,
-// whatever line of the catalog decides it.
+// app's item, as one in a folder it ignores, or as one that a catalog pattern
+// this Mac ignores matches, whatever line of the catalog decides it.
 func ignoring(env *component.Env) (func(path string) bool, error) {
 	files, err := targets.IgnoredFiles(env)
 	if err != nil {
@@ -303,6 +303,9 @@ func ignoring(env *component.Env) (func(path string) bool, error) {
 	}
 	return func(path string) bool {
 		if files[path] {
+			return true
+		}
+		if _, ok := ignored.FolderHolding(recorded, env.Home, path); ok {
 			return true
 		}
 		rel, ok := strings.CutPrefix(path, env.Home+"/")

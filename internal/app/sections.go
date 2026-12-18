@@ -262,9 +262,10 @@ func (r *Run) readDiffs(secs []section) {
 	}
 }
 
-// diffOf returns an item's diff, when it is for a dotfile target with one.
+// diffOf returns an item's diff, when it is for a dotfile target with one: a
+// linked folder's own is where its link points, which its screen does not show.
 func (r *Run) diffOf(item component.Item) (gitdiff.File, bool) {
-	if item.Target == "" {
+	if item.Target == "" || item.Folder != nil {
 		return gitdiff.File{}, false
 	}
 	d, ok := r.diffs()[item.Target]
@@ -616,7 +617,8 @@ func (r *Run) decideRows(g reconcile.Group, items []component.Item) ([]component
 	return append(decisions, d...), ok
 }
 
-// askEach asks about items one at a time.
+// askEach asks about items one at a time, and about what is under a linked
+// folder after the folder.
 func (r *Run) askEach(items []component.Item) ([]component.Decision, bool) {
 	var decisions []component.Decision
 	for i, item := range items {
@@ -638,6 +640,22 @@ func (r *Run) askEach(items []component.Item) ([]component.Decision, bool) {
 			continue
 		}
 		decisions = append(decisions, d)
+		if d.Folder == nil {
+			continue
+		}
+		// What is under a linked folder is asked about once it is adopted,
+		// and else left undecided.
+		if !reconcile.AdoptsFolder(d) {
+			for _, in := range component.Flat(d.Folder.Items) {
+				decisions = append(decisions, component.Decision{Item: in})
+			}
+			continue
+		}
+		inside, ok := r.askEach(d.Folder.Items)
+		if !ok {
+			return nil, false
+		}
+		decisions = append(decisions, inside...)
 	}
 	return decisions, true
 }
@@ -939,6 +957,7 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 		r.println()
 		r.println(fmt.Sprintf("  %d edits conflict.", sides.Conflicts))
 	}
+	r.printInside(item)
 	r.printNewFile(item)
 	r.printDropped(item)
 	r.printSecrets(item)

@@ -124,6 +124,17 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 	if item.Target == "" || item.Component != name || len(item.Summary) < 3 {
 		return "", "", false
 	}
+	if item.Folder != nil {
+		status := "a symlink to a folder"
+		switch n := len(component.Flat(item.Folder.Items)); n {
+		case 0:
+		case 1:
+			status += ", 1 item in it"
+		default:
+			status += ", " + strconv.Itoa(n) + " items in it"
+		}
+		return strings.TrimPrefix(item.Key, "dotfile:"), status, true
+	}
 	repo := env.RepoName
 	if repo == "" {
 		repo = "the state repo"

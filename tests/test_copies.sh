@@ -127,7 +127,7 @@ test_copies_a_symlink_that_cannot_be_copied_stays_with_what_it_leads_to() {
   unwritable
   run_tty r r y -- "$tool" resolve
   assert_status 1
-  assert_contains "$out" "chezmoi apply ~/.nvim: no copy of it could be saved, so it is left as it is: "
+  assert_contains "$out" "Adopt ~/.nvim: no copy of it could be saved, so it is left as it is: "
   assert_contains "$out" "chezmoi apply ~/.nvim/init.lua: no copy of it could be saved, so it is left as it is: "
   [[ $(readlink "$HOME/.nvim") == dots/nvim ]] || fail "~/.nvim is not the symlink"
   assert_file dots/nvim/init.lua mine

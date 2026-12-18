@@ -180,6 +180,10 @@ func dropsLocal(d component.Decision) bool {
 		(d.Outcome == Follow && !d.Removes() || d.Outcome == Ignore)
 }
 
+// AdoptsFolder reports whether d adopts a linked folder (component.Folder),
+// putting a copy of what it leads to in its place.
+func AdoptsFolder(d component.Decision) bool { return d.Folder != nil && d.Outcome == Follow }
+
 // IsNew reports whether an item is one this Mac has and nothing lists.
 func IsNew(item component.Item) bool { return item.Kind == component.Unlisted }
 
@@ -325,6 +329,8 @@ func Label(d component.Decision, repo string, width int) string {
 		return item.SkipLabel
 	case d.Undecided():
 		return "Skip for now"
+	case AdoptsFolder(d):
+		return "Adopt it"
 	case item.FollowLabel != "":
 		return item.FollowLabel
 	case item.Kind == component.Pending:
@@ -454,6 +460,7 @@ const (
 	AddsToMac      = "Add to this Mac"
 	RemovesFromMac = "Remove from this Mac"
 	UpdatesMac     = "Update this Mac from {repo}"
+	AdoptsFolders  = "Adopt, as a real folder"
 	UsesLocal      = "Update this Mac to what's saved for this Mac only"
 	UpdatesRepo    = "Update {repo} from this Mac"
 	KeepsLocal     = "Keep on this Mac only"
@@ -468,7 +475,7 @@ const (
 
 // HeadingOrder is the order of the headings.
 var HeadingOrder = []string{
-	Installs, Uninstalls, Adds, Removes, RemovesLocal, AddsToMac, RemovesFromMac, UpdatesMac, UsesLocal, UpdatesRepo,
+	Installs, Uninstalls, Adds, Removes, RemovesLocal, AddsToMac, RemovesFromMac, UpdatesMac, AdoptsFolders, UsesLocal, UpdatesRepo,
 	KeepsLocal, Ignores, Replaces, Merges, Runs, Upgrades, HoldsBack, LeavesForLater,
 }
 
@@ -499,6 +506,8 @@ func Headings(d component.Decision) []string {
 		return []string{Installs}
 	case d.Kind == component.Pending:
 		return []string{Runs}
+	case AdoptsFolder(d):
+		return []string{AdoptsFolders}
 	case d.Run:
 		return []string{UpdatesMac}
 	}

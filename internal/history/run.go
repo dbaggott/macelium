@@ -195,6 +195,21 @@ func (run Run) CopyOf(path string) Copy {
 // path in place of what is there. Each folder it makes has mode 700, as the
 // copy's does. On an error it leaves what was at path.
 func Put(copy, path string) error {
+	return swapIn(path, func(put string) error { return copyTree(copy, put, keeping{}) })
+}
+
+// PutFolder puts a copy of the folder from at path in place of what is there,
+// with every folder's own mode, hidden files included, and each symlink in it
+// leading where link, given the symlink's path in from and where it leads,
+// says. On an error it leaves what was at path.
+func PutFolder(from, path string, link func(path, to string) string) error {
+	return swapIn(path, func(put string) error { return copyTree(from, put, keeping{modes: true, link: link}) })
+}
+
+// swapIn has fill make, at the path it is given, what is to take path's
+// place, beside path, then moves what is at path aside and the new one in. On
+// an error it leaves what was at path.
+func swapIn(path string, fill func(put string) error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -204,7 +219,7 @@ func Put(copy, path string) error {
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 	put, was := filepath.Join(work, "put"), filepath.Join(work, "was")
-	if err := copyTree(copy, put); err != nil {
+	if err := fill(put); err != nil {
 		return err
 	}
 	// Moved aside whole, since rename replaces only a file with a file.

@@ -26,7 +26,8 @@ sym_mac() {
   mac "$@"
 }
 
-# Linked new file: restore via history, Ignore, Skip, mode 640, linked folder.
+# Linked new file: restore via history, Ignore, Skip, mode 640. A linked folder
+# is tests/test_linked_folders.sh's.
 test_symlinked_new_file_restore_ignore_skip_and_mode_640() {
   sym_new_mac
   home_file dotfiles/zshrc $'a=1\n'
@@ -34,25 +35,23 @@ test_symlinked_new_file_restore_ignore_skip_and_mode_640() {
   home_file dotfiles/badmode $'[core]\n\teditor = vim\n'
   chmod 640 "$HOME/dotfiles/badmode"
   ln -s dotfiles/badmode "$HOME/.gitconfig"
-  mkdir -p "$HOME/dotfiles/dir"
-  home_file dotfiles/dir/config $'x = 1\n'
-  ln -s ../dotfiles/dir "$HOME/.config/ghostty"
 
-  # Skip leaves the links; badmode is refused naming ~/.gitconfig; linked folder is refused.
-  run_tty s s s -- "$tool" resolve
+  # Skip leaves the links; badmode is refused naming ~/.gitconfig.
+  run_tty s s -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Other users would get more access to ~/.gitconfig than its mode, 640, gives them. Make it 600 or 644 first."
-  assert_contains "$out" "~/.config/ghostty is a symlink, which chezmoi would replace with a copy."
   [[ -L $HOME/.zshrc ]] || fail "skip replaced ~/.zshrc"
 
   # Ignore leaves the link and stops asking about it.
-  run_tty s s i y -- "$tool" resolve
+  run_tty s i y -- "$tool" resolve
   assert_status 0
   [[ -L $HOME/.zshrc ]] || fail "ignore replaced ~/.zshrc"
+  run_tty s -- "$tool" resolve
+  assert_not_contains "$out" "~/.zshrc"
 
   # Unignore, then add ~/.zshrc and restore the symlink via macelium history.
   : >"$HOME/.config/macelium/ignored"
-  run_tty s s m y y -- "$tool" resolve
+  run_tty s m y y -- "$tool" resolve
   assert_status 0
   [[ -f $HOME/.zshrc && ! -L $HOME/.zshrc ]] || fail "~/.zshrc is not a regular file"
   assert_file dotfiles/zshrc a=1

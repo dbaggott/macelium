@@ -189,7 +189,7 @@ func (r *Record) save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}
-	if err := copyTree(path, to); err != nil {
+	if err := copyTree(path, to, keeping{}); err != nil {
 		return errors.Join(err, os.RemoveAll(to))
 	}
 	return nil
@@ -495,22 +495,29 @@ func holds(path, dir string) bool {
 	return false
 }
 
-// copyTree copies the file, symlink or folder from to to. Each folder it makes
-// has mode 700, so that the copies are private and can be deleted. A socket or
-// pipe has nothing to copy.
-func copyTree(from, to string) error {
-	return filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
+// copyTree copies the file, symlink or folder from to to, keeping what keep
+// says besides each file's mode and contents. A socket or pipe has nothing to
+// copy.
+func copyTree(from, to string, keep keeping) error {
+	var folders []string
+	err := filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		dest := to + strings.TrimPrefix(path, from)
 		switch {
 		case entry.IsDir():
+			if keep.modes {
+				folders = append(folders, path)
+			}
 			return os.Mkdir(dest, 0o700)
 		case entry.Type() == fs.ModeSymlink:
 			link, err := os.Readlink(path)
 			if err != nil {
 				return err
+			}
+			if keep.link != nil {
+				link = keep.link(path, link)
 			}
 			return os.Symlink(link, dest)
 		case entry.Type().IsRegular():
@@ -518,6 +525,26 @@ func copyTree(from, to string) error {
 		}
 		return nil
 	})
+	// Innermost first, so that a folder whose mode keeps its owner out is
+	// filled before it gets that mode.
+	for i := len(folders) - 1; err == nil && i >= 0; i-- {
+		var info fs.FileInfo
+		if info, err = os.Lstat(folders[i]); err == nil {
+			err = os.Chmod(to+strings.TrimPrefix(folders[i], from), info.Mode().Perm())
+		}
+	}
+	return err
+}
+
+// keeping is what copyTree keeps of what it copies besides each file's mode
+// and contents. The zero value makes every folder mode 700, so that the copies
+// are private and can be deleted, and keeps where each symlink leads.
+type keeping struct {
+	// modes keeps each folder's own mode.
+	modes bool
+	// link returns where the copy of the symlink at path leads, given where it
+	// leads, to.
+	link func(path, to string) string
 }
 
 // The flags chflags calls uchg and uappnd, which keep a file from being deleted.

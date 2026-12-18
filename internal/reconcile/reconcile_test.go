@@ -208,3 +208,22 @@ func TestNothingIsUnderAHeadingTheSummaryLeavesOut(t *testing.T) {
 		}
 	}
 }
+
+func TestALinkedFolderIsAdoptedIgnoredOrSkipped(t *testing.T) {
+	record := component.Ignored{Key: "folder:.config/nvim"}
+	item := compared(component.Item{Key: "dotfile:~/.config/nvim", Target: "/h/.config/nvim", Alone: true, Folder: &component.Folder{}},
+		&component.Entry{Value: "a symlink", Drifted: true, Ignore: record}, &component.Entry{Value: "a folder", Ignore: record})
+	var labels []string
+	for _, d := range Offers(item) {
+		labels = append(labels, Label(d, "state", 80)+" "+string(Key(d)))
+	}
+	if want := []string{"Adopt it r", "Ignore on this Mac i", "Skip for now s"}; !slices.Equal(labels, want) {
+		t.Errorf("got %q, want %q", labels, want)
+	}
+	if d := Offers(item)[0]; !AdoptsFolder(d) || !slices.Equal(Headings(d), []string{AdoptsFolders}) {
+		t.Errorf("adopting: %v, %q", AdoptsFolder(d), Headings(d))
+	}
+	if GroupOf(item) != Alone {
+		t.Errorf("group %v", GroupOf(item))
+	}
+}

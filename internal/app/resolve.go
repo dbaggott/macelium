@@ -524,7 +524,7 @@ func (r *Run) reconcile() {
 	// Apply works in the order the checks found the items, whatever order the
 	// screens asked in.
 	at := map[string]int{}
-	for i, item := range items {
+	for i, item := range component.Flat(items) {
 		at[itemRef(item)] = i
 	}
 	slices.SortStableFunc(decisions, func(a, b component.Decision) int { return at[itemRef(a.Item)] - at[itemRef(b.Item)] })

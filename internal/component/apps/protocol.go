@@ -176,7 +176,14 @@ func (c *Component) checkApps(env *component.Env) (mac, repo component.Inventory
 		if target != nil && slices.ContainsFunc(ignoring, func(r component.Ignored) bool { return r.Key == dotfileOf(env, target.Path).Key }) {
 			record = dotfileOf(env, target.Path)
 		}
-		if record.Key != "" && slices.ContainsFunc(ignoring, func(r component.Ignored) bool { return r.Key == record.Key }) {
+		// A folder this Mac ignores holds every target in it.
+		folder, inFolder := component.Ignored{}, false
+		if target != nil {
+			folder, inFolder = ignored.FolderHolding(ignoring, env.Home, target.Path)
+		}
+		if inFolder {
+			here.Ignore, here.Exception = folder, &component.Exception{As: component.AsIgnored}
+		} else if record.Key != "" && slices.ContainsFunc(ignoring, func(r component.Ignored) bool { return r.Key == record.Key }) {
 			here.Ignore, here.Exception = record, &component.Exception{As: component.AsIgnored}
 			ignoring = slices.DeleteFunc(ignoring, func(r component.Ignored) bool { return r.Key == record.Key })
 		}

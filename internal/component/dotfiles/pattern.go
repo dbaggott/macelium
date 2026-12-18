@@ -113,13 +113,22 @@ func depth(p string) int {
 }
 
 // matchFiles returns the regular files on this Mac, from the home directory,
-// that the pattern p matches, leaving out macelium's own. It follows no
-// symlink, and passes over a folder it can't read.
+// that the pattern p matches, leaving out macelium's own. It follows a symlink
+// to a folder in the names before its first *, and no other, and passes over
+// a folder it can't read.
 func matchFiles(env *component.Env, p string) []string {
 	start := filepath.Join(env.Home, walkRoot(p))
+	// Walked where it leads, each path found named through start.
+	walked := start
+	if isLink(start) {
+		if real, err := filepath.EvalSymlinks(start); err == nil {
+			walked = real
+		}
+	}
 	limit := depth(p)
 	var found []string
-	_ = filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(walked, func(path string, d fs.DirEntry, err error) error {
+		path = start + strings.TrimPrefix(path, walked)
 		if err != nil {
 			if d != nil && d.IsDir() && path != start {
 				return fs.SkipDir

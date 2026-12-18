@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
@@ -159,6 +160,27 @@ func nixStoreNote(store, of int) string {
 	return fmt.Sprintf("%s into /nix/store. If home-manager still manages %s, its next switch fails, or moves %s aside, until you remove %s from your home-manager configuration.", lead, it, file, it)
 }
 
+// printInside lists what is under a linked folder that adopting it asks
+// about next, with the diff of each that has one.
+func (r *Run) printInside(item component.Item) {
+	if item.Folder == nil || len(item.Folder.Items) == 0 {
+		return
+	}
+	inside := component.Flat(item.Folder.Items)
+	r.println()
+	if len(inside) == 1 {
+		r.println("  Adopting it then asks about 1 item in it:")
+	} else {
+		r.println(fmt.Sprintf("  Adopting it then asks about %d items in it:", len(inside)))
+	}
+	for _, in := range inside {
+		r.println("    " + strings.Join(r.listLine(in), " · "))
+		if d, ok := r.diffOf(in); ok {
+			r.ui().SidesDiff(d, r.stateRepoName(), ui.DiffLimit)
+		}
+	}
+}
+
 // printLinkNote says, of an item whose file is a symlink, that resolving it
 // adopts the file, putting a regular file in place of the link, or deletes
 // the link.
@@ -173,6 +195,13 @@ func (s *Session) printLinkNote(item component.Item) {
 	}
 	s.println()
 	switch {
+	case n.Folder:
+		s.println("  " + n.Target + " is a symlink to " + n.Dest + ". Should macelium adopt it?")
+		if n.NixStore {
+			s.println("  " + nixStoreNote(1, 1))
+		}
+		s.println("  Adopting makes " + n.Target + " a real folder, a copy of everything in " + n.Dest + "; " + n.Dest + " stays, but no longer updates it.")
+		s.println("  Ignore or Skip leaves the link alone.")
 	case n.Removes:
 		s.println("  " + n.Target + " is a symlink to " + n.Dest + ". Removing it deletes the link; " + n.Dest + " stays.")
 	case n.Target != "":

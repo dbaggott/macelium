@@ -145,6 +145,77 @@ type Item struct {
 	// FollowLabel and SkipLabel are the item's own words for giving this Mac
 	// the declared version and for skipping it, or "".
 	FollowLabel, SkipLabel string
+	// Folder is set on a symlink to a folder, which resolve asks about before
+	// anything under it.
+	Folder *Folder
+}
+
+// Folder is what is under a symlink to a folder: Items, the items whose
+// Target is in it, nested folders' among them, which resolve asks about once
+// the folder is adopted, and records as undecided when it is not.
+type Folder struct{ Items []Item }
+
+// Nest returns items with each whose Target is under a folder's (Item.Folder)
+// moved into the Items of the innermost such folder, in the order they come.
+func Nest(items []Item) []Item {
+	var folders []int
+	for i, item := range items {
+		if item.Folder != nil {
+			folders = append(folders, i)
+		}
+	}
+	// innermost returns the index of the innermost folder holding target, or -1.
+	innermost := func(target string) int {
+		at := -1
+		for _, i := range folders {
+			if t := items[i].Target; target != t && strings.HasPrefix(target, t+"/") && (at < 0 || len(t) > len(items[at].Target)) {
+				at = i
+			}
+		}
+		return at
+	}
+	parent := make([]int, len(items))
+	for i, item := range items {
+		parent[i] = -1
+		if item.Target != "" {
+			parent[i] = innermost(item.Target)
+		}
+	}
+	// nested returns item i with what is under it, from the innermost out.
+	var nested func(i int) Item
+	nested = func(i int) Item {
+		item := items[i]
+		if item.Folder == nil {
+			return item
+		}
+		folder := &Folder{}
+		for j := range items {
+			if parent[j] == i {
+				folder.Items = append(folder.Items, nested(j))
+			}
+		}
+		item.Folder = folder
+		return item
+	}
+	var out []Item
+	for i := range items {
+		if parent[i] < 0 {
+			out = append(out, nested(i))
+		}
+	}
+	return out
+}
+
+// Flat returns items with what is under each folder after it, all the way down.
+func Flat(items []Item) []Item {
+	var out []Item
+	for _, item := range items {
+		out = append(out, item)
+		if item.Folder != nil {
+			out = append(out, Flat(item.Folder.Items)...)
+		}
+	}
+	return out
 }
 
 // Scan is how the scan for secrets of what sharing an item adds went.
