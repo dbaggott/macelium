@@ -511,13 +511,13 @@ func (r *Run) askPattern(items []component.Item) ([]component.Decision, bool) {
 	return append(decisions, d...), ok
 }
 
-// split splits items, a section's, into those an answer covers and the rest,
+// split splits items, a group's, into those an answer covers and the rest,
 // named as their list names them.
 func (r *Run) split(items []component.Item, covers func(component.Item) bool) reconcile.Split {
 	var s reconcile.Split
 	s.One, s.Many = nouns(items[0].Component)
 	for _, item := range items {
-		name := item.Summary
+		name := reconcile.GroupOf(item).Name(item)
 		if described, _, ok := r.describe(item); ok {
 			name = described
 		}

@@ -362,6 +362,15 @@ test_triage_dotfiles_resolves_a_conflict_in_the_editor() {
   assert_merged $'one\nresolved\nthree\nfour\nfive\nsix\nSEVEN\neight'
 }
 
+# Lines saved without a newline at their end still end before the next line.
+test_triage_dotfiles_ends_a_conflicts_lines_saved_without_a_newline() {
+  conflicting_edits
+  saving_editor resolved
+  run_tty b e --after "Complete merge" "" y y -- "$tool" resolve
+  assert_status 0
+  assert_merged $'one\nresolved\nthree\nfour\nfive\nsix\nSEVEN\neight'
+}
+
 # Esc from a conflict, or from the result, goes back to the file's choices,
 # with nothing written.
 test_triage_dotfiles_goes_back_from_a_merge_with_nothing_written() {

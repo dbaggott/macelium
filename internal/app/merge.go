@@ -73,6 +73,10 @@ func (r *Run) mergeFile(d component.Decision) (component.Decision, mergeEnd) {
 		if end != mergeAccepted {
 			return d, end
 		}
+		// Lines edited without a newline at their end end before the next part.
+		if len(after) > 0 && len(text) > 0 {
+			text = withNewline(text)
+		}
 		resolved[n] = text
 		n++
 	}

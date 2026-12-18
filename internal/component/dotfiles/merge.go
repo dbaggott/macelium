@@ -238,7 +238,8 @@ var hunkRange = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`
 // hunk of a diff between them with no context is a conflict. macText is
 // what mac holds.
 func twoWay(mac, repo string, macText []byte) ([]Part, error) {
-	out, errs, status := run.Split("git", "diff", "--no-index", "--no-color", "--no-ext-diff", "-U0", "--", mac, repo)
+	// The hunks number the files' own lines: no textconv, and none fused.
+	out, errs, status := run.Split("git", "-c", "diff.interHunkContext=0", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--", mac, repo)
 	if status > 1 {
 		return nil, errors.New(run.Failure("git diff", strings.TrimSpace(out+"\n"+errs), status))
 	}
@@ -266,6 +267,9 @@ func twoWay(mac, repo string, macText []byte) ([]Part, error) {
 		}
 		if repoN > 0 {
 			repoStart--
+		}
+		if macStart < at || macStart+macN > len(macLines) || repoStart < 0 || repoStart+repoN > len(repoLines) {
+			return nil, errors.New("git diff gave a hunk outside " + mac)
 		}
 		if macStart > at {
 			parts = append(parts, Part{Text: joined(macLines, at, macStart-at)})
