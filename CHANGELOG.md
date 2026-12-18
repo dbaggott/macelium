@@ -17,6 +17,11 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.6.0 — 2026-12-18
+
+- `resolve` merges a dotfile edited on both sides even when the edits conflict. Its one **Merge…** choice opens a screen that applies the edits that combine, and takes each conflict in turn: keep this Mac's lines, the state repo's, both, or edit them in `$EDITOR`. It then shows the result against each side to save. A file never synced that differs from the state repo's can be merged too. **Compare the two copies** and **Merge both** are gone.
+- A group's answer for some of its items names them and the rest, as in **Update ~/.ssh/config from macelium-state, then decide ~/.zshrc**. Where the names don't fit, it counts what it covers and decides the rest after. **Decide each** no longer says how many files can be merged.
+
 ## 3.5.0 — 2026-12-18
 
 - A dotfile that is a symlink to a file, such as a `~/.zshrc` linked into a dotfiles checkout, can now be adopted: `resolve` shows and compares the file it leads to, and adding or updating it puts a regular file in place of the link. Links into `/nix/store` are still left alone.
