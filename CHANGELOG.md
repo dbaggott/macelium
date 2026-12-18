@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.4.3 — 2026-12-18
+
+- Clarifies what ctrl-c stops when waiting on another process
+
 ## 3.4.2 — 2026-12-17
 
 - improves documentation including state repo's readme
