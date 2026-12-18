@@ -56,17 +56,37 @@ func stateOf(path string) string {
 	return fileState(info.Mode(), data)
 }
 
-// asShown reports whether target is still what the last full Check read.
-func (c *Component) asShown(target string) bool { return stateOf(target) == c.snapshot[target] }
+// shownState is stateOf, but of a symlink leading to a regular file, other
+// than one the state repo gives, also the mode and contents of that file,
+// which are what its screen showed and what adopting it shares.
+func (c *Component) shownState(target string) string {
+	if !c.repoLinks[target] {
+		if ft, err := readFileTarget(target); err == nil && ft.isLink() {
+			return ft.state()
+		}
+	}
+	return stateOf(target)
+}
 
-// readShown returns the contents of target, a regular file, when they and its
-// mode are what the last full Check read, from one read, so that a write
-// between a check and a read can't get through; else why not (editedSince).
-// Its error is a file opened as shown that can't be read.
+// asShown reports whether target is still what the last full Check read.
+func (c *Component) asShown(target string) bool { return c.shownState(target) == c.snapshot[target] }
+
+// readShown returns the contents of target, a regular file or a symlink
+// leading to one, when they, its mode and where any link points are what the
+// last full Check read, from one read, so that a write between a check and a
+// read can't get through; else why not (editedSince). Its error is a file
+// opened as shown that can't be read.
 func (c *Component) readShown(target string) (data []byte, why string, err error) {
+	shown := c.snapshot[target]
+	open := target
+	if isLinked(shown) {
+		if open, err = filepath.EvalSymlinks(target); err != nil {
+			return nil, editedSince, nil
+		}
+	}
 	// Not through a symlink, and not waiting on a pipe. What was shown is a
 	// file that could be read, so a path that can't be opened as one changed.
-	f, err := os.OpenFile(target, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(open, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, editedSince, nil
 	}
@@ -81,7 +101,15 @@ func (c *Component) readShown(target string) (data []byte, why string, err error
 	if data, err = io.ReadAll(f); err != nil {
 		return nil, "", err
 	}
-	if fileState(info.Mode(), data) != c.snapshot[target] {
+	now := fileState(info.Mode(), data)
+	if isLinked(shown) {
+		to, err := os.Readlink(target)
+		if err != nil {
+			return nil, editedSince, nil
+		}
+		now = linkedState(to, info.Mode(), data)
+	}
+	if now != shown {
 		return nil, editedSince, nil
 	}
 	return data, "", nil
@@ -100,7 +128,7 @@ func (c *Component) edited(target string) bool {
 	if !ok {
 		before = absent
 	}
-	now := stateOf(target)
+	now := c.shownState(target)
 	return now != before && ((now != absent && !isFolder(target)) || !repoHasDirectory(target))
 }
 
@@ -125,6 +153,8 @@ func (c *Component) repoUnchanged(target string) bool {
 const (
 	onlyScripts = "--include=scripts"
 	onlyFiles   = "--exclude=scripts"
+	// The targets of chezmoi symlink_ sources.
+	onlySymlinks = "--include=symlinks"
 )
 
 // Managed returns the files chezmoi manages, as absolute paths.
@@ -236,6 +266,14 @@ func Replaces(d component.Decision) bool {
 		return false
 	}
 	return d.Restores() || d.Outcome.Repo == component.RepoMerged || d.Component == name && (d.Outcome.Mac == component.MacLocal || adds(d))
+}
+
+// Replaces is the package's Replaces, which also agrees to adopt a target
+// that was a symlink to a file when the last full Check read it, by sharing
+// this Mac's version of it.
+func (c *Component) Replaces(d component.Decision) bool {
+	shares := d.Component == name && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow
+	return Replaces(d) || shares && isLinked(c.snapshot[d.Target])
 }
 
 // adds reports whether d adds its file to the state repo, or adds a dropped

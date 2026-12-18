@@ -70,7 +70,17 @@ func Diff(args ...string) (stdout, stderr string, status int) {
 // Cat returns the contents chezmoi renders for target, exactly as it printed
 // them, its errors apart, and its exit status.
 func Cat(target string) (stdout []byte, stderr string, status int) {
-	cmd := run.Command(name, "cat", target)
+	return cat(target)
+}
+
+// CatFrom is Cat reading the source in source instead of the one chezmoi's
+// config names.
+func CatFrom(source, target string) (stdout []byte, stderr string, status int) {
+	return cat("--source", source, target)
+}
+
+func cat(args ...string) (stdout []byte, stderr string, status int) {
+	cmd := run.Command(name, append([]string{"cat"}, args...)...)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err := cmd.Run()

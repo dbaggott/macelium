@@ -186,6 +186,7 @@ func (c *Component) compareSides(env *component.Env, it component.Item) bool {
 // diffFiles returns what changed from file a to file b, its hunks only,
 // with the lines each adds and removes counted.
 func diffFiles(a, b string) (gitdiff.File, error) {
+	a, b = filePath(a), filePath(b)
 	out, errs, status := run.Split("git", "diff", "--no-index", "--no-color", "--no-ext-diff", "-U3", "--", a, b)
 	if status > 1 {
 		return gitdiff.File{}, errors.New(run.Failure("git diff", strings.TrimSpace(out+"\n"+errs), status))
@@ -202,7 +203,7 @@ func diffFiles(a, b string) (gitdiff.File, error) {
 // base, and how many of them overlap, or an error when git merge-file
 // cannot merge them at all.
 func merge(base, target, source string) (merged []byte, conflicts int, err error) {
-	cmd := exec.Command("git", "merge-file", "-p", "-q", target, base, source)
+	cmd := exec.Command("git", "merge-file", "-p", "-q", filePath(target), base, source)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	err = cmd.Run()

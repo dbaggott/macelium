@@ -1,6 +1,7 @@
 package dotfiles
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -185,8 +186,15 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 
 // appendLines appends lines to the file at path, unless it already ends with
 // them. It creates the file with mode 0600, which private also gives one that
-// exists, before the lines are in it.
+// exists, before the lines are in it. When path is a symlink to a regular
+// file, it saves the symlink in history and replaces it with a regular file
+// holding its old contents and the new lines at mode 0600.
 func appendLines(rec *history.Record, path string, added []string, private bool) error {
+	kind := kindOf(path)
+	if kind == storeTarget {
+		return errors.New(path + " is a symlink into /nix/store, which another tool, such as home-manager, manages, so macelium leaves it as it is")
+	}
+	isLink := kind == linkedTarget
 	text, err := os.ReadFile(path)
 	created := errors.Is(err, os.ErrNotExist)
 	if err != nil && !created {
@@ -195,6 +203,15 @@ func appendLines(rec *history.Record, path string, added []string, private bool)
 	block := strings.Join(added, "\n") + "\n"
 	if strings.HasSuffix("\n"+string(text), "\n"+block) {
 		return nil
+	}
+	if isLink {
+		if err := rec.Save(history.Change{Path: path, Effect: history.Replace, By: "dotfiles", Why: history.Followed}).Err(); err != nil {
+			return err
+		}
+		if len(text) > 0 && !strings.HasSuffix(string(text), "\n") {
+			block = "\n" + block
+		}
+		return paths.WriteAtomic(path, append(text, block...), 0o600)
 	}
 	if err := rec.SaveFile(history.Change{Path: path, Effect: history.Edit, By: "dotfiles", Why: history.Followed}); err != nil {
 		return err
@@ -323,7 +340,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		refused = append(refused, r...)
 	}
 	for _, item := range edited {
-		r, err := editSource(x, w, env, item)
+		r, err := editSource(x, w, env, item, c.repoLinks)
 		if err != nil {
 			return nil, err
 		}
@@ -457,12 +474,15 @@ func PlainSource(env *component.Env, target string) (source, why string) {
 // undone, so the commit neither names it nor holds any of its edit. A file
 // saved after the editor returned, which w did not see, is left as it is,
 // and is not in the commit either.
-func editSource(x component.Executor, w component.StateWriter, env *component.Env, item component.Item) ([]component.Refusal, error) {
+func editSource(x component.Executor, w component.StateWriter, env *component.Env, item component.Item, links map[string]bool) ([]component.Refusal, error) {
 	rel, err := sourcePath(env, item)
 	if err != nil {
 		return nil, err
 	}
 	target := targetPath(env, item)
+	// chezmoi status lists a symlink as differing from a file whatever it
+	// leads to, and adopting it puts the file's contents in its place.
+	linked := isLinkedFile(target, links)
 	var undos []func() ([]string, error)
 	for {
 		var differs string
@@ -471,6 +491,10 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			argv := run.EditArgv(path)
 			if x.Interactive(argv[0], argv[1:]...) != 0 {
 				return errors.New("the editor failed on " + path)
+			}
+			if linked {
+				differs = linkedDiffers(x, SourceDir(root), target)
+				return nil
 			}
 			out, errs, status := chezmoi.StatusFrom(SourceDir(root), target)
 			if status != 0 {
@@ -502,4 +526,23 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			return []component.Refusal{{Item: item, Why: why, Left: component.LeftSkipped}}, nil
 		}
 	}
+}
+
+// linkedDiffers returns how target, a symlink to a file, differs from what the
+// source in source gives it, or "" when its contents are the same.
+func linkedDiffers(x component.Executor, source, target string) string {
+	ft, err := readFileTarget(target)
+	if err != nil {
+		x.Warn("could not check " + target + " against its edited source: " + err.Error())
+		return ""
+	}
+	out, errs, status := chezmoi.CatFrom(source, target)
+	if status != 0 {
+		x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi cat", strings.TrimSpace(errs), status))
+		return ""
+	}
+	if bytes.Equal(out, ft.data) {
+		return ""
+	}
+	return "its contents"
 }

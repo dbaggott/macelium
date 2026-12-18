@@ -2,6 +2,7 @@ package dotfiles
 
 import (
 	"errors"
+	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -18,13 +19,55 @@ import (
 // by its path on this Mac. chezmoi diff shows what chezmoi apply would do,
 // so a line it removes is on this Mac now, and one it adds is the repo's.
 func Diffs(env *component.Env) (map[string]gitdiff.File, error) {
+	links, err := repoLinks(env)
+	if err != nil {
+		return nil, err
+	}
+	return diffs(env, links)
+}
+
+// diffs is Diffs, given the targets the state repo gives as links (repoLinks).
+func diffs(env *component.Env, links map[string]bool) (map[string]gitdiff.File, error) {
 	// Split: chezmoi warns on stderr, of a stale config say, which is no
 	// part of any file's diff.
 	out, errs, status := chezmoi.Diff("--no-pager", "--color=false")
 	if status != 0 {
 		return nil, errors.New(run.Failure("chezmoi diff", strings.TrimSpace(out+"\n"+errs), status))
 	}
-	return splitDiff(env.Home, out), nil
+	byTarget := splitDiff(env.Home, out)
+	// chezmoi diffs a symlink as its path; one leading to a file shows that
+	// file's contents against the state repo's, where they can be read.
+	for target, f := range byTarget {
+		if f.Deleted || !isLinkedFile(target, links) {
+			continue
+		}
+		repo, _, status := chezmoi.Cat(target)
+		if status != 0 {
+			continue
+		}
+		if linked, err := diffLinked(target, f.Path, repo); err == nil {
+			byTarget[target] = linked
+		}
+	}
+	return byTarget, nil
+}
+
+// diffLinked returns what changed from the file target, a symlink, leads to,
+// to repo, the state repo's contents of it, under rel, its path from the home
+// folder. A link holding what the state repo does has no hunks.
+func diffLinked(target, rel string, repo []byte) (gitdiff.File, error) {
+	dir, err := os.MkdirTemp("", "macelium-diff-")
+	if err != nil {
+		return gitdiff.File{}, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	tmp := filepath.Join(dir, "repo")
+	if err := os.WriteFile(tmp, repo, 0o600); err != nil {
+		return gitdiff.File{}, err
+	}
+	f, err := diffFiles(target, tmp)
+	f.Path = rel
+	return f, err
 }
 
 // splitDiff splits a git-format diff, whose paths are relative to home,

@@ -53,22 +53,32 @@ func ownerOnly(info os.FileInfo) bool { return info.Mode().Perm()&0o077 == 0 }
 
 // targetsFrom returns the path of a file under the home directory and those of
 // the directories it is in there, each a target of chezmoi's, or why chezmoi
-// must not write them: one is a symlink, which chezmoi would replace, or has a
-// mode chezmoi would open to more users. Where the state repo already has the
+// must not write them: a folder it is in is a symlink, which chezmoi would
+// replace, the file is a symlink to anything but a regular file, or one into
+// /nix/store, or one has a mode chezmoi would open to more users. Where the state repo already has the
 // directory managed, from the home directory, or "", it and those above it
 // keep their modes.
 func targetsFrom(home, managed, rel string) (targets []string, why string) {
-	for ; rel != "."; rel = filepath.Dir(rel) {
-		file := filepath.Join(home, rel)
+	for at := rel; at != "."; at = filepath.Dir(at) {
+		file := filepath.Join(home, at)
 		info, err := os.Lstat(file)
 		if err != nil {
 			return nil, err.Error()
 		}
-		shown := path.Join("~", rel)
+		shown := path.Join("~", at)
 		if info.Mode()&os.ModeSymlink != 0 {
-			return nil, shown + " is a symlink, which chezmoi would replace with a copy."
+			switch kind := kindOf(file); {
+			case at == rel && kind == storeTarget:
+				return nil, shown + " is a symlink into /nix/store, which another tool, such as home-manager, manages."
+			case at != rel || kind != linkedTarget:
+				return nil, shown + " is a symlink, which chezmoi would replace with a copy."
+			}
+			// Adopting the file gives it the mode of the file the link leads to.
+			if info, err = os.Stat(file); err != nil {
+				return nil, err.Error()
+			}
 		}
-		if managed != "" && (rel == managed || strings.HasPrefix(managed, rel+"/")) {
+		if managed != "" && (at == managed || strings.HasPrefix(managed, at+"/")) {
 			continue
 		}
 		// What chezmoi gives a target marked private, and one not.
@@ -188,8 +198,8 @@ func (inv Files) findUnmanaged(env *component.Env, rels []string, differs map[st
 }
 
 // notRepeated returns those of rels, which are files, that are neither one of
-// managed nor an earlier one of rels by another name: in another letter case, or
-// through a folder that is a symlink.
+// managed nor an earlier one of rels by another name: in another letter case,
+// through a folder that is a symlink, or as a symlink leading to one.
 func notRepeated(home string, rels, managed []string) []string {
 	var seen []os.FileInfo
 	for _, rel := range managed {
@@ -197,13 +207,21 @@ func notRepeated(home string, rels, managed []string) []string {
 			seen = append(seen, info)
 		}
 	}
-	return slices.DeleteFunc(rels, func(rel string) bool {
+	same := func(info os.FileInfo) bool {
+		return slices.ContainsFunc(seen, func(s os.FileInfo) bool { return os.SameFile(s, info) })
+	}
+	rels = slices.DeleteFunc(rels, func(rel string) bool {
 		info, err := os.Lstat(filepath.Join(home, rel))
-		if err != nil || slices.ContainsFunc(seen, func(s os.FileInfo) bool { return os.SameFile(s, info) }) {
+		if err != nil || same(info) {
 			return true
 		}
 		seen = append(seen, info)
 		return false
+	})
+	return slices.DeleteFunc(rels, func(rel string) bool {
+		path := filepath.Join(home, rel)
+		info, err := os.Stat(path)
+		return isLink(path) && err == nil && same(info)
 	})
 }
 
@@ -264,6 +282,9 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	}
 	f.targets = targets
 	it.Secrets, it.SecretsMove = shortened(f.content, f.secrets), movable
+	if note, ok := c.linkNote(env.Home, rel, len(it.Secrets) > 0 && it.SecretsMove || f.KeepsIdentity); ok && mac.CanShare {
+		c.linkNotes[target] = note
+	}
 	c.newFiles[target], c.snapshot[target] = f, f.state
 	return it, mac, nil
 }
@@ -295,15 +316,12 @@ func identityData(repo string) (name, email string, ok bool) {
 // same, and scanned whether the scan for secrets could be made.
 func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentity, scanned bool, err error) {
 	file := filepath.Join(env.Home, rel)
-	live, err := os.ReadFile(file)
+	ft, err := readFileTarget(file)
 	if err != nil {
 		return f, false, false, false, err
 	}
-	info, err := os.Stat(file)
-	if err != nil {
-		return f, false, false, false, err
-	}
-	f.state = fileState(info.Mode(), live)
+	live := ft.data
+	f.state = ft.state()
 	local := localOf(rel)
 	f.Shown = shownText(live)
 	f.content = strings.TrimRight(string(live), "\n")

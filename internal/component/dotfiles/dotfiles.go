@@ -17,7 +17,6 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/ignored"
-	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
@@ -79,6 +78,11 @@ type Component struct {
 	// The dropped files, by target, with what their screens show once a full
 	// Check read them.
 	dropped map[string]Dropped
+	// The notes of the items whose files are symlinks, by target.
+	linkNotes map[string]LinkNote
+	// The targets the state repo gives as symlinks, from chezmoi symlink_
+	// sources, once a full Check listed them.
+	repoLinks map[string]bool
 }
 
 var (
@@ -181,6 +185,10 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 		}
 		return it, mac, repo
 	}
+	if kindOf(it.Target) == storeTarget {
+		mac.CannotFollow = it.Target + " is a symlink into /nix/store"
+		return it, mac, repo
+	}
 	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it, mac, repo
 	}
@@ -190,7 +198,7 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 	}
 	it.Source = out
 	// Only a file on this Mac goes into a file's source.
-	if !regular(it.Target) || !regular(it.Source) {
+	if !adoptable(it.Target) || !regular(it.Source) {
 		return it, mac, repo
 	}
 	switch sourceKind(it.Source) {
@@ -250,7 +258,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.record, c.repo, c.sides = syncrecord.New(), map[string]repoState{}, map[string]Sides{}
 	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
 	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
-	c.snapshot, c.dropped = map[string]string{}, map[string]Dropped{}
+	c.snapshot, c.dropped, c.linkNotes = map[string]string{}, map[string]Dropped{}, map[string]LinkNote{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	c.withFiles, c.removableErr = map[string]bool{}, nil
 	var compared []string
@@ -261,8 +269,12 @@ func (c *Component) Check(env *component.Env, full bool) {
 			c.chezmoi.Fail(err.Error())
 			return
 		}
+		if c.repoLinks, err = repoLinks(env); err != nil {
+			c.chezmoi.Fail(err.Error())
+			return
+		}
 		for _, target := range compared {
-			c.snapshot[target] = stateOf(target)
+			c.snapshot[target] = c.shownState(target)
 		}
 	}
 	inv, err := Inventory(env)
@@ -302,7 +314,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			line := f.Line()
 			c.differed[target] = true
 			unwritten := f.Unwritten
-			if unwritten && localOf(f.Rel).path != "" && !f.Ignored && full && paths.IsFile(target) {
+			if unwritten && localOf(f.Rel).path != "" && !f.Ignored && full && adoptable(target) {
 				data, err := os.ReadFile(target)
 				if err != nil {
 					c.chezmoi.Fail(err.Error())
@@ -347,6 +359,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 				// changed there since, so it is asked about alone, saying so.
 				if f.Status == "DA" && there.CanRemove && here.Changed == component.ChangedBoth {
 					it.Alone = true
+				}
+				if full && !f.Ignored {
+					c.noteLink(env, f, here)
 				}
 				mac, repo = append(mac, here), append(repo, there)
 			}
@@ -402,7 +417,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 	c.chezmoi.Compare(mac, repo, jobs, shown)
 	if full && (targets > 0 || c.appTargets) {
-		if d, err := Diffs(env); err != nil {
+		if d, err := diffs(env, c.repoLinks); err != nil {
 			c.chezmoi.Fail(err.Error())
 		} else {
 			c.diffs = d
@@ -418,6 +433,25 @@ func (c *Component) FileDiffs() (map[string]gitdiff.File, bool) {
 		return map[string]gitdiff.File{}, true
 	}
 	return c.diffs, c.diffs != nil
+}
+
+// LinkNote returns the symlink note for target from the last full Check, if any.
+func (c *Component) LinkNote(target string) (LinkNote, bool) {
+	n, ok := c.linkNotes[target]
+	return n, ok
+}
+
+// noteLink keeps the link note of f, a file the state repo has, whose entry
+// on this Mac is here.
+func (c *Component) noteLink(env *component.Env, f File, here component.Entry) {
+	target := filepath.Join(env.Home, f.Rel)
+	taking := c.taking[target]
+	note, ok := c.linkNote(env.Home, f.Rel, here.CanKeep || taking.Moves > 0 || taking.KeepsIdentity)
+	if !ok {
+		return
+	}
+	note.Removes = f.Status[1] == 'D'
+	c.linkNotes[target] = note
 }
 
 // Diff returns no sections: diff lists the files as resolve does.

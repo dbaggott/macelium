@@ -438,6 +438,7 @@ func (r *Run) printPatternGroup(items []component.Item) {
 	heading := fmt.Sprintf("New files %s matches (%d)", items[0].Pattern, len(items))
 	r.println("\n" + r.ui().Strong(heading))
 	r.printNumbered(items, r.listLine)
+	r.printGroupLinkNote(items)
 }
 
 // askPattern asks for one answer for the files a catalog pattern took in: to
@@ -697,6 +698,29 @@ func (r *Run) printGroup(g reconcile.Group, items []component.Item) {
 		}
 		return []string{g.Name(item)}
 	})
+	r.printGroupLinkNote(items)
+}
+
+// printGroupLinkNote says how many of a group's files are symlinks that
+// answering it adopts.
+func (s *Session) printGroupLinkNote(items []component.Item) {
+	files := s.files()
+	if files == nil {
+		return
+	}
+	n := 0
+	for _, item := range items {
+		if note, ok := files.LinkNote(item.Target); ok && !note.NixStore && !note.Removes && note.Target != "" {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+	case 1:
+		s.println("  1 is a symlink: any choice but Ignore or Skip adopts it, putting a regular file in its place.")
+	default:
+		s.println(fmt.Sprintf("  %d are symlinks: any choice but Ignore or Skip adopts them, putting regular files in their place.", n))
+	}
 }
 
 // printAlone prints a section's items in no group, after a blank line: each
@@ -902,6 +926,7 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 	r.printSecrets(item)
 	r.printAdding(item)
 	r.printTaking(item)
+	r.printLinkNote(item)
 	// A choice's line has four spaces before its label, and two and its letter
 	// after it.
 	_, cols := term.Size()

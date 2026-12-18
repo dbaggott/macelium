@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/secrets"
 )
 
@@ -50,19 +49,20 @@ func findSecrets(s syntax, content string) (movable, fixed []int, err error) {
 // target deleted here adds nothing, and one whose source is outside the
 // checkout is never shared.
 func (c *Component) scanEdit(env *component.Env, it *component.Item) {
-	if !paths.IsFile(it.Target) || !inCheckout(env, it.Source) {
+	if !adoptable(it.Target) || !inCheckout(env, it.Source) {
 		return
 	}
+	target := filePath(it.Target)
 	it.Scan = component.ScanFailed
 	rel, err := sourcePath(env, *it)
 	if err != nil {
 		return
 	}
-	found, err := secrets.Edit(env.Repo, rel, it.Source, it.Target)
+	found, err := secrets.Edit(env.Repo, rel, it.Source, target)
 	if err != nil {
 		return
 	}
-	live, err := os.ReadFile(it.Target)
+	live, err := os.ReadFile(target)
 	if err != nil {
 		return
 	}

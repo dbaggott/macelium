@@ -54,7 +54,7 @@ func TestADeclinedEditSavedAfterTheEditorReturnedIsLeftAndNotCalledUndone(t *tes
 	env := &component.Env{Repo: root, Home: home}
 	item := component.Item{Key: "dotfile:~/greeting", Source: source}
 
-	refused, err := editSource(x, cs, env, item)
+	refused, err := editSource(x, cs, env, item, nil)
 	if err != nil || len(refused) != 1 {
 		t.Fatalf("refused %+v, %v", refused, err)
 	}
