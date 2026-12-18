@@ -133,7 +133,7 @@ func matchFiles(env *component.Env, p string) []string {
 			}
 			return nil
 		}
-		if (d.Type().IsRegular() || d.Type()&fs.ModeSymlink != 0 && isFileTarget(path) && !inNixStore(path)) && matches(p, rel) && !env.NeverShared.Has(path) {
+		if adoptable(path) && matches(p, rel) && !env.NeverShared.Has(path) {
 			found = append(found, rel)
 		}
 		return nil

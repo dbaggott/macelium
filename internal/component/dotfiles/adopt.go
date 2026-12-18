@@ -190,11 +190,11 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 // file, it saves the symlink in history and replaces it with a regular file
 // holding its old contents and the new lines at mode 0600.
 func appendLines(rec *history.Record, path string, added []string, private bool) error {
-	if inNixStore(path) {
+	kind := kindOf(path)
+	if kind == storeTarget {
 		return errors.New(path + " is a symlink into /nix/store, which another tool, such as home-manager, manages, so macelium leaves it as it is")
 	}
-	linfo, lerr := os.Lstat(path)
-	isLink := lerr == nil && linfo.Mode()&os.ModeSymlink != 0 && isFileTarget(path)
+	isLink := kind == linkedTarget
 	text, err := os.ReadFile(path)
 	created := errors.Is(err, os.ErrNotExist)
 	if err != nil && !created {
@@ -340,7 +340,7 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		refused = append(refused, r...)
 	}
 	for _, item := range edited {
-		r, err := editSource(x, w, env, item)
+		r, err := editSource(x, w, env, item, c.repoLinks)
 		if err != nil {
 			return nil, err
 		}
@@ -474,7 +474,7 @@ func PlainSource(env *component.Env, target string) (source, why string) {
 // undone, so the commit neither names it nor holds any of its edit. A file
 // saved after the editor returned, which w did not see, is left as it is,
 // and is not in the commit either.
-func editSource(x component.Executor, w component.StateWriter, env *component.Env, item component.Item) ([]component.Refusal, error) {
+func editSource(x component.Executor, w component.StateWriter, env *component.Env, item component.Item, links map[string]bool) ([]component.Refusal, error) {
 	rel, err := sourcePath(env, item)
 	if err != nil {
 		return nil, err
@@ -482,7 +482,7 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 	target := targetPath(env, item)
 	// chezmoi status lists a symlink as differing from a file whatever it
 	// leads to, and adopting it puts the file's contents in its place.
-	linked := isLinkedFile(target)
+	linked := isLinkedFile(target, links)
 	var undos []func() ([]string, error)
 	for {
 		var differs string

@@ -65,7 +65,7 @@ func (c *Component) inspectDropped(env *component.Env, f File, full bool) (it co
 		mac.Changed = component.ChangedBoth
 	}
 	repo = component.Entry{ID: it.Key, Value: it.Declared, Deletes: true, Ignore: mac.Ignore}
-	if inNixStore(target) {
+	if kindOf(target) == storeTarget {
 		mac.CannotFollow, it.RestoreByDefault = target+" is a symlink into /nix/store", false
 	}
 	c.dropped[target] = Dropped{Edited: edited}
@@ -76,7 +76,7 @@ func (c *Component) inspectDropped(env *component.Env, f File, full bool) (it co
 	if _, ok := c.snapshot[target]; !ok {
 		c.snapshot[target] = c.shownState(target)
 	}
-	if note, ok := linkNote(env.Home, f.Rel, false); ok {
+	if note, ok := c.linkNote(env.Home, f.Rel, false); ok {
 		note.Removes = true
 		c.linkNotes[target] = note
 	}

@@ -275,3 +275,19 @@ test_symlink_into_nix_store_offers_only_ignore_and_skip() {
   assert_not_contains "$out" "Keep on this Mac only"
   [[ -L $HOME/.zshrc && -L $HOME/.vimrc ]] || fail "nix store links were modified"
 }
+
+test_dropped_symlink_into_nix_store_is_not_removed() {
+  export MACELIUM_HARNESS_NIX_STORE=$sandbox/nix-store
+  mkdir -p "$MACELIUM_HARNESS_NIX_STORE/abc-hm"
+  printf 'set nu\n' >"$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc"
+  sym_mac home/dot_vimrc $'set nu\n'
+  ln -sf "$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc" "$HOME/.vimrc"
+  gone_from_repo home/dot_vimrc
+  run_tty s -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "~/.vimrc is a symlink into /nix/store, which another tool, such as home-manager, manages."
+  assert_contains "$out" "Ignore on this Mac  i"
+  assert_contains "$out" "Skip for now  s"
+  assert_not_contains "$out" "Remove from this Mac"
+  [[ $(readlink "$HOME/.vimrc") == "$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc" ]] || fail "~/.vimrc was not left linked into /nix/store"
+}

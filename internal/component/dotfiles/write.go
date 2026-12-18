@@ -61,7 +61,7 @@ func stateOf(path string) string {
 // which are what its screen showed and what adopting it shares.
 func (c *Component) shownState(target string) string {
 	if !c.repoLinks[target] {
-		if ft, err := readFileTarget(target); err == nil && ft.isLink {
+		if ft, err := readFileTarget(target); err == nil && ft.isLink() {
 			return ft.state()
 		}
 	}

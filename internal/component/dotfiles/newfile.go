@@ -67,10 +67,10 @@ func targetsFrom(home, managed, rel string) (targets []string, why string) {
 		}
 		shown := path.Join("~", at)
 		if info.Mode()&os.ModeSymlink != 0 {
-			switch {
-			case at == rel && inNixStore(file):
+			switch kind := kindOf(file); {
+			case at == rel && kind == storeTarget:
 				return nil, shown + " is a symlink into /nix/store, which another tool, such as home-manager, manages."
-			case at != rel || !isFileTarget(file):
+			case at != rel || kind != linkedTarget:
 				return nil, shown + " is a symlink, which chezmoi would replace with a copy."
 			}
 			// Adopting the file gives it the mode of the file the link leads to.
@@ -282,7 +282,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	}
 	f.targets = targets
 	it.Secrets, it.SecretsMove = shortened(f.content, f.secrets), movable
-	if note, ok := linkNote(env.Home, rel, len(it.Secrets) > 0 && it.SecretsMove || f.KeepsIdentity); ok && mac.CanShare {
+	if note, ok := c.linkNote(env.Home, rel, len(it.Secrets) > 0 && it.SecretsMove || f.KeepsIdentity); ok && mac.CanShare {
 		c.linkNotes[target] = note
 	}
 	c.newFiles[target], c.snapshot[target] = f, f.state

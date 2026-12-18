@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 )
 
@@ -33,20 +32,79 @@ type LinkNote struct {
 
 var nixStoreDir = "/nix/store"
 
+// targetKind is what a dotfile target on this Mac is to macelium.
+type targetKind int
+
+const (
+	// notFile is absent, a folder, or a symlink leading nowhere or to a
+	// folder.
+	notFile targetKind = iota
+	regularTarget
+	// linkedTarget is a symlink leading to a regular file, which adopting
+	// puts a regular file in place of.
+	linkedTarget
+	// storeTarget is a symlink into /nix/store (inNixStore), whatever it
+	// leads to. One leading to a file is read through, but macelium never
+	// writes, adopts or removes it.
+	storeTarget
+)
+
+// kindOf says what path is.
+func kindOf(path string) targetKind {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return notFile
+	}
+	return kindFrom(path, info)
+}
+
+// kindFrom is kindOf, given what os.Lstat says of path.
+func kindFrom(path string, info fs.FileInfo) targetKind {
+	switch {
+	case info.Mode().IsRegular():
+		return regularTarget
+	case info.Mode()&os.ModeSymlink == 0:
+		return notFile
+	case inNixStore(path):
+		return storeTarget
+	case leadsToFile(path):
+		return linkedTarget
+	}
+	return notFile
+}
+
+// adoptable reports whether path is a file macelium may share, write lines
+// into, or put a regular file in place of: a regular file, or a symlink
+// leading to one outside /nix/store.
+func adoptable(path string) bool {
+	kind := kindOf(path)
+	return kind == regularTarget || kind == linkedTarget
+}
+
+// leadsToFile reports whether path is a regular file or a symlink leading to
+// one, in /nix/store or not.
+func leadsToFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 // fileTarget is a dotfile target on this Mac that is a regular file or a
-// symlink leading to one: the file's mode and contents, and for a link where
-// it points and the file it leads to.
+// symlink leading to one: its kind, the file's mode and contents, and for a
+// link where it points and the file it leads to.
 type fileTarget struct {
-	isLink   bool
+	kind     targetKind
 	linkTo   string
 	resolved string
 	mode     fs.FileMode
 	data     []byte
 }
 
+// isLink reports whether the target is a symlink, in /nix/store or not.
+func (ft fileTarget) isLink() bool { return ft.kind != regularTarget }
+
 // state is what stateOf says of the target.
 func (ft fileTarget) state() string {
-	if ft.isLink {
+	if ft.isLink() {
 		return linkedState(ft.linkTo, ft.mode, ft.data)
 	}
 	return fileState(ft.mode, ft.data)
@@ -64,14 +122,14 @@ func linkedState(to string, mode fs.FileMode, data []byte) string {
 func isLinked(state string) bool { return strings.HasPrefix(state, "linked ") }
 
 // readFileTarget reads path when it is a regular file or a symlink leading to
-// one, and fails on anything else: absent, a folder, a broken link, a link to
-// a folder.
+// one, /nix/store's included, and fails on anything else: absent, a folder, a
+// broken link, a link to a folder.
 func readFileTarget(path string) (fileTarget, error) {
 	linfo, err := os.Lstat(path)
 	if err != nil {
 		return fileTarget{}, err
 	}
-	ft := fileTarget{resolved: path, mode: linfo.Mode()}
+	ft := fileTarget{kind: kindFrom(path, linfo), resolved: path, mode: linfo.Mode()}
 	if linfo.Mode()&os.ModeSymlink != 0 {
 		if ft.linkTo, err = os.Readlink(path); err != nil {
 			return fileTarget{}, err
@@ -83,7 +141,7 @@ func readFileTarget(path string) (fileTarget, error) {
 		if err != nil {
 			return fileTarget{}, err
 		}
-		ft.isLink, ft.mode = true, info.Mode()
+		ft.mode = info.Mode()
 	}
 	if !ft.mode.IsRegular() {
 		return fileTarget{}, fmt.Errorf("%s is %s, not a regular file", path, ft.mode.Type())
@@ -100,17 +158,10 @@ func isLink(path string) bool {
 	return err == nil && info.Mode()&os.ModeSymlink != 0
 }
 
-// isFileTarget reports whether path is a regular file or a symlink leading to
-// one.
-func isFileTarget(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
-}
-
 // filePath returns the regular file a symlink at path leads to, for a tool
 // such as git diff that would compare the link itself, or else path.
 func filePath(path string) string {
-	if !isFileTarget(path) {
+	if !leadsToFile(path) {
 		return path
 	}
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
@@ -120,11 +171,26 @@ func filePath(path string) string {
 }
 
 // isLinkedFile reports whether target is a symlink leading to a regular file
-// where the state repo gives one, which adopting puts a regular file in place
-// of. One whose source is a chezmoi symlink_ is the state repo's own link.
-func isLinkedFile(target string) bool {
+// where the state repo gives a file, so that its contents are what is
+// compared, rather than where it points: links, the targets the state repo
+// gives as links (repoLinks), are not.
+func isLinkedFile(target string, links map[string]bool) bool {
 	ft, err := readFileTarget(target)
-	return err == nil && ft.isLink && !isSymlinkSource(target)
+	return err == nil && ft.isLink() && !links[target]
+}
+
+// repoLinks returns the targets the state repo gives as symlinks, from chezmoi
+// symlink_ sources.
+func repoLinks(env *component.Env) (map[string]bool, error) {
+	targets, err := managedTargets(env, onlySymlinks)
+	if err != nil {
+		return nil, err
+	}
+	links := map[string]bool{}
+	for _, target := range targets {
+		links[target] = true
+	}
+	return links, nil
 }
 
 // inNixStore reports whether path is a symlink pointing into /nix/store, as
@@ -176,27 +242,22 @@ func linkDisplayPath(home, target, linkTo string) string {
 	return component.Tilde(home, dest)
 }
 
-func isSymlinkSource(target string) bool {
-	src, status := chezmoi.SourcePath(target)
-	return status == 0 && strings.HasPrefix(filepath.Base(src), "symlink_")
-}
-
 // linkNote returns the note for target, shown as rel from the home folder,
 // and whether there is one: when target or, where keepsLocal, its .local file
 // is a symlink to a regular file.
-func linkNote(home, rel string, keepsLocal bool) (LinkNote, bool) {
+func (c *Component) linkNote(home, rel string, keepsLocal bool) (LinkNote, bool) {
 	var note LinkNote
 	target := filepath.Join(home, rel)
-	if inNixStore(target) {
+	ft, err := readFileTarget(target)
+	switch {
+	case kindOf(target) == storeTarget:
 		return LinkNote{Target: tilde(rel), NixStore: true}, true
-	}
-	if isLinkedFile(target) {
-		ft, _ := readFileTarget(target)
+	case err == nil && ft.kind == linkedTarget && !c.repoLinks[target]:
 		note.Target, note.Dest = tilde(rel), linkDisplayPath(home, target, ft.linkTo)
 	}
 	if local := localOf(rel); keepsLocal && local.path != "" {
 		p := filepath.Join(home, local.path)
-		if ft, err := readFileTarget(p); err == nil && ft.isLink && !inNixStore(p) {
+		if ft, err := readFileTarget(p); err == nil && ft.kind == linkedTarget {
 			note.Local, note.LocalDest = local.shown(), linkDisplayPath(home, p, ft.linkTo)
 		}
 	}

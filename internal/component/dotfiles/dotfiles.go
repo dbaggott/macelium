@@ -17,7 +17,6 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/ignored"
-	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
@@ -186,7 +185,7 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 		}
 		return it, mac, repo
 	}
-	if inNixStore(it.Target) {
+	if kindOf(it.Target) == storeTarget {
 		mac.CannotFollow = it.Target + " is a symlink into /nix/store"
 		return it, mac, repo
 	}
@@ -199,7 +198,7 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 	}
 	it.Source = out
 	// Only a file on this Mac goes into a file's source.
-	if !isFileTarget(it.Target) || !regular(it.Source) {
+	if !adoptable(it.Target) || !regular(it.Source) {
 		return it, mac, repo
 	}
 	switch sourceKind(it.Source) {
@@ -270,14 +269,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 			c.chezmoi.Fail(err.Error())
 			return
 		}
-		links, err := managedTargets(env, onlySymlinks)
-		if err != nil {
+		if c.repoLinks, err = repoLinks(env); err != nil {
 			c.chezmoi.Fail(err.Error())
 			return
-		}
-		c.repoLinks = map[string]bool{}
-		for _, target := range links {
-			c.repoLinks[target] = true
 		}
 		for _, target := range compared {
 			c.snapshot[target] = c.shownState(target)
@@ -320,7 +314,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			line := f.Line()
 			c.differed[target] = true
 			unwritten := f.Unwritten
-			if unwritten && localOf(f.Rel).path != "" && !f.Ignored && full && paths.IsFile(target) && !inNixStore(target) {
+			if unwritten && localOf(f.Rel).path != "" && !f.Ignored && full && adoptable(target) {
 				data, err := os.ReadFile(target)
 				if err != nil {
 					c.chezmoi.Fail(err.Error())
@@ -423,7 +417,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	}
 	c.chezmoi.Compare(mac, repo, jobs, shown)
 	if full && (targets > 0 || c.appTargets) {
-		if d, err := Diffs(env); err != nil {
+		if d, err := diffs(env, c.repoLinks); err != nil {
 			c.chezmoi.Fail(err.Error())
 		} else {
 			c.diffs = d
@@ -452,7 +446,7 @@ func (c *Component) LinkNote(target string) (LinkNote, bool) {
 func (c *Component) noteLink(env *component.Env, f File, here component.Entry) {
 	target := filepath.Join(env.Home, f.Rel)
 	taking := c.taking[target]
-	note, ok := linkNote(env.Home, f.Rel, here.CanKeep || taking.Moves > 0 || taking.KeepsIdentity)
+	note, ok := c.linkNote(env.Home, f.Rel, here.CanKeep || taking.Moves > 0 || taking.KeepsIdentity)
 	if !ok {
 		return
 	}

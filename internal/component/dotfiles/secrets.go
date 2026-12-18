@@ -49,7 +49,7 @@ func findSecrets(s syntax, content string) (movable, fixed []int, err error) {
 // target deleted here adds nothing, and one whose source is outside the
 // checkout is never shared.
 func (c *Component) scanEdit(env *component.Env, it *component.Item) {
-	if !isFileTarget(it.Target) || !inCheckout(env, it.Source) {
+	if !adoptable(it.Target) || !inCheckout(env, it.Source) {
 		return
 	}
 	target := filePath(it.Target)

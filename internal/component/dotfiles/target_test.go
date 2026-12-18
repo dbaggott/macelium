@@ -32,7 +32,7 @@ func TestReadFileTargetAndReadShown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readFileTarget: %v", err)
 	}
-	if !ft.isLink || ft.linkTo != "dotfiles/zshrc" || ft.mode.Perm() != 0o600 || string(ft.data) != "a=1\n" {
+	if !ft.isLink() || ft.linkTo != "dotfiles/zshrc" || ft.mode.Perm() != 0o600 || string(ft.data) != "a=1\n" {
 		t.Fatalf("unexpected fileTarget: %+v", ft)
 	}
 
@@ -84,11 +84,8 @@ func TestReadFileTargetAndReadShown(t *testing.T) {
 }
 
 func TestInNixStore(t *testing.T) {
-	dir := t.TempDir()
-	store := filepath.Join(dir, "nix-store")
-	prev := nixStoreDir
-	nixStoreDir = store
-	t.Cleanup(func() { nixStoreDir = prev })
+	store := useNixStore(t)
+	dir := filepath.Dir(store)
 
 	real := filepath.Join(store, "abc-hm", "zshrc")
 	componenttest.Write(t, real, "a=1\n")
@@ -184,10 +181,81 @@ func TestAppendLinesReplacesSymlinkLocalFileAndHistoryRestoresIt(t *testing.T) {
 	}
 }
 
-func TestMatchFilesFindsSymlinkToFile(t *testing.T) {
+// useNixStore points nixStoreDir at a folder of its own for the test.
+func useNixStore(t *testing.T) string {
+	store := filepath.Join(t.TempDir(), "nix-store")
+	prev := nixStoreDir
+	nixStoreDir = store
+	t.Cleanup(func() { nixStoreDir = prev })
+	return store
+}
+
+func TestKindOf(t *testing.T) {
+	store := useNixStore(t)
 	home := t.TempDir()
 	componenttest.Write(t, filepath.Join(home, "dots", "a"), "x\n")
+	componenttest.Write(t, filepath.Join(store, "abc-hm", "a"), "x\n")
+	if err := os.MkdirAll(filepath.Join(store, "abc-hm", "dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, to := range map[string]string{
+		"linked":      "dots/a",
+		"broken":      "missing",
+		"folder-link": "dots",
+		"store":       filepath.Join(store, "abc-hm", "a"),
+		"store-dir":   filepath.Join(store, "abc-hm", "dir"),
+	} {
+		if err := os.Symlink(to, filepath.Join(home, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, want := range map[string]targetKind{
+		"dots/a": regularTarget, "dots": notFile, "absent": notFile,
+		"linked": linkedTarget, "broken": notFile, "folder-link": notFile,
+		"store": storeTarget, "store-dir": storeTarget,
+	} {
+		if got := kindOf(filepath.Join(home, name)); got != want {
+			t.Errorf("kindOf(%s) = %d, want %d", name, got, want)
+		}
+		if got := adoptable(filepath.Join(home, name)); got != (want == regularTarget || want == linkedTarget) {
+			t.Errorf("adoptable(%s) = %v", name, got)
+		}
+	}
+	if ft, err := readFileTarget(filepath.Join(home, "store")); err != nil || ft.kind != storeTarget || string(ft.data) != "x\n" {
+		t.Errorf("readFileTarget of a store link = %+v, %v, want it read through as storeTarget", ft, err)
+	}
+}
+
+func TestAppendLinesRefusesALocalFileLinkedIntoTheNixStore(t *testing.T) {
+	store := useNixStore(t)
+	home := t.TempDir()
+	inStore := filepath.Join(store, "abc-hm", "zshrc.local")
+	componenttest.Write(t, inStore, "export HM=1\n")
+	localLink := filepath.Join(home, ".zshrc.local")
+	if err := os.Symlink(inStore, localLink); err != nil {
+		t.Fatal(err)
+	}
+	rec := history.New(home, t.TempDir())
+	if err := appendLines(rec, localLink, []string{"export SECRET=1"}, true); err == nil {
+		t.Fatal("appendLines wrote a .local file linked into /nix/store")
+	}
+	if to, err := os.Readlink(localLink); err != nil || to != inStore {
+		t.Errorf("the link = %q, %v, want it left pointing at %s", to, err, inStore)
+	}
+	if got, _ := os.ReadFile(inStore); string(got) != "export HM=1\n" {
+		t.Errorf("the store file = %q", got)
+	}
+}
+
+func TestMatchFilesFindsSymlinkToFileOutsideTheNixStore(t *testing.T) {
+	store := useNixStore(t)
+	home := t.TempDir()
+	componenttest.Write(t, filepath.Join(home, "dots", "a"), "x\n")
+	componenttest.Write(t, filepath.Join(store, "abc-hm", "app.conf"), "x\n")
 	componenttest.Write(t, filepath.Join(home, ".config", "app", "regular.conf"), "x\n")
+	if err := os.Symlink(filepath.Join(store, "abc-hm", "app.conf"), filepath.Join(home, ".config", "app", "store.conf")); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink("../../dots/a", filepath.Join(home, ".config", "app", "linked.conf")); err != nil {
 		t.Fatal(err)
 	}
