@@ -530,7 +530,7 @@ func copyTree(from, to string, keep keeping) error {
 	for i := len(folders) - 1; err == nil && i >= 0; i-- {
 		var info fs.FileInfo
 		if info, err = os.Lstat(folders[i]); err == nil {
-			err = os.Chmod(to+strings.TrimPrefix(folders[i], from), info.Mode().Perm())
+			err = os.Chmod(to+strings.TrimPrefix(folders[i], from), info.Mode().Perm()|0o700)
 		}
 	}
 	return err
@@ -540,7 +540,9 @@ func copyTree(from, to string, keep keeping) error {
 // and contents. The zero value makes every folder mode 700, so that the copies
 // are private and can be deleted, and keeps where each symlink leads.
 type keeping struct {
-	// modes keeps each folder's own mode.
+	// modes keeps each folder's own mode, with its owner's access added, so
+	// that the copy can be moved into place and written, as a read-only
+	// folder's, in /nix/store say, could not be.
 	modes bool
 	// link returns where the copy of the symlink at path leads, given where it
 	// leads, to.

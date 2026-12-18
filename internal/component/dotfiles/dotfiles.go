@@ -86,8 +86,8 @@ type Component struct {
 	// The targets the state repo gives as symlinks, from chezmoi symlink_
 	// sources.
 	repoLinks map[string]bool
-	// What is at each linked folder the last Check made an item of (stateOf),
-	// which adopting it checks.
+	// Where each linked folder the last Check made an item of leads, every
+	// symlink on the way followed, which adopting it checks.
 	folderLinks map[string]string
 }
 

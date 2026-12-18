@@ -496,7 +496,7 @@ func (r *Run) overviewLine(d *differences) string {
 
 // overviewOf says in a line what differs, or is "" when nothing does.
 func (s *Session) overviewOf(d *differences) string {
-	secs, jobs, silent := sections(d.items)
+	secs, jobs, silent := sections(component.Flat(d.items))
 	return s.overview(secs, jobs, silent, len(d.upgrades))
 }
 

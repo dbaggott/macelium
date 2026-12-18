@@ -150,7 +150,8 @@ test_linked_folders_nested_ones_are_asked_in_turn() {
   mkdir -p "$HOME/dots/nvim" "$HOME/shared/lua"
   echo init >"$HOME/dots/nvim/init.lua"
   echo mine >"$HOME/shared/lua/plugins.lua"
-  ln -s "$HOME/shared/lua" "$HOME/dots/nvim/lua"
+  # Relative, so adopting nvim rewrites it to lead to the same folder.
+  ln -s ../../shared/lua "$HOME/dots/nvim/lua"
   ln -s ../dots/nvim "$HOME/.config/nvim"
 
   # Skipping lua leaves it a link inside the real nvim.
@@ -158,7 +159,8 @@ test_linked_folders_nested_ones_are_asked_in_turn() {
   assert_status 0
   assert_order "$out" "~/.config/nvim is a symlink to ~/dots/nvim." "~/.config/nvim/lua is a symlink to ~/shared/lua."
   [[ -d $HOME/.config/nvim && ! -L $HOME/.config/nvim ]] || fail "~/.config/nvim is not a real folder"
-  [[ $(readlink "$HOME/.config/nvim/lua") == "$HOME/shared/lua" ]] || fail "~/.config/nvim/lua leads to $(readlink "$HOME/.config/nvim/lua")"
+  [[ -L $HOME/.config/nvim/lua && $(cd -P "$HOME/.config/nvim/lua" && pwd) == "$(cd -P "$HOME/shared/lua" && pwd)" ]] ||
+    fail "~/.config/nvim/lua leads to $(readlink "$HOME/.config/nvim/lua")"
   assert_file shared/lua/plugins.lua mine
 
   run_tty r r y -- "$tool" resolve
@@ -206,15 +208,19 @@ test_linked_folders_nothing_is_written_through_a_link_no_one_adopted() {
 
 test_linked_folders_keep_each_folder_mode_and_relink() {
   linked_ghostty
-  mkdir -p "$HOME/dots/ghostty/open" "$HOME/dots/ghostty/private"
+  mkdir -p "$HOME/dots/ghostty/open" "$HOME/dots/ghostty/private" "$HOME/dots/ghostty/readonly"
   chmod 755 "$HOME/dots/ghostty/open"
   chmod 700 "$HOME/dots/ghostty/private"
+  # As a folder in /nix/store is: its copy gets its owner's access.
+  chmod 555 "$HOME/dots/ghostty/readonly"
   echo outside >"$HOME/dots/outside"
   ln -s ../outside "$HOME/dots/ghostty/out"
   ln -s themes/mine "$HOME/dots/ghostty/in"
   run_tty r r y -- "$tool" resolve
   assert_status 0
-  [[ $(stat -f %Lp "$HOME/.config/ghostty/open") == 755 && $(stat -f %Lp "$HOME/.config/ghostty/private") == 700 ]] ||
+  chmod 755 "$HOME/dots/ghostty/readonly"
+  [[ $(stat -f %Lp "$HOME/.config/ghostty/open") == 755 && $(stat -f %Lp "$HOME/.config/ghostty/private") == 700 &&
+    $(stat -f %Lp "$HOME/.config/ghostty/readonly") == 755 ]] ||
     fail "modes: $(ls -l "$HOME/.config/ghostty")"
   [[ $(readlink "$HOME/.config/ghostty/in") == themes/mine ]] || fail "in leads to $(readlink "$HOME/.config/ghostty/in")"
   [[ $(cat "$HOME/.config/ghostty/out") == outside && $(readlink "$HOME/.config/ghostty/out") == /* ]] ||
@@ -231,7 +237,10 @@ test_linked_folders_a_pattern_finds_the_files_of_one() {
   assert_status 0
   assert_contains "$out" "~/.config/nvim/init.lua"
   assert_not_contains "$out" "matches no file"
-  run_tty r e m m y y -- "$tool" resolve
+  run diff
+  assert_status 2
+  assert_order "$out" "~/.config/nvim" "  ~/.config/nvim/init.lua" "  ~/.config/nvim/lua/plugins.lua"
+  run_tty r m m y y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "~/.config/nvim is a symlink to ~/dots/nvim. Should macelium adopt it?"
   [[ -d $HOME/.config/nvim && ! -L $HOME/.config/nvim ]] || fail "~/.config/nvim is not a real folder"

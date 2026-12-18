@@ -206,7 +206,7 @@ func TestSuggestsModesThatKeepAFileExecutable(t *testing.T) {
 		if err := os.Chmod(home+"/file", mode); err != nil {
 			t.Fatal(err)
 		}
-		if _, why := targetsFrom(home, "", "file"); (why == "") != (want == "") || !strings.Contains(why, want) {
+		if _, why := targetsFrom(home, "", "file", func(string) bool { return false }); (why == "") != (want == "") || !strings.Contains(why, want) {
 			t.Errorf("%o: %q", mode, why)
 		}
 	}

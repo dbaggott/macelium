@@ -754,23 +754,35 @@ func (s *Session) printGroupLinkNote(items []component.Item) {
 }
 
 // printAlone prints a section's items in no group, after a blank line: each
-// marked as asked on its own, or as skipped when it has nothing to choose.
+// marked as asked on its own, or as skipped when it has nothing to choose, and
+// under a linked folder what is in it.
 func (r *Run) printAlone(sec section) {
 	items := sec.in(reconcile.Alone)
 	if len(items) == 0 {
 		return
 	}
 	r.println()
-	r.printNumbered(items, func(item component.Item) []string {
+	var rows [][]string
+	for i, item := range items {
+		cols := r.listLine(item)
 		if len(reconcile.Offers(item)) == 1 {
 			// Its summary says why there is nothing to choose, and what to
 			// do instead.
-			return []string{item.Summary + " (skipped)"}
+			cols = []string{item.Summary + " (skipped)"}
+		} else {
+			cols[len(cols)-1] += " (asked on its own)"
 		}
-		cols := r.listLine(item)
-		cols[len(cols)-1] += " (asked on its own)"
-		return cols
-	})
+		rows = append(rows, append([]string{fmt.Sprintf("%d.", i+1)}, cols...))
+		// What is under a linked folder, under it.
+		if item.Folder != nil {
+			for _, in := range component.Flat(item.Folder.Items) {
+				cols := r.listLine(in)
+				cols[0] = "  " + cols[0]
+				rows = append(rows, append([]string{""}, cols...))
+			}
+		}
+	}
+	r.ui().Rows(rows)
 }
 
 // printNumbered prints a numbered row of columns for each item.

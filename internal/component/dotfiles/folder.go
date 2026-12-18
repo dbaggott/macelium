@@ -61,7 +61,7 @@ func (c *Component) folderItem(env *component.Env, target string, isIgnored bool
 		mac.Exception = &component.Exception{As: component.AsIgnored}
 	}
 	c.linkNotes[target] = LinkNote{Target: tilde(rel), Dest: dest, NixStore: inNixStore(target), Folder: true}
-	c.folderLinks[target] = stateOf(target)
+	c.folderLinks[target], _ = filepath.EvalSymlinks(target)
 	return it, mac, repo
 }
 
@@ -71,17 +71,14 @@ func adoptsFolder(d component.Decision) bool {
 }
 
 // adoptFolder puts a copy of the folder the symlink at target leads to in the
-// link's place, unless the link changed since the last full Check: every file,
+// link's place, unless it leads elsewhere than at the last full Check: every file,
 // hidden ones included, with each folder's mode, and each symlink as a
 // symlink, one leading out of the folder by an absolute path to where it led.
 // It returns why it did not.
 func (c *Component) adoptFolder(target string) string {
-	if stateOf(target) != c.folderLinks[target] {
-		return editedSince
-	}
 	from, err := filepath.EvalSymlinks(target)
-	if err != nil {
-		return err.Error()
+	if err != nil || from != c.folderLinks[target] {
+		return editedSince
 	}
 	relink := func(path, to string) string {
 		if filepath.IsAbs(to) {

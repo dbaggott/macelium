@@ -199,7 +199,8 @@ func Put(copy, path string) error {
 }
 
 // PutFolder puts a copy of the folder from at path in place of what is there,
-// with every folder's own mode, hidden files included, and each symlink in it
+// with every folder's own mode and its owner's access added, hidden files
+// included, and each symlink in it
 // leading where link, given the symlink's path in from and where it leads,
 // says. On an error it leaves what was at path.
 func PutFolder(from, path string, link func(path, to string) string) error {

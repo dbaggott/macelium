@@ -53,14 +53,14 @@ func ownerOnly(info os.FileInfo) bool { return info.Mode().Perm()&0o077 == 0 }
 
 // targetsFrom returns the path of a file under the home directory and those of
 // the directories it is in there, each a target of chezmoi's, or why chezmoi
-// must not write them: a folder it is in is a symlink to anything but a
-// folder, the file is a symlink to anything but a regular file, or one has a
+// must not write them: a folder it is in is a symlink that adoptable says is
+// not a linked folder (linkedFolder), the file is a symlink to anything but a regular file, or one has a
 // mode chezmoi would open to more users. A symlink to a folder is adopted
 // before the file is written (adoptFolder), giving it the mode of the folder
 // it leads to. Where the state repo already has the
 // directory managed, from the home directory, or "", it and those above it
 // keep their modes.
-func targetsFrom(home, managed, rel string) (targets []string, why string) {
+func targetsFrom(home, managed, rel string, adoptable func(folder string) bool) (targets []string, why string) {
 	for at := rel; at != "."; at = filepath.Dir(at) {
 		file := filepath.Join(home, at)
 		info, err := os.Lstat(file)
@@ -69,7 +69,7 @@ func targetsFrom(home, managed, rel string) (targets []string, why string) {
 		}
 		shown := path.Join("~", at)
 		if info.Mode()&os.ModeSymlink != 0 {
-			if at == rel && kindOf(file) != linkedTarget || at != rel && !paths.IsDir(file) {
+			if at == rel && kindOf(file) != linkedTarget || at != rel && !adoptable(file) {
 				return nil, shown + " is a symlink, which chezmoi would replace with a copy."
 			}
 			// Adopting the file gives it the mode of the file the link leads
@@ -236,7 +236,7 @@ func within(listed []string, rel string) bool {
 func (c *Component) inspectNew(env *component.Env, rel string, full bool) (component.Item, component.Entry, error) {
 	target := filepath.Join(env.Home, rel)
 	in, managed := closestSource(env, rel)
-	targets, why := targetsFrom(env.Home, managed, rel)
+	targets, why := targetsFrom(env.Home, managed, rel, c.linkedFolder)
 	it := component.Item{
 		Component: name, Kind: component.Unlisted, Key: targetID(rel), Noun: component.File,
 		Current: "on this Mac", Declared: component.NotDeclared, Source: in, Target: target,
