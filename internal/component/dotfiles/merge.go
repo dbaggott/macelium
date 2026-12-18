@@ -170,7 +170,7 @@ func (c *Component) StartMerge(env *component.Env, item component.Item) (Merging
 
 // lineRun is a line of only one of the characters git merge-file marks a
 // conflict with.
-var lineRun = regexp.MustCompile(`(?m)^(<+|=+|>+)`)
+var lineRun = regexp.MustCompile(`(?m)^(<+|\|+|=+|>+)`)
 
 // markerSize is a size of git merge-file's conflict markers longer than any
 // run of their characters that starts a line of texts.
@@ -185,45 +185,70 @@ func markerSize(texts ...[]byte) int {
 }
 
 // threeWay returns the parts of the merge of the edits mac and repo, whose
-// files hold macText and repoText, made to base, from git merge-file.
+// files hold macText and repoText, made to base, from git merge-file. Output
+// it can't read in full, such as a file with CRLF line endings gives, is an
+// error, as a file it can't merge.
 func threeWay(base, mac, repo string, macText, repoText []byte) ([]Part, error) {
-	size := markerSize(macText, repoText)
-	// The user's merge.conflictStyle could add the base's lines to each conflict.
-	cmd := exec.Command("git", "-c", "merge.conflictStyle=merge", "merge-file", "-p", "-q", "--marker-size="+strconv.Itoa(size),
+	baseText, err := os.ReadFile(base)
+	if err != nil {
+		return nil, err
+	}
+	size := markerSize(macText, baseText, repoText)
+	// --diff3 sets the conflicts' form over the user's merge.conflictStyle,
+	// which git merge-file reads, outside a repository, over any -c.
+	cmd := exec.Command("git", "merge-file", "--diff3", "-p", "-q", "--marker-size="+strconv.Itoa(size),
 		"-L", "mac", "-L", "base", "-L", "repo", mac, base, repo)
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
-	err := cmd.Run()
+	err = cmd.Run()
 	// git merge-file exits with the number of conflicts, up to 127, and
 	// negative, so 255, on an error.
-	if status := run.Status(err); err != nil && (status < 1 || status > 127) {
+	status := run.Status(err)
+	if err != nil && (status < 1 || status > 127) {
 		return nil, errors.New(run.Failure("git merge-file", strings.TrimSpace(errs.String()), status))
 	}
-	open, middle, end := strings.Repeat("<", size)+" mac\n", strings.Repeat("=", size)+"\n", strings.Repeat(">", size)+" repo\n"
+	marker := func(c, label string) string {
+		if label != "" {
+			label = " " + label
+		}
+		return strings.Repeat(c, size) + label + "\n"
+	}
+	open, inBase, middle, end := marker("<", "mac"), marker("|", "base"), marker("=", ""), marker(">", "repo")
+	const (
+		outside = iota
+		onMac
+		onBase
+		onRepo
+	)
 	var parts []Part
 	var clean, side []byte
-	var conflict *Part
+	var conflict Part
+	at, conflicts := outside, 0
 	for _, line := range bytes.SplitAfter(out.Bytes(), []byte("\n")) {
-		switch {
-		case conflict == nil && string(line) == open:
+		switch l := string(line); {
+		case at == outside && l == open:
 			if len(clean) > 0 {
 				parts = append(parts, Part{Text: clean})
 			}
-			clean, side, conflict = nil, nil, &Part{Conflict: true}
-		case conflict != nil && conflict.Mac == nil && string(line) == middle:
-			conflict.Mac, side = append([]byte{}, side...), nil
-		case conflict != nil && conflict.Mac != nil && string(line) == end:
+			clean, side, conflict, at = nil, nil, Part{Conflict: true}, onMac
+		case at == onMac && l == inBase:
+			conflict.Mac, side, at = append([]byte{}, side...), nil, onBase
+		case at == onBase && l == middle:
+			side, at = nil, onRepo
+		case at == onRepo && l == end:
 			conflict.Repo = side
-			parts = append(parts, *conflict)
-			side, conflict = nil, nil
-		case conflict != nil:
-			side = append(side, line...)
-		default:
+			parts = append(parts, conflict)
+			side, at = nil, outside
+			conflicts++
+		case at == outside:
 			clean = append(clean, line...)
+		default:
+			side = append(side, line...)
 		}
 	}
-	if conflict != nil {
-		return nil, errors.New("git merge-file left a conflict open")
+	// git counts conflicts up to 127.
+	if at != outside || conflicts != status && (status < 127 || conflicts < 127) {
+		return nil, errors.New("git merge-file gave conflicts that could not be read")
 	}
 	if len(clean) > 0 {
 		parts = append(parts, Part{Text: clean})

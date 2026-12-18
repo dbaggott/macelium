@@ -43,6 +43,35 @@ func TestStartMergeMergesWhatCombinesAndKeepsEachConflict(t *testing.T) {
 	}
 }
 
+// The user's merge.conflictStyle changes no conflict's lines, outside a
+// repository, where git merge-file reads it over any -c, too.
+func TestStartMergeKeepsTheBaseOutOfEachSideWhateverTheConflictStyle(t *testing.T) {
+	for _, style := range []string{"diff3", "zdiff3", "merge"} {
+		c, env, item := mergeSetup(t, "one\nmine\nthree\n", "one\ntheirs\nthree\n")
+		config := t.TempDir() + "/gitconfig"
+		componenttest.Write(t, config, "[merge]\n\tconflictStyle = "+style+"\n")
+		t.Setenv("GIT_CONFIG_GLOBAL", config)
+		t.Chdir(t.TempDir())
+		m, err := c.StartMerge(env, item)
+		if want := "one\n[mine\n|theirs\n]three\n"; err != nil || parts(m) != want {
+			t.Errorf("%s: %q, %v; want %q", style, parts(m), err, want)
+		}
+	}
+}
+
+// A conflict git marks in a form not read in full, as in a file with CRLF line
+// endings, makes the file one that can't be merged, not one with no conflict.
+func TestStartMergeRefusesConflictsItCannotRead(t *testing.T) {
+	const base = "one\r\ntwo\r\nthree\r\n"
+	c, env, item := mergeSetup(t, "one\r\nmine\r\nthree\r\n", "")
+	commit(t, env.Repo, "dot_plain", base)
+	c.record.Set(item.Target, syncrecord.Entry{Commit: headOf(t, env.Repo), Hash: "644:" + hashOf([]byte(base))})
+	componenttest.Write(t, item.Source, "one\r\ntheirs\r\nthree\r\n")
+	if m, err := c.StartMerge(env, item); err == nil {
+		t.Errorf("merged %q", parts(m))
+	}
+}
+
 // Lines that look like git's conflict markers are a file's own lines.
 func TestStartMergeReadsAFilesOwnMarkerLinesAsLines(t *testing.T) {
 	const marks = "<<<<<<< mac\n=======\n>>>>>>> repo\n"
