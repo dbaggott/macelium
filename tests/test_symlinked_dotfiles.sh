@@ -258,7 +258,7 @@ nix_store_file() {
   chmod 444 "$MACELIUM_HARNESS_NIX_STORE/abc-hm/$1"
 }
 
-home_manager_line="It leads into /nix/store. If home-manager still manages it, its next switch fails, or moves this file aside, until you remove it from your home-manager configuration."
+home_manager_line="It leads into /nix/store. If home-manager still manages it, its next switch fails, or moves the file aside, until you remove it from your home-manager configuration."
 
 assert_writable_file() {
   [[ -f $HOME/$1 && ! -L $HOME/$1 && -w $HOME/$1 ]] || fail "~/$1 is not a regular file its owner can write"
@@ -318,17 +318,22 @@ test_dropped_symlink_into_nix_store_removal_deletes_the_link_alone() {
   [[ $(cat "$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc") == "set nu" ]] || fail "the store file changed"
 }
 
-test_catalog_pattern_counts_a_symlink_into_nix_store_among_those_adopted() {
+test_catalog_pattern_counts_symlinks_into_nix_store_among_those_adopted() {
   sym_new_mac macelium.conf $'contract 3\n' .macelium-catalog $'added ~/.config/app/*.conf\n'
   home_file .config/app/one.conf $'one=1\n'
   nix_store_file two.conf $'two=2\n'
+  nix_store_file three.conf $'three=3\n'
+  home_file dotfiles/four.conf $'four=4\n'
   ln -s "$MACELIUM_HARNESS_NIX_STORE/abc-hm/two.conf" "$HOME/.config/app/two.conf"
+  ln -s "$MACELIUM_HARNESS_NIX_STORE/abc-hm/three.conf" "$HOME/.config/app/three.conf"
+  ln -s ../../dotfiles/four.conf "$HOME/.config/app/four.conf"
 
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "1 is a symlink: any choice but Ignore or Skip adopts it, putting a regular file in its place."
-  assert_contains "$out" "$home_manager_line"
+  assert_contains "$out" "3 are symlinks: any choice but Ignore or Skip adopts them, putting regular files in their place."
+  assert_contains "$out" "2 of them lead into /nix/store. If home-manager still manages them, its next switch fails, or moves the files aside, until you remove them from your home-manager configuration."
   assert_writable_file .config/app/two.conf
+  assert_writable_file .config/app/three.conf
   [[ $(in_repo home/dot_config/app/two.conf) == "two=2" ]] || fail "state repo lacks two.conf"
   assert_clean
 }

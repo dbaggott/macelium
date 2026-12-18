@@ -238,3 +238,19 @@ func TestClockGivesTheDateOnlyWhenItIsNotToday(t *testing.T) {
 		t.Errorf("yesterday: %q", got)
 	}
 }
+
+func TestNixStoreNoteCountsTheLinksIntoTheStore(t *testing.T) {
+	for _, c := range []struct {
+		store, of int
+		want      string
+	}{
+		{1, 1, "It leads into /nix/store. If home-manager still manages it, its next switch fails, or moves the file aside, until you remove it from your home-manager configuration."},
+		{1, 3, "1 of them leads into /nix/store. If home-manager still manages it, its next switch fails, or moves the file aside, until you remove it from your home-manager configuration."},
+		{2, 3, "2 of them lead into /nix/store. If home-manager still manages them, its next switch fails, or moves the files aside, until you remove them from your home-manager configuration."},
+		{2, 2, "2 of them lead into /nix/store. If home-manager still manages them, its next switch fails, or moves the files aside, until you remove them from your home-manager configuration."},
+	} {
+		if got := nixStoreNote(c.store, c.of); got != c.want {
+			t.Errorf("nixStoreNote(%d, %d) = %q", c.store, c.of, got)
+		}
+	}
+}

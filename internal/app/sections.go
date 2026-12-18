@@ -730,14 +730,8 @@ func (s *Session) printGroupLinkNote(items []component.Item) {
 	default:
 		s.println(fmt.Sprintf("  %d are symlinks: any choice but Ignore or Skip adopts them, putting regular files in their place.", n))
 	}
-	switch {
-	case store == 0:
-	case n == 1:
-		s.println("  " + homeManagerNote)
-	case store == 1:
-		s.println("  1 of them leads into /nix/store. If home-manager still manages it, its next switch fails, or moves the file aside, until you remove it from your home-manager configuration.")
-	default:
-		s.println(fmt.Sprintf("  %d of them lead into /nix/store. If home-manager still manages them, its next switch fails, or moves the files aside, until you remove them from your home-manager configuration.", store))
+	if store > 0 {
+		s.println("  " + nixStoreNote(store, n))
 	}
 }
 
