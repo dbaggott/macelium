@@ -23,11 +23,15 @@ const (
 	settingKind = "macos"
 	dotfileKind = "file"
 	patternKind = "files"
+	folderKind  = "folder"
 )
 
 // PatternContract is the first Mac contract whose record takes a catalog
 // pattern.
 const PatternContract = 2
+
+// FolderContract is the first Mac contract whose record takes a folder.
+const FolderContract = 3
 
 // entryLabels is what each kind of Brewfile entry is called, by its word.
 var entryLabels = map[string]string{
@@ -125,6 +129,36 @@ func PatternOf(item component.Ignored) (string, bool) {
 	return strings.CutPrefix(item.Key, patternKind+":")
 }
 
+// Folder is how a folder, named by its path from the home directory, is
+// recorded: the folder and everything under it, whatever is there, or zero
+// for a path that a line of the record can't hold.
+func Folder(rel string) component.Ignored {
+	if rel == "" || strings.TrimSpace(rel) != rel || strings.ContainsAny(rel, "\t\n") {
+		return component.Ignored{}
+	}
+	return component.Ignored{Key: folderKind + ":" + rel, Name: "folder ~/" + rel}
+}
+
+// FolderOf returns the path from the home directory of a recorded folder, and
+// whether item is one.
+func FolderOf(item component.Ignored) (string, bool) {
+	return strings.CutPrefix(item.Key, folderKind+":")
+}
+
+// FolderHolding returns the folder among recorded that holds path, or is it,
+// with home the home folder the record names folders from, and whether
+// there is one.
+func FolderHolding(recorded []component.Ignored, home, path string) (component.Ignored, bool) {
+	for _, r := range recorded {
+		if rel, ok := FolderOf(r); ok {
+			if dir := filepath.Join(home, rel); path == dir || strings.HasPrefix(path, dir+"/") {
+				return r, true
+			}
+		}
+	}
+	return component.Ignored{}, false
+}
+
 // Label is what a list of ignored items calls item.
 func Label(item component.Ignored) string {
 	if _, ok := BundleID(item); ok {
@@ -184,6 +218,9 @@ func parse(key string) (component.Ignored, bool) {
 	case kind == patternKind:
 		item := Pattern(strings.TrimPrefix(rest, "~/"))
 		return item, item.Key != ""
+	case kind == folderKind:
+		item := Folder(strings.TrimSuffix(strings.TrimPrefix(rest, "~/"), "/"))
+		return item, item.Key != ""
 	case kind == dotfileKind:
 		// As written by hand, ~/.zshrc is .zshrc.
 		return Dotfile(strings.TrimPrefix(rest, "~/")), rest != "~/"
@@ -237,14 +274,17 @@ func Remove(rec *history.Record, home string, keys []string) error {
 var oneField = strings.NewReplacer("\t", " ", "\n", " ")
 
 // write writes the record, raising this Mac's contract to PatternContract when
-// it holds a pattern.
+// it holds a pattern, and to FolderContract when it holds a folder.
 func write(rec *history.Record, home string, items []component.Ignored) error {
 	var b strings.Builder
 	contract := machine.BaseContract
 	for _, item := range items {
 		b.WriteString(item.Key + "\t" + oneField.Replace(item.Name) + "\n")
 		if _, ok := PatternOf(item); ok {
-			contract = PatternContract
+			contract = max(contract, PatternContract)
+		}
+		if _, ok := FolderOf(item); ok {
+			contract = FolderContract
 		}
 	}
 	return machine.WriteFile(rec, "ignored-list", history.Asked, home, contract, File(home), b.String())

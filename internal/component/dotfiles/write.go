@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -306,6 +305,9 @@ const (
 	create
 	replace
 	remove
+	// adopt puts a copy of the folder a symlink leads to in its place
+	// (adoptFolder).
+	adopt
 )
 
 // write is a target to write, and what that does.
@@ -320,12 +322,12 @@ type write struct {
 
 // changes reports whether w changes or removes what this Mac has at its
 // target, which is saved first.
-func (w write) changes() bool { return w.effect == replace || w.effect == remove }
+func (w write) changes() bool { return w.effect == replace || w.effect == remove || w.effect == adopt }
 
 // change returns what w does, for the run's record, or false when it changes
 // nothing this Mac has.
 func (w write) change() (history.Change, bool) {
-	effect, ok := map[effect]history.Effect{create: history.Create, replace: history.Replace, remove: history.Remove}[w.effect]
+	effect, ok := map[effect]history.Effect{create: history.Create, replace: history.Replace, remove: history.Remove, adopt: history.Replace}[w.effect]
 	why := history.Followed
 	if w.asked {
 		why = history.Asked
@@ -340,7 +342,7 @@ type Plan []write
 func (p Plan) Targets() []string {
 	var targets []string
 	for _, w := range p {
-		if !w.dropped {
+		if !w.dropped && w.effect != adopt {
 			targets = append(targets, w.target)
 		}
 	}
@@ -349,7 +351,8 @@ func (p Plan) Targets() []string {
 
 // ToWrite returns what writing the files does, given the decisions that
 // replace theirs, the targets that can't be written, and what a failure of
-// chezmoi status no one target accounts for holds back.
+// chezmoi status no one target accounts for holds back. Nothing is written
+// under a linked folder (linkedFolder) that is not adopted first.
 func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) (plan Plan, failed []failure, held withheld, err error) {
 	ignores, err := ignoring(env)
 	if err != nil {
@@ -361,7 +364,13 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	}
 	manages := map[string]bool{}
 	var agreed []string
+	adopting := map[string]bool{}
 	for _, d := range replacing {
+		if adoptsFolder(d) {
+			plan = append(plan, write{target: d.Target, effect: adopt, asked: true})
+			adopting[d.Target] = true
+			continue
+		}
 		if _, ok := c.dropped[d.Target]; ok && d.Outcome.Repo != component.RepoMacVersion {
 			switch {
 			case stateOf(d.Target) == absent:
@@ -390,7 +399,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 		isAgreed := slices.Contains(agreed, target)
 		code, differs := codes[target]
 		switch {
-		case slices.Contains(plan.Targets(), target):
+		case slices.ContainsFunc(plan, func(w write) bool { return w.target == target }):
 		case !manages[target]:
 			// chezmoi no longer manages what it was to delete, once it is gone.
 			if paths.Exists(target) || c.snapshot[target] == absent {
@@ -430,6 +439,17 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			}
 		}
 	}
+	plan = slices.DeleteFunc(plan, func(w write) bool {
+		for _, dir := range c.foldersOn(env.Home, w.target) {
+			if !adopting[dir] {
+				if w.asked {
+					failed = append(failed, failure{w.target, leftWith(env, dir)})
+				}
+				return true
+			}
+		}
+		return false
+	})
 	return plan, failed, held, nil
 }
 
@@ -474,18 +494,13 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	}
 	var saving []string
 	var changes []history.Change
-	// The symlinks to be replaced or removed, as they are: chezmoi writes a
-	// target inside one it failed to replace through it, over a file elsewhere.
-	links := map[string]string{}
 	for _, w := range plan {
 		if change, ok := w.change(); ok {
 			changes = append(changes, change)
 		}
-		if w.changes() {
+		// An adopted folder's copy keeps what is in it.
+		if w.changes() && w.effect != adopt {
 			saving = append(saving, w.target)
-			if state := stateOf(w.target); strings.HasPrefix(state, "symlink ") {
-				links[w.target] = state
-			}
 		}
 	}
 	unsaved := x.History().Save(changes...)
@@ -498,8 +513,9 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 		case err != nil:
 			why = "no copy of it could be saved, so it is left as it is: " + err.Error()
 		// Checked after the copy, so the copy is what was shown, and an edit made
-		// while copies were saved is not overwritten.
-		case w.changes() && c.edited(w.target), w.effect == create && stateOf(w.target) != absent:
+		// while copies were saved is not overwritten. A folder to adopt is
+		// checked as it is adopted.
+		case w.changes() && w.effect != adopt && c.edited(w.target), w.effect == create && stateOf(w.target) != absent:
 			why = editedSince
 		case w.dropped && outerOf(saving, w.target) != "":
 			goWithOuter = append(goWithOuter, w.target)
@@ -527,6 +543,60 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	for _, f := range failed {
 		fail(f)
 	}
+	// Outer folders first, and nothing under a folder that is still a link,
+	// whatever Check saw there: one that failed to be adopted, or that became
+	// a link while resolve ran.
+	slices.SortStableFunc(plan, func(a, b write) int { return strings.Count(a.target, "/") - strings.Count(b.target, "/") })
+	under := func(w write) bool {
+		dirs := c.foldersOn(env.Home, w.target)
+		if len(dirs) == 0 {
+			return false
+		}
+		if w.asked {
+			fail(failure{w.target, leftWith(env, dirs[0])})
+		} else {
+			x.History().Left(w.target, leftWith(env, dirs[0]))
+		}
+		return true
+	}
+	// Each adopted folder is copied with the outermost one it is adopted with.
+	var adopting []string
+	for _, w := range plan {
+		if w.effect == adopt {
+			adopting = append(adopting, w.target)
+		}
+	}
+	for _, w := range plan {
+		if w.effect != adopt || outerOf(adopting, w.target) != "" {
+			continue
+		}
+		var nested []string
+		for _, n := range adopting {
+			if outerOf([]string{w.target}, n) != "" {
+				nested = append(nested, n)
+			}
+		}
+		if under(w) {
+			for _, n := range nested {
+				fail(failure{n, leftWith(env, w.target)})
+			}
+			continue
+		}
+		x.UI().Step("Adopting " + component.Tilde(env.Home, w.target))
+		why, left := c.adoptFolders(env, w.target, nested)
+		if why != "" {
+			fail(failure{w.target, why})
+		}
+		for _, n := range nested {
+			switch {
+			case why != "":
+				fail(failure{n, leftWith(env, w.target)})
+			case left[n] != "":
+				fail(failure{n, left[n]})
+			}
+		}
+	}
+	plan = slices.DeleteFunc(plan, func(w write) bool { return w.effect == adopt || under(w) })
 	var removing []string
 	for _, w := range plan {
 		if w.dropped {
@@ -539,26 +609,6 @@ func (c *Component) WriteFiles(x component.Executor, env *component.Env, replaci
 	targets := plan.Targets()
 	if len(targets) > 0 {
 		x.UI().Step(filesStep)
-	}
-	inner := slices.DeleteFunc(slices.Clone(targets), func(target string) bool {
-		outer := outerOf(slices.Collect(maps.Keys(links)), target)
-		return outer == ""
-	})
-	if len(inner) > 0 {
-		outer := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return links[target] == "" })
-		c.apply(x, env, outer, unwritten)
-		targets = slices.DeleteFunc(targets, func(target string) bool {
-			if links[target] != "" {
-				return true
-			}
-			if link := outerOf(slices.Collect(maps.Keys(links)), target); link != "" && stateOf(link) == links[link] {
-				x.FailedStep(FileStep(env, target), leftWith(env, link))
-				x.History().Left(target, leftWith(env, link))
-				unwritten[target] = true
-				return true
-			}
-			return false
-		})
 	}
 	c.apply(x, env, targets, unwritten)
 	for _, target := range goWithOuter {
@@ -616,6 +666,9 @@ func (c *Component) apply(x component.Executor, env *component.Env, targets []st
 // stepOf names the step that writes target, or removes it when it is a dropped
 // file not added back.
 func (c *Component) stepOf(env *component.Env, target string) string {
+	if _, ok := c.folderLinks[target]; ok {
+		return "Adopt " + component.Tilde(env.Home, target)
+	}
 	if _, ok := c.dropped[target]; ok && !Manages(target) {
 		return "Remove " + component.Tilde(env.Home, target)
 	}

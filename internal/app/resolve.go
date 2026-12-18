@@ -517,7 +517,8 @@ func (r *Run) reconcile() {
 		return
 	}
 	items := r.differences.items
-	decisions, ok := r.decide(sections(items))
+	// What is under a linked folder is asked about with the folder.
+	decisions, ok := r.decide(sections(slices.DeleteFunc(slices.Clone(items), func(item component.Item) bool { return item.In != "" })))
 	if !ok {
 		return
 	}

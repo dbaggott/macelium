@@ -23,10 +23,11 @@ import (
 // home-manager may still manage it. Removes is a link that resolving the item
 // deletes rather than adopts. Local and LocalDest name the item's
 // .local file when it is a symlink that keeping lines there adopts too, and
-// LocalNixStore whether that one leads into /nix/store.
+// LocalNixStore whether that one leads into /nix/store. Folder is a symlink
+// to a folder (folderItem).
 type LinkNote struct {
 	Target, Dest     string
-	NixStore         bool
+	NixStore, Folder bool
 	Removes          bool
 	Local, LocalDest string
 	LocalNixStore    bool

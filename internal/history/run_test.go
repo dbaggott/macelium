@@ -174,3 +174,69 @@ func TestHoldingAndCopyOfTakeTheInnermostEntry(t *testing.T) {
 		t.Errorf("the copy is %+v", c)
 	}
 }
+
+func TestPutFolderKeepsEveryFolderModeAndRelinks(t *testing.T) {
+	dir := t.TempDir()
+	from, path := filepath.Join(dir, "from"), filepath.Join(dir, "link")
+	write(t, filepath.Join(from, "open/a"), "a")
+	write(t, filepath.Join(from, "private/b"), "b")
+	write(t, filepath.Join(from, ".git/HEAD"), "ref")
+	for _, link := range [][2]string{{"in", "open/a"}, {"out", "../elsewhere"}} {
+		if err := os.Symlink(link[1], filepath.Join(from, link[0])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	modes := map[string]os.FileMode{".": 0o750, "open": 0o755, "private": 0o700}
+	for rel, mode := range modes {
+		if err := os.Chmod(filepath.Join(from, rel), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("from", path); err != nil {
+		t.Fatal(err)
+	}
+	relink := func(p, _, to string) string {
+		if filepath.Base(p) == "out" {
+			return "/abs/" + to
+		}
+		return to
+	}
+	if err := PutFolder(from, path, nil, relink); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+		t.Fatalf("%s is %v, %v", path, info, err)
+	}
+	for rel, mode := range modes {
+		if info, err := os.Stat(filepath.Join(path, rel)); err != nil || info.Mode().Perm() != mode {
+			t.Errorf("%s: %v, %v, not %o", rel, info, err, mode)
+		}
+	}
+	for rel, want := range map[string]string{"open/a": "a", "private/b": "b", ".git/HEAD": "ref"} {
+		if got, err := os.ReadFile(filepath.Join(path, rel)); err != nil || string(got) != want {
+			t.Errorf("%s: %q, %v", rel, got, err)
+		}
+	}
+	for link, want := range map[string]string{"in": "open/a", "out": "/abs/../elsewhere"} {
+		if got, err := os.Readlink(filepath.Join(path, link)); err != nil || got != want {
+			t.Errorf("%s leads to %q, %v", link, got, err)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+		t.Errorf("left beside it: %v", entries)
+	}
+}
+
+func TestPutFolderThatFailsLeavesWhatWasThere(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "link")
+	if err := os.Symlink("nowhere", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := PutFolder(filepath.Join(dir, "missing"), path, nil, nil); err == nil {
+		t.Fatal("no error")
+	}
+	if to, err := os.Readlink(path); err != nil || to != "nowhere" {
+		t.Errorf("%s leads to %q, %v", path, to, err)
+	}
+}

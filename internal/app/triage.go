@@ -14,7 +14,8 @@ import (
 
 // triageItems returns the items resolve triages, in registry order: all
 // but the commits the checkout lacks, which resolve pulls first, and
-// the upgrades, which run as part of brew bundle.
+// the upgrades, which run as part of brew bundle, each under a linked folder
+// marked as in it (component.MarkIn).
 func (s *Session) triageItems() []component.Item {
 	var items []component.Item
 	for _, c := range s.components {
@@ -26,7 +27,7 @@ func (s *Session) triageItems() []component.Item {
 			}
 		}
 	}
-	return items
+	return component.MarkIn(items)
 }
 
 // componentOf returns the component that found item, or nil.

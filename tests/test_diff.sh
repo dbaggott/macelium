@@ -191,7 +191,7 @@ test_diff_exiting_at_the_self_upgrade_compares_nothing_and_did_not_start() {
 assert_exit_at_the_mac_contracts_offer_did_not_start() {
   make_state macelium.conf $'contract 1\n'
   mkdir -p "$HOME/.config/macelium"
-  printf 'contract 3\n' >"$HOME/.config/macelium/contract"
+  printf 'contract 4\n' >"$HOME/.config/macelium/contract"
   make_outdated_self_prefix
   run_tty "$down" -- "$tool" "$1"
   assert_status 3

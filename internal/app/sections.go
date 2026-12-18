@@ -262,9 +262,10 @@ func (r *Run) readDiffs(secs []section) {
 	}
 }
 
-// diffOf returns an item's diff, when it is for a dotfile target with one.
+// diffOf returns an item's diff, when it is for a dotfile target with one: a
+// linked folder's own is where its link points, which its screen does not show.
 func (r *Run) diffOf(item component.Item) (gitdiff.File, bool) {
-	if item.Target == "" {
+	if item.Target == "" || item.LinkedFolder {
 		return gitdiff.File{}, false
 	}
 	d, ok := r.diffs()[item.Target]
@@ -616,7 +617,8 @@ func (r *Run) decideRows(g reconcile.Group, items []component.Item) ([]component
 	return append(decisions, d...), ok
 }
 
-// askEach asks about items one at a time.
+// askEach asks about items one at a time, and about what is under a linked
+// folder after the folder.
 func (r *Run) askEach(items []component.Item) ([]component.Decision, bool) {
 	var decisions []component.Decision
 	for i, item := range items {
@@ -638,6 +640,22 @@ func (r *Run) askEach(items []component.Item) ([]component.Decision, bool) {
 			continue
 		}
 		decisions = append(decisions, d)
+		if !d.LinkedFolder {
+			continue
+		}
+		// What is under a linked folder is asked about once it is adopted,
+		// and else left undecided.
+		if !reconcile.AdoptsFolder(d) {
+			for _, in := range component.Under(r.differences.items, d.Item) {
+				decisions = append(decisions, component.Decision{Item: in})
+			}
+			continue
+		}
+		inside, ok := r.askEach(slices.DeleteFunc(component.Under(r.differences.items, d.Item), func(in component.Item) bool { return in.In != d.Target }))
+		if !ok {
+			return nil, false
+		}
+		decisions = append(decisions, inside...)
 	}
 	return decisions, true
 }
@@ -736,23 +754,38 @@ func (s *Session) printGroupLinkNote(items []component.Item) {
 }
 
 // printAlone prints a section's items in no group, after a blank line: each
-// marked as asked on its own, or as skipped when it has nothing to choose.
+// marked as asked on its own, or as skipped when it has nothing to choose, and
+// under a linked folder what is in it, unless the section lists that itself.
 func (r *Run) printAlone(sec section) {
 	items := sec.in(reconcile.Alone)
 	if len(items) == 0 {
 		return
 	}
 	r.println()
-	r.printNumbered(items, func(item component.Item) []string {
+	// resolve leaves what is under a linked folder out of its sections.
+	asked := !slices.ContainsFunc(sec.items, func(item component.Item) bool { return item.In != "" })
+	var rows [][]string
+	for i, item := range items {
+		cols := r.listLine(item)
 		if len(reconcile.Offers(item)) == 1 {
 			// Its summary says why there is nothing to choose, and what to
 			// do instead.
-			return []string{item.Summary + " (skipped)"}
+			cols = []string{item.Summary + " (skipped)"}
+		} else {
+			cols[len(cols)-1] += " (asked on its own)"
 		}
-		cols := r.listLine(item)
-		cols[len(cols)-1] += " (asked on its own)"
-		return cols
-	})
+		rows = append(rows, append([]string{fmt.Sprintf("%d.", i+1)}, cols...))
+		// What is under a linked folder, which resolve asks about with it,
+		// under it.
+		if item.LinkedFolder && asked && r.differences != nil {
+			for _, in := range component.Under(r.differences.items, item) {
+				cols := r.listLine(in)
+				cols[0] = "  " + cols[0]
+				rows = append(rows, append([]string{""}, cols...))
+			}
+		}
+	}
+	r.ui().Rows(rows)
 }
 
 // printNumbered prints a numbered row of columns for each item.
@@ -939,6 +972,7 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 		r.println()
 		r.println(fmt.Sprintf("  %d edits conflict.", sides.Conflicts))
 	}
+	r.printInside(item)
 	r.printNewFile(item)
 	r.printDropped(item)
 	r.printSecrets(item)

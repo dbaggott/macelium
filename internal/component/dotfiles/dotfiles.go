@@ -84,8 +84,11 @@ type Component struct {
 	// The notes of the items whose files are symlinks, by target.
 	linkNotes map[string]LinkNote
 	// The targets the state repo gives as symlinks, from chezmoi symlink_
-	// sources, once a full Check listed them.
+	// sources.
 	repoLinks map[string]bool
+	// Where each linked folder the last Check made an item of leads, every
+	// symlink on the way followed, which adopting it checks.
+	folderLinks map[string]string
 }
 
 var (
@@ -258,16 +261,16 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
 	c.snapshot, c.dropped, c.linkNotes = map[string]string{}, map[string]Dropped{}, map[string]LinkNote{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
-	c.withFiles, c.removableErr = map[string]bool{}, nil
+	c.withFiles, c.removableErr, c.folderLinks = map[string]bool{}, nil, map[string]string{}
 	var compared []string
 	var err error
+	if c.repoLinks, err = repoLinks(env); err != nil {
+		c.chezmoi.Fail(err.Error())
+		return
+	}
 	if full {
 		// Before chezmoi status, so that an edit made in between shows as one.
 		if compared, err = managedTargets(env, onlyFiles); err != nil {
-			c.chezmoi.Fail(err.Error())
-			return
-		}
-		if c.repoLinks, err = repoLinks(env); err != nil {
 			c.chezmoi.Fail(err.Error())
 			return
 		}
@@ -301,6 +304,19 @@ func (c *Component) Check(env *component.Env, full bool) {
 			here.Exception = &component.Exception{As: component.AsIgnored}
 		}
 	}
+	// The linked folders that are items, each with whether this Mac ignores
+	// it, and under, which notes those that target is in, unless it is ignored.
+	folders := map[string]bool{}
+	under := func(f File, target string) {
+		if f.Ignored {
+			return
+		}
+		for _, dir := range c.foldersOn(env.Home, target) {
+			if _, ok := folders[dir]; !ok {
+				folders[dir] = false
+			}
+		}
+	}
 	removable := sync.OnceValue(func() (sources map[string]string) {
 		sources, c.removableErr = removableSources(env)
 		return sources
@@ -324,6 +340,11 @@ func (c *Component) Check(env *component.Env, full bool) {
 					return
 				}
 				c.taking[target] = t
+			}
+			under(f, target)
+			if c.linkedFolder(target) {
+				folders[target] = f.Ignored
+				continue
 			}
 			if f.App != "" {
 				c.appTargets = true
@@ -372,6 +393,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			ignore(f, &here, &there)
 			mac, repo = append(mac, here), append(repo, there)
 		case f.Class == ClassDropped:
+			under(f, target)
 			it, here, there, err := c.inspectDropped(env, f, full && !f.Ignored)
 			if err != nil {
 				c.chezmoi.Fail(err.Error())
@@ -383,6 +405,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			mac, repo = append(mac, here), append(repo, there)
 			shown = append(shown, component.Shown{ID: it.Key, Item: it})
 		default:
+			under(f, target)
 			it, here, err := c.inspectNew(env, f.Rel, full && !f.Ignored)
 			if err != nil {
 				c.chezmoi.Fail(err.Error())
@@ -397,6 +420,13 @@ func (c *Component) Check(env *component.Env, full bool) {
 			mac = append(mac, here)
 			shown = append(shown, component.Shown{ID: it.Key, Item: it})
 		}
+	}
+	for _, dir := range slices.Sorted(maps.Keys(folders)) {
+		it, here, there := c.folderItem(env, dir, folders[dir])
+		c.differed[dir] = true
+		mac, repo = append(mac, here), append(repo, there)
+		shown = append(shown, component.Shown{ID: it.Key, Item: it})
+		targets++
 	}
 	for _, line := range inv.Notes {
 		// Of the warnings, only the config template's means the machine differs

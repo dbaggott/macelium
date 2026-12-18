@@ -6,6 +6,7 @@ package component
 
 import (
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/history"
@@ -145,6 +146,36 @@ type Item struct {
 	// FollowLabel and SkipLabel are the item's own words for giving this Mac
 	// the declared version and for skipping it, or "".
 	FollowLabel, SkipLabel string
+	// LinkedFolder is a symlink to a folder, which resolve asks about before
+	// anything under it, and In is the Target of the innermost such item that
+	// this item's Target is under, or "" (MarkIn).
+	LinkedFolder bool
+	In           string
+}
+
+// MarkIn returns items with each whose Target is under a linked folder's
+// (Item.LinkedFolder) marked In the innermost one.
+func MarkIn(items []Item) []Item {
+	out := slices.Clone(items)
+	for i, item := range out {
+		if item.Target == "" {
+			continue
+		}
+		for _, f := range items {
+			if f.LinkedFolder && strings.HasPrefix(item.Target, f.Target+"/") && len(f.Target) > len(out[i].In) {
+				out[i].In = f.Target
+			}
+		}
+	}
+	return out
+}
+
+// Under returns those of items under the linked folder (Item.LinkedFolder),
+// all the way down, in their order.
+func Under(items []Item, folder Item) []Item {
+	return slices.DeleteFunc(slices.Clone(items), func(item Item) bool {
+		return item.In == "" || !strings.HasPrefix(item.Target, folder.Target+"/")
+	})
 }
 
 // Scan is how the scan for secrets of what sharing an item adds went.

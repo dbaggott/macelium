@@ -62,3 +62,30 @@ func TestMatchFilesFindsTheHomeFoldersOwnFiles(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestMatchFilesFollowsALinkedFolderBeforeTheFirstStarOnly(t *testing.T) {
+	home := t.TempDir()
+	for _, rel := range []string{"dots/nvim/init.lua", "dots/nvim/lua/plugins.lua", "elsewhere/far.lua"} {
+		path := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, to := range map[string]string{".config/nvim": "../dots/nvim", "dots/nvim/far": "../../elsewhere"} {
+		path := filepath.Join(home, link)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(to, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := matchFiles(&component.Env{Home: home}, ".config/nvim/**")
+	slices.Sort(got)
+	if want := []string{".config/nvim/init.lua", ".config/nvim/lua/plugins.lua"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
