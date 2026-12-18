@@ -1,6 +1,7 @@
 package dotfiles
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -476,6 +477,9 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 		return nil, err
 	}
 	target := targetPath(env, item)
+	// chezmoi status lists a symlink as differing from a file whatever it
+	// leads to, and adopting it puts the file's contents in its place.
+	linked := isLinkedFile(target)
 	var undos []func() ([]string, error)
 	for {
 		var differs string
@@ -485,18 +489,19 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			if x.Interactive(argv[0], argv[1:]...) != 0 {
 				return errors.New("the editor failed on " + path)
 			}
+			if linked {
+				differs = linkedDiffers(x, SourceDir(root), target)
+				return nil
+			}
 			out, errs, status := chezmoi.StatusFrom(SourceDir(root), target)
 			if status != 0 {
 				x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi status", strings.TrimSpace(out+"\n"+errs), status))
 				return nil
 			}
-			lines, _, err := differingStatusLines(env.Home, SourceDir(root), out, []string{target})
-			if err != nil {
-				x.Warn("could not check " + target + " against its edited source: " + err.Error())
-				return nil
-			}
-			if len(lines) > 0 {
-				differs = lines[len(lines)-1]
+			for _, line := range strings.Split(out, "\n") {
+				if statusLine.MatchString(line) && line[1] != ' ' {
+					differs = line
+				}
 			}
 			return nil
 		})
@@ -518,4 +523,23 @@ func editSource(x component.Executor, w component.StateWriter, env *component.En
 			return []component.Refusal{{Item: item, Why: why, Left: component.LeftSkipped}}, nil
 		}
 	}
+}
+
+// linkedDiffers returns how target, a symlink to a file, differs from what the
+// source in source gives it, or "" when its contents are the same.
+func linkedDiffers(x component.Executor, source, target string) string {
+	ft, err := readFileTarget(target)
+	if err != nil {
+		x.Warn("could not check " + target + " against its edited source: " + err.Error())
+		return ""
+	}
+	out, errs, status := chezmoi.CatFrom(source, target)
+	if status != 0 {
+		x.Warn("could not check " + target + " against its edited source: " + run.Failure("chezmoi cat", strings.TrimSpace(errs), status))
+		return ""
+	}
+	if bytes.Equal(out, ft.data) {
+		return ""
+	}
+	return "its contents"
 }

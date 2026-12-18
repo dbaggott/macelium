@@ -1,6 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out, err and status
 # shellcheck disable=SC2088,SC2016 # a ~ or $ in quotes is text macelium prints or a file holds
-# Symlinked dotfiles treated as the regular files they lead to, with the real chezmoi.
+# Symlinked dotfiles, read as the files they lead to and adopted as regular
+# files by any choice but Ignore or Skip, with the real chezmoi.
 
 assert_diff_is_clean() {
   run diff
@@ -73,12 +74,12 @@ test_symlinked_managed_file_diff_and_update_either_side() {
   assert_contains "$out" "+set nonu"
   assert_not_contains "$out" "120755"
   assert_not_contains "$out" "-dotfiles/vimrc"
-  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. macelium will put a regular file here instead."
+  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. Should macelium adopt it?"
   [[ -L $HOME/.vimrc ]] || fail "skip replaced ~/.vimrc"
 
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. macelium will put a regular file here instead."
+  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. Should macelium adopt it?"
   [[ -f $HOME/.vimrc && ! -L $HOME/.vimrc ]] || fail "~/.vimrc is still a symlink"
   assert_file .vimrc "set nu"
   assert_file dotfiles/vimrc "set nonu"
@@ -89,7 +90,7 @@ test_symlinked_managed_file_diff_and_update_either_side() {
   ln -sf dotfiles/vimrc "$HOME/.vimrc"
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. macelium will put a regular file here instead."
+  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. Should macelium adopt it?"
   [[ -f $HOME/.vimrc && ! -L $HOME/.vimrc ]] || fail "~/.vimrc is still a symlink after share"
   assert_file .vimrc "set rnu"
   assert_file dotfiles/vimrc "set rnu"
@@ -97,39 +98,34 @@ test_symlinked_managed_file_diff_and_update_either_side() {
   assert_clean
 }
 
-test_symlinked_equal_file_is_clean_synced_and_detects_later_repo_change() {
+test_symlinked_equal_file_is_asked_about_until_adopted() {
   sym_mac home/dot_vimrc $'set nu\n'
-  unsynced .vimrc
   home_file dotfiles/vimrc $'set nu\n'
   ln -sf dotfiles/vimrc "$HOME/.vimrc"
-  assert_diff_is_clean
-  run_tty -- "$tool" resolve
+  run diff
+  assert_status 2
+
+  # Skip leaves the link, and the next run asks again.
+  run_tty s -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
-  [[ $(readlink "$HOME/.vimrc") == dotfiles/vimrc ]] || fail "equal link was replaced"
+  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. Should macelium adopt it?"
+  assert_contains "$out" "Adopting makes ~/.vimrc a regular file; ~/dotfiles/vimrc stays, but no longer updates it."
+  assert_not_contains "$out" "-dotfiles/vimrc"
+  [[ $(readlink "$HOME/.vimrc") == dotfiles/vimrc ]] || fail "skip replaced the link"
 
-  # The sync record has the file's hash, not the link's.
-  local want
-  want="$(stat -f %Lp "$HOME/dotfiles/vimrc"):$(shasum -a 256 <"$HOME/dotfiles/vimrc" | cut -d ' ' -f 1)"
-  [[ $(awk -F '\t' -v p="$HOME/.vimrc" '$3 == p { print $2 }' "$HOME/.local/state/macelium/sync-record") == "$want" ]] ||
-    fail "sync record: $(grep -F "$HOME/.vimrc" "$HOME/.local/state/macelium/sync-record")"
-
-  # After an install script puts the link back, diff is still clean and resolve asks nothing.
-  ln -sf dotfiles/vimrc "$HOME/.vimrc"
-  assert_diff_is_clean
-  run_tty -- "$tool" resolve
-  assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
-
-  # A later change in the state repo is asked about as changed in state, with the note.
-  from_repo home/dot_vimrc $'set rnu\n'
+  # Updating this Mac adopts it, and then it matches.
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.vimrc · changed in state"
-  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. macelium will put a regular file here instead."
-  [[ -f $HOME/.vimrc && ! -L $HOME/.vimrc ]] || fail "~/.vimrc not replaced on repo change"
-  assert_file .vimrc "set rnu"
+  [[ -f $HOME/.vimrc && ! -L $HOME/.vimrc ]] || fail "~/.vimrc is still a symlink"
+  assert_file .vimrc "set nu"
   assert_file dotfiles/vimrc "set nu"
+  assert_diff_is_clean
+
+  # An install script that puts the link back is asked about again.
+  ln -sf dotfiles/vimrc "$HOME/.vimrc"
+  run_tty s -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. Should macelium adopt it?"
 }
 
 test_symlinked_zshrc_and_gitconfig_keep_secrets_and_identity_in_local_files() {
@@ -149,7 +145,7 @@ test_symlinked_zshrc_and_gitconfig_keep_secrets_and_identity_in_local_files() {
 
   run_tty r r y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.zshrc.local is a symlink to ~/dotfiles/zshrc.local. macelium will put a regular file there instead."
+  assert_contains "$out" "~/.zshrc.local is a symlink to ~/dotfiles/zshrc.local. Keeping lines there adopts it too."
   [[ -f $HOME/.zshrc && ! -L $HOME/.zshrc ]] || fail "~/.zshrc still a symlink"
   [[ -f $HOME/.zshrc.local && ! -L $HOME/.zshrc.local ]] || fail "~/.zshrc.local still a symlink"
   assert_mode "$HOME/.zshrc.local" 600
@@ -163,16 +159,15 @@ test_symlinked_zshrc_and_gitconfig_keep_secrets_and_identity_in_local_files() {
   assert_clean
 }
 
-test_symlinked_template_file_matches_or_edits_without_still_differs() {
-  # Equal output from the start is no difference.
+test_symlinked_template_file_is_adopted_or_edited_without_still_differs() {
+  # Equal output from the start: updating this Mac adopts it.
   sym_mac home/dot_greeting.tmpl $'hello {{ "world" }}\n'
   home_file dotfiles/greeting $'hello world\n'
   ln -sf dotfiles/greeting "$HOME/.greeting"
-  assert_diff_is_clean
-  run_tty -- "$tool" resolve
+  run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
-  [[ $(readlink "$HOME/.greeting") == dotfiles/greeting ]] || fail "equal template link was replaced"
+  [[ -f $HOME/.greeting && ! -L $HOME/.greeting ]] || fail "~/.greeting is still a symlink"
+  assert_diff_is_clean
 
   # Differing template: editing the template to match leaves a regular file without "still differs".
   home_file dotfiles/greeting $'hello mac\n'
@@ -196,7 +191,7 @@ test_symlinked_catalog_pattern_finds_and_adds_linked_file() {
 
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "1 is a symlink that a regular file will replace."
+  assert_contains "$out" "1 is a symlink: any choice but Ignore or Skip adopts it, putting a regular file in its place."
   [[ -f $HOME/.config/app/two.conf && ! -L $HOME/.config/app/two.conf ]] || fail "two.conf still a symlink"
   assert_file dotfiles/two.conf "two=2"
   [[ $(in_repo home/dot_config/app/one.conf) == "one=1" ]] || fail "state repo lacks one.conf"
@@ -204,29 +199,14 @@ test_symlinked_catalog_pattern_finds_and_adds_linked_file() {
   assert_clean
 }
 
-test_symlinked_dropped_equal_file_offers_add_back_or_removes_link_alone() {
+test_symlinked_dropped_file_removal_deletes_the_link_alone() {
   sym_mac home/dot_vimrc $'set nu\n'
   home_file dotfiles/vimrc $'set nu\n'
   ln -sf dotfiles/vimrc "$HOME/.vimrc"
-
   gone_from_repo home/dot_vimrc
-  # Adding it back commits the file and leaves a regular file here.
-  run_tty m y y -- "$tool" resolve
+  run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "Add back to state  m"
-  assert_contains "$out" "Removing it deletes the symlink, and adding it back puts a regular file here instead."
-  [[ -f $HOME/.vimrc && ! -L $HOME/.vimrc ]] || fail "~/.vimrc is still a symlink after add back"
-  assert_file .vimrc "set nu"
-  assert_file dotfiles/vimrc "set nu"
-  [[ $(in_repo home/dot_vimrc) == "set nu" ]] || fail "state repo lacks ~/.vimrc"
-  assert_clean
-
-  # Once dropped again, removing it deletes the link alone.
-  ln -sf dotfiles/vimrc "$HOME/.vimrc"
-  gone_from_repo home/dot_vimrc
-  run_tty '' y -- "$tool" resolve
-  assert_status 0
-  assert_contains "$out" "Removing it deletes the symlink"
+  assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. Removing it deletes the link; ~/dotfiles/vimrc stays."
   [[ ! -e $HOME/.vimrc && ! -L $HOME/.vimrc ]] || fail "~/.vimrc still exists"
   assert_file dotfiles/vimrc "set nu"
 }
@@ -239,23 +219,10 @@ test_symlinked_undecided_file_whose_source_changes_in_run_is_left_alone() {
   home_file .aerospace.toml $'x\n'
   on_push "printf 'two\n' > '$state/home/dot_a'"
 
-  run_tty m y y -- "$tool" resolve
+  run_tty s m y y -- "$tool" resolve
   assert_status 0
   [[ $(readlink "$HOME/.a") == dotfiles/a ]] || fail "undecided symlink ~/.a was replaced"
   assert_file dotfiles/a "one"
-}
-
-test_symlinked_mode_only_difference_is_detected() {
-  sym_mac home/dot_vimrc $'set nu\n'
-  home_file dotfiles/vimrc $'set nu\n'
-  chmod 600 "$HOME/dotfiles/vimrc"
-  ln -sf dotfiles/vimrc "$HOME/.vimrc"
-  run diff
-  assert_status 2
-  run_tty s -- "$tool" resolve
-  assert_status 0
-  assert_contains "$out" "old mode 100644"
-  assert_contains "$out" "new mode 100600"
 }
 
 test_symlinked_edited_since_check_leaves_target_as_is() {
@@ -288,10 +255,8 @@ test_symlink_into_nix_store_offers_only_ignore_and_skip() {
   printf 'hm=1\n' >"$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc"
   printf 'hm=2\n' >"$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc"
 
-  # New file into /nix/store (via an indirect hop).
-  mkdir -p "$HOME/.nix-profile"
-  ln -s "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc" "$HOME/.nix-profile/zshrc"
-  ln -s .nix-profile/zshrc "$HOME/.zshrc"
+  # New file into /nix/store.
+  ln -s "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc" "$HOME/.zshrc"
 
   # Known file in state repo, linked into /nix/store.
   sym_new_mac home/dot_vimrc $'repo\n'

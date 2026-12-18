@@ -53,8 +53,9 @@ func ownerOnly(info os.FileInfo) bool { return info.Mode().Perm()&0o077 == 0 }
 
 // targetsFrom returns the path of a file under the home directory and those of
 // the directories it is in there, each a target of chezmoi's, or why chezmoi
-// must not write them: one is a symlink, which chezmoi would replace, or has a
-// mode chezmoi would open to more users. Where the state repo already has the
+// must not write them: a folder it is in is a symlink, which chezmoi would
+// replace, the file is a symlink to anything but a regular file, or one into
+// /nix/store, or one has a mode chezmoi would open to more users. Where the state repo already has the
 // directory managed, from the home directory, or "", it and those above it
 // keep their modes.
 func targetsFrom(home, managed, rel string) (targets []string, why string) {
@@ -66,17 +67,15 @@ func targetsFrom(home, managed, rel string) (targets []string, why string) {
 		}
 		shown := path.Join("~", at)
 		if info.Mode()&os.ModeSymlink != 0 {
-			if at == rel {
-				if inNixStore(file) {
-					return nil, shown + " is a symlink into /nix/store, which another tool, such as home-manager, manages."
-				}
-				if statInfo, serr := os.Stat(file); serr == nil && statInfo.Mode().IsRegular() {
-					info = statInfo
-				} else {
-					return nil, shown + " is a symlink, which chezmoi would replace with a copy."
-				}
-			} else {
+			switch {
+			case at == rel && inNixStore(file):
+				return nil, shown + " is a symlink into /nix/store, which another tool, such as home-manager, manages."
+			case at != rel || !isFileTarget(file):
 				return nil, shown + " is a symlink, which chezmoi would replace with a copy."
+			}
+			// Adopting the file gives it the mode of the file the link leads to.
+			if info, err = os.Stat(file); err != nil {
+				return nil, err.Error()
 			}
 		}
 		if managed != "" && (at == managed || strings.HasPrefix(managed, at+"/")) {
@@ -229,18 +228,13 @@ func within(listed []string, rel string) bool {
 func (c *Component) inspectNew(env *component.Env, rel string, full bool) (component.Item, component.Entry, error) {
 	target := filepath.Join(env.Home, rel)
 	in, managed := closestSource(env, rel)
-	nix := inNixStore(target)
-	var targets []string
-	var why string
-	if !nix {
-		targets, why = targetsFrom(env.Home, managed, rel)
-	}
+	targets, why := targetsFrom(env.Home, managed, rel)
 	it := component.Item{
 		Component: name, Kind: component.Unlisted, Key: targetID(rel), Noun: component.File,
 		Current: "on this Mac", Declared: component.NotDeclared, Source: in, Target: target,
 		Summary: path.Join("~", rel) + " (not in the state repo)", Alone: true, LocalFile: localOf(rel).shown(),
 	}
-	mac := component.Entry{ID: it.Key, Value: it.Current, Stays: true, CanShare: !nix && why == "", Ignore: ignored.Dotfile(rel)}
+	mac := component.Entry{ID: it.Key, Value: it.Current, Stays: true, CanShare: why == "", Ignore: ignored.Dotfile(rel)}
 	refuse := func(why string) {
 		mac.CanShare, it.Description = false, "macelium can't add this file. "+why
 	}
@@ -248,19 +242,6 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 		refuse(why)
 	}
 	if !full {
-		return it, mac, nil
-	}
-	if nix {
-		c.linkNotes[target] = LinkNote{Target: path.Join("~", rel), NixStore: true}
-		ft, err := readFileTarget(target)
-		switch {
-		case errors.Is(err, os.ErrPermission):
-			c.newFiles[target] = NewFile{Shown: unreadable}
-		case err != nil:
-			c.newFiles[target] = NewFile{Shown: "(" + stateOf(target) + ")"}
-		default:
-			c.newFiles[target] = NewFile{Shown: shownText(ft.data)}
-		}
 		return it, mac, nil
 	}
 	if _, err := os.ReadFile(target); errors.Is(err, os.ErrPermission) {
@@ -293,18 +274,8 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	}
 	f.targets = targets
 	it.Secrets, it.SecretsMove = shortened(f.content, f.secrets), movable
-	if mac.CanShare {
-		var note LinkNote
-		if ft, err := readFileTarget(target); err == nil && ft.isLink {
-			note.Target = path.Join("~", rel)
-			note.Dest = linkDisplayPath(env.Home, target, ft.linkTo)
-		}
-		if (len(it.Secrets) > 0 && it.SecretsMove) || f.KeepsIdentity {
-			note.LocalTarget, note.LocalDest = localLinkNote(env.Home, rel)
-		}
-		if note.Target != "" || note.LocalTarget != "" {
-			c.linkNotes[target] = note
-		}
+	if note, ok := linkNote(env.Home, rel, len(it.Secrets) > 0 && it.SecretsMove || f.KeepsIdentity); ok && mac.CanShare {
+		c.linkNotes[target] = note
 	}
 	c.newFiles[target], c.snapshot[target] = f, f.state
 	return it, mac, nil

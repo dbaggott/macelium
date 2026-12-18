@@ -264,8 +264,8 @@ test_new_dotfiles_adds_a_linked_file_or_refuses_to_open_up_a_mode() {
   run_tty i m y y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Other users would get more access to ~/.gitconfig than its mode, 640, gives them. Make it 600 or 644 first."
-  assert_contains "$out" "~/.zshrc is a symlink to ~/dotfiles/zshrc. macelium will put a regular file here instead."
-  assert_contains "$out" "~/dotfiles/zshrc stays as it is, but changes to it will no longer reach this Mac's ~/.zshrc."
+  assert_contains "$out" "~/.zshrc is a symlink to ~/dotfiles/zshrc. Should macelium adopt it?"
+  assert_contains "$out" "Adopting makes ~/.zshrc a regular file; ~/dotfiles/zshrc stays, but no longer updates it."
   [[ -f $HOME/.zshrc && ! -L $HOME/.zshrc ]] || fail "~/.zshrc is still a symlink"
   assert_mode "$HOME/.zshrc" 600
   [[ $(cat "$HOME/dotfiles/zshrc") == a=1 ]] || fail "dotfiles/zshrc: $(cat "$HOME/dotfiles/zshrc")"

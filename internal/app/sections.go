@@ -701,6 +701,8 @@ func (r *Run) printGroup(g reconcile.Group, items []component.Item) {
 	r.printGroupLinkNote(items)
 }
 
+// printGroupLinkNote says how many of a group's files are symlinks that
+// answering it adopts.
 func (s *Session) printGroupLinkNote(items []component.Item) {
 	files := s.files()
 	if files == nil {
@@ -715,9 +717,9 @@ func (s *Session) printGroupLinkNote(items []component.Item) {
 	switch n {
 	case 0:
 	case 1:
-		s.println("  1 is a symlink that a regular file will replace.")
+		s.println("  1 is a symlink: any choice but Ignore or Skip adopts it, putting a regular file in its place.")
 	default:
-		s.println(fmt.Sprintf("  %d are symlinks that regular files will replace.", n))
+		s.println(fmt.Sprintf("  %d are symlinks: any choice but Ignore or Skip adopts them, putting regular files in their place.", n))
 	}
 }
 

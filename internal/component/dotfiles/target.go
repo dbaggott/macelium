@@ -1,37 +1,41 @@
 package dotfiles
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/run"
-	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
-// LinkNote describes how a symlink target affects what macelium does.
+// A dotfile on this Mac that is a symlink leading to a regular file, where the
+// state repo gives a regular file, is read through: its contents are shown,
+// compared and scanned as the file's. It always differs from the state repo,
+// as chezmoi reports it, until the user adopts it, by any choice that writes
+// it, which puts a regular file in place of the link, or ignores or skips it.
+
+// LinkNote is what a screen says of an item whose target is a symlink: where
+// it leads, from the home folder, or that it leads into /nix/store, which
+// macelium leaves to the tool that made it. Removes is a link that resolving
+// the item deletes rather than adopts. Local and LocalDest name the item's
+// .local file when it is a symlink that keeping lines there adopts too.
 type LinkNote struct {
-	Target      string
-	Dest        string
-	NixStore    bool
-	Removes     bool
-	AddBack     bool
-	LocalTarget string
-	LocalDest   string
+	Target, Dest     string
+	NixStore         bool
+	Removes          bool
+	Local, LocalDest string
 }
 
 var nixStoreDir = "/nix/store"
 
-// fileTarget describes a dotfile target on this Mac when it is a regular file
-// or a symlink leading to one.
+// fileTarget is a dotfile target on this Mac that is a regular file or a
+// symlink leading to one: the file's mode and contents, and for a link where
+// it points and the file it leads to.
 type fileTarget struct {
 	isLink   bool
 	linkTo   string
@@ -40,216 +44,113 @@ type fileTarget struct {
 	data     []byte
 }
 
-func (ft fileTarget) fileState() string {
+// state is what stateOf says of the target.
+func (ft fileTarget) state() string {
+	if ft.isLink {
+		return linkedState(ft.linkTo, ft.mode, ft.data)
+	}
 	return fileState(ft.mode, ft.data)
 }
 
-func (ft fileTarget) state() string {
-	if ft.isLink {
-		return symlinkFileState(ft.linkTo, ft.mode, ft.data)
-	}
-	return ft.fileState()
+// linkedState is stateOf's word for a symlink leading to a regular file: where
+// it points, and the mode and contents of the file there, so that an edit
+// through the link and a link pointed elsewhere both change it.
+func linkedState(to string, mode fs.FileMode, data []byte) string {
+	return "linked " + strconv.Quote(to) + " " + fileState(mode, data)
 }
 
-func (ft fileTarget) syncHash() string {
-	return fmt.Sprintf("%o:%s", ft.mode.Perm(), hashOf(ft.data))
-}
-
-func symlinkFileState(to string, mode fs.FileMode, data []byte) string {
-	return "symlink " + strconv.Quote(to) + " " + fileState(mode, data)
-}
+// isLinked reports whether a stateOf state is a symlink leading to a regular
+// file.
+func isLinked(state string) bool { return strings.HasPrefix(state, "linked ") }
 
 // readFileTarget reads path when it is a regular file or a symlink leading to
-// a regular file, returning its mode, contents, resolved path, and link
-// target. For anything else (missing, directory, broken symlink, symlink to
-// directory, special file) it returns an error.
+// one, and fails on anything else: absent, a folder, a broken link, a link to
+// a folder.
 func readFileTarget(path string) (fileTarget, error) {
 	linfo, err := os.Lstat(path)
 	if err != nil {
 		return fileTarget{}, err
 	}
-	var ft fileTarget
-	switch {
-	case linfo.Mode().IsRegular():
-		ft.resolved = path
-		ft.mode = linfo.Mode()
-	case linfo.Mode()&os.ModeSymlink != 0:
-		to, err := os.Readlink(path)
+	ft := fileTarget{resolved: path, mode: linfo.Mode()}
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		if ft.linkTo, err = os.Readlink(path); err != nil {
+			return fileTarget{}, err
+		}
+		if ft.resolved, err = filepath.EvalSymlinks(path); err != nil {
+			return fileTarget{}, err
+		}
+		info, err := os.Stat(ft.resolved)
 		if err != nil {
 			return fileTarget{}, err
 		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return fileTarget{}, err
-		}
-		if !info.Mode().IsRegular() {
-			return fileTarget{}, fmt.Errorf("%s leads to %s, not a regular file", path, info.Mode().Type())
-		}
-		real, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			return fileTarget{}, err
-		}
-		ft.isLink = true
-		ft.linkTo = to
-		ft.resolved = real
-		ft.mode = info.Mode()
-	default:
-		return fileTarget{}, fmt.Errorf("%s is %s, not a regular file", path, linfo.Mode().Type())
+		ft.isLink, ft.mode = true, info.Mode()
 	}
-	data, err := os.ReadFile(ft.resolved)
-	if err != nil {
+	if !ft.mode.IsRegular() {
+		return fileTarget{}, fmt.Errorf("%s is %s, not a regular file", path, ft.mode.Type())
+	}
+	if ft.data, err = os.ReadFile(ft.resolved); err != nil {
 		return fileTarget{}, err
 	}
-	ft.data = data
 	return ft, nil
 }
 
 // isFileTarget reports whether path is a regular file or a symlink leading to
-// one, without reading its contents.
+// one.
 func isFileTarget(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
 }
 
-// resolveFileTarget returns the resolved regular-file path for path when path
-// is a regular file or a symlink leading to one.
-func resolveFileTarget(path string) (string, bool) {
-	linfo, err := os.Lstat(path)
-	if err != nil {
-		return "", false
+// filePath returns the regular file a symlink at path leads to, for a tool
+// such as git diff that would compare the link itself, or else path.
+func filePath(path string) string {
+	if !isFileTarget(path) {
+		return path
 	}
-	if linfo.Mode().IsRegular() {
-		return path, true
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
 	}
-	if linfo.Mode()&os.ModeSymlink == 0 {
-		return "", false
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", false
-	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", false
-	}
-	return real, true
+	return path
 }
 
-// stateFileSuffix extracts the "file <mode> <hash>" portion of a stateOf string
-// whether it came from a regular file or a symlink to one.
-func stateFileSuffix(state string) (string, bool) {
-	if strings.HasPrefix(state, "file ") {
-		return state, true
-	}
-	if rest, ok := strings.CutPrefix(state, "symlink "); ok {
-		if end := strings.Index(rest, " file "); end >= 0 && strings.HasPrefix(rest, `"`) {
-			return rest[end+1:], true
-		}
-	}
-	return "", false
+// isLinkedFile reports whether target is a symlink leading to a regular file
+// where the state repo gives one, which adopting puts a regular file in place
+// of. One whose source is a chezmoi symlink_ is the state repo's own link.
+func isLinkedFile(target string) bool {
+	ft, err := readFileTarget(target)
+	return err == nil && ft.isLink && !isSymlinkSource(target)
 }
 
-// stateLinkDest extracts the symlink destination from a stateOf string, whether
-// it is a plain symlink or a symlink to a regular file.
-func stateLinkDest(state string) (string, bool) {
-	rest, ok := strings.CutPrefix(state, "symlink ")
-	if !ok {
-		return "", false
-	}
-	if strings.HasPrefix(rest, `"`) {
-		if end := strings.Index(rest, " file "); end >= 0 {
-			if unquoted, err := strconv.Unquote(rest[:end]); err == nil {
-				return unquoted, true
-			}
-		}
-	}
-	return rest, true
-}
-
-// underDir reports whether p is dir or inside dir.
-func underDir(p, dir string) bool {
-	if dir == "" {
-		return false
-	}
-	dir = filepath.Clean(dir)
-	p = filepath.Clean(p)
-	return p == dir || strings.HasPrefix(p, dir+"/")
-}
-
-func pathInNixStore(p string) bool {
-	if underDir(p, nixStoreDir) {
-		return true
-	}
-	if realDir, err := filepath.EvalSymlinks(nixStoreDir); err == nil && realDir != nixStoreDir {
-		if underDir(p, realDir) {
-			return true
-		}
-	}
-	return false
-}
-
-// inNixStore reports whether path is a symlink whose resolution passes
-// through nixStoreDir at any step.
+// inNixStore reports whether path is a symlink pointing into /nix/store,
+// as home-manager's are: that tool puts its link back at its next switch, or
+// refuses to run, so macelium leaves it alone.
 func inNixStore(path string) bool {
-	info, err := os.Lstat(path)
-	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+	to, err := os.Readlink(path)
+	if err != nil {
 		return false
 	}
-	cur := path
-	const maxHops = 40
-	for range maxHops {
-		if pathInNixStore(cur) {
-			return true
-		}
-		if realDir, err := filepath.EvalSymlinks(filepath.Dir(cur)); err == nil {
-			if pathInNixStore(filepath.Join(realDir, filepath.Base(cur))) {
-				return true
-			}
-		}
-		linfo, err := os.Lstat(cur)
-		if err != nil || linfo.Mode()&os.ModeSymlink == 0 {
-			break
-		}
-		to, err := os.Readlink(cur)
-		if err != nil {
-			break
-		}
-		if filepath.IsAbs(to) {
-			cur = filepath.Clean(to)
-		} else {
-			cur = filepath.Clean(filepath.Join(filepath.Dir(cur), to))
-		}
+	if !filepath.IsAbs(to) {
+		to = filepath.Join(filepath.Dir(path), to)
 	}
-	if pathInNixStore(cur) {
-		return true
-	}
-	if real, err := filepath.EvalSymlinks(path); err == nil && pathInNixStore(real) {
-		return true
-	}
-	return false
+	to = filepath.Clean(to)
+	return to == nixStoreDir || strings.HasPrefix(to, nixStoreDir+"/")
 }
 
-// linkDisplayPath formats linkTo (the immediate target of a symlink at
-// target) from home for user-facing notes.
+// linkDisplayPath returns where a symlink at target pointing to linkTo leads,
+// from the home folder where it is under it.
 func linkDisplayPath(home, target, linkTo string) string {
 	dest := linkTo
 	if !filepath.IsAbs(dest) {
 		dest = filepath.Join(filepath.Dir(target), dest)
 	}
 	dest = filepath.Clean(dest)
-	if realHome, err := filepath.EvalSymlinks(home); err == nil && realHome != home {
-		if rel, ok := strings.CutPrefix(dest, realHome+"/"); ok {
+	// A link written with the home folder's real path, where that differs.
+	if real, err := filepath.EvalSymlinks(home); err == nil && real != home {
+		if rel, ok := strings.CutPrefix(dest, real+"/"); ok {
 			dest = filepath.Join(home, rel)
 		}
 	}
 	return component.Tilde(home, dest)
-}
-
-func targetSyncHash(path string) (string, bool) {
-	if ft, err := readFileTarget(path); err == nil {
-		return ft.syncHash(), true
-	}
-	return syncrecord.Hash(path)
 }
 
 func isSymlinkSource(target string) bool {
@@ -257,98 +158,26 @@ func isSymlinkSource(target string) bool {
 	return status == 0 && strings.HasPrefix(filepath.Base(src), "symlink_")
 }
 
-// localLinkNote fills LocalTarget and LocalDest when rel's .local file is
-// itself a symlink leading to a regular file.
-func localLinkNote(home, rel string) (localTarget, localDest string) {
-	local := localOf(rel)
-	if local.path == "" {
-		return "", ""
+// linkNote returns the note for target, shown as rel from the home folder,
+// and whether there is one: when target or, where keepsLocal, its .local file
+// is a symlink to a regular file.
+func linkNote(home, rel string, keepsLocal bool) (LinkNote, bool) {
+	var note LinkNote
+	target := filepath.Join(home, rel)
+	if inNixStore(target) {
+		return LinkNote{Target: tilde(rel), NixStore: true}, true
 	}
-	p := filepath.Join(home, local.path)
-	if ft, err := readFileTarget(p); err == nil && ft.isLink {
-		return local.shown(), linkDisplayPath(home, p, ft.linkTo)
+	if isLinkedFile(target) {
+		ft, _ := readFileTarget(target)
+		note.Target, note.Dest = tilde(rel), linkDisplayPath(home, target, ft.linkTo)
 	}
-	return "", ""
+	if local := localOf(rel); keepsLocal && local.path != "" {
+		p := filepath.Join(home, local.path)
+		if ft, err := readFileTarget(p); err == nil && ft.isLink {
+			note.Local, note.LocalDest = local.shown(), linkDisplayPath(home, p, ft.linkTo)
+		}
+	}
+	return note, note.Target != "" || note.Local != ""
 }
 
-// differingStatusLines parses chezmoi status output out, returning the
-// differing status lines (line[1] != ' ') and any non-status warning lines.
-// Any line with apply == 'M' whose target on disk is a symlink leading to a
-// regular file that matches the regular file chezmoi gives (from source when
-// non-empty) in both mode and contents is omitted. When subset is non-nil,
-// status lines outside subset are omitted before checking chezmoi.
-func differingStatusLines(home, source, out string, subset []string) (lines, notes []string, err error) {
-	type linked struct {
-		rel    string
-		target string
-		ft     fileTarget
-	}
-	var candidates []string
-	var check []linked
-	seen := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
-		if !statusLine.MatchString(line) {
-			notes = append(notes, line)
-			continue
-		}
-		if line[1] == ' ' {
-			continue
-		}
-		rel := line[3:]
-		target := filepath.Join(home, rel)
-		if subset != nil && !slices.Contains(subset, target) {
-			continue
-		}
-		candidates = append(candidates, line)
-		if line[1] == 'M' && !seen[target] {
-			if ft, err := readFileTarget(target); err == nil && ft.isLink {
-				seen[target] = true
-				check = append(check, linked{rel: rel, target: target, ft: ft})
-			}
-		}
-	}
-	if len(check) == 0 {
-		return candidates, notes, nil
-	}
-	targets := make([]string, len(check))
-	for i, c := range check {
-		targets[i] = c.target
-	}
-	var dumped map[string]chezmoi.DumpEntry
-	var errs string
-	var status int
-	if source != "" {
-		dumped, errs, status = chezmoi.DumpFrom(source, targets...)
-	} else {
-		dumped, errs, status = chezmoi.Dump(targets...)
-	}
-	if status != 0 {
-		return nil, notes, errors.New(run.Failure("chezmoi dump", errs, status))
-	}
-	equal := map[string]bool{}
-	for _, c := range check {
-		entry, ok := dumped[c.rel]
-		if !ok || entry.Type != "file" || c.ft.mode.Perm() != fs.FileMode(entry.Perm) {
-			continue
-		}
-		var catData []byte
-		if source != "" {
-			catData, errs, status = chezmoi.CatFrom(source, c.target)
-		} else {
-			catData, errs, status = chezmoi.Cat(c.target)
-		}
-		if status != 0 {
-			return nil, notes, errors.New(run.Failure("chezmoi cat", strings.TrimRight(errs, "\n"), status))
-		}
-		if bytes.Equal(c.ft.data, catData) {
-			equal[c.target] = true
-		}
-	}
-	var kept []string
-	for _, line := range candidates {
-		if !equal[filepath.Join(home, line[3:])] {
-			kept = append(kept, line)
-		}
-	}
-	return kept, notes, nil
-}
+func tilde(rel string) string { return path.Join("~", rel) }

@@ -7,9 +7,7 @@ package chezmoi
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 
@@ -90,42 +88,6 @@ func cat(args ...string) (stdout []byte, stderr string, status int) {
 		return nil, name + ": command not found", 127
 	}
 	return out.Bytes(), errs.String(), run.Status(err)
-}
-
-// DumpEntry is what chezmoi dump --format=json reports for one target: its type
-// ("file", "dir", "symlink") and its permission bits with umask applied.
-type DumpEntry struct {
-	Type string `json:"type"`
-	Perm uint32 `json:"perm"`
-}
-
-// Dump runs chezmoi dump --format=json on targets without recursing into
-// folders, and returns each target's entry keyed by its path from the home
-// directory.
-func Dump(targets ...string) (map[string]DumpEntry, string, int) {
-	return dump(nil, targets)
-}
-
-// DumpFrom is Dump reading the source in source instead of the one chezmoi's
-// config names.
-func DumpFrom(source string, targets ...string) (map[string]DumpEntry, string, int) {
-	return dump([]string{"--source", source}, targets)
-}
-
-func dump(prefix, targets []string) (map[string]DumpEntry, string, int) {
-	if len(targets) == 0 {
-		return nil, "", 0
-	}
-	args := append(append([]string{}, prefix...), "dump", "--format=json", "--recursive=false")
-	out, errs, status := run.Split(name, append(args, targets...)...)
-	if status != 0 {
-		return nil, errs, status
-	}
-	var entries map[string]DumpEntry
-	if err := json.Unmarshal([]byte(out), &entries); err != nil {
-		return nil, fmt.Sprintf("chezmoi dump printed no JSON: %v", err), 1
-	}
-	return entries, errs, 0
 }
 
 // Add runs chezmoi add with args, and returns its output and errors

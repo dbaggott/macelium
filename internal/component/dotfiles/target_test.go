@@ -100,24 +100,12 @@ func TestInNixStore(t *testing.T) {
 		t.Error("direct link into nixStoreDir not detected")
 	}
 
-	hop := filepath.Join(dir, "hop")
-	if err := os.Symlink(direct, hop); err != nil {
+	relative := filepath.Join(store, "..", "relative")
+	if err := os.Symlink("nix-store/abc-hm/zshrc", relative); err != nil {
 		t.Fatal(err)
 	}
-	if !inNixStore(hop) {
-		t.Error("chained link into nixStoreDir not detected")
-	}
-
-	profileDir := filepath.Join(dir, "profile")
-	if err := os.Symlink(filepath.Join(store, "abc-hm"), profileDir); err != nil {
-		t.Fatal(err)
-	}
-	viaDir := filepath.Join(dir, "via-dir")
-	if err := os.Symlink(filepath.Join(profileDir, "zshrc"), viaDir); err != nil {
-		t.Fatal(err)
-	}
-	if !inNixStore(viaDir) {
-		t.Error("link through symlinked directory into nixStoreDir not detected")
+	if !inNixStore(relative) {
+		t.Error("relative link into nixStoreDir not detected")
 	}
 
 	normalTarget := filepath.Join(dir, "dots", "zshrc")
@@ -128,48 +116,6 @@ func TestInNixStore(t *testing.T) {
 	}
 	if inNixStore(normal) {
 		t.Error("normal link falsely flagged as nix store")
-	}
-}
-
-func TestDifferingStatusLinesFiltersEqualLinks(t *testing.T) {
-	home := t.TempDir()
-	for _, name := range []string{"equal", "diffMode", "diffContent", "symSource"} {
-		p := filepath.Join(home, "dots", name)
-		componenttest.Write(t, p, "hello\n")
-		if err := os.Chmod(p, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink("dots/"+name, filepath.Join(home, "."+name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Chmod(filepath.Join(home, "dots", "diffMode"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	componenttest.Stub(t, "chezmoi", `case "$1" in
-  dump)
-    printf '{"%s":{"type":"file","perm":420},"%s":{"type":"file","perm":420},"%s":{"type":"file","perm":420},"%s":{"type":"symlink"}}\n' ".equal" ".diffMode" ".diffContent" ".symSource"
-    ;;
-  cat)
-    case "$2" in
-      */.equal) printf 'hello\n' ;;
-      */.diffContent) printf 'other\n' ;;
-    esac
-    ;;
-esac`)
-
-	out := " M .equal\n M .diffMode\n M .diffContent\n M .symSource\nwarning: stale config\n"
-	lines, notes, err := differingStatusLines(home, "", out, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantLines := []string{" M .diffMode", " M .diffContent", " M .symSource"}
-	if !slices.Equal(lines, wantLines) {
-		t.Errorf("lines = %q, want %q", lines, wantLines)
-	}
-	if !slices.Equal(notes, []string{"warning: stale config", ""}) {
-		t.Errorf("notes = %q", notes)
 	}
 }
 

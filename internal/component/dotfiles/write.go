@@ -34,9 +34,9 @@ func fileState(mode os.FileMode, data []byte) string {
 }
 
 // stateOf returns what is at path, to compare with what is there later: a
-// file's mode and contents, where a symlink leads (along with the mode and
-// contents of the file it leads to when that is a regular file), or that it is
-// a directory or absent.
+// file's mode and contents, where a symlink leads, with the mode and contents
+// of the file there when it is a regular one, or that it is a directory or
+// absent.
 func stateOf(path string) string {
 	info, err := os.Lstat(path)
 	switch {
@@ -45,7 +45,7 @@ func stateOf(path string) string {
 	case err != nil:
 		return err.Error()
 	case info.Mode()&os.ModeSymlink != 0:
-		if ft, ferr := readFileTarget(path); ferr == nil {
+		if ft, err := readFileTarget(path); err == nil {
 			return ft.state()
 		}
 		to, _ := os.Readlink(path)
@@ -63,32 +63,22 @@ func stateOf(path string) string {
 // asShown reports whether target is still what the last full Check read.
 func (c *Component) asShown(target string) bool { return stateOf(target) == c.snapshot[target] }
 
-// readShown returns the contents of target, a regular file or symlink leading
-// to one, when they, its mode, and any link destination are what the last
-// full Check read, from one read, so that a write between a check and a read
-// can't get through; else why not (editedSince). Its error is a file opened as
-// shown that can't be read.
+// readShown returns the contents of target, a regular file or a symlink
+// leading to one, when they, its mode and where any link points are what the
+// last full Check read, from one read, so that a write between a check and a
+// read can't get through; else why not (editedSince). Its error is a file
+// opened as shown that can't be read.
 func (c *Component) readShown(target string) (data []byte, why string, err error) {
-	snapshot := c.snapshot[target]
-	openPath := target
-	var expectedLink string
-	if dest, ok := stateLinkDest(snapshot); ok {
-		if _, hasFile := stateFileSuffix(snapshot); !hasFile {
+	shown := c.snapshot[target]
+	open := target
+	if isLinked(shown) {
+		if open, err = filepath.EvalSymlinks(target); err != nil {
 			return nil, editedSince, nil
 		}
-		to, err := os.Readlink(target)
-		if err != nil || to != dest {
-			return nil, editedSince, nil
-		}
-		real, err := filepath.EvalSymlinks(target)
-		if err != nil {
-			return nil, editedSince, nil
-		}
-		expectedLink, openPath = dest, real
 	}
 	// Not through a symlink, and not waiting on a pipe. What was shown is a
 	// file that could be read, so a path that can't be opened as one changed.
-	f, err := os.OpenFile(openPath, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(open, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, editedSince, nil
 	}
@@ -103,13 +93,15 @@ func (c *Component) readShown(target string) (data []byte, why string, err error
 	if data, err = io.ReadAll(f); err != nil {
 		return nil, "", err
 	}
-	if expectedLink != "" {
-		if to, err := os.Readlink(target); err != nil || to != expectedLink || symlinkFileState(to, info.Mode(), data) != snapshot {
+	now := fileState(info.Mode(), data)
+	if isLinked(shown) {
+		to, err := os.Readlink(target)
+		if err != nil {
 			return nil, editedSince, nil
 		}
-		return data, "", nil
+		now = linkedState(to, info.Mode(), data)
 	}
-	if fileState(info.Mode(), data) != snapshot {
+	if now != shown {
 		return nil, editedSince, nil
 	}
 	return data, "", nil
@@ -146,11 +138,7 @@ func (c *Component) repoUnchanged(target string) bool {
 		return false
 	}
 	before := c.snapshot[target]
-	if dest, ok := stateLinkDest(before); ok && dest == strings.TrimRight(string(out), "\n") {
-		return true
-	}
-	fs, ok := stateFileSuffix(before)
-	return ok && strings.HasSuffix(fs, " "+hashOf(out))
+	return before == "symlink "+strings.TrimRight(string(out), "\n") || strings.HasPrefix(before, "file ") && strings.HasSuffix(before, " "+hashOf(out))
 }
 
 // chezmoi's filters for its scripts, and for everything else.
@@ -197,9 +185,6 @@ func managedTargets(env *component.Env, filter string) ([]string, error) {
 // telling for every target not in failed, is shared instead.
 func statuses(env *component.Env, filter string, targets []string) (order []string, codes, failed map[string]string, shared string) {
 	codes, failed = map[string]string{}, map[string]string{}
-	if len(targets) == 0 {
-		return nil, codes, failed, ""
-	}
 	out, _, status := chezmoi.Status(filter)
 	if status != 0 {
 		// One template that fails has chezmoi list nothing.
@@ -219,13 +204,13 @@ func statuses(env *component.Env, filter string, targets []string) (order []stri
 			}
 		}
 	}
-	lines, _, err := differingStatusLines(env.Home, "", out, targets)
-	if err != nil {
-		return nil, codes, failed, err.Error()
-	}
-	for _, line := range lines {
-		target := filepath.Join(env.Home, line[3:])
-		order, codes[target] = append(order, target), line[:2]
+	for _, line := range strings.Split(out, "\n") {
+		if !statusLine.MatchString(line) || line[1] == ' ' {
+			continue
+		}
+		if target := filepath.Join(env.Home, line[3:]); slices.Contains(targets, target) {
+			order, codes[target] = append(order, target), line[:2]
+		}
 	}
 	return order, codes, failed, ""
 }
@@ -273,14 +258,12 @@ func Replaces(d component.Decision) bool {
 	return d.Restores() || d.Outcome.Repo == component.RepoMerged || d.Component == name && (d.Outcome.Mac == component.MacLocal || adds(d))
 }
 
-// Replaces reports whether d agrees to replace its target on this Mac,
-// including sharing a dotfile that was a symlink when the last full Check ran.
+// Replaces is the package's Replaces, which also agrees to adopt a target
+// that was a symlink to a file when the last full Check read it, by sharing
+// this Mac's version of it.
 func (c *Component) Replaces(d component.Decision) bool {
-	if Replaces(d) {
-		return true
-	}
-	_, hasLink := stateLinkDest(c.snapshot[d.Target])
-	return d.Component == name && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow && hasLink
+	shares := d.Component == name && d.Outcome.Repo == component.RepoMacVersion && d.Outcome.Mac == component.MacFollow
+	return Replaces(d) || shares && isLinked(c.snapshot[d.Target])
 }
 
 // adds reports whether d adds its file to the state repo, or adds a dropped
@@ -396,8 +379,6 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	for _, target := range candidates {
 		isAgreed := slices.Contains(agreed, target)
 		code, differs := codes[target]
-		ft, ftErr := readFileTarget(target)
-		isLinkedFile := ftErr == nil && ft.isLink && !isSymlinkSource(target)
 		switch {
 		case slices.Contains(plan.Targets(), target):
 		case !manages[target]:
@@ -415,21 +396,12 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 		case !differs:
 			// chezmoi apply changes nothing, but has chezmoi record it as
 			// written, without which its next change in the state repo reads as
-			// a conflict with this Mac's own file. A linked target decided here
-			// is replaced with a regular file (saved in history first); an
-			// undecided one is left alone.
-			switch {
-			case isAgreed && isLinkedFile:
-				if c.unsaved[target] || c.edited(target) {
-					failed = append(failed, failure{target, editedSince})
-				} else {
-					plan = append(plan, write{target: target, effect: replace, asked: true})
-				}
-			case isAgreed || !c.matched[target] && !isLinkedFile:
+			// a conflict with this Mac's own file.
+			if isAgreed || !c.matched[target] {
 				plan = append(plan, write{target: target, effect: recordOnly})
 			}
-		case !isAgreed && (isLinkedFile || !c.matched[target] && stateOf(target) != absent || code[1] == 'D' || isFolder(target) && !repoHasDirectory(target)):
-			// This Mac's own version, a symlink, or a deletion, that no one was asked about.
+		case !isAgreed && (!c.matched[target] && stateOf(target) != absent || code[1] == 'D' || isFolder(target) && !repoHasDirectory(target)):
+			// This Mac's own version, or a deletion, that no one was asked about.
 		case c.unsaved[target] || c.edited(target):
 			if isAgreed || !c.repoUnchanged(target) {
 				failed = append(failed, failure{target, editedSince})

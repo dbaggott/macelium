@@ -148,13 +148,17 @@ func Inventory(env *component.Env) (Files, error) {
 		f.Ignored = ignores(path)
 		inv.Files = append(inv.Files, f)
 	}
-	lines, notes, err := differingStatusLines(env.Home, "", out, nil)
-	if err != nil {
-		return inv, err
-	}
-	inv.Notes = append(inv.Notes, notes...)
 	differs := map[string]bool{}
-	for _, line := range lines {
+	for _, line := range strings.Split(out, "\n") {
+		if !statusLine.MatchString(line) {
+			inv.Notes = append(inv.Notes, line)
+			continue
+		}
+		// One that apply would leave as it is matches the state repo, whatever
+		// chezmoi recorded of it.
+		if line[1] == ' ' {
+			continue
+		}
 		differs[targetID(line[3:])] = true
 		keep(inv.differing(env, line[3:], line[1]))
 	}
@@ -211,12 +215,7 @@ func (inv Files) differing(env *component.Env, rel string, apply byte) File {
 	_, err := os.Lstat(target)
 	here := err == nil
 	// One that can't be read was edited, for all that can be told.
-	var hash string
-	if synced && strings.HasPrefix(entry.Hash, "symlink:") {
-		hash, _ = syncrecord.Hash(target)
-	} else {
-		hash, _ = targetSyncHash(target)
-	}
+	hash, _ := syncrecord.Hash(target)
 	switch {
 	case apply == 'R':
 	case synced && !here:
@@ -250,9 +249,7 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] {
 			continue
 		}
-		entry, _ := inv.Record.Get(path)
-		canAdd := !strings.HasPrefix(entry.Hash, "symlink:") && isFileTarget(path)
-		rels, regular[rel] = append(rels, rel), canAdd
+		rels, regular[rel] = append(rels, rel), info.Mode().IsRegular()
 	}
 	if len(rels) == 0 {
 		return nil, nil

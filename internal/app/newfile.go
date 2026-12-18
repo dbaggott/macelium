@@ -72,9 +72,6 @@ func (s *Session) printAdding(item component.Item) {
 		s.println("  " + item.Description)
 		return
 	}
-	if item.Compared != nil && item.Compared.Mac != nil && !item.Compared.Mac.CanShare {
-		return
-	}
 	if len(item.Secrets) == 0 && f.Loader != "" {
 		s.println("  Adding it puts " + f.Loader + " at the end that loads " + item.LocalFile + ", for anything")
 		s.println("  that belongs only on this Mac.")
@@ -148,8 +145,9 @@ func (s *Session) printTaking(item component.Item) {
 	}
 }
 
-// printLinkNote says what replacing or removing a symlinked dotfile (or its
-// .local file) does, or why a /nix/store link is left alone.
+// printLinkNote says, of an item whose file is a symlink, that resolving it
+// adopts the file, putting a regular file in place of the link, or deletes
+// the link, or why a link into /nix/store is left alone.
 func (s *Session) printLinkNote(item component.Item) {
 	files := s.files()
 	if files == nil || item.Target == "" {
@@ -159,26 +157,19 @@ func (s *Session) printLinkNote(item component.Item) {
 	if !ok {
 		return
 	}
-	if n.NixStore {
+	s.println()
+	switch {
+	case n.NixStore:
 		s.println("  " + n.Target + " is a symlink into /nix/store, which another tool, such as home-manager, manages.")
 		return
+	case n.Removes:
+		s.println("  " + n.Target + " is a symlink to " + n.Dest + ". Removing it deletes the link; " + n.Dest + " stays.")
+	case n.Target != "":
+		s.println("  " + n.Target + " is a symlink to " + n.Dest + ". Should macelium adopt it?")
+		s.println("  Adopting makes " + n.Target + " a regular file; " + n.Dest + " stays, but no longer updates it.")
+		s.println("  Ignore or Skip leaves the link alone.")
 	}
-	if n.Target != "" {
-		switch {
-		case n.Removes && n.AddBack:
-			s.println("  " + n.Target + " is a symlink to " + n.Dest + ".")
-			s.println("  Removing it deletes the symlink, and adding it back puts a regular file here instead.")
-			s.println("  " + n.Dest + " stays as it is, but changes to it will no longer reach this Mac's " + n.Target + ".")
-		case n.Removes:
-			s.println("  " + n.Target + " is a symlink to " + n.Dest + ".")
-			s.println("  Removing it deletes the symlink. " + n.Dest + " stays.")
-		default:
-			s.println("  " + n.Target + " is a symlink to " + n.Dest + ". macelium will put a regular file here instead.")
-			s.println("  " + n.Dest + " stays as it is, but changes to it will no longer reach this Mac's " + n.Target + ".")
-		}
-	}
-	if n.LocalTarget != "" {
-		s.println("  " + n.LocalTarget + " is a symlink to " + n.LocalDest + ". macelium will put a regular file there instead.")
-		s.println("  " + n.LocalDest + " stays as it is, but changes to it will no longer reach this Mac's " + n.LocalTarget + ".")
+	if n.Local != "" {
+		s.println("  " + n.Local + " is a symlink to " + n.LocalDest + ". Keeping lines there adopts it too.")
 	}
 }

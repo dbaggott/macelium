@@ -47,12 +47,7 @@ func isDropped(item component.Item) bool {
 func (c *Component) inspectDropped(env *component.Env, f File, full bool) (it component.Item, mac, repo component.Entry, err error) {
 	target := filepath.Join(env.Home, f.Rel)
 	entry, _ := c.record.Get(target)
-	var hash string
-	if strings.HasPrefix(entry.Hash, "symlink:") {
-		hash, _ = syncrecord.Hash(target)
-	} else {
-		hash, _ = targetSyncHash(target)
-	}
+	hash, _ := syncrecord.Hash(target)
 	edited := hash != entry.Hash
 	if f.AddBack {
 		if it, mac, err = c.inspectNew(env, f.Rel, full); err != nil {
@@ -74,24 +69,13 @@ func (c *Component) inspectDropped(env *component.Env, f File, full bool) (it co
 	if !full {
 		return it, mac, repo, nil
 	}
-	if inNixStore(target) {
-		mac.CannotFollow = target + " is a symlink into /nix/store"
-		mac.CanShare = false
-		c.linkNotes[target] = LinkNote{Target: path.Join("~", f.Rel), NixStore: true}
-	} else if linfo, lerr := os.Lstat(target); lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
-		if to, rerr := os.Readlink(target); rerr == nil {
-			note := LinkNote{Target: path.Join("~", f.Rel), Dest: linkDisplayPath(env.Home, target, to), Removes: true, AddBack: f.AddBack && mac.CanShare}
-			if f.AddBack {
-				if nf, ok := c.newFiles[target]; ok && ((len(it.Secrets) > 0 && it.SecretsMove) || nf.KeepsIdentity) {
-					note.LocalTarget, note.LocalDest = localLinkNote(env.Home, f.Rel)
-				}
-			}
-			c.linkNotes[target] = note
-		}
-	}
 	// Before the contents, so that an edit made in between shows as one.
 	if _, ok := c.snapshot[target]; !ok {
 		c.snapshot[target] = stateOf(target)
+	}
+	if note, ok := linkNote(env.Home, f.Rel, false); ok {
+		note.Removes = true
+		c.linkNotes[target] = note
 	}
 	data, err := os.ReadFile(target)
 	switch {

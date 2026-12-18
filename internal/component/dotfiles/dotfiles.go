@@ -77,8 +77,9 @@ type Component struct {
 	// full Check scanned it.
 	edits map[string][]int
 	// The dropped files, by target, with what their screens show once a full
-	// Check read them, and the symlink notes for items on their screens.
-	dropped   map[string]Dropped
+	// Check read them.
+	dropped map[string]Dropped
+	// The notes of the items whose files are symlinks, by target.
 	linkNotes map[string]LinkNote
 }
 
@@ -182,7 +183,7 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 		}
 		return it, mac, repo
 	}
-	if !mac.Absent && inNixStore(it.Target) {
+	if inNixStore(it.Target) {
 		mac.CannotFollow = it.Target + " is a symlink into /nix/store"
 		return it, mac, repo
 	}
@@ -354,7 +355,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 					it.Alone = true
 				}
 				if full && !f.Ignored {
-					c.recordManagedLinkNote(env, f, target, &here)
+					c.noteLink(env, f, here)
 				}
 				mac, repo = append(mac, here), append(repo, there)
 			}
@@ -434,30 +435,17 @@ func (c *Component) LinkNote(target string) (LinkNote, bool) {
 	return n, ok
 }
 
-func (c *Component) recordManagedLinkNote(env *component.Env, f File, target string, here *component.Entry) {
-	var note LinkNote
-	switch {
-	case !here.Absent && inNixStore(target):
-		c.linkNotes[target] = LinkNote{Target: path.Join("~", f.Rel), NixStore: true}
+// noteLink keeps the link note of f, a file the state repo has, whose entry
+// on this Mac is here.
+func (c *Component) noteLink(env *component.Env, f File, here component.Entry) {
+	target := filepath.Join(env.Home, f.Rel)
+	taking := c.taking[target]
+	note, ok := linkNote(env.Home, f.Rel, here.CanKeep || taking.Moves > 0 || taking.KeepsIdentity)
+	if !ok {
 		return
-	case f.Status[1] == 'D':
-		if ft, err := readFileTarget(target); err == nil && ft.isLink {
-			note.Target = path.Join("~", f.Rel)
-			note.Dest = linkDisplayPath(env.Home, target, ft.linkTo)
-			note.Removes = true
-		}
-	default:
-		if ft, err := readFileTarget(target); err == nil && ft.isLink && !isSymlinkSource(target) {
-			note.Target = path.Join("~", f.Rel)
-			note.Dest = linkDisplayPath(env.Home, target, ft.linkTo)
-		}
 	}
-	if localOf(f.Rel).path != "" && (here.CanKeep || c.taking[target].Moves > 0 || c.taking[target].KeepsIdentity) {
-		note.LocalTarget, note.LocalDest = localLinkNote(env.Home, f.Rel)
-	}
-	if note.Target != "" || note.LocalTarget != "" {
-		c.linkNotes[target] = note
-	}
+	note.Removes = f.Status[1] == 'D'
+	c.linkNotes[target] = note
 }
 
 // Diff returns no sections: diff lists the files as resolve does.
