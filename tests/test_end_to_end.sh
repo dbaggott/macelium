@@ -25,8 +25,7 @@ on_mac() {
 # The Macs' shared world: an empty repo on a host other than GitHub, and the
 # real tools.
 macs() {
-  rm "$sandbox/bin/chezmoi"
-  ln -s "$(command -v chezmoi)" "$sandbox/bin/chezmoi"
+  printf '#!/bin/bash\n%s\n' "$(real_chezmoi)" >"$sandbox/bin/chezmoi"
   mv "$sandbox/bin/defaults" "$sandbox/bin/read-defaults"
   cat >"$sandbox/bin/defaults" <<'STUB'
 #!/bin/bash

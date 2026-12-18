@@ -375,13 +375,16 @@ test_triage_dotfiles_ends_a_conflicts_lines_saved_without_a_newline() {
 # with nothing written.
 test_triage_dotfiles_goes_back_from_a_merge_with_nothing_written() {
   conflicting_edits
-  local before keys
+  local before keys screen
   before=$(remote_commits)
   for keys in b "b m"; do
-    # Once the screen is up, so that the end of the answers, sent a second
-    # after them, comes after the Esc has been read.
+    screen="Keep both, this Mac's first"
+    [[ $keys == b ]] || screen="Complete merge"
+    # The Esc waits for the screen it leaves, so that it is read before the
+    # end of the answers arrives a second later: a key that follows an Esc
+    # at once makes the two an escape sequence.
     # shellcheck disable=SC2086 # a key a word
-    run_tty --after "esc quit" $keys "$esc" -- "$tool" resolve
+    run_tty --after "esc quit" $keys --after "$screen" "$esc" -- "$tool" resolve
     [[ $(grep -c "Merge…  b" "$out") == 2 ]] || fail "$keys: the file's choices were shown $(grep -c "Merge…  b" "$out") times"
     [[ $(cat "$HOME/.config/app/plain") == $'one\nmine\nthree\nfour\nfive\nsix\nseven\neight' ]] || fail "$keys: this Mac's file changed"
     [[ $(remote_commits) == "$before" ]] || fail "$keys: it committed"

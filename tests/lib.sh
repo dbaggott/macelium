@@ -88,6 +88,12 @@ unsynced() {
   mv "$record.new" "$record"
 }
 
+# Prints a bash command that runs the real chezmoi, not the stub, with the
+# arguments it gets. On a terminal, chezmoi asks it for its background color
+# and waits 5s for an answer that script's terminal never gives; TERM=dumb has
+# it not ask.
+real_chezmoi() { printf 'TERM=dumb %q "$@"' "$(PATH=${PATH#"$sandbox/bin:"} command -v chezmoi)"; }
+
 # Has the real mise read and edit the sandbox's configs, offline, with each call
 # recorded, and install only recorded.
 real_mise() {

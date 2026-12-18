@@ -9,9 +9,9 @@
 # $sandbox/after-chezmoi holds runs after the call instead.
 mac() {
   rm "$sandbox/bin/chezmoi"
-  local real
-  real=$(command -v chezmoi)
-  printf '#!/bin/bash\necho "chezmoi $*" >>"$STUB_LOG"\n[[ ! -e "%s/on-chezmoi" ]] || . "%s/on-chezmoi"\n"%s" "$@"\nstatus=$?\n[[ ! -e "%s/after-chezmoi" ]] || . "%s/after-chezmoi"\nexit $status\n' "$sandbox" "$sandbox" "$real" "$sandbox" "$sandbox" >"$sandbox/bin/chezmoi"
+  local run_real
+  run_real=$(real_chezmoi)
+  printf '#!/bin/bash\necho "chezmoi $*" >>"$STUB_LOG"\n[[ ! -e "%s/on-chezmoi" ]] || . "%s/on-chezmoi"\n%s\nstatus=$?\n[[ ! -e "%s/after-chezmoi" ]] || . "%s/after-chezmoi"\nexit $status\n' "$sandbox" "$sandbox" "$run_real" "$sandbox" "$sandbox" >"$sandbox/bin/chezmoi"
   chmod +x "$sandbox/bin/chezmoi"
   hash -r
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' \
