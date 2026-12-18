@@ -180,9 +180,9 @@ func dropsLocal(d component.Decision) bool {
 		(d.Outcome == Follow && !d.Removes() || d.Outcome == Ignore)
 }
 
-// AdoptsFolder reports whether d adopts a linked folder (component.Folder),
+// AdoptsFolder reports whether d adopts a linked folder (Item.LinkedFolder),
 // putting a copy of what it leads to in its place.
-func AdoptsFolder(d component.Decision) bool { return d.Folder != nil && d.Outcome == Follow }
+func AdoptsFolder(d component.Decision) bool { return d.LinkedFolder && d.Outcome == Follow }
 
 // IsNew reports whether an item is one this Mac has and nothing lists.
 func IsNew(item component.Item) bool { return item.Kind == component.Unlisted }

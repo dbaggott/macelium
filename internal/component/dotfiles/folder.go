@@ -14,7 +14,7 @@ import (
 // A dotfile folder on this Mac that is a symlink leading to a folder, other
 // than one the state repo gives as a symlink, is one item when anything under
 // it differs, is new or was dropped, or the state repo gives a folder there.
-// resolve asks about it before anything under it (component.Folder).
+// resolve asks about it before anything under it (Item.LinkedFolder).
 // Adopting it puts a copy of the whole folder in the link's place before
 // anything under it is written (WriteFiles), and nothing is written under a
 // folder that is a link when it is written.
@@ -52,7 +52,7 @@ func (c *Component) folderItem(env *component.Env, target string, isIgnored bool
 	it = component.Item{
 		Component: name, Kind: component.Modified, Key: targetID(rel), Target: target, Noun: component.File,
 		Current: "a symlink to " + dest, Declared: "a folder", Summary: tilde(rel) + " is a symlink to a folder",
-		Alone: true, Folder: &component.Folder{},
+		Alone: true, LinkedFolder: true,
 	}
 	record := ignored.Folder(rel)
 	mac = component.Entry{ID: it.Key, Value: it.Current, Drifted: true, Ignore: record}
@@ -67,7 +67,7 @@ func (c *Component) folderItem(env *component.Env, target string, isIgnored bool
 
 // adoptsFolder reports whether d adopts its linked folder.
 func adoptsFolder(d component.Decision) bool {
-	return d.Folder != nil && d.Component == name && d.Outcome.Mac == component.MacFollow
+	return d.LinkedFolder && d.Component == name && d.Outcome.Mac == component.MacFollow
 }
 
 // adoptFolder puts a copy of the folder the symlink at target leads to in the

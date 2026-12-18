@@ -163,10 +163,13 @@ func nixStoreNote(store, of int) string {
 // printInside lists what is under a linked folder that adopting it asks
 // about next, with the diff of each that has one.
 func (r *Run) printInside(item component.Item) {
-	if item.Folder == nil || len(item.Folder.Items) == 0 {
+	if !item.LinkedFolder || r.differences == nil {
 		return
 	}
-	inside := component.Flat(item.Folder.Items)
+	inside := component.Under(r.differences.items, item)
+	if len(inside) == 0 {
+		return
+	}
 	r.println()
 	if len(inside) == 1 {
 		r.println("  Adopting it then asks about 1 item in it:")

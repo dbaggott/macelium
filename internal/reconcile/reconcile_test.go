@@ -211,7 +211,7 @@ func TestNothingIsUnderAHeadingTheSummaryLeavesOut(t *testing.T) {
 
 func TestALinkedFolderIsAdoptedIgnoredOrSkipped(t *testing.T) {
 	record := component.Ignored{Key: "folder:.config/nvim"}
-	item := compared(component.Item{Key: "dotfile:~/.config/nvim", Target: "/h/.config/nvim", Alone: true, Folder: &component.Folder{}},
+	item := compared(component.Item{Key: "dotfile:~/.config/nvim", Target: "/h/.config/nvim", Alone: true, LinkedFolder: true},
 		&component.Entry{Value: "a symlink", Drifted: true, Ignore: record}, &component.Entry{Value: "a folder", Ignore: record})
 	var labels []string
 	for _, d := range Offers(item) {

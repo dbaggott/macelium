@@ -34,7 +34,7 @@ test_linked_folders_asks_the_folder_then_what_is_in_it() {
   linked_ghostty
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.config/ghostty · a symlink to a folder, 1 item in it"
+  assert_order "$out" "a symlink to a folder (asked on its own)" "  ~/.config/ghostty/config   already on this Mac" "── ~/.config/ghostty · a symlink to a folder"
   assert_order "$out" "Adopting it then asks about 1 item in it:" "~/.config/ghostty/config · already on this Mac, differs from state" "+repo" "$ghostty_note"
   assert_contains "$out" "Adopting makes ~/.config/ghostty a real folder, a copy of everything in ~/dots/ghostty; ~/dots/ghostty stays, but no longer updates it."
   assert_not_contains "$out" "── ~/.config/ghostty/config"
@@ -85,7 +85,7 @@ test_linked_folders_all_equal_is_one_question() {
   run_tty s -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "~/.config/ghostty · a symlink to a folder"
-  assert_not_contains "$out" "items in it"
+  assert_not_contains "$out" "Adopting it then asks about"
   [[ -L $HOME/.config/ghostty ]] || fail "skip replaced ~/.config/ghostty"
   run_tty s -- "$tool" resolve
   assert_contains "$out" "~/.config/ghostty · a symlink to a folder"
@@ -239,7 +239,9 @@ test_linked_folders_a_pattern_finds_the_files_of_one() {
   assert_not_contains "$out" "matches no file"
   run diff
   assert_status 2
-  assert_order "$out" "~/.config/nvim" "  ~/.config/nvim/init.lua" "  ~/.config/nvim/lua/plugins.lua"
+  assert_contains "$out" "~/.config/nvim   a symlink to a folder"
+  assert_contains "$out" "~/.config/nvim/init.lua"
+  assert_contains "$out" "~/.config/nvim/lua/plugins.lua"
   run_tty r m m y y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "~/.config/nvim is a symlink to ~/dots/nvim. Should macelium adopt it?"

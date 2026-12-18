@@ -265,7 +265,7 @@ func (r *Run) readDiffs(secs []section) {
 // diffOf returns an item's diff, when it is for a dotfile target with one: a
 // linked folder's own is where its link points, which its screen does not show.
 func (r *Run) diffOf(item component.Item) (gitdiff.File, bool) {
-	if item.Target == "" || item.Folder != nil {
+	if item.Target == "" || item.LinkedFolder {
 		return gitdiff.File{}, false
 	}
 	d, ok := r.diffs()[item.Target]
@@ -640,18 +640,18 @@ func (r *Run) askEach(items []component.Item) ([]component.Decision, bool) {
 			continue
 		}
 		decisions = append(decisions, d)
-		if d.Folder == nil {
+		if !d.LinkedFolder {
 			continue
 		}
 		// What is under a linked folder is asked about once it is adopted,
 		// and else left undecided.
 		if !reconcile.AdoptsFolder(d) {
-			for _, in := range component.Flat(d.Folder.Items) {
+			for _, in := range component.Under(r.differences.items, d.Item) {
 				decisions = append(decisions, component.Decision{Item: in})
 			}
 			continue
 		}
-		inside, ok := r.askEach(d.Folder.Items)
+		inside, ok := r.askEach(slices.DeleteFunc(component.Under(r.differences.items, d.Item), func(in component.Item) bool { return in.In != d.Target }))
 		if !ok {
 			return nil, false
 		}
@@ -755,13 +755,15 @@ func (s *Session) printGroupLinkNote(items []component.Item) {
 
 // printAlone prints a section's items in no group, after a blank line: each
 // marked as asked on its own, or as skipped when it has nothing to choose, and
-// under a linked folder what is in it.
+// under a linked folder what is in it, unless the section lists that itself.
 func (r *Run) printAlone(sec section) {
 	items := sec.in(reconcile.Alone)
 	if len(items) == 0 {
 		return
 	}
 	r.println()
+	// resolve leaves what is under a linked folder out of its sections.
+	asked := !slices.ContainsFunc(sec.items, func(item component.Item) bool { return item.In != "" })
 	var rows [][]string
 	for i, item := range items {
 		cols := r.listLine(item)
@@ -773,9 +775,10 @@ func (r *Run) printAlone(sec section) {
 			cols[len(cols)-1] += " (asked on its own)"
 		}
 		rows = append(rows, append([]string{fmt.Sprintf("%d.", i+1)}, cols...))
-		// What is under a linked folder, under it.
-		if item.Folder != nil {
-			for _, in := range component.Flat(item.Folder.Items) {
+		// What is under a linked folder, which resolve asks about with it,
+		// under it.
+		if item.LinkedFolder && asked && r.differences != nil {
+			for _, in := range component.Under(r.differences.items, item) {
 				cols := r.listLine(in)
 				cols[0] = "  " + cols[0]
 				rows = append(rows, append([]string{""}, cols...))

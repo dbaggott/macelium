@@ -496,7 +496,7 @@ func (r *Run) overviewLine(d *differences) string {
 
 // overviewOf says in a line what differs, or is "" when nothing does.
 func (s *Session) overviewOf(d *differences) string {
-	secs, jobs, silent := sections(component.Flat(d.items))
+	secs, jobs, silent := sections(d.items)
 	return s.overview(secs, jobs, silent, len(d.upgrades))
 }
 
@@ -517,14 +517,15 @@ func (r *Run) reconcile() {
 		return
 	}
 	items := r.differences.items
-	decisions, ok := r.decide(sections(items))
+	// What is under a linked folder is asked about with the folder.
+	decisions, ok := r.decide(sections(slices.DeleteFunc(slices.Clone(items), func(item component.Item) bool { return item.In != "" })))
 	if !ok {
 		return
 	}
 	// Apply works in the order the checks found the items, whatever order the
 	// screens asked in.
 	at := map[string]int{}
-	for i, item := range component.Flat(items) {
+	for i, item := range items {
 		at[itemRef(item)] = i
 	}
 	slices.SortStableFunc(decisions, func(a, b component.Decision) int { return at[itemRef(a.Item)] - at[itemRef(b.Item)] })
