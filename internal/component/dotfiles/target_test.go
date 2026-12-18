@@ -36,7 +36,8 @@ func TestReadFileTargetAndReadShown(t *testing.T) {
 		t.Fatalf("unexpected fileTarget: %+v", ft)
 	}
 
-	c := &Component{snapshot: map[string]string{link: stateOf(link)}}
+	c := &Component{}
+	c.snapshot = map[string]string{link: c.shownState(link)}
 	if !c.asShown(link) {
 		t.Fatal("asShown false before any edit")
 	}
@@ -98,6 +99,14 @@ func TestInNixStore(t *testing.T) {
 	}
 	if !inNixStore(direct) {
 		t.Error("direct link into nixStoreDir not detected")
+	}
+
+	hop := filepath.Join(dir, "hop")
+	if err := os.Symlink(direct, hop); err != nil {
+		t.Fatal(err)
+	}
+	if !inNixStore(hop) {
+		t.Error("link into nixStoreDir through another link not detected")
 	}
 
 	relative := filepath.Join(store, "..", "relative")
@@ -191,5 +200,42 @@ func TestMatchFilesFindsSymlinkToFile(t *testing.T) {
 	want := []string{".config/app/linked.conf", ".config/app/regular.conf"}
 	if !slices.Equal(got, want) {
 		t.Errorf("matchFiles = %q, want %q", got, want)
+	}
+}
+
+func TestShownStateReadsThroughOnlyALinkTheStateRepoDoesNotGive(t *testing.T) {
+	home := t.TempDir()
+	componenttest.Write(t, filepath.Join(home, "dotfiles", "zshrc"), "a=1\n")
+	link := filepath.Join(home, ".zshrc")
+	if err := os.Symlink("dotfiles/zshrc", link); err != nil {
+		t.Fatal(err)
+	}
+	c := &Component{}
+	if got := c.shownState(link); !isLinked(got) {
+		t.Errorf("shownState of a link to a file = %q, want its file's state", got)
+	}
+	c.repoLinks = map[string]bool{link: true}
+	if got, want := c.shownState(link), stateOf(link); got != want {
+		t.Errorf("shownState of the state repo's own link = %q, want %q", got, want)
+	}
+}
+
+func TestNotRepeatedLeavesOutALinkToAFileManagedOrFound(t *testing.T) {
+	home := t.TempDir()
+	componenttest.Write(t, filepath.Join(home, ".config", "zsh", "zshrc"), "a=1\n")
+	componenttest.Write(t, filepath.Join(home, ".config", "app", "one.conf"), "one\n")
+	componenttest.Write(t, filepath.Join(home, "dotfiles", "vimrc"), "set nu\n")
+	for link, to := range map[string]string{
+		".zshrc":                ".config/zsh/zshrc",
+		".config/app/link.conf": "one.conf",
+		".vimrc":                "dotfiles/vimrc",
+	} {
+		if err := os.Symlink(to, filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := notRepeated(home, []string{".zshrc", ".config/app/one.conf", ".config/app/link.conf", ".vimrc"}, []string{".config/zsh/zshrc"})
+	if want := []string{".config/app/one.conf", ".vimrc"}; !slices.Equal(got, want) {
+		t.Errorf("notRepeated = %q, want %q", got, want)
 	}
 }

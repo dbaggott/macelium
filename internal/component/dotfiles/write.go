@@ -34,9 +34,8 @@ func fileState(mode os.FileMode, data []byte) string {
 }
 
 // stateOf returns what is at path, to compare with what is there later: a
-// file's mode and contents, where a symlink leads, with the mode and contents
-// of the file there when it is a regular one, or that it is a directory or
-// absent.
+// file's mode and contents, where a symlink leads, or that it is a directory
+// or absent.
 func stateOf(path string) string {
 	info, err := os.Lstat(path)
 	switch {
@@ -45,9 +44,6 @@ func stateOf(path string) string {
 	case err != nil:
 		return err.Error()
 	case info.Mode()&os.ModeSymlink != 0:
-		if ft, err := readFileTarget(path); err == nil {
-			return ft.state()
-		}
 		to, _ := os.Readlink(path)
 		return "symlink " + to
 	case !info.Mode().IsRegular():
@@ -60,8 +56,20 @@ func stateOf(path string) string {
 	return fileState(info.Mode(), data)
 }
 
+// shownState is stateOf, but of a symlink leading to a regular file, other
+// than one the state repo gives, also the mode and contents of that file,
+// which are what its screen showed and what adopting it shares.
+func (c *Component) shownState(target string) string {
+	if !c.repoLinks[target] {
+		if ft, err := readFileTarget(target); err == nil && ft.isLink {
+			return ft.state()
+		}
+	}
+	return stateOf(target)
+}
+
 // asShown reports whether target is still what the last full Check read.
-func (c *Component) asShown(target string) bool { return stateOf(target) == c.snapshot[target] }
+func (c *Component) asShown(target string) bool { return c.shownState(target) == c.snapshot[target] }
 
 // readShown returns the contents of target, a regular file or a symlink
 // leading to one, when they, its mode and where any link points are what the
@@ -120,7 +128,7 @@ func (c *Component) edited(target string) bool {
 	if !ok {
 		before = absent
 	}
-	now := stateOf(target)
+	now := c.shownState(target)
 	return now != before && ((now != absent && !isFolder(target)) || !repoHasDirectory(target))
 }
 
@@ -145,6 +153,8 @@ func (c *Component) repoUnchanged(target string) bool {
 const (
 	onlyScripts = "--include=scripts"
 	onlyFiles   = "--exclude=scripts"
+	// The targets of chezmoi symlink_ sources.
+	onlySymlinks = "--include=symlinks"
 )
 
 // Managed returns the files chezmoi manages, as absolute paths.

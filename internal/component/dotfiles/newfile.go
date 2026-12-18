@@ -198,8 +198,8 @@ func (inv Files) findUnmanaged(env *component.Env, rels []string, differs map[st
 }
 
 // notRepeated returns those of rels, which are files, that are neither one of
-// managed nor an earlier one of rels by another name: in another letter case, or
-// through a folder that is a symlink.
+// managed nor an earlier one of rels by another name: in another letter case,
+// through a folder that is a symlink, or as a symlink leading to one.
 func notRepeated(home string, rels, managed []string) []string {
 	var seen []os.FileInfo
 	for _, rel := range managed {
@@ -207,13 +207,21 @@ func notRepeated(home string, rels, managed []string) []string {
 			seen = append(seen, info)
 		}
 	}
-	return slices.DeleteFunc(rels, func(rel string) bool {
+	same := func(info os.FileInfo) bool {
+		return slices.ContainsFunc(seen, func(s os.FileInfo) bool { return os.SameFile(s, info) })
+	}
+	rels = slices.DeleteFunc(rels, func(rel string) bool {
 		info, err := os.Lstat(filepath.Join(home, rel))
-		if err != nil || slices.ContainsFunc(seen, func(s os.FileInfo) bool { return os.SameFile(s, info) }) {
+		if err != nil || same(info) {
 			return true
 		}
 		seen = append(seen, info)
 		return false
+	})
+	return slices.DeleteFunc(rels, func(rel string) bool {
+		path := filepath.Join(home, rel)
+		info, err := os.Stat(path)
+		return isLink(path) && err == nil && same(info)
 	})
 }
 

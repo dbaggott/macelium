@@ -94,6 +94,12 @@ func readFileTarget(path string) (fileTarget, error) {
 	return ft, nil
 }
 
+// isLink reports whether path is a symlink.
+func isLink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&os.ModeSymlink != 0
+}
+
 // isFileTarget reports whether path is a regular file or a symlink leading to
 // one.
 func isFileTarget(path string) bool {
@@ -121,9 +127,11 @@ func isLinkedFile(target string) bool {
 	return err == nil && ft.isLink && !isSymlinkSource(target)
 }
 
-// inNixStore reports whether path is a symlink pointing into /nix/store,
-// as home-manager's are: that tool puts its link back at its next switch, or
-// refuses to run, so macelium leaves it alone.
+// inNixStore reports whether path is a symlink pointing into /nix/store, as
+// home-manager's are, or leading there through other links, as through a nix
+// profile: the tool that made it puts it back at its next switch, or refuses
+// to run, so macelium leaves it alone. The first hop counts on its own, since
+// home-manager's link to a file out of the store passes through the store.
 func inNixStore(path string) bool {
 	to, err := os.Readlink(path)
 	if err != nil {
@@ -132,8 +140,23 @@ func inNixStore(path string) bool {
 	if !filepath.IsAbs(to) {
 		to = filepath.Join(filepath.Dir(path), to)
 	}
-	to = filepath.Clean(to)
-	return to == nixStoreDir || strings.HasPrefix(to, nixStoreDir+"/")
+	if underNixStore(to) {
+		return true
+	}
+	end, err := filepath.EvalSymlinks(path)
+	return err == nil && underNixStore(end)
+}
+
+// underNixStore reports whether p is in /nix/store, by that path or, for p
+// with no symlinks left in it, by the store's own.
+func underNixStore(p string) bool {
+	under := func(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") }
+	p = filepath.Clean(p)
+	if under(p, nixStoreDir) {
+		return true
+	}
+	store, err := filepath.EvalSymlinks(nixStoreDir)
+	return err == nil && under(p, store)
 }
 
 // linkDisplayPath returns where a symlink at target pointing to linkTo leads,
@@ -173,7 +196,7 @@ func linkNote(home, rel string, keepsLocal bool) (LinkNote, bool) {
 	}
 	if local := localOf(rel); keepsLocal && local.path != "" {
 		p := filepath.Join(home, local.path)
-		if ft, err := readFileTarget(p); err == nil && ft.isLink {
+		if ft, err := readFileTarget(p); err == nil && ft.isLink && !inNixStore(p) {
 			note.Local, note.LocalDest = local.shown(), linkDisplayPath(home, p, ft.linkTo)
 		}
 	}

@@ -27,20 +27,18 @@ func Diffs(env *component.Env) (map[string]gitdiff.File, error) {
 	}
 	diffs := splitDiff(env.Home, out)
 	// chezmoi diffs a symlink as its path; one leading to a file shows that
-	// file's contents against the state repo's.
+	// file's contents against the state repo's, where they can be read.
 	for target, f := range diffs {
 		if f.Deleted || !isLinkedFile(target) {
 			continue
 		}
-		repo, errs, status := chezmoi.Cat(target)
+		repo, _, status := chezmoi.Cat(target)
 		if status != 0 {
-			return nil, errors.New(run.Failure("chezmoi cat", strings.TrimSpace(errs), status))
+			continue
 		}
-		linked, err := diffLinked(target, f.Path, repo)
-		if err != nil {
-			return nil, err
+		if linked, err := diffLinked(target, f.Path, repo); err == nil {
+			diffs[target] = linked
 		}
-		diffs[target] = linked
 	}
 	return diffs, nil
 }

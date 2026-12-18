@@ -81,6 +81,9 @@ type Component struct {
 	dropped map[string]Dropped
 	// The notes of the items whose files are symlinks, by target.
 	linkNotes map[string]LinkNote
+	// The targets the state repo gives as symlinks, from chezmoi symlink_
+	// sources, once a full Check listed them.
+	repoLinks map[string]bool
 }
 
 var (
@@ -267,8 +270,17 @@ func (c *Component) Check(env *component.Env, full bool) {
 			c.chezmoi.Fail(err.Error())
 			return
 		}
+		links, err := managedTargets(env, onlySymlinks)
+		if err != nil {
+			c.chezmoi.Fail(err.Error())
+			return
+		}
+		c.repoLinks = map[string]bool{}
+		for _, target := range links {
+			c.repoLinks[target] = true
+		}
 		for _, target := range compared {
-			c.snapshot[target] = stateOf(target)
+			c.snapshot[target] = c.shownState(target)
 		}
 	}
 	inv, err := Inventory(env)
