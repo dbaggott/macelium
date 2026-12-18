@@ -34,7 +34,7 @@ func (s *Session) LockRun() (int, bool) {
 			status = 1
 			return false
 		case interactive():
-			fmt.Fprintf(s.Err, "Waiting for %s to finish. Press Ctrl-C to stop.\n", holder)
+			fmt.Fprintf(s.Err, "Waiting for %s to finish. Press Ctrl-C to stop waiting.\n", holder)
 			return true
 		}
 		s.printError(holder + " is running: run this again once it has finished")
