@@ -87,7 +87,7 @@ each_way() {
 # Resolves each_way's files as it says, then its package, its app's items and
 # its script.
 resolve_each_way() {
-  run_tty r e b r l m r r m r y y -- "$tool" resolve
+  run_tty r e b --after "Complete merge" "" r l m r r m r y y -- "$tool" resolve
 }
 
 test_write_files_writes_every_file_with_one_apply_before_any_script() {
@@ -269,14 +269,14 @@ test_write_files_a_run_killed_before_the_files_ends_the_same_when_run_again() {
   echo mine >"$HOME/.skipped"
   cp -R "$sandbox" "$sandbox.uninterrupted"
   # .skipped is asked about on its own, after the other files.
-  run_tty r e b r l s m r r m r y y -- "$tool" resolve
+  run_tty r e b --after "Complete merge" "" r l s m r r m r y y -- "$tool" resolve
   assert_status 0
   home_files >"$sandbox/uninterrupted"
   rm -rf "${HOME:?}" "$sandbox/state" "$sandbox/state.git"
   cp -R "$sandbox.uninterrupted/home" "$sandbox.uninterrupted/state" "$sandbox.uninterrupted/state.git" "$sandbox"
   rm -rf "${sandbox:?}.uninterrupted"
   after_copy 'kill -9 $PPID'
-  run_tty r e b r l s m r r m r y y -- "$tool" resolve
+  run_tty r e b --after "Complete merge" "" r l s m r r m r y y -- "$tool" resolve
   assert_file .taken old
   assert_file .merged $'one\n2\n3\n4\n5'
   assert_file .zshrc.local moved=1

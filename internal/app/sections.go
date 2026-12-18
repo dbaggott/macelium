@@ -52,12 +52,17 @@ func sectionTitle(component string) string {
 	return component
 }
 
+// nouns returns what one of a component's items, and several, are called.
+func nouns(component string) (one, many string) {
+	if names, ok := sectionNames[component]; ok {
+		return names.one, names.many
+	}
+	return component + " item", component + " items"
+}
+
 // itemsPhrase counts n of a component's items, as the overview line does.
 func itemsPhrase(component string, n int) string {
-	one, many := component+" item", component+" items"
-	if names, ok := sectionNames[component]; ok {
-		one, many = names.one, names.many
-	}
+	one, many := nouns(component)
 	if n == 1 {
 		return "1 " + one
 	}
@@ -266,8 +271,8 @@ func (r *Run) diffOf(item component.Item) (gitdiff.File, bool) {
 	return d, ok && len(d.Header)+len(d.Lines) > 0
 }
 
-// sidesOf returns what each side of a file edited on both sides changed
-// since the last sync, when its component could compare them.
+// sidesOf returns how a file whose two versions each have changes the other
+// lacks merges, when its component could compare them.
 func (s *Session) sidesOf(item component.Item) (dotfiles.Sides, bool) {
 	d, ok := s.componentOf(item).(*dotfiles.Component)
 	if !ok || item.Target == "" {
@@ -298,7 +303,7 @@ func (s *Session) sidePhrase(mac bool, d gitdiff.File) string {
 // dim, for a file edited on both sides without a base; and "" for a status
 // that names no single side, or no diff to count.
 func (r *Run) countsPhrase(item component.Item, status string) string {
-	if sides, ok := r.sidesOf(item); ok {
+	if sides, ok := r.sidesOf(item); ok && sides.Based {
 		return r.sidesPhrase(sides)
 	}
 	if status == dotfiles.BothSides {
@@ -446,17 +451,6 @@ func (r *Run) printPatternGroup(items []component.Item) {
 // matches, shared ones and later ones too, to decide each, or to skip them all.
 func (r *Run) askPattern(items []component.Item) ([]component.Decision, bool) {
 	pattern := items[0].Pattern
-	what := func(n int) string {
-		switch {
-		case n == 1 && len(items) == 1:
-			return "it"
-		case n == len(items) && n == 2:
-			return "both"
-		case n == len(items):
-			return fmt.Sprintf("all %d", n)
-		}
-		return strconv.Itoa(n)
-	}
 	// A file with lines that look like secrets, or a question once added, is
 	// asked about on its own.
 	adding := func(item component.Item) (component.Decision, bool) {
@@ -464,14 +458,9 @@ func (r *Run) askPattern(items []component.Item) ([]component.Decision, bool) {
 		return d, ok && len(item.Secrets) == 0 && item.AddedQuestion == ""
 	}
 	menu := term.Menu{Default: term.NoDefault}
-	var adds int
-	for _, item := range items {
-		if _, ok := adding(item); ok {
-			adds++
-		}
-	}
-	if adds > 0 {
-		label := "Add " + what(adds) + " to " + r.stateRepoName() + reconcile.TheRest(adds, len(items))
+	split := r.split(items, func(item component.Item) bool { _, ok := adding(item); return ok })
+	if len(split.Covered) > 0 {
+		label := split.Label(labelWidth(), func(what string, _ int) string { return "Add " + what + " to " + r.stateRepoName() })
 		menu.Choices = append(menu.Choices, r.choice(label, 'm'))
 	}
 	if slices.ContainsFunc(items, func(item component.Item) bool { _, ok := reconcile.Pick(item, 'i'); return ok }) {
@@ -522,6 +511,32 @@ func (r *Run) askPattern(items []component.Item) ([]component.Decision, bool) {
 	return append(decisions, d...), ok
 }
 
+// split splits items, a group's, into those an answer covers and the rest,
+// named as their list names them.
+func (r *Run) split(items []component.Item, covers func(component.Item) bool) reconcile.Split {
+	var s reconcile.Split
+	s.One, s.Many = nouns(items[0].Component)
+	for _, item := range items {
+		name := reconcile.GroupOf(item).Name(item)
+		if described, _, ok := r.describe(item); ok {
+			name = described
+		}
+		if covers(item) {
+			s.Covered = append(s.Covered, name)
+		} else {
+			s.Rest = append(s.Rest, name)
+		}
+	}
+	return s
+}
+
+// labelWidth is how wide a choice's label can be: a choice's line has four
+// spaces before its label, and two and its letter after it.
+func labelWidth() int {
+	_, cols := term.Size()
+	return cols - 8
+}
+
 // askGroup asks for one answer for a group's items, or to decide each, or skip
 // them all. An answer decides the items it covers, and the rest are asked
 // about one at a time. A group's only item is asked its own question.
@@ -533,24 +548,15 @@ func (r *Run) askGroup(g reconcile.Group, items []component.Item) ([]component.D
 	keys := g.GroupAnswers(items)
 	menu := term.Menu{Default: term.NoDefault}
 	for _, key := range keys {
-		n := 0
-		for _, item := range items {
-			if _, ok := reconcile.Covers(item, key); ok {
-				n++
-			}
-		}
-		label := g.GroupLabel(key, r.stateRepoName(), n, len(items), reconcile.Supply(items))
+		split := r.split(items, func(item component.Item) bool { _, ok := reconcile.Covers(item, key); return ok })
+		label := g.GroupLabel(key, r.stateRepoName(), split, reconcile.Supply(items), labelWidth())
 		if key == reconcile.Changed {
 			inRepo, onMac := reconcile.SidesKept(items)
-			label = reconcile.ChangedLabel(r.stateRepoName(), inRepo, onMac, len(items))
+			label = reconcile.ChangedLabel(r.stateRepoName(), inRepo, onMac, split, labelWidth())
 		}
 		menu.Choices = append(menu.Choices, r.choice(label, key))
 	}
-	each := decideEach
-	if n := reconcile.Mergeable(items); n > 0 {
-		each.Label += fmt.Sprintf(" (%d can be merged)", n)
-	}
-	menu.Choices = append(menu.Choices, each, term.Choice{Label: "Skip for now", Key: 's'})
+	menu.Choices = append(menu.Choices, decideEach, term.Choice{Label: "Skip for now", Key: 's'})
 	i, ok := r.pickOrStop(menu)
 	if !ok {
 		return nil, false
@@ -900,10 +906,11 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 			r.printValues(item)
 		}
 	}
-	// A file edited on both sides whose sides can be compared shows what
-	// each changed since the last sync, and the two copies on request. One that
-	// a single side changed shows that change.
-	sides, hasSides := r.sidesOf(item)
+	// A file edited on both sides with a last-synced copy shows what each side
+	// changed since the last sync. One that a single side changed shows that
+	// change.
+	sides, merges := r.sidesOf(item)
+	hasSides := merges && sides.Based
 	mac, change, oneSide := r.sideChange(item)
 	printDiff := func(limit int) bool {
 		switch {
@@ -917,9 +924,14 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 		return false
 	}
 	truncated := printDiff(ui.DiffLimit)
-	if hasSides && sides.Overlap {
+	switch {
+	case !merges || !sides.Overlap:
+	case sides.Conflicts == 1:
 		r.println()
-		r.println("  Edits overlap; choose one side.")
+		r.println("  1 edit conflicts.")
+	default:
+		r.println()
+		r.println(fmt.Sprintf("  %d edits conflict.", sides.Conflicts))
 	}
 	r.printNewFile(item)
 	r.printDropped(item)
@@ -927,48 +939,41 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 	r.printAdding(item)
 	r.printTaking(item)
 	r.printLinkNote(item)
-	// A choice's line has four spaces before its label, and two and its letter
-	// after it.
-	_, cols := term.Size()
 	menu := term.Menu{Default: term.NoDefault}
 	for i, choice := range choices {
 		if item.RestoreByDefault && choice.Outcome == reconcile.Follow {
 			menu.Default = i
 		}
-		c := r.choice(reconcile.Label(choice, r.stateRepoName(), cols-8), reconcile.Key(choice))
+		c := r.choice(reconcile.Label(choice, r.stateRepoName(), labelWidth()), reconcile.Key(choice))
 		if item.FollowLabel != "" {
 			c.Marks = nil
 		}
 		menu.Choices = append(menu.Choices, c)
 	}
-	const (
-		wholeDiff = iota
-		copies
-	)
 	for {
 		m := menu
-		var extras []int
 		if truncated {
 			m.Choices = append(slices.Clone(m.Choices), wholeDiffChoice)
-			extras = append(extras, wholeDiff)
-		}
-		if hasSides && hasDiff {
-			m.Choices = append(slices.Clone(m.Choices), term.Choice{Label: "Compare the two copies", Key: 'c', Color: ui.Dim})
-			extras = append(extras, copies)
 		}
 		i, ok := r.pick(m)
 		if !ok {
 			return chosen, false
 		}
-		if i < len(choices) {
+		if i >= len(choices) {
+			r.println()
+			truncated = printDiff(0)
+			continue
+		}
+		if choices[i].Outcome != reconcile.Merge {
 			return choices[i], true
 		}
-		r.println()
-		if extras[i-len(choices)] == copies {
-			r.ui().SidesDiff(d, r.stateRepoName(), 0)
-		} else {
-			truncated = printDiff(0)
+		switch merged, end := r.mergeFile(choices[i]); end {
+		case mergeAccepted:
+			return merged, true
+		case mergeStopped:
+			return chosen, false
 		}
+		r.println()
 	}
 }
 
@@ -1314,7 +1319,7 @@ func (s *Session) printReady(decisions []component.Decision) {
 		if heading == "" {
 			heading = s.paintRepo(s.ui(), s.groupLabel(g), "")
 		}
-		if g == reconcile.MergesBoth {
+		if g == reconcile.Merges {
 			heading += " " + s.commitsTo()
 		}
 		s.println("  " + heading)

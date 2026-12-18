@@ -44,7 +44,7 @@ answers_one_group() {
     "Apps you installed yourself (2)" "app Second" "app Updates" "Add both to state, and let Homebrew manage them  m" \
     "Let Homebrew manage both, on this Mac only  l" "Ignore both on this Mac  i" \
     "In state, not on this Mac (2)" "Formula node" "Formula tree" "Install both  r" "Ignore both on this Mac  i" \
-    "Different on this Mac (2)" "Formula hello needs to be pinned." "Update both on this Mac from state  r" "Update both in state from this Mac  m" \
+    "Different on this Mac (2)" "Formula hello needs to be pinned." "Update both from state  r" "Update both in state from this Mac  m" \
     "app Unsure (cask unsure) (asked on its own)" "Formula local needs to be installed. (asked on its own)" "── 1 of 2 · Homebrew"
   [[ $(published) == "$base"$'\nbrew "jq"\nbrew "wget"' ]] || fail "Brewfile: $(published)"
   [[ $(installed) == "hello jq shared wget yq " ]] || fail "installed: $(installed)"
@@ -118,7 +118,7 @@ locks_maceliums_row() {
   # s, l and u do nothing to its row, the third.
   run_as e sjsjslu s s s s s y y
   assert_status 0
-  assert_contains "$out" "Keep 2 on this Mac only, then ask about the other 1  l"
+  assert_contains "$out" "Keep 2 Homebrew items on this Mac only, then decide the rest  l"
   assert_contains <(published) 'brew "dbaggott/tap/macelium"'
 }
 test_groups_maceliums_own_row_is_always_shared() { in_both locks_maceliums_row; }
@@ -219,7 +219,7 @@ ignores_every_file() {
   head=$(git -C "$state" rev-parse HEAD) before=$(cat "$HOME/.a" "$HOME/.b")
   run_as e i i y
   assert_status 0
-  assert_order "$out" "Different on this Mac (2)" "⚠ edited on both sides" "Decide each (1 can be merged)  e" "Skip for now  s" "── Ready to apply" "Ignore on this Mac"
+  assert_order "$out" "Different on this Mac (2)" "⚠ edited on both sides" "Decide each  e" "Skip for now  s" "── Ready to apply" "Ignore on this Mac"
   assert_not_contains "$out" "Update both"
   assert_not_contains "$out" "Ignore both"
   assert_not_contains "$out" "loses edits"
@@ -227,8 +227,8 @@ ignores_every_file() {
   [[ $(cat "$HOME/.a" "$HOME/.b") == "$before" && $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "a file changed"
 
   rm "$(record)"
-  run_as e b s n
-  assert_order "$out" "✔ Decide each (1 can be merged)" "── 1 of 2 · ~/.a" "✔ Merge both" "── 2 of 2 · ~/.b" "── Ready to apply" "Merge both"
+  run_as e b --after "Complete merge" "" s n
+  assert_order "$out" "✔ Decide each" "── 1 of 2 · ~/.a" "✔ Merge…" "── 2 of 2 · ~/.b" "── Ready to apply" "Merge (commits to state)"
   run_as e r r n
   assert_order "$out" "── Ready to apply" "Update this Mac from state" "    ~/.a ⚠ loses edits on this Mac"
 }
@@ -243,8 +243,7 @@ keeps_every_setting() {
   head=$(git -C "$state" rev-parse HEAD)
   run_as e ljl y
   assert_status 0
-  assert_order "$out" "Different on this Mac (2)" "Update both on this Mac from state  r" "Update both in state from this Mac  m" "Decide each  e" "── Ready to apply" "Keep on this Mac only"
-  assert_not_contains "$out" "can be merged"
+  assert_order "$out" "Different on this Mac (2)" "Update both from state  r" "Update both in state from this Mac  m" "Decide each  e" "── Ready to apply" "Keep on this Mac only"
   assert_not_contains "$out" "Keep both"
   [[ $(cat "$HOME/.config/macelium/macos.local.sh") == $'setting com.example.mac one int 5\nsetting com.example.mac two int 6' ]] ||
     fail "macos.local.sh: $(cat "$HOME/.config/macelium/macos.local.sh")"

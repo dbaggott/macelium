@@ -155,7 +155,7 @@ func TestEachOutcomesWordsAndHeadings(t *testing.T) {
 			"o Install 20, saved for this Mac only: Install", "r Install 22, from state: Install",
 		}},
 		{"a file", compared(file, edited, &component.Entry{Value: "theirs"}), []string{
-			"b Merge both, and save the result in state: Merge both", "r Update this Mac from state: Update this Mac from {repo}",
+			"b Merge…: Merge", "r Update this Mac from state: Update this Mac from {repo}",
 			"m Update state from this Mac: Update {repo} from this Mac", "l Keep on this Mac only: Keep on this Mac only",
 		}},
 		{"a file this Mac lacks", compared(file, nil, &component.Entry{Value: "theirs"}), []string{"r Add to this Mac: Add to this Mac"}},

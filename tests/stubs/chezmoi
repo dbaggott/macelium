@@ -1,5 +1,6 @@
 #!/bin/bash
-# Records the call. source-path names $STUB_SOURCE_PATH, with
+# Records the call, and runs the real chezmoi for one with
+# --persistent-state. source-path names $STUB_SOURCE_PATH, with
 # $STUB_CHEZMOI_SOURCE_PATH_WARNS also warning on stderr, status prints
 # $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED. With
 # --exclude=scripts, managed adds the files $STUB_CHEZMOI_STATUS lists, and
@@ -26,6 +27,12 @@
 # $STUB_CHEZMOI_APPLY_FAILS set, apply fails. With $STUB_CHEZMOI_APPLY_BUNDLES
 # set, apply runs brew bundle, as a state repo's script might.
 echo "chezmoi $*" >>"$STUB_LOG"
+# macelium names a source by running chezmoi on a private copy, with a
+# config, a source and a state of its own, which the real chezmoi does.
+if [[ " $* " == *" --persistent-state "* ]]; then
+  real=$(type -ap chezmoi | grep -vxF "$0" | head -n 1)
+  exec "$real" "$@"
+fi
 source_dir='' recheck=''
 if [[ ${1:-} == --source ]]; then
   source_dir=$2 recheck=1

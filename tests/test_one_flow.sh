@@ -322,7 +322,7 @@ never_undoes_a_commit_made_by_hand() {
 }
 test_one_flow_never_offers_to_undo_a_commit_made_by_hand() { each_command never_undoes_a_commit_made_by_hand; }
 
-# A "Merge both" and a value this Mac keeps for itself, with a push that fails.
+# A merge and a value this Mac keeps for itself, with a push that fails.
 failed_push_keeps_a_merge_and_an_own_value() {
   local base=$'one\ntwo\nthree\nfour\nfive\n' mac=$'ONE\ntwo\nthree\nfour\nfive\n'
   make_state macelium.conf $'contract 1\n' macos.sh $'setting com.example.mac speed int 2\n' .chezmoiroot $'home\n' home/dot_plain "$base"
@@ -336,7 +336,7 @@ failed_push_keeps_a_merge_and_an_own_value() {
   export STUB_DEFAULTS_DIR=$sandbox/defaults STUB_CHEZMOI_STATUS=$'MM .plain\n' STUB_CHEZMOI_SOURCES=$'.plain\tdot_plain' \
     STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
   refuse_pushes
-  run_as b m y y
+  run_as b --after "Complete merge" "" m y y
   assert_status 1
   assert_contains "$out" "stopped: couldn't push to state"
   [[ $(git -C "$state" show HEAD:home/dot_plain) == $'ONE\ntwo\nthree\nfour\nFIVE' ]] || fail "committed: $(git -C "$state" show HEAD:home/dot_plain)"

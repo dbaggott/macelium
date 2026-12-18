@@ -40,18 +40,25 @@ const NoDefault = -1
 
 // Menu is a question with a fixed set of answers. Question, when not "",
 // is written once above the choices, after a blank line. Default is
-// the index of the choice highlighted when it opens, or NoDefault.
+// the index of the choice highlighted when it opens, or NoDefault. Esc
+// answers Back on a menu with GoesBack, and quits any other.
 type Menu struct {
 	Question string
 	Choices  []Choice
 	Default  int
+	GoesBack bool
 }
+
+// Back is the answer of Esc on a menu that goes back.
+const Back = -2
 
 // A menu's hints, and their forms for a menu whose choices have no
 // letters.
 const (
 	hint                = "↑↓ move · enter or letter to choose · esc quit"
 	hintNoLetters       = "↑↓ move · enter to choose · esc quit"
+	hintBack            = "↑↓ move · enter or letter to choose · esc back"
+	hintBackNoLetters   = "↑↓ move · enter to choose · esc back"
 	hintChooseOne       = "choose one first: ↑↓ or a letter"
 	hintChooseOneArrows = "choose one first: ↑↓"
 )
@@ -251,6 +258,9 @@ func run(w io.Writer, in io.Reader, soon func() (byte, bool), raise func(unix.Si
 		chosen, finished := st.press(k)
 		if finished {
 			top()
+			if chosen == Back {
+				return Back, true, nil
+			}
 			if chosen < 0 {
 				return 0, false, nil
 			}
@@ -317,12 +327,14 @@ const (
 	keyEnter
 	keySpace
 	keyQuit
+	// keyEscape is a lone Esc, which quits a menu that doesn't go back.
+	keyEscape
 	keyInterrupt
 	keySuspend
 	keyLetter
 )
 
-// readKey reads one key from in. An Esc on its own quits; one that soon
+// readKey reads one key from in. An Esc on its own is keyEscape; one that soon
 // says is followed at once by [ or O starts an arrow key's sequence, read
 // through its final byte and no further.
 func readKey(in io.Reader, soon func() (byte, bool)) key {
@@ -344,7 +356,7 @@ func readKey(in io.Reader, soon func() (byte, bool)) key {
 	case b == 0x1b:
 		next, ok := soon()
 		if !ok {
-			return key{kind: keyQuit}
+			return key{kind: keyEscape}
 		}
 		if next != '[' && next != 'O' {
 			return key{}
@@ -403,10 +415,15 @@ func newMenuState(m Menu) *menuState {
 }
 
 // press takes a key, and reports whether it ends the menu, with the
-// index of the choice made, or -1 for a quit.
+// index of the choice made, Back, or -1 for a quit.
 func (st *menuState) press(k key) (chosen int, finished bool) {
 	n := len(st.m.Choices)
 	switch k.kind {
+	case keyEscape:
+		if st.m.GoesBack {
+			return Back, true
+		}
+		return -1, true
 	case keyQuit:
 		return -1, true
 	case keyEnter:
@@ -463,8 +480,12 @@ func (st *menuState) lines(cols int, color bool) []string {
 		h = hintChooseOne
 	case st.enterOn && st.cur < 0:
 		h = hintChooseOneArrows
+	case letters && st.m.GoesBack:
+		h = hintBack
 	case letters:
 		h = hint
+	case st.m.GoesBack:
+		h = hintBackNoLetters
 	}
 	return append(out, "  "+ui.Paint(Cut(h, cols-3), ui.Dim, true))
 }

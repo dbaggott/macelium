@@ -164,27 +164,24 @@ func (e *execution) markPublished(decisions []component.Decision) {
 }
 
 // writeShared writes c's items for every Mac through cs, with an edit by hand
-// for each it won't write line by line, and returns those it merged. An item
-// the writer left out (component.Leaving) is left out of every later step, as
-// it ended. Any other item that can't be written, or whose edit is declined,
-// is an error.
+// for each it won't write line by line, and returns the merges it wrote as
+// resolved. An
+// item the writer left out (component.Leaving) is left out of every later
+// step, as it ended. Any other item that can't be written, or whose edit is
+// declined, is an error.
 func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) (merged []component.Decision, err error) {
-	merges := func(d component.Decision) bool { return d.Outcome.Repo == component.RepoMerged }
 	writing := only(of(c, e.decisions), component.Decision.WritesRepo)
-	var refused []component.Refusal
-	if merging := only(writing, merges); len(merging) > 0 {
-		if merged, refused, err = c.(component.Merger).Merge(cs, e.env(), merging); err != nil {
-			return nil, err
-		}
+	if len(writing) == 0 {
+		return nil, nil
 	}
-	if adopting := slices.DeleteFunc(writing, merges); len(adopting) > 0 {
-		r, err := c.(component.Adopter).Adopt(e.executor(), cs, e.env(), adopting)
-		if err != nil {
-			return nil, err
-		}
-		refused = append(refused, r...)
+	refused, err := c.(component.Adopter).Adopt(e.executor(), cs, e.env(), writing)
+	if err != nil {
+		return nil, err
 	}
+	// A merge refused is not one written, even once edited by hand.
+	unmerged := map[string]bool{}
 	for _, r := range refused {
+		unmerged[r.Item.Key] = true
 		if r.Left != component.NotLeft {
 			e.printf("%s: %s\n  %s.\n", notAdopted, r.Item.Summary, r.Why)
 			if r.Left == component.LeftFailed {
@@ -201,7 +198,9 @@ func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) 
 			return nil, errors.New("not adopted: " + strings.TrimSuffix(r.Item.Summary, "."))
 		}
 	}
-	return merged, nil
+	return only(writing, func(d component.Decision) bool {
+		return d.Outcome.Repo == component.RepoMerged && !unmerged[d.Key]
+	}), nil
 }
 
 // stopUnpublished discards what cs wrote, unless it is nil, and says the run

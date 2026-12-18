@@ -354,6 +354,11 @@ type Decision struct {
 	// WithSecrets is a file added to the state repo whole, with the lines that
 	// look like secrets (Item.Secrets).
 	WithSecrets bool
+	// Merged is what a merge (RepoMerged) resolved a file to, which the state
+	// repo is given in place of this Mac's version, and MergedSecrets the
+	// numbers of its lines that look like secrets, which Item.Secrets shows.
+	Merged        []byte
+	MergedSecrets []int
 	// Each is the choice to decide each of a tool's versions (Item.Several) on
 	// its own, which decides nothing itself.
 	Each bool

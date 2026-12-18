@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dbaggott/macelium/internal/component"
 )
@@ -162,17 +163,6 @@ func SidesKept(items []component.Item) (inRepo, onMac int) {
 	return inRepo, onMac
 }
 
-// Mergeable counts the items that offer to merge both sides' edits.
-func Mergeable(items []component.Item) int {
-	n := 0
-	for _, item := range items {
-		if slices.ContainsFunc(Offers(item), func(d component.Decision) bool { return d.Outcome == Merge }) {
-			n++
-		}
-	}
-	return n
-}
-
 // GroupAnswers returns the letters of the answers for the whole group that
 // cover any of items. Changed stands in for updating either side when the
 // items' changes go both ways, and the state repo isn't updated over its own
@@ -226,66 +216,93 @@ func (g Group) Heading(repo string) string {
 	return "Different on this Mac"
 }
 
-// GroupLabel is the words of the group's answer under key, for n of its total
-// items, which are two or more. supply is how this Mac gets them (Supply).
-func (g Group) GroupLabel(key byte, repo string, n, total int, supply string) string {
-	what, them := "all "+strconv.Itoa(n), "them"
-	switch {
-	case n < total:
-		what = strconv.Itoa(n)
-	case n == 2:
-		what = "both"
-	}
-	if n == 1 {
-		them = "it"
-	}
-	var label string
-	switch {
-	case key == 'i':
-		label = "Ignore " + what + " on this Mac"
-	case g == Jobs:
-		label = "Run " + what
-	case g == ByHand && key == 'l':
-		label = "Let Homebrew manage " + what + ", on this Mac only"
-	case key == 'l':
-		label = "Keep " + what + " on this Mac only"
-	case g == ByHand:
-		label = "Add " + what + " to " + repo + ", and let Homebrew manage " + them
-	case g == OnlyMac:
-		label = "Add " + what + " to " + repo
-	case key == 'm':
-		label = "Update " + what + " in " + repo + " from this Mac"
-	case g == OnlyRepo && supply == Installs:
-		label = "Install " + what
-	case g == OnlyRepo && supply == AddsToMac:
-		label = "Add " + what + " to this Mac"
-	default:
-		label = "Update " + what + " on this Mac from " + repo
-	}
-	return label + TheRest(n, total)
+// Split is the items an answer covers and the rest, by the names their list
+// shows, with what one of them, and several, are called.
+type Split struct {
+	Covered, Rest []string
+	One, Many     string
 }
 
-// ChangedLabel is the words of the group's answer Changed, for total items of
-// which it updates inRepo in the state repo and onMac on this Mac. Either is 0
-// when none of that side's changes can be kept without asking.
-func ChangedLabel(repo string, inRepo, onMac, total int) string {
+// Label is the words of an answer for the items s splits, from words, which
+// takes what to call those it covers and how many they are: "it", "both" or
+// all of them, and else those it covers then the rest, named when that fits in
+// width, and else those it covers counted.
+func (s Split) Label(width int, words func(what string, n int) string) string {
+	n := len(s.Covered)
+	switch {
+	case len(s.Rest) > 0:
+	case n == 1:
+		return words("it", n)
+	case n == 2:
+		return words("both", n)
+	default:
+		return words("all "+strconv.Itoa(n), n)
+	}
+	named := words(names(s.Covered), n) + ", then decide " + names(s.Rest)
+	if utf8.RuneCountInString(named) <= width {
+		return named
+	}
+	return words(s.count(n), n) + ", then decide the rest"
+}
+
+// count is n of s's items, with what they are called.
+func (s Split) count(n int) string {
+	if n == 1 {
+		return "1 " + s.One
+	}
+	return strconv.Itoa(n) + " " + s.Many
+}
+
+// names lists items' names, the last after "and".
+func names(items []string) string { return component.And(strings.Join(items, ", ")) }
+
+// GroupLabel is the words of the group's answer under key, for the items s
+// splits, two or more, in width where it can be (Split.Label). supply is how
+// this Mac gets them (Supply).
+func (g Group) GroupLabel(key byte, repo string, s Split, supply string, width int) string {
+	return s.Label(width, func(what string, n int) string {
+		them := "them"
+		if n == 1 {
+			them = "it"
+		}
+		switch {
+		case key == 'i':
+			return "Ignore " + what + " on this Mac"
+		case g == Jobs:
+			return "Run " + what
+		case g == ByHand && key == 'l':
+			return "Let Homebrew manage " + what + ", on this Mac only"
+		case key == 'l':
+			return "Keep " + what + " on this Mac only"
+		case g == ByHand:
+			return "Add " + what + " to " + repo + ", and let Homebrew manage " + them
+		case g == OnlyMac:
+			return "Add " + what + " to " + repo
+		case key == 'm':
+			return "Update " + what + " in " + repo + " from this Mac"
+		case g == OnlyRepo && supply == Installs:
+			return "Install " + what
+		case g == OnlyRepo && supply == AddsToMac:
+			return "Add " + what + " to this Mac"
+		}
+		return "Update " + what + " from " + repo
+	})
+}
+
+// ChangedLabel is the words of the group's answer Changed, for the items s
+// splits, of which it updates inRepo in the state repo and onMac on this Mac,
+// in width where it can be. Either is 0 when none of that side's changes can be
+// kept without asking.
+func ChangedLabel(repo string, inRepo, onMac int, s Split, width int) string {
 	switch {
 	case inRepo == 0:
-		return Different.GroupLabel('r', repo, onMac, total, "")
+		return Different.GroupLabel('r', repo, s, "", width)
 	case onMac == 0:
-		return Different.GroupLabel('m', repo, inRepo, total, "")
+		return Different.GroupLabel('m', repo, s, "", width)
 	}
-	return "Update each from the side that changed: " + strconv.Itoa(inRepo) + " in " + repo + ", " +
-		strconv.Itoa(onMac) + " on this Mac" + TheRest(inRepo+onMac, total)
-}
-
-// TheRest ends the words of an answer for n of total items with what happens
-// to the others.
-func TheRest(n, total int) string {
-	if n == total {
-		return ""
-	}
-	return ", then ask about the other " + strconv.Itoa(total-n)
+	return s.Label(width, func(string, int) string {
+		return "Update each from the side that changed: " + strconv.Itoa(inRepo) + " in " + repo + ", " + strconv.Itoa(onMac) + " on this Mac"
+	})
 }
 
 // RowAnswer is an answer in a group's list: its letter, its words in the
