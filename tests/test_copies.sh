@@ -51,7 +51,7 @@ test_copies_of_files_removed_replaced_and_merged() {
   printf 'one\n2\n3\n4\n5\n' >"$HOME/.merged"
   chmod 640 "$HOME/.own"
   chmod 600 "$HOME/.edited"
-  run_tty e r b r y y -- "$tool" resolve
+  run_tty e r b --after "Save this result in" "" r y y -- "$tool" resolve
   assert_status 0
   [[ ! -e $HOME/.own ]] || fail "~/.own is there"
   assert_file .edited new

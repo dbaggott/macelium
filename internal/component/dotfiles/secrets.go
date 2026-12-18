@@ -67,6 +67,13 @@ func (c *Component) scanEdit(env *component.Env, it *component.Item) {
 		return
 	}
 	it.Scan = component.Scanned
+	if numbers := lineNumbers(found); len(numbers) > 0 {
+		it.Secrets, c.edits[it.Target] = shortened(strings.TrimRight(string(live), "\n"), numbers), numbers
+	}
+}
+
+// lineNumbers returns the numbers of the lines findings cover, in order.
+func lineNumbers(found []secrets.Finding) []int {
 	var numbers []int
 	for _, f := range found {
 		for n := f.First; n <= f.Last; n++ {
@@ -74,10 +81,7 @@ func (c *Component) scanEdit(env *component.Env, it *component.Item) {
 		}
 	}
 	slices.Sort(numbers)
-	numbers = slices.Compact(numbers)
-	if len(numbers) > 0 {
-		it.Secrets, c.edits[it.Target] = shortened(strings.TrimRight(string(live), "\n"), numbers), numbers
-	}
+	return slices.Compact(numbers)
 }
 
 // A line that stands on its own in a shell's file, when it closes what it opens and

@@ -245,8 +245,8 @@ func shared(item component.Item) (value, source string) {
 // Key is the letter a choice is listed under: r and o for a saved value, the
 // state repo's and this Mac's own, m and l to keep what this Mac has, in the
 // state repo and on this Mac only, a to add a file with the lines that look
-// like secrets, e to decide each of a tool's versions, u to uninstall, b for
-// both sides' edits, i to ignore, and s to skip. What is missing is kept so by deleting its
+// like secrets, e to decide each of a tool's versions, u to uninstall, b to
+// merge both sides' edits, i to ignore, and s to skip. What is missing is kept so by deleting its
 // declaration, under m and l too.
 func Key(d component.Decision) byte {
 	switch {
@@ -344,7 +344,7 @@ func Label(d component.Decision, repo string, width int) string {
 	case o == Ignore:
 		return "Ignore on this Mac"
 	case o == Merge:
-		return "Merge both, and save the result in " + repo
+		return "Merge…"
 	case uninstalls(d):
 		return "Uninstall"
 	case deletes(d):
@@ -459,7 +459,7 @@ const (
 	KeepsLocal     = "Keep on this Mac only"
 	Ignores        = "Ignore on this Mac"
 	Replaces       = "Replace with Homebrew's version"
-	MergesBoth     = "Merge both"
+	Merges         = "Merge"
 	Runs           = "Run on this Mac"
 	Upgrades       = "Upgrade"
 	HoldsBack      = "Hold back"
@@ -469,7 +469,7 @@ const (
 // HeadingOrder is the order of the headings.
 var HeadingOrder = []string{
 	Installs, Uninstalls, Adds, Removes, RemovesLocal, AddsToMac, RemovesFromMac, UpdatesMac, UsesLocal, UpdatesRepo,
-	KeepsLocal, Ignores, Replaces, MergesBoth, Runs, Upgrades, HoldsBack, LeavesForLater,
+	KeepsLocal, Ignores, Replaces, Merges, Runs, Upgrades, HoldsBack, LeavesForLater,
 }
 
 // Supply returns how this Mac gets what it lacks of items: Installs or
@@ -515,7 +515,7 @@ func Headings(d component.Decision) []string {
 	case component.RepoRemove:
 		out = append(out, Removes)
 	case component.RepoMerged:
-		out = append(out, MergesBoth)
+		out = append(out, Merges)
 	}
 	replacing := d.Replace != "" && (d.Restores() || d.TakesOver())
 	switch {

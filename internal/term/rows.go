@@ -69,7 +69,7 @@ type rowCursor struct {
 // Down and Up do, as in vi.
 func (r *rowCursor) move(k key) (confirmed, finished, moved bool) {
 	switch {
-	case k.kind == keyQuit:
+	case k.kind == keyQuit || k.kind == keyEscape:
 		return false, true, false
 	case k.kind == keyEnter:
 		return true, true, false

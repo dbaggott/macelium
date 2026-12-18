@@ -227,8 +227,8 @@ ignores_every_file() {
   [[ $(cat "$HOME/.a" "$HOME/.b") == "$before" && $(git -C "$state" rev-parse HEAD) == "$head" ]] || fail "a file changed"
 
   rm "$(record)"
-  run_as e b s n
-  assert_order "$out" "✔ Decide each (1 can be merged)" "── 1 of 2 · ~/.a" "✔ Merge both" "── 2 of 2 · ~/.b" "── Ready to apply" "Merge both"
+  run_as e b --after "Save this result in" "" s n
+  assert_order "$out" "✔ Decide each (1 can be merged)" "── 1 of 2 · ~/.a" "✔ Merge…" "── 2 of 2 · ~/.b" "── Ready to apply" "Merge (commits to state)"
   run_as e r r n
   assert_order "$out" "── Ready to apply" "Update this Mac from state" "    ~/.a ⚠ loses edits on this Mac"
 }

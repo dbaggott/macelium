@@ -32,7 +32,7 @@ func TestReadKeyTellsArrowsFromALoneEsc(t *testing.T) {
 		{"\033[B", key{kind: keyDown}},
 		{"\033OA", key{kind: keyUp}},
 		{"\033OB", key{kind: keyDown}},
-		{"\033", key{kind: keyQuit}},
+		{"\033", key{kind: keyEscape}},
 		{"\033[C", key{}},
 		{"\033[1;5A", key{kind: keyUp}},
 		{"\r", key{kind: keyEnter}},
@@ -131,6 +131,26 @@ func TestEscAndCtrlDQuit(t *testing.T) {
 		if _, chosen, finished := press(menu(0), typed); !finished || chosen != -1 {
 			t.Errorf("%q: chose %d, finished %v", typed, chosen, finished)
 		}
+	}
+}
+
+// On a menu that goes back, Esc goes back, and Ctrl-D still quits.
+func TestEscGoesBackOnAMenuThatDoes(t *testing.T) {
+	m := menu(0)
+	m.GoesBack = true
+	if _, chosen, finished := press(m, "\033"); !finished || chosen != Back {
+		t.Errorf("esc: chose %d, finished %v", chosen, finished)
+	}
+	if _, chosen, finished := press(m, "\x04"); !finished || chosen != -1 {
+		t.Errorf("ctrl-d: chose %d, finished %v", chosen, finished)
+	}
+	var w strings.Builder
+	k := newKeys("\033")
+	if chosen, ok, _ := run(&w, k.r, k.soon, func(unix.Signal) {}, m, 80, false); !ok || chosen != Back {
+		t.Errorf("run: chose %d, ok %v", chosen, ok)
+	}
+	if !strings.Contains(w.String(), "esc back") {
+		t.Errorf("the hint: %q", w.String())
 	}
 }
 

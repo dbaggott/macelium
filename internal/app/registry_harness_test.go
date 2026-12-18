@@ -201,16 +201,6 @@ func (c *bothComponent) Adopt(_ component.Executor, w component.StateWriter, _ *
 	})
 }
 
-// Merge writes the same file, as a merge.
-func (c *bothComponent) Merge(w component.StateWriter, _ *component.Env, decisions []component.Decision) ([]component.Decision, []component.Refusal, error) {
-	for _, d := range decisions {
-		c.calls = append(c.calls, "merge "+d.Key)
-	}
-	return decisions, nil, w.Edit(func(root string) ([]string, error) {
-		return []string{"both"}, os.WriteFile(filepath.Join(root, "both"), []byte("both\n"), 0o644)
-	})
-}
-
 func (c *bothComponent) FinishAdopting(_ component.Executor, _ *component.Env, decisions []component.Decision) {
 	for _, d := range decisions {
 		c.calls = append(c.calls, "finish "+d.Key)
@@ -278,7 +268,7 @@ func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 	}
 	want := "  thing: here → local\n" +
 		"  Current value             here\n  Saved for this Mac only   local    (file)\n  Saved in state            shared   (other)\n\n" +
-		"  b) Merge both, and save the result in state\n  o) Update this Mac to local, saved for this Mac only\n  r) Update this Mac to shared, from state\n" +
+		"  b) Merge…\n  o) Update this Mac to local, saved for this Mac only\n  r) Update this Mac to shared, from state\n" +
 		"  l) Keep on this Mac only\n  m) Update state to here\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
@@ -297,7 +287,7 @@ func TestTheStateRepoIsPublishedBeforeThisMacsRecords(t *testing.T) {
 	for _, tt := range []struct {
 		outcome component.Outcome
 		wrote   string
-	}{{reconcile.Share, "adopt"}, {reconcile.Merge, "merge"}} {
+	}{{reconcile.Share, "adopt"}, {reconcile.Merge, "adopt"}} {
 		s, out := harnessSession(t)
 		approveCommit(t, s, out)
 		c := newBothComponent()

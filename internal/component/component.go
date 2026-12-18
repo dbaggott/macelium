@@ -437,14 +437,6 @@ type Recorder interface {
 	Record(x Executor, env *Env, decisions []Decision) (written []string, refused []Refusal, err error)
 }
 
-// Merger is a component whose items edited on both sides can be resolved
-// by merging the two sides' edits (RepoMerged). Merge writes each item's
-// merge into the state repo through w, leaving this Mac's file to be written
-// once that is published, and returns those it merged and those it refused.
-type Merger interface {
-	Merge(w StateWriter, env *Env, decisions []Decision) (merged []Decision, refused []Refusal, err error)
-}
-
 // StateWriter is the change set to the state repo that an adoption for
 // every Mac writes through. Each writer edits under the root it is given,
 // never the checkout itself.

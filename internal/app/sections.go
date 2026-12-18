@@ -266,8 +266,8 @@ func (r *Run) diffOf(item component.Item) (gitdiff.File, bool) {
 	return d, ok && len(d.Header)+len(d.Lines) > 0
 }
 
-// sidesOf returns what each side of a file edited on both sides changed
-// since the last sync, when its component could compare them.
+// sidesOf returns how a file whose two versions each have changes the other
+// lacks merges, when its component could compare them.
 func (s *Session) sidesOf(item component.Item) (dotfiles.Sides, bool) {
 	d, ok := s.componentOf(item).(*dotfiles.Component)
 	if !ok || item.Target == "" {
@@ -298,7 +298,7 @@ func (s *Session) sidePhrase(mac bool, d gitdiff.File) string {
 // dim, for a file edited on both sides without a base; and "" for a status
 // that names no single side, or no diff to count.
 func (r *Run) countsPhrase(item component.Item, status string) string {
-	if sides, ok := r.sidesOf(item); ok {
+	if sides, ok := r.sidesOf(item); ok && sides.Based {
 		return r.sidesPhrase(sides)
 	}
 	if status == dotfiles.BothSides {
@@ -900,10 +900,11 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 			r.printValues(item)
 		}
 	}
-	// A file edited on both sides whose sides can be compared shows what
-	// each changed since the last sync, and the two copies on request. One that
-	// a single side changed shows that change.
-	sides, hasSides := r.sidesOf(item)
+	// A file edited on both sides with a last-synced copy shows what each side
+	// changed since the last sync. One that a single side changed shows that
+	// change.
+	sides, merges := r.sidesOf(item)
+	hasSides := merges && sides.Based
 	mac, change, oneSide := r.sideChange(item)
 	printDiff := func(limit int) bool {
 		switch {
@@ -917,9 +918,14 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 		return false
 	}
 	truncated := printDiff(ui.DiffLimit)
-	if hasSides && sides.Overlap {
+	switch {
+	case !merges || !sides.Overlap:
+	case sides.Conflicts == 1:
 		r.println()
-		r.println("  Edits overlap; choose one side.")
+		r.println("  1 edit conflicts.")
+	default:
+		r.println()
+		r.println(fmt.Sprintf("  %d edits conflict.", sides.Conflicts))
 	}
 	r.printNewFile(item)
 	r.printDropped(item)
@@ -941,34 +947,30 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 		}
 		menu.Choices = append(menu.Choices, c)
 	}
-	const (
-		wholeDiff = iota
-		copies
-	)
 	for {
 		m := menu
-		var extras []int
 		if truncated {
 			m.Choices = append(slices.Clone(m.Choices), wholeDiffChoice)
-			extras = append(extras, wholeDiff)
-		}
-		if hasSides && hasDiff {
-			m.Choices = append(slices.Clone(m.Choices), term.Choice{Label: "Compare the two copies", Key: 'c', Color: ui.Dim})
-			extras = append(extras, copies)
 		}
 		i, ok := r.pick(m)
 		if !ok {
 			return chosen, false
 		}
-		if i < len(choices) {
+		if i >= len(choices) {
+			r.println()
+			truncated = printDiff(0)
+			continue
+		}
+		if choices[i].Outcome != reconcile.Merge {
 			return choices[i], true
 		}
-		r.println()
-		if extras[i-len(choices)] == copies {
-			r.ui().SidesDiff(d, r.stateRepoName(), 0)
-		} else {
-			truncated = printDiff(0)
+		switch merged, end := r.mergeFile(choices[i]); end {
+		case mergeAccepted:
+			return merged, true
+		case mergeStopped:
+			return chosen, false
 		}
+		r.println()
 	}
 }
 
@@ -1314,7 +1316,7 @@ func (s *Session) printReady(decisions []component.Decision) {
 		if heading == "" {
 			heading = s.paintRepo(s.ui(), s.groupLabel(g), "")
 		}
-		if g == reconcile.MergesBoth {
+		if g == reconcile.Merges {
 			heading += " " + s.commitsTo()
 		}
 		s.println("  " + heading)

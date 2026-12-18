@@ -47,6 +47,9 @@ type Component struct {
 	// began, and of each file offered for the state repo as it was shown, to
 	// tell whether it was edited since.
 	snapshot map[string]string
+	// The state of the source of each target that can be merged, as it was
+	// shown, to tell whether the state repo's version changed since.
+	sourceShown map[string]string
 	// Of the targets chezmoi managed then, those that matched the state repo,
 	// and those that differed, scripts to run among them.
 	matched, differed map[string]bool
@@ -89,7 +92,6 @@ var (
 	_ component.Adopter   = (*Component)(nil)
 	_ component.Recorder  = (*Component)(nil)
 	_ component.Describer = (*Component)(nil)
-	_ component.Merger    = (*Component)(nil)
 )
 
 func New() component.Component { return &Component{} }
@@ -255,7 +257,7 @@ func SourceDir(repo string) string {
 func (c *Component) Check(env *component.Env, full bool) {
 	c.chezmoi = component.Check{Name: "chezmoi"}
 	c.configStale, c.diffs, c.appTargets = false, nil, false
-	c.record, c.repo, c.sides = syncrecord.New(), map[string]repoState{}, map[string]Sides{}
+	c.record, c.repo, c.sides, c.sourceShown = syncrecord.New(), map[string]repoState{}, map[string]Sides{}, map[string]string{}
 	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
 	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
 	c.snapshot, c.dropped, c.linkNotes = map[string]string{}, map[string]Dropped{}, map[string]LinkNote{}

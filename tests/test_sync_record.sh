@@ -203,7 +203,7 @@ test_sync_record_a_dropped_file_a_removed_catalog_line_names_is_only_dropped() {
 }
 
 # With the record lost, a dropped file looks new, a file edited on both sides
-# can't be merged, and the next run that reaches Apply records every file
+# is merged as one never synced, and the next run that reaches Apply records every file
 # that matches (R7).
 test_sync_record_falls_back_without_a_record_and_the_next_apply_rebuilds_it() {
   two_homes home/dot_merged $'one\ntwo\nthree\nfour\nfive\n'
@@ -219,7 +219,7 @@ test_sync_record_falls_back_without_a_record_and_the_next_apply_rebuilds_it() {
   grep -qE '~/\.merged +already on this Mac, differs from state' "$out" || fail "~/.merged is not this Mac's own"
   run_tty r s y -- "$tool" resolve
   assert_status 0
-  assert_not_contains "$out" "Merge both"
+  assert_contains "$out" "Merge…  b"
   assert_file .merged $'one\ntwo\nthree\nfour\nFIVE'
   [[ $(entry_of .merged) == "$(synced_now .merged)" ]] || fail "~/.merged: $(entry_of .merged)"
   [[ $(entry_of .kept) == "$(synced_now .kept)" ]] || fail "~/.kept: $(entry_of .kept)"

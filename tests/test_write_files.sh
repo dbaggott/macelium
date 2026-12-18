@@ -87,7 +87,7 @@ each_way() {
 # Resolves each_way's files as it says, then its package, its app's items and
 # its script.
 resolve_each_way() {
-  run_tty r e b r l m r r m r y y -- "$tool" resolve
+  run_tty r e b --after "Save this result in" "" r l m r r m r y y -- "$tool" resolve
 }
 
 test_write_files_writes_every_file_with_one_apply_before_any_script() {

@@ -301,8 +301,8 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 }
 
 // Adopt writes items' targets into their sources under w's root: a file the
-// state repo lacks, or a dropped one, as a new source, a plain file as it is
-// (writePlain), and a template or a modify_ script by an edit by hand in
+// state repo lacks, or a dropped one, as a new source, a plain file as it is,
+// or as a merge resolved it (writePlain), and a template or a modify_ script by an edit by hand in
 // $EDITOR, after which it checks whether the target still differs. It deletes the source of one to
 // remove.
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
@@ -326,6 +326,8 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 			refused = append(refused, r...)
 		case sourceKind(item.Source) == plainFile:
 			plain = append(plain, d)
+		case d.Outcome.Repo == component.RepoMerged:
+			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is no longer a plain file", Left: component.LeftFailed})
 		case sourceKind(item.Source) == editedFile:
 			edited = append(edited, item)
 		default:
@@ -371,10 +373,12 @@ func removeSource(w component.StateWriter, env *component.Env, item component.It
 
 // writePlain writes the target of each decision's item, a file on this Mac
 // whose source is a plain file in the checkout, into its source under w's
-// root, as it was shown, under the name chezmoi would give that source now,
-// having w accept the lines that look like secrets when the decision includes
-// them, so that the scan before committing asks about any other line. A target
-// edited since it was shown is left out, as a failure, for the next run.
+// root, as it was shown, or what a merge resolved it to, under the name
+// chezmoi would give that source now, having w accept the lines that look
+// like secrets when the decision includes them, so that the scan before
+// committing asks about any other line. A target edited since it was shown,
+// or a merged one whose source was, is left out, as a failure, for the next
+// run.
 // Nothing but chezmoi's answers comes from chezmoi, which writes nothing of
 // the user's: the user's chezmoi config can commit what chezmoi writes.
 func (c *Component) writePlain(w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
@@ -383,6 +387,13 @@ func (c *Component) writePlain(w component.StateWriter, env *component.Env, deci
 		live, why, err := c.readShown(targetPath(env, d.Item))
 		if err != nil {
 			return nil, err
+		}
+		numbers := c.edits[d.Target]
+		if d.Merged != nil {
+			if why == "" && stateOf(d.Source) != c.sourceShown[d.Target] {
+				why = "its copy in the state repo was edited since it was shown"
+			}
+			live, numbers = d.Merged, d.MergedSecrets
 		}
 		if why != "" {
 			refused = append(refused, component.Refusal{Item: d.Item, Why: why, Left: component.LeftFailed})
@@ -395,15 +406,15 @@ func (c *Component) writePlain(w component.StateWriter, env *component.Env, deci
 		case why != "":
 			refused = append(refused, component.Refusal{Item: d.Item, Why: why})
 		case d.WithSecrets:
-			w.Accept(source, c.edits[d.Target], acceptedLines(d))
+			w.Accept(source, numbers, acceptedLines(d))
 		}
 	}
 	return refused, nil
 }
 
 // writeOnePlain writes live, item's target's contents, into its source under
-// w's root, returning the source, relative to the checkout, or why not when it
-// can't.
+// w's root, unless the source holds them already, returning the source,
+// relative to the checkout, or why not when it can't.
 func writeOnePlain(w component.StateWriter, env *component.Env, item component.Item, live []byte) (source, why string, err error) {
 	target := targetPath(env, item)
 	old, err := sourcePath(env, item)
@@ -436,6 +447,10 @@ func writeOnePlain(w component.StateWriter, env *component.Env, item component.I
 		}
 	}
 	err = w.Edit(func(root string) ([]string, error) {
+		// A merge can be the source as it is.
+		if now, err := os.ReadFile(filepath.Join(root, old)); source == old && err == nil && bytes.Equal(now, live) {
+			return nil, nil
+		}
 		if err := os.WriteFile(filepath.Join(root, source), live, 0o644); err != nil {
 			return nil, err
 		}

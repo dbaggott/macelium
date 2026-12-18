@@ -10,7 +10,6 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
-	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/syncrecord"
 )
 
@@ -62,100 +61,8 @@ func mergeSetup(t *testing.T, mac, repo string) (*Component, *component.Env, com
 	componenttest.Write(t, source, repo)
 	record := syncrecord.New()
 	record.Set(target, syncrecord.Entry{Commit: headOf(t, checkout), Hash: "644:" + hashOf([]byte(synced))})
-	c := &Component{record: record, repo: map[string]repoState{}, sides: map[string]Sides{}}
+	c := &Component{record: record, repo: map[string]repoState{}, sides: map[string]Sides{}, sourceShown: map[string]string{}, unwritten: map[string]bool{}, edits: map[string][]int{}}
 	return c, env, component.Item{Key: "dotfile:~/.plain", Target: target, Source: source}
-}
-
-// editor is a component.StateWriter that edits the checkout in place.
-type editor struct {
-	component.StateWriter
-	root  string
-	wrote []string
-}
-
-func (e *editor) Edit(write func(root string) ([]string, error)) error {
-	paths, err := write(e.root)
-	e.wrote = append(e.wrote, paths...)
-	return err
-}
-
-func TestMergeWritesTheStateRepoThenWriteFilesWritesTheTarget(t *testing.T) {
-	const mac, both = "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n", "one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n"
-	c, env, item := mergeSetup(t, mac, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
-	rel := strings.TrimPrefix(item.Target, env.Home+"/")
-	componenttest.Stub(t, "chezmoi", `case $1 in
-managed) echo "`+rel+`" ;;
-status) cmp -s "`+item.Source+`" "`+item.Target+`" || echo "MM `+rel+`" ;;
-apply) cp "`+item.Source+`" "$4" ;;
-esac`)
-	c.snapshot = map[string]string{item.Target: stateOf(item.Target)}
-	w := &editor{root: env.Repo}
-	merged, refused, err := c.Merge(w, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}})
-	if err != nil || len(merged) != 1 || len(refused) != 0 {
-		t.Fatalf("merged %v, refused %v, err %v", merged, refused, err)
-	}
-	if got, _ := os.ReadFile(item.Source); string(got) != both || len(w.wrote) != 1 {
-		t.Errorf("the source: %q, wrote %q", got, w.wrote)
-	}
-	if got, _ := os.ReadFile(item.Target); string(got) != mac {
-		t.Errorf("the target before the push: %q", got)
-	}
-	// Edited meanwhile, it is left as it is.
-	componenttest.Write(t, item.Target, mac+"nine\n")
-	x := &componenttest.Executor{}
-	c.WriteFiles(x, env, merged)
-	if got, _ := os.ReadFile(item.Target); string(got) != mac+"nine\n" || len(x.Failure) != 1 {
-		t.Errorf("the edited target: %q, failed %q", got, x.Failure)
-	}
-	componenttest.Write(t, item.Target, mac)
-	c.WriteFiles(&componenttest.Executor{}, env, merged)
-	if got, _ := os.ReadFile(item.Target); string(got) != both {
-		t.Errorf("the target: %q", got)
-	}
-}
-
-func TestMergeRefusesOverlappingEditsAndAMissingBase(t *testing.T) {
-	mac := "one\nmine\nthree\nfour\nfive\nsix\nseven\neight\n"
-	c, env, item := mergeSetup(t, mac, "one\ntheirs\nthree\nfour\nfive\nsix\nseven\neight\n")
-	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}}); err != nil || len(merged) != 0 || len(refused) != 1 {
-		t.Errorf("overlapping: merged %v, refused %v, err %v", merged, refused, err)
-	}
-	c, env, item = mergeSetup(t, mac, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
-	c.record.Set(item.Target, syncrecord.Entry{Commit: headOf(t, env.Repo), Hash: "644:0000"})
-	if merged, refused, err := c.Merge(&editor{root: env.Repo}, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}}); err != nil || len(merged) != 0 || len(refused) != 1 {
-		t.Errorf("no base: merged %v, refused %v, err %v", merged, refused, err)
-	}
-	if got, _ := os.ReadFile(item.Target); string(got) != mac {
-		t.Errorf("a refused target changed: %q", got)
-	}
-}
-
-// A merge that is the source as it is commits nothing, and still goes to
-// this Mac.
-func TestAMergeThatIsTheSourceChangesNoFileOfTheStateRepo(t *testing.T) {
-	c, env, item := mergeSetup(t, "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n", "one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\n")
-	w := &editor{root: env.Repo}
-	if merged, _, err := c.Merge(w, env, []component.Decision{{Item: item, Outcome: reconcile.Merge}}); err != nil || len(merged) != 1 || len(w.wrote) != 0 {
-		t.Errorf("merged %v, wrote %q, err %v", merged, w.wrote, err)
-	}
-}
-
-// Edits git merge-file cannot merge, as in a binary file, are an error,
-// not an overlap.
-func TestMergeTellsAnErrorFromAnOverlap(t *testing.T) {
-	dir := t.TempDir()
-	componenttest.Write(t, dir+"/base", "a\x00b\n")
-	componenttest.Write(t, dir+"/mac", "a\x00c\n")
-	componenttest.Write(t, dir+"/repo", "a\x00d\n")
-	if _, conflicts, err := merge(dir+"/base", dir+"/mac", dir+"/repo"); err == nil || conflicts != 0 {
-		t.Errorf("binary: %d conflicts, err %v", conflicts, err)
-	}
-	componenttest.Write(t, dir+"/base", "a\n")
-	componenttest.Write(t, dir+"/mac", "b\n")
-	componenttest.Write(t, dir+"/repo", "c\n")
-	if _, conflicts, err := merge(dir+"/base", dir+"/mac", dir+"/repo"); err != nil || conflicts != 1 {
-		t.Errorf("overlap: %d conflicts, err %v", conflicts, err)
-	}
 }
 
 // What was synced is the source in the sync record's commit, or, for a file

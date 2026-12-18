@@ -5,6 +5,10 @@
 
 # The terminal's end-of-file character, ^D, as an answer to run_tty.
 eof=$'\x04'
+# A lone Esc, as an answer to run_tty, sent with no Enter after it. A key
+# sent with it would be read as the rest of an arrow key's sequence, so it
+# ends its answers.
+esc=$'\033'
 # The Down and Up arrow keys, as answers to run_tty: each is sent with the
 # Enter that follows it, so "$down" alone picks the choice below the one
 # highlighted, and "$down$down" the one below that.
@@ -151,7 +155,7 @@ run_tty() {
       continue
     fi
     i=$((${#answers[@]} - 1))
-    if [[ $1 == *"$eof" || $1 == [[:alpha:]] ]]; then answers[i]+=$1; else answers[i]+=$1$'\n'; fi
+    if [[ $1 == *"$eof" || $1 == [[:alpha:]] || $1 == "$esc" ]]; then answers[i]+=$1; else answers[i]+=$1$'\n'; fi
     shift
   done
   shift

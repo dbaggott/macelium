@@ -278,14 +278,17 @@ test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {
   export STUB_CHEZMOI_APPLY_COPIES=1
   local before
   before=$(remote_commits)
-  run_tty c b y y -- "$tool" resolve
+  run_tty b --after "Save this result in" "" y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Different on this Mac (1)" "── ~/.config/app/plain · ⚠ edited on both sides" \
     "Changed on this Mac" "-two" "+TWO" "Changed in state" "-seven" "+SEVEN" "+nine" \
-    "Merge both, and save the result in state  b" "Compare the two copies  c" "- only on this Mac   + only in state" "✔ Merge both, and save the result in state" \
-    "── Ready to apply" "Merge both (commits to state)" "    ~/.config/app/plain" \
+    "Merge…  b" "✔ Merge…" "The edits on both sides combine with no conflict." \
+    "Changes to this Mac's copy" "+SEVEN" "+nine" "Changes to state's copy" "+TWO" \
+    "✔ Save this result in state and on this Mac" \
+    "── Ready to apply" "Merge (commits to state)" "    ~/.config/app/plain" \
     "==> chezmoi apply" "Changes applied"
-  assert_not_contains "$out" "Edits overlap"
+  assert_not_contains "$out" "conflict:"
+  assert_not_contains "$out" "Compare the two copies"
   local merged=$'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\nnine'
   [[ $(cat "$HOME/.config/app/plain") == "$merged" ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -293,39 +296,167 @@ test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {
     fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain)"
 }
 
-test_triage_dotfiles_offers_no_merge_when_both_sides_edits_overlap() {
+# Makes ~/.config/app/plain and its source each edit its second line since
+# the last sync, which conflict, and its source its seventh, which combines.
+conflicting_edits() {
   synced_dotfile .config/app/plain dot_config/app/plain
   printf 'one\nmine\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
+  repo_edit dot_config/app/plain $'one\ntheirs\nthree\nfour\nfive\nsix\nSEVEN\neight\n'
+  export_author
+  export STUB_CHEZMOI_APPLY_COPIES=1
+}
+
+# Takes what the merged file holds, without its last newline. Fails unless
+# this Mac's file and the state repo's source hold it.
+assert_merged() {
+  [[ $(cat "$HOME/.config/app/plain") == "$1" ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain) == "$1" ]] ||
+    fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain)"
+}
+
+# Takes what to save, and a command to run too. Makes an $EDITOR that copies
+# the file it is given to $sandbox/edited, saves that in it, and runs the
+# command.
+saving_editor() {
+  # shellcheck disable=SC2016 # the editor's own $1
+  printf '#!/bin/bash\ncp "$1" %q\nprintf %%s %q >"$1"\n%s\n' "$sandbox/edited" "$1" "${2:-}" >"$sandbox/bin/editor"
+  chmod +x "$sandbox/bin/editor"
+  export EDITOR=$sandbox/bin/editor
+}
+
+test_triage_dotfiles_resolves_a_conflict_with_this_macs_lines() {
+  conflicting_edits
+  run_tty b m --after "Save this result in" "" y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Changed on this Mac" "Changed in state" "1 edit conflicts." "Merge…  b" "✔ Merge…" \
+    "Conflict 1 of 1" "one" "This Mac" "mine" "state" "theirs" "three" \
+    "Keep this Mac's lines  m" "Keep state's lines  r" "Keep both, this Mac's first  b" "Edit them in your editor  e" "esc back" \
+    "✔ Keep this Mac's lines" "Changes to this Mac's copy" "+SEVEN" "Changes to state's copy" "+mine" \
+    "✔ Save this result in state and on this Mac" "Merge (commits to state)" "Changes applied"
+  assert_merged $'one\nmine\nthree\nfour\nfive\nsix\nSEVEN\neight'
+}
+
+test_triage_dotfiles_resolves_a_conflict_with_the_state_repos_lines() {
+  conflicting_edits
+  run_tty b r --after "Save this result in" "" y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "Nothing to commit: state already has these changes."
+  assert_merged $'one\ntheirs\nthree\nfour\nfive\nsix\nSEVEN\neight'
+}
+
+test_triage_dotfiles_resolves_a_conflict_with_both_sides_lines() {
+  conflicting_edits
+  run_tty b b --after "Save this result in" "" y y -- "$tool" resolve
+  assert_status 0
+  assert_merged $'one\nmine\ntheirs\nthree\nfour\nfive\nsix\nSEVEN\neight'
+}
+
+# The conflict alone goes to the editor, with its markers, and what is saved
+# takes its place.
+test_triage_dotfiles_resolves_a_conflict_in_the_editor() {
+  conflicting_edits
+  saving_editor $'resolved\n'
+  run_tty b e --after "Save this result in" "" y y -- "$tool" resolve
+  assert_status 0
+  [[ $(cat "$sandbox/edited") == $'<<<<<<< this Mac\nmine\n=======\ntheirs\n>>>>>>> state' ]] || fail "the editor got: $(cat "$sandbox/edited")"
+  assert_merged $'one\nresolved\nthree\nfour\nfive\nsix\nSEVEN\neight'
+}
+
+# Esc from a conflict, or from the result, goes back to the file's choices,
+# with nothing written.
+test_triage_dotfiles_goes_back_from_a_merge_with_nothing_written() {
+  conflicting_edits
+  local before keys
+  before=$(remote_commits)
+  for keys in b "b m"; do
+    # Once the screen is up, so that the end of the answers, sent a second
+    # after them, comes after the Esc has been read.
+    # shellcheck disable=SC2086 # a key a word
+    run_tty --after "esc quit" $keys "$esc" -- "$tool" resolve
+    [[ $(grep -c "Merge…  b" "$out") == 2 ]] || fail "$keys: the file's choices were shown $(grep -c "Merge…  b" "$out") times"
+    [[ $(cat "$HOME/.config/app/plain") == $'one\nmine\nthree\nfour\nfive\nsix\nseven\neight' ]] || fail "$keys: this Mac's file changed"
+    [[ $(remote_commits) == "$before" ]] || fail "$keys: it committed"
+  done
+}
+
+# A result of blank space alone can't be accepted.
+test_triage_dotfiles_accepts_no_merge_of_only_blank_space() {
+  conflicting_edits
+  saving_editor $'\n'
+  run_tty b m --after "Save this result in" e -- "$tool" resolve
+  assert_order "$out" "✔ Edit the result in your editor" "The result holds only blank space, which chezmoi doesn't keep."
+  [[ $(grep -c "Save this result in" "$out") == 1 ]] || fail "the blank result could be saved"
+}
+
+# A line that looks like a secret, new to the state repo in the merged
+# result, is shown, and saved only once confirmed, with its fingerprint in
+# .gitleaksignore at its line in the result.
+test_triage_dotfiles_confirms_a_secret_a_merge_adds() {
+  conflicting_edits
+  local token
+  token=ghp_aB3$(openssl rand -hex 40 | cut -c 1-33)
+  printf 'one\nexport GITHUB_TOKEN=%s\nthree\nfour\nfive\nsix\nseven\neight\n' "$token" >"$HOME/.config/app/plain"
+  run_tty b m --after "Save this result in" "" a y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "✔ Save this result in state and on this Mac" "⚠ This line looks like a secret:" "export GITHUB_TOKEN=…" \
+    "Save the result, including that line  a" "✔ Save the result, including that line" "Changes applied"
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:.gitleaksignore) == home/dot_config/app/plain:github-pat:2 ]] ||
+    fail ".gitleaksignore: $(git --git-dir="$sandbox/state.git" show HEAD:.gitleaksignore)"
+  assert_contains <(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain) "$token"
+}
+
+# Without a last-synced copy, each difference is a conflict of its own.
+test_triage_dotfiles_merges_each_difference_with_no_base() {
+  dotfile .config/app/plain dot_config/app/plain $'one\ntwo\nthree\nfour\nFIVE\n' $'ONE\ntwo\nthree\nfour\nfive\n'
+  synced .config/app/plain 'never committed'
+  export_author
+  export STUB_CHEZMOI_APPLY_COPIES=1
+  run_tty b m r --after "Save this result in" "" y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "── ~/.config/app/plain · ⚠ edited on both sides" "2 edits conflict." \
+    "With no last-synced copy, each difference is a conflict: 2 conflicts to resolve." "Conflict 1 of 2" "Conflict 2 of 2"
+  assert_not_contains "$out" "Changed on this Mac"
+  assert_merged $'ONE\ntwo\nthree\nfour\nFIVE'
+}
+
+# Two files edited here: ~/.config/app/plain also in the state repo, which
+# conflicts, and ~/.config/app/other on this Mac alone.
+two_edited_files() {
+  make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_config/app/plain "$synced" home/dot_config/app/other "$synced"
+  mkdir -p "$HOME/.config/app"
+  printf '%s' "$synced" >"$HOME/.config/app/plain"
+  printf '%s' "$synced" >"$HOME/.config/app/other"
+  record_written .config/app/plain .config/app/other
+  export STUB_CHEZMOI_STATUS=$'MM .config/app/other\nMM .config/app/plain\n' \
+    STUB_CHEZMOI_SOURCES=$'.config/app/other\tdot_config/app/other\n.config/app/plain\tdot_config/app/plain'
+  printf 'one\nmine\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
+  printf '%snine\n' "$synced" >"$HOME/.config/app/other"
   repo_edit dot_config/app/plain $'one\ntheirs\nthree\nfour\nfive\nsix\nseven\neight\n'
-  run_tty s -- "$tool" resolve
-  assert_status 0
-  assert_order "$out" "Changed on this Mac" "Changed in state" \
-    "Edits overlap; choose one side." "Update this Mac from state  r" "Skip for now  s"
-  assert_not_contains "$out" "Merge both"
-  [[ $(cat "$HOME/.config/app/plain") == $'one\nmine\nthree\nfour\nfive\nsix\nseven\neight' ]] || fail "this Mac's file changed"
+  export_author
+  export STUB_CHEZMOI_APPLY_COPIES=1
 }
 
-test_triage_dotfiles_falls_back_to_whole_file_choices_when_no_version_is_what_chezmoi_wrote() {
-  synced_dotfile .config/app/plain dot_config/app/plain
-  printf 'one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\n' >"$HOME/.config/app/plain"
-  repo_edit dot_config/app/plain $'one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n'
-  # It was synced with contents that were never committed.
-  synced .config/app/plain 'never committed'
-  run_tty s -- "$tool" resolve
-  assert_status 0
-  assert_contains "$out" "── ~/.config/app/plain · ⚠ edited on both sides"
-  assert_not_contains "$out" "Merge both"
-  assert_not_contains "$out" "Changed on this Mac"
+# A merge whose side changed after it was decided is left out, as failed, and
+# the run's other decisions are committed and applied. Takes the command the
+# editor also runs, which changes a side.
+assert_merge_left_out_when() {
+  two_edited_files
+  saving_editor $'resolved\n' "$1"
+  run_tty e m b e --after "Save this result in" "" y y -- "$tool" resolve
+  assert_status 1
+  assert_order "$out" "Not adopted: MM .config/app/plain" "Failed (1)" "Adopt ~/.config/app/plain" "Everything else is done."
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/other) == "${synced}nine" ]] ||
+    fail "other's source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/other)"
+  assert_not_contains <(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain) resolved
 }
 
-test_triage_dotfiles_falls_back_to_whole_file_choices_with_no_base() {
-  dotfile .config/app/plain dot_config/app/plain $'one\ntwo\nSEVEN\n' $'one\nTWO\nseven\n'
-  synced .config/app/plain 'never committed'
-  run_tty s -- "$tool" resolve
-  assert_status 0
-  assert_contains "$out" "── ~/.config/app/plain · ⚠ edited on both sides"
-  assert_not_contains "$out" "Merge both"
-  assert_not_contains "$out" "Changed on this Mac"
+test_triage_dotfiles_leaves_out_a_merge_whose_file_changed_since() {
+  assert_merge_left_out_when "echo later >>'$HOME/.config/app/plain'"
+  [[ $(tail -n 1 "$HOME/.config/app/plain") == later ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
+}
+
+test_triage_dotfiles_leaves_out_a_merge_whose_source_changed_since() {
+  assert_merge_left_out_when "echo later >>'$sandbox/state/home/dot_config/app/plain' && git -C '$sandbox/state' -c user.name=t -c user.email=t@example.com commit -qam later"
 }
 
 # Takes a source that is not a plain file, relative to home/. Its history
@@ -337,7 +468,7 @@ assert_whole_file_choices() {
   run_tty s -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "── ~/.config/app/greeting · ⚠ edited on both sides"
-  assert_not_contains "$out" "Merge both"
+  assert_not_contains "$out" "Merge…"
   assert_not_contains "$out" "Changed on this Mac"
 }
 
@@ -359,9 +490,9 @@ test_triage_dotfiles_keeps_a_merge_that_is_the_state_repos_version() {
   export STUB_CHEZMOI_APPLY_COPIES=1
   local before
   before=$(remote_commits)
-  run_tty b y -- "$tool" resolve
+  run_tty b --after "Save this result in" "" y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "✔ Merge both, and save the result in state" "Nothing to commit: state already has these changes." "Changes applied"
+  assert_order "$out" "✔ Save this result in state and on this Mac" "Nothing to commit: state already has these changes." "Changes applied"
   [[ $(cat "$HOME/.config/app/plain") == $'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight' ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
 }
