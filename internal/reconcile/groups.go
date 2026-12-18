@@ -162,17 +162,6 @@ func SidesKept(items []component.Item) (inRepo, onMac int) {
 	return inRepo, onMac
 }
 
-// Mergeable counts the items that offer to merge both sides' edits.
-func Mergeable(items []component.Item) int {
-	n := 0
-	for _, item := range items {
-		if slices.ContainsFunc(Offers(item), func(d component.Decision) bool { return d.Outcome == Merge }) {
-			n++
-		}
-	}
-	return n
-}
-
 // GroupAnswers returns the letters of the answers for the whole group that
 // cover any of items. Changed stands in for updating either side when the
 // items' changes go both ways, and the state repo isn't updated over its own

@@ -189,7 +189,7 @@ test_share_edits_updates_each_from_the_side_that_changed() {
   run_tty k s y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Different on this Mac (3)" "Update each from the side that changed: 1 in state, 1 on this Mac, then" \
-    "Decide each (1 can be merged)  e" "── ~/.both · ⚠ edited on both sides" "── Ready to apply" "Changes applied"
+    "Decide each  e" "── ~/.both · ⚠ edited on both sides" "── Ready to apply" "Changes applied"
   assert_not_contains "$out" "Update 2 in state"
   [[ $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both") == $'mine\ntheirs\nmine' ]] || fail "this Mac's: $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both")"
   [[ $(in_repo home/dot_here) == mine && $(in_repo home/dot_there) == theirs && $(in_repo home/dot_both) == theirs ]] ||

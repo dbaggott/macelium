@@ -219,7 +219,7 @@ ignores_every_file() {
   head=$(git -C "$state" rev-parse HEAD) before=$(cat "$HOME/.a" "$HOME/.b")
   run_as e i i y
   assert_status 0
-  assert_order "$out" "Different on this Mac (2)" "⚠ edited on both sides" "Decide each (1 can be merged)  e" "Skip for now  s" "── Ready to apply" "Ignore on this Mac"
+  assert_order "$out" "Different on this Mac (2)" "⚠ edited on both sides" "Decide each  e" "Skip for now  s" "── Ready to apply" "Ignore on this Mac"
   assert_not_contains "$out" "Update both"
   assert_not_contains "$out" "Ignore both"
   assert_not_contains "$out" "loses edits"
@@ -228,7 +228,7 @@ ignores_every_file() {
 
   rm "$(record)"
   run_as e b --after "Save this result in" "" s n
-  assert_order "$out" "✔ Decide each (1 can be merged)" "── 1 of 2 · ~/.a" "✔ Merge…" "── 2 of 2 · ~/.b" "── Ready to apply" "Merge (commits to state)"
+  assert_order "$out" "✔ Decide each" "── 1 of 2 · ~/.a" "✔ Merge…" "── 2 of 2 · ~/.b" "── Ready to apply" "Merge (commits to state)"
   run_as e r r n
   assert_order "$out" "── Ready to apply" "Update this Mac from state" "    ~/.a ⚠ loses edits on this Mac"
 }
@@ -244,7 +244,6 @@ keeps_every_setting() {
   run_as e ljl y
   assert_status 0
   assert_order "$out" "Different on this Mac (2)" "Update both on this Mac from state  r" "Update both in state from this Mac  m" "Decide each  e" "── Ready to apply" "Keep on this Mac only"
-  assert_not_contains "$out" "can be merged"
   assert_not_contains "$out" "Keep both"
   [[ $(cat "$HOME/.config/macelium/macos.local.sh") == $'setting com.example.mac one int 5\nsetting com.example.mac two int 6' ]] ||
     fail "macos.local.sh: $(cat "$HOME/.config/macelium/macos.local.sh")"

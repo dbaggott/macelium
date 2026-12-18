@@ -546,11 +546,7 @@ func (r *Run) askGroup(g reconcile.Group, items []component.Item) ([]component.D
 		}
 		menu.Choices = append(menu.Choices, r.choice(label, key))
 	}
-	each := decideEach
-	if n := reconcile.Mergeable(items); n > 0 {
-		each.Label += fmt.Sprintf(" (%d can be merged)", n)
-	}
-	menu.Choices = append(menu.Choices, each, term.Choice{Label: "Skip for now", Key: 's'})
+	menu.Choices = append(menu.Choices, decideEach, term.Choice{Label: "Skip for now", Key: 's'})
 	i, ok := r.pickOrStop(menu)
 	if !ok {
 		return nil, false
