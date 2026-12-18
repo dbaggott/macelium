@@ -146,7 +146,7 @@ test_triage_dotfiles_asks_about_an_edit_that_cannot_be_shared() {
   export STUB_CHEZMOI_STATUS=$'MM .secret\n M .vimrc\n' STUB_CHEZMOI_SOURCES=$'.secret\tencrypted_dot_secret.age'
   run_tty k s n -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Different on this Mac (2)" "Update 1 on this Mac from state, then ask about the other 1  k" "Decide each  e" \
+  assert_order "$out" "Different on this Mac (2)" "Update ~/.vimrc from state, then decide ~/.secret  k" "Decide each  e" \
     "── ~/.secret · edited on this Mac" "✔ Skip for now" "── Ready to apply" "Update this Mac from state" "    ~/.vimrc"
   assert_not_contains "$out" "Update both"
 }

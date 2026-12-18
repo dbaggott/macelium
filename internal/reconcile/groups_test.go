@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -8,33 +9,46 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 )
 
-// The wording of https://github.com/dbaggott/macelium/issues/201.
+// The wording of https://github.com/dbaggott/macelium/issues/201, with an
+// answer for some of a group's items naming them and the rest, or counting
+// them where their names don't fit.
 func TestAGroupsAnswersSayWhatTheyDecide(t *testing.T) {
 	for _, tt := range []struct {
 		g      Group
 		key    byte
 		supply string
-		// For two of two, all five, and three of five.
-		both, all, some string
+		// The words, with %s for what they decide.
+		words string
 	}{
-		{OnlyMac, 'm', UpdatesMac, "Add both to macelium-state", "Add all 5 to macelium-state", "Add 3 to macelium-state"},
-		{OnlyMac, 'l', UpdatesMac, "Keep both on this Mac only", "Keep all 5 on this Mac only", "Keep 3 on this Mac only"},
-		{ByHand, 'm', Installs, "Add both to macelium-state, and let Homebrew manage them", "Add all 5 to macelium-state, and let Homebrew manage them", "Add 3 to macelium-state, and let Homebrew manage them"},
-		{ByHand, 'l', Installs, "Let Homebrew manage both, on this Mac only", "Let Homebrew manage all 5, on this Mac only", "Let Homebrew manage 3, on this Mac only"},
-		{ByHand, 'i', Installs, "Ignore both on this Mac", "Ignore all 5 on this Mac", "Ignore 3 on this Mac"},
-		{OnlyRepo, 'r', Installs, "Install both", "Install all 5", "Install 3"},
-		{OnlyRepo, 'r', AddsToMac, "Add both to this Mac", "Add all 5 to this Mac", "Add 3 to this Mac"},
-		{OnlyRepo, 'r', UpdatesMac, "Update both on this Mac from macelium-state", "Update all 5 on this Mac from macelium-state", "Update 3 on this Mac from macelium-state"},
-		{OnlyRepo, 'i', Installs, "Ignore both on this Mac", "Ignore all 5 on this Mac", "Ignore 3 on this Mac"},
-		{Different, 'r', AddsToMac, "Update both on this Mac from macelium-state", "Update all 5 on this Mac from macelium-state", "Update 3 on this Mac from macelium-state"},
-		{Different, 'm', UpdatesMac, "Update both in macelium-state from this Mac", "Update all 5 in macelium-state from this Mac", "Update 3 in macelium-state from this Mac"},
-		{Jobs, 'r', UpdatesMac, "Run both", "Run all 5", "Run 3"},
+		{OnlyMac, 'm', UpdatesMac, "Add %s to macelium-state"},
+		{OnlyMac, 'l', UpdatesMac, "Keep %s on this Mac only"},
+		{ByHand, 'm', Installs, "Add %s to macelium-state, and let Homebrew manage them"},
+		{ByHand, 'l', Installs, "Let Homebrew manage %s, on this Mac only"},
+		{ByHand, 'i', Installs, "Ignore %s on this Mac"},
+		{OnlyRepo, 'r', Installs, "Install %s"},
+		{OnlyRepo, 'r', AddsToMac, "Add %s to this Mac"},
+		{OnlyRepo, 'r', UpdatesMac, "Update %s from macelium-state"},
+		{OnlyRepo, 'i', Installs, "Ignore %s on this Mac"},
+		{Different, 'r', AddsToMac, "Update %s from macelium-state"},
+		{Different, 'm', UpdatesMac, "Update %s in macelium-state from this Mac"},
+		{Jobs, 'r', UpdatesMac, "Run %s"},
 	} {
+		split := func(covered, rest []string) Split {
+			return Split{Covered: covered, Rest: rest, One: "file", Many: "files"}
+		}
+		five := []string{"~/.a", "~/.b", "~/.c", "~/.d", "~/.e"}
 		for _, of := range []struct {
-			n, total int
-			want     string
-		}{{2, 2, tt.both}, {5, 5, tt.all}, {3, 5, tt.some + ", then ask about the other 2"}} {
-			if got := tt.g.GroupLabel(tt.key, "macelium-state", of.n, of.total, tt.supply); got != of.want {
+			s     Split
+			width int
+			want  string
+		}{
+			{split(five[:2], nil), 200, fmt.Sprintf(tt.words, "both")},
+			{split(five, nil), 200, fmt.Sprintf(tt.words, "all 5")},
+			{split(five[:3], five[3:]), 200, fmt.Sprintf(tt.words, "~/.a, ~/.b and ~/.c") + ", then decide ~/.d and ~/.e"},
+			{split(five[:3], five[3:]), 40, fmt.Sprintf(tt.words, "3 files") + ", then decide the rest"},
+			{split(five[:1], five[1:2]), 80, strings.Replace(fmt.Sprintf(tt.words, "~/.a"), "manage them", "manage it", 1) + ", then decide ~/.b"},
+		} {
+			if got := tt.g.GroupLabel(tt.key, "macelium-state", of.s, tt.supply, of.width); got != of.want {
 				t.Errorf("%q, want %q", got, of.want)
 			}
 		}
@@ -176,16 +190,21 @@ func TestKeepingTheChangedVersionOfEachFile(t *testing.T) {
 	if d, ok := Covers(both, skip); !ok || !d.Undecided() {
 		t.Error("skipping the group asks about a file edited on both sides")
 	}
-	if got, want := ChangedLabel("state", 2, 1, 3), "Update each from the side that changed: 2 in state, 1 on this Mac"; got != want {
-		t.Errorf("%q, want %q", got, want)
+	split := func(covered, rest []string) Split {
+		return Split{Covered: covered, Rest: rest, One: "file", Many: "files"}
 	}
-	if got, want := ChangedLabel("state", 0, 1, 2), "Update 1 on this Mac from state, then ask about the other 1"; got != want {
-		t.Errorf("%q, want %q", got, want)
-	}
-	if got, want := ChangedLabel("state", 1, 0, 2), "Update 1 in state from this Mac, then ask about the other 1"; got != want {
-		t.Errorf("%q, want %q", got, want)
-	}
-	if got, want := ChangedLabel("state", 2, 1, 4), "Update each from the side that changed: 2 in state, 1 on this Mac, then ask about the other 1"; got != want {
-		t.Errorf("%q, want %q", got, want)
+	for _, tt := range []struct {
+		inRepo, onMac int
+		s             Split
+		want          string
+	}{
+		{2, 1, split([]string{"~/.a", "~/.b", "~/.c"}, nil), "Update each from the side that changed: 2 in state, 1 on this Mac"},
+		{0, 1, split([]string{"~/.ssh/config"}, []string{"~/.zshrc"}), "Update ~/.ssh/config from state, then decide ~/.zshrc"},
+		{1, 0, split([]string{"~/.a"}, []string{"~/.b"}), "Update ~/.a in state from this Mac, then decide ~/.b"},
+		{2, 1, split([]string{"~/.a", "~/.b", "~/.c"}, []string{"~/.d"}), "Update each from the side that changed: 2 in state, 1 on this Mac, then decide ~/.d"},
+	} {
+		if got := ChangedLabel("state", tt.inRepo, tt.onMac, tt.s, 200); got != tt.want {
+			t.Errorf("%q, want %q", got, tt.want)
+		}
 	}
 }

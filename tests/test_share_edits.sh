@@ -231,7 +231,7 @@ test_share_edits_undoes_every_edit_made_here() {
   echo mine | tee "$HOME/.one" >"$HOME/.two"
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Update both on this Mac from state  r" "Update both in state from this Mac  m" "Decide each  e" "Skip for now  s" "Changes applied"
+  assert_order "$out" "Update both from state  r" "Update both in state from this Mac  m" "Decide each  e" "Skip for now  s" "Changes applied"
   assert_not_contains "$out" "Ignore both"
   [[ $(cat "$HOME/.one" "$HOME/.two") == $'old\nold' ]] || fail "not undone: $(cat "$HOME/.one" "$HOME/.two")"
 }

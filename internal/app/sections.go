@@ -52,12 +52,17 @@ func sectionTitle(component string) string {
 	return component
 }
 
+// nouns returns what one of a component's items, and several, are called.
+func nouns(component string) (one, many string) {
+	if names, ok := sectionNames[component]; ok {
+		return names.one, names.many
+	}
+	return component + " item", component + " items"
+}
+
 // itemsPhrase counts n of a component's items, as the overview line does.
 func itemsPhrase(component string, n int) string {
-	one, many := component+" item", component+" items"
-	if names, ok := sectionNames[component]; ok {
-		one, many = names.one, names.many
-	}
+	one, many := nouns(component)
 	if n == 1 {
 		return "1 " + one
 	}
@@ -446,17 +451,6 @@ func (r *Run) printPatternGroup(items []component.Item) {
 // matches, shared ones and later ones too, to decide each, or to skip them all.
 func (r *Run) askPattern(items []component.Item) ([]component.Decision, bool) {
 	pattern := items[0].Pattern
-	what := func(n int) string {
-		switch {
-		case n == 1 && len(items) == 1:
-			return "it"
-		case n == len(items) && n == 2:
-			return "both"
-		case n == len(items):
-			return fmt.Sprintf("all %d", n)
-		}
-		return strconv.Itoa(n)
-	}
 	// A file with lines that look like secrets, or a question once added, is
 	// asked about on its own.
 	adding := func(item component.Item) (component.Decision, bool) {
@@ -464,14 +458,9 @@ func (r *Run) askPattern(items []component.Item) ([]component.Decision, bool) {
 		return d, ok && len(item.Secrets) == 0 && item.AddedQuestion == ""
 	}
 	menu := term.Menu{Default: term.NoDefault}
-	var adds int
-	for _, item := range items {
-		if _, ok := adding(item); ok {
-			adds++
-		}
-	}
-	if adds > 0 {
-		label := "Add " + what(adds) + " to " + r.stateRepoName() + reconcile.TheRest(adds, len(items))
+	split := r.split(items, func(item component.Item) bool { _, ok := adding(item); return ok })
+	if len(split.Covered) > 0 {
+		label := split.Label(labelWidth(), func(what string, _ int) string { return "Add " + what + " to " + r.stateRepoName() })
 		menu.Choices = append(menu.Choices, r.choice(label, 'm'))
 	}
 	if slices.ContainsFunc(items, func(item component.Item) bool { _, ok := reconcile.Pick(item, 'i'); return ok }) {
@@ -522,6 +511,32 @@ func (r *Run) askPattern(items []component.Item) ([]component.Decision, bool) {
 	return append(decisions, d...), ok
 }
 
+// split splits items, a section's, into those an answer covers and the rest,
+// named as their list names them.
+func (r *Run) split(items []component.Item, covers func(component.Item) bool) reconcile.Split {
+	var s reconcile.Split
+	s.One, s.Many = nouns(items[0].Component)
+	for _, item := range items {
+		name := item.Summary
+		if described, _, ok := r.describe(item); ok {
+			name = described
+		}
+		if covers(item) {
+			s.Covered = append(s.Covered, name)
+		} else {
+			s.Rest = append(s.Rest, name)
+		}
+	}
+	return s
+}
+
+// labelWidth is how wide a choice's label can be: a choice's line has four
+// spaces before its label, and two and its letter after it.
+func labelWidth() int {
+	_, cols := term.Size()
+	return cols - 8
+}
+
 // askGroup asks for one answer for a group's items, or to decide each, or skip
 // them all. An answer decides the items it covers, and the rest are asked
 // about one at a time. A group's only item is asked its own question.
@@ -533,16 +548,11 @@ func (r *Run) askGroup(g reconcile.Group, items []component.Item) ([]component.D
 	keys := g.GroupAnswers(items)
 	menu := term.Menu{Default: term.NoDefault}
 	for _, key := range keys {
-		n := 0
-		for _, item := range items {
-			if _, ok := reconcile.Covers(item, key); ok {
-				n++
-			}
-		}
-		label := g.GroupLabel(key, r.stateRepoName(), n, len(items), reconcile.Supply(items))
+		split := r.split(items, func(item component.Item) bool { _, ok := reconcile.Covers(item, key); return ok })
+		label := g.GroupLabel(key, r.stateRepoName(), split, reconcile.Supply(items), labelWidth())
 		if key == reconcile.Changed {
 			inRepo, onMac := reconcile.SidesKept(items)
-			label = reconcile.ChangedLabel(r.stateRepoName(), inRepo, onMac, len(items))
+			label = reconcile.ChangedLabel(r.stateRepoName(), inRepo, onMac, split, labelWidth())
 		}
 		menu.Choices = append(menu.Choices, r.choice(label, key))
 	}
@@ -929,15 +939,12 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 	r.printAdding(item)
 	r.printTaking(item)
 	r.printLinkNote(item)
-	// A choice's line has four spaces before its label, and two and its letter
-	// after it.
-	_, cols := term.Size()
 	menu := term.Menu{Default: term.NoDefault}
 	for i, choice := range choices {
 		if item.RestoreByDefault && choice.Outcome == reconcile.Follow {
 			menu.Default = i
 		}
-		c := r.choice(reconcile.Label(choice, r.stateRepoName(), cols-8), reconcile.Key(choice))
+		c := r.choice(reconcile.Label(choice, r.stateRepoName(), labelWidth()), reconcile.Key(choice))
 		if item.FollowLabel != "" {
 			c.Marks = nil
 		}
