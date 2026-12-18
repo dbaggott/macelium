@@ -50,7 +50,13 @@ func sourceNameOf(home, rel, under string, a addedFile) (name string, err error)
 		if err != nil {
 			return "", err
 		}
-		if err := os.Chmod(filepath.Join(staged, at), info.Mode().Perm()); err != nil {
+		mode := info.Mode().Perm()
+		// A link borrows the mode of what it leads to, which can be read-only,
+		// as in /nix/store: adopting it leaves one its owner can write.
+		if isLink(filepath.Join(home, at)) {
+			mode |= 0o200
+		}
+		if err := os.Chmod(filepath.Join(staged, at), mode); err != nil {
 			return "", err
 		}
 	}

@@ -145,9 +145,23 @@ func (s *Session) printTaking(item component.Item) {
 	}
 }
 
+// nixStoreNote says that store of the of symlinks a line names, which
+// resolving adopts, lead into /nix/store, and what home-manager then does.
+func nixStoreNote(store, of int) string {
+	lead, it, file := "It leads", "it", "the file"
+	switch {
+	case of == 1:
+	case store == 1:
+		lead = "1 of them leads"
+	default:
+		lead, it, file = fmt.Sprintf("%d of them lead", store), "them", "the files"
+	}
+	return fmt.Sprintf("%s into /nix/store. If home-manager still manages %s, its next switch fails, or moves %s aside, until you remove %s from your home-manager configuration.", lead, it, file, it)
+}
+
 // printLinkNote says, of an item whose file is a symlink, that resolving it
 // adopts the file, putting a regular file in place of the link, or deletes
-// the link, or why a link into /nix/store is left alone.
+// the link.
 func (s *Session) printLinkNote(item component.Item) {
 	files := s.files()
 	if files == nil || item.Target == "" {
@@ -159,17 +173,20 @@ func (s *Session) printLinkNote(item component.Item) {
 	}
 	s.println()
 	switch {
-	case n.NixStore:
-		s.println("  " + n.Target + " is a symlink into /nix/store, which another tool, such as home-manager, manages.")
-		return
 	case n.Removes:
 		s.println("  " + n.Target + " is a symlink to " + n.Dest + ". Removing it deletes the link; " + n.Dest + " stays.")
 	case n.Target != "":
 		s.println("  " + n.Target + " is a symlink to " + n.Dest + ". Should macelium adopt it?")
+		if n.NixStore {
+			s.println("  " + nixStoreNote(1, 1))
+		}
 		s.println("  Adopting makes " + n.Target + " a regular file; " + n.Dest + " stays, but no longer updates it.")
 		s.println("  Ignore or Skip leaves the link alone.")
 	}
 	if n.Local != "" {
 		s.println("  " + n.Local + " is a symlink to " + n.LocalDest + ". Keeping lines there adopts it too.")
+		if n.LocalNixStore {
+			s.println("  " + nixStoreNote(1, 1))
+		}
 	}
 }

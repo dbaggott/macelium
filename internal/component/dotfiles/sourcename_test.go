@@ -168,6 +168,37 @@ func TestNamingLeavesNoCopy(t *testing.T) {
 	}
 }
 
+// A link borrows the mode of the file it leads to, with owner write added; a
+// regular file keeps its own.
+func TestNamingAddsOwnerWriteToALinksMode(t *testing.T) {
+	for _, c := range []struct {
+		mode os.FileMode
+		link bool
+		want string
+	}{
+		{0o444, true, "dot_a"},
+		{0o600, true, "private_dot_a"},
+		{0o400, true, "private_dot_a"},
+		{0o444, false, "readonly_dot_a"},
+	} {
+		env, _ := stateRepo(t, "")
+		file := env.Home + "/.a"
+		if c.link {
+			file = env.Home + "/dots/a"
+			if err := os.Symlink("dots/a", env.Home+"/.a"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		componenttest.Write(t, file, "x\n")
+		if err := os.Chmod(file, c.mode); err != nil {
+			t.Fatal(err)
+		}
+		if name, err := sourceNameOf(env.Home, ".a", "", addedFile{source: "x\n"}); err != nil || name != c.want {
+			t.Errorf("%o, link %v: named %q, %v, want %q", c.mode, c.link, name, err, c.want)
+		}
+	}
+}
+
 func TestSuggestsModesThatKeepAFileExecutable(t *testing.T) {
 	for mode, want := range map[os.FileMode]string{0o640: "600 or 644", 0o750: "700 or 755", 0o755: "", 0o644: "", 0o700: "", 0o555: ""} {
 		home := t.TempDir()

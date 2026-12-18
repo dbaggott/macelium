@@ -19,15 +19,17 @@ import (
 // it, which puts a regular file in place of the link, or ignores or skips it.
 
 // LinkNote is what a screen says of an item whose target is a symlink: where
-// it leads, from the home folder, or that it leads into /nix/store, which
-// macelium leaves to the tool that made it. Removes is a link that resolving
-// the item deletes rather than adopts. Local and LocalDest name the item's
-// .local file when it is a symlink that keeping lines there adopts too.
+// it leads, from the home folder, and whether it leads into /nix/store, where
+// home-manager may still manage it. Removes is a link that resolving the item
+// deletes rather than adopts. Local and LocalDest name the item's
+// .local file when it is a symlink that keeping lines there adopts too, and
+// LocalNixStore whether that one leads into /nix/store.
 type LinkNote struct {
 	Target, Dest     string
 	NixStore         bool
 	Removes          bool
 	Local, LocalDest string
+	LocalNixStore    bool
 }
 
 var nixStoreDir = "/nix/store"
@@ -43,10 +45,6 @@ const (
 	// linkedTarget is a symlink leading to a regular file, which adopting
 	// puts a regular file in place of.
 	linkedTarget
-	// storeTarget is a symlink into /nix/store (inNixStore), whatever it
-	// leads to. One leading to a file is read through, but macelium never
-	// writes, adopts or removes it.
-	storeTarget
 )
 
 // kindOf says what path is.
@@ -65,8 +63,6 @@ func kindFrom(path string, info fs.FileInfo) targetKind {
 		return regularTarget
 	case info.Mode()&os.ModeSymlink == 0:
 		return notFile
-	case inNixStore(path):
-		return storeTarget
 	case leadsToFile(path):
 		return linkedTarget
 	}
@@ -75,14 +71,14 @@ func kindFrom(path string, info fs.FileInfo) targetKind {
 
 // adoptable reports whether path is a file macelium may share, write lines
 // into, or put a regular file in place of: a regular file, or a symlink
-// leading to one outside /nix/store.
+// leading to one.
 func adoptable(path string) bool {
 	kind := kindOf(path)
 	return kind == regularTarget || kind == linkedTarget
 }
 
 // leadsToFile reports whether path is a regular file or a symlink leading to
-// one, in /nix/store or not.
+// one.
 func leadsToFile(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()
@@ -99,7 +95,7 @@ type fileTarget struct {
 	data     []byte
 }
 
-// isLink reports whether the target is a symlink, in /nix/store or not.
+// isLink reports whether the target is a symlink.
 func (ft fileTarget) isLink() bool { return ft.kind != regularTarget }
 
 // state is what stateOf says of the target.
@@ -122,7 +118,7 @@ func linkedState(to string, mode fs.FileMode, data []byte) string {
 func isLinked(state string) bool { return strings.HasPrefix(state, "linked ") }
 
 // readFileTarget reads path when it is a regular file or a symlink leading to
-// one, /nix/store's included, and fails on anything else: absent, a folder, a
+// one, and fails on anything else: absent, a folder, a
 // broken link, a link to a folder.
 func readFileTarget(path string) (fileTarget, error) {
 	linfo, err := os.Lstat(path)
@@ -195,9 +191,8 @@ func repoLinks(env *component.Env) (map[string]bool, error) {
 
 // inNixStore reports whether path is a symlink pointing into /nix/store, as
 // home-manager's are, or leading there through other links, as through a nix
-// profile: the tool that made it puts it back at its next switch, or refuses
-// to run, so macelium leaves it alone. The first hop counts on its own, since
-// home-manager's link to a file out of the store passes through the store.
+// profile. The first hop counts on its own, since home-manager's link to a
+// file out of the store passes through the store.
 func inNixStore(path string) bool {
 	to, err := os.Readlink(path)
 	if err != nil {
@@ -249,16 +244,15 @@ func (c *Component) linkNote(home, rel string, keepsLocal bool) (LinkNote, bool)
 	var note LinkNote
 	target := filepath.Join(home, rel)
 	ft, err := readFileTarget(target)
-	switch {
-	case kindOf(target) == storeTarget:
-		return LinkNote{Target: tilde(rel), NixStore: true}, true
-	case err == nil && ft.kind == linkedTarget && !c.repoLinks[target]:
+	if err == nil && ft.kind == linkedTarget && !c.repoLinks[target] {
 		note.Target, note.Dest = tilde(rel), linkDisplayPath(home, target, ft.linkTo)
+		note.NixStore = inNixStore(target)
 	}
 	if local := localOf(rel); keepsLocal && local.path != "" {
 		p := filepath.Join(home, local.path)
 		if ft, err := readFileTarget(p); err == nil && ft.kind == linkedTarget {
 			note.Local, note.LocalDest = local.shown(), linkDisplayPath(home, p, ft.linkTo)
+			note.LocalNixStore = inNixStore(p)
 		}
 	}
 	return note, note.Target != "" || note.Local != ""

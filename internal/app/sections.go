@@ -708,16 +708,19 @@ func (r *Run) printGroup(g reconcile.Group, items []component.Item) {
 }
 
 // printGroupLinkNote says how many of a group's files are symlinks that
-// answering it adopts.
+// answering it adopts, and how many of those lead into /nix/store.
 func (s *Session) printGroupLinkNote(items []component.Item) {
 	files := s.files()
 	if files == nil {
 		return
 	}
-	n := 0
+	n, store := 0, 0
 	for _, item := range items {
-		if note, ok := files.LinkNote(item.Target); ok && !note.NixStore && !note.Removes && note.Target != "" {
+		if note, ok := files.LinkNote(item.Target); ok && !note.Removes && note.Target != "" {
 			n++
+			if note.NixStore {
+				store++
+			}
 		}
 	}
 	switch n {
@@ -726,6 +729,9 @@ func (s *Session) printGroupLinkNote(items []component.Item) {
 		s.println("  1 is a symlink: any choice but Ignore or Skip adopts it, putting a regular file in its place.")
 	default:
 		s.println(fmt.Sprintf("  %d are symlinks: any choice but Ignore or Skip adopts them, putting regular files in their place.", n))
+	}
+	if store > 0 {
+		s.println("  " + nixStoreNote(store, n))
 	}
 }
 
