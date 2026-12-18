@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.7.0 — 2026-12-18
+
+- A dotfile linked into `/nix/store`, as home-manager makes them, can now be adopted like any other symlinked dotfile, and adopting any symlinked dotfile leaves a file you can write, even when the file it led to was read-only. If home-manager still manages that file, its note says that home-manager's next switch fails, or moves the file aside, until you remove it from your home-manager configuration.
+
 ## 3.6.0 — 2026-12-18
 
 - `resolve` merges a dotfile edited on both sides even when the edits conflict. Its one **Merge…** choice opens a screen that applies the edits that combine, and takes each conflict in turn: keep this Mac's lines, the state repo's, both, or edit them in `$EDITOR`. It then shows the result against each side to save. A file never synced that differs from the state repo's can be merged too. **Compare the two copies** and **Merge both** are gone.
