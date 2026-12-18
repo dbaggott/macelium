@@ -24,7 +24,7 @@ release_lock() { touch "$sandbox/release"; }
 # Takes the stand-in's command. The line a command waiting for it shows,
 # as an extended regular expression.
 waiting_line() {
-  echo "Waiting for macelium $1 \\(process $holder, started [0-9]{2}:[0-9]{2}\\) to finish\\. Press Ctrl-C to stop\\."
+  echo "Waiting for macelium $1 \\(process $holder, started [0-9]{2}:[0-9]{2}\\) to finish\\. Press Ctrl-C to stop waiting\\."
 }
 
 # Takes the command to run once a command on the terminal is waiting for the
@@ -33,7 +33,7 @@ waiting_line() {
 once_waiting() {
   rm -f "$sandbox/typescript"
   {
-    wait_for_text "$sandbox/typescript" "Press Ctrl-C to stop." "$sandbox/no-pid" && "$@"
+    wait_for_text "$sandbox/typescript" "Press Ctrl-C to stop waiting." "$sandbox/no-pid" && "$@"
   } &
 }
 
@@ -52,7 +52,7 @@ test_lock_held_has_a_command_on_a_terminal_wait_and_ctrl_c_stop_it_having_read_a
   # tests/run.sh starts each test with SIGINT ignored, as a shell's
   # background jobs are, where a terminal's macelium has it as the default.
   # shellcheck disable=SC2016 # perl's variable
-  run_tty --after "Press Ctrl-C to stop." $'\x03' -- perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' "$tool" diff
+  run_tty --after "Press Ctrl-C to stop waiting." $'\x03' -- perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV' "$tool" diff
   ((status != 0)) || fail "diff went on after Ctrl-C"
   grep -qE "^$(waiting_line resolve)$" "$out" || fail "no waiting line: $(cat "$out")"
   assert_not_contains "$out" "No changes"
@@ -112,7 +112,7 @@ test_lock_held_by_a_run_killed_has_a_waiting_command_go_on_at_once() {
   # The stand-in, alive, would have held the lock for a minute.
   ((SECONDS - started < 20)) || fail "diff took $((SECONDS - started))s"
   grep -qE "^$(waiting_line resolve)$" "$out" || fail "no waiting line: $(cat "$out")"
-  assert_order "$out" "Press Ctrl-C to stop." "No changes. This machine matches the state repo."
+  assert_order "$out" "Press Ctrl-C to stop waiting." "No changes. This machine matches the state repo."
 }
 
 test_lock_held_by_a_run_that_ends_has_a_waiting_resolve_go_on_to_its_end() {
@@ -124,7 +124,7 @@ test_lock_held_by_a_run_that_ends_has_a_waiting_resolve_go_on_to_its_end() {
   assert_status 0
   wait "$holder" || fail "the stand-in did not end normally"
   grep -qE "^$(waiting_line "config set")$" "$out" || fail "no waiting line: $(cat "$out")"
-  assert_order "$out" "Press Ctrl-C to stop." "Changes applied."
+  assert_order "$out" "Press Ctrl-C to stop waiting." "Changes applied."
   assert_contains "$STUB_LOG" "brew bundle --file=-"
 }
 
