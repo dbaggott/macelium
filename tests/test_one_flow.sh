@@ -336,7 +336,7 @@ failed_push_keeps_a_merge_and_an_own_value() {
   export STUB_DEFAULTS_DIR=$sandbox/defaults STUB_CHEZMOI_STATUS=$'MM .plain\n' STUB_CHEZMOI_SOURCES=$'.plain\tdot_plain' \
     STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}'
   refuse_pushes
-  run_as b --after "Save this result in" "" m y y
+  run_as b --after "Complete merge" "" m y y
   assert_status 1
   assert_contains "$out" "stopped: couldn't push to state"
   [[ $(git -C "$state" show HEAD:home/dot_plain) == $'ONE\ntwo\nthree\nfour\nFIVE' ]] || fail "committed: $(git -C "$state" show HEAD:home/dot_plain)"

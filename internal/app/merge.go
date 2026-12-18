@@ -153,7 +153,7 @@ func (r *Run) previewMerge(dc *dotfiles.Component, d component.Decision, result 
 		}
 		menu := term.Menu{GoesBack: true}
 		if keeps {
-			menu.Choices = append(menu.Choices, term.Choice{Label: "Save this result in " + repo + " and on this Mac"})
+			menu.Choices = append(menu.Choices, term.Choice{Label: "Complete merge"})
 		} else if err == nil {
 			r.println()
 			r.println("  The result holds only blank space, which chezmoi doesn't keep.")
@@ -199,7 +199,7 @@ func (r *Run) acceptMerge(dc *dotfiles.Component, d component.Decision, result [
 			lines = "that line"
 		}
 		menu := term.Menu{Default: term.NoDefault, GoesBack: true, Choices: []term.Choice{
-			r.choice("Save the result, including "+lines, 'a'),
+			r.choice("Complete merge, including "+lines, 'a'),
 		}}
 		i, ok := r.pick(menu)
 		switch {
