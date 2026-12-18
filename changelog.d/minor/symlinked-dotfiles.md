@@ -1,0 +1,1 @@
+- A dotfile that is a symlink to a regular file can now be added and updated like any other dotfile, and becomes a regular file once decided (except links into `/nix/store`, which only offer Ignore and Skip).

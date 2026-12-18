@@ -254,7 +254,7 @@ test_new_dotfiles_adds_a_plain_gitconfig_without_an_identity_in_the_data() {
   assert_clean
 }
 
-test_new_dotfiles_refuses_to_add_a_symlink_or_open_up_a_mode() {
+test_new_dotfiles_adds_a_linked_file_or_refuses_to_open_up_a_mode() {
   new_mac
   home_file dotfiles/zshrc $'a=1\n'
   chmod 600 "$HOME/dotfiles/zshrc"
@@ -319,7 +319,7 @@ test_new_dotfiles_uses_the_directory_source_the_repo_has() {
   home_file .config/other $'x\n'
   chmod 700 "$HOME/.config"
   chezmoi apply --force "$HOME/.config/other"
-  run_tty i m y y -- "$tool" resolve
+  run_tty s m y y -- "$tool" resolve
   assert_status 0
   in_repo home/dot_config/mise/config.toml >/dev/null || fail "added: $(git -C "$state" ls-files)"
   assert_mode "$HOME/.config" 700
