@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.5.0 — 2026-12-18
+
+- A dotfile that is a symlink to a file, such as a `~/.zshrc` linked into a dotfiles checkout, can now be adopted: `resolve` shows and compares the file it leads to, and adding or updating it puts a regular file in place of the link. Links into `/nix/store` are still left alone.
+
 ## 3.4.3 — 2026-12-18
 
 - Clarifies what ctrl-c stops when waiting on another process
