@@ -212,7 +212,7 @@ func TestKindOf(t *testing.T) {
 	for name, want := range map[string]targetKind{
 		"dots/a": regularTarget, "dots": notFile, "absent": notFile,
 		"linked": linkedTarget, "broken": notFile, "folder-link": notFile,
-		"store": storeTarget, "store-dir": storeTarget,
+		"store": linkedTarget, "store-dir": notFile,
 	} {
 		if got := kindOf(filepath.Join(home, name)); got != want {
 			t.Errorf("kindOf(%s) = %d, want %d", name, got, want)
@@ -221,33 +221,40 @@ func TestKindOf(t *testing.T) {
 			t.Errorf("adoptable(%s) = %v", name, got)
 		}
 	}
-	if ft, err := readFileTarget(filepath.Join(home, "store")); err != nil || ft.kind != storeTarget || string(ft.data) != "x\n" {
-		t.Errorf("readFileTarget of a store link = %+v, %v, want it read through as storeTarget", ft, err)
+	if ft, err := readFileTarget(filepath.Join(home, "store")); err != nil || ft.kind != linkedTarget || string(ft.data) != "x\n" {
+		t.Errorf("readFileTarget of a store link = %+v, %v, want it read through as linkedTarget", ft, err)
 	}
 }
 
-func TestAppendLinesRefusesALocalFileLinkedIntoTheNixStore(t *testing.T) {
+func TestAppendLinesAdoptsALocalFileLinkedIntoTheNixStore(t *testing.T) {
 	store := useNixStore(t)
 	home := t.TempDir()
 	inStore := filepath.Join(store, "abc-hm", "zshrc.local")
 	componenttest.Write(t, inStore, "export HM=1\n")
+	if err := os.Chmod(inStore, 0o444); err != nil {
+		t.Fatal(err)
+	}
 	localLink := filepath.Join(home, ".zshrc.local")
 	if err := os.Symlink(inStore, localLink); err != nil {
 		t.Fatal(err)
 	}
 	rec := history.New(home, t.TempDir())
-	if err := appendLines(rec, localLink, []string{"export SECRET=1"}, true); err == nil {
-		t.Fatal("appendLines wrote a .local file linked into /nix/store")
+	if err := appendLines(rec, localLink, []string{"export SECRET=1"}, true); err != nil {
+		t.Fatal(err)
 	}
-	if to, err := os.Readlink(localLink); err != nil || to != inStore {
-		t.Errorf("the link = %q, %v, want it left pointing at %s", to, err, inStore)
+	info, err := os.Lstat(localLink)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Errorf("the .local file = %v, %v, want a regular file at mode 600", info.Mode(), err)
+	}
+	if got, _ := os.ReadFile(localLink); string(got) != "export HM=1\nexport SECRET=1\n" {
+		t.Errorf("the .local file = %q", got)
 	}
 	if got, _ := os.ReadFile(inStore); string(got) != "export HM=1\n" {
 		t.Errorf("the store file = %q", got)
 	}
 }
 
-func TestMatchFilesFindsSymlinkToFileOutsideTheNixStore(t *testing.T) {
+func TestMatchFilesFindsSymlinksToFilesInTheNixStoreToo(t *testing.T) {
 	store := useNixStore(t)
 	home := t.TempDir()
 	componenttest.Write(t, filepath.Join(home, "dots", "a"), "x\n")
@@ -265,7 +272,7 @@ func TestMatchFilesFindsSymlinkToFileOutsideTheNixStore(t *testing.T) {
 	env := &component.Env{Home: home}
 	got := matchFiles(env, ".config/app/*.conf")
 	slices.Sort(got)
-	want := []string{".config/app/linked.conf", ".config/app/regular.conf"}
+	want := []string{".config/app/linked.conf", ".config/app/regular.conf", ".config/app/store.conf"}
 	if !slices.Equal(got, want) {
 		t.Errorf("matchFiles = %q, want %q", got, want)
 	}

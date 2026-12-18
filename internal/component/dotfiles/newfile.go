@@ -54,8 +54,8 @@ func ownerOnly(info os.FileInfo) bool { return info.Mode().Perm()&0o077 == 0 }
 // targetsFrom returns the path of a file under the home directory and those of
 // the directories it is in there, each a target of chezmoi's, or why chezmoi
 // must not write them: a folder it is in is a symlink, which chezmoi would
-// replace, the file is a symlink to anything but a regular file, or one into
-// /nix/store, or one has a mode chezmoi would open to more users. Where the state repo already has the
+// replace, the file is a symlink to anything but a regular file, or one has a
+// mode chezmoi would open to more users. Where the state repo already has the
 // directory managed, from the home directory, or "", it and those above it
 // keep their modes.
 func targetsFrom(home, managed, rel string) (targets []string, why string) {
@@ -67,13 +67,11 @@ func targetsFrom(home, managed, rel string) (targets []string, why string) {
 		}
 		shown := path.Join("~", at)
 		if info.Mode()&os.ModeSymlink != 0 {
-			switch kind := kindOf(file); {
-			case at == rel && kind == storeTarget:
-				return nil, shown + " is a symlink into /nix/store, which another tool, such as home-manager, manages."
-			case at != rel || kind != linkedTarget:
+			if at != rel || kindOf(file) != linkedTarget {
 				return nil, shown + " is a symlink, which chezmoi would replace with a copy."
 			}
-			// Adopting the file gives it the mode of the file the link leads to.
+			// Adopting the file gives it the mode of the file the link leads
+			// to, with owner write added (sourceNameOf).
 			if info, err = os.Stat(file); err != nil {
 				return nil, err.Error()
 			}

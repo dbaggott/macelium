@@ -187,10 +187,6 @@ func inspect(env *component.Env, line, source string, unwritten bool, removable 
 		}
 		return it, mac, repo
 	}
-	if kindOf(it.Target) == storeTarget {
-		mac.CannotFollow = it.Target + " is a symlink into /nix/store"
-		return it, mac, repo
-	}
 	if line[:2] != "MM" && (!unwritten || line[:2] != " M") {
 		return it, mac, repo
 	}

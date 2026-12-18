@@ -190,11 +190,7 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 // file, it saves the symlink in history and replaces it with a regular file
 // holding its old contents and the new lines at mode 0600.
 func appendLines(rec *history.Record, path string, added []string, private bool) error {
-	kind := kindOf(path)
-	if kind == storeTarget {
-		return errors.New(path + " is a symlink into /nix/store, which another tool, such as home-manager, manages, so macelium leaves it as it is")
-	}
-	isLink := kind == linkedTarget
+	isLink := kindOf(path) == linkedTarget
 	text, err := os.ReadFile(path)
 	created := errors.Is(err, os.ErrNotExist)
 	if err != nil && !created {

@@ -75,6 +75,7 @@ test_symlinked_managed_file_diff_and_update_either_side() {
   assert_not_contains "$out" "120755"
   assert_not_contains "$out" "-dotfiles/vimrc"
   assert_contains "$out" "~/.vimrc is a symlink to ~/dotfiles/vimrc. Should macelium adopt it?"
+  assert_not_contains "$out" "/nix/store"
   [[ -L $HOME/.vimrc ]] || fail "skip replaced ~/.vimrc"
 
   run_tty r y -- "$tool" resolve
@@ -249,45 +250,84 @@ test_symlinked_edited_since_check_leaves_target_as_is() {
   [[ $(readlink "$HOME/.vimrc") == dotfiles/vimrc2 ]] || fail "~/.vimrc was replaced despite repointing"
 }
 
-test_symlink_into_nix_store_offers_only_ignore_and_skip() {
+# A test folder of read-only files stands in for /nix/store.
+nix_store_file() {
   export MACELIUM_HARNESS_NIX_STORE=$sandbox/nix-store
   mkdir -p "$MACELIUM_HARNESS_NIX_STORE/abc-hm"
-  printf 'hm=1\n' >"$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc"
-  printf 'hm=2\n' >"$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc"
-
-  # New file into /nix/store.
-  ln -s "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc" "$HOME/.zshrc"
-
-  # Known file in state repo, linked into /nix/store.
-  sym_new_mac home/dot_vimrc $'repo\n'
-  ln -s "$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc" "$HOME/.vimrc"
-
-  run_tty s s -- "$tool" resolve
-  assert_status 0
-  assert_contains "$out" "~/.zshrc is a symlink into /nix/store, which another tool, such as home-manager, manages."
-  assert_contains "$out" "~/.vimrc is a symlink into /nix/store, which another tool, such as home-manager, manages."
-  assert_contains "$out" "Ignore on this Mac  i"
-  assert_contains "$out" "Skip for now  s"
-  assert_not_contains "$out" "Add to state"
-  assert_not_contains "$out" "Update this Mac"
-  assert_not_contains "$out" "Update state"
-  assert_not_contains "$out" "Merge"
-  assert_not_contains "$out" "Keep on this Mac only"
-  [[ -L $HOME/.zshrc && -L $HOME/.vimrc ]] || fail "nix store links were modified"
+  printf '%s' "$2" >"$MACELIUM_HARNESS_NIX_STORE/abc-hm/$1"
+  chmod 444 "$MACELIUM_HARNESS_NIX_STORE/abc-hm/$1"
 }
 
-test_dropped_symlink_into_nix_store_is_not_removed() {
-  export MACELIUM_HARNESS_NIX_STORE=$sandbox/nix-store
-  mkdir -p "$MACELIUM_HARNESS_NIX_STORE/abc-hm"
-  printf 'set nu\n' >"$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc"
+home_manager_line="It leads into /nix/store. If home-manager still manages it, its next switch fails, or moves this file aside, until you remove it from your home-manager configuration."
+
+assert_writable_file() {
+  [[ -f $HOME/$1 && ! -L $HOME/$1 && -w $HOME/$1 ]] || fail "~/$1 is not a regular file its owner can write"
+}
+
+test_new_symlink_into_nix_store_is_added_as_a_writable_file() {
+  sym_new_mac
+  nix_store_file zshrc $'hm=1\n'
+  ln -s "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc" "$HOME/.zshrc"
+
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "~/.zshrc is a symlink to $MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc. Should macelium adopt it?"
+  assert_contains "$out" "$home_manager_line"
+  assert_writable_file .zshrc
+  [[ $(in_repo home/dot_zshrc) == hm=1* ]] || fail "state repo lacks dot_zshrc"
+  [[ -z $(git --git-dir="$sandbox/state.git" ls-tree -r --name-only HEAD | grep readonly_) ]] || fail "state repo has a readonly_ source"
+  [[ $(cat "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc") == hm=1 ]] || fail "the store file changed"
+  assert_mode "$MACELIUM_HARNESS_NIX_STORE/abc-hm/zshrc" 444
+}
+
+test_managed_symlink_into_nix_store_is_adopted_by_either_update() {
+  sym_mac home/dot_vimrc $'set nu\n'
+  nix_store_file vimrc $'set nonu\n'
+  ln -sf "$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc" "$HOME/.vimrc"
+
+  # Update this Mac.
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "$home_manager_line"
+  assert_writable_file .vimrc
+  assert_file .vimrc "set nu"
+  assert_clean
+
+  # Update state.
+  nix_store_file vimrc2 $'set rnu\n'
+  ln -sf "$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc2" "$HOME/.vimrc"
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  assert_writable_file .vimrc
+  assert_file .vimrc "set rnu"
+  [[ $(in_repo home/dot_vimrc) == "set rnu" ]] || fail "state repo: $(in_repo home/dot_vimrc)"
+  [[ -z $(git --git-dir="$sandbox/state.git" ls-tree -r --name-only HEAD | grep readonly_) ]] || fail "state repo has a readonly_ source"
+  assert_clean
+}
+
+test_dropped_symlink_into_nix_store_removal_deletes_the_link_alone() {
+  nix_store_file vimrc $'set nu\n'
   sym_mac home/dot_vimrc $'set nu\n'
   ln -sf "$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc" "$HOME/.vimrc"
   gone_from_repo home/dot_vimrc
-  run_tty s -- "$tool" resolve
+  run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.vimrc is a symlink into /nix/store, which another tool, such as home-manager, manages."
-  assert_contains "$out" "Ignore on this Mac  i"
-  assert_contains "$out" "Skip for now  s"
-  assert_not_contains "$out" "Remove from this Mac"
-  [[ $(readlink "$HOME/.vimrc") == "$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc" ]] || fail "~/.vimrc was not left linked into /nix/store"
+  assert_contains "$out" "~/.vimrc is a symlink to $MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc. Removing it deletes the link"
+  assert_not_contains "$out" "$home_manager_line"
+  [[ ! -e $HOME/.vimrc && ! -L $HOME/.vimrc ]] || fail "~/.vimrc still exists"
+  [[ $(cat "$MACELIUM_HARNESS_NIX_STORE/abc-hm/vimrc") == "set nu" ]] || fail "the store file changed"
+}
+
+test_catalog_pattern_counts_a_symlink_into_nix_store_among_those_adopted() {
+  sym_new_mac macelium.conf $'contract 3\n' .macelium-catalog $'added ~/.config/app/*.conf\n'
+  home_file .config/app/one.conf $'one=1\n'
+  nix_store_file two.conf $'two=2\n'
+  ln -s "$MACELIUM_HARNESS_NIX_STORE/abc-hm/two.conf" "$HOME/.config/app/two.conf"
+
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "1 is a symlink: any choice but Ignore or Skip adopts it, putting a regular file in its place."
+  assert_writable_file .config/app/two.conf
+  [[ $(in_repo home/dot_config/app/two.conf) == "two=2" ]] || fail "state repo lacks two.conf"
+  assert_clean
 }

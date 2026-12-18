@@ -716,7 +716,7 @@ func (s *Session) printGroupLinkNote(items []component.Item) {
 	}
 	n := 0
 	for _, item := range items {
-		if note, ok := files.LinkNote(item.Target); ok && !note.NixStore && !note.Removes && note.Target != "" {
+		if note, ok := files.LinkNote(item.Target); ok && !note.Removes && note.Target != "" {
 			n++
 		}
 	}

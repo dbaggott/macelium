@@ -65,9 +65,6 @@ func (c *Component) inspectDropped(env *component.Env, f File, full bool) (it co
 		mac.Changed = component.ChangedBoth
 	}
 	repo = component.Entry{ID: it.Key, Value: it.Declared, Deletes: true, Ignore: mac.Ignore}
-	if kindOf(target) == storeTarget {
-		mac.CannotFollow, it.RestoreByDefault = target+" is a symlink into /nix/store", false
-	}
 	c.dropped[target] = Dropped{Edited: edited}
 	if !full {
 		return it, mac, repo, nil
