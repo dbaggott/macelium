@@ -457,7 +457,7 @@ func (e *execution) takeOver(c component.Component, t component.TakerOver, decis
 		for i, d := range decisions {
 			items[i] = d.Item
 		}
-		installed, refused := t.TakeOver(e.executor(), items)
+		installed, refused := t.TakeOver(e.executor(), e.env(), items)
 		for _, item := range installed {
 			e.settled[item.Key] = true
 		}

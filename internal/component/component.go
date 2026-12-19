@@ -446,7 +446,7 @@ type Restorer interface {
 // takes again when replacing the app is chosen. A step that fails stops
 // nothing.
 type TakerOver interface {
-	TakeOver(x Executor, items []Item) (installed, refused []Item)
+	TakeOver(x Executor, env *Env, items []Item) (installed, refused []Item)
 }
 
 // AppChanger is a component that can have Homebrew take over or replace

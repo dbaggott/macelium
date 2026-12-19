@@ -888,20 +888,32 @@ var (
 	tapClone = regexp.MustCompile(`git\b.* clone .*github\.com/([^/\s]+)/homebrew-([^/\s` + "`" + `]+)`)
 )
 
-// runBundle runs brew bundle over text, a Brewfile, as the logged step named
-// step, and records each entry that failed, returning them, and whether it
-// failed. When it ends for a tap it can't reach, it runs again without that
-// tap's entries.
-func (c *Component) runBundle(x component.Executor, step, text string) (failed []entryRef, ok bool) {
+// bundleRun is a brew bundle run over text, a Brewfile, as the logged step
+// named step, with flags. refusal, when set, is output that makes a failed
+// run the caller's to answer rather than a failure.
+type bundleRun struct {
+	step, text, refusal string
+	flags               []string
+}
+
+// runBundle runs b and records each entry that failed, returning them, and
+// whether it failed, but for a run that failed with b's refusal, which it
+// records nothing of and reports as refused. When it ends for a tap it can't
+// reach, it runs again without that tap's entries.
+func (c *Component) runBundle(x component.Executor, b bundleRun) (failed []entryRef, ok, refused bool) {
 	ok = true
+	argv := append(append([]string{"brew", "bundle"}, b.flags...), "--file=-")
 	for {
-		status, out := x.LoggedStepOutput(step, strings.NewReader(text), "brew", "bundle", "--file=-")
+		status, out := x.LoggedStepOutput(b.step, strings.NewReader(b.text), argv...)
 		if status == 0 {
-			return failed, ok
+			return failed, ok, false
 		}
 		ok = false
+		if b.refusal != "" && strings.Contains(out, b.refusal) {
+			return failed, false, true
+		}
 		lines := strings.Split(out, "\n")
-		if tap, unreached := unreachedTap(lines, text, failed); len(unreached) > 0 {
+		if tap, unreached := unreachedTap(lines, b.text, failed); len(unreached) > 0 {
 			for _, e := range unreached {
 				x.Failed(e.label(), "Homebrew couldn't add its tap, "+tap)
 			}
@@ -909,15 +921,15 @@ func (c *Component) runBundle(x component.Executor, step, text string) (failed [
 			c.skipIgnored(unreached)
 			continue
 		}
-		found := failedEntries(lines, text)
+		found := failedEntries(lines, b.text)
 		for _, f := range found {
 			x.Failed(f.label(), f.why)
 			failed = append(failed, f.entryRef)
 		}
 		if len(found) == 0 {
-			x.Failed(step, firstError(lines, "it failed"))
+			x.Failed(b.step, firstError(lines, "it failed"))
 		}
-		return failed, false
+		return failed, false, false
 	}
 }
 
@@ -1037,16 +1049,16 @@ func (c *Component) install(x component.Executor, env *component.Env, items []co
 		if step.text == "" {
 			continue
 		}
-		stepFailed, stepOK := c.runBundle(x, step.name, step.text)
+		stepFailed, stepOK, _ := c.runBundle(x, bundleRun{step: step.name, text: step.text})
 		failed, ok = append(failed, stepFailed...), ok && stepOK
 	}
 	return failed, ok
 }
 
-// restoring returns those of decisions that brew bundle restores: the
-// missing and changed entries and the upgrades, but for those every brew
-// bundle leaves out and the casks whose apps TakeOver installs, which need no
-// Brewfile line.
+// restoring returns those of decisions that Restore has brew bundle
+// restore: the missing and changed entries and the upgrades, but for those
+// every brew bundle leaves out and the casks whose apps TakeOver installs,
+// each by a brew bundle of its own.
 func (c *Component) restoring(decisions []component.Decision) []component.Item {
 	var items []component.Item
 	for _, d := range decisions {
@@ -1091,12 +1103,17 @@ func (c *Component) alone(x component.Executor, decisions []component.Decision) 
 var _ component.RestoreChecker = (*Component)(nil)
 
 // CannotRestore refuses each of decisions that brew bundle can't install or
-// upgrade alone: one macelium cannot tell the Brewfile line of, or one a
-// Brewfile lists in a form it can't lift out (lift), such as in a loop or
-// spanning lines. The file to edit is the one that lists it so,
-// Brewfile.local first, else the state repo's Brewfile.
+// upgrade alone, a cask TakeOver installs included: one macelium cannot tell
+// the Brewfile line of, or one a Brewfile lists in a form it can't lift out
+// (lift), such as in a loop or spanning lines. The file to edit is the one
+// that lists it so, Brewfile.local first, else the state repo's Brewfile.
 func (c *Component) CannotRestore(env *component.Env, decisions []component.Decision) []component.Refusal {
 	items := c.restoring(decisions)
+	for _, d := range decisions {
+		if _, taken := c.takeOvers[d.Key]; taken && !d.Removes() {
+			items = append(items, d.Item)
+		}
+	}
 	if len(items) == 0 {
 		return nil
 	}

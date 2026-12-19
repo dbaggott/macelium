@@ -1,0 +1,1 @@
+- When Homebrew takes over an app you installed by hand, it now applies what the Brewfile says about the cask: its `args:`, the Brewfile's `cask_args`, `pin:` and `postinstall:`. A cask listed in a form macelium can't install on its own, such as in a loop, is now refused before the go-ahead instead.

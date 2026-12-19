@@ -125,20 +125,25 @@ func TestCannotRestoreRefusesOnlyWhatInstallCannotLift(t *testing.T) {
 	}
 }
 
-// A cask whose app TakeOver installs needs no Brewfile line, so neither the
-// check before the go-ahead nor the restore after TakeOver lifts it.
-func TestRestoreLiftsNoCaskTakeOverInstalls(t *testing.T) {
+// TakeOver installs a cask from its own Brewfile line, so the check before
+// the go-ahead refuses one it can't lift out, and the restore after TakeOver
+// lifts none.
+func TestCannotRestoreRefusesACaskTakeOverCannotLiftAndRestoreLiftsNone(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
 	componenttest.Stub(t, "brew", `echo "brew $*" >>"`+ran+`"`)
-	env := ignoringEnv(t, "%w[zen].each { |c| cask c }\nbrew \"extra\"\n", "")
+	env := ignoringEnv(t, "%w[zen].each { |c| cask c }\ncask \"arc\"\nbrew \"extra\"\n", "")
 	c := New().(*Component)
 	c.keptOut = map[string]keptOut{}
-	c.takeOvers = map[string]takeOver{"brew:cask:zen": {"zen", []string{"/Applications/Zen.app"}}}
+	c.takeOvers = map[string]takeOver{
+		"brew:cask:zen": {"zen", []string{"/Applications/Zen.app"}},
+		"brew:cask:arc": {"arc", []string{"/Applications/Arc.app"}},
+	}
 	decisions := []component.Decision{
 		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:cask:zen", Kind: component.Missing}, nil, &component.Entry{}),
+		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:cask:arc", Kind: component.Missing}, nil, &component.Entry{}),
 		componenttest.Decided(reconcile.Follow, component.Item{Key: "brew:formula:extra", Kind: component.Unlisted, Summary: "formula extra"}, &component.Entry{}, nil),
 	}
-	if refused := c.CannotRestore(env, decisions); len(refused) != 0 {
+	if refused := c.CannotRestore(env, decisions); len(refused) != 1 || refused[0].Item.Key != "brew:cask:zen" || refused[0].Path != "Brewfile" {
 		t.Errorf("refused %+v", refused)
 	}
 	x := &componenttest.Executor{}

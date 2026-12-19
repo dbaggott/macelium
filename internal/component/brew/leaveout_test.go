@@ -204,7 +204,7 @@ Error: No casks found for no-such-cask.
 EOF
 exit 1`)
 	x := &componenttest.Executor{}
-	new(Component).runBundle(x, "step", "cask \"no-such-cask\"\nbrew \"hello\"\n")
+	new(Component).runBundle(x, bundleRun{step: "step", text: "cask \"no-such-cask\"\nbrew \"hello\"\n"})
 	if want := []string{"cask no-such-cask: Cask 'no-such-cask' is unavailable: No Cask with this name exists."}; !slices.Equal(x.Failure, want) {
 		t.Errorf("failed %q, want %q", x.Failure, want)
 	}
@@ -219,7 +219,7 @@ case "$`+formulaSkip+`" in *me/nope/thing*) exit 0 ;; esac
 echo "Error: Failure while executing; '/usr/bin/env git -c core.hooksPath=/dev/null clone --origin=origin https://github.com/me/homebrew-nope /opt/homebrew/Library/Taps/me/homebrew-nope' exited with 128."
 exit 1`)
 	x := &componenttest.Executor{}
-	failed, ok := new(Component).runBundle(x, "step", "brew \"me/nope/thing\"\nbrew \"tree\"\n")
+	failed, ok, _ := new(Component).runBundle(x, bundleRun{step: "step", text: "brew \"me/nope/thing\"\nbrew \"tree\"\n"})
 	if want := []string{"formula me/nope/thing: Homebrew couldn't add its tap, me/nope"}; ok || len(failed) != 1 || !slices.Equal(x.Failure, want) {
 		t.Errorf("ok %v, failed %q, want %q", ok, x.Failure, want)
 	}
