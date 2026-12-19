@@ -526,8 +526,10 @@ type AdoptFinisher interface {
 // Refusal is an item a writer would not edit line by line, since its
 // declaration is not one simple line: Path is the file to edit by hand,
 // relative to the writer's root for an adoption for every Mac, and Why
-// says what is in the way. With Left set, it is instead an item the writer
-// wrote nothing of, which goes on to no later step, and Left is how it ended.
+// says what is in the way. With Left set, it is instead an item that goes on
+// to no later step, and Left is how it ended. Either way the writer has
+// written nothing of the item, or undone what it wrote, since the run may
+// leave it out and commit the rest.
 type Refusal struct {
 	Item      Item
 	Path, Why string

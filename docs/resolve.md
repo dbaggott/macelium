@@ -100,7 +100,7 @@ What looks like a secret is whatever [betterleaks](https://github.com/betterleak
 
 None of these choices take effect until you confirm the summary at the end, and any problem found before that stops the run. `setup` asks the same questions as `resolve`, and both then work in this order:
 
-1. **The state repo:** You review one commit, and it is pushed. If you decline it, decline an edit it needs, or the push fails, the run stops with nothing on this Mac changed.
+1. **The state repo:** You review one commit, and it is pushed. If you decline it or the push fails, the run stops with nothing on this Mac changed. Something macelium can't write there, such as a file of only blank space, or one whose edit by hand you decline, is left undecided and comes up again on the next run, and the rest is still committed.
 2. **This Mac's records:** What you ignore, and what you keep on this Mac only. If one can't be written, the run stops before it installs or changes anything else, and lists what it didn't run.
 3. **This Mac:** Every file, then chezmoi scripts, packages, tools, settings and hooks. A file is written only if it matched the state repo, you agreed to replace it, or this Mac lacks it and it is new to chezmoi, and never if it was edited since. One failure doesn't stop the rest. What failed is listed at the end, with anything not run because it needed that, such as an app's `after-apply` hook when the package of the same name didn't install. The exit status is 1, and the next `resolve` asks about it again.
 

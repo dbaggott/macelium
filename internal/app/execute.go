@@ -165,10 +165,9 @@ func (e *execution) markPublished(decisions []component.Decision) {
 
 // writeShared writes c's items for every Mac through cs, with an edit by hand
 // for each it won't write line by line, and returns the merges it wrote as
-// resolved. An
-// item the writer left out (component.Leaving) is left out of every later
-// step, as it ended. Any other item that can't be written, or whose edit is
-// declined, is an error.
+// resolved. An item the writer left out (component.Leaving) is left out of
+// every later step, as it ended; any other it refused ends as editByHand
+// ends it. Its error is the writer's, or an editor that failed.
 func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) (merged []component.Decision, err error) {
 	writing := only(of(c, e.decisions), component.Decision.WritesRepo)
 	if len(writing) == 0 {
@@ -192,10 +191,9 @@ func (e *execution) writeShared(c component.Component, cs *staterepo.ChangeSet) 
 			}
 			continue
 		}
-		if ran, err := e.offerEditor(notAdopted, r, cs.Root, cs); err != nil {
+		// The edit is the write: the writer is not run again on it.
+		if err := e.editByHand(notAdopted, r, cs, func() (bool, error) { return false, nil }); err != nil {
 			return nil, err
-		} else if !ran {
-			return nil, errors.New("not adopted: " + strings.TrimSuffix(r.Item.Summary, "."))
 		}
 	}
 	return only(writing, func(d component.Decision) bool {
@@ -310,7 +308,8 @@ func (e *execution) saveRecordsOf(c component.Component, answer component.MacAns
 	}
 	for _, r := range refused {
 		one := only(decisions, func(d component.Decision) bool { return d.Key == r.Item.Key })
-		err := e.editByHand(lead, r, func() (bool, error) {
+		err := e.editByHand(lead, r, nil, func() (bool, error) {
+			e.localFiles = e.wrote(e.localFiles, []string{r.Path})
 			refused, err := record(one)
 			// The writer may not read a value's line edited by hand either, so
 			// that edit counts whatever it says.
@@ -339,17 +338,18 @@ func (e *execution) protectIgnored() error {
 	return nil
 }
 
-// editByHand offers to edit by hand this Mac's file that r names, then runs
-// again, which writes r's item and reports whether it still refuses it. An
-// item whose edit is declined, or that has none, is left undecided. Its
-// error is an editor that failed, or again's.
-func (e *execution) editByHand(lead string, r component.Refusal, again func() (refused bool, err error)) error {
-	ran, err := e.offerEditor(lead, r, "", nil)
+// editByHand ends an item a writer refused, on either write path: it offers
+// to edit by hand the file r names, in cs, or on this Mac when cs is nil, then
+// runs again, which writes r's item and reports whether it still refuses it.
+// An item whose edit is declined, that has none, or that is still refused is
+// left undecided, and the run goes on. Its error is an editor that failed, or
+// again's.
+func (e *execution) editByHand(lead string, r component.Refusal, cs *staterepo.ChangeSet, again func() (refused bool, err error)) error {
+	ran, err := e.offerEditor(lead, r, cs)
 	if err != nil {
 		return err
 	}
 	if ran {
-		e.localFiles = e.wrote(e.localFiles, []string{r.Path})
 		refused, err := again()
 		if err != nil || !refused {
 			return err
@@ -707,9 +707,9 @@ const (
 
 // offerEditor says what was not done, as lead, and why a writer refused an
 // item, and, when it names a file, offers to open it in $EDITOR, through cs
-// when the file is in the state repo, whose root is root. It reports
-// whether the editor ran, and fails when it did and exited non-zero.
-func (s *Session) offerEditor(lead string, r component.Refusal, root string, cs *staterepo.ChangeSet) (bool, error) {
+// when the file is in the state repo. It reports whether the editor ran, and
+// fails when it did and exited non-zero.
+func (s *Session) offerEditor(lead string, r component.Refusal, cs *staterepo.ChangeSet) (bool, error) {
 	refusal := lead + ": " + itemRef(r.Item) + " — " + r.Why
 	if r.Path == "" {
 		s.printf("%s: %s\n  %s.\n", lead, r.Item.Summary, r.Why)
@@ -719,7 +719,7 @@ func (s *Session) offerEditor(lead string, r component.Refusal, root string, cs 
 	s.printf("%s: %s\n  %s, so macelium won't edit it line by line.\n", lead, r.Item.Summary, r.Why)
 	path := r.Path
 	if cs != nil {
-		path = filepath.Join(root, r.Path)
+		path = filepath.Join(cs.Root, r.Path)
 	}
 	question := "Open " + path + " in your editor to make the change yourself?"
 	answer := s.confirm(question, false)

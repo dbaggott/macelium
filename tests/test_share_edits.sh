@@ -249,17 +249,25 @@ test_share_edits_an_emptied_file_comes_back_empty() {
   assert_clean_diff
 }
 
-test_share_edits_refuses_a_file_of_only_blank_space() {
-  mac home/dot_config/app/plain $'shared\n'
+test_share_edits_leaves_a_file_of_only_blank_space_undecided_and_shares_the_other_file() {
+  mac home/dot_config/app/plain $'shared\n' home/dot_config/app/other $'other\n'
   printf '\n' >"$HOME/.config/app/plain"
-  local before
-  before=$(remote_commits)
-  run_tty m y -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "$HOME/.config/app/plain holds only blank space, which chezmoi doesn't keep."
-  [[ $(remote_commits) == "$before" ]] || fail "it pushed"
-  [[ $(cat "$state/home/dot_config/app/plain") == shared && -z $(git -C "$state" status --porcelain) ]] ||
-    fail "the source changed: $(git -C "$state" status --porcelain)"
+  printf 'other\nmine\n' >"$HOME/.config/app/other"
+  local commits
+  commits=$(remote_commits)
+  run_tty e m m y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "$HOME/.config/app/plain holds only blank space, which chezmoi doesn't keep." "left undecided:"
+  assert_not_contains "$out" "stopped"
+  assert_one_commit_of home/dot_config/app/other "$commits"
+  [[ $(in_repo home/dot_config/app/other) == $'other\nmine' ]] || fail "the other source: $(in_repo home/dot_config/app/other)"
+  [[ $(in_repo home/dot_config/app/plain) == shared && -z $(git -C "$state" status --porcelain) ]] ||
+    fail "the blank file's source changed: $(git -C "$state" status --porcelain)"
+  [[ $(cat "$HOME/.config/app/plain") == "" && -s $HOME/.config/app/plain ]] || fail "this Mac's blank file changed"
+  run diff
+  assert_status 2
+  assert_contains "$out" "~/.config/app/plain"
+  assert_not_contains "$out" "~/.config/app/other"
 }
 
 test_share_edits_takes_only_the_chosen_file_in_an_exact_folder() {
@@ -296,8 +304,8 @@ test_share_edits_refuses_a_new_source_name_git_ignores() {
   local before
   before=$(remote_commits)
   run_tty m y -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "git ignores home/dot_config/app/executable_run, the name chezmoi gives its source now, so it would never be committed."
+  assert_status 0
+  assert_order "$out" "git ignores home/dot_config/app/executable_run, the name chezmoi gives its source now, so it would never be committed." "left undecided:"
   [[ $(remote_commits) == "$before" ]] || fail "it pushed"
   [[ $(cat "$state/home/dot_config/app/run") == "echo hi" && -z $(git -C "$state" status --porcelain --ignored) ]] ||
     fail "the source changed: $(git -C "$state" status --porcelain --ignored)"

@@ -307,8 +307,11 @@ func (c *Component) Adopt(_ component.Executor, w component.StateWriter, env *co
 			did, why := true, ""
 			if edit, edits := c.edits[d.Key]; d.Outcome.Repo == component.RepoRemove {
 				e := b.spelled(entryRef{word, name}, c.spellings[d.Compared.ID])
+				before := b.String()
 				if why = b.remove(e.word, e.name); why == "" && stillLists(b.String(), e) {
 					why = e.word + ` "` + e.name + `" is still listed another way, such as a second line, a loop or a file it reads`
+					// A refused item is written nothing of (component.Refusal).
+					b = parseBrewfile(before)
 				}
 			} else if edits {
 				did, why = b.edit(word, name, edit)

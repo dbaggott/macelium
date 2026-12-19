@@ -116,11 +116,10 @@ test_triage_macos_refuses_a_declaration_spanning_lines_and_offers_the_editor() {
   prefs com.example.mac '<key>speed</key><integer>5</integer>'
   export_author
   run_tty m y n -- "$tool" resolve
-  assert_status 1
+  assert_status 0
   assert_contains "$out" "Not adopted: com.example.mac speed: 5 → 2"
   assert_contains "$out" "macos.sh: line 1 declares com.example.mac speed over more than one line, so macelium won't edit it line by line."
-  assert_contains "$out" "Open $state/macos.sh in your editor to make the change yourself?"
-  assert_contains "$out" "stopped: nothing was committed"
+  assert_order "$out" "Open $state/macos.sh in your editor to make the change yourself?" "left undecided: com.example.mac speed: 5 → 2"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
 }
 

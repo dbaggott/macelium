@@ -196,7 +196,8 @@ func TestEachBrewfilesOwnNameOfAnEntryIsEdited(t *testing.T) {
 	}
 }
 
-// Removing an entry's line is refused when the Brewfile would still list it.
+// Removing an entry's line is refused when the Brewfile would still list it,
+// and then none of its lines is removed, while another entry is still added.
 func TestAdoptRefusesARemovalThatLeavesTheEntryListed(t *testing.T) {
 	for brewfile, refuses := range map[string]bool{
 		"brew \"jq\"\nbrew \"wget\"\n":                           false,
@@ -211,9 +212,13 @@ func TestAdoptRefusesARemovalThatLeavesTheEntryListed(t *testing.T) {
 		componenttest.Write(t, env.Brewfile, brewfile)
 		refused, err := New().(*Component).Adopt(nil, &writer{root: root}, env, []component.Decision{
 			componenttest.Decided(reconcile.Remove, component.Item{Kind: component.Missing, Key: "brew:formula:wget"}, nil, &component.Entry{}),
+			{Item: component.Item{Kind: component.Unlisted, Key: "brew:cask:firefox"}, Outcome: reconcile.Share},
 		})
 		if err != nil || (len(refused) == 1) != refuses {
 			t.Errorf("%q: refused %+v, %v", brewfile, refused, err)
+		}
+		if data, _ := os.ReadFile(env.Brewfile); refuses && string(data) != brewfile+"cask \"firefox\"\n" {
+			t.Errorf("%q: the Brewfile written %q", brewfile, data)
 		}
 	}
 }
