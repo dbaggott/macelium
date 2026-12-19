@@ -54,8 +54,8 @@ func splitUpgrades(decisions []component.Decision) (rest, upgrades []component.D
 }
 
 // cannotRestore returns the refusals of the components that can't carry out
-// one of decisions, those that restore an item or run an upgrade, on its
-// own, each with its decision.
+// one of decisions, those that restore an item, run an upgrade or take over
+// an app, on its own, each with its decision.
 func (s *Session) cannotRestore(decisions []component.Decision) []refusedDecision {
 	env := s.env()
 	var out []refusedDecision
@@ -64,7 +64,7 @@ func (s *Session) cannotRestore(decisions []component.Decision) []refusedDecisio
 		if !ok {
 			continue
 		}
-		mine := only(of(c, decisions), component.Decision.Restores)
+		mine := only(of(c, decisions), func(d component.Decision) bool { return d.Restores() || d.TakesOver() })
 		if len(mine) == 0 {
 			continue
 		}

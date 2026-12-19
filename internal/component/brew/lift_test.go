@@ -158,6 +158,39 @@ func TestCannotRestoreRefusesACaskTakeOverCannotLiftAndRestoreLiftsNone(t *testi
 	}
 }
 
+// An app installed by hand has no Brewfile line before Apply writes it, so
+// the check before the go-ahead lifts the line Apply will write, in the
+// Brewfile it goes to.
+func TestCannotRestoreLiftsTheLineApplyWritesForAnAppTakenOver(t *testing.T) {
+	const blocked = "if true\n  cask_args require_sha: true\nend\n"
+	for _, tt := range []struct {
+		name, shared, local string
+		outcome             component.Outcome
+		refused             string
+	}{
+		{"to state, cask_args on its own", "cask_args require_sha: true\n", "", reconcile.Share, ""},
+		{"to state, cask_args in a block", blocked, "", reconcile.Share, "Brewfile"},
+		{"to this Mac, cask_args in a block in state", blocked, "", reconcile.Local, ""},
+		{"to this Mac, cask_args in a block here", "", blocked, reconcile.Local, "Brewfile.local"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := ignoringEnv(t, "brew \"hello\"\n"+tt.shared, "")
+			componenttest.Write(t, LocalBrewfile(env.Home), tt.local)
+			c := New().(*Component)
+			c.keptOut = map[string]keptOut{}
+			c.takeOvers = map[string]takeOver{"brew:cask:arc": {"arc", []string{"/Applications/Arc.app"}}}
+			d := componenttest.Decided(tt.outcome, component.Item{Key: "brew:cask:arc", Kind: component.Unlisted}, &component.Entry{ByHand: true}, nil)
+			if !d.TakesOver() {
+				t.Fatal("does not take over")
+			}
+			refused := c.CannotRestore(env, []component.Decision{d})
+			if tt.refused == "" && len(refused) != 0 || tt.refused != "" && (len(refused) != 1 || filepath.Base(refused[0].Path) != tt.refused) {
+				t.Errorf("refused %+v", refused)
+			}
+		})
+	}
+}
+
 func TestSelfContainedTakesOnlyLiteralsAndOptions(t *testing.T) {
 	for line, want := range map[string]bool{
 		`brew "wget"`: true,

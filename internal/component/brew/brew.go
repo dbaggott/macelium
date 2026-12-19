@@ -1105,16 +1105,23 @@ var _ component.RestoreChecker = (*Component)(nil)
 // CannotRestore refuses each of decisions that brew bundle can't install or
 // upgrade alone, a cask TakeOver installs included: one macelium cannot tell
 // the Brewfile line of, or one a Brewfile lists in a form it can't lift out
-// (lift), such as in a loop or spanning lines. The file to edit is the one
-// that lists it so, Brewfile.local first, else the state repo's Brewfile.
+// (lift), such as in a loop or spanning lines, or with a cask_args line that
+// is. An app installed by hand that a decision lists is lifted with the line
+// Apply writes for it. The file to edit is the one that lists it so,
+// Brewfile.local first, else the state repo's Brewfile.
 func (c *Component) CannotRestore(env *component.Env, decisions []component.Decision) []component.Refusal {
 	items := c.restoring(decisions)
+	var adding []component.Decision
 	for _, d := range decisions {
-		if _, taken := c.takeOvers[d.Key]; taken && !d.Removes() {
+		_, taken := c.takeOvers[d.Key]
+		switch {
+		case taken && d.TakesOver():
+			adding = append(adding, d)
+		case taken && !d.Removes():
 			items = append(items, d.Item)
 		}
 	}
-	if len(items) == 0 {
+	if len(items) == 0 && len(adding) == 0 {
 		return nil
 	}
 	l, err := readListing(env)
@@ -1122,7 +1129,23 @@ func (c *Component) CannotRestore(env *component.Env, decisions []component.Deci
 		return nil
 	}
 	_, _, refused := l.lift(env, items)
-	return refused
+	if len(adding) == 0 {
+		return refused
+	}
+	listed := *l
+	added := make([]component.Item, len(adding))
+	for i, d := range adding {
+		added[i] = d.Item
+		word, name, _ := leaveEntry(d.Item)
+		line := "\n" + word + ` "` + name + `"` + "\n"
+		if d.Outcome.Mac == component.MacLocal {
+			listed.local += line
+		} else {
+			listed.shared += line
+		}
+	}
+	_, _, more := listed.lift(env, added)
+	return append(refused, more...)
 }
 
 // Ruby that can bring in entries a Brewfile's own lines do not show.
