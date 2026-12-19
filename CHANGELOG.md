@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.8.2 — 2026-12-19
+
+- When a Brewfile lists a formula with a service and this Mac doesn't have the formula, `resolve` asks about the formula alone, and `diff` reports it once. Installing the formula starts its service, and ignoring or removing it covers the service too.
+
 ## 3.8.1 — 2026-12-19
 
 - When Homebrew takes over an app you installed by hand, it now applies what the Brewfile says about the cask: its `args:`, the Brewfile's `cask_args`, `pin:` and `postinstall:`. A cask it can't install that way, such as one listed in a loop, is refused before the go-ahead.

@@ -1,1 +1,0 @@
-- When a Brewfile lists a formula with a service and this Mac doesn't have the formula, `resolve` asks about the formula alone, and `diff` reports it once. Installing the formula starts its service, and ignoring or removing it covers the service too.
