@@ -1,6 +1,8 @@
 package brew
 
 import (
+	"cmp"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,10 +19,10 @@ import (
 // brew bundle installs a missing cask with --adopt, which fails, and the
 // whole brew bundle with it, when this Mac has a different copy of the app.
 // So a missing cask whose app this Mac has, and which does not update
-// itself, is installed by a step of its own (TakeOver), and kept out of
-// every brew bundle (keptOut). So is an app this Mac has only in a form no
-// step may install over: another cask's, the App Store's, or, for an App
-// Store entry, any other copy.
+// itself, is installed by a brew bundle of its own over its Brewfile line
+// (TakeOver), and kept out of every other (keptOut). So is an app this Mac
+// has only in a form no step may install over: another cask's, the App
+// Store's, or, for an App Store entry, any other copy.
 
 // takeOver is such a cask, and the paths of its apps that this Mac has.
 type takeOver struct {
@@ -291,44 +293,57 @@ const differentApp = "is different from the one being installed"
 // replaces the app of an item that asked to, and has Homebrew adopt any
 // other's. It returns those it installed, and those Homebrew found to be
 // different from its own, each asking whether to replace its app or ignore it.
-func (c *Component) TakeOver(x component.Executor, items []component.Item) (installed, refused []component.Item) {
+func (c *Component) TakeOver(x component.Executor, env *component.Env, items []component.Item) (installed, refused []component.Item) {
+	var l *listing
 	for _, item := range items {
 		t, ok := c.takeOvers[item.Key]
 		if !ok {
 			continue
 		}
-		if item.Replace == "" {
-			ok, differs := c.installCask(x, "--adopt", t.cask)
-			if ok {
-				installed = append(installed, item)
+		if l == nil {
+			var err error
+			if l, err = readListing(env); err != nil {
+				x.FailedStep("brew bundle, taking over apps", err.Error())
+				return installed, refused
 			}
-			if differs {
-				askToReplace(&item, t.apps[0], "", "", false)
-				refused = append(refused, item)
-			}
+		}
+		replace := item.Replace != ""
+		if replace && !askToQuit(x, t.apps) {
 			continue
 		}
-		if !askToQuit(x, t.apps) {
-			continue
-		}
-		if ok, _ := c.installCask(x, "--force", t.cask); ok {
+		ok, differs := c.installCask(x, env, l, item, t.cask, replace)
+		if ok {
 			installed = append(installed, item)
+		}
+		if differs {
+			askToReplace(&item, t.apps[0], "", "", false)
+			refused = append(refused, item)
 		}
 	}
 	return installed, refused
 }
 
-// installCask installs a cask over its app with flag, and reports whether it
-// did, and whether Homebrew, asked to adopt the app, found it different from
-// its own. Any other failure is recorded as the cask's.
-func (c *Component) installCask(x component.Executor, flag, cask string) (ok, differs bool) {
-	argv := []string{"brew", "install", "--cask", flag, cask}
-	status, out := x.LoggedStepOutput(strings.Join(argv, " "), nil, argv...)
-	differs = status != 0 && flag == "--adopt" && strings.Contains(out, differentApp)
-	if status != 0 && !differs {
-		x.Failed(entryRef{"cask", cask}.label(), firstError(strings.Split(out, "\n"), "it failed to install"))
+// installCask has brew bundle install item, the cask named, over its app,
+// from its own Brewfile line (lift): replacing the app, or adopting it. It
+// reports whether it did, and whether Homebrew, asked to adopt the app, found
+// it different from its own. Any other failure is recorded as the cask's.
+func (c *Component) installCask(x component.Executor, env *component.Env, l *listing, item component.Item, cask string, replace bool) (ok, differs bool) {
+	shared, local, refusals := l.lift(env, []component.Item{item})
+	if len(refusals) > 0 {
+		x.FailedStep(strings.TrimSuffix(item.Summary, "."), refusals[0].Why)
+		return false, false
 	}
-	return status == 0, differs
+	// One Brewfile lists the item, so one of the two is its text.
+	b := bundleRun{step: "brew bundle, adopting the app of cask " + cask, text: cmp.Or(shared, local), refusal: differentApp}
+	if replace {
+		b = bundleRun{step: "brew bundle --force, replacing the app of cask " + cask, text: b.text, flags: []string{"--force"}}
+	}
+	skips, set := os.LookupEnv(caskSkip)
+	// Every other brew bundle keeps the cask out (keptOut).
+	os.Setenv(caskSkip, strings.Join(slices.DeleteFunc(strings.Fields(skips), func(n string) bool { return n == skipName(cask) }), " "))
+	defer restoreEnv(caskSkip, skips, set)
+	_, ok, differs = c.runBundle(x, b)
+	return ok, differs
 }
 
 // askToQuit asks to quit each of apps that is running, until none is, and

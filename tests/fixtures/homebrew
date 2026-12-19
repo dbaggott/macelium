@@ -4,8 +4,9 @@
 # $MACELIUM_HARNESS_APPLICATIONS. $HOMEBREW_CASKS is Homebrew's casks, a line each, its fields split by |: the
 # cask, its app, its version, "auto" when it updates itself, its description, its app's bundle ID, and other
 # members of its JSON. It records each call, and what a plain brew bundle was told to skip. With
-# $HOMEBREW_REFUSES holding one of a command's words, or a cask brew bundle would install, that fails, as Homebrew does on an app that is
-# different from its own when the word is --adopt. It knows a Brewfile's simple lines alone, and taps only
+# $HOMEBREW_REFUSES holding one of a command's words, or a cask brew bundle would install, or the --adopt or --force
+# it would install it with, that fails, as Homebrew does on an app that is different from its own when the word is
+# --adopt. It knows a Brewfile's simple lines alone, and taps only
 # when $HOMEBREW_MAC/taps, this Mac's, exists.
 echo "brew $*" >>"$STUB_LOG"
 touch "$HOMEBREW_MAC"/{formulae,services,casks,extensions}
@@ -13,7 +14,7 @@ refuses() {
   local word
   for word in "$@"; do
     if [[ " ${HOMEBREW_REFUSES:-} " == *" $word "* ]]; then
-      [[ " $* " != *" --adopt "* ]] || echo "Error: It seems the existing App is different from the one being installed." >&2
+      [[ $word != --adopt ]] || echo "Error: It seems the existing App is different from the one being installed." >&2
       echo "Error: brew $* was refused" >&2
       return 0
     fi
@@ -86,7 +87,9 @@ case "${1:-} ${2:-}" in
     done < <(entries)
     exit "$status"
     ;;
-  "bundle --file=-")
+  "bundle --file=-" | "bundle --force")
+    mode=--adopt
+    [[ $2 != --force ]] || mode=--force
     echo "skips casks: ${HOMEBREW_BUNDLE_CASK_SKIP:-}; App Store apps: ${HOMEBREW_BUNDLE_MAS_SKIP:-}" >>"$STUB_LOG"
     status=0
     while IFS='|' read -r word name id; do
@@ -98,7 +101,7 @@ case "${1:-} ${2:-}" in
           ;;
         cask)
           [[ " ${HOMEBREW_BUNDLE_CASK_SKIP:-} " == *" $name "* ]] || has casks "$name" || {
-            if refuses "$name"; then echo "Installing $name has failed!" && false; else install_cask --adopt "$name"; fi
+            ! refuses "$name" "$mode" && install_cask "$mode" "$name" || { echo "Installing $name has failed!" && false; }
           } || status=1
           ;;
         vscode) add extensions "$name" ;;
@@ -131,10 +134,6 @@ case "${1:-} ${2:-}" in
       json+="${json:+,}{\"token\": \"$token\", \"desc\": \"$desc\", \"version\": \"$version\", \"auto_updates\": $updates, \"installed\": $installed, $more}"
     done
     printf '{"formulae": [], "casks": [%s]}\n' "$json"
-    ;;
-  "install --cask")
-    ! refuses "$@" || exit 1
-    install_cask "$3" "$4"
     ;;
   "install mas")
     ! refuses "$@" || exit 1

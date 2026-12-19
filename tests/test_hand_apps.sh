@@ -141,7 +141,7 @@ test_hand_apps_added_to_all_macs_are_taken_over_once_published() {
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Add both to state, and let Homebrew manage them  m" "Let Homebrew manage both, on this Mac only  l" "Ignore both on this Mac  i" "Add to state" \
-    "==> brew install --cask --adopt example-app" "==> brew install --cask --adopt updates" "Changes applied"
+    "==> brew bundle, adopting the app of cask example-app" "==> brew bundle, adopting the app of cask updates" "Changes applied"
   [[ $(git -C "$sandbox/state.git" show HEAD:Brewfile) == $'brew "hello"\ncask "example-app"\ncask "updates"' ]] || fail "not published"
   assert_diff_clean
 }
@@ -151,8 +151,9 @@ test_hand_apps_added_to_this_mac_are_taken_over_and_stay_out_of_the_state_repo()
   hand_app "Example App" com.example.app 2.0
   run_tty l y -- "$tool" resolve
   assert_status 0
-  assert_contains "$STUB_LOG" "brew install --cask --adopt example-app"
-  assert_not_contains "$STUB_LOG" "skips casks:"
+  assert_contains "$out" "==> brew bundle, adopting the app of cask example-app"
+  assert_not_contains "$out" "==> brew bundle, the state repo's Brewfile"
+  assert_not_contains "$out" "==> brew bundle, this machine's Brewfile.local"
   [[ $(cat "$(local_brewfile)") == 'cask "example-app"' && $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "listed elsewhere"
   assert_diff_clean
 }
@@ -186,7 +187,7 @@ test_hand_apps_of_another_version_are_in_no_bulk_choice_and_ask_whether_to_repla
     "Keep your copy, and ignore on this Mac  i" "Skip for now  s" "── Ready to apply" "Add to state" "app Example App" "Replace with Homebrew's version" "app Example App"
   assert_not_contains "$out" "Ignore all"
   assert_not_contains "$out" "Remove from"
-  assert_contains "$STUB_LOG" "brew install --cask --force example-app"
+  assert_contains "$out" "==> brew bundle --force, replacing the app of cask example-app"
   assert_diff_clean
 }
 
@@ -383,7 +384,7 @@ test_hand_apps_matched_by_file_name_alone_are_in_no_bulk_choice() {
   assert_order "$out" "Apps you installed yourself (1)" "Add to state, and let Homebrew manage it  m" "app Unsure (cask unsure) (asked on its own)" \
     "Perhaps another app" "Add to state, and let Homebrew manage it  m" "── Ready to apply"
   assert_not_contains "$out" "Ignore all"
-  assert_contains "$STUB_LOG" "brew install --cask --adopt unsure"
+  assert_contains "$out" "==> brew bundle, adopting the app of cask unsure"
   assert_diff_clean
 }
 
@@ -428,7 +429,7 @@ test_hand_apps_a_failed_take_over_leaves_the_rest_to_run() {
   export HOMEBREW_REFUSES="--force"
   run_tty l l r y -- "$tool" resolve
   assert_status 1
-  assert_order "$STUB_LOG" "brew install --cask --force example-app" "brew install --cask --adopt second"
+  assert_order "$out" "==> brew bundle --force, replacing the app of cask example-app" "==> brew bundle, adopting the app of cask second"
   assert_contains "$out" "── Failed (1)"
 }
 

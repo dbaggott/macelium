@@ -9,15 +9,16 @@
 # it ("Formula <name> needs to be unlinked."), and without --no-upgrade $STUB_BREW_OUTDATED, an entry a line
 # named as in $STUB_BREW_MISSING, as having an upgrade; every other check finds nothing. `list --pinned
 # --formula` prints $STUB_BREW_PINNED, and `list --pinned --cask` $STUB_BREW_PINNED_CASKS. A plain `bundle
-# --file=<path>` or `bundle --file=-` prints $STUB_BREW_BUNDLE_OUTPUT, then fails when $STUB_BREW_BUNDLE_FAILS
-# is set. `upgrade --dry-run` prints $STUB_BREW_DRY_RUN, and fails when $STUB_BREW_DRY_RUN_FAILS is set; any
+# --file=<path>`, `bundle --file=-` or `bundle --force --file=-` prints $STUB_BREW_BUNDLE_OUTPUT, then fails
+# installing a cask it reads when $STUB_BREW_INSTALL_FAILS holds the cask, or --force for a `bundle --force` and
+# --adopt for any other, as `install` does, and fails when $STUB_BREW_BUNDLE_FAILS is set. `upgrade --dry-run` prints $STUB_BREW_DRY_RUN, and fails when $STUB_BREW_DRY_RUN_FAILS is set; any
 # other `upgrade` fails when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--cache`
 # prints $STUB_BREW_CACHE, and `bundle dump` prints $STUB_BREW_DUMP first. `update` fails when $STUB_BREW_UPDATE_FAILS
 # is set. `outdated <formula>` prints its JSON, listing the formula as outdated when $STUB_BREW_SELF_OUTDATED
 # holds its installed and newest versions, "<installed> <newest>", and then exits 1, as Homebrew does for a
 # named formula; pinned when $STUB_BREW_SELF_PINNED is set. It fails with no JSON when $STUB_BREW_OUTDATED_FAILS
 # is set. `outdated --json=v2` with no formula named prints $STUB_BREW_OUTDATED_VERSIONS as its JSON, a line each,
-# "<formula|cask> <name> <installed> <newest>", and exits 1 when it lists any. A plain `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP, $HOMEBREW_BUNDLE_CASK_SKIP and
+# "<formula|cask> <name> <installed> <newest>", and exits 1 when it lists any. A plain or --force `bundle --file=...` records $HOMEBREW_BUNDLE_BREW_SKIP, $HOMEBREW_BUNDLE_CASK_SKIP and
 # $HOMEBREW_BUNDLE_NO_UPGRADE when they are set. `info --cask --json=v2 <cask>...` prints the JSON of each cask
 # named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", --installed being named
 # for the installed casks', one of which can be named as "--installed=<cask>". $STUB_BREW_CASK_VERSIONS gives a
@@ -72,12 +73,11 @@ if [[ "$*" == "info --formula --json=v2 --installed" ]]; then
   printf '{"formulae": [%s], "casks": []}\n' "$formulae"
   exit 0
 fi
+input=''
 for arg in "$@"; do
   if [[ $arg == --file=- ]]; then
-    {
-      echo "==> brew $*"
-      cat
-    } >>"$STUB_BREW_STDIN"
+    input=$(cat)
+    printf '==> brew %s\n%s\n' "$*" "$input" >>"$STUB_BREW_STDIN"
   fi
 done
 case ${1:-} in
@@ -216,11 +216,20 @@ case ${1:-} in
         fi
         [[ -z $found ]] || exit 1
         ;;
-      --file=*)
+      --file=* | --force)
         [[ -n ${HOMEBREW_BUNDLE_BREW_SKIP:-} ]] && echo "HOMEBREW_BUNDLE_BREW_SKIP=$HOMEBREW_BUNDLE_BREW_SKIP" >>"$STUB_LOG"
         [[ -n ${HOMEBREW_BUNDLE_CASK_SKIP:-} ]] && echo "HOMEBREW_BUNDLE_CASK_SKIP=$HOMEBREW_BUNDLE_CASK_SKIP" >>"$STUB_LOG"
         [[ -n ${HOMEBREW_BUNDLE_NO_UPGRADE:-} ]] && echo "HOMEBREW_BUNDLE_NO_UPGRADE=$HOMEBREW_BUNDLE_NO_UPGRADE" >>"$STUB_LOG"
         [[ -n ${STUB_BREW_BUNDLE_OUTPUT:-} ]] && printf '%s\n' "$STUB_BREW_BUNDLE_OUTPUT"
+        mode=--adopt
+        [[ $2 != --force ]] || mode=--force
+        while IFS= read -r cask; do
+          if [[ " ${STUB_BREW_INSTALL_FAILS:-} " == *" $mode "* || " ${STUB_BREW_INSTALL_FAILS:-} " == *" $cask "* ]]; then
+            echo "Error: ${STUB_BREW_INSTALL_ERROR:-It seems the existing App is different from the one being installed.}" >&2
+            echo "Installing $cask has failed!" >&2
+            exit 1
+          fi
+        done < <(sed -nE 's/^cask "([^"]*)".*/\1/p' <<<"$input")
         if [[ -n ${STUB_BREW_BUNDLE_FAILS:-} ]]; then
           echo "Error: the bundle failed" >&2
           exit 1

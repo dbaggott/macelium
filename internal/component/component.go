@@ -446,7 +446,7 @@ type Restorer interface {
 // takes again when replacing the app is chosen. A step that fails stops
 // nothing.
 type TakerOver interface {
-	TakeOver(x Executor, items []Item) (installed, refused []Item)
+	TakeOver(x Executor, env *Env, items []Item) (installed, refused []Item)
 }
 
 // AppChanger is a component that can have Homebrew take over or replace
@@ -549,8 +549,8 @@ const (
 
 // RestoreChecker is a component that can't carry out some decisions on
 // their own, without changing what was not decided. CannotRestore returns a
-// refusal for each of decisions, those that restore an item or run an
-// upgrade, that it can't: Path is the file to edit so it could, relative to
+// refusal for each of decisions, those that restore an item, run an upgrade
+// or take over an app (Decision.TakesOver), that it can't: Path is the file to edit so it could, relative to
 // the checkout for a file of the state repo and absolute for this Mac's own,
 // or "" when no edit can.
 type RestoreChecker interface {

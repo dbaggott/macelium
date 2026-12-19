@@ -292,7 +292,7 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 						t.Fatalf("got %q\nwant %q", got, want)
 					}
 					x := &componenttest.Executor{Answer: true}
-					c.TakeOver(x, restore)
+					c.TakeOver(x, env, restore)
 					if err := c.Restore(x, env, restoring); err != nil {
 						t.Fatal(err)
 					}
@@ -498,7 +498,7 @@ func TestACaskBrewInfoCannotDescribeIsHeldBackBesideAnIgnoredCopy(t *testing.T) 
 				t.Errorf("%s=%q", caskSkip, os.Getenv(caskSkip))
 			}
 			x := &componenttest.Executor{}
-			c.TakeOver(x, []component.Item{item})
+			c.TakeOver(x, env, []component.Item{item})
 			if err := c.Restore(x, env, componenttest.Decide(reconcile.Follow, item)); err != nil || len(x.Warnings) > 0 {
 				t.Fatal(err, x.Warnings)
 			}
