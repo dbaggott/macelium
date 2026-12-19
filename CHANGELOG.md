@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.8.3 — 2026-12-19
+
+- `macelium resolve` no longer stops the whole run, losing every other decision, when it can't write one item to the state repo, such as a file of only blank space, a file whose new source name is taken or ignored by git, or an entry whose edit by hand you decline. That item is left undecided, named in the summary, and comes up again on the next run, while everything else you chose is still committed and applied.
+
 ## 3.8.2 — 2026-12-19
 
 - When a Brewfile lists a formula with a service and this Mac doesn't have the formula, `resolve` asks about the formula alone, and `diff` reports it once. Installing the formula starts its service, and ignoring or removing it covers the service too.
