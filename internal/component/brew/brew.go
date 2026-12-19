@@ -113,6 +113,9 @@ type Component struct {
 	// spellings are the names the Brewfiles list each entry by, by its ID.
 	spellings  map[string][]entryRef
 	appRecords map[string][]string
+	// reported are the entries the last Check's brew bundle check
+	// --no-upgrade reported, including those no item stands for.
+	reported map[string]bool
 }
 
 var (
@@ -173,6 +176,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
 	c.cs, c.onMac, c.covered, c.appRecords = nil, nil, nil, map[string][]string{}
+	c.reported = nil
 	recorded, err := ignored.Read(env.Home)
 	c.recorded = entriesOf(recorded)
 	if err != nil {
@@ -451,13 +455,20 @@ func readDeclarations(env *component.Env, l *listing) (declarations, error) {
 // --no-upgrade an installed package with a newer release counts as unmet.
 // check has no filter by entry type, so it covers every kind of entry a
 // Brewfile holds.
+//
+// An entry whose formula is not installed is one item, the formula's: brew
+// bundle check also reports its service as not started, which installing the
+// formula starts, and which can't run without it.
 func (c *Component) findMissing(env *component.Env, d declarations, brewfiles string) (items []component.Item, why string) {
 	out, status := bundle(brewfiles, "check", "--no-upgrade", "--verbose", "--file=-")
 	switch {
 	case status == 0:
 	case status == 1 && unmetEntry.MatchString(out):
+		lines := strings.Split(out, "\n")
+		c.reported = bundleEntries(lines)
 		src := newSources(env)
-		for _, line := range strings.Split(out, "\n") {
+		absent := map[string]bool{}
+		for _, line := range lines {
 			rest, ok := strings.CutPrefix(line, "→ ")
 			if !ok {
 				continue
@@ -477,11 +488,17 @@ func (c *Component) findMissing(env *component.Env, d declarations, brewfiles st
 				// What is declared of something this Mac has is how it needs to be.
 				if !needsInstall(m[2]) {
 					item.Declared = m[2]
+				} else if e.kind == "Formula" {
+					absent[e.name] = true
 				}
 				setSharedValue(env, d, &item)
 			}
 			items = append(items, item)
 		}
+		items = slices.DeleteFunc(items, func(item component.Item) bool {
+			service, ok := strings.CutPrefix(item.Key, "brew:service:")
+			return ok && absent[service]
+		})
 	default:
 		return nil, run.Failure("brew bundle check --no-upgrade", out, status)
 	}
@@ -667,8 +684,8 @@ func bundleEntries(lines []string) map[string]bool {
 
 // checkOutdated lists the upgrades brew bundle would make. Without
 // --no-upgrade, brew bundle check also reports an installed entry with a
-// newer release, so an entry it reports that checkMissing did not is one
-// brew bundle would upgrade. With HOMEBREW_BUNDLE_NO_UPGRADE set, check
+// newer release, so an entry it reports that findMissing's check did not is
+// one brew bundle would upgrade. With HOMEBREW_BUNDLE_NO_UPGRADE set, check
 // reads it as --no-upgrade and finds none, as brew bundle then upgrades
 // none.
 func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
@@ -679,15 +696,8 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 	out, status := bundle(brewfiles, "check", "--verbose", "--file=-")
 	var entries []string
 	if status == 1 && unmetEntry.MatchString(out) {
-		var unmet []component.Item
-		for _, item := range c.missing.Items {
-			if item.Kind == component.Missing {
-				unmet = append(unmet, item)
-			}
-		}
-		missing := bundleEntries(component.Summaries(unmet))
 		for entry := range bundleEntries(strings.Split(out, "\n")) {
-			if !missing[entry] && (!c.heldBack || !isSelf(entry)) {
+			if !c.reported[entry] && (!c.heldBack || !isSelf(entry)) {
 				entries = append(entries, entry)
 			}
 		}
