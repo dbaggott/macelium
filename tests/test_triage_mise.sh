@@ -76,10 +76,10 @@ test_triage_mise_refuses_all_macs_when_the_global_configs_source_is_a_template()
   local head
   head=$(git -C "$state" rev-parse HEAD)
   run_tty m y -- "$tool" resolve
-  assert_status 1
+  assert_status 0
   assert_contains "$out" "Not adopted: go 1.23 not installed"
-  assert_contains "$out" "$(shared_config)'s source $state/home/dot_config/mise/config.toml.tmpl is a template or a modify_ script, not a plain file."
-  assert_contains "$out" "stopped: nothing was committed"
+  assert_order "$out" "$(shared_config)'s source $state/home/dot_config/mise/config.toml.tmpl is a template or a modify_ script, not a plain file." \
+    "left undecided: go 1.23 not installed"
   assert_not_contains "$STUB_LOG" "unuse"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   [[ $(cat "$(shared_config)") == $'[tools]\ngo = "1.23"' ]] || fail "config.toml: $(cat "$(shared_config)")"
@@ -111,10 +111,9 @@ test_triage_mise_refuses_a_tool_its_source_does_not_request() {
   runtimes dot_config/mise/config.toml $'[tools]\nzig = "0.9"\n'
   printf '[tools]\ngo = "1.23"\n' >"$(shared_config)"
   run_tty m y -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "mise unuse found no request go in home/dot_config/mise/config.toml."
-  assert_contains "$out" "stopped: nothing was committed"
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_status 0
+  assert_order "$out" "mise unuse found no request go in home/dot_config/mise/config.toml." "left undecided:"
+  [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
 }
 
 test_triage_mise_leaves_both_configs_and_every_install_when_the_push_fails() {

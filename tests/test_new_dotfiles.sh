@@ -474,9 +474,9 @@ test_new_dotfiles_adds_nothing_chezmoi_is_told_to_ignore() {
   local before
   before=$(remote_commits)
   run_tty m y -- "$tool" resolve
-  assert_status 1
+  assert_status 0
   assert_not_contains "$out" "mise/config.toml"
-  assert_contains "$out" "the state repo's .chezmoiignore leaves it out"
+  assert_order "$out" "the state repo's .chezmoiignore leaves it out" "left undecided: ~/.zshrc"
   [[ $(remote_commits) == "$before" && ! -e $HOME/.zshrc.local && -z $(git -C "$state" status --porcelain) ]] || fail "it changed something"
 }
 
@@ -486,8 +486,8 @@ test_new_dotfiles_judges_an_ignored_folder_by_the_real_home_directory() {
   home_file .marker ''
   home_file .config/mise/config.toml $'[tools]\n'
   run_tty m y -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "the state repo's .chezmoiignore leaves it out"
+  assert_status 0
+  assert_order "$out" "the state repo's .chezmoiignore leaves it out" "left undecided:"
   [[ ! -e $state/home/dot_config ]] || fail "left: $(find "$state/home/dot_config")"
   rm "$HOME/.marker"
   run_tty m y y -- "$tool" resolve
@@ -553,8 +553,8 @@ test_new_dotfiles_adds_nothing_git_ignores() {
   local before
   before=$(remote_commits)
   run_tty m y -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "git ignores home/dot_zshrc, so it would never be committed"
+  assert_status 0
+  assert_order "$out" "git ignores home/dot_zshrc, so it would never be committed" "left undecided: ~/.zshrc"
   [[ $(remote_commits) == "$before" && ! -e $HOME/.zshrc.local && ! -e $state/home/dot_zshrc ]] || fail "it changed something"
 }
 

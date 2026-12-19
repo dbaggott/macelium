@@ -127,10 +127,10 @@ test_triage_brew_refuses_a_replaced_entry_inside_a_ruby_block_and_offers_the_edi
   export STUB_BREW_UNMET='Formula node needs to be unlinked.'
   export_author
   run_tty m y n -- "$tool" resolve
-  assert_status 1
+  assert_status 0
   assert_contains "$out" "Not adopted: Formula node needs to be unlinked."
   assert_contains "$out" "Brewfile: its line 2 is inside a Ruby block, so macelium won't edit it line by line."
-  assert_contains "$out" "Open $state/Brewfile in your editor to make the change yourself?"
+  assert_order "$out" "Open $state/Brewfile in your editor to make the change yourself?" "left undecided: Formula node needs to be unlinked."
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
   [[ $(cat "$(local_brewfile)") == 'brew "node", link: false' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
 }

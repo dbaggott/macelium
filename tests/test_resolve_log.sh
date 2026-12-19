@@ -39,20 +39,17 @@ test_resolve_log_records_each_choice_the_go_ahead_and_the_outcome() {
     "Written on this Mac only: $HOME/.config/macelium/Brewfile.local" "Outcome: Changes applied"
 }
 
-test_resolve_log_records_an_editor_offer_and_the_stop_with_no_restore_after_them() {
+test_resolve_log_records_an_editor_offer_and_the_item_left_undecided() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
-  export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
-  run_tty r m y n -- "$tool" resolve
-  assert_status 1
+  run_tty m y n -- "$tool" resolve
+  assert_status 0
   local log
   log=$(resolve_log)
   assert_order "$log" "state repo remove, this Mac follow the repo: brew brew:formula:wget" "Go ahead? yes" \
     'Not adopted: brew brew:formula:wget — Brewfile: its line 2 does not hold the whole entry' \
     "Open $state/Brewfile in your editor to make the change yourself? no" \
-    "Stopped: nothing was committed"
-  sed -n '/Go ahead? yes/,$p' "$log" >"$sandbox/after"
-  assert_not_contains "$sandbox/after" "==> "
+    "Left undecided: brew brew:formula:wget"
 }
 
 test_resolve_log_records_the_decisions_and_a_declined_go_ahead() {
@@ -92,11 +89,11 @@ test_resolve_log_never_holds_a_settings_values() {
   # Kept for all Macs, which the declaration spanning lines refuses; the
   # editor is declined.
   run_tty m y n -- "$tool" resolve
-  assert_status 1
+  assert_status 0
   assert_contains "$out" "currentQZX"
   local log
   log=$(resolve_log)
-  assert_order "$log" "state repo this Mac's version, this Mac follow the repo: macos " "Go ahead? yes" "Not adopted: macos " "Stopped: nothing was committed"
+  assert_order "$log" "state repo this Mac's version, this Mac follow the repo: macos " "Go ahead? yes" "Not adopted: macos " "Left undecided: macos "
   assert_not_contains "$log" "currentQZX"
   assert_not_contains "$log" "declaredQZX"
 }

@@ -191,9 +191,8 @@ test_triage_commits_nothing_when_the_editor_is_declined_for_a_refused_entry() {
   local before
   before=$(remote_commits)
   run_tty m y n -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "Brewfile: its line 3 is inside a Ruby block"
-  assert_contains "$out" "stopped: nothing was committed"
+  assert_status 0
+  assert_order "$out" "Brewfile: its line 3 is inside a Ruby block" "left undecided:"
   [[ $(remote_commits) == "$before" ]] || fail "it pushed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
 }
@@ -534,15 +533,15 @@ test_triage_offers_the_editor_on_adopting_a_missing_entry_that_spans_lines_befor
   [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%B HEAD) == *"brew:formula:wget"* ]] || fail "the commit does not name it"
 }
 
-test_triage_stops_with_no_restore_when_the_editor_is_declined_for_an_adopted_entry() {
+test_triage_leaves_an_adopted_entry_undecided_and_updates_the_rest_when_its_editor_is_declined() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "wget",\n  args: ["x"]\n'
   export STUB_BREW_MISSING='Formula wget'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty r m y n -- "$tool" resolve
-  assert_status 1
-  assert_order "$out" "Not adopted: Formula wget needs to be installed" "stopped: nothing was committed"
+  assert_status 0
+  assert_order "$out" "Not adopted: Formula wget needs to be installed" "left undecided: Formula wget needs to be installed"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
-  assert_not_contains "$STUB_LOG" "chezmoi apply"
+  assert_contains "$STUB_LOG" "chezmoi apply"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
 }
 
@@ -572,19 +571,21 @@ test_triage_edits_brewfile_local_directly_for_an_entry_adopted_for_this_mac_only
   assert_contains "$out" "Written on this Mac only: $(own_file Brewfile.local)"
 }
 
-test_triage_leaves_brewfile_local_alone_when_the_state_repos_edit_is_declined() {
+test_triage_saves_this_macs_edit_by_hand_when_the_state_repos_edit_is_declined() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\nbrew "htop",\n  args: ["x"]\n'
   mkdir -p "$HOME/.config/macelium"
   printf 'brew "wget",\n  args: ["x"]\nbrew "jq"\n' >"$(own_file Brewfile.local)"
   export STUB_BREW_MISSING=$'Formula wget\nFormula htop'
   editor_writes $'brew "jq"\n'
-  # htop for all Macs, its editor declined; wget for this Mac only.
-  run_tty m l y n -- "$tool" resolve
-  assert_status 1
-  assert_contains "$out" "Nothing on this Mac was changed."
-  [[ $(cat "$(own_file Brewfile.local)") == $'brew "wget",\n  args: ["x"]\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(own_file Brewfile.local)")"
+  # htop for all Macs, its editor declined; wget for this Mac only, its
+  # editor taken.
+  run_tty m l y n y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Not adopted: Formula htop needs to be installed." "left undecided: Formula htop needs to be installed." \
+    "Not removed: Formula wget needs to be installed."
+  assert_not_contains "$out" "left undecided: Formula wget"
+  [[ $(cat "$(own_file Brewfile.local)") == 'brew "jq"' ]] || fail "Brewfile.local: $(cat "$(own_file Brewfile.local)")"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
-  assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
 
 test_triage_does_not_offer_to_ignore_a_shared_entry_that_cannot_be_left_out() {
