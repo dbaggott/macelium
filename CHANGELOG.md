@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.8.1 — 2026-12-19
+
+- When Homebrew takes over an app you installed by hand, it now applies what the Brewfile says about the cask: its `args:`, the Brewfile's `cask_args`, `pin:` and `postinstall:`. A cask it can't install that way, such as one listed in a loop, is refused before the go-ahead.
+
 ## 3.8.0 — 2026-12-18
 
 - A dotfile folder that is a symlink, such as a `~/.config/nvim` that GNU Stow linked whole, can now be adopted: `resolve` asks about the folder first, then replaces the link with a real folder holding a copy of everything it led to, and asks about the files in it in the same run. Before, a new file inside one couldn't be added, a catalog pattern found nothing in it, and updating a file there left the folder with only that file. The folder can also be ignored on this Mac, with everything in it, which raises this Mac's contract to 3.
