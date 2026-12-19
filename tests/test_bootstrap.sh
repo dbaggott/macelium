@@ -663,7 +663,7 @@ test_bootstrap_promises_no_drift_check_it_did_not_start() {
 
 test_setup_offers_the_self_upgrade_once_and_kept_back_still_runs_its_own_line() {
   make_outdated_self_listed
-  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello' STUB_BREW_UNMET='Service macelium needs to be started.'
+  export STUB_BREW_OUTDATED=$'Formula dbaggott/tap/macelium\nFormula hello' STUB_BREW_UNMET='Service dbaggott/tap/macelium needs to be started.'
   chezmoi_config "$state"
   run_tty p --after "Set it up again from there" '' --after "── Homebrew ─" r u y -- "$tool" setup
   assert_status 0

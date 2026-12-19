@@ -3,6 +3,7 @@ package brew
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
@@ -101,6 +102,60 @@ esac`)
 		case w.shared != "" && (item.InsteadOf == nil || item.InsteadOf.Shared != w.shared || item.InsteadOf.Source != env.Brewfile || !item.Local):
 			t.Errorf("%s: instead of %+v, local %v", item.Key, item.InsteadOf, item.Local)
 		}
+	}
+}
+
+// A service is its formula's when the formula is not installed: installing
+// the formula starts it, and dropping the formula's entry drops it too.
+func TestAServiceFollowsItsAbsentFormula(t *testing.T) {
+	for _, tc := range []struct {
+		name, brewfile, unmet string
+		want                  []string
+	}{
+		{"a core formula", "brew \"ollama\", restart_service: :changed\n",
+			"Formula ollama needs to be installed.\nService ollama needs to be started.",
+			[]string{"brew:formula:ollama"}},
+		{"a tap's formula", "brew \"me/tap/tool\", restart_service: :always\n",
+			"Formula me/tap/tool needs to be installed.\nService me/tap/tool needs to be started.",
+			[]string{"brew:formula:me/tap/tool"}},
+		{"an installed formula", "brew \"pg\", restart_service: true\n",
+			"Service pg needs to be started.",
+			[]string{"brew:service:pg"}},
+		{"a formula to link", "brew \"pg\", restart_service: true\n",
+			"Formula pg needs to be linked.\nService pg needs to be started.",
+			[]string{"brew:formula:pg", "brew:service:pg"}},
+		{"a formula to unlink", "brew \"pg\", link: false, restart_service: true\n",
+			"Formula pg needs to be unlinked.\nService pg needs to be started.",
+			[]string{"brew:formula:pg", "brew:service:pg"}},
+		{"another formula's service", "brew \"me/tap/foo\"\nbrew \"foo\", restart_service: true\n",
+			"Formula me/tap/foo needs to be installed.\nService foo needs to be started.",
+			[]string{"brew:formula:me/tap/foo", "brew:service:foo"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Both runs of brew bundle check, with and without --no-upgrade,
+			// report the same lines.
+			componenttest.Stub(t, "brew", readsBrewfile+`
+case "$1 $2" in
+"bundle check") printf '→ %s\n' "$UNMET" | sed '2,$s/^/→ /'; exit 1 ;;
+esac`)
+			t.Setenv("UNMET", tc.unmet)
+			home := t.TempDir()
+			env := &component.Env{Home: home, Repo: home, Brewfile: filepath.Join(home, "Brewfile"), Unattended: true}
+			componenttest.Write(t, env.Brewfile, tc.brewfile)
+			c := New().(*Component)
+			c.Check(env, true)
+			var got []string
+			for _, item := range componenttest.Items(c) {
+				if item.Kind == component.Outdated {
+					t.Errorf("an upgrade: %+v", item)
+				}
+				got = append(got, item.Key)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("items %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

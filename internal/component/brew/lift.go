@@ -61,10 +61,7 @@ func (f *liftFile) mentions(e entryRef) bool {
 
 // take takes the entry's line, and those it needs, or returns why it can't.
 func (f *liftFile) take(e entryRef, files []*liftFile) string {
-	i := f.own(func(listed entryRef) bool { return e.skippedAs(listed) || e.same(listed) })
-	if i < 0 {
-		i = f.own(func(listed entryRef) bool { return lists(e, listed) })
-	}
+	i := f.own(func(listed entryRef) bool { return lists(e, listed) })
 	if i < 0 {
 		return e.word + ` "` + e.name + `" is not on a line of its own in ` + f.path + ", which it needs to be installed or upgraded alone"
 	}
@@ -163,14 +160,9 @@ func (f *liftFile) text() string {
 }
 
 // lists reports whether a line listing listed lists e, as a restore names
-// it: as the item's key, or as brew bundle check does, which names a tap's
-// formula's service by its short name.
+// it.
 func lists(e, listed entryRef) bool {
-	if e.skippedAs(listed) || e.same(listed) {
-		return true
-	}
-	name := listed.canonical()
-	return e.word == listed.word && e.word == "brew" && !strings.Contains(e.name, "/") && name[strings.LastIndex(name, "/")+1:] == strings.ToLower(e.name)
+	return e.skippedAs(listed) || e.same(listed)
 }
 
 // tapNamed returns the tap a formula or a cask is named with, canonical, or
