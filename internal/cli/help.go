@@ -210,7 +210,7 @@ Options:
   -h, --help  Show this help
 `,
 	"config catalog": `List the files macelium looks for, to offer those the state repo lacks:
-the ones you added, and the default ones.
+the default ones, and the ones you added.
 
   macelium config catalog add <path>      Add a file to the catalog, and stop
                                           ignoring it on this Mac

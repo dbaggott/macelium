@@ -57,6 +57,11 @@ ignore() {
   printf 'file:%s\n' "$@" >"$(record)"
 }
 
+# What config catalog says about the catalog, after the files, and the hint on
+# a Mac that has a state repo.
+catalog_intro=$'The catalog above tells macelium what to look for during diff and resolve.\nEntries can be exact paths, glob patterns (~/.zsh/**), or exclusions (!~/.zsh/*.local.zsh).\nRules are read top to bottom—if multiple lines match a file, the last one wins.'
+catalog_explanation=$catalog_intro$'\nTo add an entry, or remove one you\'ve added:\n  macelium config catalog add|remove'
+
 assert_ignored() { grep -q "^file:$1" "$(record)" || fail "~/$1 is not ignored"; }
 assert_not_ignored() { ! grep -q "^file:$1" "$(record)" || fail "~/$1 is ignored"; }
 
@@ -65,16 +70,20 @@ assert_diff_is_clean() {
   assert_status 0
 }
 
-test_catalog_lists_the_users_files_then_the_default_ones() {
+test_catalog_lists_the_default_files_then_the_users_then_the_catalog() {
   catalog_mac
   run config catalog
   assert_status 0
-  [[ $(head -n 7 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve: files, patterns such as ~/.zsh/**, and exclusions such as\n!~/.zsh/*.local.zsh. Of the lines that match a file, the last decides.\nAdd to it, or remove what you added, with:\n  macelium config catalog add|remove <path or pattern>\n\nDefault:' ]] || fail "it does not start at the default files"
-  assert_order "$out" "  Bash                 ~/.bashrc, ~/.bash_profile" "  Ghostty   "
+  [[ $(head -n 1 "$out") == "Default:" && $(tail -n 6 "$out") == $'\n'"$catalog_explanation" ]] ||
+    fail "it does not start at the default files and end with what the catalog is"
+  assert_order "$out" "Default:" "  Bash                 ~/.bashrc, ~/.bash_profile" "  Ghostty   " "The catalog above"
+  assert_not_contains "$out" "Added by you:"
   from_repo .macelium-catalog $'# c\n\nadded ~/bin/backup.sh\nremoved ~/.gone\nadded ~/.zshrc\n'
   run config catalog
   assert_status 0
-  [[ $(head -n 10 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve: files, patterns such as ~/.zsh/**, and exclusions such as\n!~/.zsh/*.local.zsh. Of the lines that match a file, the last decides.\nAdd to it, or remove what you added, with:\n  macelium config catalog add|remove <path or pattern>\n\nAdded by you:\n  ~/bin/backup.sh\n\nDefault:' ]] || fail "the user's files"
+  [[ $(head -n 1 "$out") == "Default:" && $(tail -n 9 "$out") == $'\nAdded by you:\n  ~/bin/backup.sh\n\n'"$catalog_explanation" ]] ||
+    fail "the user's files are not between the defaults and what the catalog is"
+  assert_order "$out" "Default:" "  Bash                 ~/.bashrc, ~/.bash_profile" "  Ghostty   " "Added by you:" "  ~/bin/backup.sh" "The catalog above"
   run config
   assert_status 0
   assert_contains "$out" $'What macelium tracks\n  catalog   1 added in state\n  ignored   0 on this Mac\n\n  Show or change   macelium config catalog|ignored\n'
@@ -345,7 +354,8 @@ test_catalog_without_a_state_repo() {
   assert_not_contains "$out" "catalog"
   run config catalog
   assert_status 0
-  [[ $(head -n 5 "$out") == $'The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve: files, patterns such as ~/.zsh/**, and exclusions such as\n!~/.zsh/*.local.zsh. Of the lines that match a file, the last decides.\n\nDefault:' ]] || fail "it does not start at the default files"
+  [[ $(head -n 1 "$out") == "Default:" && $(tail -n 4 "$out") == $'\n'"$catalog_intro" ]] || fail "it does not start at the default files and end with what the catalog is"
+  assert_not_contains "$out" "macelium config catalog add|remove"
   local change
   for change in add remove; do
     run config catalog "$change" "~/.foo"
