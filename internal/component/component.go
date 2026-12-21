@@ -457,6 +457,13 @@ type AppChanger interface {
 	ChangesApps(item Item) []string
 }
 
+// PasswordAsker is a component whose restore of some items asks for the
+// user's password. AsksPassword returns the items of decisions known to, which
+// Restore installs before the rest.
+type PasswordAsker interface {
+	AsksPassword(decisions []Decision) []Item
+}
+
 // Recorder is a component with records on this Mac of what may differ from
 // the state repo. Record brings them in line with decisions, whose state repo
 // changes are published: MacFollow leaves no exception, MacLocal one with what

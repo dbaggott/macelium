@@ -19,6 +19,9 @@ const SudoPrompt = "Password:"
 
 const waitingHint = "  ... waiting for input above (likely a password): type it and press Return"
 
+// bell has the terminal call for attention, in whatever way it does.
+const bell = "\a"
+
 // Downloads follows the downloads in progress in Homebrew's cache across a
 // logged step's ticks: each one's size, and the tick it last grew at.
 type Downloads struct {
@@ -286,7 +289,11 @@ func (v *StepView) doTick() {
 			if v.OnTTY {
 				fmt.Fprint(v.Out, "\n")
 			}
-			fmt.Fprintln(v.Out, waitingHint)
+			hint := waitingHint
+			if v.OnTTY {
+				hint += bell
+			}
+			fmt.Fprintln(v.Out, hint)
 			v.hinted = v.waiting
 			v.drawn = false
 		}

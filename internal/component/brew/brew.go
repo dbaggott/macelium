@@ -116,6 +116,9 @@ type Component struct {
 	// reported are the entries the last Check's brew bundle check
 	// --no-upgrade reported, including those no item stands for.
 	reported map[string]bool
+	// described is what brew info said of each cask describe looked up, by
+	// the name a Brewfile gives it, the zero cask when it could not say.
+	described map[string]cask
 }
 
 var (
@@ -176,7 +179,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
 	c.cs, c.onMac, c.covered, c.appRecords = nil, nil, nil, map[string][]string{}
-	c.reported = nil
+	c.reported, c.described = nil, map[string]cask{}
 	recorded, err := ignored.Read(env.Home)
 	c.recorded = entriesOf(recorded)
 	if err != nil {
@@ -721,7 +724,7 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 				casks = append(casks, e.name)
 			}
 		}
-		running = runningCasks(casks)
+		running = runningCasks(c.describe(casks))
 	}
 	for i, text := range entries {
 		e := checkEntry(text)
@@ -747,22 +750,18 @@ func (c *Component) checkOutdated(env *component.Env, brewfiles string) {
 	c.outdated.Keep(nil, jobs, shown)
 }
 
-// runningCasks returns which of the casks named have an app running, as
-// brew info names its apps. A cask brew info names no app of does not, nor
-// does any when brew info fails.
-func runningCasks(casks []string) map[string]bool {
-	if len(casks) == 0 {
-		return nil
-	}
-	infos, _ := caskInfo(casks...)
+// runningCasks returns which of the casks in infos, by name, have an app
+// running, as brew info names its apps. A cask brew info names no app of does
+// not.
+func runningCasks(infos map[string]cask) map[string]bool {
 	var bundles []string
 	for _, c := range infos {
 		bundles = append(bundles, c.bundles()...)
 	}
 	apps := runningApps(bundles)
 	running := map[string]bool{}
-	for _, c := range infos {
-		running[c.Token] = slices.ContainsFunc(c.bundles(), func(bundle string) bool { return apps[bundle] })
+	for name, c := range infos {
+		running[name] = slices.ContainsFunc(c.bundles(), func(bundle string) bool { return apps[bundle] })
 	}
 	return running
 }
@@ -1032,15 +1031,34 @@ func firstError(lines []string, none string) string {
 	return none
 }
 
-// install runs brew bundle over each Brewfile that lists any of items, on
-// stdin, the state repo's then the local one, each a logged step of its own,
-// over the lines that restore those items alone (lift). An item it can't lift
-// out fails. It returns the entries that failed, and whether nothing did.
+// install installs items, those that ask for a password first (needsPassword),
+// so the question comes early and the rest needs no one there. It returns the
+// entries that failed, and whether nothing did.
 func (c *Component) install(x component.Executor, env *component.Env, items []component.Item) (failed []entryRef, ok bool) {
+	asking := c.needsPassword(items)
+	failed, ok = c.installTogether(x, env, asking, " (may ask for your password)")
+	rest := slices.DeleteFunc(slices.Clone(items), func(item component.Item) bool {
+		if slices.ContainsFunc(asking, func(a component.Item) bool { return a.Key == item.Key }) {
+			return true
+		}
+		// The first run may have tried a line these need too, such as mas's.
+		word, name, known := leaveEntry(item)
+		return known && slices.ContainsFunc(failed, entryRef{word, name}.skippedAs)
+	})
+	restFailed, restOK := c.installTogether(x, env, rest, "")
+	return append(failed, restFailed...), ok && restOK
+}
+
+// installTogether runs brew bundle over each Brewfile that lists any of items,
+// on stdin, the state repo's then the local one, each a logged step of its own
+// whose name ends in note, over the lines that restore those items alone
+// (lift). An item it can't lift out fails. It returns the entries that failed,
+// and whether nothing did.
+func (c *Component) installTogether(x component.Executor, env *component.Env, items []component.Item, note string) (failed []entryRef, ok bool) {
 	if len(items) == 0 || !paths.Exists(env.Brewfile) {
 		return nil, true
 	}
-	const sharedStep = "brew bundle, the state repo's Brewfile"
+	sharedStep := "brew bundle, the state repo's Brewfile" + note
 	l, err := readListing(env)
 	if err != nil {
 		x.FailedStep(sharedStep, err.Error())
@@ -1055,7 +1073,7 @@ func (c *Component) install(x component.Executor, env *component.Env, items []co
 		}
 		ok = false
 	}
-	for _, step := range []struct{ name, text string }{{sharedStep, shared}, {"brew bundle, this machine's Brewfile.local", local}} {
+	for _, step := range []struct{ name, text string }{{sharedStep, shared}, {"brew bundle, this machine's Brewfile.local" + note, local}} {
 		if step.text == "" {
 			continue
 		}

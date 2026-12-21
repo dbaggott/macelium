@@ -1369,6 +1369,26 @@ func (s *Session) printReady(decisions []component.Decision) {
 	}
 }
 
+// printPasswordNote says which of decisions will ask for the password, and
+// that they run first.
+func (s *Session) printPasswordNote(decisions []component.Decision) {
+	for _, c := range s.components {
+		p, ok := c.(component.PasswordAsker)
+		if !ok {
+			continue
+		}
+		asking := p.AsksPassword(only(of(c, decisions), component.Decision.Restores))
+		if len(asking) == 0 {
+			continue
+		}
+		s.println("  Homebrew may ask for your password for these, so they go before its other installs and upgrades:")
+		_, cols := term.Size()
+		for _, line := range wrapNames(upgradeNames(asking), cols-5) {
+			s.println("    " + line)
+		}
+	}
+}
+
 // readyUpgrades returns the upgrades among decisions that run, with those
 // held back that run anyway, and, when any runs, the rest, held back.
 func readyUpgrades(decisions []component.Decision) (upgrades, held []component.Decision) {

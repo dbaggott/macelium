@@ -22,7 +22,7 @@
 # $HOMEBREW_BUNDLE_NO_UPGRADE when they are set. `info --cask --json=v2 <cask>...` prints the JSON of each cask
 # named that $STUB_BREW_CASK_APPS gives an app, a line each, "<cask> <app bundle>", --installed being named
 # for the installed casks', one of which can be named as "--installed=<cask>". $STUB_BREW_CASK_VERSIONS gives a
-# cask's version, and that it updates itself, a line each, "<cask> <version> [auto_updates]". `install` fails
+# cask's version, and that it updates itself, a line each, "<cask> <version> [auto_updates]". It also describes each cask named that $STUB_BREW_CASK_PKGS holds, as one that installs a .pkg. `install` fails
 # when $STUB_BREW_INSTALL_FAILS holds one of its arguments, with $STUB_BREW_INSTALL_ERROR when that is set. `info --formula <formula>...` and `info --cask <cask>...` without --json print each package in Homebrew's plain form, with the caveats $STUB_BREW_CAVEATS gives it, a line each, "<name> <caveats>". `info` fails, calling the cask unavailable, when $STUB_BREW_INFO_FAILS is set, and
 # with $STUB_BREW_INFO_ERROR when that is; only `info --installed` fails, with $STUB_BREW_INFO_INSTALLED_ERROR,
 # when that is. `bundle dump --vscode` lists $STUB_BREW_EXTENSIONS, an extension a
@@ -130,6 +130,9 @@ case ${1:-} in
         json=$(printf '{"token": "%s", "version": "'"$version"'", "auto_updates": '"${auto_updates:-null}"', "artifacts": [{"uninstall": [{"quit": "x"}]}, {"app": ["%s"], "target": "/Applications/%s"}]}' "$token" "$app" "$app")
         casks+=${casks:+,}$json
       done <<<"${STUB_BREW_CASK_APPS:-}"
+      if [[ " ${STUB_BREW_CASK_PKGS:-} " == *" $cask "* ]]; then
+        casks+=${casks:+,}$(printf '{"token": "%s", "version": "1", "artifacts": [{"pkg": ["%s.pkg"]}]}' "$cask" "$cask")
+      fi
     done
     printf '{"formulae": [], "casks": [%s]}\n' "$casks"
     ;;
