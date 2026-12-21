@@ -140,8 +140,7 @@ type Item struct {
 	// Question does.
 	Replace, AddedQuestion string
 	// Pattern is the catalog pattern, as shown, that took in a file the state
-	// repo lacks, or "". resolve asks about a pattern's files together, and can
-	// ignore the pattern itself.
+	// repo lacks, or "". resolve asks about a pattern's files together.
 	Pattern string
 	// FollowLabel and SkipLabel are the item's own words for giving this Mac
 	// the declared version and for skipping it, or "".

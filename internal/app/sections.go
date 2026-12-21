@@ -12,7 +12,6 @@ import (
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/gitdiff"
-	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
@@ -398,8 +397,12 @@ func (r *Run) decideSection(sec section) ([]component.Decision, bool) {
 		}
 	}
 	for _, items := range sec.byPattern() {
-		r.printPatternGroup(items)
-		d, ok := r.askPattern(items)
+		if len(items) == 1 {
+			r.printPatternHead(items)
+		} else {
+			r.printPatternGroup(items)
+		}
+		d, ok := r.askGroup(reconcile.Matched, items)
 		if !ok {
 			return nil, false
 		}
@@ -438,78 +441,19 @@ func (sec section) byPattern() [][]component.Item {
 	return groups
 }
 
+// printPatternHead prints the heading of the files a catalog pattern took in,
+// after a blank line.
+func (s *Session) printPatternHead(items []component.Item) {
+	heading := fmt.Sprintf("New files %s matches (%d)", items[0].Pattern, len(items))
+	s.println("\n" + s.ui().Strong(heading))
+}
+
 // printPatternGroup prints the heading of the files a catalog pattern took
 // in, and the files.
 func (r *Run) printPatternGroup(items []component.Item) {
-	heading := fmt.Sprintf("New files %s matches (%d)", items[0].Pattern, len(items))
-	r.println("\n" + r.ui().Strong(heading))
+	r.printPatternHead(items)
 	r.printNumbered(items, r.listLine)
 	r.printGroupLinkNote(items)
-}
-
-// askPattern asks for one answer for the files a catalog pattern took in: to
-// add them, to ignore the pattern on this Mac, which takes in every file it
-// matches, shared ones and later ones too, to decide each, or to skip them all.
-func (r *Run) askPattern(items []component.Item) ([]component.Decision, bool) {
-	pattern := items[0].Pattern
-	// A file with lines that look like secrets, or a question once added, is
-	// asked about on its own.
-	adding := func(item component.Item) (component.Decision, bool) {
-		d, ok := reconcile.Covers(item, 'm')
-		return d, ok && len(item.Secrets) == 0 && item.AddedQuestion == ""
-	}
-	menu := term.Menu{Default: term.NoDefault}
-	split := r.split(items, func(item component.Item) bool { _, ok := adding(item); return ok })
-	if len(split.Covered) > 0 {
-		label := split.Label(labelWidth(), func(what string, _ int) string { return "Add " + what + " to " + r.stateRepoName() })
-		menu.Choices = append(menu.Choices, r.choice(label, 'm'))
-	}
-	if slices.ContainsFunc(items, func(item component.Item) bool { _, ok := reconcile.Pick(item, 'i'); return ok }) {
-		menu.Choices = append(menu.Choices, r.choice("Ignore all "+pattern+" matches on this Mac, shared ones too", 'i'))
-	}
-	if len(items) > 1 {
-		menu.Choices = append(menu.Choices, decideEach)
-	}
-	menu.Choices = append(menu.Choices, term.Choice{Label: "Skip for now", Key: 's'})
-	i, ok := r.pickOrStop(menu)
-	if !ok {
-		return nil, false
-	}
-	var decisions []component.Decision
-	var rest []component.Item
-	switch key := menu.Choices[i].Key; key {
-	case decideEach.Key:
-		return r.askEach(items)
-	case 'i':
-		record := ignored.Pattern(strings.TrimPrefix(pattern, "~/"))
-		for _, item := range items {
-			d, ok := reconcile.Pick(item, 'i')
-			if !ok {
-				decisions = append(decisions, component.Decision{Item: item})
-				continue
-			}
-			compared, mac := *d.Compared, *d.Compared.Mac
-			mac.Ignore = record
-			compared.Mac = &mac
-			d.Compared = &compared
-			decisions = append(decisions, d)
-		}
-		return decisions, true
-	case 'm':
-		for _, item := range items {
-			if d, ok := adding(item); ok {
-				decisions = append(decisions, d)
-			} else {
-				rest = append(rest, item)
-			}
-		}
-	default:
-		for _, item := range items {
-			decisions = append(decisions, component.Decision{Item: item})
-		}
-	}
-	d, ok := r.askEach(rest)
-	return append(decisions, d...), ok
 }
 
 // split splits items, a group's, into those an answer covers and the rest,
