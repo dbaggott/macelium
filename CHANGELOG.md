@@ -17,6 +17,14 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.9.0 — 2026-12-21
+
+- `resolve` and `setup` install and upgrade the Homebrew packages known to need
+  your password before the others: App Store apps, and casks that use `sudo` to
+  install, as one with a `.pkg` does, or to remove their old version. The
+  summary before "Go ahead?" names them. The terminal's bell rings when a
+  password prompt is left waiting.
+
 ## 3.8.4 — 2026-12-21
 
 - `macelium config catalog` now lists the default files first, then the files you added, then what the catalog is, so the list is visible without scrolling. The explanation at the end says entries are read top to bottom and the last match wins, and shows `macelium config catalog add|remove <path or pattern>`.
