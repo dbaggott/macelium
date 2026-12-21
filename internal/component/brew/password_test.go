@@ -47,18 +47,31 @@ func TestRemovedWithSudoGoesByWhatThisMacHas(t *testing.T) {
 	t.Setenv("HOME", dir)
 	componenttest.Write(t, filepath.Join(dir, "com.x.helper.plist"), "")
 	for uninstall, want := range map[string]bool{
-		`{"quit": "x"}`:                                false,
-		`{"pkgutil": "x"}`:                             true,
-		`{"kext": "x"}`:                                true,
-		`{"launchctl": "com.x.helper"}`:                true,
-		`{"launchctl": ["com.y", "com.x.*"]}`:          true,
-		`{"launchctl": "com.y"}`:                       false,
-		`{"delete": "` + dir + `/com.x.helper.plist"}`: true,
-		`{"delete": ["~/gone", "~/com.x*"]}`:           true,
-		`{"delete": "` + dir + `/gone"}`:               false,
+		`{"quit": "x"}`:                                       false,
+		`{"pkgutil": "x"}`:                                    true,
+		`{"kext": "x"}`:                                       true,
+		`{"launchctl": "com.x.helper"}`:                       true,
+		`{"launchctl": ["com.y", "com.x.*"]}`:                 true,
+		`{"launchctl": "com.y"}`:                              false,
+		`{"delete": "` + dir + `/com.x.helper.plist"}`:        true,
+		`{"delete": ["~/gone", "~/com.x*"]}`:                  true,
+		`{"delete": "` + dir + `/gone"}`:                      false,
+		`{"script": {"executable": "x", "sudo": true}}`:       true,
+		`{"script": {"executable": "x"}}`:                     false,
+		`{"script": "x"}`:                                     false,
+		`{"early_script": {"executable": "x", "sudo": true}}`: true,
 	} {
 		if got := caskOf(t, `[{"uninstall": [`+uninstall+`]}]`).removedWithSudo(); got != want {
 			t.Errorf("%s: %v", uninstall, got)
+		}
+	}
+	for steps, want := range map[string]bool{
+		`{"uninstall_preflight_steps": [{"steps": [{"type": "run", "sudo": true}]}]}`:            true,
+		`{"uninstall_postflight_steps": [{"steps": [{"type": "delete_keychain_certificate"}]}]}`: true,
+		`{"uninstall_postflight_steps": [{"steps": [{"type": "remove", "sudo": "if_needed"}]}]}`: false,
+	} {
+		if got := caskOf(t, `[`+steps+`]`).removedWithSudo(); got != want {
+			t.Errorf("%s: %v", steps, got)
 		}
 	}
 }

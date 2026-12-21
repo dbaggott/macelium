@@ -67,50 +67,64 @@ func (c cask) installsWithSudo() bool {
 		if artifact["pkg"] != nil || artifact["keyboard_layout"] != nil {
 			return true
 		}
-		var installers []struct {
-			Script struct {
-				Sudo bool `json:"sudo"`
-			} `json:"script"`
-		}
+		var installers []map[string]json.RawMessage
 		_ = json.Unmarshal(artifact["installer"], &installers)
-		for _, installer := range installers {
-			if installer.Script.Sudo {
+		return stepsUseSudo(artifact["preflight_steps"]) || stepsUseSudo(artifact["postflight_steps"]) ||
+			slices.ContainsFunc(installers, func(installer map[string]json.RawMessage) bool {
+				return scriptUsesSudo(installer["script"])
+			})
+	})
+}
+
+// scriptUsesSudo reports whether a script directive, of an installer or an
+// uninstall, runs its script with sudo.
+func scriptUsesSudo(raw json.RawMessage) bool {
+	var script struct {
+		Sudo bool `json:"sudo"`
+	}
+	_ = json.Unmarshal(raw, &script)
+	return script.Sudo
+}
+
+// stepsUseSudo reports whether one of the steps of a phase, before or after an
+// install or an uninstall, always uses sudo.
+func stepsUseSudo(raw json.RawMessage) bool {
+	var groups []struct {
+		Steps []struct {
+			Type string `json:"type"`
+			// true, or "if_needed", which may not use it.
+			Sudo any `json:"sudo"`
+		} `json:"steps"`
+	}
+	_ = json.Unmarshal(raw, &groups)
+	for _, group := range groups {
+		for _, step := range group.Steps {
+			if step.Sudo == true || step.Type == "delete_keychain_certificate" {
 				return true
 			}
 		}
-		for _, phase := range []string{"preflight_steps", "postflight_steps"} {
-			var groups []struct {
-				Steps []struct {
-					Type string `json:"type"`
-					// true, or "if_needed", which may not use it.
-					Sudo any `json:"sudo"`
-				} `json:"steps"`
-			}
-			_ = json.Unmarshal(artifact[phase], &groups)
-			for _, group := range groups {
-				for _, step := range group.Steps {
-					if step.Sudo == true || step.Type == "delete_keychain_certificate" {
-						return true
-					}
-				}
-			}
-		}
-		return false
-	})
+	}
+	return false
 }
 
 // launchFolders hold the services that only root can remove.
 var launchFolders = []string{"/Library/LaunchAgents", "/Library/LaunchDaemons"}
 
 // removedWithSudo reports whether removing the cask's installed version, as
-// an upgrade does, uses sudo on this Mac: always for a package's receipts or a
-// kernel extension, and for a file or a service of root's when it is here.
+// an upgrade does, uses sudo on this Mac: always for a package's receipts, a
+// kernel extension, or a script or step run with it, and for a file or a
+// service of root's when it is here.
 func (c cask) removedWithSudo() bool {
 	return slices.ContainsFunc(c.Artifacts, func(artifact map[string]json.RawMessage) bool {
+		if stepsUseSudo(artifact["uninstall_preflight_steps"]) || stepsUseSudo(artifact["uninstall_postflight_steps"]) {
+			return true
+		}
 		var stanzas []map[string]json.RawMessage
 		_ = json.Unmarshal(artifact["uninstall"], &stanzas)
 		for _, stanza := range stanzas {
-			if stanza["pkgutil"] != nil || stanza["kext"] != nil || slices.ContainsFunc(oneOrMore(stanza["delete"]), present) {
+			if stanza["pkgutil"] != nil || stanza["kext"] != nil ||
+				scriptUsesSudo(stanza["script"]) || scriptUsesSudo(stanza["early_script"]) ||
+				slices.ContainsFunc(oneOrMore(stanza["delete"]), present) {
 				return true
 			}
 			for _, service := range oneOrMore(stanza["launchctl"]) {
