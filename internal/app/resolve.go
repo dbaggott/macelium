@@ -566,6 +566,7 @@ func (r *Run) reconcile() {
 		return
 	}
 	r.printReady(all)
+	r.printPasswordNote(all)
 	// With nothing highlighted, an Enter typed ahead, as after an answering
 	// letter, cannot go ahead before the summary is read.
 	if answer := r.confirmAs("Go ahead?", "Go ahead", "Stop, change nothing", term.NoDefault); answer != 0 {

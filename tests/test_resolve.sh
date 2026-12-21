@@ -465,6 +465,25 @@ test_resolve_running_the_upgrades_lets_brew_bundle_upgrade() {
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
 
+# What is known to ask for a password is named before the go-ahead, and has a
+# brew bundle of its own before the rest's.
+test_resolve_runs_what_asks_for_a_password_first() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "zen"\ncask "vpn"\nmas "Trello", id: 1278508951\n'
+  export STUB_BREW_OUTDATED=$'Formula hello\nCask zen\nCask vpn\nApp Trello' STUB_BREW_CASK_PKGS=vpn
+  run_tty u y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Upgrade 4 Homebrew packages" "Homebrew may ask for your password for these" "Trello" "Go ahead?" "Changes applied"
+  assert_order "$STUB_BREW_STDIN" "==> brew bundle --file=-" 'cask "vpn"' 'mas "Trello"' "==> brew bundle --file=-" 'brew "hello"' 'cask "zen"'
+}
+
+test_resolve_says_nothing_of_a_password_when_nothing_asks_for_one() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_OUTDATED='Formula hello'
+  run_tty u y -- "$tool" resolve
+  assert_status 0
+  assert_not_contains "$out" "your password"
+}
+
 # Decide each opens a checklist of the upgrades, every one checked.
 # The unchecked ones are held back with brew bundle's skip lists, which
 # leave the rest to upgrade, and the go-ahead and the log name both.

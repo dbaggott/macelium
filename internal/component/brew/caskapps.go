@@ -85,6 +85,36 @@ func (c cask) bundlesInApplications() []string {
 	return bundles
 }
 
+// describe returns what brew info says of each of the casks named, by name,
+// asking only about those the last Check and an earlier call did not.
+func (c *Component) describe(names []string) map[string]cask {
+	if c.described == nil {
+		c.described = map[string]cask{}
+	}
+	var unknown []string
+	for _, name := range names {
+		if _, ok := c.described[name]; ok || !infoName.MatchString(name) {
+			continue
+		}
+		if c.cs != nil {
+			if info, ok := c.cs.infos[name]; ok {
+				c.described[name] = info
+				continue
+			}
+		}
+		unknown = append(unknown, name)
+	}
+	found := caskInfos(unknown)
+	for _, name := range unknown {
+		c.described[name] = found[name]
+	}
+	infos := map[string]cask{}
+	for _, name := range names {
+		infos[name] = c.described[name]
+	}
+	return infos
+}
+
 // unavailableCask is brew info's error for a name it does not know, which
 // fails the call for every cask named.
 var unavailableCask = regexp.MustCompile(`Cask '([^']+)' is unavailable`)

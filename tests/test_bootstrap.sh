@@ -137,6 +137,7 @@ test_logged_step_leaves_a_sudo_prompt_on_screen() {
   waited=${after%%answered*}
   [[ $waited != *$'\033[K'* && $waited != *" step,"* ]] || fail "the status was drawn while sudo waited"
   [[ $(grep -cF "$waiting_hint_text" "$out") == 1 ]] || fail "the waiting line is not shown once"
+  [[ $(tr -cd '\a' <"$out" | wc -c) -eq 1 ]] || fail "the bell did not ring once"
 }
 
 test_logged_step_stops_its_spinner_while_a_sudo_asks() {
