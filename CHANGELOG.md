@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.8.4 — 2026-12-21
+
+- `macelium config catalog` now lists the default files first, then the files you added, then what the catalog is, so the list is visible without scrolling. The explanation at the end says entries are read top to bottom and the last match wins, and shows `macelium config catalog add|remove <path or pattern>`.
+
 ## 3.8.3 — 2026-12-19
 
 - `macelium resolve` no longer stops the whole run, losing every other decision, when it can't write one item to the state repo, such as a file of only blank space, a file whose new source name is taken or ignored by git, or an entry whose edit by hand you decline. That item is left undecided, named in the summary, and comes up again on the next run, while everything else you chose is still committed and applied.
