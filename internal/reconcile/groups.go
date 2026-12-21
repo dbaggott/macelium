@@ -44,6 +44,7 @@ var groupKeys = map[Group]struct {
 	OnlyRepo:  {each: "rim", all: "ri"},
 	Different: {each: "rml", all: "krm", startsSkip: true},
 	Jobs:      {each: "r", all: "r"},
+	Matched:   {each: "mi", all: "mi"},
 }
 
 const skip = 's'
@@ -106,10 +107,11 @@ func Pick(item component.Item, key byte) (component.Decision, bool) {
 
 // Covers returns what the group's answer under key decides for an item, or
 // false for one it leaves to be asked about. Saving in the state repo leaves
-// out an item whose saving removes something there, and keeping on this Mac
-// only leaves out a file, where that can mean moving lines out of it. A file
-// edited on this Mac is left out unless only this Mac is known to have changed
-// it, since either side's version could lose the other's edits.
+// out an item whose saving removes something there or that has lines that look
+// like secrets, and keeping on this Mac only leaves out a file, where that can
+// mean moving lines out of it. A file edited on this Mac is left out unless
+// only this Mac is known to have changed it, since either side's version could
+// lose the other's edits.
 func Covers(item component.Item, key byte) (component.Decision, bool) {
 	if key == Changed {
 		side, ok := changedSide(item)
@@ -125,7 +127,7 @@ func Covers(item component.Item, key byte) (component.Decision, bool) {
 		}
 	}
 	d, ok := Pick(item, key)
-	return d, ok && (key != 'm' || !item.AdoptAlone) && (key != 'l' || !isFile(item))
+	return d, ok && (key != 'm' || !item.AdoptAlone && len(item.Secrets) == 0) && (key != 'l' || !isFile(item))
 }
 
 // changedSide returns the letter of the answer that keeps the version of the
@@ -276,7 +278,7 @@ func (g Group) GroupLabel(key byte, repo string, s Split, supply string, width i
 			return "Keep " + what + " on this Mac only"
 		case g == ByHand:
 			return "Add " + what + " to " + repo + ", and let Homebrew manage " + them
-		case g == OnlyMac:
+		case g == OnlyMac, g == Matched:
 			return "Add " + what + " to " + repo
 		case key == 'm':
 			return "Update " + what + " in " + repo + " from this Mac"

@@ -38,7 +38,8 @@ test_catalog_patterns_a_folder_reaches_the_other_mac_and_so_do_its_deletions() {
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "New files ~/.zsh/** matches (2)" "~/.zsh/aliases.zsh" "~/.zsh/sub/path.zsh" "Add both to state  m" \
-    "Ignore all ~/.zsh/** matches on this Mac, shared ones too  i" "Decide each  e" "Skip for now  s"
+    "Ignore both on this Mac  i" "Decide each  e" "Skip for now  s"
+  assert_not_contains "$out" "Ignore all"
   remote cat-file -e HEAD:home/dot_zsh/aliases.zsh || fail "the state repo lacks aliases.zsh"
   remote cat-file -e HEAD:home/dot_zsh/sub/path.zsh || fail "the state repo lacks path.zsh"
 
@@ -171,16 +172,43 @@ test_catalog_patterns_past_200_files_ask_twice() {
   [[ $(grep -c "Warning: the catalog's ~/many/\* matches 201 files" "$err") == 1 ]] || fail "not recapped once"
 }
 
-test_catalog_patterns_ignoring_a_pattern_records_one_line_and_raises_the_mac_contract() {
+# The ignore an earlier macelium recorded for a whole pattern, with the Mac
+# contract it raised: resolve no longer offers one.
+ignore_zsh_pattern() {
+  mkdir -p "$HOME/.config/macelium"
+  printf 'files:.zsh/**\tfiles ~/.zsh/**\n' >"$(record)"
+  echo "contract 2" >"$HOME/.config/macelium/contract"
+}
+
+# A pattern's only new file is asked its own question, which ignores that file
+# alone.
+test_catalog_patterns_a_lone_match_is_asked_its_own_question() {
+  mac
+  home_file .zsh/aliases.zsh $'alias ll="ls -l"\n'
+  run config catalog add "~/.zsh/**"
+  assert_status 0
+  run_tty i y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "New files ~/.zsh/** matches (1)" "── ~/.zsh/aliases.zsh" "Ignore on this Mac  i" "Skip for now  s"
+  assert_not_contains "$out" "Ignore all"
+  assert_not_contains "$out" "Decide each"
+  [[ $(cat "$(record)") == $'file:.zsh/aliases.zsh\tfile ~/.zsh/aliases.zsh' ]] || fail "ignored: $(cat "$(record)")"
+  # A file the pattern matches later is still found.
+  home_file .zsh/later.zsh $'x\n'
+  run diff
+  assert_status 2
+  assert_contains "$out" "~/.zsh/later.zsh"
+  assert_not_contains "$out" "~/.zsh/aliases.zsh"
+}
+
+test_catalog_patterns_a_recorded_pattern_ignore_holds_until_the_pattern_is_added_again() {
   mac
   zsh_files
   run config catalog add "~/.zsh/**"
   assert_status 0
-  [[ -z $(mac_contract) ]] || fail "contract: $(mac_contract)"
-  run_tty i y -- "$tool" resolve
+  ignore_zsh_pattern
+  run diff
   assert_status 0
-  [[ $(cat "$(record)") == $'files:.zsh/**\tfiles ~/.zsh/**' ]] || fail "ignored: $(cat "$(record)")"
-  [[ $(mac_contract) == "contract 2" ]] || fail "contract: $(mac_contract)"
   # A file the pattern matches later is ignored too.
   home_file .zsh/later.zsh $'x\n'
   run diff
@@ -205,9 +233,7 @@ test_catalog_patterns_a_pattern_ignore_outlasts_a_narrower_line_from_another_mac
   zsh_files
   run config catalog add "~/.zsh/**"
   assert_status 0
-  run_tty i y -- "$tool" resolve
-  assert_status 0
-  [[ $(cat "$(record)") == $'files:.zsh/**\tfiles ~/.zsh/**' ]] || fail "ignored: $(cat "$(record)")"
+  ignore_zsh_pattern
 
   on_a
   git -C "$state" pull -q
