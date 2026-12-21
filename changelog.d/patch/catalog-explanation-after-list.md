@@ -1,0 +1,1 @@
+- `macelium config catalog` now lists the default files first, then the files you added, then what the catalog is, so the list is visible without scrolling. The explanation at the end says entries are read top to bottom and the last match wins, and shows `macelium config catalog add|remove <path or pattern>`.

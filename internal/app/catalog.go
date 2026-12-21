@@ -112,8 +112,8 @@ func (s *Session) printFailure(err error) int {
 	return 1
 }
 
-// printCatalog prints what the catalog is, the files the user added, then the
-// default ones by app.
+// printCatalog prints the default files by app, the files the user added, then
+// what the catalog is.
 func (r *Run) printCatalog() int {
 	list, _, err := r.userList()
 	switch {
@@ -124,22 +124,23 @@ func (r *Run) printCatalog() int {
 		r.printError(err.Error())
 		return 1
 	}
-	intro := "The catalog is what macelium looks for when it inventories your Mac in diff\nand resolve: files, patterns such as ~/.zsh/**, and exclusions such as\n!~/.zsh/*.local.zsh. Of the lines that match a file, the last decides."
-	if r.repo == "" {
-		r.println(intro)
-	} else {
-		r.println(intro + "\nAdd to it, or remove what you added, with:")
-		r.println(r.ui().Paint("  macelium config catalog add|remove <path or pattern>", ui.Dim))
-	}
-	if added := list.Added(); len(added) > 0 {
-		r.println("\nAdded by you:\n  " + strings.Join(added, "\n  "))
-	}
-	r.println("\nDefault:")
+	r.println("Default:")
 	var rows [][]string
 	for _, a := range dotfiles.BuiltIn() {
 		rows = append(rows, []string{a.Name, strings.Join(fromHome(a.Files), ", ")})
 	}
 	r.ui().Rows(rows)
+	if added := list.Added(); len(added) > 0 {
+		r.println("\nAdded by you:\n  " + strings.Join(added, "\n  "))
+	}
+	intro := "The catalog above tells macelium what to look for during diff and resolve.\n" +
+		"Entries can be exact paths, glob patterns (~/.zsh/**), or exclusions (!~/.zsh/*.local.zsh).\n" +
+		"Rules are read top to bottom—if multiple lines match a file, the last one wins."
+	r.println("\n" + intro)
+	if r.repo != "" {
+		r.println("To add an entry, or remove one you've added:")
+		r.println(r.ui().Paint("  macelium config catalog add|remove <path or pattern>", ui.Dim))
+	}
 	return 0
 }
 
