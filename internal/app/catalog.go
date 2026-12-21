@@ -139,7 +139,7 @@ func (r *Run) printCatalog() int {
 	r.println("\n" + intro)
 	if r.repo != "" {
 		r.println("To add an entry, or remove one you've added:")
-		r.println(r.ui().Paint("  macelium config catalog add|remove", ui.Dim))
+		r.println(r.ui().Paint("  macelium config catalog add|remove <path or pattern>", ui.Dim))
 	}
 	return 0
 }

@@ -60,7 +60,7 @@ ignore() {
 # What config catalog says about the catalog, after the files, and the hint on
 # a Mac that has a state repo.
 catalog_intro=$'The catalog above tells macelium what to look for during diff and resolve.\nEntries can be exact paths, glob patterns (~/.zsh/**), or exclusions (!~/.zsh/*.local.zsh).\nRules are read top to bottom—if multiple lines match a file, the last one wins.'
-catalog_explanation=$catalog_intro$'\nTo add an entry, or remove one you\'ve added:\n  macelium config catalog add|remove'
+catalog_explanation=$catalog_intro$'\nTo add an entry, or remove one you\'ve added:\n  macelium config catalog add|remove <path or pattern>'
 
 assert_ignored() { grep -q "^file:$1" "$(record)" || fail "~/$1 is not ignored"; }
 assert_not_ignored() { ! grep -q "^file:$1" "$(record)" || fail "~/$1 is ignored"; }
