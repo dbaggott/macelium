@@ -85,55 +85,6 @@ func (c cask) bundlesInApplications() []string {
 	return bundles
 }
 
-// needsSudo reports whether installing the cask runs sudo: it installs a .pkg,
-// or runs an installer that asks for sudo.
-func (c cask) needsSudo() bool {
-	return slices.ContainsFunc(c.Artifacts, func(artifact map[string]json.RawMessage) bool {
-		if _, ok := artifact["pkg"]; ok {
-			return true
-		}
-		var installers []struct {
-			Script struct {
-				Sudo bool `json:"sudo"`
-			} `json:"script"`
-		}
-		if json.Unmarshal(artifact["installer"], &installers) != nil {
-			return false
-		}
-		for _, installer := range installers {
-			if installer.Script.Sudo {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-var _ component.PasswordAsker = (*Component)(nil)
-
-// AsksPassword returns the items of decisions that Restore installs first,
-// since they ask for a password.
-func (c *Component) AsksPassword(decisions []component.Decision) []component.Item {
-	return c.needsPassword(c.restoring(decisions))
-}
-
-// needsPassword returns those of items whose install or upgrade is known to
-// use sudo: an App Store app, which mas installs as root, and a cask that
-// needsSudo.
-func (c *Component) needsPassword(items []component.Item) []component.Item {
-	var casks []string
-	for _, item := range items {
-		if word, name, ok := itemEntry(item); ok && word == "cask" {
-			casks = append(casks, name)
-		}
-	}
-	infos := c.describe(casks)
-	return slices.DeleteFunc(slices.Clone(items), func(item component.Item) bool {
-		word, name, ok := itemEntry(item)
-		return !ok || word != "mas" && (word != "cask" || !infos[name].needsSudo())
-	})
-}
-
 // describe returns what brew info says of each of the casks named, by name,
 // asking only about those the last Check and an earlier call did not.
 func (c *Component) describe(names []string) map[string]cask {

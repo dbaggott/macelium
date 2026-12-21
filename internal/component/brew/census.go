@@ -240,13 +240,7 @@ func (c cask) quits() []string {
 		}
 		_ = json.Unmarshal(artifact["uninstall"], &stanzas)
 		for _, stanza := range stanzas {
-			var one string
-			var several []string
-			if json.Unmarshal(stanza.Quit, &one) == nil && one != "" {
-				ids = append(ids, one)
-			} else if json.Unmarshal(stanza.Quit, &several) == nil {
-				ids = append(ids, several...)
-			}
+			ids = append(ids, oneOrMore(stanza.Quit)...)
 		}
 	}
 	return ids

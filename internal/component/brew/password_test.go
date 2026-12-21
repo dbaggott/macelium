@@ -11,20 +11,85 @@ import (
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 )
 
-func TestNeedsSudoTakesAPkgOrAnInstallerRunAsRoot(t *testing.T) {
+func caskOf(t *testing.T, artifacts string) cask {
+	t.Helper()
+	var c cask
+	if err := json.Unmarshal([]byte(`{"artifacts": `+artifacts+`}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestInstallsWithSudo(t *testing.T) {
 	for artifacts, want := range map[string]bool{
 		`[{"app": ["X.app"]}]`: false,
-		`[{"uninstall": [{"pkgutil": "x"}]}, {"pkg": ["x.pkg"]}]`:               true,
-		`[{"installer": [{"script": {"executable": "x", "sudo": true}}]}]`:      true,
-		`[{"installer": [{"script": {"executable": "x", "args": ["--yes"]}}]}]`: false,
-		`[{"installer": [{"manual": "X.app"}]}]`:                                false,
+		`[{"uninstall": [{"pkgutil": "x"}]}, {"pkg": ["x.pkg"]}]`:                                 true,
+		`[{"uninstall": [{"pkgutil": "x"}]}]`:                                                     false,
+		`[{"keyboard_layout": ["x.bundle"]}]`:                                                     true,
+		`[{"installer": [{"script": {"executable": "x", "sudo": true}}]}]`:                        true,
+		`[{"installer": [{"script": {"executable": "x", "args": ["--yes"]}}]}]`:                   false,
+		`[{"installer": [{"manual": "X.app"}]}]`:                                                  false,
+		`[{"postflight_steps": [{"steps": [{"type": "touch"}, {"type": "run", "sudo": true}]}]}]`: true,
+		`[{"postflight_steps": [{"steps": [{"type": "symlink", "sudo": "if_needed"}]}]}]`:         false,
+		`[{"preflight_steps": [{"steps": [{"type": "delete_keychain_certificate"}]}]}]`:           true,
 	} {
-		var c cask
-		if err := json.Unmarshal([]byte(`{"artifacts": `+artifacts+`}`), &c); err != nil {
-			t.Fatal(err)
-		}
-		if got := c.needsSudo(); got != want {
+		if got := caskOf(t, artifacts).installsWithSudo(); got != want {
 			t.Errorf("%s: %v", artifacts, got)
+		}
+	}
+}
+
+func TestRemovedWithSudoGoesByWhatThisMacHas(t *testing.T) {
+	was := launchFolders
+	t.Cleanup(func() { launchFolders = was })
+	dir := t.TempDir()
+	launchFolders = []string{dir}
+	t.Setenv("HOME", dir)
+	componenttest.Write(t, filepath.Join(dir, "com.x.helper.plist"), "")
+	for uninstall, want := range map[string]bool{
+		`{"quit": "x"}`:                                false,
+		`{"pkgutil": "x"}`:                             true,
+		`{"kext": "x"}`:                                true,
+		`{"launchctl": "com.x.helper"}`:                true,
+		`{"launchctl": ["com.y", "com.x.*"]}`:          true,
+		`{"launchctl": "com.y"}`:                       false,
+		`{"delete": "` + dir + `/com.x.helper.plist"}`: true,
+		`{"delete": ["~/gone", "~/com.x*"]}`:           true,
+		`{"delete": "` + dir + `/gone"}`:               false,
+	} {
+		if got := caskOf(t, `[{"uninstall": [`+uninstall+`]}]`).removedWithSudo(); got != want {
+			t.Errorf("%s: %v", uninstall, got)
+		}
+	}
+}
+
+func TestNeedsPasswordFollowsWhatACaskNeedsAndWhatAnUpgradeRemoves(t *testing.T) {
+	componenttest.Stub(t, "brew", `echo '{"casks": ['
+shift 3
+for name; do
+  case $name in
+  parent) echo '{"token": "parent", "depends_on": {"cask": ["middle"]}}' ;;
+  middle) echo '{"token": "middle", "depends_on": {"cask": ["parent", "sdk"]}}' ;;
+  sdk) echo '{"token": "sdk", "artifacts": [{"pkg": ["x.pkg"]}]}' ;;
+  has) echo '{"token": "has", "depends_on": {"cask": ["here"]}}' ;;
+  here) echo '{"token": "here", "installed": "1", "artifacts": [{"pkg": ["x.pkg"]}]}' ;;
+  kext) echo '{"token": "kext", "artifacts": [{"uninstall": [{"kext": "x"}]}]}' ;;
+  esac
+done
+echo ']}'`)
+	for _, c := range []struct {
+		cask string
+		kind component.Kind
+		want bool
+	}{
+		{"parent", component.Missing, true},
+		{"has", component.Missing, false},
+		{"kext", component.Missing, false},
+		{"kext", component.Outdated, true},
+	} {
+		item := component.Item{Component: name, Kind: c.kind, Key: "brew:cask:" + c.cask}
+		if got := len((&Component{}).needsPassword([]component.Item{item})) == 1; got != c.want {
+			t.Errorf("%s, %v: %v", c.cask, c.kind, got)
 		}
 	}
 }
