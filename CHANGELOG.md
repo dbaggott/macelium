@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.9.1 — 2026-12-21
+
+- `resolve` asks about a catalog pattern's new files the way it asks about any other group: adding them, ignoring them on this Mac, deciding each, or skipping. Ignoring records each file, so the pattern still finds the files it matches later. A pattern's only new file is asked its own question, which can ignore it. Before, the only ignore offered was for everything the pattern matched, so a pattern's only new file could not be ignored alone. Patterns already ignored on a Mac stay ignored until you uncheck them in `macelium config ignored` or add the pattern again.
+
 ## 3.9.0 — 2026-12-21
 
 - `resolve` and `setup` install and upgrade the Homebrew packages known to need
