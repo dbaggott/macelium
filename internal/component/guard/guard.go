@@ -23,19 +23,21 @@ import (
 const name = "guard"
 
 type Component struct {
+	// path is the folders the hooks look for macelium in after those of PATH, as
+	// PATH has them.
+	path  string
 	guard component.Check
 }
 
 var (
+	_ component.Component = (*Component)(nil)
 	_ component.Restorer  = (*Component)(nil)
 	_ component.Describer = (*Component)(nil)
 )
 
-func New() component.Component { return NewComponent() }
-
-// NewComponent returns the component as its own type, for setup, which
-// installs the hooks as a step of its own.
-func NewComponent() *Component { return &Component{} }
+// New returns the component, whose hooks look for macelium in the folders of
+// path after those of PATH.
+func New(path string) *Component { return &Component{path: path} }
 
 func (*Component) Name() string                 { return name }
 func (*Component) Stage() component.Stage       { return component.Machine }
@@ -120,7 +122,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 	var mac, repo component.Inventory
 	var shown []component.Shown
 	for _, hook := range Hooks {
-		item, differs, err := inspect(dir, hook, env.Home)
+		item, differs, err := c.inspect(dir, hook, env.Home)
 		item.FollowLabel, item.SkipLabel = reinstallLabel(item), "Skip for now, leaving "+checks[hook]+" unchecked"
 		if err != nil {
 			c.guard.Fail(err.Error())
@@ -146,7 +148,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 // inspect returns the item for the hook, and whether it differs from what
 // this macelium writes. home is the home directory, which the item's
 // summary writes as ~.
-func inspect(dir Dir, hook, home string) (component.Item, bool, error) {
+func (c *Component) inspect(dir Dir, hook, home string) (component.Item, bool, error) {
 	path := filepath.Join(dir.Path, hook)
 	item := component.Item{
 		Component: name, Key: "guard:hook:" + hook, Source: path,
@@ -185,7 +187,7 @@ func inspect(dir Dir, hook, home string) (component.Item, bool, error) {
 		item.Current = "macelium-guard v" + v
 		item.Summary = fmt.Sprintf("%s: macelium-guard v%s, and this macelium writes v%d", hook, v, Version)
 		silent = true
-	case text != Script(hook):
+	case text != Script(hook, c.path):
 		item.Current = wording.Fill(Edited)
 		item.Summary = fmt.Sprintf(wording.Fill("macelium's %s hook protects against accidentally %s secrets into source control. It has been edited on this {machine}: %s"), hook, guards[hook], component.Tilde(home, path))
 		alone = true
@@ -259,10 +261,10 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 	for _, d := range decisions {
 		items = append(items, d.Item)
 	}
-	return installItems(x, env, items)
+	return c.installItems(x, env, items)
 }
 
-func installItems(x component.Executor, env *component.Env, items []component.Item) error {
+func (c *Component) installItems(x component.Executor, env *component.Env, items []component.Item) error {
 	if len(items) == 0 {
 		return nil
 	}
@@ -275,7 +277,7 @@ func installItems(x component.Executor, env *component.Env, items []component.It
 	}
 	for _, item := range items {
 		hook := strings.TrimPrefix(item.Key, "guard:hook:")
-		if err := install(dir.Path, hook); err != nil {
+		if err := install(dir.Path, hook, Script(hook, c.path)); err != nil {
 			return err
 		}
 		fmt.Fprintf(x.Out(), "Installed %s\n", filepath.Join(dir.Path, hook))
@@ -298,9 +300,9 @@ func read(path string) (string, bool, error) {
 	return string(data), true, nil
 }
 
-// install writes the hook into dir. A hook there that is not macelium's
+// install writes the hook, script, into dir. A hook there that is not macelium's
 // moves to <hook>.local first, for macelium's to run.
-func install(dir, hook string) error {
+func install(dir, hook, script string) error {
 	path := filepath.Join(dir, hook)
 	text, exists, err := read(path)
 	if err != nil {
@@ -327,7 +329,7 @@ func install(dir, hook string) error {
 		return err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.WriteString(Script(hook)); err != nil {
+	if _, err := tmp.WriteString(script); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -362,5 +364,5 @@ func (c *Component) Install(x component.Executor, env *component.Env) (skipped b
 			fmt.Fprintln(x.Out(), "Not installed: "+item.Summary)
 		}
 	}
-	return skipped, installItems(x, env, restore)
+	return skipped, c.installItems(x, env, restore)
 }

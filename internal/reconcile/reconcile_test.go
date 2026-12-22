@@ -11,7 +11,7 @@ import (
 )
 
 // The tests expect a Mac's wording, whatever they run on.
-func init() { wording.SetOS("darwin") }
+func init() { wording.SetMachine("Mac") }
 
 // compared returns the item as comparing the two entries finds it.
 func compared(item component.Item, mac, repo *component.Entry) component.Item {
@@ -245,9 +245,9 @@ func TestAValueWithThePlaceholderIsNotFilled(t *testing.T) {
 
 // A value is left out where either word leaves it no room.
 func TestLabelsFitWithEitherWord(t *testing.T) {
-	t.Cleanup(func() { wording.SetOS("darwin") })
-	for _, goos := range []string{"darwin", "linux"} {
-		wording.SetOS(goos)
+	t.Cleanup(func() { wording.SetMachine("Mac") })
+	for _, word := range []string{"Mac", "machine"} {
+		wording.SetMachine(word)
 		for n := 1; n <= 80; n++ {
 			value := strings.Repeat("v", n)
 			item := compared(component.Item{Noun: component.Setting, Current: value, Declared: value},
@@ -255,7 +255,7 @@ func TestLabelsFitWithEitherWord(t *testing.T) {
 				&component.Entry{Value: "s" + value})
 			for _, o := range []component.Outcome{Follow, Recorded, Local, Share, Ignore} {
 				if got := Label(component.Decision{Item: item, Outcome: o}, "macelium-state", 72); utf8.RuneCountInString(got) > 72 {
-					t.Errorf("%s: %q is longer than 72", goos, got)
+					t.Errorf("%s: %q is longer than 72", word, got)
 				}
 			}
 		}

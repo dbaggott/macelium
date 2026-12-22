@@ -3,12 +3,15 @@ package app
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/machine"
+	"github.com/dbaggott/macelium/internal/platform"
+	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/wording"
 )
 
@@ -136,11 +139,11 @@ func (r *Run) notification() (title, message string) {
 	case r.newerContract:
 		return "Macelium needs an upgrade", "The state repo needs a newer macelium. Run `macelium resolve` to upgrade."
 	case r.missingManifest:
-		return notSetUp, wording.Fill("This {machine}'s chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks.")
+		return notSetUp, wording.Fill("This {machine}'s chezmoi source has no macelium.conf. Run `macelium setup`") + platform.Current().StopChecks + "."
 	case r.manifestFailed:
 		return checkFailed, "The state repo's macelium.conf has an error. Run `macelium diff` to see it."
 	case r.neverSetUp():
-		return notSetUp, wording.Fill("No state repo on this {machine}. Run `macelium setup`, or `brew services stop macelium` to stop these checks.")
+		return notSetUp, wording.Fill("No state repo on this {machine}. Run `macelium setup`") + platform.Current().StopChecks + "."
 	case r.repo == "" && r.lookupCause == checkoutGone:
 		return "Macelium can't find its state repo", "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
 	case r.repo == "":
@@ -154,7 +157,7 @@ func (r *Run) notification() (title, message string) {
 	case 0:
 		return "", ""
 	case 1:
-		return checkFailed, r.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log."
+		return checkFailed, r.couldNotCheck() + " Run `macelium diff`, or see " + r.tilde(filepath.Join(r.logsDir(), "drift.log")) + "."
 	default:
 		secs, jobs, silent := sections(r.differences.items)
 		return wording.Fill("This {machine} has drifted from ") + r.stateRepoName(), r.overview(secs, jobs, silent, 0) + "\nRun `macelium resolve`"
@@ -219,26 +222,26 @@ func (r *Run) printLogLine() {
 	notified, notifyDetail := "no", ""
 	switch title, message := r.notification(); {
 	case title != "":
-		notified, notifyDetail = notify(title, message)
+		notified, notifyDetail = platform.Current().Drift.Announce(title, message)
 	case r.diffStatus() == 0:
-		notifyDetail = clearNotifications()
+		notifyDetail = platform.Current().Drift.Clear()
 	}
 	line, errors := timestamp(), ""
 	switch {
 	case r.machineRefusal != nil:
 		line += " mac_contract=error"
-		errors = " mac_contract_error=" + shellQuote(detailLine(r.machineRefusal.Error()))
+		errors = " mac_contract_error=" + shellQuote(run.OneLine(r.machineRefusal.Error()))
 	case r.manifestFailed:
 		line += " manifest=error"
-		errors = " manifest_error=" + shellQuote(detailLine(r.repoDetail))
+		errors = " manifest_error=" + shellQuote(run.OneLine(r.repoDetail))
 	case r.repo == "":
 		line += " checkout=error"
-		errors = " checkout_error=" + shellQuote(detailLine(r.repoDetail))
+		errors = " checkout_error=" + shellQuote(run.OneLine(r.repoDetail))
 	default:
 		for _, c := range r.checkTable() {
 			line += " " + c.Name + "=" + string(c.Result)
 			if c.Detail != "" {
-				errors += " " + c.Name + "_error=" + shellQuote(detailLine(c.Detail))
+				errors += " " + c.Name + "_error=" + shellQuote(run.OneLine(c.Detail))
 			}
 		}
 	}

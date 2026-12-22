@@ -13,13 +13,17 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/term"
 )
 
-// The registry is the only wiring a component needs: this one line is all
+// A platform's list is the only wiring a component needs: this one line is all
 // that puts the test component in diff's sections and its log line.
-func init() { registry = append(registry, newHarnessComponent) }
+func init() {
+	mac := platform.For("darwin")
+	mac.Components = append(mac.Components, newHarnessComponent)
+}
 
 // harnessComponent finds one item, which a restore resolves.
 type harnessComponent struct{ check component.Check }

@@ -15,6 +15,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/wording"
 )
@@ -302,10 +303,19 @@ func (s *Session) loadManifest(checkout string) bool {
 		s.missingManifest = errors.As(err, new(missingManifestError))
 		return false
 	}
-	s.stateBrewfile, s.stateSettings = m.paths["brewfile"], m.paths["settings"]
-	s.stateApps, s.stateInitNotes = m.paths["apps"], m.paths["init_notes"]
+	s.stateBrewfile, s.stateSettings = m.part("brewfile"), m.part("settings")
+	s.stateApps, s.stateInitNotes = m.part("apps"), m.paths["init_notes"]
 	s.shared = &sharedLayer{values: m.settings}
 	return true
+}
+
+// part returns the path of a part of the state repo, or "" for one the platform
+// has no component to read.
+func (m manifest) part(name string) string {
+	if _, ok := platform.Current().Parts[name]; !ok {
+		return ""
+	}
+	return m.paths[name]
 }
 
 // newerContractError is the manifest's refusal for being written to a

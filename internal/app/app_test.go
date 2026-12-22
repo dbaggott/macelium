@@ -16,6 +16,7 @@ import (
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/testneeds"
@@ -23,8 +24,8 @@ import (
 	"github.com/dbaggott/macelium/internal/wording"
 )
 
-// The tests expect a Mac's wording, whatever they run on.
-func init() { wording.SetOS("darwin") }
+// The tests expect the macOS flow, whatever they run on.
+func init() { platform.Use("darwin") }
 
 func TestReconcileKnowsMaceliumsOwnPackage(t *testing.T) {
 	if reconcile.Self != brew.SelfFormula {
@@ -63,15 +64,15 @@ func TestChoiceColorsNameTheVersionKept(t *testing.T) {
 // A choice's label has where it lands in bold, whichever word the computer
 // goes by.
 func TestChoicesMarkWhereTheyLand(t *testing.T) {
-	t.Cleanup(func() { wording.SetOS("darwin") })
+	t.Cleanup(func() { wording.SetMachine("Mac") })
 	const repo = "macelium-state"
 	s := &Session{repoName: repo}
 	setting := component.Item{Noun: component.Setting, Compared: &component.Compared{
 		Mac:  &component.Entry{Value: "64", Exception: &component.Exception{As: component.AsLocal, Value: "48"}},
 		Repo: &component.Entry{Value: "36"},
 	}}
-	for goos, here := range map[string]string{"darwin": "this Mac", "linux": "this machine"} {
-		wording.SetOS(goos)
+	for word, here := range map[string]string{"Mac": "this Mac", "machine": "this machine"} {
+		wording.SetMachine(word)
 		check := func(c term.Choice, want string) {
 			t.Helper()
 			if !strings.Contains(c.Label, want) || !slices.Contains(c.Marks, term.Mark{Text: want, Bold: true}) {

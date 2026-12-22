@@ -56,6 +56,9 @@ func hashFile(env *component.Env) string {
 
 // appsHooks returns each hook's path.
 func appsHooks(env *component.Env) []string {
+	if env.Apps == "" {
+		return nil
+	}
 	matches, _ := filepath.Glob(filepath.Join(env.Apps, "*", "after-apply"))
 	var hooks []string
 	for _, m := range matches {

@@ -167,6 +167,32 @@ changes made."), and anything else is changes applied. Compare's overview
 line ("No changes. This machine matches the state repo.", or what differs) is
 Compare's own message, shown as it compares.
 
+## What differs by OS
+
+One `Platform` value (`internal/platform`), chosen when macelium starts,
+holds everything that differs by the OS macelium runs on: `mac.go` and
+`linux.go` each give one. No code outside it asks which OS that is, but for
+files split by build tag, so the lists of phases above are the same on both.
+What a phase does differs only by what `Platform` gives it. On Linux the
+components are the dotfiles, the state repo and its guard hooks, and the state
+repo's `Brewfile`, `macos.sh` and `apps/` are as if it had none, so a dotfile
+an app lists is like any other. In each phase:
+
+- **PreFlight**: Homebrew is neither needed nor looked for, and no component
+  upgrades macelium, so no upgrade is offered.
+- **Connect**: on a new connection there is no FileVault note and no drift
+  check to start, and the guard hooks look for macelium in `~/.local/bin`.
+- **Inspect to Apply**: only the components above are checked, compared and
+  applied, and a commit re-parses none of the parts left alone.
+- **Finish**: no question about notifications, and `setup` starts no drift
+  check and lists only the step for the shell. The scheduled check announces
+  nothing, and its log line says `notified=off` where a Mac would post.
+
+The logs are in `~/.local/state/macelium/logs/`.
+
+The test build runs either flow on either system: `MACELIUM_HARNESS_PLATFORM`
+names the OS, as a `GOOS`.
+
 ## Design principles
 
 1. A command is a list of phases, run in order with no conditions. Each phase

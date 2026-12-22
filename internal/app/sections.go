@@ -1111,7 +1111,7 @@ func (s *Session) markUpgradedAnyway(decisions []component.Decision) {
 		var err error
 		s.withSpinner("Checking what the chosen upgrades bring with them", func() { anyway, err = h.UpgradedAnyway(upgrading, held) })
 		if err != nil {
-			s.ui().Warn("Couldn't tell which upgrades you held back run anyway, so one may: " + detailLine(err.Error()))
+			s.ui().Warn("Couldn't tell which upgrades you held back run anyway, so one may: " + run.OneLine(err.Error()))
 			continue
 		}
 		for _, item := range anyway {

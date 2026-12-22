@@ -29,7 +29,7 @@ const header = `#!/bin/bash
 # A %[3]s hook it replaced runs first, as %[3]s.local, and its failure
 # fails this one.
 set -u
-PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
+PATH=$PATH:%[5]s
 here=$(dirname "$0")
 root=$(git rev-parse --show-toplevel) || exit
 if ! command -v macelium >/dev/null; then
@@ -103,13 +103,14 @@ func Scan(w io.Writer, tree string, args []string) int {
 	return foundStatus
 }
 
-// Script returns the text this macelium writes for the hook name.
-func Script(name string) string {
+// Script returns the text this macelium writes for the hook name, which looks
+// for macelium in the folders of path after those of PATH.
+func Script(name, path string) string {
 	switch name {
 	case "pre-commit":
-		return fmt.Sprintf(header, Version, "scans what each commit takes for secrets.", name, "commit") + preCommit
+		return fmt.Sprintf(header, Version, "scans what each commit takes for secrets.", name, "commit", path) + preCommit
 	case "pre-push":
-		return fmt.Sprintf(header, Version, "scans the commits each push sends that the remote lacks for secrets.", name, "push") + prePush
+		return fmt.Sprintf(header, Version, "scans the commits each push sends that the remote lacks for secrets.", name, "push", path) + prePush
 	}
 	panic("guard: no hook " + name)
 }

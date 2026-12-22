@@ -330,7 +330,8 @@ type Env struct {
 	// to fit a column, where a component's text names it (Describe), or "".
 	RepoName string
 	// The parts of the state repo the manifest names, each an absolute path
-	// that may not exist. A missing one skips its part.
+	// that may not exist, or "" for one the platform doesn't read. A missing one
+	// skips its part.
 	Brewfile, Settings, Apps string
 	// StateDir is where macelium keeps what it records about this Mac.
 	StateDir string

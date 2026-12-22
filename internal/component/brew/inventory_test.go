@@ -14,7 +14,7 @@ import (
 )
 
 // The tests expect a Mac's wording, whatever they run on.
-func init() { wording.SetOS("darwin") }
+func init() { wording.SetMachine("Mac") }
 
 // readsBrewfile starts a brew stub that has nothing installed, and whose brew
 // bundle list prints the names of the entries that start a line.

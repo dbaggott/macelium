@@ -29,9 +29,10 @@ var processOnly = []string{"SHLVL", "_", "PWD", "OLDPWD"}
 // nothing on stdin, and returns the environment it ends with, as
 // NAME=value entries, leaving out processOnly. It fails when the shell
 // can't be found, runs past Timeout, exits non-zero, or prints no
-// environment.
-func Read() ([]string, error) {
-	shell, err := loginShell()
+// environment. accountShell returns the shell the system has for a user, for
+// a process with no $SHELL.
+func Read(accountShell func(username string) (string, error)) ([]string, error) {
+	shell, err := loginShell(accountShell)
 	if err != nil {
 		return nil, err
 	}
@@ -114,9 +115,8 @@ func Replace(env []string) {
 	}
 }
 
-// loginShell returns $SHELL, else the account's shell as the directory
-// service records it.
-func loginShell() (string, error) {
+// loginShell returns $SHELL, else the account's shell.
+func loginShell(accountShell func(username string) (string, error)) (string, error) {
 	if shell := os.Getenv("SHELL"); shell != "" {
 		return shell, nil
 	}
@@ -124,11 +124,11 @@ func loginShell() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("SHELL is not set, and the user is unknown: %w", err)
 	}
-	out, status := run.Output("dscl", ".", "-read", "/Users/"+u.Username, "UserShell")
-	if shell := strings.TrimSpace(strings.TrimPrefix(out, "UserShell:")); status == 0 && shell != "" {
-		return shell, nil
+	shell, err := accountShell(u.Username)
+	if err != nil {
+		return "", fmt.Errorf("SHELL is not set, and %w", err)
 	}
-	return "", fmt.Errorf("SHELL is not set, and `dscl` has no shell for %s", u.Username)
+	return shell, nil
 }
 
 // newMarker returns a string the shell's profile is unlikely to print.
