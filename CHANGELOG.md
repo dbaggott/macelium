@@ -17,6 +17,13 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.10.1 — 2026-12-22
+
+- A drift notification posted before a macelium upgrade is now removed once the
+  drift is resolved. Each release could remove only the notifications it posted
+  itself, so older ones stayed and came back after the next upgrade. One posted
+  by 3.10.0 or earlier may still stay.
+
 ## 3.10.0 — 2026-12-22
 
 - When Homebrew adds a cask for an app you had already installed by hand, `diff` and `resolve` say so under the app for up to 14 days, so it's clear why it suddenly shows up: "You already have Example App. It was newly added to Homebrew, which is why it's listed now."
