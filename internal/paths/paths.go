@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 )
 
 // ignoreCase is whether two paths that differ only in letter case name one
@@ -21,13 +22,27 @@ func SetIgnoreCase(ignore bool) (was bool) {
 }
 
 // FoldCase returns path, or a pattern of paths, in the one letter case that
-// every spelling of the same path has: lower case where case is ignored, and
-// as it is where it isn't.
+// every spelling of the same path has: as it is where case counts, and where it
+// is ignored, alike for the paths strings.EqualFold holds equal and no others.
 func FoldCase(path string) string {
 	if ignoreCase {
-		return strings.ToLower(path)
+		return strings.Map(foldRune, path)
 	}
 	return path
+}
+
+// foldRune returns the one letter that stands for r in every case: the lower
+// case of the first of them, or the first itself when its lower case is another
+// letter, as İ's is.
+func foldRune(r rune) rune {
+	first := r
+	for c := unicode.SimpleFold(r); c != r; c = unicode.SimpleFold(c) {
+		first = min(first, c)
+	}
+	if lower := unicode.ToLower(first); strings.EqualFold(string(lower), string(first)) {
+		return lower
+	}
+	return first
 }
 
 // Comparable returns path as every check of whether two paths are the same

@@ -3,8 +3,25 @@ package paths
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestFoldCaseHoldsEqualWhatEqualFoldDoes(t *testing.T) {
+	was := SetIgnoreCase(true)
+	t.Cleanup(func() { SetIgnoreCase(was) })
+	names := []string{".zshrc", ".ZSHRC", "ΟΔΟΣ", "οδος", "οδοσ", "É", "é", "e", "İ", "i", "I", "ı", "K", "\u212a", "k"}
+	for _, a := range names {
+		for _, b := range names {
+			if got, want := FoldCase(a) == FoldCase(b), strings.EqualFold(a, b); got != want {
+				t.Errorf("%s and %s: one %v, want %v", a, b, got, want)
+			}
+		}
+	}
+	if got := FoldCase("/Users/Me/.ZSHRC"); got != "/users/me/.zshrc" {
+		t.Errorf("folded to %s", got)
+	}
+}
 
 func TestPathsDifferingOnlyInCaseAreOneFileOnlyWithCaseIgnored(t *testing.T) {
 	was := ignoreCase

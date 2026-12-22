@@ -57,6 +57,18 @@ func TestIndexFindsALineInAnotherCaseOnlyWithCaseIgnored(t *testing.T) {
 	}
 }
 
+// A list a Linux machine wrote can hold two lines that a Mac takes for one.
+func TestIndexPrefersTheLineInTheSameCase(t *testing.T) {
+	was := paths.SetIgnoreCase(true)
+	t.Cleanup(func() { paths.SetIgnoreCase(was) })
+	list := UserList{{Path: ".Foo"}, {Path: ".foo"}}
+	for path, want := range map[string]int{".Foo": 0, ".foo": 1, ".FOO": 0} {
+		if got := list.Index(path); got != want {
+			t.Errorf("%s: index %d, want %d", path, got, want)
+		}
+	}
+}
+
 func TestPatternShape(t *testing.T) {
 	if !isPattern(".zsh/*") || isPattern(`a\*b`) || literal(`a\*b`) != "a*b" || escaped("a*b") != `a\*b` {
 		t.Error("escapes")
