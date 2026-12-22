@@ -47,7 +47,7 @@ from_another_mac() {
   git clone -q "$sandbox/state.git" "$sandbox/other"
   printf '%s' "$2" >"$sandbox/other/$1"
   git -C "$sandbox/other" add -A
-  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -m "from another Mac"
+  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -m "from another machine"
   git -C "$sandbox/other" push -q
 }
 
@@ -65,7 +65,7 @@ assert_stopped_before() {
   assert_status 1
   local last="Nothing was changed. Run \`macelium $as\` again once that's fixed."
   if [[ $as == setup && -z ${unconnected:-} ]]; then
-    last="This Mac is connected to state. Nothing else was changed. Run \`macelium resolve\` once that's fixed."
+    last="This machine is connected to state. Nothing else was changed. Run \`macelium resolve\` once that's fixed."
   fi
   assert_order "$out" "$@" "$last"
   assert_not_contains "$out" "Go ahead?"
@@ -155,11 +155,11 @@ pulls_ahead_commits_without_asking() {
   from_another_mac Brewfile $'brew "hello"\nbrew "jq"\n'
   run_as --after "── Files ─" s s s s
   assert_status 0
-  assert_order "$out" "Pulled 1 commit from state:" "from another Mac" "── Files ─"
+  assert_order "$out" "Pulled 1 commit from state:" "from another machine" "── Files ─"
   assert_not_contains "$out" "Pull them now?"
   if [[ $as == resolve ]]; then
     assert_contains "$HOME/Library/Logs/macelium/resolve.log" "Pulled 1 commit from state"
-    assert_not_contains "$HOME/Library/Logs/macelium/resolve.log" "from another Mac"
+    assert_not_contains "$HOME/Library/Logs/macelium/resolve.log" "from another machine"
   fi
 }
 test_one_flow_pulls_ahead_commits_without_asking() { each_command pulls_ahead_commits_without_asking; }
@@ -167,11 +167,11 @@ test_one_flow_pulls_ahead_commits_without_asking() { each_command pulls_ahead_co
 pulls_multiple_ahead_commits_without_asking() {
   differing
   from_another_mac Brewfile $'brew "hello"\nbrew "jq"\n'
-  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m "another change from another Mac"
+  git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m "another change from another machine"
   git -C "$sandbox/other" push -q
   run_as --after "── Files ─" s s s s
   assert_status 0
-  assert_order "$out" "Pulled 2 commits from state:" "another change from another Mac" "from another Mac" "── Files ─"
+  assert_order "$out" "Pulled 2 commits from state:" "another change from another machine" "from another machine" "── Files ─"
   assert_not_contains "$out" "Pull them now?"
 }
 test_one_flow_pulls_multiple_ahead_commits_without_asking() { each_command pulls_multiple_ahead_commits_without_asking; }
@@ -247,7 +247,7 @@ declining_the_commit_changes_nothing() {
   head=$(remote_head)
   choose_all n
   assert_status 1
-  assert_order "$out" "Commit this and push it to" "stopped: nothing was committed: declined at the review" "Nothing on this Mac was changed."
+  assert_order "$out" "Commit this and push it to" "stopped: nothing was committed: declined at the review" "Nothing on this machine was changed."
   [[ $(remote_head) == "$head" && -z $(git -C "$state" status --porcelain) ]] || fail "the state repo changed"
   assert_mac_unchanged
 }
@@ -280,7 +280,7 @@ pushes_the_commit_never_pushed() {
   assert_status 0
   assert_order "$out" "state has 1 commit that was never pushed:" "macelium: adopt 1 change" "Push it, and go on  p" "Undo it, and go on  u" "Stop here  x"
   assert_not_contains "$out" "Pull them now?"
-  [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == *firefox* && $(git --git-dir="$sandbox/state.git" log -2 --format=%s | tail -n 1) == "from another Mac" ]] ||
+  [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == *firefox* && $(git --git-dir="$sandbox/state.git" log -2 --format=%s | tail -n 1) == "from another machine" ]] ||
     fail "pushed: $(git --git-dir="$sandbox/state.git" log --oneline)"
 }
 test_one_flow_pushes_a_commit_never_pushed_on_top_of_a_newer_one() { each_command pushes_the_commit_never_pushed; }
@@ -466,7 +466,7 @@ names_this_mac_in_the_commit() {
   assert_status 0
   [[ $(git --git-dir="$sandbox/state.git" log -1 --format='%(trailers:key=Macelium-Mac,valueonly)') == "$(hostname)" ]] ||
     fail "message: $(git --git-dir="$sandbox/state.git" log -1 --format=%B)"
-  assert_not_contains "$out" "How do you want to set up this Mac?"
+  assert_not_contains "$out" "How do you want to set up this machine?"
   assert_not_contains "$STUB_LOG" "sudo"
 }
 test_one_flow_names_this_mac_in_the_commit_by_its_host_name_without_another() { each_command names_this_mac_in_the_commit; }
@@ -562,7 +562,7 @@ commits_and_pushes_them() {
   assert_not_contains "$out" "never pushed"
   local remote=$sandbox/state.git
   [[ $(git --git-dir="$remote" log -1 --format=%B) == "Commit changes made by hand" ]] || fail "pushed: $(git --git-dir="$remote" log -1 --format=%B)"
-  [[ $(git --git-dir="$remote" log -1 --skip=1 --format=%s) == "from another Mac" ]] || fail "not on top of the newer commit"
+  [[ $(git --git-dir="$remote" log -1 --skip=1 --format=%s) == "from another machine" ]] || fail "not on top of the newer commit"
   [[ $(git --git-dir="$remote" ls-tree --name-only HEAD | tr '\n' ' ') == "Brewfile macelium.conf macos.sh more staged untracked " ]] ||
     fail "the commit has $(git --git-dir="$remote" ls-tree --name-only HEAD | tr '\n' ' ')"
   [[ $(git --git-dir="$remote" show HEAD:Brewfile) == *'# mine' ]] || fail "the edit is not in it"
@@ -601,7 +601,7 @@ takes_the_commit_back_on_a_conflict() {
   assert_not_contains "$sandbox/after" "Commit and push them"
   assert_checkout_as "$st" "$tree"
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(cat "$state/Brewfile") == 'brew "mine"' ]] || fail "the checkout changed"
-  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "from another Mac" ]] || fail "it pushed"
+  [[ $(git --git-dir="$sandbox/state.git" log -1 --format=%s) == "from another machine" ]] || fail "it pushed"
   assert_mac_unchanged
 }
 test_one_flow_takes_the_commit_back_when_changes_never_committed_conflict() { each_command takes_the_commit_back_on_a_conflict; }

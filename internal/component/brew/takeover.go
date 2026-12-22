@@ -123,7 +123,7 @@ func (cs *census) unknownBeside(name string) string {
 	if _, known := cs.infos[name]; known || app == "" {
 		return ""
 	}
-	return "Homebrew can't describe it, so it could take over an app this Mac ignores, such as " + app + ". To see why, run `brew info --cask " + name + "`."
+	return "Homebrew can't describe it, so it could take over an app this machine ignores, such as " + app + ". To see why, run `brew info --cask " + name + "`."
 }
 
 var _ component.IgnoredProtector = (*Component)(nil)
@@ -221,7 +221,7 @@ func (cs *census) storeCopies(name string) copies {
 	}
 	found := copies{apps: []macApp{a}, own: own}
 	if !own {
-		why := "this Mac already has a copy."
+		why := "this machine already has a copy."
 		if a.cask != "" {
 			why = a.cask + " already provides it."
 		}

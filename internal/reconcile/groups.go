@@ -207,15 +207,15 @@ func (g Group) Row(item component.Item) (allowed string, start byte) {
 func (g Group) Heading(repo string) string {
 	switch g {
 	case OnlyMac:
-		return "On this Mac, not in " + repo
+		return "On this machine, not in " + repo
 	case ByHand:
 		return "Apps you installed yourself"
 	case OnlyRepo:
-		return "In " + repo + ", not on this Mac"
+		return "In " + repo + ", not on this machine"
 	case Jobs:
-		return "To run on this Mac"
+		return "To run on this machine"
 	}
-	return "Different on this Mac"
+	return "Different on this machine"
 }
 
 // Split is the items an answer covers and the rest, by the names their list
@@ -269,23 +269,23 @@ func (g Group) GroupLabel(key byte, repo string, s Split, supply string, width i
 		}
 		switch {
 		case key == 'i':
-			return "Ignore " + what + " on this Mac"
+			return "Ignore " + what + " on this machine"
 		case g == Jobs:
 			return "Run " + what
 		case g == ByHand && key == 'l':
-			return "Let Homebrew manage " + what + ", on this Mac only"
+			return "Let Homebrew manage " + what + ", on this machine only"
 		case key == 'l':
-			return "Keep " + what + " on this Mac only"
+			return "Keep " + what + " on this machine only"
 		case g == ByHand:
 			return "Add " + what + " to " + repo + ", and let Homebrew manage " + them
 		case g == OnlyMac, g == Matched:
 			return "Add " + what + " to " + repo
 		case key == 'm':
-			return "Update " + what + " in " + repo + " from this Mac"
+			return "Update " + what + " in " + repo + " from this machine"
 		case g == OnlyRepo && supply == Installs:
 			return "Install " + what
 		case g == OnlyRepo && supply == AddsToMac:
-			return "Add " + what + " to this Mac"
+			return "Add " + what + " to this machine"
 		}
 		return "Update " + what + " from " + repo
 	})
@@ -303,7 +303,7 @@ func ChangedLabel(repo string, inRepo, onMac int, s Split, width int) string {
 		return Different.GroupLabel('m', repo, s, "", width)
 	}
 	return s.Label(width, func(string, int) string {
-		return "Update each from the side that changed: " + strconv.Itoa(inRepo) + " in " + repo + ", " + strconv.Itoa(onMac) + " on this Mac"
+		return "Update each from the side that changed: " + strconv.Itoa(inRepo) + " in " + repo + ", " + strconv.Itoa(onMac) + " on this machine"
 	})
 }
 
@@ -325,7 +325,7 @@ func (g Group) RowAnswers(repo, supply string) []RowAnswer {
 		case key == 'r' && g == OnlyRepo && supply == Installs:
 			hint = "install"
 		case key == 'r':
-			hint = "update this Mac"
+			hint = "update this machine"
 		case key == 'm' && g == OnlyRepo:
 			hint, label = "remove", "remove from "+repo
 		case key == 'm' && g == Different:
@@ -333,7 +333,7 @@ func (g Group) RowAnswers(repo, supply string) []RowAnswer {
 		case key == 'm':
 			hint, label = "add", "add to "+repo
 		case key == 'l':
-			hint = "this Mac only"
+			hint = "this machine only"
 		case key == 'u':
 			hint = "uninstall"
 		case key == 'i':

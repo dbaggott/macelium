@@ -152,7 +152,7 @@ func (c *Component) Warnings() []string {
 		warnings = append(warnings, "brew update failed, so the Homebrew sections are as of its last update: "+c.updateFailed)
 	}
 	if c.ownersUnknown != "" {
-		warnings = append(warnings, "could not tell which apps the installed casks provide, so Homebrew may refuse a missing cask whose app this Mac has: "+strings.SplitN(c.ownersUnknown, "\n", 2)[0])
+		warnings = append(warnings, "could not tell which apps the installed casks provide, so Homebrew may refuse a missing cask whose app this machine has: "+strings.SplitN(c.ownersUnknown, "\n", 2)[0])
 	}
 	if c.extensionsFailed != "" {
 		warnings = append(warnings, "could not check for VS Code extensions no Brewfile lists: "+c.extensionsFailed)

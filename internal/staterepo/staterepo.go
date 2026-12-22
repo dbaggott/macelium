@@ -977,7 +977,7 @@ func (c *ChangeSet) remedy(f *Findings, offer bool) (again bool, err error) {
 	ignore := filepath.Join(c.Root, secrets.IgnoreFile)
 	if !offer {
 		fmt.Fprintln(out, "To go on, either:")
-		fmt.Fprintf(out, "  1) Take the secret out, such as into ~/.zshrc.local or ~/.gitconfig.local, which stay on this Mac, then %s.\n", c.resume)
+		fmt.Fprintf(out, "  1) Take the secret out, such as into ~/.zshrc.local or ~/.gitconfig.local, which stay on this machine, then %s.\n", c.resume)
 		fmt.Fprintf(out, "  2) If it is no secret, add these lines to %s, commit it, then %s:\n", ignore, c.resume)
 		for _, fp := range f.Fingerprints {
 			fmt.Fprintf(out, "       %s\n", fp)

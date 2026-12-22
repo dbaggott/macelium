@@ -176,7 +176,7 @@ jobs:
       # clone of a local bare repo, which git reaches at a URL on a host other
       # than GitHub, so setup takes the checkout as a clone of the repo it
       # names, and the checkout has an upstream.
-      - name: Set this Mac up from the example, then diff it
+      - name: Set this machine up from the example, then diff it
         timeout-minutes: 15
         env:
           # No upgrade happened. Set, it keeps setup, resolve and diff from
@@ -305,7 +305,7 @@ jobs:
                       set list 0
                     }
                     regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $line {} line
-                    if {[regexp {^(── |(On this Mac, not in .+|Apps you installed yourself|In .+, not on this Mac|Different on this Mac) \(\d+\)$)} $line]} {
+                    if {[regexp {^(── |(On this machine, not in .+|Apps you installed yourself|In .+, not on this machine|Different on this machine) \(\d+\)$)} $line]} {
                       set item $line
                       set question ""
                       set labels [dict create]
@@ -397,7 +397,7 @@ jobs:
           # A1: five drift items, each resolved its own way.
           head=$(git --git-dir="$remote" rev-parse main)
           brew install --cask "$cask"
-          echo "edited on this Mac" >>"$plain"
+          echo "edited on this machine" >>"$plain"
           echo "howdy from CI" >"$greeting"
           defaults write "$domain" greeting -string howdy
           defaults write "$domain" colors -array blue
@@ -415,12 +415,12 @@ jobs:
           lines=$(git --git-dir="$remote" diff --unified=0 "$head" main -- Brewfile home/.chezmoidata.toml | { grep '^[-+][^-+]' || true; })
           [[ $lines == "+cask \"$cask\""$'\n-greeting = "hello from the macelium example"\n+greeting = "howdy from CI"' ]] ||
             fail "A1: the commit's Brewfile and chezmoi data lines: $lines"
-          [[ $(git --git-dir="$remote" show "main:$plain_source") == "$(cat "$plain")" ]] || fail "A1: the commit's plain dotfile differs from this Mac's"
+          [[ $(git --git-dir="$remote" show "main:$plain_source") == "$(cat "$plain")" ]] || fail "A1: the commit's plain dotfile differs from this machine's"
           [[ $(cat "$local_files/macos.local.sh") == "$(cat "$RUNNER_TEMP/macos.local.sh" - <<<"setting $domain greeting string howdy")" ]] ||
             fail "A1: macos.local.sh: $(cat "$local_files/macos.local.sh")"
           [[ $(defaults read "$domain" colors | tr -d ' \n') == '(red,green)' ]] || fail "A1: colors is $(defaults read "$domain" colors)"
           brew list --cask "$cask" >/dev/null || fail "A1: $cask was uninstalled"
-          [[ $(tail -n 1 "$plain") == "edited on this Mac" ]] || fail "A1: the plain dotfile was reverted"
+          [[ $(tail -n 1 "$plain") == "edited on this machine" ]] || fail "A1: the plain dotfile was reverted"
           [[ $(cat "$greeting") == "howdy from CI" ]] || fail "A1: the greeting was reverted"
           [[ $(defaults read "$domain" greeting) == howdy ]] || fail "A1: the greeting setting was reverted"
           status=$(diff_status "$RUNNER_TEMP/a1-diff.log")
@@ -582,7 +582,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Takes the state repo's URL, and the answer to "This Mac is
+          # Takes the state repo's URL, and the answer to "This machine is
           # already set up from …": 1 to set it up again from there, 2 to use
           # the state repo at the URL. Runs install.sh with no argument under
           # .github/setup.exp, which answers another host, the URL, the
@@ -621,11 +621,11 @@ jobs:
           run_guided "$url" 2
           a2="$RUNNER_TEMP/a2-again.log"
           run_guided "$url" 1 | tee "$a2"
-          grep -qF "This Mac is already set up from $HOME/.local/share/macelium/example-state ($url)." "$a2" || {
+          grep -qF "This machine is already set up from $HOME/.local/share/macelium/example-state ($url)." "$a2" || {
             echo "A2: the second run did not offer the checkout the first left"
             exit 1
           }
-          assert_lines "$a2" "Setting up this Mac from $HOME/.local/share/macelium/example-state"
+          assert_lines "$a2" "Setting up this machine from $HOME/.local/share/macelium/example-state"
           if grep -qF "chezmoi setup that is not macelium's" "$a2"; then
             echo "A2: the second run refused the chezmoi config the first wrote"
             exit 1
@@ -652,7 +652,7 @@ jobs:
           assert_lines "$a1" \
             "Scanning the staged changes in $HOME/.local/share/macelium/state for secrets (betterleaks)" \
             "Committing $HOME/.local/share/macelium/state" "Scanning the commits $url lacks for secrets (betterleaks)" "Pushing $HOME/.local/share/macelium/state to $url" \
-            "Connecting this Mac to a1" "Starting macelium's drift check"
+            "Connecting this machine to a1" "Starting macelium's drift check"
           grep -qF "Next, choose what goes in it." "$a1" && grep -q "^Setup complete" "$a1" || {
             echo "A1: setup did not go on from the new repo to its end"
             exit 1
@@ -683,7 +683,7 @@ jobs:
           # again from there with nothing pushed.
           a1="$RUNNER_TEMP/a1-again.log"
           HOMEBREW_BUNDLE_NO_UPGRADE=1 run_guided "$url" 1 | tee "$a1"
-          assert_lines "$a1" "Setting up this Mac from $HOME/.local/share/macelium/state"
+          assert_lines "$a1" "Setting up this machine from $HOME/.local/share/macelium/state"
           if grep -qF "==> Pushing" "$a1"; then
             echo "A1: the second run pushed"
             exit 1

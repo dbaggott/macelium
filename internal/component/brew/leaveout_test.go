@@ -94,7 +94,7 @@ func TestAnIgnoredEntryTheBrewfileStillBringsInIsAnError(t *testing.T) {
 		"cask \"y\"\ncask \"x@beta\" if OS.mac?\n":          false,
 	} {
 		got, err := SharedBrewfile(ignoringEnv(t, brewfile, record))
-		const want = `macelium can't leave out cask "x", which this Mac ignores: it isn't on a line of its own in Brewfile`
+		const want = `macelium can't leave out cask "x", which this machine ignores: it isn't on a line of its own in Brewfile`
 		if fails && (err == nil || err.Error() != want) || !fails && (err != nil || strings.Contains(withoutComments(got), "cask \"x\"\n")) {
 			t.Errorf("%q: got %q, %v", brewfile, got, err)
 		}

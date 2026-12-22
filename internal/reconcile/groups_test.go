@@ -21,16 +21,16 @@ func TestAGroupsAnswersSayWhatTheyDecide(t *testing.T) {
 		words string
 	}{
 		{OnlyMac, 'm', UpdatesMac, "Add %s to macelium-state"},
-		{OnlyMac, 'l', UpdatesMac, "Keep %s on this Mac only"},
+		{OnlyMac, 'l', UpdatesMac, "Keep %s on this machine only"},
 		{ByHand, 'm', Installs, "Add %s to macelium-state, and let Homebrew manage them"},
-		{ByHand, 'l', Installs, "Let Homebrew manage %s, on this Mac only"},
-		{ByHand, 'i', Installs, "Ignore %s on this Mac"},
+		{ByHand, 'l', Installs, "Let Homebrew manage %s, on this machine only"},
+		{ByHand, 'i', Installs, "Ignore %s on this machine"},
 		{OnlyRepo, 'r', Installs, "Install %s"},
-		{OnlyRepo, 'r', AddsToMac, "Add %s to this Mac"},
+		{OnlyRepo, 'r', AddsToMac, "Add %s to this machine"},
 		{OnlyRepo, 'r', UpdatesMac, "Update %s from macelium-state"},
-		{OnlyRepo, 'i', Installs, "Ignore %s on this Mac"},
+		{OnlyRepo, 'i', Installs, "Ignore %s on this machine"},
 		{Different, 'r', AddsToMac, "Update %s from macelium-state"},
-		{Different, 'm', UpdatesMac, "Update %s in macelium-state from this Mac"},
+		{Different, 'm', UpdatesMac, "Update %s in macelium-state from this machine"},
 		{Jobs, 'r', UpdatesMac, "Run %s"},
 	} {
 		split := func(covered, rest []string) Split {
@@ -61,10 +61,10 @@ func TestTheListsAnswers(t *testing.T) {
 		supply string
 		want   string
 	}{
-		{OnlyMac, UpdatesMac, "m add to state, l this Mac only, u uninstall, s skip for now"},
+		{OnlyMac, UpdatesMac, "m add to state, l this machine only, u uninstall, s skip for now"},
 		{OnlyRepo, Installs, "r install, i ignore, m remove from state, s skip for now"},
-		{OnlyRepo, UpdatesMac, "r update this Mac, i ignore, m remove from state, s skip for now"},
-		{Different, UpdatesMac, "r update this Mac, m update state, l this Mac only, s skip for now"},
+		{OnlyRepo, UpdatesMac, "r update this machine, i ignore, m remove from state, s skip for now"},
+		{Different, UpdatesMac, "r update this machine, m update state, l this machine only, s skip for now"},
 	} {
 		var got []string
 		for _, a := range tt.g.RowAnswers("state", tt.supply) {
@@ -129,7 +129,7 @@ func TestEachItemIsInOneGroupWithTheAnswersItAllows(t *testing.T) {
 		{"a setting", compared(setting, &here, differs), Different, "srml", 's', "rm"},
 		{"a file", compared(component.Item{Kind: component.Modified, Target: "/home/.zshrc", LocalFile: "~/.zshrc.local"}, &here, &component.Entry{Value: "2", Ignore: ignore}), Different, "srml", 's', "rm"},
 		{"a service not started", compared(pkg, &component.Entry{Drifted: true, Stays: true}, listed), Different, "sr", 's', "r"},
-		{"one saved for this Mac only", compared(setting, with(func(e *component.Entry) { e.Exception = &component.Exception{As: component.AsLocal, Value: "3"} }), differs), Alone, "", 0, ""},
+		{"one saved for this machine only", compared(setting, with(func(e *component.Entry) { e.Exception = &component.Exception{As: component.AsLocal, Value: "3"} }), differs), Alone, "", 0, ""},
 		{"one to ask about alone", compared(alone, &here, nil), Alone, "", 0, ""},
 		{"a stale config", component.Item{Kind: component.Modified, Prompts: true}, Alone, "", 0, ""},
 		{"a job", component.Item{Kind: component.Pending}, Jobs, "sr", 'r', "r"},
@@ -198,10 +198,10 @@ func TestKeepingTheChangedVersionOfEachFile(t *testing.T) {
 		s             Split
 		want          string
 	}{
-		{2, 1, split([]string{"~/.a", "~/.b", "~/.c"}, nil), "Update each from the side that changed: 2 in state, 1 on this Mac"},
+		{2, 1, split([]string{"~/.a", "~/.b", "~/.c"}, nil), "Update each from the side that changed: 2 in state, 1 on this machine"},
 		{0, 1, split([]string{"~/.ssh/config"}, []string{"~/.zshrc"}), "Update ~/.ssh/config from state, then decide ~/.zshrc"},
-		{1, 0, split([]string{"~/.a"}, []string{"~/.b"}), "Update ~/.a in state from this Mac, then decide ~/.b"},
-		{2, 1, split([]string{"~/.a", "~/.b", "~/.c"}, []string{"~/.d"}), "Update each from the side that changed: 2 in state, 1 on this Mac, then decide ~/.d"},
+		{1, 0, split([]string{"~/.a"}, []string{"~/.b"}), "Update ~/.a in state from this machine, then decide ~/.b"},
+		{2, 1, split([]string{"~/.a", "~/.b", "~/.c"}, []string{"~/.d"}), "Update each from the side that changed: 2 in state, 1 on this machine, then decide ~/.d"},
 	} {
 		if got := ChangedLabel("state", tt.inRepo, tt.onMac, tt.s, 200); got != tt.want {
 			t.Errorf("%q, want %q", got, tt.want)

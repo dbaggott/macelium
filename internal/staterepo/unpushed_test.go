@@ -94,7 +94,7 @@ func TestReplayPutsTheCommitsOnTopOfTheUpstreams(t *testing.T) {
 	if err := u.Push(&fakeUI{}, "state", "try again"); err != nil {
 		t.Fatal(err)
 	}
-	if got := git(t, root, "log", "--format=%s", "@{upstream}"); got != "Add tree\nfrom another Mac\nstate" {
+	if got := git(t, root, "log", "--format=%s", "@{upstream}"); got != "Add tree\nfrom another machine\nstate" {
 		t.Errorf("pushed %q", got)
 	}
 	if got := git(t, root, "status", "--porcelain"); got != " M macelium.conf" {

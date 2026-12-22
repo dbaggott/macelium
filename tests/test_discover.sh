@@ -90,7 +90,7 @@ test_resolve_offers_to_uninstall_only_the_extension() {
   one_of_each
   run_tty e uju y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Add both to state  m" "Keep both on this Mac only  l" "❯ VS Code extension me.extension   uninstall" "✔ 1 add · 1 uninstall" "── Ready to apply"
+  assert_order "$out" "Add both to state  m" "Keep both on this machine only  l" "❯ VS Code extension me.extension   uninstall" "✔ 1 add · 1 uninstall" "── Ready to apply"
   assert_not_contains "$out" "Ignore"
   assert_contains "$STUB_LOG" "code --uninstall-extension me.extension"
 }
@@ -225,7 +225,7 @@ resolve_missing() {
 
 test_a_missing_app_and_extension_are_recorded_as_ignored() {
   resolve_missing e iji y
-  assert_order "$out" "Install both  r" "Ignore both on this Mac  i" "✔ 2 ignore" "── Ready to apply" "Ignore on this Mac"
+  assert_order "$out" "Install both  r" "Ignore both on this machine  i" "✔ 2 ignore" "── Ready to apply" "Ignore on this machine"
   [[ $(cat "$HOME/.config/macelium/ignored") == $'mas:Example App\tApp Store app Example App\nvscode:Me.Extension\tVS Code extension Me.Extension' ]] ||
     fail "ignored: $(cat "$HOME/.config/macelium/ignored")"
   assert_not_contains "$STUB_LOG" "brew bundle --file=-"

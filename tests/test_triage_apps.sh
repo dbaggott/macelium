@@ -83,7 +83,7 @@ test_triage_apps_adopts_for_all_macs_with_adopt_in_one_commit_of_what_it_changed
   run_tty m y y -- "$tool" resolve
   assert_status 0
   # A two-field line shows its summary only, as before values were added.
-  assert_order "$out" "Different on this Mac (1)" "  one: the thing differs" "✔ Update state from this Mac"
+  assert_order "$out" "Different on this machine (1)" "  one: the thing differs" "✔ Update state from this machine"
   assert_not_contains "$out" "→"
   assert_contains "$STUB_LOG" "adopt thing in $state with $state"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -152,7 +152,7 @@ test_triage_apps_leaves_hooks_pending_before_an_adoption_pending_after_it() {
   echo mine >"$HOME/one"
   run_tty m s y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "  one: the thing differs" "── To run on this Mac (1)" "  run one, two (not run on this machine yet)" "Run it  r" "✔ Skip for now"
+  assert_order "$out" "  one: the thing differs" "── To run on this machine (1)" "  run one, two (not run on this machine yet)" "Run it  r" "✔ Skip for now"
   assert_not_contains "$STUB_LOG" "hook one ran"
   assert_not_contains "$STUB_LOG" "hook two ran"
   run diff
@@ -172,7 +172,7 @@ test_triage_apps_adopts_for_this_mac_only_with_adopt_local_and_commits_nothing()
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed"
   # An adopt-local that prints nothing lists nothing.
   assert_not_contains "$out" "Wrote "
-  assert_not_contains "$out" "Written on this Mac only"
+  assert_not_contains "$out" "Written on this machine only"
 }
 
 # An app whose check reports one item and whose adopt-local runs body.
@@ -186,7 +186,7 @@ test_triage_apps_lists_the_files_adopt_local_lists_as_written_on_this_mac_only()
   run_tty l y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "one: adopt-local thing" "Wrote $HOME/.config/one.local" "Wrote /tmp/one-elsewhere" \
-    "Written on this Mac only: $HOME/.config/one.local, /tmp/one-elsewhere"
+    "Written on this machine only: $HOME/.config/one.local, /tmp/one-elsewhere"
 }
 
 test_triage_apps_leaves_the_stdout_of_adopt_local_on_the_terminal_and_lists_none_of_it() {
@@ -195,7 +195,7 @@ test_triage_apps_leaves_the_stdout_of_adopt_local_on_the_terminal_and_lists_none
   assert_status 0
   # shellcheck disable=SC2088 # the line as the script printed it
   assert_order "$out" "one: adopt-local thing" "kept the thing" "~/.config/one-said" "/tmp/one-said" \
-    "Wrote $HOME/.config/one.local" "Written on this Mac only: $HOME/.config/one.local"
+    "Wrote $HOME/.config/one.local" "Written on this machine only: $HOME/.config/one.local"
   assert_not_contains "$out" "Wrote $HOME/.config/one-said"
   assert_not_contains "$out" "Wrote /tmp/one-said"
 }
@@ -204,8 +204,8 @@ test_triage_apps_stops_at_an_adopt_local_that_fails_and_still_lists_what_it_list
   local_app $'echo "~/.config/one.local" >>"$MACELIUM_WRITTEN"\nexit 3\n'
   run_tty l y -- "$tool" resolve
   assert_status 1
-  assert_order "$out" "stopped: couldn't save what this Mac keeps for itself" "exited 3" "── Not run (1)"
-  assert_order "$out" "Wrote $HOME/.config/one.local" "Written on this Mac only: $HOME/.config/one.local"
+  assert_order "$out" "stopped: couldn't save what this machine keeps for itself" "exited 3" "── Not run (1)"
+  assert_order "$out" "Wrote $HOME/.config/one.local" "Written on this machine only: $HOME/.config/one.local"
 }
 
 test_triage_apps_leaves_the_output_of_adopt_on_the_terminal_and_gives_it_no_list() {
@@ -277,8 +277,8 @@ test_triage_apps_adopts_a_listed_target_for_all_macs_with_the_apps_adopt() {
   export_author
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Different on this Mac (1)" "  one: MM .config/app/greeting" \
-    "Update state from this Mac  m" "Skip for now  s"
+  assert_order "$out" "Different on this machine (1)" "  one: MM .config/app/greeting" \
+    "Update state from this machine  m" "Skip for now  s"
   assert_contains "$STUB_LOG" "adopt ~/.config/app/greeting"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "chezmoi add"
@@ -293,7 +293,7 @@ test_triage_apps_a_target_listed_by_an_app_with_no_adopt_stays_a_dotfile() {
   git -C "$state" push -q
   run diff
   assert_status 2
-  assert_order "$out" "── Files ─" "1.   ~/.config/app/greeting   edited on this Mac"
+  assert_order "$out" "── Files ─" "1.   ~/.config/app/greeting   edited on this machine"
   assert_not_contains "$out" "  one: MM"
 }
 
@@ -366,9 +366,9 @@ test_example_app_shows_the_three_values_and_the_five_choices_of_a_replaced_color
   example_replaced
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "1.   example: the color is red, not green" "1 of 1 · Apps" "  Current value             red" "  Saved for this Mac only   green" \
-    "  Saved in state            blue   (apps/example)" "Update this Mac to green, saved for this Mac only  o" "Update this Mac to blue, from state  r" \
-    "Keep on this Mac only  l" "Update state to red  m" "Skip for now  s"
+  assert_order "$out" "1.   example: the color is red, not green" "1 of 1 · Apps" "  Current value                 red" "  Saved for this machine only   green" \
+    "  Saved in state                blue   (apps/example)" "Update this machine to green, saved for this machine only  o" "Update this machine to blue, from state  r" \
+    "Keep on this machine only  l" "Update state to red  m" "Skip for now  s"
 }
 
 test_example_app_keeps_a_replaced_color_on_this_mac_only_with_adopt_local() {
@@ -379,7 +379,7 @@ test_example_app_keeps_a_replaced_color_on_this_mac_only_with_adopt_local() {
   assert_status 0
   [[ $(cat "$(local_color)") == red ]] || fail "color.local: $(cat "$(local_color)")"
   [[ $(stat -f %Lp "$(local_color)") == 600 ]] || fail "mode $(stat -f %Lp "$(local_color)")"
-  assert_order "$out" "example: adopt-local color" "Wrote $(local_color)" "Written on this Mac only: $(local_color)"
+  assert_order "$out" "example: adopt-local color" "Wrote $(local_color)" "Written on this machine only: $(local_color)"
   [[ $(remote_commits) == "$before" ]] || fail "the remote has $(remote_commits) commits, expected $before"
   run diff
   assert_status 0
@@ -397,8 +397,8 @@ test_example_app_keeps_a_replaced_color_on_all_macs_and_drops_the_local_value_af
     fail "the commit holds: $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD)"
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:apps/example/color) == red ]] || fail "the shared color is not red"
   [[ ! -e $(local_color) ]] || fail "color.local stays"
-  assert_order "$out" "Commit this and push it" "Removing this Mac's own values: apps" "example: drop-local color" \
-    "Wrote $(local_color)" "Written on this Mac only: $(local_color)"
+  assert_order "$out" "Commit this and push it" "Removing this machine's own values: apps" "example: drop-local color" \
+    "Wrote $(local_color)" "Written on this machine only: $(local_color)"
   [[ $(cat "$(live_color)") == red ]] || fail "the color is $(cat "$(live_color)")"
 }
 
@@ -427,7 +427,7 @@ test_example_app_restores_a_replaced_colors_shared_value_with_drop_local_then_af
   run_tty r y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "example: drop-local color" "Wrote $(local_color)" "==> Apps hooks" \
-    "Written on this Mac only: $(local_color)"
+    "Written on this machine only: $(local_color)"
   [[ $(cat "$(live_color)") == blue ]] || fail "the color is $(cat "$(live_color)")"
   [[ ! -e $(local_color) ]] || fail "color.local stays"
   run diff
@@ -458,8 +458,8 @@ test_triage_apps_offers_no_adoption_for_all_macs_of_a_replaced_value_without_dro
     apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' apps/one/after-apply $'true\n'
   run_tty s s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "1 of 1 · Apps" "  Saved in state            blue   (apps/one)" \
-    "Update this Mac to green, saved for this Mac only  o" "Keep on this Mac only  l"
+  assert_order "$out" "1 of 1 · Apps" "  Saved in state                blue   (apps/one)" \
+    "Update this machine to green, saved for this machine only  o" "Keep on this machine only  l"
   assert_not_contains "$out" "Update state"
 }
 
@@ -468,7 +468,7 @@ test_triage_apps_a_value_only_this_mac_has_is_saved_or_skipped() {
     apps/one/adopt $'true\n' apps/one/adopt-local $'true\n' apps/one/after-apply $'true\n'
   run_tty s s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "On this Mac, not in state (1)" "one: the color is red" "Keep on this Mac only  l" "Add to state  m" "Skip for now  s"
+  assert_order "$out" "On this machine, not in state (1)" "one: the color is red" "Keep on this machine only  l" "Add to state  m" "Skip for now  s"
   assert_not_contains "$out" "from state"
 }
 

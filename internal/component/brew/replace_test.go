@@ -70,7 +70,7 @@ func TestRestoreReplacesAConflictingCask(t *testing.T) {
 func TestRestoreKeepsTheOldCaskWhenTheNewOneCannotBeInstalled(t *testing.T) {
 	for info, why := range map[string]string{
 		`"conflicts_with": {"cask": ["old"]}, "disabled": true`:                           "disabled",
-		`"conflicts_with": {"cask": ["old"]}, "depends_on": {"arch": [{"type": "none"}]}`: "doesn't run on this Mac",
+		`"conflicts_with": {"cask": ["old"]}, "depends_on": {"arch": [{"type": "none"}]}`: "doesn't run on this machine",
 		`"conflicts_with": {"cask": ["old", "staying"]}`:                                  "conflicts with cask staying",
 	} {
 		calls, x := switching(t, "nothing", info)

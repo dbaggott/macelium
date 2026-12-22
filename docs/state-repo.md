@@ -25,13 +25,13 @@ AGENTS.md, CLAUDE.md Instructions for coding agents (yours to change)
 
 ## Shared values and local ones
 
-* **Shared across Macs:** Values every Mac shares — such as your git identity (`git_name` and `git_email`) — live in `home/.chezmoidata.toml` (populated by `macelium setup`). They are the author of macelium's commits to the state repo, and the name and email of the `~/.gitconfig` that `resolve` adds. That `.gitconfig` gets them once, when it's added, so changing them later means editing it too.
+* **Shared across machines:** Values every machine shares — such as your git identity (`git_name` and `git_email`) — live in `home/.chezmoidata.toml` (populated by `macelium setup`). They are the author of macelium's commits to the state repo, and the name and email of the `~/.gitconfig` that `resolve` adds. That `.gitconfig` gets them once, when it's added, so changing them later means editing it too.
 * **Local dotfile lines:** Keep work identities or machine-specific shell tweaks out of git in a `.local` file, such as `~/.gitconfig.local` or `~/.zshrc.local`. `~/.gitconfig` has one, and so does each startup file of zsh (`.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout`) and bash (`.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.bash_logout`). Adding one of these files to the state repo with `resolve` makes it load its `.local` file.
-* **This Mac only:** Packages and settings unique to one machine live under `~/.config/macelium/` and never enter the state repo: `Brewfile.local` adds packages, `macos.local.sh` gives settings this Mac's own values, and `ignored` lists what macelium ignores on this Mac (see [Configuration reference](configuration.md)).
+* **This machine only:** Packages and settings unique to one machine live under `~/.config/macelium/` and never enter the state repo: `Brewfile.local` adds packages, `macos.local.sh` gives settings this machine's own values, and `ignored` lists what macelium ignores on this machine (see [Configuration reference](configuration.md)).
 
 ## Settings in the state repo
 
-`macelium config set <setting> <value> --state-repo` writes a setting to `macelium.conf`, then commits and pushes it, so a Mac set up from the state repo takes it. `macelium config unset <setting> --state-repo` removes it from there. A Mac's own value, set with `macelium config set <setting> <value>`, overrides the state repo's on that Mac. `macelium config` shows each setting's current value, and its value on this Mac, in the state repo and by default. The first setting written to `macelium.conf` raises its contract to 2, so a Mac with an older macelium asks to upgrade.
+`macelium config set <setting> <value> --state-repo` writes a setting to `macelium.conf`, then commits and pushes it, so a machine set up from the state repo takes it. `macelium config unset <setting> --state-repo` removes it from there. A machine's own value, set with `macelium config set <setting> <value>`, overrides the state repo's on that machine. `macelium config` shows each setting's current value, and its value on this machine, in the state repo and by default. The first setting written to `macelium.conf` raises its contract to 2, so a machine with an older macelium asks to upgrade.
 
 ## Secret scanning and guard hooks
 

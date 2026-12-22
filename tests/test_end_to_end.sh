@@ -82,8 +82,8 @@ first_mac() {
 
 test_a1_one_setup_run_offers_all_a_first_mac_has_and_leaves_diff_clean() {
   first_mac
-  assert_order "$out" "is ready." "Next, choose what goes in it." "==> Connecting this Mac to new" "==> Starting macelium's drift check" \
-    "── Files ─" "~/.zshrc" "On this Mac, not in new (5)" "formula hello" "formula jq" "formula redis" "App Store app From Store" "VS Code extension me.extension" \
+  assert_order "$out" "is ready." "Next, choose what goes in it." "==> Connecting this machine to new" "==> Starting macelium's drift check" \
+    "── Files ─" "~/.zshrc" "On this machine, not in new (5)" "formula hello" "formula jq" "formula redis" "App Store app From Store" "VS Code extension me.extension" \
     "Apps you installed yourself (3)" "── macOS settings ─" "Show the path bar in Finder" "Setup complete"
   assert_diff_clean
   [[ $(published) == 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always
@@ -122,12 +122,12 @@ test_a1_quitting_at_the_first_question_leaves_the_same_questions_to_resolve() {
   first_mac_has
   run_tty "$down" "$url" '' '' '' --after "Skip for now" "$eof" -- "$harness" setup
   assert_status 1
-  assert_order "$out" "==> Starting macelium's drift check" "── Files ─" "This Mac is connected to new. Run \`macelium resolve\` to go on."
+  assert_order "$out" "==> Starting macelium's drift check" "── Files ─" "This machine is connected to new. Run \`macelium resolve\` to go on."
   assert_contains "$STUB_LOG" "bundle brew dbaggott/tap/macelium"
   [[ $(published) == 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always' ]] || fail "Brewfile: $(published)"
   run_tty m e mjljmjmjl e mjlji m y y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "~/.zshrc" "On this Mac, not in new (5)" "Apps you installed yourself (3)" "Show the path bar in Finder"
+  assert_order "$out" "~/.zshrc" "On this machine, not in new (5)" "Apps you installed yourself (3)" "Show the path bar in Finder"
   assert_diff_clean
 }
 
@@ -140,14 +140,14 @@ test_a2_one_setup_run_asks_a_second_mac_about_each_group() {
   finder ShowPathbar false
   run_tty --after "── Files ─" r l r r y -- "$harness" setup "$url"
   assert_status 0
-  assert_order "$out" "In new, not on this Mac (1)" "~/.zshrc" "On this Mac, not in new (1)" "formula wget" "In new, not on this Mac (4)" \
-    "Different on this Mac (1)" "Setup complete"
+  assert_order "$out" "In new, not on this machine (1)" "~/.zshrc" "On this machine, not in new (1)" "formula wget" "In new, not on this machine (4)" \
+    "Different on this machine (1)" "Setup complete"
   assert_not_contains "$out" "── 1 of "
   assert_diff_clean
   [[ $(installed) == "dbaggott/tap/macelium example-app hello mas redis wget " ]] || fail "installed: $(installed)"
   [[ $(cat "$(local_brewfile)") == 'brew "wget"' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   [[ ! -s $HOMEBREW_MAC/extensions && ! -e $MACELIUM_HARNESS_APPLICATIONS/Second.app && ! -e $MACELIUM_HARNESS_APPLICATIONS/Updates.app ]] ||
-    fail "it has what the first Mac kept to itself"
+    fail "it has what the first machine kept to itself"
 }
 
 # Takes the answers to setup's questions on a second Mac with its own, older
@@ -176,7 +176,7 @@ test_a2_a_second_mac_replaces_its_own_copy() {
 # With its own copy of the App Store app too.
 test_a2_a_second_mac_keeps_its_own_copies() {
   own_copy="From Store" second_mac_with_its_own_copy i i r y
-  assert_contains "$out" "From Store can't be installed from the App Store: this Mac already has a copy."
+  assert_contains "$out" "From Store can't be installed from the App Store: this machine already has a copy."
   [[ ! -s $HOMEBREW_MAC/casks && ! -e "$MACELIUM_HARNESS_APPLICATIONS/From Store.app/Contents/_MASReceipt" ]] || fail "a copy was replaced"
   [[ $(sort "$(record)") == $'cask:example-app\tcask example-app\nmas:From Store\tApp Store app From Store' ]] || fail "ignored: $(cat "$(record)")"
 }
@@ -210,7 +210,7 @@ test_a3_one_choice_a_section_sets_up_a_new_mac_past_a_cask_that_fails() {
   [[ $(installed) == "dbaggott/tap/macelium hello mas redis " && -e $HOME/.zshrc ]] || fail "installed: $(installed)"
   run_tty r y -- "$harness" resolve
   assert_status 0
-  assert_contains "$out" "In new, not on this Mac (1)"
+  assert_contains "$out" "In new, not on this machine (1)"
   assert_diff_clean
 }
 
@@ -232,7 +232,7 @@ test_a4_setup_and_resolve_ask_the_same() {
   by_setup=$(asked)
   run_tty --after "── Files ─" s s s s s s -- "$harness" resolve
   assert_status 0
-  [[ $by_setup == *"formula wget"*"app Second"*"Cask example-app"*"Different on this Mac (1)"* ]] || fail "setup asked: $by_setup"
+  [[ $by_setup == *"formula wget"*"app Second"*"Cask example-app"*"Different on this machine (1)"* ]] || fail "setup asked: $by_setup"
   [[ $by_setup == "$(asked)" ]] || fail "they differ: $(diff <(printf '%s\n' "$by_setup") <(asked))"
 }
 
@@ -266,7 +266,7 @@ test_a5_removing_it_from_the_repo_has_the_first_mac_asked() {
   on_mac first
   run_tty y --after "── Homebrew ─" s -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "On this Mac, not in new (1)" "formula hello" "Add to new  m" "Keep on this Mac only  l" "Uninstall  u"
+  assert_order "$out" "On this machine, not in new (1)" "formula hello" "Add to new  m" "Keep on this machine only  l" "Uninstall  u"
 }
 
 test_a5_removing_from_the_repo_what_the_first_mac_ignores_leaves_it_clean() {
@@ -361,7 +361,7 @@ test_catalog_a1_a_listed_file_from_one_mac_to_the_other_and_away() {
   rm -r "$HOME/.foo"
   run_tty m y y -- "$harness" resolve
   assert_status 0
-  assert_contains "$out" "── ~/.foo/settings · deleted on this Mac"
+  assert_contains "$out" "── ~/.foo/settings · deleted on this machine"
   assert_not_contains "$out" "── ~/.foo ·"
   assert_not_contains "$out" "Failed"
   assert_diff_clean

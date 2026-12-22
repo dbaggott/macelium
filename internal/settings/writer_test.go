@@ -215,9 +215,9 @@ func TestADeclarationKeepsTheDomainsSpelling(t *testing.T) {
 }
 
 func TestEditAppendsAfterTheLastDeclarationOfTheSameHost(t *testing.T) {
-	text := "setting d a int 1\n# This Mac\nsetting --current-host d b int 1\n# Every Mac\nsetting d c int 1\n"
+	text := "setting d a int 1\n# This machine\nsetting --current-host d b int 1\n# Every machine\nsetting d c int 1\n"
 	got, _, _ := Edit("macos.sh", text, Setting{CurrentHost: true, Domain: "d", Key: "n"}, "setting --current-host d n int 2", true)
-	if got != "setting d a int 1\n# This Mac\nsetting --current-host d b int 1\nsetting --current-host d n int 2\n# Every Mac\nsetting d c int 1\n" {
+	if got != "setting d a int 1\n# This machine\nsetting --current-host d b int 1\nsetting --current-host d n int 2\n# Every machine\nsetting d c int 1\n" {
 		t.Errorf("got %q", got)
 	}
 }

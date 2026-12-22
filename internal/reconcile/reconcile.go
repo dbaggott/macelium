@@ -223,9 +223,9 @@ func Values(item component.Item, repo string) []Value {
 	}
 	values := []Value{{"Current value", item.Current, ""}}
 	if isLocal(item.Compared) {
-		values = append(values, Value{"Saved for this Mac only", item.Declared, item.Source})
+		values = append(values, Value{"Saved for this machine only", item.Declared, item.Source})
 		for _, v := range item.Behind {
-			values = append(values, Value{"Saved for this Mac only", v.Value, v.Source})
+			values = append(values, Value{"Saved for this machine only", v.Value, v.Source})
 		}
 	}
 	if item.Compared.Repo != nil {
@@ -336,25 +336,25 @@ func Label(d component.Decision, repo string, width int) string {
 	case item.Kind == component.Pending:
 		return "Run it"
 	case d.Run:
-		return "Update this Mac from " + repo
+		return "Update this machine from " + repo
 	case replaces(d):
 		return item.Replace
 	case item.Replace != "" && item.Question != "" && o.Mac == component.MacIgnore && o.Repo != component.RepoRemove:
-		return "Keep your copy, and ignore on this Mac"
+		return "Keep your copy, and ignore on this machine"
 	case o.Repo == component.RepoRemove:
 		return remove + repo
 	case dropsLocal(d):
 		return remove + filepath.Base(item.Source)
 	case o == Ignore && item.Several != nil && item.Several.Installed != "":
-		return "Ignore on this Mac, including " + component.And(item.Several.Installed)
+		return "Ignore on this machine, including " + component.And(item.Several.Installed)
 	case o == Ignore:
-		return "Ignore on this Mac"
+		return "Ignore on this machine"
 	case o == Merge:
 		return "Merge…"
 	case uninstalls(d):
 		return "Uninstall"
 	case deletes(d):
-		return "Remove from this Mac"
+		return "Remove from this machine"
 	case o == Local:
 		return localLabel(d)
 	case o == Share:
@@ -366,11 +366,11 @@ func Label(d component.Decision, repo string, width int) string {
 func localLabel(d component.Decision) string {
 	switch {
 	case d.TakesOver():
-		return "Let Homebrew manage it, on this Mac only"
+		return "Let Homebrew manage it, on this machine only"
 	case isFile(d.Item) && !hasValue(d.Item) && d.LocalFile != "":
-		return "Move this Mac's added lines to " + d.LocalFile
+		return "Move this machine's added lines to " + d.LocalFile
 	}
-	return "Keep on this Mac only"
+	return "Keep on this machine only"
 }
 
 func shareLabel(d component.Decision, repo string, width int) string {
@@ -398,14 +398,14 @@ func shareLabel(d component.Decision, repo string, width int) string {
 	case d.Compared.Repo == nil, back:
 		return add
 	}
-	return naming(d.Item, d.Current, "Update "+repo+" to ", "", "Update "+repo+" from this Mac", width)
+	return naming(d.Item, d.Current, "Update "+repo+" to ", "", "Update "+repo+" from this machine", width)
 }
 
 // restoreLabel is the words for giving this Mac a saved version: the one saved
 // for this Mac only, or the state repo's.
 func restoreLabel(d component.Decision, repo string, width int) string {
 	item, recorded := d.Item, d.Outcome == Recorded
-	value, from, saved := d.Declared, ", saved for this Mac only", "for this Mac only"
+	value, from, saved := d.Declared, ", saved for this machine only", "for this machine only"
 	if !recorded {
 		value, _ = shared(item)
 		from, saved = ", from "+repo, "in "+repo
@@ -425,17 +425,17 @@ func restoreLabel(d component.Decision, repo string, width int) string {
 	}
 	switch {
 	case hasShared(d):
-		return naming(item, value, "Update this Mac to ", from+replacing, "Update this Mac from "+repo+replacing, width)
+		return naming(item, value, "Update this machine to ", from+replacing, "Update this machine from "+repo+replacing, width)
 	case installs(item) && isLocal(item.Compared) && item.Compared.Repo != nil:
 		return naming(item, value, "Install ", from+replacing, "Install, as saved "+saved+replacing, width)
 	case installs(item):
 		return naming(item, value, "Install ", "", "Install", width)
 	case isFile(item) && lacks(item.Compared):
-		return "Add to this Mac"
+		return "Add to this machine"
 	case recorded:
-		return naming(item, value, "Update this Mac to ", from, "Update this Mac to the value saved for this Mac only", width)
+		return naming(item, value, "Update this machine to ", from, "Update this machine to the value saved for this machine only", width)
 	}
-	return naming(item, value, "Update this Mac to ", from, "Update this Mac from "+repo, width)
+	return naming(item, value, "Update this machine to ", from, "Update this machine from "+repo, width)
 }
 
 // naming returns before, value and after as one label, or plain for an item
@@ -456,18 +456,18 @@ const (
 	Uninstalls     = "Uninstall"
 	Adds           = "Add to {repo}"
 	Removes        = "Remove from {repo}"
-	RemovesLocal   = "Remove what's saved for this Mac only"
-	AddsToMac      = "Add to this Mac"
-	RemovesFromMac = "Remove from this Mac"
-	UpdatesMac     = "Update this Mac from {repo}"
+	RemovesLocal   = "Remove what's saved for this machine only"
+	AddsToMac      = "Add to this machine"
+	RemovesFromMac = "Remove from this machine"
+	UpdatesMac     = "Update this machine from {repo}"
 	AdoptsFolders  = "Adopt, as a real folder"
-	UsesLocal      = "Update this Mac to what's saved for this Mac only"
-	UpdatesRepo    = "Update {repo} from this Mac"
-	KeepsLocal     = "Keep on this Mac only"
-	Ignores        = "Ignore on this Mac"
+	UsesLocal      = "Update this machine to what's saved for this machine only"
+	UpdatesRepo    = "Update {repo} from this machine"
+	KeepsLocal     = "Keep on this machine only"
+	Ignores        = "Ignore on this machine"
 	Replaces       = "Replace with Homebrew's version"
 	Merges         = "Merge"
-	Runs           = "Run on this Mac"
+	Runs           = "Run on this machine"
 	Upgrades       = "Upgrade"
 	HoldsBack      = "Hold back"
 	LeavesForLater = "Skip for now"

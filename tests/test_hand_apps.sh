@@ -71,7 +71,7 @@ test_hand_apps_are_reported_and_asked_about_as_a_group_of_their_own() {
   run_tty s -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Apps you installed yourself (1)" "app Example App (cask example-app)" "Add to state, and let Homebrew manage it  m" \
-    "Let Homebrew manage it, on this Mac only  l" "Ignore on this Mac  i" "Skip for now  s"
+    "Let Homebrew manage it, on this machine only  l" "Ignore on this machine  i" "Skip for now  s"
   assert_not_contains "$out" "ninstall"
   run_due_check
   assert_status 2
@@ -140,7 +140,7 @@ test_hand_apps_added_to_all_macs_are_taken_over_once_published() {
   assert_not_contains "$STUB_LOG" "brew install"
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Add both to state, and let Homebrew manage them  m" "Let Homebrew manage both, on this Mac only  l" "Ignore both on this Mac  i" "Add to state" \
+  assert_order "$out" "Add both to state, and let Homebrew manage them  m" "Let Homebrew manage both, on this machine only  l" "Ignore both on this machine  i" "Add to state" \
     "==> brew bundle, adopting the app of cask example-app" "==> brew bundle, adopting the app of cask updates" "Changes applied"
   [[ $(git -C "$sandbox/state.git" show HEAD:Brewfile) == $'brew "hello"\ncask "example-app"\ncask "updates"' ]] || fail "not published"
   assert_diff_clean
@@ -184,7 +184,7 @@ test_hand_apps_of_another_version_are_in_no_bulk_choice_and_ask_whether_to_repla
   assert_status 0
   assert_order "$out" "Apps you installed yourself (1)" "Add to state, and let Homebrew manage it  m" "app Example App (cask example-app) (asked on its own)" \
     "Add to state, and let Homebrew manage it  m" "you have 1.0, Homebrew has 2.0." "Replace it with Homebrew's 2.0  r" \
-    "Keep your copy, and ignore on this Mac  i" "Skip for now  s" "── Ready to apply" "Add to state" "app Example App" "Replace with Homebrew's version" "app Example App"
+    "Keep your copy, and ignore on this machine  i" "Skip for now  s" "── Ready to apply" "Add to state" "app Example App" "Replace with Homebrew's version" "app Example App"
   assert_not_contains "$out" "Ignore all"
   assert_not_contains "$out" "Remove from"
   assert_contains "$out" "==> brew bundle --force, replacing the app of cask example-app"
@@ -248,7 +248,7 @@ test_hand_apps_ignored_then_unchecked_in_config_ignored_are_reported_again() {
   echo me.extension >"$HOMEBREW_MAC/extensions"
   run_tty l i y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "On this Mac, not in state (2)" "✔ Keep both on this Mac only" "Apps you installed yourself (2)" "✔ Ignore both on this Mac"
+  assert_order "$out" "On this machine, not in state (2)" "✔ Keep both on this machine only" "Apps you installed yourself (2)" "✔ Ignore both on this machine"
   [[ $(sort "$(record)") == $'app:com.example.app\tExample App\napp:com.example.second\tSecond' ]] || fail "ignored: $(cat "$(record)")"
   assert_diff_clean
   run_tty " " -- "$tool" config ignored
@@ -377,7 +377,7 @@ test_hand_apps_never_install_a_store_entry_over_another_copy() {
   hand_app "Example App" com.example.app 2.0
   run_tty r s y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Example App can't be installed from the App Store: this Mac already has a copy." "Ignore on this Mac  i" \
+  assert_order "$out" "Example App can't be installed from the App Store: this machine already has a copy." "Ignore on this machine  i" \
     "Remove from state  m" "Skip for now  s"
   assert_contains "$STUB_LOG" "App Store apps: 1234"
   assert_not_contains "$STUB_LOG" "bundle mas Example App"
@@ -510,7 +510,7 @@ test_hand_apps_an_added_apps_ignore_that_cannot_be_recorded_stops_before_any_ins
     fi
     assert_status 1
     assert_order "$out" "Commit this and push it to" "stopped: couldn't write ~/.config/macelium/ignored" "permission denied" \
-      "state is pushed, but nothing was installed or changed on this Mac after that." "── Not run (3)" "script.sh" "Example App" "run one" \
+      "state is pushed, but nothing was installed or changed on this machine after that." "── Not run (3)" "script.sh" "Example App" "run one" \
       "Run \`macelium resolve\` again once that's fixed."
     [[ $(git --git-dir="$sandbox/state.git" show HEAD:Brewfile) == *example-app* ]] || fail "not pushed"
     local call

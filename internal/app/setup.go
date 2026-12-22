@@ -549,7 +549,7 @@ func (u *setup) cloneAndUse(cloned bool) {
 // setUpFromPath takes the checkout at the path as the one to set this Mac up
 // from, finding's result.
 func (u *setup) setUpFromPath() {
-	u.ui().Step("Setting up this Mac from " + u.path)
+	u.ui().Step("Setting up this machine from " + u.path)
 	path := u.path
 	u.from = &path
 }
@@ -561,7 +561,7 @@ func (u *setup) cloneAskedPath() {
 	u.path = u.clonePath()
 	u.readPathState()
 	if u.pathState == "named" && !u.isTurnedDown(u.path) {
-		yes, ok := u.askYes("It is already cloned at "+u.path+". Set up this Mac from that clone?", true)
+		yes, ok := u.askYes("It is already cloned at "+u.path+". Set up this machine from that clone?", true)
 		if !ok {
 			return
 		}
@@ -593,7 +593,7 @@ func (u *setup) createOnForge(branch string) error {
 	visibility := map[bool]string{false: "private", true: "public"}
 	u.ui().Step("Creating " + u.repoPath + " on GitHub, " + visibility[u.public])
 	if err := u.forge.Create(u.terminal(), u.repoPath, u.public); err != nil {
-		if u.public || u.confirm("GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it reveals your Mac's configuration.", false) != 0 {
+		if u.public || u.confirm("GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it reveals your machine's configuration.", false) != 0 {
 			return err
 		}
 		u.ui().Step("Creating " + u.repoPath + " on GitHub, public")
@@ -645,7 +645,7 @@ func (u *setup) createStateRepo(create bool) {
 		return
 	}
 	if create {
-		choice, ok := u.choose("Who can read the new repo?", 0, "Only you (private)", "Anyone (public), not recommended: it reveals your Mac's configuration")
+		choice, ok := u.choose("Who can read the new repo?", 0, "Only you (private)", "Anyone (public), not recommended: it reveals your machine's configuration")
 		if !ok {
 			return
 		}
@@ -656,7 +656,7 @@ func (u *setup) createStateRepo(create bool) {
 	}
 
 	if !create && u.public {
-		u.ui().Warn(u.name + " is public: anyone can read it, and it reveals your Mac's configuration.")
+		u.ui().Warn(u.name + " is public: anyone can read it, and it reveals your machine's configuration.")
 	}
 
 	var author *staterepo.Author
@@ -681,7 +681,7 @@ func (u *setup) createStateRepo(create bool) {
 	} else {
 		u.ui().Done(u.name + " is ready.")
 	}
-	u.println("\nNext, choose what goes in it. Nothing on this Mac changes until you say go ahead,")
+	u.println("\nNext, choose what goes in it. Nothing on this machine changes until you say go ahead,")
 	u.println("and everything is scanned for secrets before it's committed.")
 	u.setUpFromPath()
 }
@@ -884,7 +884,7 @@ func (u *setup) fromThisMac() (done bool) {
 			if origin != "" {
 				current += " (" + origin + ")"
 			}
-			choice, ok := u.choose("This Mac is already set up from "+current+".", 0,
+			choice, ok := u.choose("This machine is already set up from "+current+".", 0,
 				"Set it up again from there", "Use a different state repo")
 			if !ok {
 				return true
@@ -907,7 +907,7 @@ func (u *setup) fromThisMac() (done bool) {
 	case 1:
 		clone = clones[0]
 		if clone.pushed {
-			yes, ok := u.askYes("Found your state repo at "+clone.String()+". Set up this Mac from it?", true)
+			yes, ok := u.askYes("Found your state repo at "+clone.String()+". Set up this machine from it?", true)
 			if !ok {
 				return true
 			}
@@ -921,7 +921,7 @@ func (u *setup) fromThisMac() (done bool) {
 		for i, c := range clones {
 			choices[i] = c.String()
 		}
-		choice, ok := u.choose("Found these state repos on this Mac. Which one do you want to set up this Mac from?", term.NoDefault,
+		choice, ok := u.choose("Found these state repos on this machine. Which one do you want to set up this machine from?", term.NoDefault,
 			append(choices, "None of these")...)
 		if !ok {
 			return true
@@ -1021,7 +1021,7 @@ func (u *setup) askUsername() (goOn bool) {
 // confirmFound takes the state repo findRepo found, guessed from the
 // username: it confirms it, then goes on from it, or asks for another repo.
 func (u *setup) confirmFound() {
-	question := "Found " + u.url + ". Set up this Mac from it?"
+	question := "Found " + u.url + ". Set up this machine from it?"
 	if u.found != "refs" {
 		question = "Found " + u.url + ", with nothing in it yet. Use it as your state repo?"
 	}
@@ -1225,7 +1225,7 @@ func (u *setup) goOnWithResolve(status int) int {
 		u.listFailures()
 		u.println()
 	}
-	u.println("This Mac is connected to " + u.stateRepoName() + ". Run `macelium resolve` to go on.")
+	u.println("This machine is connected to " + u.stateRepoName() + ". Run `macelium resolve` to go on.")
 	if failed {
 		return 1
 	}

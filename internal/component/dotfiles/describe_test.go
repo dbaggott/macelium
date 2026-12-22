@@ -81,13 +81,13 @@ esac`)
 	c := &Component{record: record, repo: map[string]repoState{}}
 	for _, tc := range []struct{ line, name, status string }{
 		{" M .a", "~/.a", "changed in dotstate"},
-		{"MM .same", "~/.same", "edited on this Mac"},
+		{"MM .same", "~/.same", "edited on this machine"},
 		{"MM .both", "~/.both", "edited on both sides"},
-		{"MM .unrecorded", "~/.unrecorded", "edited on this Mac"},
+		{"MM .unrecorded", "~/.unrecorded", "edited on this machine"},
 		{" A .new", "~/.new", "new in dotstate"},
 		{" D .gone", "~/.gone", "removed in dotstate"},
-		{"DA .deleted", "~/.deleted", "deleted on this Mac"},
-		{"DA .changed", "~/.changed", "deleted on this Mac; dotstate" + ChangedSince},
+		{"DA .deleted", "~/.deleted", "deleted on this machine"},
+		{"DA .changed", "~/.changed", "deleted on this machine; dotstate" + ChangedSince},
 		{" R .run.sh", "~/.run.sh", "script to run"},
 		{"MD .odd", "~/.odd", "edited since it was last synced, to be removed"},
 	} {

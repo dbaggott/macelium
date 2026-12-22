@@ -26,7 +26,7 @@ mac_now() {
 }
 
 # shellcheck disable=SC2016 # the backticks quote a command
-newer_refusal='is written to Mac contract 4, and this macelium reads Mac contract 3: upgrade macelium (`brew upgrade macelium`)'
+newer_refusal='is written to machine contract 4, and this macelium reads machine contract 3: upgrade macelium (`brew upgrade macelium`)'
 
 test_mac_contract_newer_stops_each_command_without_a_terminal_and_changes_nothing() {
   make_state macelium.conf $'contract 1\n'
@@ -122,7 +122,7 @@ test_mac_contract_one_reads_as_no_file_does() {
   mac_contract $'contract 1\n'
   run config
   assert_status 0
-  assert_contains "$out" "ignored   0 on this Mac"
+  assert_contains "$out" "ignored   0 on this machine"
 }
 
 # A restore, at Mac contract 2, which this build reads.
@@ -134,7 +134,7 @@ test_mac_contract_restore_never_lowers_it() {
   printf 'contract 1\n' >"$(replaced)/2026-12-08-153012/files/.config/macelium/contract"
   run history restore "~/.config/macelium/contract"
   assert_status 1
-  [[ $(cat "$err") == "macelium history restore: ~/.config/macelium/contract can't go back to Mac contract 1: this Mac's files are written to contract 2" ]] ||
+  [[ $(cat "$err") == "macelium history restore: ~/.config/macelium/contract can't go back to machine contract 1: this machine's files are written to contract 2" ]] ||
     fail "printed: $(cat "$err")"
   [[ $(cat "$(contract_file)") == "contract 2" ]] || fail "the contract file: $(cat "$(contract_file)")"
 
@@ -154,7 +154,7 @@ test_mac_contract_restore_of_a_folder_holding_it_never_lowers_it() {
   rm "$copy" && mkdir -p "$copy/macelium" && printf 'x\n' >"$copy/macelium/config"
   run history restore "~/.config"
   assert_status 1
-  assert_contains "$err" "~/.config/macelium/contract can't go back to Mac contract 1: this Mac's files are written to contract 2"
+  assert_contains "$err" "~/.config/macelium/contract can't go back to machine contract 1: this machine's files are written to contract 2"
   [[ $(cat "$(contract_file)") == "contract 2" ]] || fail "the contract file: $(cat "$(contract_file)")"
 }
 
@@ -168,7 +168,7 @@ test_mac_contract1_fixture_is_read() {
   run config
   assert_status 0
   assert_contains "$out" "history-days   30"
-  assert_contains "$out" "ignored   10 on this Mac"
+  assert_contains "$out" "ignored   10 on this machine"
   [[ ! -s $err ]] || fail "config warned: $(cat "$err")"
   run diff
   assert_status 2

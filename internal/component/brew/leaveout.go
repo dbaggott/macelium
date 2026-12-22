@@ -177,7 +177,7 @@ func leavable(d declarations) func(entryRef) bool {
 // cannotLeaveOut is the error for an entry this Mac ignores that the
 // Brewfile called file lists in a form that can't be left out.
 func cannotLeaveOut(e entryRef, file string) error {
-	return fmt.Errorf(`macelium can't leave out %s "%s", which this Mac ignores: it isn't on a line of its own in %s`, e.word, e.name, file)
+	return fmt.Errorf(`macelium can't leave out %s "%s", which this machine ignores: it isn't on a line of its own in %s`, e.word, e.name, file)
 }
 
 // bringsIn reports whether ruby, a Brewfile without its comments and simple

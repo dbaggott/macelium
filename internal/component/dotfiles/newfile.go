@@ -239,7 +239,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 	targets, why := targetsFrom(env.Home, managed, rel, c.linkedFolder)
 	it := component.Item{
 		Component: name, Kind: component.Unlisted, Key: targetID(rel), Noun: component.File,
-		Current: "on this Mac", Declared: component.NotDeclared, Source: in, Target: target,
+		Current: "on this machine", Declared: component.NotDeclared, Source: in, Target: target,
 		Summary: path.Join("~", rel) + " (not in the state repo)", Alone: true, LocalFile: localOf(rel).shown(),
 	}
 	mac := component.Entry{ID: it.Key, Value: it.Current, Stays: true, CanShare: why == "", Ignore: ignored.Dotfile(rel)}
@@ -276,7 +276,7 @@ func (c *Component) inspectNew(env *component.Env, rel string, full bool) (compo
 		case source == "":
 			refuse("It holds only blank space, which chezmoi doesn't keep.")
 		case changesIdentity:
-			refuse("Adding it would change your git name or email on this Mac.")
+			refuse("Adding it would change your git name or email on this machine.")
 		}
 		it.Source = filepath.Join(in, source)
 	}

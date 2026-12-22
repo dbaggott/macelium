@@ -15,8 +15,8 @@ test_setup_on_a_mac_set_up_already_bootstraps_the_checkout_chezmoi_names() {
   chezmoi_config "$state"
   run_tty '' -- "$tool" setup
   assert_status 1
-  assert_order "$out" "This Mac is already set up from $state ($sandbox/state.git)." "Set it up again from there" \
-    "Use a different state repo" "==> Setting up this Mac from $state"
+  assert_order "$out" "This machine is already set up from $state ($sandbox/state.git)." "Set it up again from there" \
+    "Use a different state repo" "==> Setting up this machine from $state"
   assert_contains "$STUB_LOG" "chezmoi source-path"
   assert_contains "$out" "$state/macos.sh:1: defaults write com.example key -bool true"
 }
@@ -29,7 +29,7 @@ notes_state() {
 test_bootstrap_prints_init_notes_before_chezmoi_init() {
   notes_state
   run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "NOTES: chezmoi asks for your name." "==> Connecting this Mac to state" "STUB chezmoi init"
+  assert_order "$out" "NOTES: chezmoi asks for your name." "==> Connecting this machine to state" "STUB chezmoi init"
 }
 
 test_setup_logs_to_the_logs_folder() {
@@ -63,8 +63,8 @@ test_setup_opens_with_the_banner_then_the_welcome_then_the_first_question() {
   make_state macelium.conf $'contract 1\n'
   chezmoi_config "$state"
   run_tty '' -- "$tool" setup
-  assert_order "$out" "________" "m a c e l i u m" "Welcome to Macelium!" "This Mac is already set up from $state" \
-    "==> Setting up this Mac from $state" "==> Connecting this Mac to state"
+  assert_order "$out" "________" "m a c e l i u m" "Welcome to Macelium!" "This machine is already set up from $state" \
+    "==> Setting up this machine from $state" "==> Connecting this machine to state"
   [[ $(grep -c "m a c e l i u m" "$out") == 1 ]] || fail "the banner drew more than once"
   run_tty -- "$tool" setup example/state "$sandbox/elsewhere"
   assert_order "$out" "m a c e l i u m" "Path: $sandbox/elsewhere"
@@ -404,7 +404,7 @@ test_setup_takes_a_config_naming_the_chezmoiroot_directory() {
   make_state macelium.conf $'contract 1\n' .chezmoiroot $'home\n' home/dot_zshrc $'x\n'
   chezmoi_config "$state/home"
   run_tty '' -- "$tool" setup
-  assert_contains "$out" "==> Setting up this Mac from $state"
+  assert_contains "$out" "==> Setting up this machine from $state"
   assert_contains "$out" "STUB chezmoi init"
   assert_not_contains "$out" "not macelium's"
 }
@@ -423,7 +423,7 @@ test_bootstrap_warns_when_filevault_is_off_and_goes_on() {
   make_state macelium.conf $'contract 1\n'
   export STUB_FDESETUP_STATUS='FileVault is Off.'
   run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "FYI: Your macOS FileVault is off." "==> Connecting this Mac to state" "── Manual steps"
+  assert_order "$out" "FYI: Your macOS FileVault is off." "==> Connecting this machine to state" "── Manual steps"
   grep -A2 -F "FYI: Your macOS FileVault is off." "$out" | tail -n 2 | head -n 1 | grep -q '^best practice' ||
     fail "the FileVault note's lines are not consecutive"
   sed -n '/^── Manual steps /,$p' "$out" | grep -qF "FileVault is off: enable it through System Settings → Privacy & Security → FileVault" ||
@@ -454,7 +454,7 @@ test_bootstrap_asks_about_touch_id_for_sudo_as_a_setting_and_skipping_leaves_it_
   export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "── macOS settings ─" "Touch ID for sudo" "No changes made." "This Mac is connected to state"
+  assert_order "$out" "── macOS settings ─" "Touch ID for sudo" "No changes made." "This machine is connected to state"
   assert_not_contains "$out" "Enable Touch ID for sudo"
   [[ ! -e $sandbox/sudo_local ]] || fail "Touch ID was turned on after it was skipped"
 }
@@ -500,8 +500,8 @@ test_bootstrap_changes_nothing_before_the_go_ahead() {
   run_tty r r r n -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "STUB chezmoi init" "1 file differs · 1 Homebrew item differs · 1 macOS setting differs." "── Files ─" "── Homebrew ─" \
-    "── macOS settings ─" "── Ready to apply" "Go ahead?" "No changes made." "This Mac is connected to state. Run \`macelium resolve\` to go on."
-  assert_not_contains "$out" "How do you want to set up this Mac?"
+    "── macOS settings ─" "── Ready to apply" "Go ahead?" "No changes made." "This machine is connected to state. Run \`macelium resolve\` to go on."
+  assert_not_contains "$out" "How do you want to set up this machine?"
   assert_not_contains "$out" "Setup complete"
   assert_changed_nothing
 }
@@ -525,7 +525,7 @@ test_bootstrap_reads_a_sync_record_it_cannot_parse_as_empty() {
   echo 'not a record' >"$HOME/.local/state/macelium/sync-record"
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_contains "$out" "── ~/.zshrc · already on this Mac, differs from state"
+  assert_contains "$out" "── ~/.zshrc · already on this machine, differs from state"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
@@ -536,7 +536,7 @@ test_bootstrap_applies_a_directory_without_the_skipped_file_in_it() {
   export STUB_CHEZMOI_STATUS=$' M .priv\n M .priv/foo\n' STUB_CHEZMOI_SOURCES=$'.priv\tprivate_dot_priv\n.priv/foo\tprivate_dot_priv/foo'
   run_tty r s y -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "── ~/.priv/foo · already on this Mac, differs from state" "── Ready to apply"
+  assert_order "$out" "── ~/.priv/foo · already on this machine, differs from state" "── Ready to apply"
   grep -qxF "chezmoi apply --force --recursive=false $HOME/.priv --keep-going" "$STUB_LOG" || fail "applied: $(grep '^chezmoi apply' "$STUB_LOG")"
 }
 
@@ -547,8 +547,8 @@ assert_asks_before_overwriting() {
   unwritten_zshrc ' M'
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "── ~/.zshrc · already on this Mac, differs from state" "-mine" "+repo" \
-    "Update this Mac from state  r" "Update state from this Mac  m" "Skip for now  s" "No changes made."
+  assert_order "$out" "── ~/.zshrc · already on this machine, differs from state" "-mine" "+repo" \
+    "Update this machine from state  r" "Update state from this machine  m" "Skip for now  s" "No changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   [[ $(cat "$HOME/.zshrc") == mine ]] || fail ".zshrc was overwritten when skipped"
   run_tty r y -- "$harness" __bootstrap "$state"
@@ -567,8 +567,8 @@ test_bootstrap_asks_before_removing_a_file_chezmoi_never_wrote() {
   export STUB_CHEZMOI_STATUS=$' D .old\n'
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "── ~/.old · already on this Mac, state removes it" \
-    "Remove from this Mac  r" "Skip for now  s" "No changes made."
+  assert_order "$out" "── ~/.old · already on this machine, state removes it" \
+    "Remove from this machine  r" "Skip for now  s" "No changes made."
   assert_not_contains "$out" "Update state"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
@@ -580,8 +580,8 @@ test_bootstrap_asks_before_overwriting_a_target_an_app_lists_that_chezmoi_never_
   export STUB_CHEZMOI_STATUS=$' M .config/app/greeting\n'
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "── 1 of 1 · Apps" "one: ~/.config/app/greeting is already on this Mac, and differs from the state repo's" \
-    "Update this Mac from state  r" "Update state from this Mac  m" "Skip for now  s" "No changes made."
+  assert_order "$out" "── 1 of 1 · Apps" "one: ~/.config/app/greeting is already on this machine, and differs from the state repo's" \
+    "Update this machine from state  r" "Update state from this machine  m" "Skip for now  s" "No changes made."
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }
 
@@ -596,13 +596,13 @@ test_bootstrap_quit_during_the_questions_leaves_the_drift_check_running() {
   export STUB_BREW_MISSING='Formula hello'
   run_tty --after "── Homebrew ─" "$eof" -- "$harness" __bootstrap "$state"
   assert_status 1
-  assert_order "$out" "==> Connecting this Mac to state" "==> Starting macelium's drift check" "── Homebrew ─" \
-    "This Mac is connected to state. Run \`macelium resolve\` to go on."
+  assert_order "$out" "==> Connecting this machine to state" "==> Starting macelium's drift check" "── Homebrew ─" \
+    "This machine is connected to state. Run \`macelium resolve\` to go on."
   assert_order "$STUB_LOG" "chezmoi init --source $state" "brew bundle --file=-" "HOMEBREW_BUNDLE_NO_UPGRADE=1" "brew bundle check"
   [[ $(brew_bundle_stdin 1) == "$own_line" ]] || fail "brew bundle read: $(brew_bundle_stdin 1)"
   run_tty r n -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_contains "$out" "This Mac is connected to state. Run \`macelium resolve\` to go on."
+  assert_contains "$out" "This machine is connected to state. Run \`macelium resolve\` to go on."
 }
 
 # A drift check that failed to start is listed by an ending that changed
@@ -613,7 +613,7 @@ test_bootstrap_quit_during_the_questions_lists_a_drift_check_that_failed_to_star
   run_tty --after "── Homebrew ─" "$eof" -- "$harness" __bootstrap "$state"
   assert_status 1
   assert_order "$out" "── Failed (1)" "Starting macelium's drift check: the bundle failed" \
-    "This Mac is connected to state. Run \`macelium resolve\` to go on."
+    "This machine is connected to state. Run \`macelium resolve\` to go on."
 }
 
 test_bootstrap_skipping_everything_lists_a_drift_check_that_failed_to_start() {
@@ -624,7 +624,7 @@ test_bootstrap_skipping_everything_lists_a_drift_check_that_failed_to_start() {
   run_tty s -- "$harness" __bootstrap "$state"
   assert_status 1
   assert_order "$out" "No changes made." "── Failed (1)" "Starting macelium's drift check: the bundle failed" \
-    "This Mac is connected to state. Run \`macelium resolve\` to go on."
+    "This machine is connected to state. Run \`macelium resolve\` to go on."
 }
 
 # The first try fails, as before its tap is trusted.

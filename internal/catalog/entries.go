@@ -30,7 +30,7 @@ var Entries = []Entry{
 		Names:       map[string]string{"icnv": "icons", "Nlsv": "list", "clmv": "columns", "glyv": "gallery", "Flwv": "gallery"}},
 	{Domain: "com.apple.finder", Key: "FXDefaultSearchScope", Type: "string", Default: "SCev", Category: "Finder",
 		Description: "Where Finder searches",
-		Names:       map[string]string{"SCev": "this Mac", "SCcf": "current folder", "SCsp": "previous scope"}},
+		Names:       map[string]string{"SCev": "this machine", "SCcf": "current folder", "SCsp": "previous scope"}},
 	{Domain: "com.apple.finder", Key: "FXRemoveOldTrashItems", Type: "bool", Default: "false", Category: "Finder",
 		Description: "Remove items from the Trash after 30 days"},
 	{Domain: "com.apple.finder", Key: "FinderSpawnTab", Type: "bool", Default: "true", Category: "Finder",

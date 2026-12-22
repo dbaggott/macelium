@@ -21,7 +21,7 @@ func (s *Session) files() *dotfiles.Component {
 	return nil
 }
 
-const keepsIdentity = "Your git name and email on this Mac stay as they are, in ~/.gitconfig.local."
+const keepsIdentity = "Your git name and email on this machine stay as they are, in ~/.gitconfig.local."
 
 // printNewFile shows a file the state repo lacks.
 func (s *Session) printNewFile(item component.Item) {
@@ -75,7 +75,7 @@ func (s *Session) printAdding(item component.Item) {
 	}
 	if len(item.Secrets) == 0 && f.Loader != "" {
 		s.println("  Adding it puts " + f.Loader + " at the end that loads " + item.LocalFile + ", for anything")
-		s.println("  that belongs only on this Mac.")
+		s.println("  that belongs only on this machine.")
 	}
 	if f.KeepsIdentity {
 		s.println("  " + keepsIdentity)
@@ -96,13 +96,13 @@ func (s *Session) printDropped(item component.Item) {
 	switch {
 	case !ok:
 	case d.Compared && len(d.Edits.Lines) == 0:
-		s.println("  " + s.ui().Paint("Its permissions changed on this Mac since it was last synced", ui.Bold+ui.Mac))
+		s.println("  " + s.ui().Paint("Its permissions changed on this machine since it was last synced", ui.Bold+ui.Mac))
 		s.ui().Text(d.Shown, ui.Mac, 0)
 	case d.Compared:
-		s.println("  " + s.ui().Paint("Changed on this Mac since it was last synced", ui.Bold+ui.Mac))
+		s.println("  " + s.ui().Paint("Changed on this machine since it was last synced", ui.Bold+ui.Mac))
 		s.ui().SideDiff(d.Edits, ui.Mac, 0)
 	case d.Edited:
-		s.println("  " + s.ui().Warning("Changed on this Mac since it was last synced, in ways that can't be shown."))
+		s.println("  " + s.ui().Warning("Changed on this machine since it was last synced, in ways that can't be shown."))
 		s.ui().Text(d.Shown, ui.Mac, 0)
 	default:
 		s.ui().Text(d.Shown, ui.Mac, 0)
@@ -126,7 +126,7 @@ func (s *Session) printTaking(item component.Item) {
 	if !ok {
 		return
 	}
-	const updating = "Updating this Mac "
+	const updating = "Updating this machine "
 	s.println()
 	if t.Moves > 0 {
 		s.println("  " + updating + "moves " + staterepo.SecretsPhrase(t.Moves) + " to " + t.Local + " first.")
@@ -138,7 +138,7 @@ func (s *Session) printTaking(item component.Item) {
 		s.println("  " + s.ui().Warning(s.stateRepoName()+"'s version doesn't load "+t.Local+"."))
 	}
 	if t.ChangesIdentity {
-		s.println("  " + s.ui().Warning(updating+"changes your git name or email on this Mac."))
+		s.println("  " + s.ui().Warning(updating+"changes your git name or email on this machine."))
 	}
 	if n := len(t.Loses); n > 0 {
 		s.println("  " + s.ui().Warning(updating+"loses "+staterepo.SecretsPhrase(n)+" and can't be moved safely:"))

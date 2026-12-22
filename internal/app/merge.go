@@ -100,7 +100,7 @@ func (r *Run) resolveConflict(item component.Item, part dotfiles.Part, n, total 
 	if lines := textLines(before); len(lines) > 0 {
 		r.printDim(lines[max(0, len(lines)-contextLines):])
 	}
-	r.println("  " + p.Paint("This Mac", ui.Bold+ui.Mac))
+	r.println("  " + p.Paint("This machine", ui.Bold+ui.Mac))
 	r.printSideLines(part.Mac, ui.Mac)
 	r.println("  " + p.Paint(repo, ui.Bold+ui.Repo))
 	r.printSideLines(part.Repo, ui.Repo)
@@ -108,9 +108,9 @@ func (r *Run) resolveConflict(item component.Item, part dotfiles.Part, n, total 
 		r.printDim(lines[:min(len(lines), contextLines)])
 	}
 	menu := term.Menu{Default: term.NoDefault, GoesBack: true, Choices: []term.Choice{
-		r.choice("Keep this Mac's lines", 'm'),
+		r.choice("Keep this machine's lines", 'm'),
 		r.choice("Keep "+repo+"'s lines", 'r'),
-		r.choice("Keep both, this Mac's first", 'b'),
+		r.choice("Keep both, this machine's first", 'b'),
 		{Label: "Edit them in your editor", Key: 'e'},
 	}}
 	for {
@@ -129,7 +129,7 @@ func (r *Run) resolveConflict(item component.Item, part dotfiles.Part, n, total 
 		case 'b':
 			return append(withNewline(part.Mac), part.Repo...), mergeAccepted
 		}
-		marked := "<<<<<<< this Mac\n" + string(withNewline(part.Mac)) + "=======\n" + string(withNewline(part.Repo)) + ">>>>>>> " + repo + "\n"
+		marked := "<<<<<<< this machine\n" + string(withNewline(part.Mac)) + "=======\n" + string(withNewline(part.Repo)) + ">>>>>>> " + repo + "\n"
 		if text, ok := r.editText(item, []byte(marked)); ok {
 			return text, mergeAccepted
 		}
@@ -148,7 +148,7 @@ func (r *Run) previewMerge(dc *dotfiles.Component, d component.Decision, result 
 		if err != nil {
 			r.println("  " + p.Warning("Could not compare the result: "+err.Error()))
 		} else {
-			r.printChange("Changes to this Mac's copy", mac, ui.Mac)
+			r.printChange("Changes to this machine's copy", mac, ui.Mac)
 			r.printChange("Changes to "+repo+"'s copy", theirs, ui.Repo)
 		}
 		keeps, err := dc.Keeps(env, d.Item, result)

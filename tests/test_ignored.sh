@@ -108,7 +108,7 @@ test_an_unreadable_record_stops_resolve_and_setup_and_fails_diff() {
   mkdir -p "$HOME/.config/macelium"
   printf 'brew:wget\nnpm:x\n' >"$(record)"
   local why
-  why="couldn't read what this Mac ignores: $(record):2: not an item macelium can ignore: npm:x"
+  why="couldn't read what this machine ignores: $(record):2: not an item macelium can ignore: npm:x"
   run diff
   assert_status 1
   assert_contains "$err" "$why"
@@ -137,10 +137,10 @@ test_an_unreadable_record_stops_resolve_and_setup_and_fails_diff() {
 test_config_ignored_with_nothing_recorded() {
   run config ignored
   assert_status 0
-  [[ $(cat "$out") == "Nothing is ignored on this Mac." ]] || fail "config ignored"
+  [[ $(cat "$out") == "Nothing is ignored on this machine." ]] || fail "config ignored"
   run_tty -- "$tool" config ignored
   assert_status 0
-  assert_contains "$out" "Nothing is ignored on this Mac."
+  assert_contains "$out" "Nothing is ignored on this machine."
 }
 
 test_config_ignored_without_a_terminal_lists_every_kind() {
@@ -151,7 +151,7 @@ test_config_ignored_without_a_terminal_lists_every_kind() {
   [[ $(cat "$out") == "$each_label" ]] || fail "config ignored: $(cat "$out")"
   run config
   assert_status 0
-  assert_contains "$out" "  ignored   10 on this Mac"
+  assert_contains "$out" "  ignored   10 on this machine"
   run config ignored x
   assert_status 1
   assert_contains "$err" "macelium config ignored: unexpected argument 'x'"
@@ -164,7 +164,7 @@ test_config_ignored_lists_the_record_when_it_cannot_read_mises() {
   run config ignored
   assert_status 0
   [[ $(cat "$out") == "${each_label%$'\n'*}" ]] || fail "config ignored: $(cat "$out")"
-  assert_contains "$err" "could not list the mise tools this Mac ignores: \`mise config get settings.disable_tools\` exited 1"
+  assert_contains "$err" "could not list the mise tools this machine ignores: \`mise config get settings.disable_tools\` exited 1"
 }
 
 test_config_ignored_removes_what_is_unchecked_of_each_kind() {
@@ -173,7 +173,7 @@ test_config_ignored_removes_what_is_unchecked_of_each_kind() {
   # The space unchecks the row the cursor is on, and Enter confirms.
   run_tty " " -- "$tool" config ignored
   assert_status 0
-  assert_order "$out" "Checked: ignored on this Mac. Unchecked: shown again." "[x] formula wget" "[x] mise tool node" \
+  assert_order "$out" "Checked: ignored on this machine. Unchecked: shown again." "[x] formula wget" "[x] mise tool node" \
     "No longer ignored: formula wget. Run \`macelium resolve\`."
   assert_not_contains "$(record)" wget
   assert_contains "$(record)" $'cask:iterm2\tcask iterm2'
@@ -186,7 +186,7 @@ test_config_ignored_removes_what_is_unchecked_of_each_kind() {
   assert_status 0
   assert_contains "$out" "No longer ignored: formula wget, cask iterm2, "
   run config ignored
-  assert_contains "$out" "Nothing is ignored on this Mac."
+  assert_contains "$out" "Nothing is ignored on this machine."
 }
 
 test_config_ignored_changes_nothing_with_every_row_checked_or_no_answer() {
@@ -252,7 +252,7 @@ test_removing_a_casks_shared_line_records_its_app_once_published() {
   run_tty m y y -- "$harness" resolve
   assert_status 0
   assert_order "$out" "✔ Remove from state" "── Ready to apply" "Remove from state" "brew: Cask example-app" \
-    "Commit this and push it" "Wrote $(record)" "Written on this Mac only: $(record)"
+    "Commit this and push it" "Wrote $(record)" "Written on this machine only: $(record)"
   [[ $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "Brewfile: $(cat "$state/Brewfile")"
   assert_app_recorded
 }
@@ -340,11 +340,11 @@ test_a_missing_cask_both_brewfiles_list_shows_both_values() {
   printf 'cask "example-app", greedy: true\n' >"$HOME/.config/macelium/Brewfile.local"
   run_tty m y y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "  Current value             not installed" "  Saved for this Mac only   cask \"example-app\", greedy: true   (Brewfile.local)" \
-    "  Saved in state            cask \"example-app\"                 (Brewfile)" \
-    "Install, as saved for this Mac only  o" "Install, as saved in state  r" \
-    "Remove from state  m" "Ignore on this Mac  i" \
-    "── Ready to apply" "Remove from state" "brew: Cask example-app" "Ignore on this Mac" "brew: Cask example-app"
+  assert_order "$out" "  Current value                 not installed" "  Saved for this machine only   cask \"example-app\", greedy: true   (Brewfile.local)" \
+    "  Saved in state                cask \"example-app\"                 (Brewfile)" \
+    "Install, as saved for this machine only  o" "Install, as saved in state  r" \
+    "Remove from state  m" "Ignore on this machine  i" \
+    "── Ready to apply" "Remove from state" "brew: Cask example-app" "Ignore on this machine" "brew: Cask example-app"
   assert_app_recorded
 }
 
@@ -353,7 +353,7 @@ test_a_missing_tap_is_called_a_tap() {
   export STUB_BREW_UNMET='Tap some/tap needs to be tapped.'
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "In state, not on this Mac (1)" "  Tap some/tap" "Install  r" "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s"
+  assert_order "$out" "In state, not on this machine (1)" "  Tap some/tap" "Install  r" "Remove from state  m" "Ignore on this machine  i" "Skip for now  s"
 }
 
 test_an_unlisted_tap_is_called_a_tap_and_offers_no_ignore() {
@@ -361,7 +361,7 @@ test_an_unlisted_tap_is_called_a_tap_and_offers_no_ignore() {
   export STUB_BREW_UNLISTED_TAPS=some/tap
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "tap some/tap" "Add to state  m" "Keep on this Mac only  l" "Uninstall  u" "Skip for now  s"
+  assert_order "$out" "tap some/tap" "Add to state  m" "Keep on this machine only  l" "Uninstall  u" "Skip for now  s"
   assert_not_contains "$out" "Ignore"
 }
 

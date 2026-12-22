@@ -292,7 +292,7 @@ func (s *Session) sidesPhrase(sides dotfiles.Sides) string {
 func (s *Session) sidePhrase(mac bool, d gitdiff.File) string {
 	side, sgr := s.shownRepoName(), ui.Repo
 	if mac {
-		side, sgr = "this Mac", ui.Mac
+		side, sgr = "this machine", ui.Mac
 	}
 	return s.ui().Paint(fmt.Sprintf("%s +%d −%d", side, d.Added, d.Removed), sgr)
 }
@@ -641,7 +641,7 @@ func (s *Session) printSectionHead(sec section) {
 	for _, t := range []struct {
 		as    component.Treatment
 		words string
-	}{{component.AsShared, "shared"}, {component.AsLocal, "on this Mac only"}, {component.AsIgnored, "ignored"}} {
+	}{{component.AsShared, "shared"}, {component.AsLocal, "on this machine only"}, {component.AsIgnored, "ignored"}} {
 		if n := counts[t.as]; n > 0 {
 			parts = append(parts, strconv.Itoa(n)+" "+t.words)
 		}
@@ -780,13 +780,13 @@ func (s *Session) choice(label string, key byte) term.Choice {
 	}
 	switch key {
 	case 'r', 'o', 'i':
-		bold("this Mac")
+		bold("this machine")
 	case 'm', 'a', 'b':
 		bold(s.stateRepoName())
 	case reconcile.Changed:
-		bold(s.stateRepoName(), "this Mac")
+		bold(s.stateRepoName(), "this machine")
 	case 'l':
-		bold("Brewfile.local", "macos.local.sh", "config.local.toml", "this Mac only")
+		bold("Brewfile.local", "macos.local.sh", "config.local.toml", "this machine only")
 		bold(dotfiles.LocalFiles()...)
 	}
 	c.Marks = append(c.Marks, term.Mark{Text: ui.WarnSign, Bold: true, Color: ui.Mac})
@@ -817,7 +817,7 @@ func (s *Session) printSides(sides dotfiles.Sides, limit int) bool {
 func (s *Session) printSide(mac bool, change gitdiff.File, limit int) bool {
 	heading, sgr := "Changed in "+s.stateRepoName(), ui.Repo
 	if mac {
-		heading, sgr = "Changed on this Mac", ui.Mac
+		heading, sgr = "Changed on this machine", ui.Mac
 	}
 	p := s.ui()
 	s.println("  " + p.Paint(heading, ui.Bold+sgr))

@@ -154,9 +154,9 @@ func TestCompareSidesOffersAMergeOfTextAlone(t *testing.T) {
 // is left out, as failed, when either side changed since it was shown.
 func TestWritePlainWritesAMergeAsItWasShown(t *testing.T) {
 	for name, change := range map[string]func(target, source string){
-		"unchanged": func(string, string) {},
-		"this Mac":  func(target, _ string) { componenttest.Write(t, target, "shared\nmine\nlater\n") },
-		"the repo":  func(_, source string) { componenttest.Write(t, source, "shared\ntheirs\nlater\n") },
+		"unchanged":    func(string, string) {},
+		"this machine": func(target, _ string) { componenttest.Write(t, target, "shared\nmine\nlater\n") },
+		"the repo":     func(_, source string) { componenttest.Write(t, source, "shared\ntheirs\nlater\n") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			env, _ := stateRepo(t, "")

@@ -51,7 +51,7 @@ a_removes_tigrc() {
   rm "$HOME/.tigrc"
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "── ~/.tigrc · deleted on this Mac"
+  assert_contains "$out" "── ~/.tigrc · deleted on this machine"
   git --git-dir="$sandbox/state.git" cat-file -e HEAD:home/dot_tigrc 2>/dev/null && fail "the state repo has it"
   [[ -z $(entry_of .tigrc) ]] || fail "A keeps an entry: $(entry_of .tigrc)"
 }
@@ -68,7 +68,7 @@ test_sync_record_a_file_one_home_removes_is_removed_from_the_other_by_default() 
   # Enter takes the default.
   run_tty '' y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.tigrc · no longer in state" "  │ set tab-size = 4" "❯ Remove from this Mac  r" "==> Removing ~/.tigrc" "Changes applied"
+  assert_order "$out" "── ~/.tigrc · no longer in state" "  │ set tab-size = 4" "❯ Remove from this machine  r" "==> Removing ~/.tigrc" "Changes applied"
   [[ ! -e $HOME/.tigrc ]] || fail "B still has ~/.tigrc"
   [[ -z $(entry_of .tigrc) ]] || fail "B keeps an entry: $(entry_of .tigrc)"
   assert_file .kept kept
@@ -86,9 +86,9 @@ test_sync_record_a_dropped_file_edited_here_shows_its_edits_with_no_default() {
   # Enter chooses nothing, so the question is asked again, and s skips.
   run_tty '' s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.tigrc · no longer in state" "  Changed on this Mac since it was last synced" "+set line-graphics = utf-8" \
-    "    Remove from this Mac  r" "    Add back to state  m" "No changes made."
-  assert_not_contains "$out" "❯ Remove from this Mac"
+  assert_order "$out" "── ~/.tigrc · no longer in state" "  Changed on this machine since it was last synced" "+set line-graphics = utf-8" \
+    "    Remove from this machine  r" "    Add back to state  m" "No changes made."
+  assert_not_contains "$out" "❯ Remove from this machine"
   assert_file .tigrc $'set tab-size = 4\nset line-graphics = utf-8'
 }
 
@@ -102,9 +102,9 @@ test_sync_record_a_dropped_file_whose_mode_changed_here_says_so_with_no_default(
   chmod 600 "$HOME/.tigrc"
   run_tty '' s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.tigrc · no longer in state" "  Its permissions changed on this Mac since it was last synced" "  │ set tab-size = 4" \
-    "    Remove from this Mac  r" "No changes made."
-  assert_not_contains "$out" "❯ Remove from this Mac"
+  assert_order "$out" "── ~/.tigrc · no longer in state" "  Its permissions changed on this machine since it was last synced" "  │ set tab-size = 4" \
+    "    Remove from this machine  r" "No changes made."
+  assert_not_contains "$out" "❯ Remove from this machine"
 }
 
 # An ignore is not a sync: the file keeps its entry, so once the other home
@@ -179,12 +179,12 @@ test_sync_record_a_file_deleted_here_keeps_its_entry_and_warns_of_changes_there(
   from_repo home/dot_tigrc $'set tab-size = 2\n'
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.tigrc · ⚠ deleted on this Mac; state's copy changed since it was last synced" "Remove from state  m"
+  assert_order "$out" "── ~/.tigrc · ⚠ deleted on this machine; state's copy changed since it was last synced" "Remove from state  m"
   [[ $(entry_of .tigrc) == "$before" ]] || fail "the entry: $(entry_of .tigrc)"
   # Restoring it loses nothing here.
   run_tty r n -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── Ready to apply" "Add to this Mac" "    ~/.tigrc"
+  assert_order "$out" "── Ready to apply" "Add to this machine" "    ~/.tigrc"
   assert_not_contains "$out" "loses edits"
 }
 
@@ -216,7 +216,7 @@ test_sync_record_falls_back_without_a_record_and_the_next_apply_rebuilds_it() {
   run diff
   assert_status 2
   grep -qE '~/\.tigrc +Not in state' "$out" || fail "~/.tigrc does not look new"
-  grep -qE '~/\.merged +already on this Mac, differs from state' "$out" || fail "~/.merged is not this Mac's own"
+  grep -qE '~/\.merged +already on this machine, differs from state' "$out" || fail "~/.merged is not this machine's own"
   run_tty r s y -- "$tool" resolve
   assert_status 0
   assert_contains "$out" "Merge…  b"

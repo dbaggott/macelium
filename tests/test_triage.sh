@@ -37,10 +37,10 @@ test_triage_using_the_repos_version_never_uninstalls_and_asks_about_an_unlisted_
   run_tty r --after "not in state (1)" '' s y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "1 file differs · 1 Homebrew item differs" "── Files ─" "── ~/.zshrc · changed in state" \
-    "Update this Mac from state  r" "Skip for now  s" "↑↓ move · enter or letter to choose · esc quit" \
-    "── Homebrew ─" "  formula extra" "Add to state  m" "Keep on this Mac only  l" "Uninstall  u" \
+    "Update this machine from state  r" "Skip for now  s" "↑↓ move · enter or letter to choose · esc quit" \
+    "── Homebrew ─" "  formula extra" "Add to state  m" "Keep on this machine only  l" "Uninstall  u" \
     "Skip for now  s" "choose one first: ↑↓ or a letter" "✔ Skip for now" \
-    "── Ready to apply " "Update this Mac from state" "    ~/.zshrc" "Skip for now" "brew: formula extra" "Go ahead?" "Changes applied"
+    "── Ready to apply " "Update this machine from state" "    ~/.zshrc" "Skip for now" "brew: formula extra" "Go ahead?" "Changes applied"
   assert_not_contains "$out" "Ignore"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_not_contains "$STUB_LOG" "brew uninstall"
@@ -99,7 +99,7 @@ test_triage_adopts_an_unlisted_entry_for_this_mac_only_with_no_commit() {
   [[ $(stat -f %Lp "$(own_file Brewfile.local)") == 600 ]] || fail "mode $(stat -f %Lp "$(own_file Brewfile.local)")"
   [[ $(git -C "$state" rev-parse HEAD) == "$before" ]] || fail "it committed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the checkout changed: $(git -C "$state" status --porcelain)"
-  assert_order "$out" "── Ready to apply" "Keep on this Mac only" "brew: cask firefox" "Written on this Mac only: $(own_file Brewfile.local)"
+  assert_order "$out" "── Ready to apply" "Keep on this machine only" "brew: cask firefox" "Written on this machine only: $(own_file Brewfile.local)"
 }
 
 # Removing their declarations for every Mac takes a list's row each.
@@ -108,9 +108,9 @@ test_triage_offers_no_one_answer_that_removes_missing_entries() {
   export STUB_BREW_MISSING=$'Formula wget\nFormula jq'
   run_tty s y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── Homebrew ─" "In state, not on this Mac (2)" "1.   Formula wget" "2.   Formula jq" "Install both  r" "Ignore both on this Mac  i" "Decide each  e" "✔ Skip for now"
+  assert_order "$out" "── Homebrew ─" "In state, not on this machine (2)" "1.   Formula wget" "2.   Formula jq" "Install both  r" "Ignore both on this machine  i" "Decide each  e" "✔ Skip for now"
   assert_not_contains "$out" "emove"
-  assert_not_contains "$out" "in state from this Mac"
+  assert_not_contains "$out" "in state from this machine"
 }
 
 test_triage_adding_what_only_this_mac_has_leaves_what_it_lacks_to_its_own_question() {
@@ -118,8 +118,8 @@ test_triage_adding_what_only_this_mac_has_leaves_what_it_lacks_to_its_own_questi
   export STUB_BREW_MISSING='Formula wget' STUB_BREW_UNLISTED=extra
   run_tty m s n -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── Homebrew ─" "On this Mac, not in state (1)" "formula extra" "Add to state  m" "Keep on this Mac only  l" "✔ Add to state" \
-    "In state, not on this Mac (1)" "Formula wget" "Install  r" "✔ Skip for now" \
+  assert_order "$out" "── Homebrew ─" "On this machine, not in state (1)" "formula extra" "Add to state  m" "Keep on this machine only  l" "✔ Add to state" \
+    "In state, not on this machine (1)" "Formula wget" "Install  r" "✔ Skip for now" \
     "Add to state" "brew: formula extra" "Skip for now" "brew: Formula wget" "✔ Stop, change nothing" "No changes made."
   assert_not_contains "$out" "(asked on its own)"
 }
@@ -132,7 +132,7 @@ test_triage_answers_each_kind_of_question_with_arrow_keys() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
   run_tty "$down" "$down$down" "$up$up" -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── Files ─" "── ~/.zshrc" "✔ Update this Mac from state" \
+  assert_order "$out" "── Files ─" "── ~/.zshrc" "✔ Update this machine from state" \
     "── Homebrew upgrades (1)" "❯ Skip for now" "✔ Upgrade it" "Upgrade 1 Homebrew package" "❯ Stop, change nothing" "✔ Go ahead" "Changes applied"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
 }
@@ -142,8 +142,8 @@ test_triage_adopts_a_missing_entry_for_this_mac_only_by_ignoring_it() {
   export STUB_BREW_MISSING='Formula wget'
   run_tty i y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "  Formula wget" "Install  r" "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s" "✔ Ignore on this Mac" \
-    "── Ready to apply" "Ignore on this Mac" "brew: Formula wget"
+  assert_order "$out" "  Formula wget" "Install  r" "Remove from state  m" "Ignore on this machine  i" "Skip for now  s" "✔ Ignore on this machine" \
+    "── Ready to apply" "Ignore on this machine" "brew: Formula wget"
   assert_not_contains "$out" "Warning:"
   [[ $(cat "$(own_file ignored)") == $'brew:wget\tformula wget' ]] || fail "ignored: $(cat "$(own_file ignored)")"
   [[ $(stat -f %Lp "$(own_file ignored)") == 600 ]] || fail "mode $(stat -f %Lp "$(own_file ignored)")"
@@ -158,7 +158,7 @@ test_triage_adopts_a_missing_entry_from_brewfile_local_for_this_mac_only_by_dele
   run_tty l y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Install  o" "Remove from Brewfile.local  l" "Skip for now  s" \
-    "── Ready to apply" "Remove what's saved for this Mac only" "brew: Formula tree"
+    "── Ready to apply" "Remove what's saved for this machine only" "brew: Formula tree"
   assert_not_contains "$out" "Ignore"
   [[ $(cat "$(own_file Brewfile.local)") == $'# mine\nbrew "jq"' ]] || fail "Brewfile.local: $(cat "$(own_file Brewfile.local)")"
   [[ ! -e $(own_file ignored) ]] || fail "it ignored it"
@@ -272,7 +272,7 @@ test_triage_commits_nothing_on_a_secret_and_changes_nothing_on_this_mac() {
   assert_status 1
   assert_contains "$out" 'Finding:     brew "DB_PASSWORD=REDACTED'
   assert_contains "$out" "RuleID:      macelium-password-variable"
-  assert_order "$out" "Include these lines?" "stopped: nothing was committed" "Nothing on this Mac was changed."
+  assert_order "$out" "Include these lines?" "stopped: nothing was committed" "Nothing on this machine was changed."
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && $(remote_commits) == "$remote" ]] || fail "it committed or pushed"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "the Brewfile edit stayed: $(git -C "$state" status --porcelain)"
   [[ ! -e $(own_file Brewfile.local) ]] || fail "it wrote Brewfile.local"
@@ -350,8 +350,8 @@ test_triage_t_answers_nothing_and_r_updates_this_mac() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty --after "↑↓ move" t '' r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Update this Mac from state  r" "choose one first: ↑↓ or a letter" \
-    "✔ Update this Mac from state" "Changes applied"
+  assert_order "$out" "Update this machine from state  r" "choose one first: ↑↓ or a letter" \
+    "✔ Update this machine from state" "Changes applied"
 }
 
 test_triage_asks_a_sections_question_again_on_an_answer_it_does_not_know_then_asks_about_the_upgrades() {
@@ -360,9 +360,9 @@ test_triage_asks_a_sections_question_again_on_an_answer_it_does_not_know_then_as
   export STUB_BREW_OUTDATED='Formula hello'
   run_tty --after "↑↓ move" x '' r u y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "1 file differs · 1 Homebrew upgrade" "choose one first: ↑↓ or a letter" "✔ Update this Mac from state" \
+  assert_order "$out" "1 file differs · 1 Homebrew upgrade" "choose one first: ↑↓ or a letter" "✔ Update this machine from state" \
     "── Homebrew upgrades (1) " "Formulae:" "    hello" "✔ Upgrade it" \
-    "Update this Mac from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Go ahead?" "Changes applied"
+    "Update this machine from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Go ahead?" "Changes applied"
   assert_order "$HOME/Library/Logs/macelium/resolve.log" "Homebrew upgrades (1): Upgrade it" "brew brew:formula:hello" "Decisions:" "Go ahead? yes"
   assert_not_contains "$out" "upgrades run with"
 }
@@ -374,7 +374,7 @@ test_triage_lists_items_with_nothing_to_choose_without_asking_and_still_asks_the
   run_tty r y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── Guard hooks ─" "(skipped)" "── Ready to apply " \
-    "Update this Mac from state" "    ~/.zshrc" "Skip for now" "Go ahead?" "Changes applied"
+    "Update this machine from state" "    ~/.zshrc" "Skip for now" "Go ahead?" "Changes applied"
   [[ $(grep -c "✔" "$out") == 2 ]] || fail "asked about the guard hooks"
 }
 
@@ -568,7 +568,7 @@ test_triage_edits_brewfile_local_directly_for_an_entry_adopted_for_this_mac_only
   assert_contains "$STUB_LOG" "edit $(own_file Brewfile.local)"
   [[ $(cat "$(own_file Brewfile.local)") == 'brew "jq"' ]] || fail "Brewfile.local: $(cat "$(own_file Brewfile.local)")"
   assert_not_contains "$STUB_LOG" "brew bundle --file=-"
-  assert_contains "$out" "Written on this Mac only: $(own_file Brewfile.local)"
+  assert_contains "$out" "Written on this machine only: $(own_file Brewfile.local)"
 }
 
 test_triage_saves_this_macs_edit_by_hand_when_the_state_repos_edit_is_declined() {
@@ -624,7 +624,7 @@ test_triage_go_ahead_has_no_default_so_a_stray_enter_answers_nothing() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty r '' '' -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "✔ Update this Mac from state" "Go ahead?" "choose one first: ↑↓ or a letter" "No changes made."
+  assert_order "$out" "✔ Update this machine from state" "Go ahead?" "choose one first: ↑↓ or a letter" "No changes made."
   assert_not_contains "$out" "✔ Go ahead"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_contains "$HOME/Library/Logs/macelium/resolve.log" "Go ahead? no answer"
@@ -652,7 +652,7 @@ test_triage_interrupts_on_a_ctrl_c_typed_right_after_a_letter() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty --after "↑↓ move" r $'\x03' -- "$tool" resolve
   assert_status 130
-  assert_contains "$out" "✔ Update this Mac from state"
+  assert_contains "$out" "✔ Update this machine from state"
   assert_not_contains "$out" "Ready to apply"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
 }

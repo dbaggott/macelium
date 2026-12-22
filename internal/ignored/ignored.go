@@ -176,7 +176,7 @@ func File(home string) string {
 // record. A line whose kind it does not know is an error, since taking it to
 // ignore nothing could let Homebrew install something.
 func Read(home string) ([]component.Ignored, error) {
-	const failed = "couldn't read what this Mac ignores: "
+	const failed = "couldn't read what this machine ignores: "
 	text, err := component.ReadText(File(home))
 	if err != nil {
 		return nil, fmt.Errorf(failed+"%w", err)

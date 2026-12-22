@@ -40,7 +40,7 @@ func (r *Run) ignoredEntries() ([]ignoredEntry, error) {
 	}
 	tools, err := mise.Disabled(r.home)
 	if err != nil {
-		r.warn("could not list the mise tools this Mac ignores: " + err.Error())
+		r.warn("could not list the mise tools this machine ignores: " + err.Error())
 	}
 	var entries []ignoredEntry
 	for _, rec := range recorded {
@@ -64,7 +64,7 @@ func (r *Run) configIgnored() int {
 	}
 	r.printWarnings()
 	if len(entries) == 0 {
-		r.println("Nothing is ignored on this Mac.")
+		r.println("Nothing is ignored on this machine.")
 		return 0
 	}
 	names := make([]string, len(entries))
@@ -75,7 +75,7 @@ func (r *Run) configIgnored() int {
 		r.println(strings.Join(names, "\n"))
 		return 0
 	}
-	checked, ok := r.checkOrStop(term.Checklist{Question: "Checked: ignored on this Mac. Unchecked: shown again.", Items: names})
+	checked, ok := r.checkOrStop(term.Checklist{Question: "Checked: ignored on this machine. Unchecked: shown again.", Items: names})
 	if !ok {
 		return 1
 	}

@@ -63,7 +63,7 @@ func defaultAuthor() (name, email string) {
 // no answer, it says the run stopped.
 func (r *Run) askAuthor() (*staterepo.Author, bool) {
 	name, email := defaultAuthor()
-	r.println("\nYour git name and email, for macelium's commits and the git config your Macs share.")
+	r.println("\nYour git name and email, for macelium's commits and the git config your machines share.")
 	name, ok := askValue("Git name", name)
 	if ok {
 		email, ok = askValue("Git email", email)

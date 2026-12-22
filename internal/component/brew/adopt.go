@@ -122,7 +122,7 @@ func (c *Component) Record(x component.Executor, env *component.Env, decisions [
 	}
 	left, err := c.leftovers(env, dropped)
 	if err != nil {
-		x.Warn("could not tell which of the removed packages' apps to ignore on this Mac: " + err.Error())
+		x.Warn("could not tell which of the removed packages' apps to ignore on this machine: " + err.Error())
 	}
 	err = ignore(left)
 	return written, refused, err

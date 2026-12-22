@@ -36,7 +36,7 @@ func init() {
 		if u.from == nil {
 			return u.finish()
 		}
-		stubLog("Setting up this Mac from " + *u.from)
+		stubLog("Setting up this machine from " + *u.from)
 		return u.endHistory(stubStatus())
 	}
 }

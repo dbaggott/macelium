@@ -186,7 +186,7 @@ func inspect(dir Dir, hook, home string) (component.Item, bool, error) {
 		silent = true
 	case text != Script(hook):
 		item.Current = Edited
-		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. It has been edited on this Mac: %s", hook, guards[hook], component.Tilde(home, path))
+		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. It has been edited on this machine: %s", hook, guards[hook], component.Tilde(home, path))
 		alone = true
 	case info == nil || info.Mode().Perm()&0o111 == 0:
 		// git skips a hook it cannot execute.
@@ -212,7 +212,7 @@ func inspect(dir Dir, hook, home string) (component.Item, bool, error) {
 // or macelium's has been edited.
 const (
 	Replaced = "replaced by another hook"
-	Edited   = "edited on this Mac"
+	Edited   = "edited on this machine"
 )
 
 // guards says what each hook keeps secrets out of source control by

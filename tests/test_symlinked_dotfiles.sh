@@ -68,7 +68,7 @@ test_symlinked_managed_file_diff_and_update_either_side() {
   ln -sf dotfiles/vimrc "$HOME/.vimrc"
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "~/.vimrc · edited on this Mac"
+  assert_contains "$out" "~/.vimrc · edited on this machine"
   assert_contains "$out" "-set nu"
   assert_contains "$out" "+set nonu"
   assert_not_contains "$out" "120755"

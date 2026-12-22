@@ -1,5 +1,5 @@
 #!/bin/bash
-# Takes an item's key. Writes this Mac's value into the state repo, the
+# Takes an item's key. Writes this machine's value into the state repo, the
 # working directory: the color into color, beside this script, and the greeting,
 # a template's target, into home/.chezmoidata.toml.
 set -euo pipefail

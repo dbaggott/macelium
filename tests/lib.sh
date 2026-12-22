@@ -319,7 +319,7 @@ listing_now() {
 assert_refused() {
   local before=$listing
   assert_status 3
-  assert_contains "$out" "macelium $1: this Mac has a chezmoi setup that is not macelium's:"
+  assert_contains "$out" "macelium $1: this machine has a chezmoi setup that is not macelium's:"
   assert_contains "$out" "Save the old chezmoi source if it holds anything not saved elsewhere"
   assert_contains "$out" "Keep a copy of any age or gpg key file"
   assert_contains "$out" "3. Delete chezmoi's config and state, in $HOME/.config/chezmoi, its cache, in $HOME/.cache/chezmoi, and its source, "
@@ -367,7 +367,7 @@ assert_compared_nothing() {
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
-  assert_not_contains "$out" "to resolve differences between this Mac"
+  assert_not_contains "$out" "to resolve differences between this machine"
   assert_not_contains "$out" "No changes. This machine matches"
 }
 

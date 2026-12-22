@@ -190,7 +190,7 @@ test_history_the_next_resolve_shows_a_restored_dotfile_as_edited() {
   run history restore "~/.edited"
   assert_status 0
   run diff
-  assert_contains "$out" "~/.edited   edited on this Mac"
+  assert_contains "$out" "~/.edited   edited on this machine"
 }
 
 test_history_restore_refuses_a_path_inside_a_saved_symlink() {

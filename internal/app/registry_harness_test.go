@@ -114,7 +114,7 @@ func TestARegisteredComponentShowsInDiff(t *testing.T) {
 	if status := s.Diff(); status != 2 {
 		t.Errorf("status %d, want 2\n%s", status, out)
 	}
-	for _, want := range []string{"\n── harness ─", "\nDifferent on this Mac (1)\n  1.   thing: here → there\n", "1 harness item differs."} {
+	for _, want := range []string{"\n── harness ─", "\nDifferent on this machine (1)\n  1.   thing: here → there\n", "1 harness item differs."} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("diff lacks %q:\n%s", want, out)
 		}
@@ -152,7 +152,7 @@ func TestARegisteredComponentShowsInTriage(t *testing.T) {
 	}) {
 		t.Errorf("the harness item does not follow the state repo: %+v", decisions)
 	}
-	if want := "\n  r) Update this Mac to there, from state\n  s) Skip for now\n"; !strings.Contains(out.String(), want) {
+	if want := "\n  r) Update this machine to there, from state\n  s) Skip for now\n"; !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
 }
@@ -267,9 +267,9 @@ func TestAnItemSavedInBothShowsTheThreeValues(t *testing.T) {
 		t.Fatalf("decisions %+v\n%s", decisions, out)
 	}
 	want := "  thing: here → local\n" +
-		"  Current value             here\n  Saved for this Mac only   local    (file)\n  Saved in state            shared   (other)\n\n" +
-		"  b) Merge…\n  o) Update this Mac to local, saved for this Mac only\n  r) Update this Mac to shared, from state\n" +
-		"  l) Keep on this Mac only\n  m) Update state to here\n  s) Skip for now\n"
+		"  Current value                 here\n  Saved for this machine only   local    (file)\n  Saved in state                shared   (other)\n\n" +
+		"  b) Merge…\n  o) Update this machine to local, saved for this machine only\n  r) Update this machine to shared, from state\n" +
+		"  l) Keep on this machine only\n  m) Update state to here\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
@@ -298,7 +298,7 @@ func TestTheStateRepoIsPublishedBeforeThisMacsRecords(t *testing.T) {
 		if got := strings.Join(c.calls, ", "); got != tt.wrote+" both:thing, record follow the repo both:thing, finish both:thing" {
 			t.Errorf("calls: %s", got)
 		}
-		if !regexp.MustCompile(`(?s)Commit this and push it.*Removing this Mac's own values: both`).MatchString(out.String()) {
+		if !regexp.MustCompile(`(?s)Commit this and push it.*Removing this machine's own values: both`).MatchString(out.String()) {
 			t.Errorf("the saved value was not deleted after the push:\n%s", out)
 		}
 	}

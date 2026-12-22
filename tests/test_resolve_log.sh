@@ -31,12 +31,12 @@ test_resolve_log_records_each_choice_the_go_ahead_and_the_outcome() {
   local log
   log=$(resolve_log)
   assert_order "$log" "macelium $version resolve" "Decisions:" \
-    "Add to state:" "state repo this Mac's version, this Mac follow the repo: brew brew:cask:firefox" \
-    "Update this Mac from state:" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.zshrc" \
-    "Keep on this Mac only:" "state repo as is, this Mac local, with what it has now: brew brew:formula:extra" \
+    "Add to state:" "state repo this machine's version, this machine follow the repo: brew brew:cask:firefox" \
+    "Update this machine from state:" "state repo as is, this machine follow the repo: dotfiles dotfile:~/.zshrc" \
+    "Keep on this machine only:" "state repo as is, this machine local, with what it has now: brew brew:formula:extra" \
     "Skip for now:" "undecided: macos " \
     "Go ahead? yes" "Published: commit $(git -C "$state" rev-parse HEAD) pushed to origin/" \
-    "Written on this Mac only: $HOME/.config/macelium/Brewfile.local" "Outcome: Changes applied"
+    "Written on this machine only: $HOME/.config/macelium/Brewfile.local" "Outcome: Changes applied"
 }
 
 test_resolve_log_records_an_editor_offer_and_the_item_left_undecided() {
@@ -46,7 +46,7 @@ test_resolve_log_records_an_editor_offer_and_the_item_left_undecided() {
   assert_status 0
   local log
   log=$(resolve_log)
-  assert_order "$log" "state repo remove, this Mac follow the repo: brew brew:formula:wget" "Go ahead? yes" \
+  assert_order "$log" "state repo remove, this machine follow the repo: brew brew:formula:wget" "Go ahead? yes" \
     'Not adopted: brew brew:formula:wget — Brewfile: its line 2 does not hold the whole entry' \
     "Open $state/Brewfile in your editor to make the change yourself? no" \
     "Left undecided: brew brew:formula:wget"
@@ -57,7 +57,7 @@ test_resolve_log_records_the_decisions_and_a_declined_go_ahead() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   run_tty r n -- "$tool" resolve
   assert_status 0
-  assert_order "$(resolve_log)" "Decisions:" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.zshrc" "Go ahead? no" "Outcome: no changes made."
+  assert_order "$(resolve_log)" "Decisions:" "state repo as is, this machine follow the repo: dotfiles dotfile:~/.zshrc" "Go ahead? no" "Outcome: no changes made."
 }
 
 test_resolve_log_records_each_item_a_section_restores_and_the_outcome() {
@@ -65,7 +65,7 @@ test_resolve_log_records_each_item_a_section_restores_and_the_outcome() {
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n'
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_order "$(resolve_log)" "Update this Mac from state:" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.a" "state repo as is, this Mac follow the repo: dotfiles dotfile:~/.b" \
+  assert_order "$(resolve_log)" "Update this machine from state:" "state repo as is, this machine follow the repo: dotfiles dotfile:~/.a" "state repo as is, this machine follow the repo: dotfiles dotfile:~/.b" \
     "Outcome: Changes applied"
 }
 
@@ -93,7 +93,7 @@ test_resolve_log_never_holds_a_settings_values() {
   assert_contains "$out" "currentQZX"
   local log
   log=$(resolve_log)
-  assert_order "$log" "state repo this Mac's version, this Mac follow the repo: macos " "Go ahead? yes" "Not adopted: macos " "Left undecided: macos "
+  assert_order "$log" "state repo this machine's version, this machine follow the repo: macos " "Go ahead? yes" "Not adopted: macos " "Left undecided: macos "
   assert_not_contains "$log" "currentQZX"
   assert_not_contains "$log" "declaredQZX"
 }

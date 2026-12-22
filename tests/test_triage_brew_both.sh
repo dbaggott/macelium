@@ -62,11 +62,11 @@ test_triage_brew_shows_the_three_values_of_a_replaced_entry() {
   replaced
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── Homebrew ─" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  Current value             linked" \
-    "  Saved for this Mac only   brew \"node\", link: false # local   (Brewfile.local)" \
-    "  Saved in state            brew \"node\" # shared               (Brewfile)" \
-    "Update this Mac to the value saved for this Mac only  o" "Update this Mac from state  r" \
-    "Keep on this Mac only  l" "Update state from this Mac  m" "Skip for now  s"
+  assert_order "$out" "── Homebrew ─" "Formula node needs to be unlinked." "1 of 1 · Homebrew" "  Current value                 linked" \
+    "  Saved for this machine only   brew \"node\", link: false # local   (Brewfile.local)" \
+    "  Saved in state                brew \"node\" # shared               (Brewfile)" \
+    "Update this machine to the value saved for this machine only  o" "Update this machine from state  r" \
+    "Keep on this machine only  l" "Update state from this machine  m" "Skip for now  s"
 }
 
 test_triage_brew_keeps_a_replaced_entrys_link_on_all_macs_and_removes_the_local_value_after_the_push() {
@@ -81,7 +81,7 @@ test_triage_brew_keeps_a_replaced_entrys_link_on_all_macs_and_removes_the_local_
   [[ $(cat "$(local_brewfile)") == '# Mine' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   [[ $(kept_copy .config/macelium/Brewfile.local) == $'# Mine\nbrew "node", link: false # local' ]] ||
     fail "the copy of Brewfile.local: $(kept_copy .config/macelium/Brewfile.local)"
-  assert_order "$out" "Commit this and push it" "Removing this Mac's own values: brew" "Wrote $(local_brewfile)"
+  assert_order "$out" "Commit this and push it" "Removing this machine's own values: brew" "Wrote $(local_brewfile)"
 }
 
 test_triage_brew_leaves_the_local_value_when_the_push_fails() {
@@ -169,8 +169,8 @@ test_triage_brew_adopts_an_unpinned_shared_entry_for_this_mac_only_with_a_local_
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "node", pin: true, args: ["x"] # lts\n'
   run_tty l y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── Homebrew ─" "Formula node needs to be pinned." "Update this Mac from state  r" "Update state from this Mac  m" \
-    "this Mac only"
+  assert_order "$out" "── Homebrew ─" "Formula node needs to be pinned." "Update this machine from state  r" "Update state from this machine  m" \
+    "this machine only"
   [[ $(cat "$(local_brewfile)") == 'brew "node", args: ["x"] # lts' ]] || fail "Brewfile.local: $(cat "$(local_brewfile)")"
   assert_not_contains "$STUB_LOG" "brew pin"
   run diff

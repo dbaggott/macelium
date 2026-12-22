@@ -250,7 +250,7 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 						case "absent", "the App Store's, without mas":
 							want = append(want, missingMas)
 						case "by hand":
-							want = append(want, missingMas+": Example App can't be installed from the App Store: this Mac already has a copy.")
+							want = append(want, missingMas+": Example App can't be installed from the App Store: this machine already has a copy.")
 							never = append(never, "mas ")
 						default:
 							by := "example-app"
@@ -415,7 +415,7 @@ func testIgnoredInALoop(t *testing.T, record, brewfile string) {
 `+fakeBrew)
 	c := New().(*Component)
 	c.Check(env, false)
-	if c.missing.Result != component.Error || c.missing.Detail != `macelium can't leave out cask "example-app", which this Mac ignores: it isn't on a line of its own in Brewfile` {
+	if c.missing.Result != component.Error || c.missing.Detail != `macelium can't leave out cask "example-app", which this machine ignores: it isn't on a line of its own in Brewfile` {
 		t.Errorf("missing %+v", c.missing)
 	}
 }

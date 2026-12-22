@@ -108,7 +108,7 @@ func decisionRef(d component.Decision) string {
 	case d.Run:
 		what = "run"
 	case !d.Undecided():
-		what = "state repo " + string(d.Outcome.Repo) + ", this Mac " + string(d.Outcome.Mac)
+		what = "state repo " + string(d.Outcome.Repo) + ", this machine " + string(d.Outcome.Mac)
 	}
 	return what + ": " + itemRef(d.Item)
 }

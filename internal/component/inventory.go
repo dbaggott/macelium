@@ -59,11 +59,11 @@ type Changed string
 const (
 	// ChangedUnknown is an item with no record of a sync to tell from.
 	ChangedUnknown Changed = ""
-	ChangedHere    Changed = "on this Mac"
+	ChangedHere    Changed = "on this machine"
 	ChangedInRepo  Changed = "in the state repo"
 	ChangedBoth    Changed = "on both sides"
 	// ChangedHereAtLeast is changed on this Mac, and maybe in the state repo.
-	ChangedHereAtLeast Changed = "on this Mac at least"
+	ChangedHereAtLeast Changed = "on this machine at least"
 )
 
 // Here reports whether this Mac changed the item, by deleting it too.
@@ -98,7 +98,7 @@ type RepoAnswer string
 
 const (
 	RepoAsIs       RepoAnswer = "as is"
-	RepoMacVersion RepoAnswer = "this Mac's version"
+	RepoMacVersion RepoAnswer = "this machine's version"
 	RepoRemove     RepoAnswer = "remove"
 	RepoMerged     RepoAnswer = "merged"
 )
@@ -126,9 +126,9 @@ type Cost string
 
 const (
 	// CostRemoves takes the item off this Mac.
-	CostRemoves Cost = "removes it from this Mac"
+	CostRemoves Cost = "removes it from this machine"
 	// CostMacEdits and CostRepoEdits lose one side's edits.
-	CostMacEdits  Cost = "loses edits on this Mac"
+	CostMacEdits  Cost = "loses edits on this machine"
 	CostRepoEdits Cost = "loses edits in the state repo"
 	// CostTakeOver has Homebrew take over, or replace, a copy of an app
 	// installed by hand.
@@ -147,7 +147,7 @@ type Difference string
 
 const (
 	Same     Difference = "same"
-	OnlyMac  Difference = "only on this Mac"
+	OnlyMac  Difference = "only on this machine"
 	OnlyRepo Difference = "only in the state repo"
 	Differs  Difference = "differs"
 )

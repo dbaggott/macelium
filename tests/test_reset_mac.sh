@@ -75,7 +75,7 @@ test_reset_mac_finishes_when_the_repo_is_already_gone() {
 test_reset_mac_needs_the_repo_name_typed() {
   set_up_mac
   assert_deletes_nothing y
-  assert_contains "$out" "GitHub repo  me/macelium-state private"
+  assert_contains "$out" "GitHub repo   me/macelium-state private"
   assert_contains "$out" "$HOME/.config/macelium/config"
   assert_not_contains "$STUB_LOG" "gh repo delete"
 }

@@ -34,8 +34,8 @@ test_linked_folders_asks_the_folder_then_what_is_in_it() {
   linked_ghostty
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "a symlink to a folder (asked on its own)" "  ~/.config/ghostty/config   already on this Mac" "── ~/.config/ghostty · a symlink to a folder"
-  assert_order "$out" "Adopting it then asks about 1 item in it:" "~/.config/ghostty/config · already on this Mac, differs from state" "+repo" "$ghostty_note"
+  assert_order "$out" "a symlink to a folder (asked on its own)" "  ~/.config/ghostty/config   already on this machine" "── ~/.config/ghostty · a symlink to a folder"
+  assert_order "$out" "Adopting it then asks about 1 item in it:" "~/.config/ghostty/config · already on this machine, differs from state" "+repo" "$ghostty_note"
   assert_contains "$out" "Adopting makes ~/.config/ghostty a real folder, a copy of everything in ~/dots/ghostty; ~/dots/ghostty stays, but no longer updates it."
   assert_not_contains "$out" "── ~/.config/ghostty/config"
   assert_not_contains "$out" "120755"
@@ -43,7 +43,7 @@ test_linked_folders_asks_the_folder_then_what_is_in_it() {
 
   run_tty r r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "$ghostty_note" "── ~/.config/ghostty/config · already on this Mac, differs from state" "Adopt, as a real folder"
+  assert_order "$out" "$ghostty_note" "── ~/.config/ghostty/config · already on this machine, differs from state" "Adopt, as a real folder"
   [[ -d $HOME/.config/ghostty && ! -L $HOME/.config/ghostty ]] || fail "~/.config/ghostty is not a real folder"
   assert_file .config/ghostty/config repo
   assert_file .config/ghostty/themes/mine theme
@@ -139,7 +139,7 @@ test_linked_folders_mac_contract3_fixture_is_read() {
   cp -R "$root/tests/fixtures/mac-contract3/." "$HOME/.config/macelium/"
   run config
   assert_status 0
-  assert_contains "$out" "ignored   12 on this Mac"
+  assert_contains "$out" "ignored   12 on this machine"
   run diff
   assert_status 0
 }

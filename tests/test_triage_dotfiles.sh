@@ -76,8 +76,8 @@ test_triage_dotfiles_moves_lines_a_zshrc_adds_to_its_local_companion_for_this_ma
   before=$(git -C "$state" rev-parse HEAD)
   run_tty l y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Update state from this Mac  m" \
-    "Move this Mac's added lines to ~/.zshrc.local  l" "Keep on this Mac only" "    ~/.zshrc" "Changes applied"
+  assert_order "$out" "Update state from this machine  m" \
+    "Move this machine's added lines to ~/.zshrc.local  l" "Keep on this machine only" "    ~/.zshrc" "Changes applied"
   [[ $(cat "$HOME/.zshrc.local") == $'export A=1\nexport B=2' ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   [[ $(stat -f %Lp "$HOME/.zshrc.local") == 600 ]] || fail "mode $(stat -f %Lp "$HOME/.zshrc.local")"
   assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.zshrc"
@@ -100,7 +100,7 @@ test_triage_dotfiles_keeps_a_gitconfig_line_in_its_section_when_moving_it_to_the
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_a_line_was_removed() {
   dotfile .zshrc dot_zshrc $'shared\nsource ~/.zshrc.local\n' $'shared\nexport A=1\n'
   run_tty s -- "$tool" resolve
-  assert_order "$out" "Update state from this Mac  m" "Skip for now  s" \
+  assert_order "$out" "Update state from this machine  m" "Skip for now  s" \
     "No changes made."
   assert_not_contains "$out" "added lines"
 }
@@ -108,7 +108,7 @@ test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_a_line_was_remove
 test_triage_dotfiles_offers_no_adoption_for_this_mac_only_when_the_source_does_not_read_the_companion() {
   dotfile .zshrc dot_zshrc $'shared\n' $'shared\nexport A=1\n'
   run_tty s -- "$tool" resolve
-  assert_order "$out" "Update state from this Mac  m" "Skip for now  s" \
+  assert_order "$out" "Update state from this machine  m" "Skip for now  s" \
     "No changes made."
   assert_not_contains "$out" "added lines"
 }
@@ -122,9 +122,9 @@ test_triage_dotfiles_offers_only_restore_and_skip_for_what_adopting_cannot_write
   run_tty e s s s s -- "$tool" resolve
   assert_status 0
   local offers
-  offers=$(grep -A1 -xE "    (Update this Mac from state|Remove from this Mac|Run it)  r" "$out" | grep -cx "    Skip for now  s")
+  offers=$(grep -A1 -xE "    (Update this machine from state|Remove from this machine|Run it)  r" "$out" | grep -cx "    Skip for now  s")
   [[ $offers == 4 ]] || fail "$offers items offer the repo's version, then Skip"
-  assert_not_contains "$out" "Keep on this Mac only"
+  assert_not_contains "$out" "Keep on this machine only"
 }
 
 test_triage_dotfiles_warns_when_removing_a_file_edited_here_loses_the_edits() {
@@ -134,7 +134,7 @@ test_triage_dotfiles_warns_when_removing_a_file_edited_here_loses_the_edits() {
   export STUB_CHEZMOI_STATUS=$'MD .old\n'
   run_tty r n -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── Ready to apply" "Remove from this Mac" "    ~/.old ⚠ loses edits on this Mac"
+  assert_order "$out" "── Ready to apply" "Remove from this machine" "    ~/.old ⚠ loses edits on this machine"
 }
 
 # An edit made here that can't go to the state repo is still this Mac's change,
@@ -146,8 +146,8 @@ test_triage_dotfiles_asks_about_an_edit_that_cannot_be_shared() {
   export STUB_CHEZMOI_STATUS=$'MM .secret\n M .vimrc\n' STUB_CHEZMOI_SOURCES=$'.secret\tencrypted_dot_secret.age'
   run_tty k s n -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Different on this Mac (2)" "Update ~/.vimrc from state, then decide ~/.secret  k" "Decide each  e" \
-    "── ~/.secret · edited on this Mac" "✔ Skip for now" "── Ready to apply" "Update this Mac from state" "    ~/.vimrc"
+  assert_order "$out" "Different on this machine (2)" "Update ~/.vimrc from state, then decide ~/.secret  k" "Decide each  e" \
+    "── ~/.secret · edited on this machine" "✔ Skip for now" "── Ready to apply" "Update this machine from state" "    ~/.vimrc"
   assert_not_contains "$out" "Update both"
 }
 
@@ -186,12 +186,12 @@ test_triage_dotfiles_counts_the_changes_of_the_side_that_changed() {
   export STUB_CHEZMOI_DIFF=$diff
   run diff
   assert_status 2
-  grep -qE '^  1\.   ~/\.zshrc +edited on this Mac +this Mac \+3 −1$' "$out" || fail "this Mac's side is not counted inverted"
+  grep -qE '^  1\.   ~/\.zshrc +edited on this machine +this machine \+3 −1$' "$out" || fail "this machine's side is not counted inverted"
   grep -qE '^  2\.   ~/\.vimrc +changed in state +state \+2 −1$' "$out" || fail "the repo's side is not counted as the diff"
   grep -qE '^  3\.   ~/\.gone +edited since it was last synced, to be removed$' "$out" || fail "a status naming both columns has counts"
   grep -qE '^  4\.   ~/\.config/app/plain +⚠ edited on both sides +no last-synced copy$' "$out" ||
     fail "a file edited on both sides without a base does not say so"
-  assert_not_contains "$out" "updating this Mac"
+  assert_not_contains "$out" "updating this machine"
 }
 
 # A file edited on both sides is marked in its section's list and on its
@@ -204,8 +204,8 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
   synced .config/app/plain 'never committed'
   run_tty m n -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── Files ─" "── ~/.config/app/plain · ⚠ edited on both sides" "Update this Mac from state  r" "Update state from this Mac  m" \
-    "── Ready to apply" "Update state from this Mac" "    ~/.config/app/plain" \
+  assert_order "$out" "── Files ─" "── ~/.config/app/plain · ⚠ edited on both sides" "Update this machine from state  r" "Update state from this machine  m" \
+    "── Ready to apply" "Update state from this machine" "    ~/.config/app/plain" \
     "✔ Stop, change nothing"
   # Edits lost in state go unmentioned, since its history keeps them.
   assert_not_contains "$out" "loses edits"
@@ -214,9 +214,9 @@ test_triage_dotfiles_warns_about_a_file_edited_on_both_sides() {
 
   run_tty r n -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.config/app/plain · ⚠ edited on both sides" "✔ Update this Mac from state" \
-    "Update this Mac from state" "    ~/.config/app/plain ⚠ loses edits on this Mac" "✔ Stop, change nothing"
-  assert_contains "$sandbox/typescript" $'~/.config/app/plain \033[1m\033[33m⚠\033[0m loses edits on this Mac'
+  assert_order "$out" "── ~/.config/app/plain · ⚠ edited on both sides" "✔ Update this machine from state" \
+    "Update this machine from state" "    ~/.config/app/plain ⚠ loses edits on this machine" "✔ Stop, change nothing"
+  assert_contains "$sandbox/typescript" $'~/.config/app/plain \033[1m\033[33m⚠\033[0m loses edits on this machine'
   assert_contains "$sandbox/typescript" $'\033[1m── ~/.config/app/plain · \033[1m\033[33m⚠\033[0m\033[1m edited on both sides'
 
   assert_not_contains "$STUB_LOG" "chezmoi add"
@@ -262,7 +262,7 @@ test_triage_dotfiles_a_check_saves_no_base_and_removes_those_saved_before() {
   printf 'old\n' >"$HOME/$bases/.config/app/plain"
   TMPDIR=$sandbox/tmp run diff
   assert_status 2
-  assert_contains "$out" "this Mac +1 −1 · state +1 −1"
+  assert_contains "$out" "this machine +1 −1 · state +1 −1"
   [[ ! -e $HOME/$bases ]] || fail "dotfile-bases/ is still there"
   [[ -z $(find "$sandbox/tmp" -name 'macelium-base-*') ]] || fail "a temporary base is left: $(find "$sandbox/tmp")"
   TMPDIR=$sandbox/tmp run_due_check
@@ -280,17 +280,17 @@ test_triage_dotfiles_merges_both_sides_edits_that_do_not_overlap() {
   before=$(remote_commits)
   run_tty b --after "Complete merge" "" y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Different on this Mac (1)" "── ~/.config/app/plain · ⚠ edited on both sides" \
-    "Changed on this Mac" "-two" "+TWO" "Changed in state" "-seven" "+SEVEN" "+nine" \
+  assert_order "$out" "Different on this machine (1)" "── ~/.config/app/plain · ⚠ edited on both sides" \
+    "Changed on this machine" "-two" "+TWO" "Changed in state" "-seven" "+SEVEN" "+nine" \
     "Merge…  b" "✔ Merge…" "The edits on both sides combine with no conflict." \
-    "Changes to this Mac's copy" "+SEVEN" "+nine" "Changes to state's copy" "+TWO" \
+    "Changes to this machine's copy" "+SEVEN" "+nine" "Changes to state's copy" "+TWO" \
     "✔ Complete merge" \
     "── Ready to apply" "Merge (commits to state)" "    ~/.config/app/plain" \
     "==> chezmoi apply" "Changes applied"
   assert_not_contains "$out" "conflict:"
   assert_not_contains "$out" "Compare the two copies"
   local merged=$'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight\nnine'
-  [[ $(cat "$HOME/.config/app/plain") == "$merged" ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
+  [[ $(cat "$HOME/.config/app/plain") == "$merged" ]] || fail "this machine's file: $(cat "$HOME/.config/app/plain")"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain) == "$merged" ]] ||
     fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain)"
@@ -309,7 +309,7 @@ conflicting_edits() {
 # Takes what the merged file holds, without its last newline. Fails unless
 # this Mac's file and the state repo's source hold it.
 assert_merged() {
-  [[ $(cat "$HOME/.config/app/plain") == "$1" ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
+  [[ $(cat "$HOME/.config/app/plain") == "$1" ]] || fail "this machine's file: $(cat "$HOME/.config/app/plain")"
   [[ $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain) == "$1" ]] ||
     fail "the source: $(git --git-dir="$sandbox/state.git" show HEAD:home/dot_config/app/plain)"
 }
@@ -328,10 +328,10 @@ test_triage_dotfiles_resolves_a_conflict_with_this_macs_lines() {
   conflicting_edits
   run_tty b m --after "Complete merge" "" y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Changed on this Mac" "Changed in state" "1 edit conflicts." "Merge…  b" "✔ Merge…" \
-    "Conflict 1 of 1" "one" "This Mac" "mine" "state" "theirs" "three" \
-    "Keep this Mac's lines  m" "Keep state's lines  r" "Keep both, this Mac's first  b" "Edit them in your editor  e" "esc back" \
-    "✔ Keep this Mac's lines" "Changes to this Mac's copy" "+SEVEN" "Changes to state's copy" "+mine" \
+  assert_order "$out" "Changed on this machine" "Changed in state" "1 edit conflicts." "Merge…  b" "✔ Merge…" \
+    "Conflict 1 of 1" "one" "This machine" "mine" "state" "theirs" "three" \
+    "Keep this machine's lines  m" "Keep state's lines  r" "Keep both, this machine's first  b" "Edit them in your editor  e" "esc back" \
+    "✔ Keep this machine's lines" "Changes to this machine's copy" "+SEVEN" "Changes to state's copy" "+mine" \
     "✔ Complete merge" "Merge (commits to state)" "Changes applied"
   assert_merged $'one\nmine\nthree\nfour\nfive\nsix\nSEVEN\neight'
 }
@@ -358,7 +358,7 @@ test_triage_dotfiles_resolves_a_conflict_in_the_editor() {
   saving_editor $'resolved\n'
   run_tty b e --after "Complete merge" "" y y -- "$tool" resolve
   assert_status 0
-  [[ $(cat "$sandbox/edited") == $'<<<<<<< this Mac\nmine\n=======\ntheirs\n>>>>>>> state' ]] || fail "the editor got: $(cat "$sandbox/edited")"
+  [[ $(cat "$sandbox/edited") == $'<<<<<<< this machine\nmine\n=======\ntheirs\n>>>>>>> state' ]] || fail "the editor got: $(cat "$sandbox/edited")"
   assert_merged $'one\nresolved\nthree\nfour\nfive\nsix\nSEVEN\neight'
 }
 
@@ -378,7 +378,7 @@ test_triage_dotfiles_goes_back_from_a_merge_with_nothing_written() {
   local before keys screen
   before=$(remote_commits)
   for keys in b "b m"; do
-    screen="Keep both, this Mac's first"
+    screen="Keep both, this machine's first"
     [[ $keys == b ]] || screen="Complete merge"
     # The Esc waits for the screen it leaves, so that it is read before the
     # end of the answers arrives a second later: a key that follows an Esc
@@ -386,7 +386,7 @@ test_triage_dotfiles_goes_back_from_a_merge_with_nothing_written() {
     # shellcheck disable=SC2086 # a key a word
     run_tty --after "esc quit" $keys --after "$screen" "$esc" -- "$tool" resolve
     [[ $(grep -c "Merge…  b" "$out") == 2 ]] || fail "$keys: the file's choices were shown $(grep -c "Merge…  b" "$out") times"
-    [[ $(cat "$HOME/.config/app/plain") == $'one\nmine\nthree\nfour\nfive\nsix\nseven\neight' ]] || fail "$keys: this Mac's file changed"
+    [[ $(cat "$HOME/.config/app/plain") == $'one\nmine\nthree\nfour\nfive\nsix\nseven\neight' ]] || fail "$keys: this machine's file changed"
     [[ $(remote_commits) == "$before" ]] || fail "$keys: it committed"
   done
 }
@@ -427,7 +427,7 @@ test_triage_dotfiles_merges_each_difference_with_no_base() {
   assert_status 0
   assert_order "$out" "── ~/.config/app/plain · ⚠ edited on both sides" "2 edits conflict." \
     "With no last-synced copy, each difference is a conflict: 2 conflicts to resolve." "Conflict 1 of 2" "Conflict 2 of 2"
-  assert_not_contains "$out" "Changed on this Mac"
+  assert_not_contains "$out" "Changed on this machine"
   assert_merged $'ONE\ntwo\nthree\nfour\nFIVE'
 }
 
@@ -464,7 +464,7 @@ assert_merge_left_out_when() {
 
 test_triage_dotfiles_leaves_out_a_merge_whose_file_changed_since() {
   assert_merge_left_out_when "echo later >>'$HOME/.config/app/plain'"
-  [[ $(tail -n 1 "$HOME/.config/app/plain") == later ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
+  [[ $(tail -n 1 "$HOME/.config/app/plain") == later ]] || fail "this machine's file: $(cat "$HOME/.config/app/plain")"
 }
 
 test_triage_dotfiles_leaves_out_a_merge_whose_source_changed_since() {
@@ -481,7 +481,7 @@ assert_whole_file_choices() {
   assert_status 0
   assert_contains "$out" "── ~/.config/app/greeting · ⚠ edited on both sides"
   assert_not_contains "$out" "Merge…"
-  assert_not_contains "$out" "Changed on this Mac"
+  assert_not_contains "$out" "Changed on this machine"
 }
 
 test_triage_dotfiles_falls_back_to_whole_file_choices_for_a_template() {
@@ -505,7 +505,7 @@ test_triage_dotfiles_keeps_a_merge_that_is_the_state_repos_version() {
   run_tty b --after "Complete merge" "" y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "✔ Complete merge" "Nothing to commit: state already has these changes." "Changes applied"
-  [[ $(cat "$HOME/.config/app/plain") == $'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight' ]] || fail "this Mac's file: $(cat "$HOME/.config/app/plain")"
+  [[ $(cat "$HOME/.config/app/plain") == $'one\nTWO\nthree\nfour\nfive\nsix\nSEVEN\neight' ]] || fail "this machine's file: $(cat "$HOME/.config/app/plain")"
   [[ $(remote_commits) == "$before" ]] || fail "it committed"
 }
 

@@ -271,7 +271,7 @@ func advance(t *testing.T, root, name, content string) {
 	git(t, filepath.Dir(root), "clone", "-q", filepath.Join(filepath.Dir(root), "state.git"), other)
 	write(t, filepath.Join(other, name), content)
 	git(t, other, "add", name)
-	git(t, other, "commit", "-q", "-m", "from another Mac")
+	git(t, other, "commit", "-q", "-m", "from another machine")
 	git(t, other, "push", "-q")
 }
 

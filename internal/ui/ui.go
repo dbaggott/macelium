@@ -211,7 +211,7 @@ func (p Printer) Text(content, sgr string, limit int) bool {
 func (p Printer) SidesDiff(f gitdiff.File, repo string, limit int) bool {
 	lines := f.Header
 	if len(f.Lines) > 0 {
-		legend := p.Paint("- only on this Mac", Mac) + "   " + p.Paint("+ only in "+repo, Repo)
+		legend := p.Paint("- only on this machine", Mac) + "   " + p.Paint("+ only in "+repo, Repo)
 		lines = append(lines[:len(lines):len(lines)], legend)
 	}
 	return p.Block(append(lines, p.hunks(f, Mac, Repo)...), limit)

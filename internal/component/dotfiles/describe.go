@@ -88,10 +88,10 @@ func splitDiff(home, diff string) map[string]gitdiff.File {
 // {repo} stands for the state repo's name.
 var statusLabels = map[string]string{
 	" M": "changed in {repo}",
-	"MM": "edited on this Mac",
+	"MM": "edited on this machine",
 	" A": "new in {repo}",
 	" D": "removed in {repo}",
-	"DA": "deleted on this Mac",
+	"DA": "deleted on this machine",
 	" R": "script to run",
 }
 
@@ -109,8 +109,8 @@ const BothSides = "edited on both sides"
 // state repo has another version of, and one it removes. {repo} stands for
 // the state repo's name.
 const (
-	neverWrittenLabel = "already on this Mac, differs from {repo}"
-	neverWrittenGone  = "already on this Mac, {repo} removes it"
+	neverWrittenLabel = "already on this machine, differs from {repo}"
+	neverWrittenGone  = "already on this machine, {repo} removes it"
 )
 
 // Describe names a target's item by its path from the home directory, and

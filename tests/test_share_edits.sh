@@ -99,7 +99,7 @@ test_share_edits_scans_an_edit_with_a_committing_config() {
   run_tty m y "$down" -- "$tool" resolve
   assert_status 1
   assert_order "$out" "macelium could not scan what this adds for secrets now; it is scanned again before anything is committed." \
-    "Update state from this Mac  m" "look like secrets"
+    "Update state from this machine  m" "look like secrets"
   assert_contains "$out" "stopped: nothing was committed"
   [[ $(state_now) == "$before" ]] || fail "the checkout, its history or the sync record changed: $(diff <(echo "$before") <(state_now))"
   [[ -z $(git --git-dir="$sandbox/state.git" log --all --format=%h -S "$token") ]] || fail "the state repo has the token"
@@ -116,8 +116,8 @@ test_share_edits_lists_a_secret_an_edit_adds_and_includes_it_when_chosen() {
   run_tty a y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── ~/.zshrc" "  ⚠ This line looks like a secret:" "      export GITHUB_TOKEN=…" \
-    "Update state from this Mac, including that line  a" "Commit this and push it"
-  assert_not_contains "$out" "Update state from this Mac  m"
+    "Update state from this machine, including that line  a" "Commit this and push it"
+  assert_not_contains "$out" "Update state from this machine  m"
   assert_not_contains "$out" "Include these lines?"
   [[ $(in_repo .gitleaksignore) == home/dot_zshrc:github-pat:2 ]] || fail ".gitleaksignore: $(in_repo .gitleaksignore)"
   assert_contains <(in_repo home/dot_zshrc) "$token"
@@ -132,7 +132,7 @@ test_share_edits_scans_only_the_lines_an_edit_adds() {
   printf 'export GITHUB_TOKEN=%s\nalias ll="ls -l"\n' "$token" >"$HOME/.zshrc"
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.zshrc" "  ✔ No secrets found." "Update state from this Mac  m"
+  assert_order "$out" "── ~/.zshrc" "  ✔ No secrets found." "Update state from this machine  m"
   assert_contains <(in_repo home/dot_zshrc) 'alias ll="ls -l"'
 }
 
@@ -163,7 +163,7 @@ test_share_edits_an_edit_shared_leaves_diff_clean_and_a_later_one_shows_as_this_
   commits=$(remote_commits)
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Update state from this Mac  m" "── Ready to apply" "Update state from this Mac" "    ~/.config/app/plain" "Changes applied"
+  assert_order "$out" "Update state from this machine  m" "── Ready to apply" "Update state from this machine" "    ~/.config/app/plain" "Changes applied"
   assert_one_commit_of home/dot_config/app/plain "$commits"
   [[ $(in_repo home/dot_config/app/plain) == $'shared\nmine' ]] || fail "the source: $(in_repo home/dot_config/app/plain)"
   assert_not_contains "$STUB_LOG" "chezmoi apply --force --recursive=false"
@@ -171,7 +171,7 @@ test_share_edits_an_edit_shared_leaves_diff_clean_and_a_later_one_shows_as_this_
   printf 'shared\nmine\nlater\n' >"$HOME/.config/app/plain"
   run diff
   assert_status 2
-  grep -qE '~/\.config/app/plain +edited on this Mac' "$out" || fail "the later edit is not this Mac's: $(cat "$out")"
+  grep -qE '~/\.config/app/plain +edited on this machine' "$out" || fail "the later edit is not this machine's: $(cat "$out")"
 }
 
 # An edit made here goes to the state repo, one made there comes to this Mac,
@@ -184,14 +184,14 @@ test_share_edits_updates_each_from_the_side_that_changed() {
   from_repo home/dot_both $'theirs\n' home/dot_there $'theirs\n'
   run_tty e s s s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── 2 of 3 · ~/.here · edited on this Mac" "Changed on this Mac" "│ -old" "│ +mine" \
+  assert_order "$out" "── 2 of 3 · ~/.here · edited on this machine" "Changed on this machine" "│ -old" "│ +mine" \
     "── 3 of 3 · ~/.there · changed in state" "Changed in state" "│ -old" "│ +theirs" "No changes made."
   run_tty k s y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Different on this Mac (3)" "Update each from the side that changed: 1 in state, 1 on this Mac, then" \
+  assert_order "$out" "Different on this machine (3)" "Update each from the side that changed: 1 in state, 1 on this machine," \
     "Decide each  e" "── ~/.both · ⚠ edited on both sides" "── Ready to apply" "Changes applied"
   assert_not_contains "$out" "Update 2 in state"
-  [[ $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both") == $'mine\ntheirs\nmine' ]] || fail "this Mac's: $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both")"
+  [[ $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both") == $'mine\ntheirs\nmine' ]] || fail "this machine's: $(cat "$HOME/.here" "$HOME/.there" "$HOME/.both")"
   [[ $(in_repo home/dot_here) == mine && $(in_repo home/dot_there) == theirs && $(in_repo home/dot_both) == theirs ]] ||
     fail "the sources: $(in_repo home/dot_here) $(in_repo home/dot_there) $(in_repo home/dot_both)"
 }
@@ -204,7 +204,7 @@ test_share_edits_keeps_an_edit_made_here_as_the_state_repo_removes_another_file(
   from_repo home/.chezmoiremove $'.gone\n'
   run_tty k y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Different on this Mac (2)" "Update each from the side that changed: 1 in state, 1 on this Mac  k" "Decide each  e" "Changes applied"
+  assert_order "$out" "Different on this machine (2)" "Update each from the side that changed: 1 in state, 1 on this machine  k" "Decide each  e" "Changes applied"
   assert_not_contains "$out" "Update both"
   [[ $(cat "$HOME/.here") == mine && $(in_repo home/dot_here) == mine && ! -e $HOME/.gone ]] || fail "not each side's change"
 }
@@ -220,9 +220,9 @@ test_share_edits_takes_no_side_for_a_file_whose_mode_changed_there() {
   from_repo home/dot_there $'theirs\n' home/dot_deleted $'theirs\n'
   run_tty k s s n -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Update each from the side that changed: 1 in state, 1 on this Mac, then" \
-    "── ~/.mode" "- only on this Mac   + only in state" \
-    "── ~/.deleted" "- only on this Mac   + only in state" "+theirs" "No changes made."
+  assert_order "$out" "Update each from the side that changed: 1 in state, 1 on this machine," \
+    "── ~/.mode" "- only on this machine   + only in state" \
+    "── ~/.deleted" "- only on this machine   + only in state" "+theirs" "No changes made."
 }
 
 # With every change made here, one answer also undoes them all.
@@ -231,7 +231,7 @@ test_share_edits_undoes_every_edit_made_here() {
   echo mine | tee "$HOME/.one" >"$HOME/.two"
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Update both from state  r" "Update both in state from this Mac  m" "Decide each  e" "Skip for now  s" "Changes applied"
+  assert_order "$out" "Update both from state  r" "Update both in state from this machine  m" "Decide each  e" "Skip for now  s" "Changes applied"
   assert_not_contains "$out" "Ignore both"
   [[ $(cat "$HOME/.one" "$HOME/.two") == $'old\nold' ]] || fail "not undone: $(cat "$HOME/.one" "$HOME/.two")"
 }
@@ -263,7 +263,7 @@ test_share_edits_leaves_a_file_of_only_blank_space_undecided_and_shares_the_othe
   [[ $(in_repo home/dot_config/app/other) == $'other\nmine' ]] || fail "the other source: $(in_repo home/dot_config/app/other)"
   [[ $(in_repo home/dot_config/app/plain) == shared && -z $(git -C "$state" status --porcelain) ]] ||
     fail "the blank file's source changed: $(git -C "$state" status --porcelain)"
-  [[ $(cat "$HOME/.config/app/plain") == "" && -s $HOME/.config/app/plain ]] || fail "this Mac's blank file changed"
+  [[ $(cat "$HOME/.config/app/plain") == "" && -s $HOME/.config/app/plain ]] || fail "this machine's blank file changed"
   run diff
   assert_status 2
   assert_contains "$out" "~/.config/app/plain"
@@ -290,10 +290,10 @@ test_share_edits_refuses_a_target_now_a_folder_and_shares_the_other_file() {
   printf 'other\nmine\n' >"$HOME/.config/app/other"
   run_tty e m s y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── 1 of 2 · ~/.config/app/other" "Update state from this Mac  m" "── 2 of 2 · ~/.config/app/plain" "Skip for now  s"
+  assert_order "$out" "── 1 of 2 · ~/.config/app/other" "Update state from this machine  m" "── 2 of 2 · ~/.config/app/plain" "Skip for now  s"
   local block
   block=$(sed -n '/── 2 of 2 · ~\/.config\/app\/plain/,/Skip for now/p' "$out")
-  [[ $block != *"Update state from this Mac"* ]] || fail "offered to share a folder: $block"
+  [[ $block != *"Update state from this machine"* ]] || fail "offered to share a folder: $block"
   [[ $(in_repo home/dot_config/app/other) == $'other\nmine' ]] || fail "the other file: $(in_repo home/dot_config/app/other)"
   [[ $(in_repo home/dot_config/app/plain) == shared ]] || fail "the folder's source changed"
 }
@@ -326,7 +326,7 @@ EOF
   run_tty m y -- "$tool" resolve
   assert_status 1
   assert_order "$out" "stopped: a commit was made in $state while the change was written, past the review and the scan for secrets:" \
-    "the editor's commit" "macelium made no commit of its own, and nothing on this Mac was changed. Run \`macelium resolve\` to push it, or undo it with git."
+    "the editor's commit" "macelium made no commit of its own, and nothing on this machine was changed. Run \`macelium resolve\` to push it, or undo it with git."
   [[ $(git -C "$state" log -1 --format=%s) == "the editor's commit" && $(git -C "$state" rev-list --count "@{upstream}..HEAD") == 1 ]] ||
     fail "the commits: $(git -C "$state" log --format=%s)"
   [[ $(remote_commits) == "$before" ]] || fail "it pushed"
@@ -349,7 +349,7 @@ test_share_edits_a_file_never_synced_is_shared_and_its_missing_entry_put_back() 
   run_tty m y "$down" -- "$tool" resolve
   unset MACELIUM_HARNESS_EDIT_SCAN_FAILS
   assert_status 1
-  assert_order "$out" "── ~/.zshrc · already on this Mac, differs from state" "look like secrets" "stopped: nothing was committed"
+  assert_order "$out" "── ~/.zshrc · already on this machine, differs from state" "look like secrets" "stopped: nothing was committed"
   [[ $(state_now) == "$before" ]] || fail "the checkout, its history or the sync record changed: $(diff <(echo "$before") <(state_now))"
 
   printf 'mine\n' >"$HOME/.zshrc"

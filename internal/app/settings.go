@@ -221,7 +221,7 @@ func (r *Run) changeInStateRepo(key, value string) int {
 			instead = "the default " + l.builtIn
 		}
 		if l.thisMac != cmp.Or(l.stateRepo, l.builtIn) {
-			r.println("\n" + r.ui().Paint("This Mac's "+l.thisMac+" is in effect. To use "+instead+", run `macelium config unset "+key+"`.", ui.Dim))
+			r.println("\n" + r.ui().Paint("This machine's "+l.thisMac+" is in effect. To use "+instead+", run `macelium config unset "+key+"`.", ui.Dim))
 		}
 	}
 	for _, b := range f.Bad {

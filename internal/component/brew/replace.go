@@ -66,7 +66,7 @@ func (c *Component) cannotInstall(info cask, removing []component.Item) string {
 		return "Homebrew has disabled it"
 	}
 	if !runsHere(info.DependsOn) {
-		return "it doesn't run on this Mac's macOS or processor"
+		return "it doesn't run on this machine's macOS or processor"
 	}
 	others := c.describe(info.Conflicts.Cask)
 	for _, other := range info.Conflicts.Cask {
@@ -74,7 +74,7 @@ func (c *Component) cannotInstall(info cask, removing []component.Item) string {
 			name, ok := caskOfItem(item)
 			return ok && skipName(name) == skipName(other)
 		}) {
-			return "it conflicts with cask " + other + ", which is staying on this Mac"
+			return "it conflicts with cask " + other + ", which is staying on this machine"
 		}
 	}
 	return ""

@@ -94,17 +94,17 @@ fi
 
 echo "This deletes, for good:"
 if [[ -n $found ]]; then
-  echo "  GitHub repo  $answer"
+  echo "  GitHub repo   $answer"
 else
   echo "  (no $repo on GitHub that gh can see)"
 fi
-if [[ -n $installed ]]; then echo "  Homebrew     $formula and its service"; fi
+if [[ -n $installed ]]; then echo "  Homebrew      $formula and its service"; fi
 for path in ${present[@]+"${present[@]}"}; do
-  echo "  This Mac     $path"
+  echo "  This machine  $path"
 done
 echo
 if [[ -n $found ]]; then
-  echo "If $repo is the state repo you really use, every Mac set up from it loses it."
+  echo "If $repo is the state repo you really use, every machine set up from it loses it."
 fi
 printf 'Type %s to go ahead: ' "$repo"
 typed=
