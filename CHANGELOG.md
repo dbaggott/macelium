@@ -17,6 +17,14 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.10.2 — 2026-12-22
+
+- macelium says "your machines" where it said "your Macs" or "all Macs", and
+  "this Mac" in the lines that still said "this machine". `diff` now ends "No
+  changes. This Mac matches the state repo.", which a script may match. The
+  README, the guides and the files macelium writes to a state repo say
+  "machine" throughout.
+
 ## 3.10.1 — 2026-12-22
 
 - A drift notification posted before a macelium upgrade is now removed once the
