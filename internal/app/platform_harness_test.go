@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/platform"
+	"github.com/dbaggott/macelium/internal/reconcile"
 )
 
 // stateURL is the state repo setup is given, which git takes from the
@@ -41,7 +42,7 @@ func flowRun(t *testing.T, goos, command string, files map[string]string) (*Sess
 	}
 	for _, args := range [][]string{
 		{"remote", "set-url", "origin", stateURL},
-		{"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--no-verify", "--allow-empty", "-m", "files"}, {"push", "-q", "--no-verify"},
+		{"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "files"}, {"-c", "core.hooksPath=/dev/null", "push", "-q"},
 	} {
 		if output, err := exec.Command("git", append([]string{"-C", state}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, output)
@@ -172,5 +173,40 @@ func TestALinuxCommitDoesNotReadTheMacsParts(t *testing.T) {
 				t.Errorf("%s: %s: %v", goos, p, err)
 			}
 		}
+	}
+}
+
+// The state repo's apps/ holds a hook that a Mac would run, a list git can't
+// take, and a dotfile it would leave to the app.
+func TestALinuxRunTreatsAnAppsDotfileAsAnyOtherAndRunsNoHook(t *testing.T) {
+	s, out := flowRun(t, "linux", "resolve", map[string]string{
+		"apps/demo/adopt": "#!/bin/sh\n", "apps/demo/targets": "~/.demo\n",
+		"apps/demo/watches": "/etc/demo.conf\n", "apps/demo/after-apply": "echo hook >>\"$STUB_LOG\"\n",
+		"dot_demo": "shared\n",
+	})
+	componenttest.Write(t, filepath.Join(s.home, ".demo"), "mine\n")
+	t.Setenv("STUB_CHEZMOI_STATUS", " M .demo\n")
+	t.Setenv("STUB_CHEZMOI_MANAGED", ".demo\n")
+	t.Setenv("STUB_CHEZMOI_SOURCES", ".demo\tdot_demo")
+	r := s.newRun()
+	approveCommit(t, r, out)
+	r.resolvePreFlight()
+	r.connect(existingConnection)
+	r.tend()
+	r.inspect()
+	r.compare()
+	if r.differences == nil || len(r.differences.items) != 1 {
+		t.Fatalf("differences %+v\n%s", r.differences, out)
+	}
+	d := component.Decision{Item: r.differences.items[0], Outcome: reconcile.Share}
+	r.decisions = &[]component.Decision{d}
+	r.apply()
+	if status := r.finishResolve(); status != 0 {
+		t.Errorf("status %d", status)
+	}
+	check(t, "the output", out.String(), []string{"Changes applied"}, []string{"Apps hooks", "after-apply", "Failed"})
+	check(t, "the call log", calls(t), nil, []string{"hook"})
+	if got := read(t, filepath.Join(s.repo, "dot_demo")); got != "mine\n" {
+		t.Errorf("the state repo has %q", got)
 	}
 }

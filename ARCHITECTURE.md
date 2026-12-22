@@ -175,8 +175,8 @@ holds everything that differs by the OS macelium runs on: `mac.go` and
 files split by build tag, so the lists of phases above are the same on both.
 What a phase does differs only by what `Platform` gives it. On Linux the
 components are the dotfiles, the state repo and its guard hooks, and the state
-repo's `Brewfile`, `macos.sh` and `apps/` are left alone with nothing said. In
-each phase:
+repo's `Brewfile`, `macos.sh` and `apps/` are as if it had none, so a dotfile
+an app lists is like any other. In each phase:
 
 - **PreFlight**: Homebrew is neither needed nor looked for, and no component
   upgrades macelium, so no upgrade is offered.

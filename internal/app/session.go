@@ -49,7 +49,8 @@ type Session struct {
 	// (sharedSettings).
 	shared *sharedLayer
 	// The parts of the state repo the manifest names, each an absolute path
-	// that may not exist. A missing one skips its part.
+	// that may not exist, or "" for one the platform doesn't read. A missing one
+	// skips its part.
 	stateBrewfile, stateSettings, stateApps, stateInitNotes string
 
 	// An instance of each registered component, in registry order.

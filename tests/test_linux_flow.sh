@@ -91,3 +91,16 @@ test_linux_flow_sign_up_prints_the_address() {
   assert_contains "$STUB_LOG" "xdg-open https://github.com/signup"
   if grep -q '^open ' "$STUB_LOG"; then fail "ran open"; fi
 }
+
+test_linux_flow_groups_fit_80_columns() {
+  export MACELIUM_HARNESS_PLATFORM=linux
+  make_state macelium.conf $'contract 1\n' home/dot_one $'x\n' home/dot_two $'x\n'
+  export STUB_CHEZMOI_DATA='{"name": "Test", "email": "test@example.com"}' STUB_CHEZMOI_STATUS=$' A .one\n A .two\n'
+  export STUB_CHEZMOI_MANAGED=$'.one\n.two\n' STUB_CHEZMOI_SOURCES=$'.one\thome/dot_one\n.two\thome/dot_two' STUB_CHEZMOI_APPLY_COPIES=1
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "In state, not on this machine (2)" "── Ready to apply" "Changes applied"
+  local wide
+  wide=$(sed -n '/── Files/,/Go ahead?/p' "$out" | grep -vF "$sandbox" | perl -CSD -ne 'print if length > 81')
+  [[ -z $wide ]] || fail "wider than 80 columns: $wide"
+}

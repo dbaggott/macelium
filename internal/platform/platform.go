@@ -42,9 +42,10 @@ type Platform struct {
 	Drift Announcer
 	// ManualSteps returns what is left to do by hand once setup has run.
 	ManualSteps func(env *component.Env) []string
-	// StateFileChecks parse the parts of the state repo that a component of the
-	// platform reads, by the part's name in the manifest.
-	StateFileChecks map[string]func(path string) error
+	// Parts are the parts of the state repo that its components read, by their
+	// names in the manifest, each with what parses it before a commit, or nil.
+	// The others are as if the state repo had none.
+	Parts map[string]func(path string) error
 
 	// Logs is the folder of macelium's logs, from the home folder.
 	Logs string

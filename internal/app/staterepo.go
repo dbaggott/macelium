@@ -48,7 +48,7 @@ func (r *Run) commitNew(path, target string, author *staterepo.Author, review *s
 
 // validateStateFiles re-parses each of the paths, relative to the state
 // repo at root, that macelium has a parser for: the manifest, and the parts
-// the platform checks (StateFileChecks), where a manifest that reads names them.
+// the platform reads that it can parse, where a manifest that reads names them.
 func validateStateFiles(root string, paths []string) error {
 	parts, err := readManifest(root)
 	for _, p := range paths {
@@ -66,8 +66,8 @@ func validateStateFiles(root string, paths []string) error {
 		if _, err := os.Stat(abs); err != nil {
 			continue
 		}
-		for part, check := range platform.Current().StateFileChecks {
-			if abs != filepath.Clean(parts.paths[part]) {
+		for part, check := range platform.Current().Parts {
+			if check == nil || abs != filepath.Clean(parts.paths[part]) {
 				continue
 			}
 			if err := check(abs); err != nil {

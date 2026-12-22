@@ -47,7 +47,7 @@ var mac = &Platform{
 	StopChecks:      ", or `brew services stop macelium` to stop these checks",
 	Drift:           notifications{},
 	ManualSteps:     macManualSteps,
-	StateFileChecks: map[string]func(string) error{
+	Parts: map[string]func(string) error{
 		"brewfile": brew.CheckEntries,
 		"settings": func(path string) error {
 			if _, why := settings.Load(path, "", nil); why != "" {
@@ -55,6 +55,7 @@ var mac = &Platform{
 			}
 			return nil
 		},
+		"apps": nil,
 	},
 
 	// The Homebrew formula's service names the drift log in it separately.
