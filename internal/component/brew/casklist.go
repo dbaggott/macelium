@@ -26,7 +26,8 @@ const newCaskFor = 14 * 24 * time.Hour
 // in lower case. Checked is when Homebrew last gave the list, or said it had
 // not changed since ETag, and Failed when it last could not be asked, or zero
 // when it has been since. Without is when the list last had no cask for each
-// app then installed by hand, by its bundle ID, while its cask would be new.
+// app then installed by hand, by its file name as in Apps, while its cask
+// would be new.
 type caskList struct {
 	Checked time.Time            `json:"checked"`
 	Failed  time.Time            `json:"failed"`
@@ -47,8 +48,11 @@ func readCaskList(stateDir string) caskList {
 	return l
 }
 
+// fileKey is an app's file name as the list's maps have it.
+func fileKey(path string) string { return strings.ToLower(filepath.Base(path)) }
+
 // casksOf returns the casks that install an app of a's file name.
-func (l caskList) casksOf(a macApp) []string { return l.Apps[strings.ToLower(filepath.Base(a.path))] }
+func (l caskList) casksOf(a macApp) []string { return l.Apps[fileKey(a.path)] }
 
 // past reports whether t is at least d before now. A time after now counts as
 // long past.
@@ -64,7 +68,7 @@ func (l caskList) due(now time.Time) bool {
 // newFor reports whether the app was here before Homebrew had a cask for it,
 // which it had none of until lately.
 func (l caskList) newFor(a macApp, now time.Time) bool {
-	without, ok := l.Without[a.id]
+	without, ok := l.Without[fileKey(a.path)]
 	return ok && !past(without, now, newCaskFor)
 }
 
@@ -72,14 +76,14 @@ func (l caskList) newFor(a macApp, now time.Time) bool {
 // apps installed by hand.
 func (l caskList) withoutAt(now time.Time, apps []macApp) map[string]time.Time {
 	without := map[string]time.Time{}
-	for id, t := range l.Without {
+	for file, t := range l.Without {
 		if !past(t, now, newCaskFor) {
-			without[id] = t
+			without[file] = t
 		}
 	}
 	for _, a := range apps {
 		if len(l.casksOf(a)) == 0 {
-			without[a.id] = now
+			without[fileKey(a.path)] = now
 		}
 	}
 	return without
@@ -133,7 +137,7 @@ func appCasks(list []byte) map[string][]string {
 	apps := map[string][]string{}
 	for _, c := range casks {
 		for _, bundle := range c.bundlesInApplications() {
-			key := strings.ToLower(bundle)
+			key := fileKey(bundle)
 			apps[key] = append(apps[key], c.Token)
 		}
 	}

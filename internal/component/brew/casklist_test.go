@@ -13,17 +13,17 @@ import (
 func TestAppsWithoutACaskAreRecordedWhenHomebrewGivesTheList(t *testing.T) {
 	now := time.Now()
 	recent, old := now.Add(-newCaskFor+time.Hour), now.Add(-newCaskFor)
-	apps := []macApp{{path: "/Applications/None.app", id: "none"}, {path: "/Applications/New.app", id: "new"}}
+	apps := []macApp{{path: "/Applications/None.app"}, {path: "/Applications/New.app"}}
 	before := caskList{
 		Checked: now.Add(-48 * time.Hour), ETag: "1", Apps: map[string][]string{"other.app": {"other"}},
-		Without: map[string]time.Time{"new": recent, "gone": old},
+		Without: map[string]time.Time{"new.app": recent, "gone.app": old},
 	}
 	for name, c := range map[string]struct {
 		curl string
 		want map[string]time.Time
 	}{
-		"changed":   {`printf '[{"token": "new", "artifacts": [{"app": ["New.app"]}]}]\n200 "2"'`, map[string]time.Time{"none": now, "new": recent}},
-		"unchanged": {`printf '\n304 "1"'`, map[string]time.Time{"none": now, "new": now}},
+		"changed":   {`printf '[{"token": "new", "artifacts": [{"app": ["New.app"]}]}]\n200 "2"'`, map[string]time.Time{"none.app": now, "new.app": recent}},
+		"unchanged": {`printf '\n304 "1"'`, map[string]time.Time{"none.app": now, "new.app": now}},
 		"offline":   {`exit 6`, before.Without},
 	} {
 		t.Run(name, func(t *testing.T) {

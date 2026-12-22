@@ -54,7 +54,7 @@ func (c *Component) handApps(env *component.Env, inv *inventory, cs *census) {
 		c.keptOut[key] = keepOutCask(m.cask.Token)
 		item := handItem(env, m, apps)
 		if list.newFor(m.app, now) {
-			item.News = "You already had this app. Homebrew has since added a cask for it, so it can now manage it."
+			item.News = "You already have " + appName(m.app.path) + ". It was newly added to Homebrew, which is why it's listed now."
 		}
 		inv.addUnlisted(component.Entry{
 			ID: inv.id(entryRef{"cask", m.cask.Token}), Ignore: m.app.asIgnored(), ByHand: true, Stays: true,
