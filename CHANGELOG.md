@@ -17,6 +17,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.10.0 — 2026-12-22
+
+- When Homebrew adds a cask for an app you had already installed by hand, `diff` and `resolve` say so under the app for up to 14 days, so it's clear why it suddenly shows up: "You already have Example App. It was newly added to Homebrew, which is why it's listed now."
+
 ## 3.9.2 — 2026-12-22
 
 - `resolve` can switch between two casks that conflict but don't install the
