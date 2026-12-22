@@ -14,6 +14,11 @@ build:
 # The app that posts the notifications, universal and ad-hoc signed.
 # NOTIFIER_ID is for trying it out: macOS asks about notifications once per
 # bundle identifier.
+#
+# macOS lets an app remove only the notifications posted under its own code
+# identity (observed on macOS 27.2). An ad-hoc signature's default identity is
+# the build's hash, so the signature names the identifier, which every release
+# shares.
 NOTIFIER    := notifier/.build/Macelium.app
 NOTIFIER_ID := dev.dnbg.macelium
 
@@ -28,7 +33,7 @@ notifier:
 	plutil -replace CFBundleIdentifier -string $(NOTIFIER_ID) $(NOTIFIER)/Contents/Info.plist
 	plutil -replace CFBundleShortVersionString -string $(VERSION) $(NOTIFIER)/Contents/Info.plist
 	plutil -replace CFBundleVersion -string $(VERSION) $(NOTIFIER)/Contents/Info.plist
-	codesign --force --sign - $(NOTIFIER)
+	codesign --force --sign - -r='designated => identifier "$(NOTIFIER_ID)"' $(NOTIFIER)
 
 # The test build: the hidden commands and stand-ins the shell tests drive.
 harness:
