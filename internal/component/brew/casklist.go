@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,12 +73,20 @@ func (l caskList) newFor(a macApp, now time.Time) bool {
 	return ok && !past(without, now, newCaskFor)
 }
 
-// withoutAt returns Without once Homebrew has given the list, at now, with
-// apps installed by hand.
-func (l caskList) withoutAt(now time.Time, apps []macApp) map[string]time.Time {
+// withoutAt returns Without once Homebrew has given the list, at now, in
+// place of old, with apps installed by hand. An app that a cask in old came to
+// install, as when a new version renames its app, has no new cask.
+func (l caskList) withoutAt(now time.Time, old caskList, apps []macApp) map[string]time.Time {
+	known := map[string]bool{}
+	for _, casks := range old.Apps {
+		for _, token := range casks {
+			known[token] = true
+		}
+	}
 	without := map[string]time.Time{}
 	for file, t := range l.Without {
-		if !past(t, now, newCaskFor) {
+		took := len(old.Apps[file]) == 0 && slices.ContainsFunc(l.Apps[file], func(token string) bool { return known[token] })
+		if !took && !past(t, now, newCaskFor) {
 			without[file] = t
 		}
 	}
@@ -118,7 +127,7 @@ func fetchCaskList(stateDir string, old caskList, now time.Time, apps []macApp) 
 		l.Failed = now
 	}
 	if l.Checked.Equal(now) {
-		l.Without = l.withoutAt(now, apps)
+		l.Without = l.withoutAt(now, old, apps)
 	}
 	if data, err := json.Marshal(l); err == nil {
 		// Without its copy, the next diff fetches the list again.

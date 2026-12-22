@@ -9,7 +9,7 @@ import (
 )
 
 // An app is recorded as without a cask only when Homebrew gave the list, and
-// its record is kept while its cask would be new.
+// its record is kept while its cask would be new, which one Homebrew had is not.
 func TestAppsWithoutACaskAreRecordedWhenHomebrewGivesTheList(t *testing.T) {
 	now := time.Now()
 	recent, old := now.Add(-newCaskFor+time.Hour), now.Add(-newCaskFor)
@@ -23,6 +23,7 @@ func TestAppsWithoutACaskAreRecordedWhenHomebrewGivesTheList(t *testing.T) {
 		want map[string]time.Time
 	}{
 		"changed":   {`printf '[{"token": "new", "artifacts": [{"app": ["New.app"]}]}]\n200 "2"'`, map[string]time.Time{"none.app": now, "new.app": recent}},
+		"renamed":   {`printf '[{"token": "other", "artifacts": [{"app": ["New.app"]}]}]\n200 "2"'`, map[string]time.Time{"none.app": now}},
 		"unchanged": {`printf '\n304 "1"'`, map[string]time.Time{"none.app": now, "new.app": now}},
 		"offline":   {`exit 6`, before.Without},
 	} {
