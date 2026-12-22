@@ -7,8 +7,9 @@ import (
 )
 
 // replace uninstalls each cask of removing that a cask of installing conflicts
-// with, since Homebrew won't install one beside the other, once the new cask
-// is downloaded, so a failed download leaves the old one in place. It returns
+// with, since Homebrew won't install one beside the other. It does so once the
+// new cask is known to be installable and is downloaded, so that one that
+// isn't leaves the old one in place. It returns
 // what is left to install and to remove, and the entries it left out of the
 // first because a step before their install failed.
 func (c *Component) replace(x component.Executor, installing, removing []component.Item) (install, remove []component.Item, failed []entryRef) {
@@ -33,6 +34,11 @@ func (c *Component) replace(x component.Executor, installing, removing []compone
 			continue
 		}
 		entry := entryRef{"cask", name}
+		if why := c.cannotInstall(infos[name], removing); why != "" {
+			x.FailedStep("install "+entry.label(), why)
+			failed = append(failed, entry)
+			continue
+		}
 		ok := x.LoggedStep("brew fetch --cask "+name, "brew", "fetch", "--cask", name) == 0
 		for _, item := range old {
 			if !ok {
@@ -51,6 +57,27 @@ func (c *Component) replace(x component.Executor, installing, removing []compone
 		return ok && slices.ContainsFunc(failed, entryRef{word, name}.skippedAs)
 	})
 	return install, remove, failed
+}
+
+// cannotInstall returns why Homebrew won't install the cask even once removing
+// are uninstalled, or "" when nothing known stops it.
+func (c *Component) cannotInstall(info cask, removing []component.Item) string {
+	if info.Disabled {
+		return "Homebrew has disabled it"
+	}
+	if !runsHere(info.DependsOn) {
+		return "it doesn't run on this Mac's macOS or processor"
+	}
+	others := c.describe(info.Conflicts.Cask)
+	for _, other := range info.Conflicts.Cask {
+		if others[other].Installed != nil && !slices.ContainsFunc(removing, func(item component.Item) bool {
+			name, ok := caskOfItem(item)
+			return ok && skipName(name) == skipName(other)
+		}) {
+			return "it conflicts with cask " + other + ", which is staying on this Mac"
+		}
+	}
+	return ""
 }
 
 // caskOfItem returns the name of the cask whose entry item is.
