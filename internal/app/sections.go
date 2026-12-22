@@ -718,7 +718,7 @@ func (r *Run) printAlone(sec section) {
 		} else {
 			cols[len(cols)-1] += " (asked on its own)"
 		}
-		rows = append(rows, append([]string{fmt.Sprintf("%d.", i+1)}, cols...))
+		rows = append(rows, numbered(i, item, cols)...)
 		// What is under a linked folder, which resolve asks about with it,
 		// under it.
 		if item.LinkedFolder && asked && r.differences != nil {
@@ -734,11 +734,21 @@ func (r *Run) printAlone(sec section) {
 
 // printNumbered prints a numbered row of columns for each item.
 func (s *Session) printNumbered(items []component.Item, cols func(component.Item) []string) {
-	rows := make([][]string, len(items))
+	var rows [][]string
 	for i, item := range items {
-		rows[i] = append([]string{fmt.Sprintf("%d.", i+1)}, cols(item)...)
+		rows = append(rows, numbered(i, item, cols(item))...)
 	}
 	s.ui().Rows(rows)
+}
+
+// numbered returns the row of the ith item of a list, with its columns, and
+// under it one of its news, when it has any.
+func numbered(i int, item component.Item, cols []string) [][]string {
+	rows := [][]string{append([]string{fmt.Sprintf("%d.", i+1)}, cols...)}
+	if item.News != "" {
+		rows = append(rows, []string{"", item.News})
+	}
+	return rows
 }
 
 func (s *Session) printJobsHead(jobs []component.Item) {
@@ -877,6 +887,9 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 		}
 		if item.Description != "" {
 			r.println("  " + item.Description)
+		}
+		if item.News != "" {
+			r.println("  " + item.News)
 		}
 		// Of something without a value, they say what the group's heading does.
 		if !at.lone || len(reconcile.Values(item, r.shownRepoName())) > 0 {

@@ -2,7 +2,6 @@ package brew
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -36,8 +35,9 @@ func (c *Component) handApps(env *component.Env, inv *inventory, cs *census) {
 	list, now := readCaskList(env.StateDir), time.Now()
 	found, open := cs.match(open, list)
 	if len(open) > 0 && list.due(now) {
-		if fresh, changed := fetchCaskList(env.StateDir, list, now); changed {
-			more, _ := cs.match(open, fresh)
+		var changed bool
+		if list, changed = fetchCaskList(env.StateDir, list, now, open); changed {
+			more, _ := cs.match(open, list)
 			found = append(found, more...)
 		}
 	}
@@ -52,9 +52,13 @@ func (c *Component) handApps(env *component.Env, inv *inventory, cs *census) {
 		c.takeOvers[key] = takeOver{m.cask.Token, pathsOf(apps)}
 		c.changesApps[key] = pathsOf(apps)
 		c.keptOut[key] = keepOutCask(m.cask.Token)
+		item := handItem(env, m, apps)
+		if list.newFor(m.app, now) {
+			item.News = "You already had this app. Homebrew has since added a cask for it, so it can now manage it."
+		}
 		inv.addUnlisted(component.Entry{
 			ID: inv.id(entryRef{"cask", m.cask.Token}), Ignore: m.app.asIgnored(), ByHand: true, Stays: true,
-		}, handItem(env, m, apps))
+		}, item)
 	}
 }
 
@@ -90,7 +94,7 @@ func (cs *census) match(apps []macApp, list caskList) (found []handMatch, none [
 	var tokens []string
 	candidates := map[string][]string{}
 	for _, a := range apps {
-		casks := list.Apps[strings.ToLower(filepath.Base(a.path))]
+		casks := list.casksOf(a)
 		if slices.ContainsFunc(casks, cs.namesCask) {
 			continue
 		}
