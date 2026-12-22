@@ -73,7 +73,7 @@ type Files struct {
 	// Notes are chezmoi status's lines that are not a target's, its warnings.
 	Notes []string
 	// managed are the files and symlinks chezmoi manages, held ones included,
-	// but for those left off this machine (leftOff), which otherOS are.
+	// but for those left off this machine (forOtherOS), which otherOS are.
 	managed, otherOS []string
 	// Record is the sync record it was read with.
 	Record *syncrecord.Record
@@ -92,7 +92,7 @@ const WideMatches = 200
 // Inventory returns the files macelium inventories on this Mac: those the
 // state repo gives it, as chezmoi says, those it gave this Mac as last synced
 // and no longer does, and those the catalog matches that the state repo has no
-// source for, less macelium's own files and those for another OS (leftOff), each with the app that lists it and
+// source for, less macelium's own files and those for another OS (forOtherOS), each with the app that lists it and
 // whether this Mac ignores it. It is the one place a file is found dropped.
 func Inventory(env *component.Env) (Files, error) {
 	inv := Files{Record: readRecord(env), Wide: map[string]int{}}
@@ -234,7 +234,7 @@ func (inv Files) differing(env *component.Env, rel string, apply byte) File {
 }
 
 // dropped returns the files the sync record has that this Mac has, and the
-// state repo no longer gives it, but for those left off it (leftOff), each with whether it can be added back. It
+// state repo no longer gives it, but for those left off it (forOtherOS), each with whether it can be added back. It
 // gives this Mac those differs, the IDs chezmoi status lists, too.
 func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, error) {
 	managed := map[string]bool{}
@@ -247,7 +247,7 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 		rel, ok := strings.CutPrefix(path, env.Home+"/")
 		info, err := os.Lstat(path)
 		// A folder has no content of its own to drop: its files are dropped.
-		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] || leftOff(rel) {
+		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] || forOtherOS(rel) {
 			continue
 		}
 		rels, regular[rel] = append(rels, rel), info.Mode().IsRegular()

@@ -185,16 +185,49 @@ func signInConfig(url string) []string {
 	return nil
 }
 
-// keepSignIn puts signInConfig of url in the checkout's own git config, in
-// place of what an earlier sign-in put there.
+// keepSignIn has the checkout's own git config hold signInConfig of url, which
+// may be none, in place of what an earlier sign-in put there. A credential
+// helper the user put there stays.
 func keepSignIn(checkout, url string) error {
-	how := "--replace-all"
-	for _, c := range signInConfig(url) {
-		key, value, _ := strings.Cut(c, "=")
-		if out, status := run.Capture(nil, "git", "-C", checkout, "config", "--local", how, key, value); status != 0 {
-			return &stopError{first: "couldn't have git use the GitHub sign-in in " + checkout, detail: out}
+	f, _ := forgeOf(url)
+	if f == nil || !platform.Current().SignInPerRepo {
+		return nil
+	}
+	config := func(args ...string) (string, int) {
+		return run.Capture(nil, "git", append([]string{"-C", checkout, "config", "--local"}, args...)...)
+	}
+	key := f.HelperKey()
+	var had []string
+	if out, status := config("-z", "--get-all", key); status == 0 {
+		had = strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
+	}
+	var want []string
+	for i := 0; i < len(had); i++ {
+		// The pair that GitConfig gives.
+		if had[i] == "" && i+1 < len(had) && f.IsSignInHelper(had[i+1]) {
+			i++
+			continue
 		}
-		how = "--add"
+		want = append(want, had[i])
+	}
+	for _, c := range signInConfig(url) {
+		want = append(want, strings.TrimPrefix(c, key+"="))
+	}
+	if slices.Equal(had, want) {
+		return nil
+	}
+	failed := func(out string) error {
+		return &stopError{first: "couldn't set the GitHub sign-in git uses in " + checkout, detail: out}
+	}
+	if len(had) > 0 {
+		if out, status := config("--unset-all", key); status != 0 {
+			return failed(out)
+		}
+	}
+	for _, value := range want {
+		if out, status := config("--add", key, value); status != 0 {
+			return failed(out)
+		}
 	}
 	return nil
 }

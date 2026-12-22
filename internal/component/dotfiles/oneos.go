@@ -42,17 +42,17 @@ func osOf(rel string) OS {
 	return ""
 }
 
-// leftOff reports whether rel, a target from the home directory, is for
+// forOtherOS reports whether rel, a target from the home directory, is for
 // another OS. Such a target is never given to chezmoi, so it is neither
 // rendered, compared, written nor run, and nothing is said of it.
-func leftOff(rel string) bool {
+func forOtherOS(rel string) bool {
 	o := osOf(rel)
 	return o != "" && o != thisOS
 }
 
 // managedHere returns the targets, from the home directory, that chezmoi
 // managed lists with filter, what it is to delete among them while that
-// exists: those for this machine, and apart those left off it (leftOff). It
+// exists: those for this machine, and apart those left off it (forOtherOS). It
 // renders none. Every chezmoi call that renders, writes or runs targets is
 // given its targets from here.
 func managedHere(filter ...string) (here, off []string, err error) {
@@ -63,7 +63,7 @@ func managedHere(filter ...string) (here, off []string, err error) {
 	for _, rel := range strings.Split(out, "\n") {
 		switch {
 		case rel == "":
-		case leftOff(rel):
+		case forOtherOS(rel):
 			off = append(off, rel)
 		default:
 			here = append(here, rel)

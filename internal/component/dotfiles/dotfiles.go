@@ -364,7 +364,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 				continue
 			}
 			// A folder this Mac lacks is written with any of its files (ToWrite), so
-			// not at all when they are all left off (leftOff),
+			// not at all when they are all left off (forOtherOS),
 			// and goes from the state repo with the last of them, so they are
 			// what is asked about.
 			if f.Status[1] == 'A' && inv.holds(f.Rel) {

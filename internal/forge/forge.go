@@ -45,6 +45,11 @@ type Forge interface {
 	// repo, or when the forge's CLI is not signed in, leaving git the sign-in it
 	// has.
 	GitConfig() []string
+	// HelperKey is the key of GitConfig's entries.
+	HelperKey() string
+	// IsSignInHelper reports whether a value of HelperKey is the helper that
+	// GitConfig gives, wherever the forge's CLI was then.
+	IsSignInHelper(value string) bool
 
 	// ReadRefs reads the refs of the repo at path over its HTTPS URL, with
 	// no prompt for a credential, and anonymously with no credential helper

@@ -110,8 +110,17 @@ func (g *GitHub) GitConfig() []string {
 	if err != nil || !g.SignedIn() {
 		return nil
 	}
-	const helper = "credential.https://" + gitHubHost + ".helper="
-	return []string{helper, helper + "!'" + strings.ReplaceAll(gh, "'", `'\''`) + "' auth git-credential"}
+	helper := g.HelperKey() + "="
+	return []string{helper, helper + "!'" + strings.ReplaceAll(gh, "'", `'\''`) + signInHelperEnd}
+}
+
+// signInHelperEnd ends the helper GitConfig gives, after gh's path.
+const signInHelperEnd = "' auth git-credential"
+
+func (g *GitHub) HelperKey() string { return "credential.https://" + gitHubHost + ".helper" }
+
+func (g *GitHub) IsSignInHelper(value string) bool {
+	return strings.HasPrefix(value, "!'") && strings.HasSuffix(value, signInHelperEnd)
 }
 
 func (g *GitHub) ReadRefs(path string, anonymous bool) (string, bool) {

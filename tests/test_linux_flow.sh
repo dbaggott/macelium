@@ -177,7 +177,8 @@ test_linux_flow_signing_in_sets_git_up_for_the_state_repo_alone() {
   assert_order "$STUB_LOG" "gh auth login" "https git-upload-pack" "https git-receive-pack"
   assert_signed_in_for_the_clone_alone
   # gh moved since: setup sets it again, once.
-  git -C "$clone" config --local --replace-all credential.https://github.com.helper '!/gone/gh auth git-credential'
+  git -C "$clone" config --local --replace-all credential.https://github.com.helper ''
+  git -C "$clone" config --local --add credential.https://github.com.helper "!'/gone/gh' auth git-credential"
   run_tty -- "$tool" resolve
   assert_contains "$out" "Run \`macelium setup\`."
   run_tty -- "$tool" setup me/macelium-state "$clone"
@@ -195,21 +196,43 @@ test_linux_flow_a_new_state_repo_keeps_the_sign_in() {
   assert_signed_in_for_the_clone_alone
 }
 
-test_linux_flow_without_gh_git_uses_the_sign_in_it_has() {
-  github_over_https
+# Leaves no gh on PATH, this Mac's own included, and has the global git config
+# name a helper that gives the password.
+gh_gone_for_another_helper() {
   rm "$sandbox/bin/gh"
   git config --global --replace-all credential.https://github.com.helper '!printf "username=me\npassword=good\n" #'
   cp "$HOME/.gitconfig" "$sandbox/gitconfig-before"
-  # No gh of this Mac's own either.
   local dir
   mkdir "$sandbox/no-gh"
   for dir in ${PATH//:/ }; do
     [[ ! -x $dir/gh ]] || PATH=${PATH//"$dir"/"$sandbox/no-gh"}
   done
   for dir in git bash; do ln -sf "$(PATH=$PATH:/opt/homebrew/bin:/usr/local/bin command -v "$dir")" "$sandbox/no-gh/"; done
+}
+
+test_linux_flow_without_gh_git_uses_the_sign_in_it_has() {
+  github_over_https
+  gh_gone_for_another_helper
   run_tty -- "$tool" setup me/macelium-state "$clone"
   assert_status 0
   assert_not_contains "$out" "Sign in"
   cmp -s "$HOME/.gitconfig" "$sandbox/gitconfig-before" || fail "the global config changed"
   assert_not_contains "$clone/.git/config" credential
+}
+
+test_linux_flow_setup_takes_out_the_sign_in_of_a_gh_that_is_gone() {
+  github_over_https
+  run_tty y -- "$tool" setup me/macelium-state "$clone"
+  assert_status 0
+  assert_signed_in_for_the_clone_alone
+  gh_gone_for_another_helper
+  # The user's own, in the checkout.
+  git -C "$clone" config --local --add credential.https://github.com.helper '!mine'
+  if git -C "$clone" fetch -q 2>/dev/null; then fail "git fetched with a gh that is gone"; fi
+  run_tty -- "$tool" setup me/macelium-state "$clone"
+  assert_status 0
+  assert_not_contains "$out" "Sign in"
+  [[ $(git -C "$clone" config --local --get-all credential.https://github.com.helper) == '!mine' ]] ||
+    fail "the clone's config: $(cat "$clone/.git/config")"
+  git -C "$clone" fetch -q || fail "git can't fetch"
 }

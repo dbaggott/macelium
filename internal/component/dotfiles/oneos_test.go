@@ -28,7 +28,7 @@ func TestAFileForTheOtherOSIsLeftOffInEitherDirection(t *testing.T) {
 	} {
 		for _, this := range []OS{MacOS, Linux} {
 			on(t, this)
-			if got := leftOff(rel); got != (want != "" && want != this) {
+			if got := forOtherOS(rel); got != (want != "" && want != this) {
 				t.Errorf("%s: %s left off: %v", this, rel, got)
 			}
 		}

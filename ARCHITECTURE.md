@@ -184,7 +184,8 @@ an app lists is like any other. In each phase:
   config as it is, and says so. Until there is a checkout, each git command
   that reads GitHub over HTTPS is given `gh`'s credential helper, and the clone,
   or the new repo, keeps it in its own config. Where `gh` isn't signed in, git
-  uses the sign-in it has.
+  uses the sign-in it has, and `setup` takes the helper it gave an earlier
+  checkout out again.
 - **Connect**: on a new connection the checkout is given that helper before it is
   first reached, and again after a sign-in. There is no FileVault note and no
   drift check to start, and the guard hooks look for macelium in
@@ -198,7 +199,7 @@ an app lists is like any other. In each phase:
 The logs are in `~/.local/state/macelium/logs/`.
 
 On either system, a dotfile for the other one is left off: what is in
-`~/Library` and what the built-in catalog marks as for one OS (`leftOff`,
+`~/Library` and what the built-in catalog marks as for one OS (`forOtherOS`,
 `internal/component/dotfiles/oneos.go`). That is decided on the list of targets,
 before chezmoi renders, compares, writes or runs any, and every such call is
 given its targets by name. Nothing is said of a target left off, and one that
