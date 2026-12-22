@@ -263,7 +263,7 @@ fits_80_columns() {
     assert_order "$out" "On this $here, not in state (2)" "Keep both on this $here only  l" "In state, not on this $here (2)" \
       "Different on this $here (2)" "✔ 1 update this $here · 1 update state" "── Ready to apply" "Keep on this $here only"
     # But for the sandbox's own paths, which are longer than a real one.
-    wide=$(sed -n '/── Homebrew/,/Go ahead?/p' "$out" | grep -vF "$sandbox" | LC_ALL=en_US.UTF-8 awk 'length > 80')
+    wide=$(sed -n '/── Homebrew/,/Go ahead?/p' "$out" | grep -vF "$sandbox" | perl -CSD -ne 'print if length > 81')
     [[ -z $wide ]] || fail "wider than 80 columns with $here: $wide"
   done
   export MACELIUM_HARNESS_OS=darwin
