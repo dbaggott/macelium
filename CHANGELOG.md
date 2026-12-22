@@ -17,6 +17,11 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.10.4 — 2026-12-22
+
+- The diagrams in the README and in each state repo's README say "machine"
+  where they said "Mac", as the text around them does.
+
 ## 3.10.3 — 2026-12-22
 
 - **Capitals and small letters in file names are matched as macOS matches
