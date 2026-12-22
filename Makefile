@@ -48,8 +48,10 @@ shelltest: build harness
 	tests/run.sh
 
 lint:
-	golangci-lint run ./...
-	golangci-lint run --build-tags harness ./...
+	for goos in darwin linux; do \
+		GOOS=$$goos golangci-lint run ./... || exit 1; \
+		GOOS=$$goos golangci-lint run --build-tags harness ./... || exit 1; \
+	done
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 
 fmt:

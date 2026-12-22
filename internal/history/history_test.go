@@ -2,12 +2,15 @@ package history
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/dbaggott/macelium/internal/testneeds"
 )
 
 func write(t *testing.T, path, content string) {
@@ -187,16 +190,17 @@ func TestLandsOnFollowsSymlinksToWhereAMissingPathWouldBe(t *testing.T) {
 }
 
 func TestSavedFolderWithALockedFileCanBeDeleted(t *testing.T) {
+	testneeds.Mac(t, "chflags to lock a file")
 	r, home := newRecord(t)
 	locked, pipe := filepath.Join(home, "dir/sub/locked"), filepath.Join(home, "dir/pipe")
 	write(t, locked, "x")
 	if err := unix.Mkfifo(pipe, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := unix.Chflags(locked, undeletable); err != nil {
+	if err := exec.Command("chflags", "uchg,uappnd", locked).Run(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = unix.Chflags(locked, 0) })
+	t.Cleanup(func() { _ = exec.Command("chflags", "0", locked).Run() })
 	if u := r.Save(changes(filepath.Join(home, "dir"))...); u.Err() != nil {
 		t.Fatal(u.Err())
 	}

@@ -439,8 +439,8 @@ func (s *Session) stopIgnoringPattern(line dotfiles.Line) error {
 	if err != nil {
 		return err
 	}
-	want := ignored.Pattern(line.Path).Key
-	keys = slices.DeleteFunc(keys, func(k string) bool { return !strings.EqualFold(k, want) })
+	want := paths.FoldCase(ignored.Pattern(line.Path).Key)
+	keys = slices.DeleteFunc(keys, func(k string) bool { return paths.FoldCase(k) != want })
 	if len(keys) == 0 {
 		return nil
 	}

@@ -2,6 +2,7 @@ package componenttest
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -31,6 +32,21 @@ func Write(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// InfoPlist writes the Info.plist of the app at path, with its bundle ID and,
+// when not "", its version. Where there is no plutil, macOS's command that
+// macelium reads one with, a stand-in for it goes on PATH.
+func InfoPlist(t *testing.T, app, id, version string) {
+	t.Helper()
+	keys := "<key>CFBundleIdentifier</key><string>" + id + "</string>"
+	if version != "" {
+		keys += "<key>CFBundleShortVersionString</key><string>" + version + "</string>"
+	}
+	Write(t, filepath.Join(app, "Contents/Info.plist"), `<plist version="1.0"><dict>`+keys+`</dict></plist>`)
+	if _, err := exec.LookPath("plutil"); err != nil {
+		Stub(t, "plutil", `[ "$1 $3" = "-extract raw" ] && sed -n "s|.*<key>$2</key><string>\([^<]*\)</string>.*|\1|p" "$4" | grep .`)
 	}
 }
 

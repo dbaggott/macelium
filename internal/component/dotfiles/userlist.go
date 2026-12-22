@@ -130,9 +130,14 @@ func (l UserList) NeedsPatterns() bool {
 }
 
 // Index returns the index of the line for path, from the home directory as a
-// line holds it, or -1.
+// line holds it, or -1. A line in the same letter case comes before one in
+// another, since a list written where case counts can hold both.
 func (l UserList) Index(path string) int {
-	return slices.IndexFunc(l, func(line Line) bool { return strings.EqualFold(line.Path, path) })
+	if i := slices.IndexFunc(l, func(line Line) bool { return line.Path == path }); i >= 0 {
+		return i
+	}
+	path = paths.FoldCase(path)
+	return slices.IndexFunc(l, func(line Line) bool { return paths.FoldCase(line.Path) == path })
 }
 
 // Added returns the lines the user added, as shown, but for the paths the

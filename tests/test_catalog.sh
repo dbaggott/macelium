@@ -521,6 +521,20 @@ test_catalog_a_line_that_cannot_be_read_stops_everything() {
   assert_order "$out" "stopped: couldn't check Files" "$bad"
 }
 
+test_catalog_takes_out_the_line_in_the_same_case_of_two() {
+  catalog_mac .macelium-catalog $'added ~/.Foo\nadded ~/.foo\n'
+  run config catalog remove "~/.foo"
+  assert_says "Removed ~/.foo from the catalog."
+  [[ $(pushed_list) == "added ~/.Foo" ]] || fail "list: $(pushed_list)"
+}
+
+test_catalog_replaces_the_line_in_the_same_case_of_two() {
+  catalog_mac .macelium-catalog $'added ~/.Foo\nadded ~/.foo\n'
+  run config catalog add '!~/.foo'
+  assert_status 0
+  [[ $(pushed_list) == $'added ~/.Foo\nexcluded ~/.foo' ]] || fail "list: $(pushed_list)"
+}
+
 test_catalog_offers_an_active_path_as_a_built_in_one() {
   catalog_mac .macelium-catalog $'added ~/.binary\nadded ~/.foo\nadded ~/bin/tool\n'
   home_file bin/tool $'#!/bin/sh\necho hi'

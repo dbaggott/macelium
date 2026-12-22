@@ -7,7 +7,8 @@
 #     with no arguments, so it takes a pull request's base and author from the
 #     run; elsewhere against origin/main, for the commits since
 #   - shellcheck over every shell script in the repo
-#   - golangci-lint and gofmt over the Go, its test build's included
+#   - golangci-lint and gofmt over the Go, its test build's included, as macOS
+#     and as Linux compile it
 # Needs gitleaks, shellcheck, go, golangci-lint and jq on PATH (exits 2 naming
 # any that is missing).
 # Runs every check and exits 1 if any failed.

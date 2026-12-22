@@ -83,7 +83,7 @@ func oneApp(t *testing.T, listed, recorded, here string) (env *component.Env, ra
 	s := t.TempDir()
 	contents := filepath.Join(Applications, "Example App.app/Contents")
 	if here != "absent" {
-		componenttest.Write(t, filepath.Join(contents, "Info.plist"), `<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.app</string><key>CFBundleShortVersionString</key><string>1.0</string></dict></plist>`)
+		componenttest.InfoPlist(t, filepath.Dir(contents), "com.example.app", "1.0")
 	}
 	installed := ""
 	switch here {

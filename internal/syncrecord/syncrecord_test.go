@@ -5,10 +5,15 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/dbaggott/macelium/internal/paths"
 )
 
-// A record comes back as written, keyed by path whatever the letter case.
+// A record comes back as written, keyed by path whatever the letter case where
+// case is ignored.
 func TestARecordComesBackAsWritten(t *testing.T) {
+	was := paths.SetIgnoreCase(true)
+	t.Cleanup(func() { paths.SetIgnoreCase(was) })
 	dir := filepath.Join(t.TempDir(), "state")
 	r := Read(dir)
 	r.Set("/home/.zshrc", Entry{Commit: "c1", Hash: "644:aa"})

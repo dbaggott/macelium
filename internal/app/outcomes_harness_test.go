@@ -108,8 +108,7 @@ func installed(t *testing.T) string {
 // handApp puts Example App in Applications by hand, of another version than
 // its cask's.
 func handApp(t *testing.T) {
-	componenttest.Write(t, filepath.Join(brew.Applications, "Example App.app/Contents/Info.plist"),
-		`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.app</string><key>CFBundleShortVersionString</key><string>1.0</string></dict></plist>`)
+	componenttest.InfoPlist(t, filepath.Join(brew.Applications, "Example App.app"), "com.example.app", "1.0")
 }
 
 // R11 of https://github.com/dbaggott/macelium/issues/176, for packages. The
