@@ -72,8 +72,12 @@ type Files struct {
 	Held []string
 	// Notes are chezmoi status's lines that are not a target's, its warnings.
 	Notes []string
-	// managed are the files and symlinks chezmoi manages, held ones included.
-	managed []string
+	// Targets are the targets the state repo gives this machine, folders and
+	// scripts among them.
+	Targets []string
+	// managed are the files and symlinks chezmoi manages, held ones included,
+	// but for those left off this machine (leftOff), which otherOS are.
+	managed, otherOS []string
 	// Record is the sync record it was read with.
 	Record *syncrecord.Record
 	// Wide is each catalog pattern, as shown, that matches more than
@@ -91,7 +95,7 @@ const WideMatches = 200
 // Inventory returns the files macelium inventories on this Mac: those the
 // state repo gives it, as chezmoi says, those it gave this Mac as last synced
 // and no longer does, and those the catalog matches that the state repo has no
-// source for, less macelium's own files, each with the app that lists it and
+// source for, less macelium's own files and those for another OS (leftOff), each with the app that lists it and
 // whether this Mac ignores it. It is the one place a file is found dropped.
 func Inventory(env *component.Env) (Files, error) {
 	inv := Files{Record: readRecord(env), Wide: map[string]int{}}
@@ -114,7 +118,10 @@ func Inventory(env *component.Env) (Files, error) {
 			inv.LeftOff = append(inv.LeftOff, rel)
 		}
 	}
-	stdout, stderr, status := chezmoi.Status()
+	if inv.Targets, _, err = managedHere(); err != nil {
+		return inv, err
+	}
+	stdout, stderr, status := chezmoi.Status(inHome(env, inv.Targets))
 	// Its warnings, of a stale config say, are on stderr, and become Notes.
 	out := strings.Trim(stdout+"\n"+stderr, "\n")
 	if status != 0 {
@@ -122,11 +129,9 @@ func Inventory(env *component.Env) (Files, error) {
 	}
 	// chezmoi status gives only what differs, and chezmoi dump, which renders
 	// every file's contents, neither what chezmoi last wrote nor what it removes.
-	managed, errs, status := chezmoi.Managed("--include=files,symlinks")
-	if status != 0 {
-		return inv, errors.New(run.Failure("chezmoi managed", errs, status))
+	if inv.managed, inv.otherOS, err = managedHere("--include=files,symlinks"); err != nil {
+		return inv, err
 	}
-	inv.managed = strings.Split(managed, "\n")
 	listed := targets.Read(env)
 	// keep adds the target rel of class, or, when it is macelium's own, holds a
 	// file the state repo gives this Mac and leaves out the rest.
@@ -149,7 +154,7 @@ func Inventory(env *component.Env) (Files, error) {
 		inv.Files = append(inv.Files, f)
 	}
 	differs := map[string]bool{}
-	for _, line := range strings.Split(out, "\n") {
+	for _, line := range inRunOrder(env, strings.Split(out, "\n")) {
 		if !statusLine.MatchString(line) {
 			inv.Notes = append(inv.Notes, line)
 			continue
@@ -163,7 +168,7 @@ func Inventory(env *component.Env) (Files, error) {
 		keep(inv.differing(env, line[3:], line[1]))
 	}
 	for _, rel := range inv.managed {
-		if rel != "" && !differs[targetID(rel)] {
+		if !differs[targetID(rel)] {
 			keep(File{Rel: rel, Class: ClassManaged})
 		}
 	}
@@ -231,14 +236,12 @@ func (inv Files) differing(env *component.Env, rel string, apply byte) File {
 }
 
 // dropped returns the files the sync record has that this Mac has, and the
-// state repo no longer gives it, each with whether it can be added back. It
+// state repo no longer gives it, but for those left off it (leftOff), each with whether it can be added back. It
 // gives this Mac those differs, the IDs chezmoi status lists, too.
 func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, error) {
 	managed := map[string]bool{}
 	for _, rel := range inv.managed {
-		if rel != "" {
-			managed[paths.Comparable(filepath.Join(env.Home, rel), false)] = true
-		}
+		managed[paths.Comparable(filepath.Join(env.Home, rel), false)] = true
 	}
 	var rels []string
 	regular := map[string]bool{}
@@ -246,7 +249,7 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 		rel, ok := strings.CutPrefix(path, env.Home+"/")
 		info, err := os.Lstat(path)
 		// A folder has no content of its own to drop: its files are dropped.
-		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] {
+		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] || leftOff(rel) {
 			continue
 		}
 		rels, regular[rel] = append(rels, rel), info.Mode().IsRegular()
@@ -277,10 +280,10 @@ func (inv Files) sourcedElsewhere() ([]string, error) {
 	return append(slices.Clone(inv.LeftOff), strings.Split(out, "\n")...), nil
 }
 
-// holds reports whether the state repo gives this Mac a file or symlink in the
-// folder rel.
+// holds reports whether the state repo has a file or symlink in the folder rel,
+// one left off this machine included.
 func (inv Files) holds(rel string) bool {
-	return slices.ContainsFunc(inv.managed, func(file string) bool { return strings.HasPrefix(file, rel+"/") })
+	return slices.ContainsFunc(slices.Concat(inv.managed, inv.otherOS), func(file string) bool { return strings.HasPrefix(file, rel+"/") })
 }
 
 // ignoring returns whether this Mac ignores the file at path: as a file, as an

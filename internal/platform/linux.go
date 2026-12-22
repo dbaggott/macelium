@@ -17,7 +17,9 @@ const linuxGuardPath = "~/.local/bin"
 // linux manages dotfiles, the state repo and its guard hooks, and leaves the
 // state repo's other parts alone.
 var linux = &Platform{
-	Machine: "machine",
+	OS:            dotfiles.Linux,
+	Machine:       "machine",
+	SignInPerRepo: true,
 	Components: []func() component.Component{
 		dotfiles.New,
 		repo.New,

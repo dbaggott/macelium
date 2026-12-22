@@ -29,10 +29,11 @@ type app struct {
 }
 
 // dotfile is a file, from the home directory, and its .local file, its
-// companion, if it has one.
+// companion, if it has one. os is the one OS it is for, or "" for any.
 type dotfile struct {
 	path  string
 	local dotLocal
+	os    OS
 }
 
 // dotLocal is the file, from the home directory, that holds this Mac's own
@@ -47,15 +48,15 @@ type dotLocal struct {
 // Mac, and neither credentials nor one Mac's state. testdata/sources.tsv says
 // where each path was checked.
 var lookedFor = []app{
-	{"AeroSpace", plain(".aerospace.toml", ".config/aerospace/aerospace.toml")},
+	{"AeroSpace", only(MacOS, plain(".aerospace.toml", ".config/aerospace/aerospace.toml"))},
 	{"Alacritty", plain(".config/alacritty/alacritty.toml", ".alacritty.toml")},
 	{"Atuin", plain(".atuin/config.toml", ".config/atuin/config.toml")},
 	{"Bash", []dotfile{
-		{".bashrc", dotLocal{".bashrc.local", shellSyntax}},
-		{".bash_profile", dotLocal{".bash_profile.local", shellSyntax}},
-		{".bash_login", dotLocal{".bash_login.local", shellSyntax}},
-		{".profile", dotLocal{".profile.local", shellSyntax}},
-		{".bash_logout", dotLocal{".bash_logout.local", shellSyntax}},
+		{path: ".bashrc", local: dotLocal{".bashrc.local", shellSyntax}},
+		{path: ".bash_profile", local: dotLocal{".bash_profile.local", shellSyntax}},
+		{path: ".bash_login", local: dotLocal{".bash_login.local", shellSyntax}},
+		{path: ".profile", local: dotLocal{".profile.local", shellSyntax}},
+		{path: ".bash_logout", local: dotLocal{".bash_logout.local", shellSyntax}},
 	}},
 	{"bat", plain(".config/bat/config")},
 	{"btop", plain(".config/btop/btop.conf")},
@@ -82,7 +83,7 @@ var lookedFor = []app{
 		"Library/Application Support/com.mitchellh.ghostty/config.ghostty", "Library/Application Support/com.mitchellh.ghostty/config",
 	)},
 	{"Git", append(
-		[]dotfile{{gitconfigPath, dotLocal{".gitconfig.local", gitconfigSyntax}}},
+		[]dotfile{{path: gitconfigPath, local: dotLocal{".gitconfig.local", gitconfigSyntax}}},
 		plain(".config/git/ignore", ".config/git/attributes")...,
 	)},
 	{"GitHub CLI", plain(".config/gh/config.yml")},
@@ -91,8 +92,8 @@ var lookedFor = []app{
 	{"Herdr app", plain(".config/herdr-app/keys.json", ".config/herdr-app/settings.json", ".config/herdr-app/programs.json")},
 	{"IdeaVim", plain(".ideavimrc")},
 	{"IRB", plain(".irbrc", ".config/irb/irbrc")},
-	{"JankyBorders", plain(".config/borders/bordersrc")},
-	{"Karabiner-Elements", plain(".config/karabiner/karabiner.json")},
+	{"JankyBorders", only(MacOS, plain(".config/borders/bordersrc"))},
+	{"Karabiner-Elements", only(MacOS, plain(".config/karabiner/karabiner.json"))},
 	{"kitty", plain(".config/kitty/kitty.conf", ".config/kitty/current-theme.conf")},
 	{"lazydocker", plain(
 		"Library/Application Support/lazydocker/config.yml", "Library/Application Support/jesseduffield/lazydocker/config.yml",
@@ -109,7 +110,7 @@ var lookedFor = []app{
 	{"psql", plain(".psqlrc")},
 	{"Readline", plain(".inputrc")},
 	{"ripgrep", plain(".ripgreprc")},
-	{"skhd", plain(".config/skhd/skhdrc", ".skhdrc")},
+	{"skhd", only(MacOS, plain(".config/skhd/skhdrc", ".skhdrc"))},
 	{"SQLite", plain(".sqliterc", ".config/sqlite3/sqliterc")},
 	{"SSH", plain(".ssh/config")},
 	{"Starship", plain(".config/starship.toml")},
@@ -119,16 +120,16 @@ var lookedFor = []app{
 	{"VS Code", plain("Library/Application Support/Code/User/settings.json", "Library/Application Support/Code/User/keybindings.json")},
 	{"VSCodium", plain("Library/Application Support/VSCodium/User/settings.json", "Library/Application Support/VSCodium/User/keybindings.json")},
 	{"WezTerm", plain(".wezterm.lua", ".config/wezterm/wezterm.lua")},
-	{"yabai", plain(".config/yabai/yabairc", ".yabairc")},
+	{"yabai", only(MacOS, plain(".config/yabai/yabairc", ".yabairc"))},
 	{"Yazi", plain(".config/yazi/yazi.toml", ".config/yazi/keymap.toml", ".config/yazi/theme.toml")},
 	{"Zed", plain(".config/zed/keymap.json")},
 	{"Zellij", plain(".config/zellij/config.kdl")},
 	{"Zsh", []dotfile{
-		{".zshenv", dotLocal{".zshenv.local", shellSyntax}},
-		{".zprofile", dotLocal{".zprofile.local", shellSyntax}},
-		{".zshrc", dotLocal{".zshrc.local", shellSyntax}},
-		{".zlogin", dotLocal{".zlogin.local", shellSyntax}},
-		{".zlogout", dotLocal{".zlogout.local", shellSyntax}},
+		{path: ".zshenv", local: dotLocal{".zshenv.local", shellSyntax}},
+		{path: ".zprofile", local: dotLocal{".zprofile.local", shellSyntax}},
+		{path: ".zshrc", local: dotLocal{".zshrc.local", shellSyntax}},
+		{path: ".zlogin", local: dotLocal{".zlogin.local", shellSyntax}},
+		{path: ".zlogout", local: dotLocal{".zlogout.local", shellSyntax}},
 	}},
 }
 
@@ -137,6 +138,14 @@ func plain(paths ...string) []dotfile {
 	files := make([]dotfile, len(paths))
 	for i, path := range paths {
 		files[i].path = path
+	}
+	return files
+}
+
+// only returns files as for one OS.
+func only(o OS, files []dotfile) []dotfile {
+	for i := range files {
+		files[i].os = o
 	}
 	return files
 }

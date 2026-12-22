@@ -14,8 +14,8 @@ import (
 func TestInventoryClassifiesEachFileWithItsApp(t *testing.T) {
 	home, repo, apps := t.TempDir(), t.TempDir(), t.TempDir()
 	componenttest.Stub(t, "chezmoi", `case "$1 $2" in
-	"status ") printf 'MM .zshrc\n A .config/one/settings\n M .zshrc.local\nM  .vimrc\n M .bashrc\nwarning: a note\n' ;;
-	"managed --include=files,symlinks") printf '.zshrc\n.vimrc\n.bashrc\n.config/one/settings\n.zshrc.local\n.gitconfig.local\n' ;;
+	"status --recursive=false") printf 'MM .zshrc\n A .config/one/settings\n M .zshrc.local\nM  .vimrc\n M .bashrc\nwarning: a note\n' ;;
+	"managed "|"managed --include=files,symlinks") printf '.zshrc\n.vimrc\n.bashrc\n.config/one/settings\n.zshrc.local\n.gitconfig.local\n' ;;
 	esac`)
 	for _, rel := range []string{".zshrc", ".vimrc", ".bashrc", ".tmux.conf", ".inputrc", ".old", ".never", ".foo.local", ".bashrc.local", ".config/macelium/config"} {
 		componenttest.Write(t, filepath.Join(home, rel), "x\n")

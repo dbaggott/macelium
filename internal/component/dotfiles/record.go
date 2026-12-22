@@ -15,7 +15,8 @@ import (
 // applies for macelium, or with only, of those at or under one of only, and
 // writes the record. A target this Mac has that matches what the state repo
 // gives it is synced at the checkout's commit now, with its hash. One gone
-// from this Mac that the state repo no longer gives it has no entry. Any other
+// from this Mac that the state repo no longer gives it has no entry. One left
+// off this machine (leftOff) keeps what entry it has. Any other
 // keeps its entry: it was edited on one side or the other since.
 //
 // It is run after macelium's own changes to either side: at the end of
@@ -63,7 +64,7 @@ func RecordSync(env *component.Env, only ...string) error {
 		}
 	}
 	for _, path := range record.Paths() {
-		if !in(path) || gives[paths.Comparable(path, false)] {
+		if !in(path) || gives[paths.Comparable(path, false)] || leftOff(strings.TrimPrefix(path, env.Home+"/")) {
 			continue
 		}
 		// A folder has no content of its own to keep: its files are dropped.

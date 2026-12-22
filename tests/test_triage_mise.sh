@@ -59,7 +59,7 @@ test_triage_mise_adopts_a_missing_runtime_for_all_macs_in_its_source_then_conver
   assert_order "$out" "── mise ─" "── go ─" "Install 1.23  r" "Remove from state  m" "Ignore on this Mac  i" "── Ready to apply" \
     "Remove from state" "mise: go" "Commit this and push it" "chezmoi apply" "Changes applied"
   assert_order "$STUB_LOG" "mise -C $HOME unuse --no-prune --path" \
-    "chezmoi apply --force --recursive=false $(shared_config)"
+    "chezmoi apply --force --keep-going --recursive=false $(shared_config)"
   assert_not_contains "$STUB_LOG" "chezmoi add"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -262,7 +262,7 @@ test_triage_mise_removes_a_replaced_tool_on_all_macs_and_its_local_request_after
   before=$(remote_commits)
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $(shared_config)"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --keep-going --recursive=false $(shared_config)"
   assert_installs
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(published_source) == $'[tools]\ngo = "1.23"' ]] || fail "the source: $(published_source)"

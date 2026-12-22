@@ -667,6 +667,7 @@ func (r *Run) printGroup(g reconcile.Group, items []component.Item) {
 		}
 		return []string{g.Name(item)}
 	})
+	r.printGroupUnsuited(items)
 	r.printGroupLinkNote(items)
 }
 
@@ -934,6 +935,7 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 	r.printNewFile(item)
 	r.printDropped(item)
 	r.printSecrets(item)
+	r.printUnsuited(item)
 	r.printAdding(item)
 	r.printTaking(item)
 	r.printLinkNote(item)

@@ -34,9 +34,17 @@ type Forge interface {
 	// Login returns the account the forge's CLI is signed in as.
 	Login() (string, error)
 	// SignIn signs in, unless signed in already, and has git use the
-	// sign-in. another signs in to an account whatever the CLI is signed in
+	// sign-in, or, signing in per repo (SetSignInPerRepo), leaves the user's
+	// global git config as it is, for GitConfig to give git instead. another signs in to an account whatever the CLI is signed in
 	// to, adding it to those signed in and making it the active one.
 	SignIn(t Terminal, another bool) error
+
+	// GitConfig returns the git config that has git use the sign-in for the
+	// forge's HTTPS URLs and no other credential helper, each <key>=<value>, in
+	// order, for one command or one repo. It returns none unless signing in per
+	// repo, or when the forge's CLI is not signed in, leaving git the sign-in it
+	// has.
+	GitConfig() []string
 
 	// ReadRefs reads the refs of the repo at path over its HTTPS URL, with
 	// no prompt for a credential, and anonymously with no credential helper
@@ -57,6 +65,12 @@ type Forge interface {
 	// a commit's author, either "" when the account has none.
 	Account() (name, email string, err error)
 }
+
+var signInPerRepo bool
+
+// SetSignInPerRepo sets whether signing in to a forge leaves the user's global
+// git config as it is.
+func SetSignInPerRepo(perRepo bool) { signInPerRepo = perRepo }
 
 // Repo is what a forge says of a repo: whether it has no refs, and its
 // visibility, PUBLIC, PRIVATE or INTERNAL.

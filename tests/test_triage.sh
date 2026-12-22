@@ -225,8 +225,8 @@ test_triage_restores_only_the_dotfiles_and_settings_chosen() {
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n'
   run_tty e s r e sjr y -- "$tool" resolve
   assert_status 0
-  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.b"
-  assert_not_contains "$STUB_LOG" "$HOME/.a"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --keep-going --recursive=false $HOME/.b"
+  if grep '^chezmoi apply' "$STUB_LOG" | grep -qF "$HOME/.a"; then fail "wrote ~/.a"; fi
   assert_not_contains "$STUB_LOG" "defaults write com.example.triage one"
   assert_contains "$STUB_LOG" "defaults write com.example.triage two -string b"
   assert_contains "$STUB_LOG" "killall TriageApp"

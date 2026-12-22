@@ -355,7 +355,7 @@ goes_on_past_one_cask_script_and_setting() {
     STUB_CHEZMOI_STATUS=$' R bad.sh\n R good.sh\n' STUB_CHEZMOI_APPLY_FAILS="$HOME/bad.sh"
   run_as r r r r y
   assert_status 1
-  assert_order "$STUB_LOG" "chezmoi apply --force $HOME/good.sh" "brew bundle --file=-" "defaults write com.example.d good" "one hook ran"
+  assert_order "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/good.sh" "brew bundle --file=-" "defaults write com.example.d good" "one hook ran"
   assert_not_contains "$STUB_LOG" "figma hook ran"
   assert_order "$out" "/bad.sh: chezmoi: apply failed" "cask figma: Download failed on Cask 'figma'" "setting com.example.d bad: could not write it" \
     "── Not run, because something they need failed (1)" "  figma's after-apply hook" "Everything else is done. Run \`macelium resolve\` to try again."

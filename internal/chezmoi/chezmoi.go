@@ -10,6 +10,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 
 	"github.com/dbaggott/macelium/internal/run"
 )
@@ -53,22 +55,50 @@ func Ignored() (stdout, stderr string, status int) {
 	return run.Split(command, "ignored")
 }
 
-// Status runs chezmoi status with args, and returns its output and errors
-// apart, and its exit status.
-func Status(args ...string) (stdout, stderr string, status int) {
-	return run.Split(command, append([]string{"status"}, args...)...)
+// Status runs chezmoi status with flags on targets alone, not on what a folder
+// among them holds, and returns its output and errors apart, and its exit
+// status. With no targets it runs nothing, as chezmoi would take none for all
+// of them.
+func Status(targets []string, flags ...string) (stdout, stderr string, status int) {
+	return onTargets("status", targets, flags)
 }
 
-// StatusFrom is Status reading the source in source instead of the one
-// chezmoi's config names.
-func StatusFrom(source string, args ...string) (stdout, stderr string, status int) {
-	return run.Split(command, append([]string{"--source", source, "status"}, args...)...)
+// StatusFrom is Status of target, reading the source in source instead of the
+// one chezmoi's config names.
+func StatusFrom(source, target string) (stdout, stderr string, status int) {
+	return run.Split(command, "--source", source, "status", target)
 }
 
-// Diff runs chezmoi diff with args, and returns its output and errors apart,
-// and its exit status.
-func Diff(args ...string) (stdout, stderr string, status int) {
-	return run.Split(command, append([]string{"diff"}, args...)...)
+// Diff is Status for chezmoi diff.
+func Diff(targets []string, flags ...string) (stdout, stderr string, status int) {
+	return onTargets("diff", targets, flags)
+}
+
+// maxTargets is how many bytes of targets one call gets. macOS takes 1 MB of
+// arguments and environment, and an external can hold thousands of files.
+const maxTargets = 256 << 10
+
+// onTargets runs a chezmoi command with flags on targets, in as many calls as
+// they need, up to the first that fails.
+func onTargets(name string, targets, flags []string) (stdout, stderr string, status int) {
+	var out, errs []string
+	for len(targets) > 0 && status == 0 {
+		n, size := 0, 0
+		for n < len(targets) && (n == 0 || size+len(targets[n]) < maxTargets) {
+			size += len(targets[n]) + 1
+			n++
+		}
+		var o, e string
+		o, e, status = run.Split(command, slices.Concat([]string{name}, flags, []string{"--recursive=false"}, targets[:n])...)
+		if o != "" {
+			out = append(out, o)
+		}
+		if e != "" {
+			errs = append(errs, e)
+		}
+		targets = targets[n:]
+	}
+	return strings.Join(out, "\n"), strings.Join(errs, "\n"), status
 }
 
 // Cat returns the contents chezmoi renders for target, exactly as it printed
@@ -111,7 +141,12 @@ func Init(r Runner, args ...string) int {
 	return r(command, append([]string{"init"}, args...)...)
 }
 
-// Apply runs chezmoi apply with args through r.
-func Apply(r Runner, args ...string) int {
-	return r(command, append([]string{"apply"}, args...)...)
+// Apply runs chezmoi apply with flags through r, on targets alone, not on what
+// a folder among them holds. With no targets it runs nothing, as chezmoi would
+// take none for all of them.
+func Apply(r Runner, targets []string, flags ...string) int {
+	if len(targets) == 0 {
+		return 0
+	}
+	return r(command, slices.Concat([]string{"apply"}, flags, []string{"--recursive=false"}, targets)...)
 }

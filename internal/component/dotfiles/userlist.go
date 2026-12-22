@@ -192,7 +192,7 @@ type Match struct {
 
 // Matches returns the paths, from the home directory, that the catalog has
 // macelium look at on this Mac, in the order of the lines that find them, but
-// for macelium's own: each a line names alone, whether or not this Mac has it,
+// for macelium's own and those left off this machine (leftOff): each a line names alone, whether or not this Mac has it,
 // and each regular file a pattern matches.
 func (c Catalog) Matches(env *component.Env) []Match {
 	var found []Match
@@ -210,7 +210,7 @@ func (c Catalog) Matches(env *component.Env) []Match {
 		for _, rel := range rels {
 			decider, ok := c.Decider(rel)
 			same := paths.Comparable(filepath.Join(env.Home, rel), false)
-			if !ok || decider.Exclude || seen[same] {
+			if !ok || decider.Exclude || seen[same] || leftOff(rel) {
 				continue
 			}
 			seen[same] = true

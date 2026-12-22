@@ -9,7 +9,9 @@ import (
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/component/guard"
+	"github.com/dbaggott/macelium/internal/forge"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/wording"
@@ -17,8 +19,13 @@ import (
 
 // Platform is what macelium needs of one OS.
 type Platform struct {
+	// OS is the OS whose dotfiles the machine is given.
+	OS dotfiles.OS
 	// Machine is the word for a computer that runs it, as in "this Mac".
 	Machine string
+	// SignInPerRepo is whether signing in to a forge sets git up for the state
+	// repo alone, rather than for every repo in the user's global git config.
+	SignInPerRepo bool
 	// Components are its built-in components, in order. The order is the
 	// scheduled check's log line's, so a new component goes last; within a stage
 	// it is also the order of diff's sections and of resolve's restores.
@@ -97,6 +104,8 @@ func Use(goos string) {
 	current = For(goos)
 	wording.SetMachine(current.Machine)
 	paths.SetIgnoreCase(current.IgnoreCase)
+	dotfiles.SetOS(current.OS)
+	forge.SetSignInPerRepo(current.SignInPerRepo)
 	chezmoi.SetCommand(current.Chezmoi)
 	staterepo.ComputerName = current.ComputerName
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/forge"
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 )
@@ -165,6 +166,9 @@ func cannotPush(url, detail string) error {
 	fix := "Check the SSH key or password git uses for " + cmp.Or(host, name) + "."
 	if f, _ := forgeOf(url); f != nil && overHTTPS(url) {
 		fix = "Run `gh auth login` and `gh auth setup-git`."
+		if platform.Current().SignInPerRepo {
+			fix = "Run `macelium setup`."
+		}
 	}
 	return &cannotPushError{&stopError{"git can't push to " + name, detail, fix}, url}
 }
@@ -172,9 +176,36 @@ func cannotPush(url, detail string) error {
 // hidePassword matches the user name and password in a URL.
 var hidePassword = regexp.MustCompile(`^(https?://)[^/@]*@`)
 
-// reachOrSignIn is reachRepo for setup, which has the user sign in to GitHub
-// when git can't push there. Declining leaves the problem.
+// signInConfig returns the git config that has git use its forge's sign-in for
+// url (forge.Forge's GitConfig), or none for a URL that takes no such sign-in.
+func signInConfig(url string) []string {
+	if f, _ := forgeOf(url); f != nil && overHTTPS(url) {
+		return f.GitConfig()
+	}
+	return nil
+}
+
+// keepSignIn puts signInConfig of url in the checkout's own git config, in
+// place of what an earlier sign-in put there.
+func keepSignIn(checkout, url string) error {
+	how := "--replace-all"
+	for _, c := range signInConfig(url) {
+		key, value, _ := strings.Cut(c, "=")
+		if out, status := run.Capture(nil, "git", "-C", checkout, "config", "--local", how, key, value); status != 0 {
+			return &stopError{first: "couldn't have git use the GitHub sign-in in " + checkout, detail: out}
+		}
+		how = "--add"
+	}
+	return nil
+}
+
+// reachOrSignIn is reachRepo for setup, which has the checkout use the sign-in
+// there is, and the user sign in to GitHub when git can't push there. Declining
+// leaves the problem.
 func (r *Run) reachOrSignIn() error {
+	if err := keepSignIn(r.repo, pushURL(r.repo, checkoutRemote(r.repo))); err != nil {
+		return err
+	}
 	err := r.reachRepo()
 	var refused *cannotPushError
 	if !errors.As(err, &refused) || !overHTTPS(refused.url) {
@@ -184,8 +215,11 @@ func (r *Run) reachOrSignIn() error {
 	if f == nil || r.confirm("macelium needs to push to "+path+". Sign in to GitHub?", true) != 0 {
 		return err
 	}
-	u := &setup{Run: r, stateRepo: stateRepo{forge: f}}
+	u := &setup{Run: r, stateRepo: stateRepo{forge: f, repoPath: path}}
 	if !u.signIn(false) {
+		return err
+	}
+	if err := keepSignIn(r.repo, refused.url); err != nil {
 		return err
 	}
 	return r.reachRepo()
