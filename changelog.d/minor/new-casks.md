@@ -1,1 +1,0 @@
-- When Homebrew adds a cask for an app you had already installed by hand, `diff` and `resolve` say so under the app for up to 14 days, so it's clear why it suddenly shows up: "You already have Example App. It was newly added to Homebrew, which is why it's listed now."
