@@ -699,3 +699,30 @@ test_new_dotfiles_names_the_computer_by_its_os() {
     assert_not_contains "$out" "{machine}"
   done
 }
+
+# Each heading a group of files can have, its menu, each file's own screen and
+# the summary. A Mac's are in test_groups.sh.
+test_new_dotfiles_groups_fit_80_columns_in_the_linux_flow() {
+  export MACELIUM_HARNESS_PLATFORM=linux
+  local loads='[ ! -r ~/.zshrc.local ] || . ~/.zshrc.local' wide
+  new_mac macelium.conf $'contract 3\n' .macelium-catalog $'added ~/.zsh/**\n' home/dot_zshrc $'a\n'"$loads"$'\n' home/dot_zprofile $'a\nb\nc\n'
+  chezmoi apply
+  "$harness" __record-sync || fail "recording the sync failed"
+  printf 'x\n' | tee "$state/home/dot_one" >"$state/home/dot_two"
+  printf 'a\nb\nC\n' >"$state/home/dot_zprofile"
+  git -C "$state" add home
+  git -C "$state" -c user.name=t -c user.email=t@example.com commit -q -m more
+  git -C "$state" push -q
+  home_file .zshrc $'a\nexport B=1\n'"$loads"$'\n'
+  home_file .zsh/aliases.zsh $'alias ll="ls -l"\n'
+  home_file .zsh/path.zsh $'path+=(~/bin)\n'
+  run_tty e i r e r l e i i y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "In state, not on this machine (2)" "Add both to this machine  r" "Decide each  e" "Remove from state  m" \
+    "Different on this machine (2)" "Update each from the side that changed: 1 in state, 1 on this machine  k" \
+    "Move this machine's added lines to ~/.zshrc.local  l" "New files ~/.zsh/** matches (2)" "Ignore both on this machine  i" \
+    "── Ready to apply" "Update this machine from state" "Keep on this machine only" "Changes applied"
+  # But for the sandbox's own paths, which are longer than a real one.
+  wide=$(sed -n '/── Files/,/Go ahead?/p' "$out" | grep -vF "$sandbox" | perl -CSD -ne 'print if length > 81')
+  [[ -z $wide ]] || fail "wider than 80 columns: $wide"
+}

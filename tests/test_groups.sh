@@ -252,7 +252,7 @@ keeps_every_setting() {
 test_groups_keep_settings_on_this_mac_only_one_by_one() { in_both keeps_every_setting; }
 
 # The menus, the lists and the summary. The Linux flow's are in
-# test_linux_flow.sh.
+# test_new_dotfiles.sh.
 fits_80_columns() {
   local wide
   four_groups
