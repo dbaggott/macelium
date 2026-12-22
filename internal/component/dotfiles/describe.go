@@ -13,6 +13,7 @@ import (
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/syncrecord"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // Diffs runs chezmoi diff, without color, and returns each target's part,
@@ -86,12 +87,12 @@ func splitDiff(home, diff string) map[string]gitdiff.File {
 // the first column is the target's change on this Mac since it was last
 // synced, the second what chezmoi apply would do.
 // {repo} stands for the state repo's name.
-var statusLabels = map[string]string{
+var statusLabels = map[string]wording.Phrase{
 	" M": "changed in {repo}",
-	"MM": "edited on this Mac",
+	"MM": "edited on this {machine}",
 	" A": "new in {repo}",
 	" D": "removed in {repo}",
-	"DA": "deleted on this Mac",
+	"DA": "deleted on this {machine}",
 	" R": "script to run",
 }
 
@@ -109,8 +110,8 @@ const BothSides = "edited on both sides"
 // state repo has another version of, and one it removes. {repo} stands for
 // the state repo's name.
 const (
-	neverWrittenLabel = "already on this Mac, differs from {repo}"
-	neverWrittenGone  = "already on this Mac, {repo} removes it"
+	neverWrittenLabel = "already on this {machine}, differs from {repo}"
+	neverWrittenGone  = "already on this {machine}, {repo} removes it"
 )
 
 // Describe names a target's item by its path from the home directory, and
@@ -138,15 +139,16 @@ func (c *Component) Describe(env *component.Env, item component.Item) (string, s
 		return strings.TrimPrefix(item.Key, "dotfile:"), "Not in " + repo, true
 	}
 	code := item.Summary[:2]
-	label, ok := statusLabels[code]
+	phrase, ok := statusLabels[code]
+	label := wording.Fill(phrase)
 	if !ok {
 		label = lastSynced[code[0]] + ", " + toApply[code[1]]
 	}
 	switch {
 	case c.unwritten[item.Target] && code == " D":
-		label = neverWrittenGone
+		label = wording.Fill(neverWrittenGone)
 	case c.unwritten[item.Target]:
-		label = neverWrittenLabel
+		label = wording.Fill(neverWrittenLabel)
 	case code == "MM" && c.bothSides(item.Target):
 		label = BothSides
 	case code == "DA" && c.bothSides(item.Target):

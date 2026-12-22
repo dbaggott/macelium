@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"io"
+
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // commands is, for macelium ("") and each command that has them, the
@@ -51,15 +53,15 @@ func synopsis(command string) string {
 	return ""
 }
 
-var helpText = map[string]string{
-	"": `Continuity across your Macs: track your packages, runtimes, dotfiles, and
-macOS settings in a state repo, and resolve drift between this Mac and your
+var helpText = map[string]wording.Phrase{
+	"": `Continuity across your machines: track your packages, runtimes, dotfiles, and
+macOS settings in a state repo, and resolve drift between this {machine} and your
 standard setup.
 
 Commands:
-  setup      Find or create your state repo, and connect this Mac to it
-  diff       Show how this Mac differs from your state repo
-  resolve    Resolve differences between this Mac and your state repo
+  setup      Find or create your state repo, and connect this {machine} to it
+  diff       Show how this {machine} differs from your state repo
+  resolve    Resolve differences between this {machine} and your state repo
   config     Show or change macelium's settings, and the files it looks for
   history    See what macelium changed in your home folder, and put it back
   help       Show the help for macelium or one of its commands
@@ -70,19 +72,19 @@ Options:
 
 One command that fetches or changes anything runs at a time: one started
 while another runs waits for it on a terminal, and otherwise exits 75. A
-command that stops before it starts, as for this Mac's files being written
+command that stops before it starts, as for this {machine}'s files being written
 for a newer macelium, exits 3.
 
 Run ` + "`macelium <command> --help`" + ` for a command's options.
 `,
-	"setup": `Find the state repo, or create it, connect this Mac to it, then do what
-macelium resolve does. With no arguments it guides you. It looks on this Mac
-first: when this Mac is set up from a state repo already, it offers to set it
-up again from there, and otherwise it offers the clone of a state repo you run
-it in, or one directly in ~/.local/share/macelium, ~/Developer, ~/git, ~/src,
-~/code, ~/Projects or your home directory. Failing those, it finds the state
-repo on GitHub, as <you>/macelium-state, or on another git host, and clones
-it, or, when there is none, creates it.
+	"setup": `Find the state repo, or create it, connect this {machine} to it, then do what
+macelium resolve does. With no arguments it guides you. It looks on this
+{machine} first: when this {machine} is set up from a state repo already, it
+offers to set it up again from there, and otherwise it offers the clone of a
+state repo you run it in, or one directly in ~/.local/share/macelium,
+~/Developer, ~/git, ~/src, ~/code, ~/Projects or your home directory. Failing
+those, it finds the state repo on GitHub, as <you>/macelium-state, or on
+another git host, and clones it, or, when there is none, creates it.
 
 A new state repo starts with almost nothing in it, scanned for secrets with
 betterleaks and pushed. setup then starts macelium's background drift check, shows
@@ -93,7 +95,7 @@ where it stopped. It needs a terminal.
 
 With a newer macelium available and not pinned, it first offers to upgrade
 macelium, which then runs the upgraded setup. Answered Exit, it exits 3, as
-it does whenever it stops before connecting this Mac to the state repo.
+it does whenever it stops before connecting this {machine} to the state repo.
 
 <owner>/<repo> or <git URL> names the state repo, and <path> where its clone
 is or goes. Without <path>, it is a clone of that repo in one of the
@@ -103,7 +105,7 @@ set, replaces ~/.local/share.
 Options:
   -h, --help  Show this help
 `,
-	"diff": `Show how this Mac differs from the state repo, changing nothing on it but a
+	"diff": `Show how this {machine} differs from the state repo, changing nothing on it but a
 git fetch in the checkout and a brew update. On a terminal, with a newer
 macelium available and not pinned, it first offers to upgrade macelium,
 which then runs the upgraded diff. Exits 0 when nothing differs, 2 when
@@ -115,11 +117,11 @@ for it on a terminal, and otherwise exits 75.
 Options:
   -h, --help  Show this help
 `,
-	"scheduled-check": `Run the check that macelium's background service runs: when a check is due
-on this Mac's schedule (macelium config get schedule), compare this Mac with
-the state repo as macelium diff does, without its brew update, print one log
-line, and post a macOS notification saying what is wrong and what to run when
-the exit status is not 0, unless the only check that failed is the state
+	"scheduled-check": `Run the check that macelium's background service runs: when a check is due on
+this {machine}'s schedule (macelium config get schedule), compare this {machine}
+with the state repo as macelium diff does, without its brew update, print one
+log line, and post a macOS notification saying what is wrong and what to run
+when the exit status is not 0, unless the only check that failed is the state
 repo's git fetch, as when offline. Records when it ran, unless only the fetch
 failed. With no check due, it checks nothing and exits 0, saying so on a
 terminal.
@@ -135,35 +137,35 @@ Options:
   -h, --help  Show this help
 `,
 	"resolve": `Say what differs, ask how to resolve each difference, then carry out your
-choices: update the state repo from this Mac, for all Macs, keep this Mac's
-version on this Mac only, ignore it on this Mac (macelium config ignored
-undoes that), or update this Mac from the state repo with chezmoi apply,
-brew bundle, mise install, the macOS settings and the apps' hooks. It
-removes nothing you didn't choose to remove. It needs a terminal.
+choices: update the state repo from this {machine}, for all machines, keep this
+{machine}'s version on this {machine} only, ignore it on this {machine} (macelium
+config ignored undoes that), or update this {machine} from the state repo with
+chezmoi apply, brew bundle, mise install, the macOS settings and the apps'
+hooks. It removes nothing you didn't choose to remove. It needs a terminal.
 
 Options:
   -h, --help  Show this help
 `,
 	"config": `Show macelium's settings, and change them. With no command, list each
-setting's current value and its value on this Mac, in the state repo and
-by default, then what the catalog adds and this Mac ignores, and where
-macelium keeps things, which nothing changes. A bad line in this Mac's
+setting's current value and its value on this {machine}, in the state repo and
+by default, then what the catalog adds and this {machine} ignores, and where
+macelium keeps things, which nothing changes. A bad line in this {machine}'s
 settings file is reported, and exits 1.
 
-A setting's value is this Mac's own, kept in ~/.config/macelium/config, else
-the state repo's, kept in its macelium.conf, else the default.
+A setting's value is this {machine}'s own, kept in ~/.config/macelium/config,
+else the state repo's, kept in its macelium.conf, else the default.
 
 Commands:
   get      Show a setting, and where its value comes from
-  set      Set a setting on this Mac, or in the state repo
-  unset    Remove a setting from this Mac, or from the state repo
-  ignored  List what this Mac ignores, and stop ignoring some of it
+  set      Set a setting on this {machine}, or in the state repo
+  unset    Remove a setting from this {machine}, or from the state repo
+  ignored  List what this {machine} ignores, and stop ignoring some of it
   catalog  List the files macelium looks for, and add or remove your own
 
 Settings:
   schedule      When the background drift check runs: every <N>h, N from 1
                 to 24, or daily <H>, H from 0 to 23 in local time. Default:
-                every 4h. A Mac that slept through checks runs one when it
+                every 4h. A machine that slept through checks runs one when it
                 wakes.
   history-days  How many days copies of replaced files are kept, up to
                 36500. Default: 180. The record of each run is kept as
@@ -172,27 +174,27 @@ Settings:
 Options:
   -h, --help  Show this help
 `,
-	"config get": `Show <setting>'s current value, and its value on this Mac, in the state
-repo and by default. A bad line in this Mac's settings file is reported,
+	"config get": `Show <setting>'s current value, and its value on this {machine}, in the state
+repo and by default. A bad line in this {machine}'s settings file is reported,
 and exits 1.
 
 Options:
   -h, --help  Show this help
 `,
-	"config set": `Set <setting> to <value> on this Mac, in ~/.config/macelium/config, where
+	"config set": `Set <setting> to <value> on this {machine}, in ~/.config/macelium/config, where
 it overrides the state repo's value. A bad line in the file is reported as a
 warning. macelium help config lists the settings and their values.
 
 With --state-repo, set it in the state repo's macelium.conf, then commit and
-push that. A Mac set up from the state repo takes it unless it sets its own.
-The first setting written there needs each of those Macs to have a macelium
-that reads it.
+push that. A machine set up from the state repo takes it unless it sets its
+own. The first setting written there needs each of those machines to have a
+macelium that reads it.
 
 Options:
       --state-repo  Set it in the state repo's macelium.conf
   -h, --help        Show this help
 `,
-	"config unset": `Remove <setting> from this Mac's ~/.config/macelium/config, so it takes the
+	"config unset": `Remove <setting> from this {machine}'s ~/.config/macelium/config, so it takes the
 state repo's value, else the default.
 
 With --state-repo, remove it from the state repo's macelium.conf, then commit
@@ -202,7 +204,7 @@ Options:
       --state-repo  Remove it from the state repo's macelium.conf
   -h, --help        Show this help
 `,
-	"config ignored": `List what this Mac ignores, kept in ~/.config/macelium/ignored, and the
+	"config ignored": `List what this {machine} ignores, kept in ~/.config/macelium/ignored, and the
 tools mise's config.local.toml disables. On a terminal it is a checklist:
 what you uncheck is shown again by diff and resolve.
 
@@ -213,14 +215,14 @@ Options:
 the default ones, and the ones you added.
 
   macelium config catalog add <path>      Add a file to the catalog, and stop
-                                          ignoring it on this Mac
+                                          ignoring it on this {machine}
   macelium config catalog remove <path>   Remove one you added
 
 add and remove commit and push the list of files you added, .macelium-catalog
 in the state repo, and nothing else: macelium resolve is what adds the files
 themselves. While the state repo has a file, it keeps syncing, whatever the
 catalog says. Once you have removed a file from both, resolve offers to remove
-it from each Mac that still has it.
+it from each machine that still has it.
 
 Options:
   -h, --help  Show this help
@@ -229,13 +231,13 @@ Options:
 there before.
 
 Commands:
-  local    List what macelium changed in your home folder on this Mac
+  local    List what macelium changed in your home folder on this {machine}
   restore  Put back a file macelium changed
 
 Options:
   -h, --help  Show this help
 `,
-	"history local": `List the runs that changed files in your home folder on this Mac, newest
+	"history local": `List the runs that changed files in your home folder on this {machine}, newest
 first: each run's name, its command, and what it changed. With <path>, list
 each run that changed that file, how, who decided it, and whether a copy of
 what was there is kept.
@@ -250,8 +252,8 @@ Options:
 prints, or from the newest run that kept one and was not itself a restore.
 What is there now is copied first, so a restore can be undone the same way.
 
-It changes this Mac only, never the state repo. The next macelium resolve
-shows a restored dotfile as edited on this Mac.
+It changes this {machine} only, never the state repo. The next macelium resolve
+shows a restored dotfile as edited on this {machine}.
 
 Options:
   -h, --help  Show this help
@@ -265,5 +267,5 @@ Options:
 
 // printHelp prints a command's help, or macelium's for "".
 func printHelp(w io.Writer, command string) {
-	fmt.Fprintf(w, "Usage: macelium %s\n\n%s", synopsis(command), helpText[command])
+	fmt.Fprintf(w, "Usage: macelium %s\n\n%s", synopsis(command), wording.Fill(helpText[command]))
 }

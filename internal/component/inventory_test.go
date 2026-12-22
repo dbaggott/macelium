@@ -65,9 +65,9 @@ func TestCompareAllowsOnlyWhatCanBeDoneAndSaysItsCost(t *testing.T) {
 	local := &Exception{As: AsLocal, Value: "2"}
 	const (
 		follow, keep, recorded, ignore = "as is/follow the repo", "as is/local, with what it has now", "as is/its recorded local version", "as is/ignore"
-		share, shareIgnore             = "this Mac's version/follow the repo", "this Mac's version/ignore"
+		share, shareIgnore             = "this {machine}'s version/follow the repo", "this {machine}'s version/ignore"
 		remove, removeIgnore           = "remove/follow the repo", "remove/ignore"
-		removes, takeOver              = " [removes it from this Mac]", " [Homebrew takes over a copy installed by hand]"
+		removes, takeOver              = " [removes it from this {machine}]", " [Homebrew takes over a copy installed by hand]"
 	)
 	for _, tt := range []struct {
 		name      string
@@ -90,10 +90,10 @@ func TestCompareAllowsOnlyWhatCanBeDoneAndSaysItsCost(t *testing.T) {
 		{"the same, whose entry can't be left out", &Entry{Value: "0", ByHand: true, Stays: true, Drifted: true, Ignore: record}, &Entry{Value: "1", CanRemove: true},
 			[]string{follow + takeOver, removeIgnore}},
 		{"a file edited on both sides", &Entry{Value: "2", Changed: ChangedBoth, CanShare: true, CanMerge: true}, &Entry{Value: "1"},
-			[]string{follow + " [loses edits on this Mac]", share + " [loses edits in the state repo]", "merged/follow the repo"}},
+			[]string{follow + " [loses edits on this {machine}]", share + " [loses edits in the state repo]", "merged/follow the repo"}},
 		{"a file deleted here and changed in the repo", &Entry{Absent: true, Changed: ChangedBoth}, &Entry{Value: "1", CanRemove: true}, []string{follow, remove}},
 		{"a file the repo deletes", &Entry{Value: "2", Changed: ChangedHereAtLeast, Stays: true}, &Entry{Deletes: true},
-			[]string{follow + " [removes it from this Mac loses edits on this Mac]"}},
+			[]string{follow + " [removes it from this {machine} loses edits on this {machine}]"}},
 		{"a drifted local value", &Entry{Value: "3", CanShare: true, CanKeep: true, Stays: true, Exception: local}, &Entry{Value: "1"},
 			[]string{follow, keep, recorded, share}},
 		{"a drifted local value whose record can't be deleted", &Entry{Value: "3", CanShare: true, CanKeep: true, Exception: &Exception{As: AsLocal, Value: "2", Stuck: true}}, &Entry{Value: "1"},

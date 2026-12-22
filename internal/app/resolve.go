@@ -17,6 +17,7 @@ import (
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 func (s *Session) resolveLog() string {
@@ -241,7 +242,7 @@ func (r *Run) inspect() {
 	if !r.current {
 		return
 	}
-	r.withSpinner("Comparing this machine with the state repo", func() { r.runChecks(true, component.Machine) })
+	r.withSpinner(wording.Fill("Comparing this {machine} with the state repo"), func() { r.runChecks(true, component.Machine) })
 	r.checked = true
 }
 
@@ -491,7 +492,7 @@ func (r *Run) overviewLine(d *differences) string {
 	case line != "":
 		return line
 	}
-	return noChangesLine
+	return wording.Fill(noChangesLine)
 }
 
 // overviewOf says in a line what differs, or is "" when nothing does.

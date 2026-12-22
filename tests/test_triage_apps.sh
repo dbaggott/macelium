@@ -152,12 +152,12 @@ test_triage_apps_leaves_hooks_pending_before_an_adoption_pending_after_it() {
   echo mine >"$HOME/one"
   run_tty m s y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "  one: the thing differs" "── To run on this Mac (1)" "  run one, two (not run on this machine yet)" "Run it  r" "✔ Skip for now"
+  assert_order "$out" "  one: the thing differs" "── To run on this Mac (1)" "  run one, two (not run on this Mac yet)" "Run it  r" "✔ Skip for now"
   assert_not_contains "$STUB_LOG" "hook one ran"
   assert_not_contains "$STUB_LOG" "hook two ran"
   run diff
   assert_status 2
-  assert_contains "$out" "run one, two (not run on this machine yet)"
+  assert_contains "$out" "run one, two (not run on this Mac yet)"
 }
 
 test_triage_apps_adopts_for_this_mac_only_with_adopt_local_and_commits_nothing() {

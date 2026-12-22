@@ -21,6 +21,7 @@ import (
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // BaseContract is the contract of a machine with no contract file.
@@ -67,13 +68,13 @@ func ParseContract(shown string, data []byte) (int, error) {
 	declared, found := declare.Contract(data)
 	switch {
 	case !found:
-		return 0, errors.New(shown + " has no `contract <n>` line naming the contract this Mac's files are written to")
+		return 0, errors.New(shown + wording.Fill(" has no `contract <n>` line naming the contract this {machine}'s files are written to"))
 	case !declare.ContractNumber.MatchString(declared):
 		return 0, fmt.Errorf("%s: contract %s: not a contract number", shown, declared)
 	}
 	contract, err := strconv.Atoi(declared)
 	if err != nil || contract > KnownContract {
-		return 0, NewerContractError{fmt.Sprintf("%s is written to Mac contract %s, and this macelium reads Mac contract %d: upgrade macelium (`brew upgrade macelium`)", shown, declared, KnownContract)}
+		return 0, NewerContractError{fmt.Sprintf(wording.Fill("%s is written to {machine} contract %s, and this macelium reads {machine} contract %d: upgrade macelium (`brew upgrade macelium`)"), shown, declared, KnownContract)}
 	}
 	f, errs, err := declare.Parse(shown, data, []string{"contract"})
 	switch {

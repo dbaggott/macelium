@@ -112,7 +112,7 @@ test_lock_held_by_a_run_killed_has_a_waiting_command_go_on_at_once() {
   # The stand-in, alive, would have held the lock for a minute.
   ((SECONDS - started < 20)) || fail "diff took $((SECONDS - started))s"
   grep -qE "^$(waiting_line resolve)$" "$out" || fail "no waiting line: $(cat "$out")"
-  assert_order "$out" "Press Ctrl-C to stop waiting." "No changes. This machine matches the state repo."
+  assert_order "$out" "Press Ctrl-C to stop waiting." "No changes. This Mac matches the state repo."
 }
 
 test_lock_held_by_a_run_that_ends_has_a_waiting_resolve_go_on_to_its_end() {
@@ -138,7 +138,7 @@ test_lock_is_taken_again_by_the_self_upgrades_run() {
   run_tty '' -- "$tool" diff
   assert_status 0
   assert_contains "$STUB_LOG" "upgraded macelium diff"
-  assert_order "$out" "Upgrade macelium, then proceed" "Upgraded macelium to $version." "No changes. This machine matches the state repo."
+  assert_order "$out" "Upgrade macelium, then proceed" "Upgraded macelium to $version." "No changes. This Mac matches the state repo."
   assert_not_contains "$out" "is running"
   assert_not_contains "$out" "already running"
   [[ $(head -1 "$HOME/.local/state/macelium/lock") == diff ]] || fail "lock: $(cat "$HOME/.local/state/macelium/lock")"

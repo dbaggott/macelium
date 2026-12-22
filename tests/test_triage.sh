@@ -480,7 +480,7 @@ test_triage_with_nothing_decided_runs_no_restore() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
   run_tty -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_contains "$out" "No changes. This Mac matches the state repo."
   export STUB_BREW_MISSING='Formula hello'
   run_tty s -- "$tool" resolve
   assert_status 0
@@ -680,7 +680,7 @@ test_resolve_stops_before_anything_when_github_would_refuse_the_push() {
     "  • $branch requires status checks to pass (branch protection)." \
     "    Fix: in the repo's Settings → Branches, edit $branch's rule and clear \"Require status checks to pass before merging\"." \
     "Nothing was changed. Run \`macelium resolve\` again once that's fixed."
-  assert_not_contains "$out" "Comparing this machine"
+  assert_not_contains "$out" "Comparing this Mac"
   head=$(git -C "$state" rev-list --count HEAD)
   [[ $head == 1 ]] || fail "the checkout has $head commits"
   [[ $(remote_commits) == 1 ]] || fail "it pushed"

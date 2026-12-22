@@ -13,6 +13,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/machine"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // History lists the runs that changed the home folder, newest first, or with
@@ -39,7 +40,7 @@ func (s *Session) History(args []string) int {
 // it ended badly.
 func (s *Session) listRuns(runs []history.Run) {
 	if len(runs) == 0 {
-		s.println("macelium has no record of changing a file on this Mac.")
+		s.println(wording.Fill("macelium has no record of changing a file on this {machine}."))
 		return
 	}
 	w := tabwriter.NewWriter(s.Out, 0, 0, 2, ' ', 0)
@@ -326,7 +327,7 @@ func (s *Session) refuseLowerContract(copy, path string) error {
 		return err
 	}
 	if restored < current {
-		return fmt.Errorf("%s can't go back to Mac contract %d: this Mac's files are written to contract %d", shown, restored, current)
+		return fmt.Errorf(wording.Fill("%s can't go back to {machine} contract %d: this {machine}'s files are written to contract %d"), shown, restored, current)
 	}
 	return nil
 }

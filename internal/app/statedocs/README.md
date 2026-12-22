@@ -1,6 +1,6 @@
 # macelium state repo
 
-This repo holds your standard Mac setup: Homebrew packages and apps, macOS settings, dotfiles, `mise` tools, and some app settings. [**macelium**](https://github.com/dbaggott/macelium) keeps your Mac and this repo in sync in both directions.
+This repo holds your standard machine setup: Homebrew packages and apps, macOS settings, dotfiles, `mise` tools, and some app settings. [**macelium**](https://github.com/dbaggott/macelium) keeps your machine and this repo in sync in both directions.
 
 ## The macelium way
 
@@ -10,11 +10,11 @@ This repo holds your standard Mac setup: Homebrew packages and apps, macOS setti
   <img alt="macelium drift detection and self-guided resolve flow" src="macelium-way-light.png">
 </picture>
 
-macelium handles the heavy lifting — tracking changes across machines, keeping machine-specific choices local, and scanning every commit and push for secrets with `betterleaks` before anything leaves your Mac.
+macelium handles the heavy lifting — tracking changes across machines, keeping machine-specific choices local, and scanning every commit and push for secrets with `betterleaks` before anything leaves your machine.
 
 ### The catalog
 
-macelium does not inventory your entire Mac. It only looks for items covered by its built-in catalog of commonly used tools and the entries you add to your personal catalog.
+macelium does not inventory your entire machine. It only looks for items covered by its built-in catalog of commonly used tools and the entries you add to your personal catalog.
 
 Your catalog accepts files, patterns (such as `~/.zsh/**`), and exclusions (such as `!~/.zsh/*.local.zsh`). When multiple lines match a file, the last match decides. Add or remove entries with:
 

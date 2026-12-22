@@ -153,7 +153,7 @@ test_hand_apps_added_to_this_mac_are_taken_over_and_stay_out_of_the_state_repo()
   assert_status 0
   assert_contains "$out" "==> brew bundle, adopting the app of cask example-app"
   assert_not_contains "$out" "==> brew bundle, the state repo's Brewfile"
-  assert_not_contains "$out" "==> brew bundle, this machine's Brewfile.local"
+  assert_not_contains "$out" "==> brew bundle, this Mac's Brewfile.local"
   [[ $(cat "$(local_brewfile)") == 'cask "example-app"' && $(cat "$state/Brewfile") == 'brew "hello"' ]] || fail "listed elsewhere"
   assert_diff_clean
 }

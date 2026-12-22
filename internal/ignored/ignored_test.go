@@ -9,7 +9,11 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/machine"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 func TestAddAndRemove(t *testing.T) {
 	home := t.TempDir()

@@ -228,7 +228,7 @@ jobs:
             # Homebrew's bin on PATH without naming a prefix.
             cat >Formula/macelium.rb <<RUBY
           class Macelium < Formula
-            desc "Set up a Mac from a state repo and keep it there"
+            desc "Set up a machine from a state repo and keep it there"
             homepage "https://github.com/dbaggott/macelium"
             version "$VERSION"
             license "MIT"

@@ -62,8 +62,8 @@ test_diff_on_a_terminal_shows_the_spinner_then_the_diff() {
   assert_status 0
   local raw
   raw=$(cat "$out")
-  [[ $raw == *' Comparing this machine with the state repo'* ]] || fail "no spinner while comparing"
-  [[ $raw == *$'\r\033[K'*'No changes. This machine matches the state repo.'* ]] || fail "the spinner's line was not cleared before the diff"
+  [[ $raw == *' Comparing this Mac with the state repo'* ]] || fail "no spinner while comparing"
+  [[ $raw == *$'\r\033[K'*'No changes. This Mac matches the state repo.'* ]] || fail "the spinner's line was not cleared before the diff"
 }
 
 test_with_spinner_cuts_its_line_to_the_terminal_width_and_turns_in_place() {

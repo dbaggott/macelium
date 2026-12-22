@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/machine"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/settings"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // The kinds of key besides a Brewfile entry's, which is its word.
@@ -176,7 +177,7 @@ func File(home string) string {
 // record. A line whose kind it does not know is an error, since taking it to
 // ignore nothing could let Homebrew install something.
 func Read(home string) ([]component.Ignored, error) {
-	const failed = "couldn't read what this Mac ignores: "
+	failed := wording.Fill("couldn't read what this {machine} ignores: ")
 	text, err := component.ReadText(File(home))
 	if err != nil {
 		return nil, fmt.Errorf(failed+"%w", err)

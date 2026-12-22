@@ -15,7 +15,7 @@ macelium builds on macOS with the Go version pinned in [`.tool-versions`](../.to
 | `make notifier` | Builds `Macelium.app`. `.github/verify-notifier.sh notifier/.build/Macelium.app` checks its signature, architectures and notification status. |
 | `.github/check.sh [<range>]` | Every check CI runs locally except the end-to-end jobs: static checks (`.github/static.sh`: gitleaks over `<range>`, Go version pin, release-script tests, changelog check, shellcheck, lint), Go tests, `Macelium.app` build and checks, and shell tests. It needs `gitleaks`, `shellcheck`, `golangci-lint` and `jq` on `PATH`, and exits 2 naming any that is missing. |
 
-`e2e-bootstrap` and `e2e-install` run only in CI, since they run `install.sh` and `setup` against this Mac. `make build` builds `./macelium` and `make clean` removes build output.
+`e2e-bootstrap` and `e2e-install` run only in CI, since they run `install.sh` and `setup` against this machine. `make build` builds `./macelium` and `make clean` removes build output.
 
 ## Releasing
 

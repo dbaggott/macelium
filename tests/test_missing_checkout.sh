@@ -85,7 +85,7 @@ test_diff_and_resolve_find_the_state_repo_when_chezmoi_warns() {
 
   run_tty -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_contains "$out" "No changes. This Mac matches the state repo."
 }
 
 test_diff_and_resolve_with_the_chezmoiroot_directory_missing_say_the_checkout_is_there() {

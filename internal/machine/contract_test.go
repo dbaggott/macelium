@@ -7,7 +7,11 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 // withContract writes the contract file under a new home folder, holding
 // text, and returns the home folder.

@@ -28,7 +28,7 @@ test_guard_bootstrap_installs_both_hooks_and_diff_reports_no_drift() {
   run_tty -- "$harness" __bootstrap "$state"
   assert_status 0
   assert_order "$out" "==> Connecting this Mac to state" \
-    "No changes. This machine matches the state repo."
+    "No changes. This Mac matches the state repo."
   local hook
   for hook in pre-commit pre-push; do
     [[ -x $(hooks_dir)/$hook ]] || fail "no $hook"

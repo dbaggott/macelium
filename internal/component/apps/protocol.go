@@ -21,6 +21,7 @@ import (
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // The apps protocol: besides after-apply, each of these scripts in an app's
@@ -292,9 +293,9 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *tar
 		if unwritten {
 			it.Alone, it.Destructive = true, status[1] == 'D'
 			if l == nil {
-				it.Summary = app + ": " + path.Join("~", status[3:]) + " is already on this Mac, and differs from the state repo's"
+				it.Summary = app + ": " + path.Join("~", status[3:]) + wording.Fill(" is already on this {machine}, and differs from the state repo's")
 				if it.Destructive {
-					it.Summary = app + ": " + path.Join("~", status[3:]) + " is already on this Mac, and the state repo removes it"
+					it.Summary = app + ": " + path.Join("~", status[3:]) + wording.Fill(" is already on this {machine}, and the state repo removes it")
 				}
 			}
 		}
@@ -302,7 +303,7 @@ func (c *Component) inspect(env *component.Env, app string, l *line, target *tar
 	it.Key = "app:" + app + ":" + meta.key
 	edited := strings.HasPrefix(status, "MM") || unwritten && strings.HasPrefix(status, " M")
 	mac = component.Entry{
-		ID: it.Key, Value: "this Mac's", Drifted: true, Stays: true, Changed: dotfiles.ChangedBy(status, unwritten),
+		ID: it.Key, Value: wording.Fill("this {machine}'s"), Drifted: true, Stays: true, Changed: dotfiles.ChangedBy(status, unwritten),
 		CanShare: has("adopt") && (target == nil || edited), CanKeep: has("adopt-local") && l != nil,
 	}
 	repo = &component.Entry{ID: it.Key, Value: "the state repo's", Deletes: status != "" && status[1] == 'D'}

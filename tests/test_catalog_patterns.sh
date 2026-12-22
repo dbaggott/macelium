@@ -269,7 +269,7 @@ test_catalog_patterns_a_file_chezmoiignore_leaves_off_this_mac_is_a_warning() {
   home_file .foo $'mine\n'
   run diff
   assert_status 0
-  assert_contains "$err" "Warning: the state repo's .chezmoiignore keeps 1 file off this Mac: ~/.foo. macelium doesn't manage .chezmoiignore. To keep a file off one Mac, choose Ignore in \`macelium resolve\`."
+  assert_contains "$err" "Warning: the state repo's .chezmoiignore keeps 1 file off this Mac: ~/.foo. macelium doesn't manage .chezmoiignore. To keep a file off one machine, choose Ignore in \`macelium resolve\`."
   run_tty y -- "$tool" resolve
   assert_status 0
   assert_not_contains "$out" "── ~/.foo"

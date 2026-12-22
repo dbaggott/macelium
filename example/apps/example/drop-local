@@ -1,5 +1,5 @@
 #!/bin/bash
-# Takes an item's key. Removes this Mac's own color, so the shared one
+# Takes an item's key. Removes this machine's own color, so the shared one
 # applies, and lists its path for resolve in MACELIUM_WRITTEN when there was
 # one.
 set -euo pipefail

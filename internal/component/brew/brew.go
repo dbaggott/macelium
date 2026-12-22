@@ -19,6 +19,7 @@ import (
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 const name = "brew"
@@ -152,7 +153,7 @@ func (c *Component) Warnings() []string {
 		warnings = append(warnings, "brew update failed, so the Homebrew sections are as of its last update: "+c.updateFailed)
 	}
 	if c.ownersUnknown != "" {
-		warnings = append(warnings, "could not tell which apps the installed casks provide, so Homebrew may refuse a missing cask whose app this Mac has: "+strings.SplitN(c.ownersUnknown, "\n", 2)[0])
+		warnings = append(warnings, wording.Fill("could not tell which apps the installed casks provide, so Homebrew may refuse a missing cask whose app this {machine} has: ")+strings.SplitN(c.ownersUnknown, "\n", 2)[0])
 	}
 	if c.extensionsFailed != "" {
 		warnings = append(warnings, "could not check for VS Code extensions no Brewfile lists: "+c.extensionsFailed)
@@ -1073,7 +1074,7 @@ func (c *Component) installTogether(x component.Executor, env *component.Env, it
 		}
 		ok = false
 	}
-	for _, step := range []struct{ name, text string }{{sharedStep, shared}, {"brew bundle, this machine's Brewfile.local" + note, local}} {
+	for _, step := range []struct{ name, text string }{{sharedStep, shared}, {wording.Fill("brew bundle, this {machine}'s Brewfile.local") + note, local}} {
 		if step.text == "" {
 			continue
 		}

@@ -250,3 +250,22 @@ keeps_every_setting() {
   [[ $(git -C "$state" rev-parse HEAD) == "$head" && -z $(git -C "$state" status --porcelain) ]] || fail "the state repo changed"
 }
 test_groups_keep_settings_on_this_mac_only_one_by_one() { in_both keeps_every_setting; }
+
+# The menus, the lists and the summary, with the word for a Mac and the other.
+fits_80_columns() {
+  local os here wide
+  for os in darwin:Mac linux:machine; do
+    export MACELIUM_HARNESS_OS=${os%:*}
+    here=${os#*:}
+    four_groups
+    run_as e mju e lji e rji e rjm s s y y
+    assert_status 0
+    assert_order "$out" "On this $here, not in state (2)" "Keep both on this $here only  l" "In state, not on this $here (2)" \
+      "Different on this $here (2)" "✔ 1 update this $here · 1 update state" "── Ready to apply" "Keep on this $here only"
+    # But for the sandbox's own paths, which are longer than a real one.
+    wide=$(sed -n '/── Homebrew/,/Go ahead?/p' "$out" | grep -vF "$sandbox" | perl -CSD -ne 'print if length > 81')
+    [[ -z $wide ]] || fail "wider than 80 columns with $here: $wide"
+  done
+  export MACELIUM_HARNESS_OS=darwin
+}
+test_groups_fit_80_columns_with_either_word() { in_both fits_80_columns; }

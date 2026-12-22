@@ -683,5 +683,5 @@ test_setup_goes_on_past_its_own_line_and_a_failed_bundle_to_brewfile_local() {
   run_tty p --after "Set it up again from there" '' --after "── Homebrew upgrades" u y -- "$tool" setup
   assert_status 1
   assert_order "$out" "── Failed (3)" "brew bundle, the state repo's Brewfile: the bundle failed" \
-    "brew bundle, this machine's Brewfile.local: the bundle failed" "Starting macelium's drift check: the bundle failed"
+    "brew bundle, this Mac's Brewfile.local: the bundle failed" "Starting macelium's drift check: the bundle failed"
 }

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // resolve decides first and executes after. Reconcile (sections.go) goes through
@@ -108,7 +109,7 @@ func decisionRef(d component.Decision) string {
 	case d.Run:
 		what = "run"
 	case !d.Undecided():
-		what = "state repo " + string(d.Outcome.Repo) + ", this Mac " + string(d.Outcome.Mac)
+		what = "state repo " + wording.Fill(wording.Phrase(d.Outcome.Repo)) + wording.Fill(", this {machine} ") + string(d.Outcome.Mac)
 	}
 	return what + ": " + itemRef(d.Item)
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/ui"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // catalogWord is config's command that shows the catalog, or, with addWord or
@@ -174,7 +175,9 @@ func (s *Session) pathFromHome(given string) (string, error) {
 // its folders, whole, the checkout, chezmoi's config, and the local files it
 // writes in other tools' folders.
 func (s *Session) neverShared() component.NeverShared {
-	thisMac := func(shown string) string { return shown + " is for this Mac only, so it can't be added." }
+	thisMac := func(shown string) string {
+		return shown + wording.Fill(" is for this {machine} only, so it can't be added.")
+	}
 	own := component.NeverShared{
 		component.NewOwn(paths.MaceliumConfig(s.home), true, thisMac),
 		component.NewOwn(s.stateDir(), true, thisMac),
@@ -299,19 +302,19 @@ func (s *Session) previewLine(line dotfiles.Line, files []string) bool {
 	}
 	switch n := len(files); {
 	case n == 0:
-		s.println(line.Shown() + " " + what + " no file on this Mac.")
+		s.println(line.Shown() + " " + what + wording.Fill(" no file on this {machine}."))
 		return true
 	case n <= dotfiles.WideMatches:
-		s.println(fmt.Sprintf("%s %s %s on this Mac:", line.Shown(), what, plural(n, "file")))
+		s.println(fmt.Sprintf(wording.Fill("%s %s %s on this {machine}:"), line.Shown(), what, plural(n, "file")))
 		for _, rel := range files {
 			s.println("  ~/" + rel)
 		}
 		return true
 	case line.Exclude:
-		s.println(fmt.Sprintf("%s %s %d files on this Mac.", line.Shown(), what, n))
+		s.println(fmt.Sprintf(wording.Fill("%s %s %d files on this {machine}."), line.Shown(), what, n))
 		return true
 	default:
-		mistake := fmt.Sprintf("%s matches %d files on this Mac, more than %d, so it is likely a mistake. Add it anyway?", line.Shown(), n, dotfiles.WideMatches)
+		mistake := fmt.Sprintf(wording.Fill("%s matches %d files on this {machine}, more than %d, so it is likely a mistake. Add it anyway?"), line.Shown(), n, dotfiles.WideMatches)
 		slow := fmt.Sprintf("Every check, the scheduled one included, and every resolve will look at all %d files, which slows them. Add it?", n)
 		return s.confirm(mistake, false) == 0 && s.confirm(slow, false) == 0
 	}
@@ -356,7 +359,7 @@ func (r *Run) addFile(line dotfiles.Line) error {
 	if dotfiles.Manages(target) {
 		next = r.stateRepoName() + " already has the file."
 	} else if !paths.IsFile(target) {
-		next = "The file isn't on this Mac."
+		next = wording.Fill("The file isn't on this {machine}.")
 	}
 	r.println("Added ~/" + rel + " to the catalog. " + next)
 	err = r.stopIgnoring(rel)
@@ -377,7 +380,7 @@ func (r *Run) removeFromCatalog(given string) error {
 		line = dotfiles.FileLine(rel, false)
 		shown = r.tilde(filepath.Join(r.home, rel))
 		if dotfiles.IsBuiltIn(rel) {
-			return errors.New("~/" + rel + " is a default file, so it can't be removed. To ignore it on this Mac, run `macelium resolve`.")
+			return errors.New("~/" + rel + wording.Fill(" is a default file, so it can't be removed. To ignore it on this {machine}, run `macelium resolve`."))
 		}
 	}
 	list, err := r.latestList()
@@ -441,7 +444,7 @@ func (s *Session) stopIgnoringPattern(line dotfiles.Line) error {
 	if len(keys) == 0 {
 		return nil
 	}
-	s.println("Its files are no longer ignored on this Mac.")
+	s.println(wording.Fill("Its files are no longer ignored on this {machine}."))
 	return ignored.Remove(s.history, s.home, keys)
 }
 
@@ -450,7 +453,7 @@ func (s *Session) stopIgnoringPattern(line dotfiles.Line) error {
 func (s *Session) stopIgnoring(rel string) error {
 	was, err := apps.StopIgnoring(s.history, s.env(), filepath.Join(s.home, rel))
 	if was && err == nil {
-		s.println("It is no longer ignored on this Mac.")
+		s.println(wording.Fill("It is no longer ignored on this {machine}."))
 	}
 	return err
 }

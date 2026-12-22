@@ -1,8 +1,8 @@
 #!/bin/bash
 # Runs after the other steps, and again whenever this file, the watches list
 # or what it names changes. A real hook reloads an app's config. This one
-# also sets the example's color: this Mac's own, from color.local, else the
-# one every Mac shares, from color, unless this Mac ignores it.
+# also sets the example's color: this machine's own, from color.local, else the
+# one every machine shares, from color, unless this machine ignores it.
 set -euo pipefail
 dir=$(dirname "${BASH_SOURCE[0]}")
 mkdir -p "$HOME/Library/Caches/macelium-example"

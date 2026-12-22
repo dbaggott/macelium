@@ -39,7 +39,7 @@ listed_in() {
 # own read the cask or the packages nobody decided.
 assert_rest_ran() {
   assert_not_contains "$out" "==> brew bundle, the state repo's Brewfile"
-  assert_not_contains "$out" "==> brew bundle, this machine's Brewfile.local"
+  assert_not_contains "$out" "==> brew bundle, this Mac's Brewfile.local"
   assert_contains "$STUB_LOG" "brew uninstall wget"
   assert_not_contains "$out" "Warning:"
 }

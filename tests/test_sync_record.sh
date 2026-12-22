@@ -233,7 +233,7 @@ test_sync_record_is_written_by_a_run_with_nothing_to_decide() {
   rm "$(record_file)"
   run_tty -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_contains "$out" "No changes. This Mac matches the state repo."
   assert_not_contains "$out" "No changes made."
   [[ $(entry_of .tigrc) == "$(synced_now .tigrc)" ]] || fail "~/.tigrc: $(entry_of .tigrc)"
   [[ $(entry_of .kept) == "$(synced_now .kept)" ]] || fail "~/.kept: $(entry_of .kept)"
@@ -262,7 +262,7 @@ test_sync_record_a_record_that_cannot_be_written_warns_on_a_run_with_nothing_to_
   mkdir "$(record_file)"
   run_tty -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "No changes. This machine matches the state repo." \
+  assert_order "$out" "No changes. This Mac matches the state repo." \
     "⚠ could not record which files are as last synced" "Warning: could not record which files are as last synced"
 }
 

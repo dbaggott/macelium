@@ -25,6 +25,7 @@ import (
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 const name = "apps"
@@ -200,7 +201,7 @@ func pendingItem(env *component.Env) (*component.Item, error) {
 	}
 	why := "a hook, or a file one watches, changed since they last ran"
 	if !paths.Exists(hashFile(env)) {
-		why = "not run on this machine yet"
+		why = wording.Fill("not run on this {machine} yet")
 		current = "never run"
 	}
 	return &component.Item{

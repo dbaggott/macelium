@@ -36,6 +36,8 @@ setup_sandbox() {
   trap 'rm -rf "$sandbox"' EXIT
   export HOME=$sandbox/home STUB_LOG=$sandbox/calls.log STUB_BREW_STDIN=$sandbox/brew-stdin.log STUB_MACELIUM=$harness
   export MACELIUM_HARNESS_APPLICATIONS=$sandbox/Applications
+  # The tests expect a Mac's wording, whatever they run on.
+  export MACELIUM_HARNESS_OS=darwin
   mkdir -p "$HOME" "$sandbox/bin"
   cp "$root"/tests/stubs/* "$sandbox/bin/"
   export PATH=$sandbox/bin:$PATH SHELL=$sandbox/bin/login-shell
@@ -368,7 +370,7 @@ assert_compared_nothing() {
   assert_not_contains "$STUB_LOG" "brew bundle --file"
   assert_not_contains "$STUB_LOG" "mise -C $HOME install"
   assert_not_contains "$out" "to resolve differences between this Mac"
-  assert_not_contains "$out" "No changes. This machine matches"
+  assert_not_contains "$out" "No changes. This Mac matches"
 }
 
 # Takes the command run. Checks that macelium upgraded itself, then ran the

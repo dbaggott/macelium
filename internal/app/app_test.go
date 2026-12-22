@@ -12,8 +12,13 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/brew"
 	"github.com/dbaggott/macelium/internal/reconcile"
+	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 func TestReconcileKnowsMaceliumsOwnPackage(t *testing.T) {
 	if reconcile.Self != brew.SelfFormula {
@@ -46,6 +51,37 @@ func TestChoiceColorsNameTheVersionKept(t *testing.T) {
 				t.Errorf("%c: color %q, want %q", key, got, want)
 			}
 		}
+	}
+}
+
+// A choice's label has where it lands in bold, whichever word the computer
+// goes by.
+func TestChoicesMarkWhereTheyLand(t *testing.T) {
+	t.Cleanup(func() { wording.SetOS("darwin") })
+	const repo = "macelium-state"
+	s := &Session{repoName: repo}
+	setting := component.Item{Noun: component.Setting, Compared: &component.Compared{
+		Mac:  &component.Entry{Value: "64", Exception: &component.Exception{As: component.AsLocal, Value: "48"}},
+		Repo: &component.Entry{Value: "36"},
+	}}
+	for goos, here := range map[string]string{"darwin": "this Mac", "linux": "this machine"} {
+		wording.SetOS(goos)
+		check := func(c term.Choice, want string) {
+			t.Helper()
+			if !strings.Contains(c.Label, want) || !slices.Contains(c.Marks, term.Mark{Text: want, Bold: true}) {
+				t.Errorf("%q marks %+v, want %q in bold", c.Label, c.Marks, want)
+			}
+		}
+		for outcome, want := range map[component.Outcome]string{
+			reconcile.Follow: here, reconcile.Recorded: here, reconcile.Ignore: here,
+			reconcile.Local: here + " only", reconcile.Share: repo,
+		} {
+			d := component.Decision{Item: setting, Outcome: outcome}
+			check(s.choice(reconcile.Label(d, repo, 80), reconcile.Key(d)), want)
+		}
+		each := s.choice(reconcile.ChangedLabel(repo, 2, 1, reconcile.Split{}, 80), reconcile.Changed)
+		check(each, here)
+		check(each, repo)
 	}
 }
 

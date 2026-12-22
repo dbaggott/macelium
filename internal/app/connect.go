@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/settings"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // logsDir returns the folder of macelium's logs. The Homebrew formula's
@@ -102,8 +103,8 @@ func sameDir(a, b string) bool {
 func (r *Run) connectThisMac() bool {
 	r.checkFileVault()
 	r.printInitNotes()
-	r.ui().Step("Connecting this Mac to " + r.stateRepoName())
-	step := "Connect this Mac to " + r.stateRepoName()
+	r.ui().Step(wording.Fill("Connecting this {machine} to ") + r.stateRepoName())
+	step := wording.Fill("Connect this {machine} to ") + r.stateRepoName()
 	if chezmoi.Init(r.interactive, "--source", r.repo) != 0 {
 		r.recordStep(step, "failed")
 		r.stopFor("chezmoi init failed")

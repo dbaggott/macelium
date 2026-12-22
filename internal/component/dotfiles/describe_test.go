@@ -10,7 +10,11 @@ import (
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/syncrecord"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 // Each file's part is keyed by its path on this Mac, with its git header
 // lines left out, its sides labeled, and its lines counted.

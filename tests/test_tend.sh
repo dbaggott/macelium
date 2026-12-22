@@ -51,7 +51,7 @@ test_tend_failing_to_push_leaves_diff_as_it_was() {
   before=$(git -C "$state" rev-parse HEAD)
   run diff
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_contains "$out" "No changes. This Mac matches the state repo."
   assert_contains "$err" "could not update macelium's files in state"
   [[ $(git -C "$state" rev-parse HEAD) == "$before" ]] || fail "the commit was kept"
   [[ -z $(git -C "$state" status --porcelain) ]] || fail "left: $(git -C "$state" status --porcelain)"

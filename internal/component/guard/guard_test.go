@@ -12,6 +12,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/reconcile"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // newRepo returns a new repo's work tree, with git's global config empty.
@@ -68,7 +69,7 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 		"unmarked":       Replaced,
 		"version":        "macelium-guard v0",
 		"damaged marker": fmt.Sprintf("macelium-guard v%d-local", Version),
-		"content":        Edited,
+		"content":        wording.Fill(Edited),
 		"mode":           "not executable",
 	} {
 		text := Script("pre-push")
@@ -236,7 +237,7 @@ func TestOnlyAReinstallThatLosesNothingIsSilent(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, items = check(t, repo)
-	if len(items) != 2 || items[0].Silent || !items[0].Alone || items[0].Current != Edited || !items[1].Blocked || items[1].Silent {
+	if len(items) != 2 || items[0].Silent || !items[0].Alone || items[0].Current != wording.Fill(Edited) || !items[1].Blocked || items[1].Silent {
 		t.Errorf("changed, then not macelium's with a .local: %+v", items)
 	}
 }

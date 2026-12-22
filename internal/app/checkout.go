@@ -16,6 +16,7 @@ import (
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // The manifest, macelium.conf at the state repo's root, is a declaration
@@ -233,7 +234,7 @@ func (s *Session) notSetUp(cause lookupCause) bool {
 func (r *Run) refuseMissingCheckout() {
 	switch {
 	case r.neverSetUp():
-		r.refuse("macelium isn't set up: no state repo on this Mac. Run `macelium setup`.")
+		r.refuse(wording.Fill("macelium isn't set up: no state repo on this {machine}. Run `macelium setup`."))
 	case r.lookupCause == checkoutGone:
 		r.refuse("can't find the state repo. It may have been moved or deleted. Run `macelium setup` to see how to fix it.", component.Indent(r.repoDetail))
 	default:
@@ -280,7 +281,7 @@ func (r *Run) refuseForeignChezmoi() bool {
 	} else {
 		return true
 	}
-	r.refuse("this Mac has a chezmoi setup that is not macelium's: "+reason, "\n"+strings.Join([]string{
+	r.refuse(wording.Fill("this {machine} has a chezmoi setup that is not macelium's: ")+reason, "\n"+strings.Join([]string{
 		"macelium manages chezmoi itself. To switch to macelium:",
 		"  1. Save the old chezmoi source if it holds anything not saved elsewhere, such as commits not pushed.",
 		"  2. Keep a copy of any age or gpg key file the old setup uses, such as one in " + r.chezmoiConfigDir() + ".",

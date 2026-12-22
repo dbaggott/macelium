@@ -42,7 +42,7 @@ test_starter_commit_holds_only_what_macelium_needs_and_names_this_mac() {
   export STUB_BREW_UNLISTED=jq STUB_COMPUTER_NAME="Ann's Mac"
   start '' ''
   assert_status 0
-  assert_order "$out" "Your git name and email, for macelium's commits and the git config your Macs share." \
+  assert_order "$out" "Your git name and email, for macelium's commits and the git config your machines share." \
     "No secrets detected in the staged changes." "==> Pushing $repo to $url" "✔ $url is ready." \
     "Next, choose what goes in it. Nothing on this Mac changes until you say go ahead," "and everything is scanned for secrets before it's committed." \
     "==> Setting up this Mac from $repo"

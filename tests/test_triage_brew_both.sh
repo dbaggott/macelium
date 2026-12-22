@@ -55,7 +55,7 @@ test_triage_brew_reads_only_the_local_entry_of_a_replaced_one() {
   run_tty r y -- "$tool" resolve
   assert_status 0
   [[ $(brew_bundle_stdin 1) == 'brew "jq"' ]] || fail "the Brewfile step read: $(brew_bundle_stdin 1)"
-  assert_not_contains "$out" "brew bundle, this machine's Brewfile.local"
+  assert_not_contains "$out" "brew bundle, this Mac's Brewfile.local"
 }
 
 test_triage_brew_shows_the_three_values_of_a_replaced_entry() {
@@ -108,7 +108,7 @@ test_triage_brew_restores_a_replaced_entrys_local_value() {
   replaced
   run_tty o y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "brew bundle, this machine's Brewfile.local"
+  assert_order "$out" "brew bundle, this Mac's Brewfile.local"
   assert_not_contains "$out" "brew bundle, the state repo's Brewfile"
   [[ $(brew_bundle_stdin 1) == 'brew "node", link: false # local' ]] || fail "the Brewfile.local step read: $(brew_bundle_stdin 1)"
 }

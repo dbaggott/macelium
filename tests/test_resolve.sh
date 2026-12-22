@@ -222,7 +222,7 @@ test_resolve_continuing_with_only_macelium_to_upgrade_has_nothing_to_do() {
   make_outdated_self_listed
   run_tty "$down" -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_contains "$out" "No changes. This Mac matches the state repo."
   assert_not_contains "$out" "Homebrew upgrades"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
@@ -297,7 +297,7 @@ test_resolve_with_brew_update_failing_warns_once_and_goes_on() {
   export STUB_BREW_UPDATE_FAILS=1
   run_tty -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_contains "$out" "No changes. This Mac matches the state repo."
   local n
   n=$(grep -c "⚠ brew update failed, so the Homebrew sections are as of its last update: Error: Fetching /opt/homebrew failed!" "$out")
   ((n == 1)) || fail "shown $n times"

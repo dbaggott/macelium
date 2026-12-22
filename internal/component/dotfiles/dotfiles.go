@@ -18,6 +18,7 @@ import (
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/syncrecord"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 const name = "dotfiles"
@@ -114,10 +115,10 @@ func (c *Component) Warnings() []string {
 		warnings = append(warnings, "could not look up which files can be removed from the state repo, so resolve does not offer it: "+c.removableErr.Error())
 	}
 	for _, rel := range c.held {
-		warnings = append(warnings, "the state repo has "+path.Join("~", rel)+", one of macelium's own files, which are never shared, so macelium never writes it to a Mac. Remove it from the state repo.")
+		warnings = append(warnings, "the state repo has "+path.Join("~", rel)+", one of macelium's own files, which are never shared, so macelium never writes it to a machine. Remove it from the state repo.")
 	}
 	for _, p := range slices.Sorted(maps.Keys(c.wide)) {
-		warnings = append(warnings, fmt.Sprintf("the catalog's %s matches %d files on this Mac, which slows every check and resolve. To narrow it, run `macelium config catalog remove '%s'` and add a narrower pattern.", p, c.wide[p], p))
+		warnings = append(warnings, fmt.Sprintf(wording.Fill("the catalog's %s matches %d files on this {machine}, which slows every check and resolve. To narrow it, run `macelium config catalog remove '%s'` and add a narrower pattern."), p, c.wide[p], p))
 	}
 	if n := len(c.leftOff); n > 0 {
 		shown := make([]string, n)
@@ -128,8 +129,8 @@ func (c *Component) Warnings() []string {
 		if n > 1 {
 			files = fmt.Sprintf("%d files", n)
 		}
-		warnings = append(warnings, "the state repo's .chezmoiignore keeps "+files+" off this Mac: "+strings.Join(shown, ", ")+
-			". macelium doesn't manage .chezmoiignore. To keep a file off one Mac, choose Ignore in `macelium resolve`.")
+		warnings = append(warnings, "the state repo's .chezmoiignore keeps "+files+wording.Fill(" off this {machine}: ")+strings.Join(shown, ", ")+
+			". macelium doesn't manage .chezmoiignore. To keep a file off one machine, choose Ignore in `macelium resolve`.")
 	}
 	return warnings
 }

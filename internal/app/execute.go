@@ -17,6 +17,7 @@ import (
 	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // execution carries out the decisions, in three parts: the state repo's
@@ -90,8 +91,8 @@ func (r *Run) carryOut(decisions []component.Decision) bool {
 // printLocalFiles says which of this Mac's own files were written.
 func (e *execution) printLocalFiles() {
 	if len(e.localFiles) > 0 {
-		e.println("\nWritten on this Mac only: " + strings.Join(e.localFiles, ", "))
-		e.record("Written on this Mac only: " + strings.Join(e.localFiles, ", "))
+		e.println(wording.Fill("\nWritten on this {machine} only: ") + strings.Join(e.localFiles, ", "))
+		e.record(wording.Fill("Written on this {machine} only: ") + strings.Join(e.localFiles, ", "))
 	}
 }
 
@@ -112,7 +113,7 @@ func (e *execution) publish() bool {
 	e.hooksCurrent, e.hooksErr = apps.Current(env)
 	var merged []component.Decision
 	for _, c := range adopting {
-		e.ui().Step("Adopting for all Macs: " + c.Name())
+		e.ui().Step("Adopting for all machines: " + c.Name())
 		m, err := e.writeShared(c, cs)
 		if err != nil {
 			e.stopUnpublished(err, cs)
@@ -217,12 +218,12 @@ func (e *execution) stopUnpublished(err error, cs *staterepo.ChangeSet) {
 		if committed.Pushed || len(committed.Commits) == 0 {
 			next = "Run `macelium resolve` to start again."
 		}
-		e.stopShowing(first, detail, "macelium made no commit of its own, and nothing on this Mac was changed. "+next)
+		e.stopShowing(first, detail, wording.Fill("macelium made no commit of its own, and nothing on this {machine} was changed. ")+next)
 		return
 	}
 	first = "nothing was committed: " + first
 	e.recordEnd("Stopped: nothing was committed")
-	e.stopShowing(first, detail, "Nothing on this Mac was changed. Run `macelium resolve` to start again.")
+	e.stopShowing(first, detail, wording.Fill("Nothing on this {machine} was changed. Run `macelium resolve` to start again."))
 }
 
 // written returns c's decisions that can go on to this Mac: those the state
@@ -276,10 +277,10 @@ func (e *execution) keepLines() error {
 }
 
 // recordSteps are the steps that write each answer's records.
-var recordSteps = map[component.MacAnswer]string{
-	component.MacFollow: "Removing this Mac's own values: ",
-	component.MacLocal:  "Saving for this Mac only: ",
-	component.MacIgnore: "Ignoring on this Mac: ",
+var recordSteps = map[component.MacAnswer]wording.Phrase{
+	component.MacFollow: "Removing this {machine}'s own values: ",
+	component.MacLocal:  "Saving for this {machine} only: ",
+	component.MacIgnore: "Ignoring on this {machine}: ",
 }
 
 // saveRecordsOf writes the records of those of decisions, c's, with answer.
@@ -291,7 +292,7 @@ func (e *execution) saveRecordsOf(c component.Component, answer component.MacAns
 	}
 	// Most of what follows the state repo has no record to remove.
 	if answer != component.MacFollow || slices.ContainsFunc(decisions, func(d component.Decision) bool { return d.Compared.Exception() != nil }) {
-		e.ui().Step(recordSteps[answer] + c.Name())
+		e.ui().Step(wording.Fill(recordSteps[answer]) + c.Name())
 	}
 	record := func(decisions []component.Decision) ([]component.Refusal, error) {
 		written, refused, err := r.Record(e.executor(), e.env(), decisions)
@@ -498,12 +499,12 @@ func (e *execution) takeOver(c component.Component, t component.TakerOver, decis
 // could not be written, and lists what was not run.
 func (e *execution) stopUnsaved(err error) {
 	first, detail := e.unwritten(err)
-	state := "Nothing was installed or changed on this Mac after that."
+	state := wording.Fill("Nothing was installed or changed on this {machine} after that.")
 	switch {
 	case e.changing:
-		state = "What was installed or changed on this Mac before that stays. Nothing was after it."
+		state = wording.Fill("What was installed or changed on this {machine} before that stays. Nothing was after it.")
 	case e.cs != nil:
-		state = e.stateRepoName() + " is pushed, but nothing was installed or changed on this Mac after that."
+		state = e.stateRepoName() + wording.Fill(" is pushed, but nothing was installed or changed on this {machine} after that.")
 	}
 	e.printLocalFiles()
 	left := e.left()
