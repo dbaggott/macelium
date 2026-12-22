@@ -318,6 +318,58 @@ test_hand_apps_fetch_the_list_at_most_daily_and_only_for_an_app_with_no_cask() {
   [[ $(requests) == 2 ]] || fail "$(requests) requests"
 }
 
+# https://github.com/dbaggott/macelium/issues/354.
+news="You already have Example App. It was newly added to Homebrew, which is why it's listed now."
+
+# Has the next diff ask Homebrew for the list again.
+list_is_old() { sed -i '' 's/"checked":"20[0-9][0-9]/"checked":"2001/' "$HOME/.local/state/macelium/casks.json"; }
+
+test_hand_apps_whose_cask_is_new_say_the_app_was_already_here() {
+  hand_state $'brew "hello"\n'
+  casks 'second|Second|1.0||Another example|com.example.second|'
+  hand_app "Example App" com.example.app 2.0
+  assert_diff_clean
+  list_is_old
+  # Installed once its cask existed.
+  casks 'example-app|Example App|2.0||An example|com.example.app|' 'second|Second|1.0||Another example|com.example.second|'
+  hand_app Second com.example.second 1.0
+  run diff
+  assert_status 2
+  assert_order "$out" "app Second (cask second)" "app Example App (cask example-app)" "$news"
+  [[ $(grep -cF "$news" "$out") == 1 ]] || fail "not said of the one app"
+  rm -r "$MACELIUM_HARNESS_APPLICATIONS/Second.app"
+  run_tty s -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "app Example App (cask example-app)" "An example" "$news" "Add to state, and let Homebrew manage it  m"
+  sed -i '' 's/"example app.app":"20[0-9][0-9]/"example app.app":"2001/' "$HOME/.local/state/macelium/casks.json"
+  run diff
+  assert_status 2
+  assert_not_contains "$out" "$news"
+}
+
+test_hand_apps_with_an_old_cask_are_not_news_beside_or_after_a_copy_of_another_name() {
+  hand_state $'brew "hello"\n'
+  hand_app "Example App 2" com.example.app 2.0
+  assert_diff_clean
+  hand_app "Example App" com.example.app 2.0
+  run diff
+  assert_status 2
+  assert_contains "$out" "app Example App (cask example-app)"
+  assert_not_contains "$out" "$news"
+}
+
+test_hand_apps_with_a_new_cask_asked_about_on_their_own_say_so() {
+  hand_state $'brew "hello"\n'
+  casks 'second|Second|1.0||Another example|com.example.second|'
+  hand_app "Example App" com.example.app 1.0
+  assert_diff_clean
+  list_is_old
+  casks 'example-app|Example App|2.0||An example|com.example.app|'
+  run diff
+  assert_status 2
+  assert_order "$out" "app Example App (cask example-app) (asked on its own)" "$news"
+}
+
 # A Brewfile entry whose app this Mac has in another form.
 
 test_hand_apps_never_install_a_store_entry_over_another_copy() {

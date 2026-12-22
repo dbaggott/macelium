@@ -134,6 +134,10 @@ type Item struct {
 	// Description says what the item is, under its Summary where resolve asks
 	// about it on its own, or is "".
 	Description string
+	// News says what lately changed outside this Mac and the state repo to
+	// make the item differ, under it wherever it is listed or asked about, or
+	// is "".
+	News string
 	// Replace is the choice to replace this Mac's own copy of the item's app,
 	// when Homebrew can't take it over, or "". An unlisted item asks
 	// AddedQuestion about it once adding the item is chosen; any other's
