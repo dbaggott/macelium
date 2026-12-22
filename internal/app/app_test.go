@@ -1,6 +1,7 @@
 package app
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,8 +12,13 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/ignored"
+	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/testneeds"
 	"github.com/dbaggott/macelium/internal/ui"
 	"github.com/dbaggott/macelium/internal/wording"
 )
@@ -86,6 +92,7 @@ func TestChoicesMarkWhereTheyLand(t *testing.T) {
 }
 
 func TestShellQuoteIsBashsPrintfQ(t *testing.T) {
+	testneeds.Mac(t, "macOS's bash 3.2")
 	for _, s := range []string{
 		"", "plain", "two words", "`git fetch` exited 128: fatal: it's gone", "a=b,c:d", "~home", "#hash", "x~y#z",
 		"tab\there", "line\nbreak", `back\slash "quoted" $var *glob? [x] {y} (z) <a> |&; !^`, "ünïcode",
@@ -99,6 +106,25 @@ func TestShellQuoteIsBashsPrintfQ(t *testing.T) {
 		}
 		if got := shellQuote(s); got != string(want) {
 			t.Errorf("shellQuote(%q) = %s, bash gives %s", s, got, want)
+		}
+	}
+}
+
+func TestAPatternIgnoredInAnotherCaseIsNoLongerIgnoredOnlyWithCaseIgnored(t *testing.T) {
+	was := paths.SetIgnoreCase(true)
+	t.Cleanup(func() { paths.SetIgnoreCase(was) })
+	for _, caseIgnored := range []bool{true, false} {
+		paths.SetIgnoreCase(caseIgnored)
+		home := t.TempDir()
+		s := &Session{home: home, history: history.New(home, stateDir(home)), Out: io.Discard}
+		if _, err := ignored.Add(s.history, home, []component.Ignored{ignored.Pattern(".Zsh/*")}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.stopIgnoringPattern(dotfiles.Line{Path: ".zsh/*"}); err != nil {
+			t.Fatal(err)
+		}
+		if keys, err := ignored.Keys(home); err != nil || (len(keys) == 0) != caseIgnored {
+			t.Errorf("case ignored %v: still ignores %q, %v", caseIgnored, keys, err)
 		}
 	}
 }

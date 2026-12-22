@@ -59,7 +59,7 @@ func TestHashIsTheShellVersions(t *testing.T) {
 	}
 	// The shell version hashed each listed path, a line each.
 	paths := strings.Split(strings.TrimRight(string(listed), "\n"), "\n")
-	script := `cd "$1" && shift && shasum -a 256 -- "$@" | shasum -a 256 | cut -d ' ' -f 1`
+	script := `sum="shasum -a 256"; command -v shasum >/dev/null || sum=sha256sum; cd "$1" && shift && $sum -- "$@" | $sum | cut -d ' ' -f 1`
 	want, err := exec.Command("/bin/bash", append([]string{"-c", script, "_", repo}, paths...)...).Output()
 	if err != nil {
 		t.Fatal(err)

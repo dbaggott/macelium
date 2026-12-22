@@ -5,12 +5,34 @@ package paths
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
+// ignoreCase is whether two paths that differ only in letter case name one
+// file, as they do on a Mac's volume.
+var ignoreCase = runtime.GOOS == "darwin"
+
+// SetIgnoreCase sets whether two paths that differ only in letter case name one
+// file, so that a test covers both whatever it runs on, and returns what it was.
+func SetIgnoreCase(ignore bool) (was bool) {
+	was, ignoreCase = ignoreCase, ignore
+	return was
+}
+
+// FoldCase returns path, or a pattern of paths, in the one letter case that
+// every spelling of the same path has: lower case where case is ignored, and
+// as it is where it isn't.
+func FoldCase(path string) string {
+	if ignoreCase {
+		return strings.ToLower(path)
+	}
+	return path
+}
+
 // Comparable returns path as every check of whether two paths are the same
-// file compares it: in lower case, since the Mac's volume ignores case, with
-// the symlinks in it resolved, as git resolves the checkout's. Without whole,
+// file compares it: with its letter case folded, as FoldCase has it, and the
+// symlinks in it resolved, as git resolves the checkout's. Without whole,
 // its last element is not resolved: a file that is a symlink, as chezmoi can
 // make a dotfile, is compared by its own path.
 func Comparable(path string, whole bool) string {
@@ -20,11 +42,11 @@ func Comparable(path string, whole bool) string {
 	}
 	for {
 		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			return strings.ToLower(filepath.Join(real, rest))
+			return FoldCase(filepath.Join(real, rest))
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return strings.ToLower(filepath.Join(dir, rest))
+			return FoldCase(filepath.Join(dir, rest))
 		}
 		dir, rest = parent, filepath.Join(filepath.Base(dir), rest)
 	}

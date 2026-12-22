@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/paths"
 )
 
 func TestMatches(t *testing.T) {
@@ -21,7 +22,7 @@ func TestMatches(t *testing.T) {
 		{".zsh/**/*.zsh", ".zsh/a.zsh", true},
 		{".zsh/*.local.zsh", ".zsh/work.local.zsh", true},
 		{".zsh/*.local.zsh", ".zsh/work.zsh", false},
-		{".ssh/id_*", ".ssh/ID_ed25519", true},
+		{".ssh/id_*", ".ssh/id_ed25519", true},
 		{`a\*b`, "a*b", true},
 		{`a\*b`, "axb", false},
 		{".zshrc", ".zshrc", true},
@@ -29,6 +30,29 @@ func TestMatches(t *testing.T) {
 	} {
 		if got := matches(c.p, c.rel); got != c.want {
 			t.Errorf("matches(%q, %q) = %v, want %v", c.p, c.rel, got, c.want)
+		}
+	}
+}
+
+func TestALineTakesInAFileInAnotherCaseOnlyWithCaseIgnored(t *testing.T) {
+	was := paths.SetIgnoreCase(true)
+	t.Cleanup(func() { paths.SetIgnoreCase(was) })
+	for _, ignored := range []bool{true, false} {
+		paths.SetIgnoreCase(ignored)
+		if got := matches(".ssh/id_*", ".ssh/ID_ed25519"); got != ignored {
+			t.Errorf("case ignored %v: matches %v", ignored, got)
+		}
+	}
+}
+
+func TestIndexFindsALineInAnotherCaseOnlyWithCaseIgnored(t *testing.T) {
+	was := paths.SetIgnoreCase(true)
+	t.Cleanup(func() { paths.SetIgnoreCase(was) })
+	list := UserList{{Path: ".zshrc"}, {Path: ".Zsh/*"}}
+	for ignored, want := range map[bool]int{true: 1, false: -1} {
+		paths.SetIgnoreCase(ignored)
+		if got := list.Index(".zsh/*"); got != want {
+			t.Errorf("case ignored %v: index %d, want %d", ignored, got, want)
 		}
 	}
 }

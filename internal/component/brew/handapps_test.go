@@ -79,7 +79,7 @@ func TestACaskOfTwoAppsIsOneItem(t *testing.T) {
 	Applications = t.TempDir()
 	t.Cleanup(func() { Applications = "/nonexistent" })
 	for _, app := range []string{"One", "Two"} {
-		componenttest.Write(t, filepath.Join(Applications, app+".app/Contents/Info.plist"), `<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.`+app+`</string></dict></plist>`)
+		componenttest.InfoPlist(t, filepath.Join(Applications, app+".app"), "com.example."+app, "")
 	}
 	const suite = `{"token": "suite", "artifacts": [{"app": ["One.app"]}, {"app": ["Two.app"]}]}`
 	componenttest.Stub(t, "curl", `printf '[`+suite+`]\n200 "1"'`)

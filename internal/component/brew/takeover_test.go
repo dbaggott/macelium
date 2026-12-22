@@ -31,7 +31,7 @@ func TestChangesAppsLeavesOutAppsHomebrewDoesNotTakeOver(t *testing.T) {
 	t.Cleanup(func() { Applications = was })
 	Applications = t.TempDir()
 	for _, app := range []string{"One.app", "Two.app", "Store.app"} {
-		componenttest.Write(t, filepath.Join(Applications, app, "Contents/Info.plist"), `<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>id.`+app+`</string></dict></plist>`)
+		componenttest.InfoPlist(t, filepath.Join(Applications, app), "id."+app, "")
 	}
 	componenttest.Write(t, filepath.Join(Applications, "Store.app/Contents/_MASReceipt/receipt"), "")
 	componenttest.Stub(t, "mdls", "printf '(null)'")

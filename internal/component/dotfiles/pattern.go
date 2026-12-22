@@ -6,14 +6,15 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/paths"
 )
 
 // A catalog line names files from the home directory, gitignore-style: a *
 // matches any run of characters in one folder or file name, a ** folder
 // matches any depth of folders, none included, and a \ makes the character
-// after it plain. Any other character is itself, and letter case is ignored,
-// as the Mac's volume ignores it. A line matches files only, never a folder,
-// so ~/.zsh/* is the folder's own files and ~/.zsh/** every file below it.
+// after it plain. Any other character is itself, its letter case ignored where
+// a path's is. A line matches files only, never a folder, so ~/.zsh/* is the
+// folder's own files and ~/.zsh/** every file below it.
 
 // isPattern reports whether a catalog line's path has a * that matches more
 // than itself.
@@ -49,7 +50,7 @@ func escaped(rel string) string {
 // matches reports whether the catalog line's path p matches rel, a file's
 // path from the home directory.
 func matches(p, rel string) bool {
-	return matchNames(strings.Split(strings.ToLower(p), "/"), strings.Split(strings.ToLower(rel), "/"))
+	return matchNames(strings.Split(paths.FoldCase(p), "/"), strings.Split(paths.FoldCase(rel), "/"))
 }
 
 func matchNames(pattern, names []string) bool {

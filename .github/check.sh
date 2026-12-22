@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI's checks, all but the end-to-end jobs, runnable locally from any
-# checkout: .github/static.sh, which names the tools it needs, the Go tests,
-# Macelium.app's build and checks, then the shell tests, tests/run.sh.
+# checkout: .github/static.sh, which names the tools it needs, the Go tests on this
+# system, Macelium.app's build and checks, then the shell tests, tests/run.sh.
 # Runs every check and exits 1 if any failed, or 2 if a tool is missing.
 #
 # Usage: .github/check.sh [<git log range>]

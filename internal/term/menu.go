@@ -118,7 +118,7 @@ func inRaw(widget func(t rawTerm) (next []byte)) bool {
 	// Fd puts the descriptor in blocking mode, so that the reads below are
 	// the terminal's own, VMIN and VTIME included.
 	fd := int(tty.Fd())
-	saved, err := unix.IoctlGetTermios(fd, unix.TIOCGETA)
+	saved, err := unix.IoctlGetTermios(fd, getTermios)
 	if err != nil {
 		return false
 	}
@@ -126,12 +126,12 @@ func inRaw(widget func(t rawTerm) (next []byte)) bool {
 	raw.Iflag &^= unix.ICRNL | unix.IXON
 	raw.Lflag &^= unix.ECHO | unix.ICANON | unix.ISIG | unix.IEXTEN
 	raw.Cc[unix.VMIN], raw.Cc[unix.VTIME] = 1, 0
-	// TIOCSETA changes the mode at once, keeping the input not yet read.
-	if err := unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw); err != nil {
+	// setTermios changes the mode at once, keeping the input not yet read.
+	if err := unix.IoctlSetTermios(fd, setTermios, &raw); err != nil {
 		return false
 	}
 	restore := func() {
-		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, saved)
+		_ = unix.IoctlSetTermios(fd, setTermios, saved)
 		fmt.Fprint(tty, "\033[?25h")
 	}
 	interrupted := make(chan os.Signal, 1)
@@ -158,10 +158,10 @@ func inRaw(widget func(t rawTerm) (next []byte)) bool {
 	soon := func() (byte, bool) {
 		quick := raw
 		quick.Cc[unix.VMIN], quick.Cc[unix.VTIME] = 0, 3
-		if unix.IoctlSetTermios(fd, unix.TIOCSETA, &quick) != nil {
+		if unix.IoctlSetTermios(fd, setTermios, &quick) != nil {
 			return 0, false
 		}
-		defer func() { _ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw) }()
+		defer func() { _ = unix.IoctlSetTermios(fd, setTermios, &raw) }()
 		b := make([]byte, 1)
 		n, _ := in.Read(b)
 		return b[0], n == 1
@@ -176,7 +176,7 @@ func inRaw(widget func(t rawTerm) (next []byte)) bool {
 			os.Exit(128 + int(sig))
 		}
 		_ = unix.Kill(0, sig)
-		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
+		_ = unix.IoctlSetTermios(fd, setTermios, &raw)
 	}
 	t := rawTerm{w: tty, in: in, soon: soon, raise: raise, rows: rows, cols: cols, color: ui.Colors()}
 	if next := widget(t); next != nil {
@@ -193,7 +193,7 @@ func inRaw(widget func(t rawTerm) (next []byte)) bool {
 func putBack(fd int, raw unix.Termios, keys []byte) {
 	now := raw
 	now.Cc[unix.VMIN], now.Cc[unix.VTIME] = 0, 0
-	if unix.IoctlSetTermios(fd, unix.TIOCSETA, &now) == nil {
+	if unix.IoctlSetTermios(fd, setTermios, &now) == nil {
 		rest := make([]byte, 256)
 		for {
 			n, _ := unix.Read(fd, rest)
@@ -202,7 +202,7 @@ func putBack(fd int, raw unix.Termios, keys []byte) {
 			}
 			keys = append(keys, rest[:n]...)
 		}
-		_ = unix.IoctlSetTermios(fd, unix.TIOCSETA, &raw)
+		_ = unix.IoctlSetTermios(fd, setTermios, &raw)
 	}
 	for _, b := range keys {
 		// TIOCSTI reads a char from the pointer, the int's first byte on

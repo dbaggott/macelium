@@ -17,7 +17,8 @@
 # run of this workflow takes all 5: a sixth would wait for one of the others
 # to end.
 #
-# .github/check.sh runs all but the end-to-end jobs' checks locally.
+# .github/check.sh runs all but the end-to-end jobs' checks locally, with the Go
+# tests on the system it runs on.
 
 name: CI
 
@@ -26,7 +27,7 @@ on:
   # A run on main records the installer against the release the tap holds.
   push:
     branches: [main]
-  # Each job that tests code installs chezmoi from Homebrew unpinned, so a
+  # Each job that tests code installs the latest chezmoi its system has, so a
   # weekly run tests main against the latest chezmoi between merges.
   schedule:
     - cron: "17 9 * * 1"
@@ -74,8 +75,6 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          # macelium compiles only for macOS.
-          GOOS: darwin
         run: .github/static.sh "$BASE_SHA..$HEAD_SHA"
 
   go-tests:
@@ -107,6 +106,72 @@ jobs:
         run: |
           make notifier
           .github/verify-notifier.sh notifier/.build/Macelium.app
+
+  go-tests-linux:
+    if: >-
+      github.event.pull_request.user.login != 'macelium-dbaggott[bot]'
+      && !startsWith(github.event.head_commit.message, 'auto: release')
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      # Each architecture reports its own failures.
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .tool-versions
+          cache: true
+
+      # Some Go tests run the real chezmoi.
+      - name: Install chezmoi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo twpayne/chezmoi --dir "$RUNNER_TEMP" \
+            --pattern "chezmoi_*_linux_$(dpkg --print-architecture).deb"
+          sudo dpkg -i "$RUNNER_TEMP"/chezmoi_*.deb
+
+      - name: Vet the Go
+        timeout-minutes: 10
+        run: go vet ./...
+
+      - name: Run the Go tests
+        timeout-minutes: 10
+        run: make gotest
+
+  # Alpine has musl in place of glibc, and BusyBox's commands.
+  go-tests-alpine:
+    if: >-
+      github.event.pull_request.user.login != 'macelium-dbaggott[bot]'
+      && !startsWith(github.event.head_commit.message, 'auto: release')
+    runs-on: ubuntu-latest
+    container: alpine:3
+    steps:
+      # What the steps below and the Go tests run. Some tests run the real
+      # chezmoi.
+      - name: Install bash, chezmoi, a C compiler, git, make and tar
+        run: apk add --no-cache bash chezmoi gcc git make musl-dev tar
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: .tool-versions
+          cache: true
+
+      - name: Vet the Go
+        timeout-minutes: 10
+        run: go vet ./...
+
+      - name: Run the Go tests
+        timeout-minutes: 10
+        run: make gotest
 
   shell-tests:
     if: >-
@@ -696,7 +761,7 @@ jobs:
           [[ ! -f ~/Library/Logs/macelium/setup.log ]] || cat ~/Library/Logs/macelium/setup.log
 
   ci-required:
-    needs: [static, go-tests, shell-tests, e2e-bootstrap, e2e-install]
+    needs: [static, go-tests, go-tests-linux, go-tests-alpine, shell-tests, e2e-bootstrap, e2e-install]
     # !cancelled(), so a failed job above fails this check rather than skipping
     # it, which branch protection would take as a pass, while a run a newer
     # push cancelled stays cancelled. A job above that skipped passes it.
