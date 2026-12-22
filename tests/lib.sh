@@ -36,8 +36,8 @@ setup_sandbox() {
   trap 'rm -rf "$sandbox"' EXIT
   export HOME=$sandbox/home STUB_LOG=$sandbox/calls.log STUB_BREW_STDIN=$sandbox/brew-stdin.log STUB_MACELIUM=$harness
   export MACELIUM_HARNESS_APPLICATIONS=$sandbox/Applications
-  # The tests expect a Mac's wording, whatever they run on.
-  export MACELIUM_HARNESS_OS=darwin
+  # The tests expect the macOS flow, whatever they run on.
+  export MACELIUM_HARNESS_PLATFORM=darwin
   mkdir -p "$HOME" "$sandbox/bin"
   cp "$root"/tests/stubs/* "$sandbox/bin/"
   export PATH=$sandbox/bin:$PATH SHELL=$sandbox/bin/login-shell

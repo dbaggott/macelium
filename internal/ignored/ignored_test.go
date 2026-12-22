@@ -13,7 +13,7 @@ import (
 )
 
 // The tests expect a Mac's wording, whatever they run on.
-func init() { wording.SetOS("darwin") }
+func init() { wording.SetMachine("Mac") }
 
 func TestAddAndRemove(t *testing.T) {
 	home := t.TempDir()

@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/dbaggott/macelium/internal/component/componenttest"
 )
 
 // commitBrewfile commits content to root's Brewfile, as macelium does.
@@ -38,12 +36,14 @@ func unpushed(t *testing.T, root string) *Unpushed {
 
 func TestEveryCommitNamesThisMac(t *testing.T) {
 	root, _ := sandbox(t)
-	for _, tt := range []struct{ scutil, want string }{{"echo \"Ann's  Mac\"", "Ann's Mac"}, {"exit 1", ""}} {
-		componenttest.Stub(t, "scutil", tt.scutil)
-		commitBrewfile(t, root, "brew \"tree\" # "+tt.scutil+"\n")
+	was := ComputerName
+	t.Cleanup(func() { ComputerName = was })
+	for _, tt := range []struct{ name, want string }{{"Ann's  Mac\n", "Ann's Mac"}, {"", ""}} {
+		ComputerName = func() string { return tt.name }
+		commitBrewfile(t, root, "brew \"tree\" # "+strings.TrimSpace(tt.name)+"\n")
 		got := git(t, root, "log", "-1", "--format=%(trailers:key=Macelium-Mac,valueonly)")
 		if got == "" || tt.want != "" && got != tt.want {
-			t.Errorf("scutil %q: the trailer is %q", tt.scutil, got)
+			t.Errorf("named %q: the trailer is %q", tt.name, got)
 		}
 	}
 }

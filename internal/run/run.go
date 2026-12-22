@@ -153,6 +153,17 @@ func Failure(command, out string, status int) string {
 	return s
 }
 
+// OneLine returns a failure's description on one line: its first line, then its
+// last when it has more.
+func OneLine(detail string) string {
+	lines := strings.Split(detail, "\n")
+	first, last := lines[0], lines[len(lines)-1]
+	if first == last {
+		return first
+	}
+	return first + " " + last
+}
+
 // Lookable reports whether the command is on PATH.
 func Lookable(name string) bool {
 	_, err := exec.LookPath(name)

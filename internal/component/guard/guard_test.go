@@ -33,9 +33,12 @@ func git(t *testing.T, dir string, args ...string) {
 	}
 }
 
+// folders is where the tests' hooks look for macelium after PATH.
+const folders = "/opt/homebrew/bin:/usr/local/bin"
+
 func check(t *testing.T, repo string) (*Component, []component.Item) {
 	t.Helper()
-	c := NewComponent()
+	c := New(folders)
 	c.Check(&component.Env{Repo: repo}, false)
 	if c.Guard().Result == component.Error {
 		t.Fatalf("check failed: %s", c.Guard().Detail)
@@ -72,7 +75,7 @@ func TestEachDifferenceIsAnItemThatReinstallingResolves(t *testing.T) {
 		"content":        wording.Fill(Edited),
 		"mode":           "not executable",
 	} {
-		text := Script("pre-push")
+		text := Script("pre-push", folders)
 		switch change {
 		case "unmarked":
 			text = "#!/bin/sh\nexit 0\n"
@@ -121,7 +124,7 @@ func TestReinstallingMovesADanglingSymlinkAside(t *testing.T) {
 	if len(items) != 2 || items[0].Current != Replaced {
 		t.Fatalf("items %+v", items)
 	}
-	if _, err := NewComponent().Install(&componenttest.Executor{}, &component.Env{Repo: repo}); err != nil {
+	if _, err := New(folders).Install(&componenttest.Executor{}, &component.Env{Repo: repo}); err != nil {
 		t.Fatal(err)
 	}
 	if target, err := os.Readlink(path + ".local"); err != nil || target != filepath.Join(repo, "gone") {
@@ -134,13 +137,13 @@ func TestReinstallingMovesAHookNotMaceliumsAsideOnce(t *testing.T) {
 	path := filepath.Join(repo, ".git", "hooks", "pre-commit")
 	componenttest.Write(t, path, "#!/bin/sh\necho own\n")
 	x := &componenttest.Executor{}
-	if _, err := NewComponent().Install(x, &component.Env{Repo: repo}); err != nil {
+	if _, err := New(folders).Install(x, &component.Env{Repo: repo}); err != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(path + ".local"); string(data) != "#!/bin/sh\necho own\n" {
 		t.Errorf("pre-commit.local %q", data)
 	}
-	if data, _ := os.ReadFile(path); string(data) != Script("pre-commit") {
+	if data, _ := os.ReadFile(path); string(data) != Script("pre-commit", folders) {
 		t.Errorf("pre-commit %q", data)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o755 {
@@ -148,7 +151,7 @@ func TestReinstallingMovesAHookNotMaceliumsAsideOnce(t *testing.T) {
 	}
 	// Another of the operator's own, with a pre-commit.local there already.
 	componenttest.Write(t, path, "#!/bin/sh\necho another\n")
-	_, err := NewComponent().Install(x, &component.Env{Repo: repo})
+	_, err := New(folders).Install(x, &component.Env{Repo: repo})
 	if err == nil || !strings.Contains(err.Error(), "merge them into "+path+".local") {
 		t.Errorf("err %v", err)
 	}
@@ -197,7 +200,7 @@ func TestHooksDir(t *testing.T) {
 }
 
 func TestCheckWithoutACheckoutFails(t *testing.T) {
-	c := NewComponent()
+	c := New(folders)
 	c.Check(&component.Env{RepoDetail: "no checkout"}, false)
 	if c.Guard().Result != component.Error || c.Guard().Detail != "no checkout" {
 		t.Errorf("%+v", c.Guard())
@@ -233,7 +236,7 @@ func TestOnlyAReinstallThatLosesNothingIsSilent(t *testing.T) {
 	if err := os.WriteFile(push+".local", []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(pre, []byte(strings.Replace(Script("pre-commit"), "\n", "\n# edited\n", 1)), 0o755); err != nil {
+	if err := os.WriteFile(pre, []byte(strings.Replace(Script("pre-commit", folders), "\n", "\n# edited\n", 1)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	_, items = check(t, repo)

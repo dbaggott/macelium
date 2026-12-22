@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/shellenv"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/wording"
@@ -42,11 +43,10 @@ func init() {
 	}
 }
 
-// The test build names the computer as one that runs MACELIUM_HARNESS_OS, a
-// GOOS, when set.
+// The test build runs as on MACELIUM_HARNESS_PLATFORM, a GOOS, when set.
 func init() {
-	if goos := os.Getenv("MACELIUM_HARNESS_OS"); goos != "" {
-		wording.SetOS(goos)
+	if goos := os.Getenv("MACELIUM_HARNESS_PLATFORM"); goos != "" {
+		platform.Use(goos)
 	}
 }
 
@@ -133,7 +133,7 @@ func HarnessLoggedStep(name, log string, tick time.Duration, argv []string) (int
 // HarnessInstallGuard installs the guard hooks into the checkout at repo,
 // as setup does, for the tests' state repos, which no setup connects.
 func HarnessInstallGuard(repo string) error {
-	_, err := guard.NewComponent().Install(NewSession("", "").newRun().executor(), &component.Env{Repo: repo})
+	_, err := guard.New(platform.Current().GuardPath).Install(NewSession("", "").newRun().executor(), &component.Env{Repo: repo})
 	return err
 }
 

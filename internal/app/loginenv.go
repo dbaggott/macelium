@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/dbaggott/macelium/internal/platform"
+	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/shellenv"
 )
 
@@ -16,9 +18,9 @@ func TakeLoginEnvironment(w io.Writer) {
 	if interactive() {
 		return
 	}
-	env, err := shellenv.Read()
+	env, err := shellenv.Read(platform.Current().AccountShell)
 	if err != nil {
-		fmt.Fprintln(w, timestamp()+" shell_env=error shell_env_error="+shellQuote(detailLine(err.Error())))
+		fmt.Fprintln(w, timestamp()+" shell_env=error shell_env_error="+shellQuote(run.OneLine(err.Error())))
 		return
 	}
 	shellenv.Replace(env)

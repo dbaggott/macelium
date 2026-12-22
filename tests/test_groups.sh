@@ -255,7 +255,7 @@ test_groups_keep_settings_on_this_mac_only_one_by_one() { in_both keeps_every_se
 fits_80_columns() {
   local os here wide
   for os in darwin:Mac linux:machine; do
-    export MACELIUM_HARNESS_OS=${os%:*}
+    export MACELIUM_HARNESS_PLATFORM=${os%:*}
     here=${os#*:}
     four_groups
     run_as e mju e lji e rji e rjm s s y y
@@ -266,6 +266,6 @@ fits_80_columns() {
     wide=$(sed -n '/── Homebrew/,/Go ahead?/p' "$out" | grep -vF "$sandbox" | perl -CSD -ne 'print if length > 81')
     [[ -z $wide ]] || fail "wider than 80 columns with $here: $wide"
   done
-  export MACELIUM_HARNESS_OS=darwin
+  export MACELIUM_HARNESS_PLATFORM=darwin
 }
 test_groups_fit_80_columns_with_either_word() { in_both fits_80_columns; }

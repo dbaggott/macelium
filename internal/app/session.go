@@ -283,7 +283,7 @@ func (r *Run) endWith(status int, lines ...string) {
 
 // interactive reports whether stdin and stdout are a terminal, where
 // someone can answer a question.
-func interactive() bool {
+var interactive = func() bool {
 	return term.IsTerminal(os.Stdin) && term.IsTerminal(os.Stdout)
 }
 
@@ -321,17 +321,6 @@ func (s *Session) withSpinner(label string, fn func()) {
 		s.showWarning(lines)
 	}
 	s.heldWarnings = nil
-}
-
-// detailLine returns a detail on one line, for the log: its first line,
-// then its last when it has more.
-func detailLine(detail string) string {
-	lines := strings.Split(detail, "\n")
-	first, last := lines[0], lines[len(lines)-1]
-	if first == last {
-		return first
-	}
-	return first + " " + last
 }
 
 func timestamp() string {

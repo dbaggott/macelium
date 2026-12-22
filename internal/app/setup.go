@@ -3,16 +3,15 @@ package app
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
-	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/forge"
 	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
@@ -979,8 +978,11 @@ func (u *setup) askUsername() (goOn bool) {
 		u.printError("that is not a GitHub username")
 	}
 	if user == "" {
-		u.ui().Note("You'll need a GitHub account. Opening " + u.forge.SignUpURL() + " in your browser.")
-		_ = exec.Command("open", u.forge.SignUpURL()).Run()
+		if url := u.forge.SignUpURL(); platform.Current().OpenBrowser(url) {
+			u.ui().Note("You'll need a GitHub account. Opening " + url + " in your browser.")
+		} else {
+			u.ui().Note("You'll need a GitHub account: " + url)
+		}
 		if _, ok := u.ask("Create the account there, then come back and press Enter to sign in", ""); !ok {
 			return false
 		}
@@ -1090,7 +1092,7 @@ func (u *setup) preFlight() {
 	// The formula depends on chezmoi. setup checks first, so it never stops
 	// partway for want of it.
 	if !chezmoi.Installed() {
-		u.refuse("needs chezmoi to manage your dotfiles: brew install chezmoi")
+		u.refuse("needs chezmoi to manage your dotfiles: " + platform.Current().GetChezmoi)
 		return
 	}
 	if !u.requireIgnored() || u.setupSelfUpgrade() || !u.refuseForeignChezmoi() {
@@ -1150,15 +1152,15 @@ func (u *setup) findStateRepo(args []string) {
 }
 
 // takeCheckout takes the checkout found as the state repo to set this Mac up
-// from, once it is a state repo and Homebrew is installed, and refuses a
-// chezmoi setup that is not macelium's. Its result is the checkout, and from
-// here on the run records to setup's log.
+// from, once it is a state repo and what the platform needs is there, and
+// refuses a chezmoi setup that is not macelium's. Its result is the checkout,
+// and from here on the run records to setup's log.
 func (u *setup) takeCheckout() {
 	if u.from == nil {
 		return
 	}
-	if !findBrew() {
-		u.refuse("Homebrew is not installed: see https://brew.sh")
+	if unmet := platform.Current().Unmet(); unmet != "" {
+		u.refuse(unmet)
 		return
 	}
 	dir, err := filepath.Abs(*u.from)
@@ -1240,7 +1242,7 @@ func (r *Run) finishSetup() int {
 		r.startDriftCheck()
 	}
 	r.ui().Rule("Manual steps")
-	for _, line := range r.remaining() {
+	for _, line := range platform.Current().ManualSteps(r.env()) {
 		r.println("  - " + line)
 	}
 	r.printWarnings()
@@ -1254,32 +1256,4 @@ func (r *Run) finishSetup() int {
 	}
 	r.printOutcome("Setup complete")
 	return 0
-}
-
-// remaining returns the manual steps, those the machine shows undone first.
-func (s *Session) remaining() []string {
-	// The shell that ran setup started before chezmoi wrote its
-	// config.
-	steps := []string{"Run `exec zsh -l`, so this shell reads its new config."}
-	if paths.Exists(s.stateSettings) {
-		if l, _ := s.loadSettings(); l != nil {
-			for _, note := range macos.SandboxNotes(s.home, l) {
-				steps = append(steps, note+".")
-			}
-		}
-	}
-	steps = append(steps, "Open each newly installed app once, granting the permissions it asks for.")
-	files, _ := filepath.Glob(filepath.Join(s.stateApps, "*", "manual-steps"))
-	for _, f := range files {
-		if !paths.IsFile(f) {
-			continue
-		}
-		data, _ := os.ReadFile(f)
-		for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
-			if strings.TrimSpace(line) != "" {
-				steps = append(steps, line)
-			}
-		}
-	}
-	return append(steps, "Enter license keys, and set login items.")
 }

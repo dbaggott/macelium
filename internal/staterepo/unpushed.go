@@ -15,10 +15,12 @@ import (
 // lacks it, so that Undo is never offered for one.
 const macTrailer = "Macelium-Mac"
 
-// computerName returns this Mac's name, as System Settings shows it, else
-// its host name.
+// ComputerName returns the name the machine goes by, or "" for its host name.
+var ComputerName = func() string { return "" }
+
+// computerName returns this Mac's name, on one line, else its host name.
 func computerName() string {
-	name, _ := run.Output("scutil", "--get", "ComputerName")
+	name := ComputerName()
 	host, _ := os.Hostname()
 	oneLine := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	return cmp.Or(oneLine(name), oneLine(host), "unknown")

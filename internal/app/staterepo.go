@@ -1,12 +1,10 @@
 package app
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 
-	"github.com/dbaggott/macelium/internal/component/brew"
-	"github.com/dbaggott/macelium/internal/settings"
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 )
@@ -49,9 +47,8 @@ func (r *Run) commitNew(path, target string, author *staterepo.Author, review *s
 }
 
 // validateStateFiles re-parses each of the paths, relative to the state
-// repo at root, that macelium has a parser for: the manifest, the settings
-// list and the simple entries of the Brewfile, where a manifest that reads
-// names them.
+// repo at root, that macelium has a parser for: the manifest, and the parts
+// the platform checks (StateFileChecks), where a manifest that reads names them.
 func validateStateFiles(root string, paths []string) error {
 	parts, err := readManifest(root)
 	for _, p := range paths {
@@ -59,8 +56,8 @@ func validateStateFiles(root string, paths []string) error {
 			return err
 		}
 	}
-	// With no manifest to say which files are the Brewfile and the
-	// settings list, there is nothing more to re-parse.
+	// With no manifest to say which files are its parts, there is nothing more
+	// to re-parse.
 	if err != nil {
 		return nil
 	}
@@ -69,14 +66,12 @@ func validateStateFiles(root string, paths []string) error {
 		if _, err := os.Stat(abs); err != nil {
 			continue
 		}
-		switch abs {
-		case filepath.Clean(parts.paths["brewfile"]):
-			if err := brew.CheckEntries(abs); err != nil {
-				return err
+		for part, check := range platform.Current().StateFileChecks {
+			if abs != filepath.Clean(parts.paths[part]) {
+				continue
 			}
-		case filepath.Clean(parts.paths["settings"]):
-			if _, why := settings.Load(abs, "", nil); why != "" {
-				return errors.New(why)
+			if err := check(abs); err != nil {
+				return err
 			}
 		}
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/machine"
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/runlock"
 	"github.com/dbaggott/macelium/internal/term"
 )
@@ -134,10 +135,10 @@ func (r *Run) diffSelfUpgrade() bool {
 
 // setupSelfUpgrade is setup's, before its first question, args being
 // setup's. install.sh, which has just upgraded macelium, has it skipped with
-// MACELIUM_SKIP_SELF_UPGRADE, and so does a Mac with no Homebrew. It reports
-// whether setup stops.
+// MACELIUM_SKIP_SELF_UPGRADE, and so does a machine that lacks what the
+// platform needs. It reports whether setup stops.
 func (r *Run) setupSelfUpgrade() bool {
-	if os.Getenv("MACELIUM_SKIP_SELF_UPGRADE") != "" || !findBrew() {
+	if os.Getenv("MACELIUM_SKIP_SELF_UPGRADE") != "" || platform.Current().Unmet() != "" {
 		r.noSelfUpgrade = true
 		return false
 	}

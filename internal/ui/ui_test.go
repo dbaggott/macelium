@@ -13,7 +13,7 @@ import (
 )
 
 // The tests expect a Mac's wording, whatever they run on.
-func init() { wording.SetOS("darwin") }
+func init() { wording.SetMachine("Mac") }
 
 // styled is a Go string literal's styling: a color, or the mark of a step,
 // a rule, a gutter, a warning or something done.

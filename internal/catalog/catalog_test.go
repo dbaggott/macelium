@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"os"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -197,8 +196,7 @@ func TestTheRestOfASettingIsInEffectOnlyAtItsValue(t *testing.T) {
 // Finder's own name for its search scope isn't macelium's word for the
 // computer.
 func TestANameMacOSGivesIsNotReworded(t *testing.T) {
-	t.Cleanup(func() { wording.SetOS(runtime.GOOS) })
-	wording.SetOS("linux")
+	wording.SetMachine("machine")
 	i := slices.IndexFunc(Entries, func(e Entry) bool { return e.Key == "FXDefaultSearchScope" })
 	if got := Entries[i].Shown(Entries[i].Setting()); got != "this Mac" {
 		t.Errorf("shown as %q", got)

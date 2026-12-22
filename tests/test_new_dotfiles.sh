@@ -679,7 +679,7 @@ test_new_dotfiles_leaves_out_what_is_in_a_symlink_or_an_external_of_the_repos() 
 # {machine} is where macelium's own text takes its word for the computer.
 test_new_dotfiles_keeps_the_users_text_that_looks_like_a_placeholder() {
   new_mac 'home/dot_{machine}' $'on this {machine}\n'
-  export MACELIUM_HARNESS_OS=linux
+  export MACELIUM_HARNESS_PLATFORM=linux
   run_tty r y -- "$tool" resolve
   assert_order "$out" '~/.{machine}' "on this {machine}" "Add to this machine  r"
   [[ $(cat "$HOME/.{machine}") == "on this {machine}" ]] || fail "wrote: $(cat "$HOME/.{machine}")"
@@ -691,7 +691,7 @@ test_new_dotfiles_names_the_computer_by_its_os() {
   new_mac home/dot_zshrc $'x\n'
   local os
   for os in darwin:Mac linux:machine; do
-    export MACELIUM_HARNESS_OS=${os%:*}
+    export MACELIUM_HARNESS_PLATFORM=${os%:*}
     run diff
     assert_contains "$out" "In state, not on this ${os#*:} (1)"
     run help

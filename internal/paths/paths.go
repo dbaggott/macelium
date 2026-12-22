@@ -5,17 +5,16 @@ package paths
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"unicode"
 )
 
 // ignoreCase is whether two paths that differ only in letter case name one
 // file, as they do on a Mac's volume.
-var ignoreCase = runtime.GOOS == "darwin"
+var ignoreCase bool
 
 // SetIgnoreCase sets whether two paths that differ only in letter case name one
-// file, so that a test covers both whatever it runs on, and returns what it was.
+// file, and returns what it was.
 func SetIgnoreCase(ignore bool) (was bool) {
 	was, ignoreCase = ignoreCase, ignore
 	return was
