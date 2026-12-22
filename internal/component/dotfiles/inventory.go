@@ -72,9 +72,6 @@ type Files struct {
 	Held []string
 	// Notes are chezmoi status's lines that are not a target's, its warnings.
 	Notes []string
-	// Targets are the targets the state repo gives this machine, folders and
-	// scripts among them.
-	Targets []string
 	// managed are the files and symlinks chezmoi manages, held ones included,
 	// but for those left off this machine (leftOff), which otherOS are.
 	managed, otherOS []string
@@ -118,10 +115,11 @@ func Inventory(env *component.Env) (Files, error) {
 			inv.LeftOff = append(inv.LeftOff, rel)
 		}
 	}
-	if inv.Targets, _, err = managedHere(); err != nil {
+	targetsHere, _, err := managedHere()
+	if err != nil {
 		return inv, err
 	}
-	stdout, stderr, status := chezmoi.Status(inHome(env, inv.Targets))
+	stdout, stderr, status := chezmoi.Status(inHome(env, targetsHere))
 	// Its warnings, of a stale config say, are on stderr, and become Notes.
 	out := strings.Trim(stdout+"\n"+stderr, "\n")
 	if status != 0 {

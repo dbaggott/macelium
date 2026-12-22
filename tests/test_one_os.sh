@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and the like
-# shellcheck disable=SC2016 # a $ in quotes is text a file holds
+# shellcheck disable=SC2016,SC2088 # a $ or ~ in quotes is text a file holds or macelium prints
 # Files that mean something on one OS alone, with the real chezmoi, in the flow
 # of either.
 
@@ -143,6 +143,9 @@ test_one_os_a_first_write_points_out_the_lines_for_macos() {
 
 test_one_os_a_group_names_each_file_with_lines_for_macos() {
   machine linux home/dot_zprofile "$brew_lines" home/dot_vimrc $'set nu\n' home/dot_zshrc $'export ZSH="$HOME/.oh-my-zsh"\nZSH_THEME="powerlevel10k/powerlevel10k"\nsource $ZSH/oh-my-zsh.sh\n'
+  run diff
+  assert_not_contains "$out" "looks like"
+  assert_not_contains "$out" "look like"
   run_tty r y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "3." "~/.zprofile" "These 2 lines look like they're for macOS only:" "~/.zshrc" \
@@ -157,4 +160,14 @@ test_one_os_a_mac_points_out_a_line_for_linux() {
   assert_status 0
   assert_order "$out" "This line looks like it's for Linux only:" "      export PATH=/home/linuxbrew" "Add to this Mac"
   assert_not_contains "$out" "macOS only"
+}
+
+test_one_os_a_first_write_of_an_apps_file_points_out_its_lines() {
+  machine darwin apps/one/targets $'~/.appfile\n' home/dot_appfile $'export PATH=/home/linuxbrew/.linuxbrew/bin\n'
+  run diff
+  assert_status 2
+  assert_not_contains "$out" "Linux only"
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_contains "$out" "This line looks like it's for Linux only:"
 }

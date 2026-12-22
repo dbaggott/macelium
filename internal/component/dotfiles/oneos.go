@@ -109,9 +109,9 @@ func (c *Component) Unsuited(target string) (Unsuited, bool) {
 }
 
 // readUnsuited keeps what looks wrong for this machine in the state repo's
-// version of target. gives are the targets the state repo gives this machine,
-// from the home directory.
-func (c *Component) readUnsuited(env *component.Env, target string, gives []string) {
+// version of target. gives returns the files the state repo gives this machine,
+// from the home directory, and the folders it gives whole.
+func (c *Component) readUnsuited(env *component.Env, target string, gives func() []string) {
 	out, _, status := chezmoi.Cat(target)
 	if status != 0 || !isText(out) {
 		return
@@ -121,7 +121,7 @@ func (c *Component) readUnsuited(env *component.Env, target string, gives []stri
 	}
 }
 
-func unsuited(home, text string, gives []string) Unsuited {
+func unsuited(home, text string, gives func() []string) Unsuited {
 	u := Unsuited{OS: Linux}
 	if thisOS == Linux {
 		u.OS = MacOS
@@ -146,6 +146,12 @@ var (
 	zshFolder    = regexp.MustCompile(`(?m)^\s*(?:export\s+)?(ZSH|ZSH_CUSTOM)=["']?([^"'\s;#]+)`)
 )
 
+// What a line sources to load each program, in its folder.
+const (
+	omzFile  = "oh-my-zsh.sh"
+	p10kFile = "powerlevel10k.zsh-theme"
+)
+
 // p10kFolders are where Powerlevel10k's installers put it, for a line whose
 // path only a shell can work out, such as one from `brew --prefix`.
 var p10kFolders = []string{
@@ -154,10 +160,10 @@ var p10kFolders = []string{
 }
 
 // loadsMissing returns the program that line, one of the file text's, loads
-// when its folder is neither here nor given by the state repo, or "", as for
-// Oh My Zsh in a folder only a shell can work out. A line that first tests for
-// the program loads nothing by itself.
-func loadsMissing(home, text, line string, gives []string) string {
+// when the file it sources is neither here nor given by the state repo, or "",
+// as for Oh My Zsh in a folder only a shell can work out. A line that first
+// tests for the program loads nothing by itself.
+func loadsMissing(home, text, line string, gives func() []string) string {
 	vars := map[string]string{"HOME": home, "ZSH": filepath.Join(home, ".oh-my-zsh")}
 	for _, m := range zshFolder.FindAllStringSubmatch(text, -1) {
 		vars[m[1]], _ = expandPath(m[2], vars)
@@ -165,17 +171,17 @@ func loadsMissing(home, text, line string, gives []string) string {
 	if _, ok := vars["ZSH_CUSTOM"]; !ok && vars["ZSH"] != "" {
 		vars["ZSH_CUSTOM"] = filepath.Join(vars["ZSH"], "custom")
 	}
-	var name string
+	var name, file string
 	var folders []string
 	if m := loadsOhMyZsh.FindStringSubmatch(line); m != nil {
-		name, folders = "Oh My Zsh", m[1:]
+		name, file, folders = "Oh My Zsh", omzFile, m[1:]
 	} else if m := loadsP10k.FindStringSubmatch(line); m != nil {
-		name, folders = "Powerlevel10k", m[1:]
+		name, file, folders = "Powerlevel10k", p10kFile, m[1:]
 		if _, ok := expandPath(m[1], vars); !ok {
 			folders = p10kFolders
 		}
 	} else if themeIsP10k.MatchString(line) {
-		name, folders = "Powerlevel10k", []string{"$ZSH_CUSTOM/themes/powerlevel10k"}
+		name, file, folders = "Powerlevel10k", p10kFile, []string{"$ZSH_CUSTOM/themes/powerlevel10k"}
 	}
 	known := false
 	for _, word := range folders {
@@ -184,9 +190,11 @@ func loadsMissing(home, text, line string, gives []string) string {
 			continue
 		}
 		known = true
-		rel, inHome := strings.CutPrefix(folder, home+"/")
-		given := inHome && slices.ContainsFunc(gives, func(g string) bool { return within([]string{g}, rel) || within([]string{rel}, g) })
-		if _, err := os.Stat(folder); err == nil || given {
+		path := filepath.Join(folder, file)
+		if _, err := os.Stat(path); err == nil {
+			return ""
+		}
+		if rel, ok := strings.CutPrefix(path, home+"/"); ok && within(gives(), rel) {
 			return ""
 		}
 	}

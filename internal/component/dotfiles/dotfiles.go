@@ -326,6 +326,11 @@ func (c *Component) Check(env *component.Env, full bool) {
 		sources, c.removableErr = removableSources(env)
 		return sources
 	})
+	gives := sync.OnceValue(func() []string {
+		// Without them, a line is at worst pointed out for no reason.
+		externals, _, _ := managedHere("--include=externals")
+		return append(externals, inv.managed...)
+	})
 	for _, f := range inv.Files {
 		target := filepath.Join(env.Home, f.Rel)
 		switch {
@@ -350,6 +355,9 @@ func (c *Component) Check(env *component.Env, full bool) {
 			if c.linkedFolder(target) {
 				folders[target] = f.Ignored
 				continue
+			}
+			if _, synced := c.record.Get(target); full && f.File && !f.Ignored && !synced && f.Status[1] != 'D' && !c.repoLinks[target] {
+				c.readUnsuited(env, target, gives)
 			}
 			if f.App != "" {
 				c.appTargets = true
@@ -387,9 +395,6 @@ func (c *Component) Check(env *component.Env, full bool) {
 				}
 				if full && !f.Ignored {
 					c.noteLink(env, f, here)
-					if _, synced := c.record.Get(target); f.File && !synced && f.Status[1] != 'D' && !c.repoLinks[target] {
-						c.readUnsuited(env, target, inv.Targets)
-					}
 				}
 				mac, repo = append(mac, here), append(repo, there)
 			}

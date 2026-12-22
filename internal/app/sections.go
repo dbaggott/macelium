@@ -389,6 +389,7 @@ func (r *Run) decideSection(sec section) ([]component.Decision, bool) {
 				r.printGroupHead(g, items)
 			} else {
 				r.printGroup(g, items)
+				r.printGroupUnsuited(items)
 			}
 			d, ok := r.askGroup(g, items)
 			if !ok {
@@ -667,7 +668,6 @@ func (r *Run) printGroup(g reconcile.Group, items []component.Item) {
 		}
 		return []string{g.Name(item)}
 	})
-	r.printGroupUnsuited(items)
 	r.printGroupLinkNote(items)
 }
 
