@@ -1,0 +1,66 @@
+package brew
+
+import (
+	"slices"
+
+	"github.com/dbaggott/macelium/internal/component"
+)
+
+// replace uninstalls each cask of removing that a cask of installing conflicts
+// with, since Homebrew won't install one beside the other, once the new cask
+// is downloaded, so a failed download leaves the old one in place. It returns
+// what is left to install and to remove, and the entries it left out of the
+// first because a step before their install failed.
+func (c *Component) replace(x component.Executor, installing, removing []component.Item) (install, remove []component.Item, failed []entryRef) {
+	remove = slices.Clone(removing)
+	var casks []string
+	if slices.ContainsFunc(removing, func(item component.Item) bool { _, ok := caskOfItem(item); return ok }) {
+		for _, item := range installing {
+			if name, ok := caskOfItem(item); ok {
+				casks = append(casks, name)
+			}
+		}
+	}
+	infos := c.describe(casks)
+	for _, name := range casks {
+		var old []component.Item
+		for _, item := range remove {
+			if removed, ok := caskOfItem(item); ok && infos[name].conflictsWith(removed) {
+				old = append(old, item)
+			}
+		}
+		if len(old) == 0 {
+			continue
+		}
+		entry := entryRef{"cask", name}
+		ok := x.LoggedStep("brew fetch --cask "+name, "brew", "fetch", "--cask", name) == 0
+		for _, item := range old {
+			if !ok {
+				break
+			}
+			ok = uninstall(x, item)
+			remove = slices.DeleteFunc(remove, func(r component.Item) bool { return r.Key == item.Key })
+		}
+		if !ok {
+			x.NotRun("install " + entry.label())
+			failed = append(failed, entry)
+		}
+	}
+	install = slices.DeleteFunc(slices.Clone(installing), func(item component.Item) bool {
+		word, name, ok := leaveEntry(item)
+		return ok && slices.ContainsFunc(failed, entryRef{word, name}.skippedAs)
+	})
+	return install, remove, failed
+}
+
+// caskOfItem returns the name of the cask whose entry item is.
+func caskOfItem(item component.Item) (string, bool) {
+	word, name, ok := itemEntry(item)
+	return name, ok && word == "cask"
+}
+
+// conflictsWith reports whether Homebrew won't install the cask while the one
+// named is installed. Either name may have its tap.
+func (c cask) conflictsWith(name string) bool {
+	return slices.ContainsFunc(c.Conflicts.Cask, func(other string) bool { return skipName(other) == skipName(name) })
+}
