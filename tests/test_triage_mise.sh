@@ -56,7 +56,7 @@ test_triage_mise_adopts_a_missing_runtime_for_all_macs_in_its_source_then_conver
   before=$(remote_commits)
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── mise ─" "── go ─" "Install 1.23  r" "Remove from state  m" "Ignore on this machine  i" "── Ready to apply" \
+  assert_order "$out" "── mise ─" "── go ─" "Install 1.23  r" "Remove from state  m" "Ignore on this Mac  i" "── Ready to apply" \
     "Remove from state" "mise: go" "Commit this and push it" "chezmoi apply" "Changes applied"
   assert_order "$STUB_LOG" "mise -C $HOME unuse --no-prune --path" \
     "chezmoi apply --force --recursive=false $(shared_config)"
@@ -161,7 +161,7 @@ test_triage_mise_converges_no_dotfile_for_an_adoption_of_files_chezmoi_does_not_
   [[ $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD) == macos.sh ]] || fail "the commit holds the wrong files"
   assert_not_contains "$STUB_LOG" "chezmoi apply"
   assert_not_contains "$out" "could not find the dotfiles"
-  assert_not_contains "$out" "Bringing this machine's dotfiles in line"
+  assert_not_contains "$out" "Bringing this Mac's dotfiles in line"
 }
 
 test_triage_mise_adopts_a_missing_runtime_for_this_mac_only_in_disable_tools_keeping_the_file() {
@@ -235,10 +235,10 @@ test_triage_mise_shows_the_requests_of_a_tool_config_local_toml_replaces() {
   replaced
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── mise ─" "node 22 not installed (asked on its own)" "── node ─" "  Current value                 not installed" \
-    "  Saved for this machine only   22   (config.local.toml)" "  Saved in state                20   (config.toml)" \
-    "Install 22, saved for this machine only  o" "Install 20, from state  r" \
-    "Remove from state  m" "Ignore on this machine  i" "Skip for now  s"
+  assert_order "$out" "── mise ─" "node 22 not installed (asked on its own)" "── node ─" "  Current value             not installed" \
+    "  Saved for this Mac only   22   (config.local.toml)" "  Saved in state            20   (config.toml)" \
+    "Install 22, saved for this Mac only  o" "Install 20, from state  r" \
+    "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s"
   assert_not_contains "$out" "Decide each"
   assert_not_contains "$out" "replacing"
   assert_installs
@@ -266,7 +266,7 @@ test_triage_mise_removes_a_replaced_tool_on_all_macs_and_its_local_request_after
   assert_installs
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
   [[ $(published_source) == $'[tools]\ngo = "1.23"' ]] || fail "the source: $(published_source)"
-  assert_order "$out" "Commit this and push it" "Removing this machine's own values: mise" "Wrote $(local_config)"
+  assert_order "$out" "Commit this and push it" "Removing this Mac's own values: mise" "Wrote $(local_config)"
   assert_local $'# mine\n[tools]\nlua = "5.1"'
 }
 
@@ -287,7 +287,7 @@ test_triage_mise_offers_no_shared_request_for_a_tool_only_config_local_toml_requ
   own_config $'[tools]\nlua = "5.1"\nnode = "22"\n'
   run_tty l y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "  Saved for this machine only   22   (config.local.toml)" \
+  assert_order "$out" "  Saved for this Mac only   22   (config.local.toml)" \
     "Install 22  o" "Remove from config.local.toml  l" "Skip for now  s"
   assert_not_contains "$out" "aved in state"
   assert_not_contains "$out" "from state"
@@ -299,11 +299,11 @@ test_triage_mise_asks_once_about_a_tool_with_several_versions() {
   several
   run_tty s o y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "In state, not on this machine (1)" "node 20 and 22 not installed (asked on its own)" "── node ─" \
-    "  Current value                 not installed" \
-    "  Saved for this machine only   20, 22   (config.local.toml)" "  Saved in state                18       (config.toml)" \
-    "Install 20 and 22, saved for this machine only  o" "Decide each  e" "Install 18, from state, replacing 20 and 22  r" \
-    "Remove from state  m" "Ignore on this machine  i" "Skip for now  s"
+  assert_order "$out" "In state, not on this Mac (1)" "node 20 and 22 not installed (asked on its own)" "── node ─" \
+    "  Current value             not installed" \
+    "  Saved for this Mac only   20, 22   (config.local.toml)" "  Saved in state            18       (config.toml)" \
+    "Install 20 and 22, saved for this Mac only  o" "Decide each  e" "Install 18, from state, replacing 20 and 22  r" \
+    "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s"
   assert_installs "node@20 node@22"
   assert_local $'[tools]\nlua = "5.1"\nnode = ["20", "22"] # local'
 }
@@ -313,7 +313,7 @@ test_triage_mise_decides_each_version() {
   run_tty s e l o y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── 1 of 2 · node 20 ─" "Install 20  o" "Remove 20 from config.local.toml  l" "Skip for now  s" "── 2 of 2 · node 22 ─" "Install 22  o" \
-    "── Ready to apply" "Install" "mise: node 22" "Remove what's saved for this machine only" "mise: node 20"
+    "── Ready to apply" "Install" "mise: node 22" "Remove what's saved for this Mac only" "mise: node 20"
   assert_local $'[tools]\nlua = "5.1"\nnode = "22" # local'
   assert_installs "node@22"
 }
@@ -343,10 +343,10 @@ test_triage_mise_follows_the_state_repo_in_place_of_several_versions() {
   printf 'node 14\n' >"$HOME/.tool-versions"
   run_tty s r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Saved for this machine only   20, 22   (config.local.toml)" "Saved for this machine only   16       (mise.toml)" \
-    "Saved in state                18       (config.toml)" "Install 18, from state, replacing 20, 22 and 16  r"
+  assert_order "$out" "Saved for this Mac only   20, 22   (config.local.toml)" "Saved for this Mac only   16       (mise.toml)" \
+    "Saved in state            18       (config.toml)" "Install 18, from state, replacing 20, 22 and 16  r"
   assert_not_contains "$out" ".tool-versions"
-  assert_order "$out" "Removing this machine's own values: mise" "Wrote $(local_config)" "mise install"
+  assert_order "$out" "Removing this Mac's own values: mise" "Wrote $(local_config)" "mise install"
   assert_installs node
   assert_local $'[tools]\nlua = "5.1"'
   [[ $(cat "$HOME/mise.toml") == $'[tools]\nlua = "5.1"' ]] || fail "mise.toml: $(cat "$HOME/mise.toml")"
@@ -358,7 +358,7 @@ test_triage_mise_says_the_state_repos_version_is_installed() {
   installed_tool node 18
   run_tty s r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Update this machine to 18, from state, replacing 20 and 22  r" "── Ready to apply" "Update this machine from state" "mise: node"
+  assert_order "$out" "Update this Mac to 18, from state, replacing 20 and 22  r" "── Ready to apply" "Update this Mac from state" "mise: node"
 }
 
 test_triage_mise_removes_the_missing_one_of_several_versions() {
@@ -367,9 +367,9 @@ test_triage_mise_removes_the_missing_one_of_several_versions() {
   installed_tool go 1.23
   run_tty l y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "node 20 not installed" "  Current value                 22" \
-    "Install 20, saved for this machine only  o" "Remove 20 from config.local.toml  l" \
-    "Install 18, from state, replacing 20 and 22  r" "Ignore on this machine, including 22  i" "Skip for now  s"
+  assert_order "$out" "node 20 not installed" "  Current value             22" \
+    "Install 20, saved for this Mac only  o" "Remove 20 from config.local.toml  l" \
+    "Install 18, from state, replacing 20 and 22  r" "Ignore on this Mac, including 22  i" "Skip for now  s"
   assert_not_contains "$out" "Remove from"
   assert_not_contains "$out" "Decide each"
   assert_local $'[tools]\nlua = "5.1"\nnode = "22" # local'
@@ -382,7 +382,7 @@ test_triage_mise_removes_one_version_of_a_list_in_the_state_repo() {
   export_author
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Install 20  r" "Remove 20 from state  m" "Ignore on this machine, including 22  i"
+  assert_order "$out" "Install 20  r" "Remove 20 from state  m" "Ignore on this Mac, including 22  i"
   [[ $(published_source) == $'[tools]\nnode = "22"' ]] || fail "the source: $(published_source)"
   assert_installs
 }
@@ -392,7 +392,7 @@ test_triage_mise_removes_a_version_from_this_macs_tool_versions() {
   printf 'node 20 22\n' >"$HOME/.tool-versions"
   run_tty s e l o y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Saved for this machine only   20, 22   (.tool-versions)" "Remove 20 from .tool-versions  l"
+  assert_order "$out" "Saved for this Mac only   20, 22   (.tool-versions)" "Remove 20 from .tool-versions  l"
   [[ $(cat "$HOME/.tool-versions") == "nodejs 22" ]] || fail ".tool-versions: $(cat "$HOME/.tool-versions")"
   assert_installs "node@22"
 }
@@ -419,8 +419,8 @@ test_triage_mise_asks_about_the_request_in_effect_and_leaves_the_other() {
   export_author
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Install 18  r" "Remove from state  m" "Ignore on this machine  i" "Skip for now  s"
-  assert_not_contains "$out" "for this machine only"
+  assert_order "$out" "Install 18  r" "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s"
+  assert_not_contains "$out" "for this Mac only"
   [[ $(published_source) == $'[tools]\nlua = "5.1"' ]] || fail "the source: $(published_source)"
   [[ $(cat "$HOME/.tool-versions") == $'node 20\nlua 5.1' ]] || fail ".tool-versions: $(cat "$HOME/.tool-versions")"
 }
@@ -431,8 +431,8 @@ test_triage_mise_offers_only_to_install_or_ignore_what_mise_cannot_edit() {
   export MISE_NODE_VERSION=20
   run_tty s s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Saved for this machine only   20   (MISE_NODE_VERSION)" "Install 20  o" "Ignore on this machine  i" "Skip for now  s" \
-    "Saved for this machine only   3.4   (.ruby-version)" "Install 3.4  o" "Ignore on this machine  i" "Skip for now  s"
+  assert_order "$out" "Saved for this Mac only   20   (MISE_NODE_VERSION)" "Install 20  o" "Ignore on this Mac  i" "Skip for now  s" \
+    "Saved for this Mac only   3.4   (.ruby-version)" "Install 3.4  o" "Ignore on this Mac  i" "Skip for now  s"
   assert_not_contains "$out" "Remove"
   assert_not_contains "$out" "from state"
 }
@@ -460,7 +460,7 @@ test_triage_mise_counts_a_file_chezmoi_only_creates_as_this_macs() {
   STUB_CHEZMOI_MANAGED+=$'.config/mise/config.local.toml\n'
   run_tty s s -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "Saved for this machine only   20, 22   (config.local.toml)"
+  assert_contains "$out" "Saved for this Mac only   20, 22   (config.local.toml)"
 }
 
 # mise trusts such a config only where it was told to, and the edited copy is in

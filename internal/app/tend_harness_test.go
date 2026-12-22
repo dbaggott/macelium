@@ -339,7 +339,7 @@ func TestTendSkips(t *testing.T) {
 			other := filepath.Join(t.TempDir(), "other")
 			gitIn(t, state, "clone", "-q", gitIn(t, state, "remote", "get-url", "origin"), other)
 			writeFile(t, filepath.Join(other, "Brewfile"), "brew \"wget\"\n")
-			commitAll(t, other, "from another machine")
+			commitAll(t, other, "from another Mac")
 			gitIn(t, other, "push", "-q")
 			gitIn(t, state, "fetch", "-q")
 		}},

@@ -85,7 +85,7 @@ test_an_ignored_entry_that_cannot_be_left_out_is_a_diff_error() {
   local_file ignored $'cask:absent\nbrew:wget\n'
   run diff
   assert_status 1
-  assert_contains "$err" "macelium can't leave out brew \"wget\", which this machine ignores: it isn't on a line of its own in Brewfile"
+  assert_contains "$err" "macelium can't leave out brew \"wget\", which this Mac ignores: it isn't on a line of its own in Brewfile"
   assert_not_contains "$err" absent
   assert_not_contains "$STUB_LOG" "brew bundle check"
 }
@@ -105,6 +105,6 @@ test_bootstrap_preflight_names_an_ignored_entry_that_cannot_be_left_out() {
   local_file ignored $'cask:x\n'
   run_tty -- "$harness" __bootstrap "$state"
   assert_status 1
-  assert_contains "$out" "macelium can't leave out cask \"x\", which this machine ignores"
+  assert_contains "$out" "macelium can't leave out cask \"x\", which this Mac ignores"
   assert_not_contains "$out" "Could not list the apps Homebrew would take over"
 }

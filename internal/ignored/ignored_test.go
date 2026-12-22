@@ -9,7 +9,11 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/machine"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 func TestAddAndRemove(t *testing.T) {
 	home := t.TempDir()
@@ -67,7 +71,7 @@ func TestALineOfAnUnknownKindIsAnError(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err := Read(home)
-		if err == nil || !strings.HasPrefix(err.Error(), "couldn't read what this machine ignores: ") || !strings.HasSuffix(err.Error(), ":2: not an item macelium can ignore: "+line) {
+		if err == nil || !strings.HasPrefix(err.Error(), "couldn't read what this Mac ignores: ") || !strings.HasSuffix(err.Error(), ":2: not an item macelium can ignore: "+line) {
 			t.Errorf("%s: %v", line, err)
 		}
 		if err := Remove(history.New(t.TempDir(), t.TempDir()), home, []string{"brew:hello"}); err == nil {

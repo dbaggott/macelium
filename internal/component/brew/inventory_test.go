@@ -10,7 +10,11 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/reconcile"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 // readsBrewfile starts a brew stub that has nothing installed, and whose brew
 // bundle list prints the names of the entries that start a line.
@@ -159,7 +163,7 @@ func TestWhatIsNotInstalledHasOneIdentityUnderEachOfItsNames(t *testing.T) {
 	componenttest.Stub(t, "brew", `
 [ "$*" = "info --formula --json=v2 --installed" ] || case "$1 $2" in
 "info --formula")
-  case "$*" in *gone/tap*) echo "looked up a tap this machine lacks" >&2; exit 1 ;; *nosuch*) echo 'Error: No available formula with the name "nosuch".' >&2; exit 1 ;; esac
+  case "$*" in *gone/tap*) echo "looked up a tap this Mac lacks" >&2; exit 1 ;; *nosuch*) echo 'Error: No available formula with the name "nosuch".' >&2; exit 1 ;; esac
   echo '{"formulae": [{"name": "wget", "full_name": "wget", "tap": "homebrew/core", "oldnames": ["oldget"]}]}'
   exit ;;
 "info --cask") echo '{"casks": [{"token": "new"}]}'; exit ;;
@@ -271,9 +275,9 @@ func allowed(t *testing.T, c *Component, id string) []string {
 
 const (
 	follow, keep, ignore = "as is/follow the repo", "as is/local, with what it has now", "as is/ignore"
-	share, shareIgnore   = "this machine's version/follow the repo", "this machine's version/ignore"
+	share, shareIgnore   = "this {machine}'s version/follow the repo", "this {machine}'s version/ignore"
 	remove, removeIgnore = "remove/follow the repo", "remove/ignore"
-	removes, takesOver   = " [removes it from this machine]", " [Homebrew takes over a copy installed by hand]"
+	removes, takesOver   = " [removes it from this {machine}]", " [Homebrew takes over a copy installed by hand]"
 )
 
 func TestWhatAnIgnoredPackageAllows(t *testing.T) {

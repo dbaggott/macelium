@@ -14,6 +14,7 @@ import (
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/syncrecord"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // droppedValue is the state repo's side of a dropped file.
@@ -57,7 +58,7 @@ func (c *Component) inspectDropped(env *component.Env, f File, full bool) (it co
 		it = component.Item{Component: name, Key: targetID(f.Rel), Noun: component.File, Target: target, LocalFile: localOf(f.Rel).shown()}
 		mac = component.Entry{ID: it.Key, Ignore: ignored.Dotfile(f.Rel)}
 	}
-	it.Kind, it.Current, it.Declared = component.Modified, "on this machine", droppedValue
+	it.Kind, it.Current, it.Declared = component.Modified, wording.Fill("on this {machine}"), droppedValue
 	it.Summary = path.Join("~", f.Rel) + " (" + droppedValue + ")"
 	it.Alone, it.Destructive, it.RestoreByDefault = true, true, !edited
 	mac.Value, mac.Changed, mac.Stays = it.Current, component.ChangedInRepo, false

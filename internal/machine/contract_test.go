@@ -7,7 +7,11 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 // withContract writes the contract file under a new home folder, holding
 // text, and returns the home folder.
@@ -38,7 +42,7 @@ func TestReadContractWithNoFileIsTheBaseContract(t *testing.T) {
 }
 
 func TestReadContractTakesCommentsAndBlankLines(t *testing.T) {
-	home := withContract(t, "# this machine's files\n\ncontract 1\n")
+	home := withContract(t, "# this Mac's files\n\ncontract 1\n")
 	if got, err := ReadContract(home); got != 1 || err != nil {
 		t.Fatalf("got %d, %v", got, err)
 	}
@@ -52,7 +56,7 @@ func TestReadContractRefusesANewerOneFirstAsAnUpgrade(t *testing.T) {
 		}
 	}
 	_, err := ReadContract(withContract(t, "contract 4\n"))
-	const want = "~/.config/macelium/contract is written to machine contract 4, and this macelium reads machine contract 3: upgrade macelium (`brew upgrade macelium`)"
+	const want = "~/.config/macelium/contract is written to Mac contract 4, and this macelium reads Mac contract 3: upgrade macelium (`brew upgrade macelium`)"
 	if err.Error() != want {
 		t.Fatalf("got %q", err)
 	}
@@ -62,7 +66,7 @@ func TestReadContractRefusesAFileThatDeclaresNoneItReads(t *testing.T) {
 	for text, want := range map[string]string{
 		"contract two\n":           "~/.config/macelium/contract: contract two: not a contract number",
 		"contract\n":               "~/.config/macelium/contract: contract : not a contract number",
-		"":                         "~/.config/macelium/contract has no `contract <n>` line naming the contract this machine's files are written to",
+		"":                         "~/.config/macelium/contract has no `contract <n>` line naming the contract this Mac's files are written to",
 		"contract 1\nextra\n":      "~/.config/macelium/contract holds more than its `contract <n>` line:\n~/.config/macelium/contract:2: extra",
 		"contract 1\ncontract 1\n": "~/.config/macelium/contract:2: contract is declared more than once",
 		"contract 1 $HOME\n":       "~/.config/macelium/contract declares its contract wrongly:\n~/.config/macelium/contract:1: contract: takes only plain words, not expansions, redirections or other shell syntax",

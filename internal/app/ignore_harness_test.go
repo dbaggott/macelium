@@ -115,7 +115,7 @@ func recordText(t *testing.T, s *Run) string {
 func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	s, out := ignoreSession(t, newApp("One"))
 	decisions, _ := choicesByKey(t, s, out, "i")
-	want := "  m) Add to state, and let Homebrew manage it\n  l) Let Homebrew manage it, on this machine only\n  i) Ignore on this machine\n  s) Skip for now\n"
+	want := "  m) Add to state, and let Homebrew manage it\n  l) Let Homebrew manage it, on this Mac only\n  i) Ignore on this Mac\n  s) Skip for now\n"
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("triage lacks %q:\n%s", want, out)
 	}
@@ -124,7 +124,7 @@ func TestIgnoringAnItemRecordsItAndLeavesItOut(t *testing.T) {
 	}
 	out.Reset()
 	s.printReady(decisions)
-	if !strings.Contains(out.String(), "  Ignore on this machine\n    brew: app One\n") {
+	if !strings.Contains(out.String(), "  Ignore on this Mac\n    brew: app One\n") {
 		t.Errorf("summary:\n%s", out)
 	}
 	if !s.carryOut(decisions) {
@@ -180,7 +180,7 @@ func TestIgnoringAGroupDecidesNothingElse(t *testing.T) {
 	alone.item.Alone = true
 	s, out := ignoreSession(t, newApp("One"), missingPackage("wget"), alone, newApp("Two"))
 	_, byKey := choicesByKey(t, s, out, "i", "r", "s")
-	for _, want := range []string{"\nApps you installed yourself (2)\n", "  i) Ignore both on this machine\n", "\nIn state, not on this machine (1)\n", "\n  1.   app Alone (asked on its own)\n"} {
+	for _, want := range []string{"\nApps you installed yourself (2)\n", "  i) Ignore both on this Mac\n", "\nIn state, not on this Mac (1)\n", "\n  1.   app Alone (asked on its own)\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("triage lacks %q:\n%s", want, out)
 		}
@@ -203,7 +203,7 @@ func TestAnUnreadableRecordFailsTheChecks(t *testing.T) {
 		t.Errorf("status %d", s.diffStatus())
 	}
 	for _, check := range s.checkTable() {
-		if check.Result != component.Error || !strings.HasPrefix(check.Detail, "couldn't read what this machine ignores: ") {
+		if check.Result != component.Error || !strings.HasPrefix(check.Detail, "couldn't read what this Mac ignores: ") {
 			t.Errorf("check %+v", check)
 		}
 	}

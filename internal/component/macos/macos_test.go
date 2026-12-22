@@ -220,7 +220,7 @@ func TestTouchIDOffersAdoptionsByWhereItIsDeclared(t *testing.T) {
 		both                        bool
 	}{
 		{"the state repo's list alone", "touch_id_sudo\n", "", "rmi", false},
-		{"this machine's list alone", "", "touch_id_sudo\n", "ol", true},
+		{"this Mac's list alone", "", "touch_id_sudo\n", "ol", true},
 		{"both lists", "touch_id_sudo\n", "touch_id_sudo\n", "ri", false},
 	} {
 		c, env := touchIDComponent(t, tc.shared)
@@ -253,7 +253,7 @@ func TestTouchIDIgnoredIsNoItemAndNoQuestion(t *testing.T) {
 func TestAdoptingTouchIDOffForThisMac(t *testing.T) {
 	for _, tc := range []struct{ name, shared, local, want, record string }{
 		{"the state repo's list alone", "touch_id_sudo\n", "setting d k int 1\n", "setting d k int 1\n", "macos:touch_id_sudo\tTouch ID for sudo\n"},
-		{"this machine's list alone", "", "touch_id_sudo\nsetting d k int 1\ntouch_id_sudo # again\n", "setting d k int 1\n", ""},
+		{"this Mac's list alone", "", "touch_id_sudo\nsetting d k int 1\ntouch_id_sudo # again\n", "setting d k int 1\n", ""},
 		{"both lists", "touch_id_sudo\n", "touch_id_sudo # mine\nsetting d k int 1\ntouch_id_sudo\n", "setting d k int 1\n", "macos:touch_id_sudo\tTouch ID for sudo\n"},
 	} {
 		c, env := touchIDComponent(t, tc.shared)

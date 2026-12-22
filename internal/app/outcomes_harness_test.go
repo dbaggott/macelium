@@ -128,7 +128,7 @@ func TestApplyCarriesOutEachOutcome(t *testing.T) {
 		wantIgnored, wantHas  string
 	}{
 		{name: "add to the repo", wget: true, brewfile: hello, outcome: reconcile.Share, wantRepo: wget, wantHas: "hello wget"},
-		{name: "keep on this machine only", wget: true, brewfile: hello, outcome: reconcile.Local, wantRepo: hello, wantLocal: "brew \"wget\"\n", wantHas: "hello wget"},
+		{name: "keep on this Mac only", wget: true, brewfile: hello, outcome: reconcile.Local, wantRepo: hello, wantLocal: "brew \"wget\"\n", wantHas: "hello wget"},
 		{name: "uninstall", wget: true, brewfile: hello, outcome: reconcile.Follow, wantRepo: hello, wantHas: "hello"},
 		{name: "install", brewfile: wget, outcome: reconcile.Follow, wantRepo: wget, wantHas: "hello wget"},
 		{name: "go back to the recorded version", brewfile: hello, local: "brew \"wget\"\n", outcome: reconcile.Recorded, wantRepo: hello, wantLocal: "brew \"wget\"\n", wantHas: "hello wget"},
@@ -203,9 +203,9 @@ func TestFollowingTheRepoClearsAnIgnoredItemsRecord(t *testing.T) {
 func TestEachOutcomeOfASettingSavedInBoth(t *testing.T) {
 	const line = "setting com.example.mac speed int "
 	for letter, tt := range map[byte]struct{ label, value, local, repo string }{
-		'o': {"Update this machine to 48, saved for this machine only", "48", line + "48\n", line + "36\n"},
-		'r': {"Update this machine to 36, from state", "36", "", line + "36\n"},
-		'l': {"Keep on this machine only", "64", line + "64\n", line + "36\n"},
+		'o': {"Update this Mac to 48, saved for this Mac only", "48", line + "48\n", line + "36\n"},
+		'r': {"Update this Mac to 36, from state", "36", "", line + "36\n"},
+		'l': {"Keep on this Mac only", "64", line + "64\n", line + "36\n"},
 		'm': {"Update state to 64", "64", "", line + "64\n"},
 	} {
 		t.Run(string(letter), func(t *testing.T) {

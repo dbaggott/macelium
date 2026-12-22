@@ -38,7 +38,7 @@ test_remove_dotfile_deletes_a_plain_files_source() {
   rm "$HOME/.dir/a/b/file"
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.dir/a/b/file · deleted on this machine" "Add to this machine  r" "Remove from state  m" "Ignore on this machine  i" "Skip for now  s" \
+  assert_order "$out" "── ~/.dir/a/b/file · deleted on this Mac" "Add to this Mac  r" "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s" \
     "── Ready to apply" "Remove from state"
   assert_deleted home/dot_dir/a/b/file
   assert_no_source dot_dir/a
@@ -81,7 +81,7 @@ test_remove_dotfile_is_not_offered_for_a_create_source() {
   rm "$HOME/.file"
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "── ~/.file · deleted on this machine"
+  assert_contains "$out" "── ~/.file · deleted on this Mac"
   assert_not_contains "$out" "Remove from state"
 }
 
@@ -93,7 +93,7 @@ test_remove_dotfile_is_not_offered_for_a_source_outside_the_checkout() {
   rm "$HOME/.file"
   [[ $(chezmoi source-path "$HOME/.file") == "$sandbox/link/home/dot_file" ]] || fail "source: $(chezmoi source-path "$HOME/.file")"
   run_tty s -- "$tool" resolve
-  assert_contains "$out" "── ~/.file · deleted on this machine"
+  assert_contains "$out" "── ~/.file · deleted on this Mac"
   assert_not_contains "$out" "Remove from state"
 }
 
@@ -150,7 +150,7 @@ test_remove_dotfile_is_not_offered_for_a_file_in_an_external() {
   [[ $(chezmoi source-path "$HOME/.ext/nest/README.md") == "$state/home/README.md" ]] || fail "source: $(chezmoi source-path "$HOME/.ext/nest/README.md")"
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "── ~/.ext/nest/README.md · deleted on this machine"
+  assert_contains "$out" "── ~/.ext/nest/README.md · deleted on this Mac"
   assert_not_contains "$out" "Remove from state"
 }
 
@@ -164,7 +164,7 @@ test_remove_dotfile_asks_about_a_deleted_folders_files_alone() {
   deleted_folder
   run_tty e m m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "In state, not on this machine (2)" "Add both to this machine  r" "Ignore both on this machine  i"
+  assert_order "$out" "In state, not on this Mac (2)" "Add both to this Mac  r" "Ignore both on this Mac  i"
   assert_not_contains "$out" "Remove both"
   assert_not_contains "$out" "chezmoi apply"
   assert_deleted home/dot_dir/one home/dot_dir/two
@@ -197,7 +197,7 @@ test_remove_dotfile_still_asks_about_a_folder_with_no_files() {
   rmdir "$HOME/.dir"
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "── ~/.dir · deleted on this machine"
+  assert_contains "$out" "── ~/.dir · deleted on this Mac"
   assert_not_contains "$out" "Remove from state"
   [[ -d $HOME/.dir ]] || fail "~/.dir is not back"
   assert_clean

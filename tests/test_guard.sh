@@ -27,8 +27,8 @@ test_guard_bootstrap_installs_both_hooks_and_diff_reports_no_drift() {
   rm -f "$(hooks_dir)/pre-commit" "$(hooks_dir)/pre-push"
   run_tty -- "$harness" __bootstrap "$state"
   assert_status 0
-  assert_order "$out" "==> Connecting this machine to state" \
-    "No changes. This machine matches the state repo."
+  assert_order "$out" "==> Connecting this Mac to state" \
+    "No changes. This Mac matches the state repo."
   local hook
   for hook in pre-commit pre-push; do
     [[ -x $(hooks_dir)/$hook ]] || fail "no $hook"
@@ -145,7 +145,7 @@ test_guard_reports_each_change_to_a_hook_and_resolve_reinstalls_it() {
       deleted) rm "$dir/pre-push" ; want="missing" answers=(y) ;;
       unmarked) sed -i '' '/^# macelium-guard v/d' "$dir/pre-push" ; want="replaced by another hook" answers=(r y) ;;
       version) sed -i '' 's/^# macelium-guard v.*/# macelium-guard v0/' "$dir/pre-push" ; want="macelium-guard v0" answers=(y) ;;
-      content) echo 'exit 0' >>"$dir/pre-push" ; want="edited on this machine" answers=(r y) ;;
+      content) echo 'exit 0' >>"$dir/pre-push" ; want="edited on this Mac" answers=(r y) ;;
       mode) chmod -x "$dir/pre-push" ; want="not executable" answers=(y) ;;
     esac
     run diff
@@ -199,7 +199,7 @@ test_guard_writes_nothing_where_core_hooks_path_is_set_globally() {
   git config --global core.hooksPath "$HOME/hooks"
   assert_guard_writes_nothing_in "$HOME/hooks" "core.hooksPath is set in git's global config"
   run_tty -- "$harness" __bootstrap "$state"
-  assert_order "$out" "==> Connecting this machine to state" "Not installed: pre-commit: missing from $HOME/hooks" "── Guard hooks ─" "(skipped)"
+  assert_order "$out" "==> Connecting this Mac to state" "Not installed: pre-commit: missing from $HOME/hooks" "── Guard hooks ─" "(skipped)"
 }
 
 test_guard_writes_nothing_where_core_hooks_path_is_inside_the_work_tree() {

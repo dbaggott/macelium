@@ -18,6 +18,7 @@ import (
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/syncrecord"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 const name = "dotfiles"
@@ -117,7 +118,7 @@ func (c *Component) Warnings() []string {
 		warnings = append(warnings, "the state repo has "+path.Join("~", rel)+", one of macelium's own files, which are never shared, so macelium never writes it to a machine. Remove it from the state repo.")
 	}
 	for _, p := range slices.Sorted(maps.Keys(c.wide)) {
-		warnings = append(warnings, fmt.Sprintf("the catalog's %s matches %d files on this machine, which slows every check and resolve. To narrow it, run `macelium config catalog remove '%s'` and add a narrower pattern.", p, c.wide[p], p))
+		warnings = append(warnings, fmt.Sprintf(wording.Fill("the catalog's %s matches %d files on this {machine}, which slows every check and resolve. To narrow it, run `macelium config catalog remove '%s'` and add a narrower pattern."), p, c.wide[p], p))
 	}
 	if n := len(c.leftOff); n > 0 {
 		shown := make([]string, n)
@@ -128,7 +129,7 @@ func (c *Component) Warnings() []string {
 		if n > 1 {
 			files = fmt.Sprintf("%d files", n)
 		}
-		warnings = append(warnings, "the state repo's .chezmoiignore keeps "+files+" off this machine: "+strings.Join(shown, ", ")+
+		warnings = append(warnings, "the state repo's .chezmoiignore keeps "+files+wording.Fill(" off this {machine}: ")+strings.Join(shown, ", ")+
 			". macelium doesn't manage .chezmoiignore. To keep a file off one machine, choose Ignore in `macelium resolve`.")
 	}
 	return warnings

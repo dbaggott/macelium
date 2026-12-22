@@ -17,7 +17,7 @@ test_hooks_run_on_first_resolve() {
   hooks_state
   run diff
   assert_status 2
-  assert_order "$out" "── To run on this machine (1)" "1.   run one (not run on this machine yet)"
+  assert_order "$out" "── To run on this Mac (1)" "1.   run one (not run on this Mac yet)"
   assert_contains "$out" "1 job to run."
 
   run_tty r y -- "$tool" resolve

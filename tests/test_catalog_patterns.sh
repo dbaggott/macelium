@@ -32,13 +32,13 @@ test_catalog_patterns_a_folder_reaches_the_other_mac_and_so_do_its_deletions() {
   zsh_files
   run config catalog add "~/.zsh/**"
   assert_status 0
-  assert_order "$out" "~/.zsh/** matches 2 files on this machine:" "  ~/.zsh/aliases.zsh" "  ~/.zsh/sub/path.zsh" "Added ~/.zsh/** to the catalog."
+  assert_order "$out" "~/.zsh/** matches 2 files on this Mac:" "  ~/.zsh/aliases.zsh" "  ~/.zsh/sub/path.zsh" "Added ~/.zsh/** to the catalog."
   [[ $(pushed_list) == "added ~/.zsh/**" ]] || fail "list: $(pushed_list)"
   [[ $(pushed_contract) == "contract 3" ]] || fail "contract: $(pushed_contract)"
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "New files ~/.zsh/** matches (2)" "~/.zsh/aliases.zsh" "~/.zsh/sub/path.zsh" "Add both to state  m" \
-    "Ignore both on this machine  i" "Decide each  e" "Skip for now  s"
+    "Ignore both on this Mac  i" "Decide each  e" "Skip for now  s"
   assert_not_contains "$out" "Ignore all"
   remote cat-file -e HEAD:home/dot_zsh/aliases.zsh || fail "the state repo lacks aliases.zsh"
   remote cat-file -e HEAD:home/dot_zsh/sub/path.zsh || fail "the state repo lacks path.zsh"
@@ -62,7 +62,7 @@ test_catalog_patterns_a_folder_reaches_the_other_mac_and_so_do_its_deletions() {
   git -C "$state" pull -q
   run_tty '' y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.zsh/sub/path.zsh · no longer in state" "❯ Remove from this machine  r"
+  assert_order "$out" "── ~/.zsh/sub/path.zsh · no longer in state" "❯ Remove from this Mac  r"
   [[ ! -e $HOME/.zsh/sub/path.zsh ]] || fail "B still has path.zsh"
   assert_file .zsh/aliases.zsh 'alias ll="ls -l"'
 
@@ -76,9 +76,9 @@ test_catalog_patterns_a_folder_reaches_the_other_mac_and_so_do_its_deletions() {
   echo 'alias la="ls -a"' >>"$HOME/.zsh/aliases.zsh"
   run_tty '' s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.zsh/aliases.zsh · no longer in state" "  Changed on this machine since it was last synced" '+alias la="ls -a"' \
-    "    Remove from this machine  r"
-  assert_not_contains "$out" "❯ Remove from this machine"
+  assert_order "$out" "── ~/.zsh/aliases.zsh · no longer in state" "  Changed on this Mac since it was last synced" '+alias la="ls -a"' \
+    "    Remove from this Mac  r"
+  assert_not_contains "$out" "❯ Remove from this Mac"
   [[ -e $HOME/.zsh/aliases.zsh ]] || fail "B lost its edited copy"
 }
 
@@ -94,7 +94,7 @@ test_catalog_patterns_an_exclusion_keeps_a_file_out() {
   assert_contains "$out" "~/.zsh/work.local.zsh"
   run config catalog add '!~/.zsh/*.local.zsh'
   assert_status 0
-  assert_order "$out" "!~/.zsh/*.local.zsh takes out 1 file on this machine:" "  ~/.zsh/work.local.zsh" "Added !~/.zsh/*.local.zsh to the catalog"
+  assert_order "$out" "!~/.zsh/*.local.zsh takes out 1 file on this Mac:" "  ~/.zsh/work.local.zsh" "Added !~/.zsh/*.local.zsh to the catalog"
   [[ $(pushed_list) == $'added ~/.zsh/**\nexcluded ~/.zsh/*.local.zsh' ]] || fail "list: $(pushed_list)"
   run diff
   assert_status 2
@@ -156,7 +156,7 @@ test_catalog_patterns_past_200_files_ask_twice() {
   local before
   before=$(remote rev-parse HEAD)
   run_tty n -- "$tool" config catalog add "~/many/*"
-  assert_contains "$out" "~/many/* matches 201 files on this machine, more than 200, so it is likely a mistake. Add it anyway?"
+  assert_contains "$out" "~/many/* matches 201 files on this Mac, more than 200, so it is likely a mistake. Add it anyway?"
   assert_not_contains "$out" "slows them"
   assert_contains "$out" "Nothing was changed."
   run_tty y n -- "$tool" config catalog add "~/many/*"
@@ -167,7 +167,7 @@ test_catalog_patterns_past_200_files_ask_twice() {
   assert_contains "$out" "Added ~/many/* to the catalog."
   [[ $(pushed_list) == "added ~/many/*" ]] || fail "list: $(pushed_list)"
   run diff
-  assert_contains "$err" "Warning: the catalog's ~/many/* matches 201 files on this machine, which slows every check and resolve."
+  assert_contains "$err" "Warning: the catalog's ~/many/* matches 201 files on this Mac, which slows every check and resolve."
   [[ $(grep -c "⚠ the catalog's ~/many/\* matches 201 files" "$err") == 1 ]] || fail "not shown once"
   [[ $(grep -c "Warning: the catalog's ~/many/\* matches 201 files" "$err") == 1 ]] || fail "not recapped once"
 }
@@ -189,7 +189,7 @@ test_catalog_patterns_a_lone_match_is_asked_its_own_question() {
   assert_status 0
   run_tty i y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "New files ~/.zsh/** matches (1)" "── ~/.zsh/aliases.zsh" "Ignore on this machine  i" "Skip for now  s"
+  assert_order "$out" "New files ~/.zsh/** matches (1)" "── ~/.zsh/aliases.zsh" "Ignore on this Mac  i" "Skip for now  s"
   assert_not_contains "$out" "Ignore all"
   assert_not_contains "$out" "Decide each"
   [[ $(cat "$(record)") == $'file:.zsh/aliases.zsh\tfile ~/.zsh/aliases.zsh' ]] || fail "ignored: $(cat "$(record)")"
@@ -218,7 +218,7 @@ test_catalog_patterns_a_recorded_pattern_ignore_holds_until_the_pattern_is_added
   # Adding the pattern again stops ignoring it.
   run config catalog add "~/.zsh/**"
   assert_status 0
-  assert_contains "$out" "Its files are no longer ignored on this machine."
+  assert_contains "$out" "Its files are no longer ignored on this Mac."
   [[ ! -s $(record) ]] || fail "ignored: $(cat "$(record)")"
   run diff
   assert_status 2
@@ -269,7 +269,7 @@ test_catalog_patterns_a_file_chezmoiignore_leaves_off_this_mac_is_a_warning() {
   home_file .foo $'mine\n'
   run diff
   assert_status 0
-  assert_contains "$err" "Warning: the state repo's .chezmoiignore keeps 1 file off this machine: ~/.foo. macelium doesn't manage .chezmoiignore. To keep a file off one machine, choose Ignore in \`macelium resolve\`."
+  assert_contains "$err" "Warning: the state repo's .chezmoiignore keeps 1 file off this Mac: ~/.foo. macelium doesn't manage .chezmoiignore. To keep a file off one machine, choose Ignore in \`macelium resolve\`."
   run_tty y -- "$tool" resolve
   assert_status 0
   assert_not_contains "$out" "── ~/.foo"
@@ -298,7 +298,7 @@ test_catalog_patterns_mac_contract2_fixture_is_read() {
   home_file .zsh/aliases.zsh $'x\n'
   run config
   assert_status 0
-  assert_contains "$out" "ignored   11 on this machine"
+  assert_contains "$out" "ignored   11 on this Mac"
   run diff
   assert_not_contains "$out" "aliases.zsh"
 }

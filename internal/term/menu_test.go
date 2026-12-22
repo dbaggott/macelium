@@ -331,18 +331,18 @@ func TestTheHintLeavesOutLettersWhenNoChoiceHasOne(t *testing.T) {
 // A mark is drawn apart from the rest of its label, on each line it is
 // wrapped onto, its color only in color.
 func TestLabelLinesDrawMarks(t *testing.T) {
-	c := Choice{Label: "Update this machine from state", Color: "\033[94m", Marks: []Mark{{Text: "this machine", Bold: true}, {Text: "state", Color: "\033[33m"}}}
-	got := c.labelLines(12, false, true)
+	c := Choice{Label: "Update this Mac from state", Color: "\033[94m", Marks: []Mark{{Text: "this Mac", Bold: true}, {Text: "state", Color: "\033[33m"}}}
+	got := c.labelLines(11, false, true)
 	want := []string{
 		"\033[94mUpdate \033[0m\033[1m\033[94mthis\033[0m",
-		"\033[1m\033[94mmachine\033[0m\033[94m from\033[0m",
+		"\033[1m\033[94mMac\033[0m\033[94m from\033[0m",
 		"\033[33mstate\033[0m",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("in color: got\n%q\nwant\n%q", got, want)
 	}
 	got = c.labelLines(80, false, false)
-	if want := "Update \033[1mthis machine\033[0m from state"; len(got) != 1 || got[0] != want {
+	if want := "Update \033[1mthis Mac\033[0m from state"; len(got) != 1 || got[0] != want {
 		t.Errorf("without color: got %q, want %q", got, want)
 	}
 }
@@ -375,8 +375,8 @@ func TestLinesWrapToTheTerminalsWidth(t *testing.T) {
 // A label's runs of spaces are drawn as one, its marks still on their
 // words.
 func TestLabelLinesKeepMarksOnTheirWordsPastExtraSpaces(t *testing.T) {
-	c := Choice{Label: "Reinstall  the hook for this machine", Marks: []Mark{{Text: "this machine", Bold: true}}}
-	if got, want := c.labelLines(80, false, false), "Reinstall the hook for \033[1mthis machine\033[0m"; len(got) != 1 || got[0] != want {
+	c := Choice{Label: "Reinstall  the hook for this Mac", Marks: []Mark{{Text: "this Mac", Bold: true}}}
+	if got, want := c.labelLines(80, false, false), "Reinstall the hook for \033[1mthis Mac\033[0m"; len(got) != 1 || got[0] != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

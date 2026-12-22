@@ -2,7 +2,7 @@
 
 `macelium-state` holds what your machines share. When one machine changes it, each of your other machines asks about the change the next time you run `resolve` there, and any machine can keep its own.
 
-`macelium resolve` walks through each section with drift (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`), and asks what you want for each item: what the state repo should say, and what this machine should do. Below, `macelium-state` stands for your state repo's name.
+`macelium resolve` walks through each section with drift (`Files`, `Homebrew`, `macOS settings`, `mise`, `Apps`, and `Guard hooks`), and asks what you want for each item: what the state repo should say, and what this machine should do. Below, `macelium-state` stands for your state repo's name, and what a Mac shows as "this Mac" is written "this machine".
 
 A section starts with how many of its items are already settled, then asks about each group of the rest apart, so one answer never decides another group:
 

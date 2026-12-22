@@ -10,7 +10,11 @@ import (
 	"github.com/dbaggott/macelium/internal/component/componenttest"
 	"github.com/dbaggott/macelium/internal/gitdiff"
 	"github.com/dbaggott/macelium/internal/syncrecord"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 // Each file's part is keyed by its path on this Mac, with its git header
 // lines left out, its sides labeled, and its lines counted.
@@ -81,13 +85,13 @@ esac`)
 	c := &Component{record: record, repo: map[string]repoState{}}
 	for _, tc := range []struct{ line, name, status string }{
 		{" M .a", "~/.a", "changed in dotstate"},
-		{"MM .same", "~/.same", "edited on this machine"},
+		{"MM .same", "~/.same", "edited on this Mac"},
 		{"MM .both", "~/.both", "edited on both sides"},
-		{"MM .unrecorded", "~/.unrecorded", "edited on this machine"},
+		{"MM .unrecorded", "~/.unrecorded", "edited on this Mac"},
 		{" A .new", "~/.new", "new in dotstate"},
 		{" D .gone", "~/.gone", "removed in dotstate"},
-		{"DA .deleted", "~/.deleted", "deleted on this machine"},
-		{"DA .changed", "~/.changed", "deleted on this machine; dotstate" + ChangedSince},
+		{"DA .deleted", "~/.deleted", "deleted on this Mac"},
+		{"DA .changed", "~/.changed", "deleted on this Mac; dotstate" + ChangedSince},
 		{" R .run.sh", "~/.run.sh", "script to run"},
 		{"MD .odd", "~/.odd", "edited since it was last synced, to be removed"},
 	} {

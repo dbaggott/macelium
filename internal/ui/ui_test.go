@@ -9,7 +9,11 @@ import (
 	"testing"
 
 	"github.com/dbaggott/macelium/internal/gitdiff"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 // styled is a Go string literal's styling: a color, or the mark of a step,
 // a rule, a gutter, a warning or something done.
@@ -54,7 +58,7 @@ func printed(print func(Printer)) string {
 func TestSidesDiffSaysWhoseLinesAreWhose(t *testing.T) {
 	f := gitdiff.Parse("diff --git a/f b/f\nold mode 100644\nnew mode 100755\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n--- a/f\n+++ b/f\n")[0]
 	got := printed(func(p Printer) { p.SidesDiff(f, "state", 0) })
-	want := "  │ old mode 100644\n  │ new mode 100755\n  │ - only on this machine   + only in state\n  │ line 1\n  │ --- a/f\n  │ +++ b/f\n"
+	want := "  │ old mode 100644\n  │ new mode 100755\n  │ - only on this Mac   + only in state\n  │ line 1\n  │ --- a/f\n  │ +++ b/f\n"
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

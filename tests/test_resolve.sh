@@ -80,11 +80,11 @@ test_resolve_shows_the_caveats_of_what_brew_bundle_installed() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "me/tap/x"\nvscode "me.ext"\n'
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n'
   export STUB_BREW_BUNDLE_OUTPUT=$'Installing hello\nInstalling x\nInstalling me.ext'
-  export STUB_BREW_CAVEATS=$'hello Add hello to your PATH.\nme/tap/x Restart your machine.'
+  export STUB_BREW_CAVEATS=$'hello Add hello to your PATH.\nme/tap/x Restart your Mac.'
   export STUB_BREW_MISSING=$'Formula hello\nCask me/tap/x\nVSCode Extension me.ext'
   run_tty r r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Installing x" "Caveats for hello:" "  Add hello to your PATH." "Caveats for x:" "  Restart your machine." "Changes applied"
+  assert_order "$out" "Installing x" "Caveats for hello:" "  Add hello to your PATH." "Caveats for x:" "  Restart your Mac." "Changes applied"
   assert_contains "$(resolve_log_path)" "Caveats for hello:"
   assert_contains "$STUB_LOG" "brew info --formula hello"
   assert_contains "$STUB_LOG" "brew info --cask me/tap/x"
@@ -222,7 +222,7 @@ test_resolve_continuing_with_only_macelium_to_upgrade_has_nothing_to_do() {
   make_outdated_self_listed
   run_tty "$down" -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_contains "$out" "No changes. This Mac matches the state repo."
   assert_not_contains "$out" "Homebrew upgrades"
   assert_not_contains "$STUB_LOG" "brew bundle --file"
 }
@@ -297,7 +297,7 @@ test_resolve_with_brew_update_failing_warns_once_and_goes_on() {
   export STUB_BREW_UPDATE_FAILS=1
   run_tty -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_contains "$out" "No changes. This Mac matches the state repo."
   local n
   n=$(grep -c "⚠ brew update failed, so the Homebrew sections are as of its last update: Error: Fetching /opt/homebrew failed!" "$out")
   ((n == 1)) || fail "shown $n times"
@@ -425,7 +425,7 @@ test_resolve_prints_the_diffs_warnings_after_the_overview_line() {
   assert_status 0
   assert_order "$out" "1 file differs" "⚠ macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile" \
     "── Files ─" "Warning: macelium reads ~/.config/macelium/Brewfile.local only with the state repo's Brewfile" "Changes applied"
-  assert_not_contains "$out" "to resolve differences between this machine"
+  assert_not_contains "$out" "to resolve differences between this Mac"
 }
 
 test_resolve_with_a_failed_check_reports_it_and_stops_before_any_section() {
@@ -449,7 +449,7 @@ test_resolve_declining_the_upgrades_still_applies_the_rest_without_upgrading() {
   run_tty r s y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "1 file differs · 2 Homebrew upgrades" "── Files ─" "── Homebrew upgrades (2)" "Casks:" "    zen" "Formulae:" "    hello" \
-    "❯ Upgrade all 2  u" "✔ Skip for now" "Update this machine from state" "    ~/.zshrc" "Go ahead?" "Changes applied"
+    "❯ Upgrade all 2  u" "✔ Skip for now" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Changes applied"
   assert_not_contains "$out" "Upgrade 2"
   assert_contains "$STUB_LOG" "chezmoi apply --force"
   assert_not_contains "$STUB_LOG" "brew bundle --file=-"
@@ -460,7 +460,7 @@ test_resolve_running_the_upgrades_lets_brew_bundle_upgrade() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED='Formula hello'
   run_tty r u y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Update this machine from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Changes applied"
+  assert_order "$out" "Update this Mac from state" "    ~/.zshrc" "Upgrade 1 Homebrew package" "Changes applied"
   assert_contains "$STUB_LOG" "brew bundle --file=-"
   assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_NO_UPGRADE"
 }
@@ -581,7 +581,7 @@ test_resolve_choosing_no_upgrade_upgrades_none() {
   export STUB_CHEZMOI_STATUS=' M .zshrc'$'\n' STUB_BREW_OUTDATED=$'Formula hello\nFormula jq'
   run_tty r e n '' y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "✔ 0 of 2 checked" "Update this machine from state" "    ~/.zshrc" "Go ahead?" "Changes applied"
+  assert_order "$out" "✔ 0 of 2 checked" "Update this Mac from state" "    ~/.zshrc" "Go ahead?" "Changes applied"
   assert_not_contains "$out" "Hold back"
   assert_not_contains "$STUB_LOG" "--dry-run"
   assert_not_contains "$STUB_LOG" "brew bundle --file=-"
@@ -679,7 +679,7 @@ test_resolve_shows_a_change_of_mode_alone() {
   export STUB_CHEZMOI_DIFF=$'diff --git a/.run b/.run\nold mode 100644\nnew mode 100755\n'
   run_tty s -- "$tool" resolve
   assert_order "$out" "── ~/.run" "  │ old mode 100644" "  │ new mode 100755" "No changes made."
-  assert_not_contains "$out" "only on this machine"
+  assert_not_contains "$out" "only on this Mac"
 }
 
 # A dotfile's line says which side changed and how, in that side's
@@ -698,9 +698,9 @@ test_resolve_shows_what_the_side_that_changed_a_file_changed() {
   export STUB_CHEZMOI_DIFF=$diff
   run_tty e d s s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "2 files differ" "── Files ─" "1.   ~/.zshrc   edited on this machine   this machine +40 −1" \
-    "2.   ~/.vimrc   changed in state         state +1 −1" \
-    "── 1 of 2 · ~/.zshrc · edited on this machine" "Changed on this machine" "line 1" "-export EDITOR=vim" "+line 26" \
+  assert_order "$out" "2 files differ" "── Files ─" "1.   ~/.zshrc   edited on this Mac   this Mac +40 −1" \
+    "2.   ~/.vimrc   changed in state     state +1 −1" \
+    "── 1 of 2 · ~/.zshrc · edited on this Mac" "Changed on this Mac" "line 1" "-export EDITOR=vim" "+line 26" \
     "… 12 more lines" "Show the whole diff  d" "+line 40" \
     "── 2 of 2 · ~/.vimrc · changed in state" "Changed in state" "-set number" "+set nonumber" "No changes made."
   assert_not_contains "$out" "+++ repo"
@@ -711,7 +711,7 @@ test_resolve_shows_what_the_side_that_changed_a_file_changed() {
   # The whole diff scrolls the choices away, so they are asked again below
   # it, with nothing more to show.
   sed -n '/+line 40/,/── 2 of 2/p' "$out" >"$sandbox/after-diff"
-  assert_contains "$sandbox/after-diff" "Update this machine from state  r"
+  assert_contains "$sandbox/after-diff" "Update this Mac from state  r"
   assert_not_contains "$sandbox/after-diff" "Show the whole diff"
   assert_not_contains "$out" "a/.zshrc"
   assert_not_contains "$out" "MM .zshrc"

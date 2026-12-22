@@ -39,7 +39,7 @@ listed_in() {
 # own read the cask or the packages nobody decided.
 assert_rest_ran() {
   assert_not_contains "$out" "==> brew bundle, the state repo's Brewfile"
-  assert_not_contains "$out" "==> brew bundle, this machine's Brewfile.local"
+  assert_not_contains "$out" "==> brew bundle, this Mac's Brewfile.local"
   assert_contains "$STUB_LOG" "brew uninstall wget"
   assert_not_contains "$out" "Warning:"
 }
@@ -60,7 +60,7 @@ test_takeover_wording_by_version() {
   run_tty s -- "$harness" resolve
   assert_status 0
   assert_order "$out" "Homebrew can't take over your copy of Example App: you have 5.2.0, Homebrew has 5.3.0." \
-    "Replace it with Homebrew's 5.3.0  r" "Keep your copy, and ignore on this machine  i" \
+    "Replace it with Homebrew's 5.3.0  r" "Keep your copy, and ignore on this Mac  i" \
     "Remove from state  m" "Skip for now  s" "No changes made."
   assert_not_contains "$out" "❯"
   example_app 5.10.0 5.2.0
@@ -83,7 +83,7 @@ test_takeover_is_left_out_of_the_bulk_choice() {
   unset STUB_BREW_UNLISTED
   run_tty r s y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "In state, not on this machine (1)" "Formula hello" "Install  r" "Cask example-app needs to be installed. (asked on its own)" "Homebrew can't take over"
+  assert_order "$out" "In state, not on this Mac (1)" "Formula hello" "Install  r" "Cask example-app needs to be installed. (asked on its own)" "Homebrew can't take over"
   assert_not_installed
 }
 
@@ -113,7 +113,7 @@ takeover_keep() {
   example_app 5.2.0 5.3.0
   run_tty u i y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "── Ready to apply" "Ignore on this machine" "brew: Cask example-app"
+  assert_order "$out" "── Ready to apply" "Ignore on this Mac" "brew: Cask example-app"
   assert_not_installed
   assert_rest_ran
   assert_not_contains "$(local_brewfile)" example-app
@@ -273,10 +273,10 @@ test_takeover_adopts_an_equal_version_without_asking() {
 test_takeover_shows_the_caveats_of_the_cask_it_adopts() {
   listed_in shared
   example_app 5.3 5.3.0,1234
-  export STUB_BREW_CAVEATS='example-app Restart your machine.' STUB_BREW_BUNDLE_OUTPUT='Installing example-app'
+  export STUB_BREW_CAVEATS='example-app Restart your Mac.' STUB_BREW_BUNDLE_OUTPUT='Installing example-app'
   run_tty s r y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "==> brew bundle, adopting the app of cask example-app" "Caveats for example-app:" "  Restart your machine."
+  assert_order "$out" "==> brew bundle, adopting the app of cask example-app" "Caveats for example-app:" "  Restart your Mac."
 }
 
 # Takes the answers after the go-ahead, for an adoption Homebrew refuses with
@@ -305,7 +305,7 @@ test_takeover_refused_then_kept() {
   takeover_refused i
   assert_status 0
   assert_cask_ignored
-  assert_contains "$out" "Written on this machine only: $(record)"
+  assert_contains "$out" "Written on this Mac only: $(record)"
   assert_not_contains "$STUB_LOG" "--force"
 }
 
@@ -317,12 +317,12 @@ test_takeover_refused_then_kept_local() {
 }
 
 test_takeover_refused_then_skipped() {
-  export STUB_BREW_CAVEATS='example-app Restart your machine.'
+  export STUB_BREW_CAVEATS='example-app Restart your Mac.'
   takeover_refused s
   assert_status 0
   assert_not_contains "$STUB_LOG" "--force"
   assert_not_contains "$STUB_LOG" "brew info --cask example-app"
-  assert_not_contains "$out" "Restart your machine."
+  assert_not_contains "$out" "Restart your Mac."
 }
 
 test_takeover_adoption_that_fails_otherwise_asks_nothing_and_exits_1() {
@@ -387,7 +387,7 @@ takeover_provided() {
 
 test_takeover_provided_ignore() {
   takeover_provided shared 5.3.0 i y
-  assert_order "$out" "already provides" "Ignore on this machine  i" "Remove from state  m" "Skip for now  s"
+  assert_order "$out" "already provides" "Ignore on this Mac  i" "Remove from state  m" "Skip for now  s"
   assert_cask_ignored
 }
 
@@ -406,7 +406,7 @@ test_takeover_provided_local() {
 
 test_takeover_provided_both() {
   takeover_provided both 5.4.0 i y
-  assert_contains "$out" "Ignore on this machine  i"
+  assert_contains "$out" "Ignore on this Mac  i"
   assert_cask_ignored
   assert_not_contains "$(local_brewfile)" example-app
 }
@@ -486,8 +486,8 @@ test_a_cask_homebrew_cannot_describe_is_held_back_beside_an_ignored_app() {
   printf 'app:com.example.app\tExample App\n' >"$(record)"
   run_tty r s y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "unknown can't be installed yet: Homebrew can't describe it, so it could take over an app this machine ignores, such as Example App." \
-    "Ignore on this machine  i" "Remove from state  m" "Skip for now  s" "── Ready to apply"
+  assert_order "$out" "unknown can't be installed yet: Homebrew can't describe it, so it could take over an app this Mac ignores, such as Example App." \
+    "Ignore on this Mac  i" "Remove from state  m" "Skip for now  s" "── Ready to apply"
   assert_contains "$STUB_LOG" "bundle brew tree"
   assert_contains "$STUB_LOG" "skips casks: unknown;"
   assert_not_contains "$STUB_LOG" "bundle cask unknown"
@@ -508,7 +508,7 @@ test_a_cask_homebrew_cannot_describe_is_held_back_beside_an_app_ignored_in_the_s
   run_tty r i y -- "$tool" resolve
   assert_status 0
   assert_app_recorded
-  assert_contains "$out" "unknown was not installed: Homebrew can't describe it, so it could take over an app this machine ignores, such as Example App."
+  assert_contains "$out" "unknown was not installed: Homebrew can't describe it, so it could take over an app this Mac ignores, such as Example App."
   assert_contains "$STUB_LOG" "bundle brew tree"
   assert_contains "$STUB_LOG" "skips casks: example-app unknown;"
   assert_not_contains "$STUB_LOG" "bundle cask unknown"
@@ -549,7 +549,7 @@ test_takeover_refused_offers_no_removal_and_stops_when_the_ignore_cannot_be_reco
     # shellcheck disable=SC2086 # the command and its argument
     run_tty u r r y --after "it may be a different version." i -- "$harness" $run
     assert_status 1
-    assert_order "$out" "it may be a different version." "Replace it with Homebrew's version  r" "Keep your copy, and ignore on this machine  i" \
+    assert_order "$out" "it may be a different version." "Replace it with Homebrew's version  r" "Keep your copy, and ignore on this Mac  i" \
       "Skip for now  s" "stopped: couldn't write ~/.config/macelium/ignored" "permission denied" "── Not run (2)" \
       "brew: formula wget" "brew: Cask example-app needs to be installed" "Run \`macelium resolve\` again once that's fixed."
     assert_not_contains "$out" "Remove from"

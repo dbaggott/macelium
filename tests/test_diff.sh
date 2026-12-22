@@ -62,8 +62,8 @@ test_diff_on_a_terminal_shows_the_spinner_then_the_diff() {
   assert_status 0
   local raw
   raw=$(cat "$out")
-  [[ $raw == *' Comparing this machine with the state repo'* ]] || fail "no spinner while comparing"
-  [[ $raw == *$'\r\033[K'*'No changes. This machine matches the state repo.'* ]] || fail "the spinner's line was not cleared before the diff"
+  [[ $raw == *' Comparing this Mac with the state repo'* ]] || fail "no spinner while comparing"
+  [[ $raw == *$'\r\033[K'*'No changes. This Mac matches the state repo.'* ]] || fail "the spinner's line was not cleared before the diff"
 }
 
 test_with_spinner_cuts_its_line_to_the_terminal_width_and_turns_in_place() {
@@ -141,7 +141,7 @@ test_diff_for_a_newer_local_contract_offers_only_the_upgrade() {
   run_tty "$down" -- "$tool" diff
   assert_status 3
   assert_order "$out" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "✔ Exit" \
-    "Stopped before comparing this machine with the state repo."
+    "Stopped before comparing this Mac with the state repo."
   assert_not_contains "$out" "Proceed without upgrading"
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_compared_nothing
@@ -160,7 +160,7 @@ test_diff_exiting_at_a_newer_pulled_contract_exits_1() {
   run_tty "$down" --after "is written to contract 4" "$down" -- "$tool" diff
   assert_status 1
   assert_order "$out" "✔ Proceed without upgrading" "is written to contract 4" "✔ Exit" \
-    "Stopped before comparing this machine with the state repo."
+    "Stopped before comparing this Mac with the state repo."
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_compared_nothing
 }
@@ -180,7 +180,7 @@ test_diff_exiting_at_the_self_upgrade_compares_nothing_and_did_not_start() {
   make_outdated_self_listed
   run_tty "$down$down" -- "$tool" diff
   assert_status 3
-  assert_order "$out" "✔ Exit" "Stopped before comparing this machine with the state repo."
+  assert_order "$out" "✔ Exit" "Stopped before comparing this Mac with the state repo."
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_compared_nothing
 }
@@ -287,7 +287,7 @@ test_diff_lists_the_upgrades_once_after_the_sections_and_names_each_silent_entry
   assert_order "$out" "── macOS settings ─" "── Installed without asking (1) " "1.   pre-push hook   missing" \
     "── Homebrew upgrades (1) " "Formulae:" "hello" \
     "2 files differ · 1 Homebrew item differs · 2 macOS settings differ · 1 guard hook needs installing · 1 Homebrew upgrade."
-  [[ $(tail -n 1 "$out") == "Run \`macelium resolve\` to resolve differences between this machine and your state repo." ]] ||
+  [[ $(tail -n 1 "$out") == "Run \`macelium resolve\` to resolve differences between this Mac and your state repo." ]] ||
     fail "the last line is: $(tail -n 1 "$out")"
   local n
   n=$(grep -c "Homebrew upgrades" "$out")

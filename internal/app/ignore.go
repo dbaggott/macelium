@@ -7,6 +7,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/mise"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // ignoredWord is config's command that shows and changes what this Mac
@@ -40,7 +41,7 @@ func (r *Run) ignoredEntries() ([]ignoredEntry, error) {
 	}
 	tools, err := mise.Disabled(r.home)
 	if err != nil {
-		r.warn("could not list the mise tools this machine ignores: " + err.Error())
+		r.warn(wording.Fill("could not list the mise tools this {machine} ignores: ") + err.Error())
 	}
 	var entries []ignoredEntry
 	for _, rec := range recorded {
@@ -64,7 +65,7 @@ func (r *Run) configIgnored() int {
 	}
 	r.printWarnings()
 	if len(entries) == 0 {
-		r.println("Nothing is ignored on this machine.")
+		r.println(wording.Fill("Nothing is ignored on this {machine}."))
 		return 0
 	}
 	names := make([]string, len(entries))
@@ -75,7 +76,7 @@ func (r *Run) configIgnored() int {
 		r.println(strings.Join(names, "\n"))
 		return 0
 	}
-	checked, ok := r.checkOrStop(term.Checklist{Question: "Checked: ignored on this machine. Unchecked: shown again.", Items: names})
+	checked, ok := r.checkOrStop(term.Checklist{Question: wording.Fill("Checked: ignored on this {machine}. Unchecked: shown again."), Items: names})
 	if !ok {
 		return 1
 	}

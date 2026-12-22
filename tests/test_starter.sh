@@ -44,8 +44,8 @@ test_starter_commit_holds_only_what_macelium_needs_and_names_this_mac() {
   assert_status 0
   assert_order "$out" "Your git name and email, for macelium's commits and the git config your machines share." \
     "No secrets detected in the staged changes." "==> Pushing $repo to $url" "✔ $url is ready." \
-    "Next, choose what goes in it. Nothing on this machine changes until you say go ahead," "and everything is scanned for secrets before it's committed." \
-    "==> Setting up this machine from $repo"
+    "Next, choose what goes in it. Nothing on this Mac changes until you say go ahead," "and everything is scanned for secrets before it's committed." \
+    "==> Setting up this Mac from $repo"
   assert_not_contains "$out" "Commit this and push it"
   [[ $(git --git-dir="$sandbox/new.git" ls-tree -r --name-only HEAD) == "$starter_files" ]] || fail "pushed: $(git --git-dir="$sandbox/new.git" ls-tree -r --name-only HEAD)"
   [[ $(git --git-dir="$sandbox/new.git" log --format='%(trailers:key=Macelium-Mac,valueonly,separator=)') == "Ann's Mac" ]] ||
@@ -82,7 +82,7 @@ test_starter_a_run_ended_before_the_push_is_picked_up_with_no_review() {
     rm -f "$sandbox/new.git/hooks/pre-receive"
     run_tty "$down" "$url" -- macelium-setup
     assert_status 0
-    assert_order "$out" "Found a state repo not pushed yet at $repo." "✔ $repo already holds the new state repo" "==> Setting up this machine from $repo"
+    assert_order "$out" "Found a state repo not pushed yet at $repo." "✔ $repo already holds the new state repo" "==> Setting up this Mac from $repo"
     assert_not_contains "$out" "Git name"
     assert_not_contains "$out" "Commit this and push it"
     [[ $(git --git-dir="$sandbox/new.git" ls-tree -r --name-only HEAD) == "$starter_files" ]] || fail "pushed after the $ended: $(git --git-dir="$sandbox/new.git" ls-tree -r --name-only HEAD)"
@@ -119,7 +119,7 @@ test_starter_goes_into_an_empty_repo_named_as_an_argument_and_is_picked_up_there
   assert_status 0
   assert_contains "$out" "✔ $repo already holds the new state repo"
   [[ $(git --git-dir="$sandbox/new.git" ls-tree -r --name-only HEAD) == "$starter_files" ]] || fail "pushed: $(git --git-dir="$sandbox/new.git" ls-tree -r --name-only HEAD)"
-  assert_contains "$STUB_LOG" "Setting up this machine from $repo tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $repo tty=yes"
 }
 
 test_starter_refuses_a_clone_made_while_the_repo_was_empty_once_it_is_not() {

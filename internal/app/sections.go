@@ -17,6 +17,7 @@ import (
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // resolve goes through what differs a section at a time, one per component with
@@ -292,7 +293,7 @@ func (s *Session) sidesPhrase(sides dotfiles.Sides) string {
 func (s *Session) sidePhrase(mac bool, d gitdiff.File) string {
 	side, sgr := s.shownRepoName(), ui.Repo
 	if mac {
-		side, sgr = "this machine", ui.Mac
+		side, sgr = wording.Fill("this {machine}"), ui.Mac
 	}
 	return s.ui().Paint(fmt.Sprintf("%s +%d −%d", side, d.Added, d.Removed), sgr)
 }
@@ -641,7 +642,7 @@ func (s *Session) printSectionHead(sec section) {
 	for _, t := range []struct {
 		as    component.Treatment
 		words string
-	}{{component.AsShared, "shared"}, {component.AsLocal, "on this machine only"}, {component.AsIgnored, "ignored"}} {
+	}{{component.AsShared, "shared"}, {component.AsLocal, wording.Fill("on this {machine} only")}, {component.AsIgnored, "ignored"}} {
 		if n := counts[t.as]; n > 0 {
 			parts = append(parts, strconv.Itoa(n)+" "+t.words)
 		}
@@ -780,13 +781,13 @@ func (s *Session) choice(label string, key byte) term.Choice {
 	}
 	switch key {
 	case 'r', 'o', 'i':
-		bold("this machine")
+		bold(wording.Fill("this {machine}"))
 	case 'm', 'a', 'b':
 		bold(s.stateRepoName())
 	case reconcile.Changed:
-		bold(s.stateRepoName(), "this machine")
+		bold(s.stateRepoName(), wording.Fill("this {machine}"))
 	case 'l':
-		bold("Brewfile.local", "macos.local.sh", "config.local.toml", "this machine only")
+		bold("Brewfile.local", "macos.local.sh", "config.local.toml", wording.Fill("this {machine} only"))
 		bold(dotfiles.LocalFiles()...)
 	}
 	c.Marks = append(c.Marks, term.Mark{Text: ui.WarnSign, Bold: true, Color: ui.Mac})
@@ -817,7 +818,7 @@ func (s *Session) printSides(sides dotfiles.Sides, limit int) bool {
 func (s *Session) printSide(mac bool, change gitdiff.File, limit int) bool {
 	heading, sgr := "Changed in "+s.stateRepoName(), ui.Repo
 	if mac {
-		heading, sgr = "Changed on this machine", ui.Mac
+		heading, sgr = wording.Fill("Changed on this {machine}"), ui.Mac
 	}
 	p := s.ui()
 	s.println("  " + p.Paint(heading, ui.Bold+sgr))
@@ -1255,7 +1256,7 @@ func packageKindLabel(kind string) string {
 
 // groupLabel is a heading of the go-ahead summary as it and the log name it.
 func (s *Session) groupLabel(g string) string {
-	return strings.ReplaceAll(g, "{repo}", s.shownRepoName())
+	return strings.ReplaceAll(wording.Fill(wording.Phrase(g)), "{repo}", s.shownRepoName())
 }
 
 // printReady prints the go-ahead summary: each group as a heading, with
@@ -1418,7 +1419,7 @@ func (s *Session) loses(d component.Decision) string {
 	if c == nil || !slices.Contains(c.Costs(d.Outcome.Repo, d.Outcome.Mac), component.CostMacEdits) || c.Mac.Changed != component.ChangedBoth {
 		return ""
 	}
-	return string(component.CostMacEdits)
+	return wording.Fill(wording.Phrase(component.CostMacEdits))
 }
 
 // grouped returns each of the go-ahead summary's headings with its decisions.

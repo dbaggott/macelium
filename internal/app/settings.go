@@ -12,6 +12,7 @@ import (
 	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/localconfig"
 	"github.com/dbaggott/macelium/internal/ui"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 const historyDaysKey = "history-days"
@@ -221,7 +222,7 @@ func (r *Run) changeInStateRepo(key, value string) int {
 			instead = "the default " + l.builtIn
 		}
 		if l.thisMac != cmp.Or(l.stateRepo, l.builtIn) {
-			r.println("\n" + r.ui().Paint("This machine's "+l.thisMac+" is in effect. To use "+instead+", run `macelium config unset "+key+"`.", ui.Dim))
+			r.println("\n" + r.ui().Paint(wording.Fill("This {machine}'s ")+l.thisMac+" is in effect. To use "+instead+", run `macelium config unset "+key+"`.", ui.Dim))
 		}
 	}
 	for _, b := range f.Bad {

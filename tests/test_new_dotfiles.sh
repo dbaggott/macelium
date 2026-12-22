@@ -78,15 +78,15 @@ test_new_dotfiles_each_file_is_skipped_then_added_then_clean() {
   assert_contains "$out" "~/.gitconfig · Not in state"
   assert_contains "$out" "name = My Name"
   assert_contains "$out" "  Adding it puts a section at the end that loads ~/.gitconfig.local, for anything"
-  assert_contains "$out" "  that belongs only on this machine."
-  assert_contains "$out" "Your git name and email on this machine stay as they are, in ~/.gitconfig.local."
+  assert_contains "$out" "  that belongs only on this Mac."
+  assert_contains "$out" "Your git name and email on this Mac stay as they are, in ~/.gitconfig.local."
   assert_contains "$out" "~/.config/mise/config.toml · Not in state"
   assert_contains "$out" "│ [tools]"
   assert_contains "$out" "~/.zshrc · Not in state"
   assert_contains "$out" '│ alias ll="ls -l"'
   assert_contains "$out" "  Adding it puts a line at the end that loads ~/.zshrc.local, for anything"
   assert_contains "$out" "Add to state  m"
-  assert_contains "$out" "Ignore on this machine  i"
+  assert_contains "$out" "Ignore on this Mac  i"
   assert_contains "$out" "Skip for now  s"
   assert_contains "$out" "No changes made."
   assert_not_contains "$out" "is public"
@@ -172,7 +172,7 @@ test_new_dotfiles_moves_secret_lines_out_of_the_repo() {
   run_tty m y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "  ⚠ These 3 lines look like secrets:" "      export GITHUB_TOKEN=…" "      export DB_PASSWORD=…" "      export DB=…" \
-    "Add to state, with those lines moved to ~/.zshrc.local, which is never" "Add to state, including those lines  a" "Ignore on this machine  i"
+    "Add to state, with those lines moved to ~/.zshrc.local, which is never" "Add to state, including those lines  a" "Ignore on this Mac  i"
   [[ $(cat "$HOME/.zshrc.local") == "mine=1"$'\n'"$(sed -n 2,4p "$sandbox/before")" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   assert_mode "$HOME/.zshrc.local" 600
   assert_not_contains "$HOME/.zshrc" hunter2
@@ -281,7 +281,7 @@ test_new_dotfiles_refuses_to_add_a_gitconfig_whose_identity_would_change() {
   home_file .gitconfig-work $'[user]\n\temail = me@work.example.com\n[include]\n\tpath = ~/.gitconfig.local\n'
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Adding it would change your git name or email on this machine." "Ignore on this machine  i"
+  assert_order "$out" "Adding it would change your git name or email on this Mac." "Ignore on this Mac  i"
   assert_not_contains "$out" "Add to state"
   assert_not_contains "$out" "stay as they are"
 }
@@ -390,8 +390,8 @@ stopped_early() {
     run_tty r r y -- "$tool" resolve
   fi
   assert_status 0
-  assert_contains "$out" "  Updating this machine moves 2 lines that look like secrets to ~/.zshrc.local first."
-  assert_contains "$out" "  Your git name and email on this machine stay as they are, in ~/.gitconfig.local."
+  assert_contains "$out" "  Updating this Mac moves 2 lines that look like secrets to ~/.zshrc.local first."
+  assert_contains "$out" "  Your git name and email on this Mac stay as they are, in ~/.gitconfig.local."
   [[ $(cat "$HOME/.zshrc.local") == "export GITHUB_TOKEN=$token"$'\n'"export DB_PASSWORD='hunter2'" ]] || fail ".zshrc.local: $(cat "$HOME/.zshrc.local")"
   assert_mode "$HOME/.zshrc.local" 600
   assert_not_contains "$HOME/.zshrc" hunter2
@@ -406,7 +406,7 @@ test_new_dotfiles_keep_what_was_to_move_when_the_run_dies_after_the_push() { sto
 
 # A dropped .zshrc edited here, whose adding back is committed and not pushed,
 # keeps its sync record entry (259-D1): once pushed, it is edited on both
-# sides, and its line goes only on an explicit "Update this machine".
+# sides, and its line goes only on an explicit "Update this Mac".
 test_new_dotfiles_a_file_added_back_and_pushed_later_is_edited_on_both_sides() {
   new_mac home/dot_zshrc $'a=1\n'
   chezmoi apply
@@ -455,8 +455,8 @@ test_new_dotfiles_warns_of_lines_the_repos_version_would_lose() {
   new_mac home/dot_zshrc $'theirs=1\n'
   home_file .zshrc $'if true; then\n  export DB_PASSWORD=hunter2\nfi\n'
   run_tty s -- "$tool" resolve
-  assert_order "$out" "⚠ Updating this machine loses 1 line that looks like a secret and can't be moved safely:" "      export DB_PASSWORD=…" \
-    "Update this machine from state  r" "Update state from this machine, including that line  a" "Ignore on this machine  i" "Skip for now  s"
+  assert_order "$out" "⚠ Updating this Mac loses 1 line that looks like a secret and can't be moved safely:" "      export DB_PASSWORD=…" \
+    "Update this Mac from state  r" "Update state from this Mac, including that line  a" "Ignore on this Mac  i" "Skip for now  s"
 }
 
 test_new_dotfiles_a_declined_commit_leaves_no_source_behind() {
@@ -526,7 +526,7 @@ test_new_dotfiles_adds_a_file_with_the_final_newlines_it_has() {
     cp "$HOME/.config/mise/config.toml" "$sandbox/before"
     run_tty m y y -- "$tool" resolve
     assert_status 0
-    cmp "$HOME/.config/mise/config.toml" "$sandbox/before" || fail "this machine's file changed"
+    cmp "$HOME/.config/mise/config.toml" "$sandbox/before" || fail "this Mac's file changed"
     cmp <(in_repo home/dot_config/mise/config.toml) "$sandbox/before" || fail "the state repo's file differs"
     assert_clean
     git -C "$state" rm -rq home/dot_config
@@ -539,7 +539,7 @@ test_new_dotfiles_refuses_to_add_a_file_of_only_blank_space() {
   new_mac
   home_file .config/mise/config.toml $'\n'
   run_tty s -- "$tool" resolve
-  assert_order "$out" "macelium can't add this file. It holds only blank space, which chezmoi doesn't keep." "Ignore on this machine  i" "Skip for now  s"
+  assert_order "$out" "macelium can't add this file. It holds only blank space, which chezmoi doesn't keep." "Ignore on this Mac  i" "Skip for now  s"
   assert_not_contains "$out" "Add to state"
 }
 
@@ -649,7 +649,7 @@ test_new_dotfiles_names_a_startup_files_own_local_file() {
   new_mac
   home_file .zprofile $'a=1\n'
   run_tty s -- "$tool" resolve
-  assert_order "$out" "  Adding it puts a line at the end that loads ~/.zprofile.local, for anything" "  that belongs only on this machine."
+  assert_order "$out" "  Adding it puts a line at the end that loads ~/.zprofile.local, for anything" "  that belongs only on this Mac."
 }
 
 test_new_dotfiles_a_startup_file_with_no_local_file_can_be_sourced_under_set_e() {
@@ -674,4 +674,28 @@ test_new_dotfiles_leaves_out_what_is_in_a_symlink_or_an_external_of_the_repos() 
   chezmoi apply
   [[ -f $HOME/.vim/vimrc && -f $HOME/.config/ghostty/config ]] || fail "chezmoi apply did not write them"
   assert_clean
+}
+
+# {machine} is where macelium's own text takes its word for the computer.
+test_new_dotfiles_keeps_the_users_text_that_looks_like_a_placeholder() {
+  new_mac 'home/dot_{machine}' $'on this {machine}\n'
+  export MACELIUM_HARNESS_OS=linux
+  run_tty r y -- "$tool" resolve
+  assert_order "$out" '~/.{machine}' "on this {machine}" "Add to this machine  r"
+  [[ $(cat "$HOME/.{machine}") == "on this {machine}" ]] || fail "wrote: $(cat "$HOME/.{machine}")"
+  run diff
+  assert_contains "$out" "No changes. This machine matches the state repo."
+}
+
+test_new_dotfiles_names_the_computer_by_its_os() {
+  new_mac home/dot_zshrc $'x\n'
+  local os
+  for os in darwin:Mac linux:machine; do
+    export MACELIUM_HARNESS_OS=${os%:*}
+    run diff
+    assert_contains "$out" "In state, not on this ${os#*:} (1)"
+    run help
+    assert_contains "$out" "connect this ${os#*:} to it"
+    assert_not_contains "$out" "{machine}"
+  done
 }

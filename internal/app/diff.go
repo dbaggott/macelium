@@ -9,6 +9,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/machine"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // checkTable returns each check that ran, in the order diff prints them:
@@ -82,7 +83,7 @@ func (s *Session) printFailedCheck(c *component.Check) {
 }
 
 // noChangesLine is the line for a diff with nothing to change.
-const noChangesLine = "No changes. This machine matches the state repo."
+const noChangesLine wording.Phrase = "No changes. This {machine} matches the state repo."
 
 // printDiff prints Compare's result: the components' own sections, then
 // resolve's lists of what differs, without its questions: each section's,
@@ -119,7 +120,7 @@ func (r *Run) printDiff() {
 	r.println()
 	r.println(r.overviewLine(d))
 	if d.failed == nil && r.overviewOf(d) != "" {
-		r.println("\nRun `macelium resolve` to resolve differences between this machine and your " + r.stateRepoName() + " repo.")
+		r.println(wording.Fill("\nRun `macelium resolve` to resolve differences between this {machine} and your ") + r.stateRepoName() + " repo.")
 	}
 }
 
@@ -129,17 +130,17 @@ func (r *Run) notification() (title, message string) {
 	const notSetUp, checkFailed = "Macelium isn't set up", "Macelium check failed"
 	switch {
 	case errors.As(r.machineRefusal, new(machine.NewerContractError)):
-		return "Macelium needs an upgrade", "This machine's macelium files need a newer macelium. Run `macelium resolve` to upgrade."
+		return "Macelium needs an upgrade", wording.Fill("This {machine}'s macelium files need a newer macelium. Run `macelium resolve` to upgrade.")
 	case r.machineRefusal != nil:
 		return checkFailed, "~/.config/macelium/contract has an error. Run `macelium diff` to see it."
 	case r.newerContract:
 		return "Macelium needs an upgrade", "The state repo needs a newer macelium. Run `macelium resolve` to upgrade."
 	case r.missingManifest:
-		return notSetUp, "This machine's chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
+		return notSetUp, wording.Fill("This {machine}'s chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks.")
 	case r.manifestFailed:
 		return checkFailed, "The state repo's macelium.conf has an error. Run `macelium diff` to see it."
 	case r.neverSetUp():
-		return notSetUp, "No state repo on this machine. Run `macelium setup`, or `brew services stop macelium` to stop these checks."
+		return notSetUp, wording.Fill("No state repo on this {machine}. Run `macelium setup`, or `brew services stop macelium` to stop these checks.")
 	case r.repo == "" && r.lookupCause == checkoutGone:
 		return "Macelium can't find its state repo", "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
 	case r.repo == "":
@@ -156,7 +157,7 @@ func (r *Run) notification() (title, message string) {
 		return checkFailed, r.couldNotCheck() + " Run `macelium diff`, or see ~/Library/Logs/macelium/drift.log."
 	default:
 		secs, jobs, silent := sections(r.differences.items)
-		return "This machine has drifted from " + r.stateRepoName(), r.overview(secs, jobs, silent, 0) + "\nRun `macelium resolve`"
+		return wording.Fill("This {machine} has drifted from ") + r.stateRepoName(), r.overview(secs, jobs, silent, 0) + "\nRun `macelium resolve`"
 	}
 }
 
@@ -316,7 +317,7 @@ func ansiQuote(s string) string {
 func (s *Session) Diff() int {
 	r := s.newRun()
 	r.argv = []string{"diff"}
-	r.atExit = exitEnding{1, "Stopped before comparing this machine with the state repo."}
+	r.atExit = exitEnding{1, wording.Fill("Stopped before comparing this {machine} with the state repo.")}
 	r.watched = true
 	r.diffPreFlight()
 	r.connect(readOnlyConnection)
@@ -406,7 +407,7 @@ func (r *Run) scheduledPreFlight(started time.Time, now bool) {
 // instead.
 func (r *Run) notDueLine() string {
 	return "No check is due: the last ran at " + r.lastCheck().Local().Format("15:04 on Jan 2") +
-		". Run `macelium scheduled-check --now` to check now, or `macelium diff` to see how this machine differs."
+		wording.Fill(". Run `macelium scheduled-check --now` to check now, or `macelium diff` to see how this {machine} differs.")
 }
 
 // finishScheduledCheck is the scheduled check's Finish: the record of when

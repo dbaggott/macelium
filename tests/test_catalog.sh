@@ -86,7 +86,7 @@ test_catalog_lists_the_default_files_then_the_users_then_the_catalog() {
   assert_order "$out" "Default:" "  Bash                 ~/.bashrc, ~/.bash_profile" "  Ghostty   " "Added by you:" "  ~/bin/backup.sh" "The catalog above"
   run config
   assert_status 0
-  assert_contains "$out" $'What macelium tracks\n  catalog   1 added in state\n  ignored   0 on this machine\n\n  Show or change   macelium config catalog|ignored\n'
+  assert_contains "$out" $'What macelium tracks\n  catalog   1 added in state\n  ignored   0 on this Mac\n\n  Show or change   macelium config catalog|ignored\n'
 
 }
 
@@ -132,7 +132,7 @@ test_catalog_takes_a_path_however_it_is_given_as_one_entry() {
 test_catalog_add_says_what_the_file_is_here_and_in_the_state_repo() {
   catalog_mac home/dot_shared $'x\n'
   run config catalog add "~/.absent"
-  assert_says "Added ~/.absent to the catalog. The file isn't on this machine."
+  assert_says "Added ~/.absent to the catalog. The file isn't on this Mac."
   run config catalog add "~/.shared"
   assert_says "Added ~/.shared to the catalog. state already has the file."
   run config catalog remove "~/.shared"
@@ -141,7 +141,7 @@ test_catalog_add_says_what_the_file_is_here_and_in_the_state_repo() {
   assert_diff_is_clean
   echo edited >"$HOME/.shared"
   run diff
-  assert_contains "$out" "edited on this machine"
+  assert_contains "$out" "edited on this Mac"
   assert_not_contains "$out" "no longer in"
 }
 
@@ -154,7 +154,7 @@ test_catalog_add_says_when_the_state_repo_is_public() {
   ignore .absent
   run config catalog add "~/.absent"
   assert_status 0
-  [[ $(head -n 3 "$out") == $'Added ~/.absent to the catalog. The file isn\'t on this machine.\nIt is no longer ignored on this machine.\nstate is public: anyone can read this path.' && ! -s $err ]] ||
+  [[ $(head -n 3 "$out") == $'Added ~/.absent to the catalog. The file isn\'t on this Mac.\nIt is no longer ignored on this Mac.\nstate is public: anyone can read this path.' && ! -s $err ]] ||
     fail "it does not say so"
   # The ignored list's.
   assert_contains "$out" '(Run `macelium history` to see or recover replaced files.)'
@@ -168,10 +168,10 @@ test_catalog_refusals_change_nothing() {
   assert_refuses "~/link is a folder." add "~/link"
   assert_refuses "/etc/hosts is outside your home folder." add /etc/hosts
   assert_refuses "$sandbox/x is outside your home folder." add "~/../x"
-  assert_refuses "~/.zshrc.local is for this machine only, so it can't be added." add "~/.zshrc.local"
+  assert_refuses "~/.zshrc.local is for this Mac only, so it can't be added." add "~/.zshrc.local"
   assert_refuses "chezmoi can't manage its own config, ~/.config/chezmoi/chezmoi.toml." add "~/.config/chezmoi/chezmoi.toml"
   assert_refuses '"~/a\nb" can'"'"'t be added: its path has a tab, a line break, or a space at its start or end.' add "~/a"$'\n'b
-  assert_refuses '~/.zshrc is a default file, so it can'"'"'t be removed. To ignore it on this machine, run `macelium resolve`.' remove "~/.zshrc"
+  assert_refuses '~/.zshrc is a default file, so it can'"'"'t be removed. To ignore it on this Mac, run `macelium resolve`.' remove "~/.zshrc"
   assert_refuses "~/.foo isn't in the catalog." remove "~/.foo"
   assert_refuses "unknown command 'list': catalog takes add <path> or remove <path>" list
   assert_refuses "add takes one path. Put quotes around one with spaces, or a pattern." add
@@ -188,7 +188,7 @@ move_checkout() {
 
 test_catalog_refuses_macelium_s_own_folders_and_files() {
   catalog_mac
-  local this_mac=" is for this machine only, so it can't be added." path
+  local this_mac=" is for this Mac only, so it can't be added." path
   for path in .config/macelium/config .config/macelium/Brewfile.local .config/macelium/new-file .local/state/macelium/last-check \
     Library/Logs/macelium/resolve.log .config/mise/config.local.toml .gitconfig.local; do
     home_file "$path" x
@@ -210,7 +210,7 @@ test_catalog_follows_the_config_folder_mise_reports() {
   catalog_mac
   export MISE_CONFIG_DIR=$HOME/.mise-elsewhere
   home_file .mise-elsewhere/config.local.toml x
-  assert_refuses "~/.mise-elsewhere/config.local.toml is for this machine only, so it can't be added." add "~/.mise-elsewhere/config.local.toml"
+  assert_refuses "~/.mise-elsewhere/config.local.toml is for this Mac only, so it can't be added." add "~/.mise-elsewhere/config.local.toml"
   run config catalog
   assert_status 0
   assert_contains "$out" "~/.mise-elsewhere/config.toml"
@@ -221,7 +221,7 @@ test_catalog_with_mise_unable_to_say_uses_its_default_folder_and_diff_warns() {
   catalog_mac
   export MISE_CONFIG_DIR=$HOME/.mise-elsewhere STUB_MISE_DOCTOR_FAILS=1
   home_file .config/mise/config.local.toml x
-  assert_refuses "~/.config/mise/config.local.toml is for this machine only, so it can't be added." add "~/.config/mise/config.local.toml"
+  assert_refuses "~/.config/mise/config.local.toml is for this Mac only, so it can't be added." add "~/.config/mise/config.local.toml"
   run diff
   assert_contains "$err" "Warning: Couldn't ask mise where its config folder is, so macelium used ~/.config/mise"
   assert_contains "$err" "mise ERROR stub doctor failure"
@@ -278,7 +278,7 @@ test_catalog_add_stops_ignoring_the_file() {
   for rel in .new .active .zshrc .appfile; do
     run config catalog add "~/$rel"
     assert_status 0
-    [[ $(head -n 2 "$out" | tail -n 1) == "It is no longer ignored on this machine." ]] || fail "~/$rel: it does not say so"
+    [[ $(head -n 2 "$out" | tail -n 1) == "It is no longer ignored on this Mac." ]] || fail "~/$rel: it does not say so"
     assert_not_ignored "$rel"
   done
   [[ $(cut -f 1 "$(record)") == file:.other ]] || fail "ignored: $(cat "$(record)")"
@@ -350,7 +350,7 @@ test_catalog_without_a_state_repo() {
   unset STUB_SOURCE_PATH
   run config
   assert_status 0
-  assert_contains "$out" $'What macelium tracks\n  ignored   0 on this machine\n\n  Show or change   macelium config ignored\n\nWhere macelium keeps things'
+  assert_contains "$out" $'What macelium tracks\n  ignored   0 on this Mac\n\n  Show or change   macelium config ignored\n\nWhere macelium keeps things'
   assert_not_contains "$out" "catalog"
   run config catalog
   assert_status 0
@@ -360,7 +360,7 @@ test_catalog_without_a_state_repo() {
   for change in add remove; do
     run config catalog "$change" "~/.foo"
     assert_status 1
-    assert_contains "$err" 'macelium config catalog: macelium isn'"'"'t set up: no state repo on this machine. Run `macelium setup`.'
+    assert_contains "$err" 'macelium config catalog: macelium isn'"'"'t set up: no state repo on this Mac. Run `macelium setup`.'
   done
 }
 
@@ -369,7 +369,7 @@ test_catalog_with_the_state_repo_gone_says_why() {
   local why="checkout not found: \`git -C $sandbox/gone rev-parse --show-toplevel\` exited 128:"
   run config
   assert_status 1
-  assert_contains "$out" "  ignored   0 on this machine"
+  assert_contains "$out" "  ignored   0 on this Mac"
   assert_contains "$err" "macelium config: $why"
   run config catalog
   assert_status 1
@@ -534,7 +534,7 @@ test_catalog_offers_an_active_path_as_a_built_in_one() {
   assert_contains "$out" "~/bin/tool"
   run_tty m i m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "~/.binary · Not in state" "  │ (not text, 11 bytes)" "~/.foo · Not in state" "~/bin/tool · Not in state" "  │ echo hi" "Add to state  m" "Ignore on this machine  i" "Skip for now  s"
+  assert_order "$out" "~/.binary · Not in state" "  │ (not text, 11 bytes)" "~/.foo · Not in state" "~/bin/tool · Not in state" "  │ echo hi" "Add to state  m" "Ignore on this Mac  i" "Skip for now  s"
   remote cat-file -e HEAD:home/bin/executable_tool || fail "the state repo lacks the script"
   [[ $(stat -f %Lp "$HOME/bin/tool") == 755 && $(cat "$HOME/bin/tool") == $'#!/bin/sh\necho hi' ]] || fail "~/bin/tool changed"
   [[ $(shasum "$HOME/.binary") == "$binary" ]] || fail "~/.binary changed"
@@ -556,8 +556,8 @@ test_catalog_removes_a_dropped_file() {
   # Removing it is the default, as it is as last synced.
   run_tty '' y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.foo/settings · no longer in state" "  │ one" "  │ two" "Remove from this machine  r" "    Add back to state  m" "    Ignore on this machine  i" "    Skip for now  s" \
-    "── Ready to apply" "  Remove from this machine" "    ~/.foo/settings" "==> Removing ~/.foo/settings" "Changes applied"
+  assert_order "$out" "── ~/.foo/settings · no longer in state" "  │ one" "  │ two" "Remove from this Mac  r" "    Add back to state  m" "    Ignore on this Mac  i" "    Skip for now  s" \
+    "── Ready to apply" "  Remove from this Mac" "    ~/.foo/settings" "==> Removing ~/.foo/settings" "Changes applied"
   [[ -d $HOME/.foo && ! -e $HOME/.foo/settings ]] || fail "~/.foo: $(ls -a "$HOME/.foo")"
   assert_file .kept kept
   assert_diff_is_clean
@@ -591,9 +591,9 @@ test_catalog_shows_the_edits_to_a_dropped_file() {
   home_file .foo/settings $'one\nTWO\n'
   run_tty '' r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── ~/.foo/settings · no longer in state" "  Changed on this machine since it was last synced" "  │ -two" "  │ +TWO" "    Remove from this machine  r"
+  assert_order "$out" "── ~/.foo/settings · no longer in state" "  Changed on this Mac since it was last synced" "  │ -two" "  │ +TWO" "    Remove from this Mac  r"
   # Without a default, the Enter chose nothing.
-  [[ $(grep -c "Remove from this machine  r" "$out") -ge 2 ]] || fail "the Enter chose"
+  [[ $(grep -c "Remove from this Mac  r" "$out") -ge 2 ]] || fail "the Enter chose"
   [[ ! -e $HOME/.foo/settings ]] || fail "~/.foo/settings is there"
 }
 
@@ -658,8 +658,8 @@ test_catalog_asks_about_files_it_cannot_read_or_print() {
   chmod 000 "$HOME/.new" "$HOME/.old"
   run_tty s s i y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── 1 of 3 · ~/.old" "in ways that can't be shown" "  │ (no permission to read it)" "    Remove from this machine  r" \
+  assert_order "$out" "── 1 of 3 · ~/.old" "in ways that can't be shown" "  │ (no permission to read it)" "    Remove from this Mac  r" \
     "── 2 of 3 · ~/.escapes" "  │ a^[[2Jb" "── 3 of 3 · ~/.new" "  │ (no permission to read it)" \
-    "macelium can't add this file. You don't have permission to read it." "    Ignore on this machine  i"
+    "macelium can't add this file. You don't have permission to read it." "    Ignore on this Mac  i"
   assert_not_contains "$out" "macelium could not scan"
 }

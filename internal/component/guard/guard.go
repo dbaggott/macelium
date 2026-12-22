@@ -17,6 +17,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 const name = "guard"
@@ -128,7 +129,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 		here := component.Entry{ID: item.Key, Value: item.Declared}
 		if differs {
 			here.Value, here.Absent = item.Current, item.Kind == component.Missing
-			if item.Current == Edited {
+			if item.Current == wording.Fill(Edited) {
 				here.Changed = component.ChangedHereAtLeast
 			}
 			if dir.Foreign != "" || item.Blocked {
@@ -185,8 +186,8 @@ func inspect(dir Dir, hook, home string) (component.Item, bool, error) {
 		item.Summary = fmt.Sprintf("%s: macelium-guard v%s, and this macelium writes v%d", hook, v, Version)
 		silent = true
 	case text != Script(hook):
-		item.Current = Edited
-		item.Summary = fmt.Sprintf("macelium's %s hook protects against accidentally %s secrets into source control. It has been edited on this machine: %s", hook, guards[hook], component.Tilde(home, path))
+		item.Current = wording.Fill(Edited)
+		item.Summary = fmt.Sprintf(wording.Fill("macelium's %s hook protects against accidentally %s secrets into source control. It has been edited on this {machine}: %s"), hook, guards[hook], component.Tilde(home, path))
 		alone = true
 	case info == nil || info.Mode().Perm()&0o111 == 0:
 		// git skips a hook it cannot execute.
@@ -211,8 +212,8 @@ func inspect(dir Dir, hook, home string) (component.Item, bool, error) {
 // How a hook asked about alone differs: another hook has taken its place,
 // or macelium's has been edited.
 const (
-	Replaced = "replaced by another hook"
-	Edited   = "edited on this machine"
+	Replaced                = "replaced by another hook"
+	Edited   wording.Phrase = "edited on this {machine}"
 )
 
 // guards says what each hook keeps secrets out of source control by
@@ -237,7 +238,7 @@ func reinstallLabel(item component.Item) string {
 	switch item.Current {
 	case Replaced:
 		return "Reinstall macelium's hook, and keep the other one running as " + hookName(item) + ".local"
-	case Edited:
+	case wording.Fill(Edited):
 		return "Reinstall macelium's hook, discarding the edits"
 	}
 	return "Reinstall macelium's hook"

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dbaggott/macelium/internal/gitdiff"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // The SGR sequences macelium draws in. Yellow is this Mac's side and blue
@@ -211,7 +212,7 @@ func (p Printer) Text(content, sgr string, limit int) bool {
 func (p Printer) SidesDiff(f gitdiff.File, repo string, limit int) bool {
 	lines := f.Header
 	if len(f.Lines) > 0 {
-		legend := p.Paint("- only on this machine", Mac) + "   " + p.Paint("+ only in "+repo, Repo)
+		legend := p.Paint(wording.Fill("- only on this {machine}"), Mac) + "   " + p.Paint("+ only in "+repo, Repo)
 		lines = append(lines[:len(lines):len(lines)], legend)
 	}
 	return p.Block(append(lines, p.hunks(f, Mac, Repo)...), limit)

@@ -170,8 +170,8 @@ func TestCannotRestoreLiftsTheLineApplyWritesForAnAppTakenOver(t *testing.T) {
 	}{
 		{"to state, cask_args on its own", "cask_args require_sha: true\n", "", reconcile.Share, ""},
 		{"to state, cask_args in a block", blocked, "", reconcile.Share, "Brewfile"},
-		{"to this machine, cask_args in a block in state", blocked, "", reconcile.Local, ""},
-		{"to this machine, cask_args in a block here", "", blocked, reconcile.Local, "Brewfile.local"},
+		{"to this Mac, cask_args in a block in state", blocked, "", reconcile.Local, ""},
+		{"to this Mac, cask_args in a block here", "", blocked, reconcile.Local, "Brewfile.local"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			env := ignoringEnv(t, "brew \"hello\"\n"+tt.shared, "")

@@ -68,7 +68,7 @@ test_notify_before_setup_says_to_run_setup_or_stop_the_checks() {
   export STUB_SOURCE_PATH=$HOME/.local/share/chezmoi
   run_due_check
   assert_status 1
-  assert_notified "Macelium isn't set up" 'No state repo on this machine. Run `macelium setup`, or `brew services stop macelium` to stop these checks.'
+  assert_notified "Macelium isn't set up" 'No state repo on this Mac. Run `macelium setup`, or `brew services stop macelium` to stop these checks.'
 }
 
 test_notify_with_the_checkout_gone_says_to_run_setup() {
@@ -109,7 +109,7 @@ test_notify_on_a_source_with_no_manifest_says_to_run_setup_or_stop_the_checks() 
   run_due_check
   assert_status 1
   assert_contains "$out" "manifest=error notified=yes manifest_error=no\\ macelium.conf\\ in\\ $other"
-  assert_notified "Macelium isn't set up" 'This machine'\''s chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks.'
+  assert_notified "Macelium isn't set up" 'This Mac'\''s chezmoi source has no macelium.conf. Run `macelium setup`, or `brew services stop macelium` to stop these checks.'
 }
 
 test_notify_on_a_newer_contract_says_to_upgrade() {
@@ -258,7 +258,7 @@ test_notify_on_drift_says_what_differs_and_to_run_resolve() {
   export STUB_CHEZMOI_STATUS=$' M .a\n M .b\n M .c\n'
   run_due_check
   assert_status 2
-  assert_notified "This machine has drifted from state" $'3 files differ · 1 macOS setting differs.\nRun `macelium resolve`'
+  assert_notified "This Mac has drifted from state" $'3 files differ · 1 macOS setting differs.\nRun `macelium resolve`'
 }
 
 # As diff does, the check fast-forwards a checkout that is behind, so only
@@ -274,7 +274,7 @@ test_notify_on_a_checkout_that_is_behind_says_by_how_much() {
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q --allow-empty -m mine
   run_due_check
   assert_status 2
-  assert_notified "This machine has drifted from state" "Behind $upstream by 2 commits."$'\nRun `macelium resolve`'
+  assert_notified "This Mac has drifted from state" "Behind $upstream by 2 commits."$'\nRun `macelium resolve`'
 }
 
 test_notify_fast_forwards_a_checkout_that_is_behind_and_notifies_nothing() {

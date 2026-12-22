@@ -46,8 +46,8 @@ test_triage_macos_adopts_a_changed_key_for_all_macs_in_its_line_keeping_the_comm
   before=$(remote_commits)
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "Different on this machine (1)" "── com.example.mac speed ─" "Update this machine to 2, from state  r" "Keep on this machine only  l" "Update state to 5  m" "Skip for now  s" \
-    "── Ready to apply" "Update state from this machine" "macos: com.example.mac speed: 5 → 2" "Go ahead?" "Changes applied"
+  assert_order "$out" "Different on this Mac (1)" "── com.example.mac speed ─" "Update this Mac to 2, from state  r" "Keep on this Mac only  l" "Update state to 5  m" "Skip for now  s" \
+    "── Ready to apply" "Update state from this Mac" "macos: com.example.mac speed: 5 → 2" "Go ahead?" "Changes applied"
   [[ $(cat "$state/macos.sh") == $'# Keys\nsetting com.example.mac speed int 5 # fast\nsetting com.example.mac other int 1' ]] ||
     fail "macos.sh: $(cat "$state/macos.sh")"
   [[ $(remote_commits) == $((before + 1)) ]] || fail "the remote has $(remote_commits) commits, expected $((before + 1))"
@@ -65,11 +65,11 @@ test_triage_macos_adopts_a_section_without_deleting_a_declaration() {
   export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
   run_tty s m s n -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "── macOS settings ─" "In state, not on this machine (2)" "gone: (not set) → x" "Touch ID for sudo: off → on" \
-    "Update both from state  r" "Ignore both on this machine  i" "✔ Skip for now" "Different on this machine (2)" \
-    "Update both from state  r" "Update 1 macOS setting in state from this machine, then decide the rest  m" \
-    "── com.example.mac shape" "Update this machine to flat, from state  r" "Skip for now  s" "── Ready to apply" \
-    "Update state from this machine" "macos: com.example.mac speed: 5 → 2" "✔ Stop, change nothing" "No changes made."
+  assert_order "$out" "── macOS settings ─" "In state, not on this Mac (2)" "gone: (not set) → x" "Touch ID for sudo: off → on" \
+    "Update both from state  r" "Ignore both on this Mac  i" "✔ Skip for now" "Different on this Mac (2)" \
+    "Update both from state  r" "Update 1 macOS setting in state from this Mac, then decide the rest  m" \
+    "── com.example.mac shape" "Update this Mac to flat, from state  r" "Skip for now  s" "── Ready to apply" \
+    "Update state from this Mac" "macos: com.example.mac speed: 5 → 2" "✔ Stop, change nothing" "No changes made."
 }
 
 test_triage_macos_deletes_an_unset_keys_declaration_for_all_macs_and_ignores_one_on_this_mac() {
@@ -107,7 +107,7 @@ test_triage_macos_offers_only_restore_and_skip_for_a_dict() {
   prefs com.example.mac '<key>shape</key><dict><key>a</key><string>b</string></dict>'
   run_tty --after "↑↓ move" m l s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "(dictionary)" "Update this machine to flat, from state  r" "Skip for now  s" "✔ Skip for now"
+  assert_order "$out" "(dictionary)" "Update this Mac to flat, from state  r" "Skip for now  s" "✔ Skip for now"
   assert_not_contains "$out" "Update state"
 }
 
@@ -137,9 +137,9 @@ test_triage_macos_shows_the_three_values_of_a_replaced_key() {
   assert_status 0
   # Its only item replaced, the section has no choice of its own.
   assert_not_contains "$out" "Decide each"
-  assert_order "$out" "com.example.mac speed" "  Current value                 5" "  Saved for this machine only   3   (macos.local.sh)" \
-    "  Saved in state                2   (macos.sh)" "Update this machine to 3, saved for this machine only  o" "Update this machine to 2, from state  r" \
-    "Keep on this machine only  l" "Update state to 5  m" "Skip for now  s"
+  assert_order "$out" "com.example.mac speed" "  Current value             5" "  Saved for this Mac only   3   (macos.local.sh)" \
+    "  Saved in state            2   (macos.sh)" "Update this Mac to 3, saved for this Mac only  o" "Update this Mac to 2, from state  r" \
+    "Keep on this Mac only  l" "Update state to 5  m" "Skip for now  s"
 }
 
 test_triage_macos_keeps_a_replaced_keys_value_on_this_mac_only() {
@@ -163,7 +163,7 @@ test_triage_macos_keeps_a_replaced_keys_value_on_all_macs_and_removes_the_local_
   [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
   [[ $(kept_copy .config/macelium/macos.local.sh) == $'# Mine\nsetting com.example.mac speed int 3 # local' ]] ||
     fail "the copy of macos.local.sh: $(kept_copy .config/macelium/macos.local.sh)"
-  assert_order "$out" "Commit this and push it" "Removing this machine's own values: macos" "Wrote $(local_list)"
+  assert_order "$out" "Commit this and push it" "Removing this Mac's own values: macos" "Wrote $(local_list)"
   run diff
   assert_status 0
 }
@@ -204,11 +204,11 @@ test_triage_macos_leaves_a_replaced_key_out_of_the_sections_restore() {
   prefs com.example.mac '<key>speed</key><integer>5</integer><key>other</key><integer>9</integer>'
   run_tty r o y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── macOS settings ─" "Different on this machine (1)" \
-    "Update this machine to 1, from state  r" "speed: 5 → 3 (asked on its own)" \
-    "com.example.mac speed" "Update this machine to 3, saved for this machine only  o" \
-    "Update this machine from state" "macos: com.example.mac other: 9 → 1" \
-    "Update this machine to what's saved for this machine only" "macos: com.example.mac speed: 5 → 3"
+  assert_order "$out" "── macOS settings ─" "Different on this Mac (1)" \
+    "Update this Mac to 1, from state  r" "speed: 5 → 3 (asked on its own)" \
+    "com.example.mac speed" "Update this Mac to 3, saved for this Mac only  o" \
+    "Update this Mac from state" "macos: com.example.mac other: 9 → 1" \
+    "Update this Mac to what's saved for this Mac only" "macos: com.example.mac speed: 5 → 3"
   assert_contains "$STUB_LOG" "defaults write com.example.mac speed -int 3"
   assert_contains "$STUB_LOG" "defaults write com.example.mac other -int 1"
 }
@@ -222,7 +222,7 @@ test_triage_macos_appends_a_key_only_this_mac_declares_after_its_domain_when_kep
   export_author
   run_tty m y y -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "  Saved for this machine only   3   (macos.local.sh)"
+  assert_contains "$out" "  Saved for this Mac only   3   (macos.local.sh)"
   assert_not_contains "$out" "Saved in state"
   assert_not_contains "$out" "from state"
   [[ $(cat "$state/macos.sh") == $'setting com.example.mac other int 1 # note\nsetting com.example.mac speed int 5\n\n# Elsewhere\nsetting com.example.far x int 1' ]] ||
@@ -235,7 +235,7 @@ test_triage_macos_restores_the_shared_value_of_a_key_at_it_by_removing_the_local
   prefs com.example.mac '<key>speed</key><integer>2</integer><key>other</key><integer>1</integer>'
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "  Current value                 2" "Update this machine to 3, saved for this machine only  o" "Update this machine to 2, from state  r" "Skip for now  s"
+  assert_order "$out" "  Current value             2" "Update this Mac to 3, saved for this Mac only  o" "Update this Mac to 2, from state  r" "Skip for now  s"
   assert_not_contains "$out" "Update state"
   assert_not_contains "$STUB_LOG" "defaults write"
   [[ $(cat "$(local_list)") == '# Mine' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
@@ -349,7 +349,7 @@ test_triage_macos_keeps_touch_id_for_sudo_off_on_this_mac_only() {
   head=$(git -C "$state" rev-parse HEAD)
   run_tty i y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "Update this machine to on, from state  r" "Remove from state  m" "Ignore on this machine  i" "Skip for now  s"
+  assert_order "$out" "Update this Mac to on, from state  r" "Remove from state  m" "Ignore on this Mac  i" "Skip for now  s"
   [[ $(cat "$(record)") == $'macos:touch_id_sudo\tTouch ID for sudo' && ! -e $(local_list) ]] || fail "ignored: $(cat "$(record)")"
   [[ $(stat -f %Lp "$(record)") == 600 ]] || fail "mode $(stat -f %Lp "$(record)")"
   [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
@@ -384,7 +384,7 @@ test_triage_macos_drops_touch_id_for_sudo_only_this_macs_list_declares() {
   export MACELIUM_HARNESS_SUDO_LOCAL=$sandbox/sudo_local
   run_tty l y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "  Saved for this machine only   on   (macos.local.sh)" "Update this machine to on, saved for this machine only  o" "Remove from macos.local.sh  l" "Skip for now  s"
+  assert_order "$out" "  Saved for this Mac only   on   (macos.local.sh)" "Update this Mac to on, saved for this Mac only  o" "Remove from macos.local.sh  l" "Skip for now  s"
   assert_not_contains "$out" "from state  m"
   [[ $(cat "$(local_list)") == 'setting com.example.mac other int 1' ]] || fail "macos.local.sh: $(cat "$(local_list)")"
   [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
@@ -399,7 +399,7 @@ test_triage_macos_keeps_touch_id_for_sudo_both_lists_declare_off_on_this_mac_onl
   # Nothing removes the state repo's declaration alone, so m does nothing.
   run_tty --after "↑↓ move" m i y -- "$harness" resolve
   assert_status 0
-  assert_order "$out" "── Touch ID for sudo ─" "Update this machine to on, from state  r" "✔ Ignore on this machine"
+  assert_order "$out" "── Touch ID for sudo ─" "Update this Mac to on, from state  r" "✔ Ignore on this Mac"
   assert_not_contains "$out" "Remove from state"
   [[ $(cat "$(record)") == $'macos:touch_id_sudo\tTouch ID for sudo' && ! -s $(local_list) ]] || fail "ignored: $(cat "$(record)")"
   [[ ! -e $MACELIUM_HARNESS_SUDO_LOCAL ]] || fail "sudo_local: $(cat "$MACELIUM_HARNESS_SUDO_LOCAL")"
@@ -422,7 +422,7 @@ test_catalog_setting_is_added_for_all_macs_and_for_this_mac_only() {
   run_tty e mjl y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "── macOS settings ─" "Show recent apps in the Dock: off (macOS default: on)" \
-    "Add both to state  m" "Keep both on this machine only  l" "m add · l this machine only · s skip" "✔ 1 add · 1 this machine only"
+    "Add both to state  m" "Keep both on this Mac only  l" "m add · l this Mac only · s skip" "✔ 1 add · 1 this Mac only"
   assert_not_contains "$out" "Ignore"
   [[ $(last_diff) == '+setting com.apple.dock show-recents bool false # Show recent apps in the Dock' ]] || fail "the commit: $(last_diff)"
   [[ $(sed -n 2p "$state/macos.sh") == 'setting com.apple.dock show-recents '* ]] || fail "macos.sh: $(cat "$state/macos.sh")"
@@ -438,7 +438,7 @@ test_catalog_value_with_the_home_folder_inside_is_not_offered_for_all_macs() {
   prefs com.apple.finder "<key>NewWindowTarget</key><string>PfLo</string><key>NewWindowTargetPath</key><string>file://$HOME/Code/</string>"
   run_tty s -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "── Folder new Finder windows show" "  Current value   file://$HOME/Code/" "Keep on this machine only  l" "Skip for now  s"
+  assert_order "$out" "── Folder new Finder windows show" "  Current value   file://$HOME/Code/" "Keep on this Mac only  l" "Skip for now  s"
   assert_not_contains "$out" "Add to state"
   prefs com.apple.dock '<key>autohide</key><true/><key>show-recents</key><false/>'
   export_author
@@ -468,7 +468,7 @@ test_catalog_finder_target_is_not_offered_for_all_macs_without_its_folder() {
   run_tty m l s y y -- "$tool" resolve
   assert_status 0
   assert_order "$out" "Finder view: list (macOS default: icons)" "What new Finder windows show: another folder (macOS default: Recents)" \
-    "Add 2 macOS settings to state, then decide the rest" "── 1 of 2 · What new Finder windows show" "Keep on this machine only  l" "── 2 of 2 · "
+    "Add 2 macOS settings to state, then decide the rest" "── 1 of 2 · What new Finder windows show" "Keep on this Mac only  l" "── 2 of 2 · "
   assert_not_contains "$out" "    Add to state  m"
   [[ $(last_diff) == $'+setting com.apple.finder ShowPathbar bool true # Show the path bar in Finder\n+setting com.apple.finder FXPreferredViewStyle string Nlsv # Finder view' ]] ||
     fail "the commit: $(last_diff)"

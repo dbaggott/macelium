@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // stopError is a problem found before the go-ahead, which stops the run: its
@@ -20,7 +21,7 @@ func (e *stopError) Error() string { return e.first }
 // checkout's commits.
 func (r *Run) nothingChanged() string {
 	if r.connected {
-		return "This machine is connected to " + r.stateRepoName() + ". Nothing else was changed."
+		return wording.Fill("This {machine} is connected to ") + r.stateRepoName() + ". Nothing else was changed."
 	}
 	if r.checkoutMoved {
 		return "Nothing else was changed."
@@ -135,5 +136,5 @@ func (s *Session) unwritten(err error) (first, detail string) {
 	if errors.As(err, &pe) {
 		return "couldn't write " + s.tilde(pe.Path), err.Error()
 	}
-	return "couldn't save what this machine keeps for itself", err.Error()
+	return wording.Fill("couldn't save what this {machine} keeps for itself"), err.Error()
 }

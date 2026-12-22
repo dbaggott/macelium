@@ -14,7 +14,11 @@ import (
 	"github.com/dbaggott/macelium/internal/reconcile"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
+	"github.com/dbaggott/macelium/internal/wording"
 )
+
+// The tests expect a Mac's wording, whatever they run on.
+func init() { wording.SetOS("darwin") }
 
 func TestReconcileKnowsMaceliumsOwnPackage(t *testing.T) {
 	if reconcile.Self != brew.SelfFormula {
@@ -50,36 +54,34 @@ func TestChoiceColorsNameTheVersionKept(t *testing.T) {
 	}
 }
 
-// A choice's label has where it lands in bold.
+// A choice's label has where it lands in bold, whichever word the computer
+// goes by.
 func TestChoicesMarkWhereTheyLand(t *testing.T) {
+	t.Cleanup(func() { wording.SetOS("darwin") })
 	const repo = "macelium-state"
 	s := &Session{repoName: repo}
 	setting := component.Item{Noun: component.Setting, Compared: &component.Compared{
 		Mac:  &component.Entry{Value: "64", Exception: &component.Exception{As: component.AsLocal, Value: "48"}},
 		Repo: &component.Entry{Value: "36"},
 	}}
-	for _, tt := range []struct {
-		outcome component.Outcome
-		want    string
-	}{
-		{reconcile.Follow, "this machine"},
-		{reconcile.Recorded, "this machine"},
-		{reconcile.Ignore, "this machine"},
-		{reconcile.Local, "this machine only"},
-		{reconcile.Share, repo},
-	} {
-		d := component.Decision{Item: setting, Outcome: tt.outcome}
-		c := s.choice(reconcile.Label(d, repo, 80), reconcile.Key(d))
-		if !strings.Contains(c.Label, tt.want) || !slices.Contains(c.Marks, term.Mark{Text: tt.want, Bold: true}) {
-			t.Errorf("%q marks %+v, want %q in bold", c.Label, c.Marks, tt.want)
+	for goos, here := range map[string]string{"darwin": "this Mac", "linux": "this machine"} {
+		wording.SetOS(goos)
+		check := func(c term.Choice, want string) {
+			t.Helper()
+			if !strings.Contains(c.Label, want) || !slices.Contains(c.Marks, term.Mark{Text: want, Bold: true}) {
+				t.Errorf("%q marks %+v, want %q in bold", c.Label, c.Marks, want)
+			}
 		}
-	}
-	each := reconcile.ChangedLabel(repo, 2, 1, reconcile.Split{}, 80)
-	c := s.choice(each, reconcile.Changed)
-	for _, want := range []string{repo, "this machine"} {
-		if !strings.Contains(each, want) || !slices.Contains(c.Marks, term.Mark{Text: want, Bold: true}) {
-			t.Errorf("%q marks %+v, want %q in bold", each, c.Marks, want)
+		for outcome, want := range map[component.Outcome]string{
+			reconcile.Follow: here, reconcile.Recorded: here, reconcile.Ignore: here,
+			reconcile.Local: here + " only", reconcile.Share: repo,
+		} {
+			d := component.Decision{Item: setting, Outcome: outcome}
+			check(s.choice(reconcile.Label(d, repo, 80), reconcile.Key(d)), want)
 		}
+		each := s.choice(reconcile.ChangedLabel(repo, 2, 1, reconcile.Split{}, 80), reconcile.Changed)
+		check(each, here)
+		check(each, repo)
 	}
 }
 
@@ -255,7 +257,7 @@ func TestItemHeadingColorsTheStateRepoNameOnlyInItsStatus(t *testing.T) {
 	const path = "~/.config/config/settings"
 	for _, c := range []struct{ status, want string }{
 		{"no longer in config", path + " · no longer in " + ui.Repo + "config" + ui.Reset + ui.Bold},
-		{"deleted on this machine", path + " · deleted on this machine"},
+		{"deleted on this Mac", path + " · deleted on this Mac"},
 	} {
 		if got := s.itemHeading(p, path, c.status); got != c.want {
 			t.Errorf("status %q: heading %q, want %q", c.status, got, c.want)

@@ -16,6 +16,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/shellenv"
 	"github.com/dbaggott/macelium/internal/term"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // The test build's stand-in for setting this Mac up from the checkout setup
@@ -36,8 +37,16 @@ func init() {
 		if u.from == nil {
 			return u.finish()
 		}
-		stubLog("Setting up this machine from " + *u.from)
+		stubLog(wording.Fill("Setting up this {machine} from ") + *u.from)
 		return u.endHistory(stubStatus())
+	}
+}
+
+// The test build names the computer as one that runs MACELIUM_HARNESS_OS, a
+// GOOS, when set.
+func init() {
+	if goos := os.Getenv("MACELIUM_HARNESS_OS"); goos != "" {
+		wording.SetOS(goos)
 	}
 }
 

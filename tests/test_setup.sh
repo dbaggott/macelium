@@ -58,7 +58,7 @@ test_setup_upgrades_itself_first_then_runs_again_with_its_arguments() {
   assert_status 0
   assert_order "$out" "m a c e l i u m" "macelium 0.21.0 → 0.99.0 available." "Upgrade macelium, then proceed  u"
   assert_upgraded_and_execd "setup example/state $sandbox/clone"
-  assert_not_contains "$STUB_LOG" "Setting up this machine"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac"
 }
 
 test_setup_goes_on_without_the_upgrade_or_stops() {
@@ -67,7 +67,7 @@ test_setup_goes_on_without_the_upgrade_or_stops() {
   run_tty p n -- macelium-setup example/state "$sandbox/clone"
   assert_status 0
   assert_not_contains "$STUB_LOG" "brew upgrade"
-  assert_contains "$STUB_LOG" "Setting up this machine from $sandbox/clone"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $sandbox/clone"
 
   : >"$STUB_LOG"
   run_tty x -- macelium-setup example/state "$sandbox/clone2"
@@ -96,7 +96,7 @@ test_setup_after_a_self_upgrade_asks_nothing_of_it() {
   assert_not_contains "$out" "→ 0.99.0"
   assert_not_contains "$STUB_LOG" "brew outdated --json=v2 dbaggott/tap/macelium"
   assert_not_contains "$STUB_LOG" "upgraded macelium"
-  assert_contains "$STUB_LOG" "Setting up this machine from $sandbox/clone"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $sandbox/clone"
 }
 
 test_setup_refuses_a_foreign_chezmoi_setup_before_anything_else() {
@@ -106,10 +106,10 @@ test_setup_refuses_a_foreign_chezmoi_setup_before_anything_else() {
   : >"$STUB_LOG"
   run_tty -- macelium-setup example/state "$sandbox/clone"
   assert_status 3
-  assert_contains "$out" "macelium setup: this machine has a chezmoi setup that is not macelium's"
+  assert_contains "$out" "macelium setup: this Mac has a chezmoi setup that is not macelium's"
   assert_contains "$out" "Run macelium setup again."
   [[ ! -e $sandbox/clone ]] || fail "it cloned"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 test_setup_refuses_a_path_holding_something_else_before_the_network() {
@@ -121,7 +121,7 @@ test_setup_refuses_a_path_holding_something_else_before_the_network() {
   assert_status 3
   assert_contains "$out" "$sandbox/other holds something other than a clone of example/state"
   assert_not_contains "$STUB_LOG" "gh "
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 test_setup_refuses_a_clone_of_another_repo() {
@@ -140,13 +140,13 @@ test_setup_clones_and_bootstraps_then_resumes() {
   assert_contains "$out" "git can read example/state"
   ! grep -v '^gh auth status ' "$STUB_LOG" | grep -q '^gh ' || fail "it called gh beyond auth status: $(cat "$STUB_LOG")"
   [[ -f $HOME/.local/share/macelium/state/macelium.conf ]] || fail "not cloned to ~/.local/share/macelium/state"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/state tty=yes"
 
   : >"$STUB_LOG"
   run_tty -- macelium-setup example/state
   assert_status 0
   assert_contains "$out" "✔ Clone: $HOME/.local/share/macelium/state is already a clone of example/state"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/state tty=yes"
 }
 
 test_setup_takes_a_path_and_a_dot_git_name_and_exits_with_the_bootstrap_status() {
@@ -154,7 +154,7 @@ test_setup_takes_a_path_and_a_dot_git_name_and_exits_with_the_bootstrap_status()
   export STUB_MACELIUM_STATUS=3
   run_tty -- macelium-setup example/state.git "$sandbox/elsewhere"
   assert_status 3
-  assert_contains "$STUB_LOG" "Setting up this machine from $sandbox/elsewhere tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $sandbox/elsewhere tty=yes"
 }
 
 test_setup_accepts_owner_and_repo_and_https_ssh_and_scp_urls() {
@@ -167,7 +167,7 @@ test_setup_accepts_owner_and_repo_and_https_ssh_and_scp_urls() {
     run_tty -- macelium-setup "$arg" "$sandbox/clone-$n"
     assert_status 0
     [[ -f $sandbox/clone-$n/macelium.conf ]] || fail "$arg: not cloned"
-    assert_contains "$STUB_LOG" "Setting up this machine from $sandbox/clone-$n tty=yes"
+    assert_contains "$STUB_LOG" "Setting up this Mac from $sandbox/clone-$n tty=yes"
   done
 }
 
@@ -233,7 +233,7 @@ test_setup_uses_a_clone_of_the_repo_found_away_from_the_default_path() {
   assert_status 0
   assert_contains "$out" "Path: $HOME/git/my-state"
   assert_contains "$out" "✔ Clone: $HOME/git/my-state is already a clone of example/state"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/git/my-state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/my-state tty=yes"
   [[ ! -e $HOME/.local/share/macelium/state ]] || fail "it cloned a second copy"
 }
 
@@ -264,7 +264,7 @@ test_setup_signs_in_before_the_clone_when_github_refuses_an_anonymous_read() {
   assert_contains "$STUB_LOG" "gh auth login"
   assert_contains "$out" "stopped: git can't read example/private without a GitHub sign-in"
   assert_not_contains "$out" "==> Cloning"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 # The no-argument form.
@@ -409,12 +409,12 @@ test_setup_guided_finds_a_public_github_repo_with_no_sign_in() {
     "What source control provider do you use?" "GitHub" "Another git provider"
   assert_contains "$out" "GitHub username (empty if you do not have an account yet):"
   assert_contains "$out" "Found https://github.com/me/macelium-state."
-  assert_contains "$out" "Set up this machine from it?"
+  assert_contains "$out" "Set up this Mac from it?"
   assert_contains "$out" "Where do you want to clone the state repo? [$HOME/.local/share/macelium/macelium-state]:"
   assert_order "$out" "==> Cloning me/macelium-state to $HOME/.local/share/macelium/macelium-state" \
-    "==> Setting up this machine from $HOME/.local/share/macelium/macelium-state"
+    "==> Setting up this Mac from $HOME/.local/share/macelium/macelium-state"
   [[ -f $HOME/.local/share/macelium/macelium-state/macelium.conf ]] || fail "not cloned"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_not_contains "$STUB_LOG" "gh auth login"
   assert_not_contains "$STUB_LOG" "gh repo"
 }
@@ -426,7 +426,7 @@ test_setup_guided_asks_for_another_repo_when_the_found_one_is_declined() {
   run_tty '' me n me/dotfiles '' n -- macelium-setup
   assert_status 0
   assert_contains "$out" "Your state repo, as <owner>/<repo> on GitHub or a git URL:"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/dotfiles tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/dotfiles tty=yes"
 }
 
 test_setup_guided_finds_a_private_github_repo_after_the_sign_in() {
@@ -436,9 +436,9 @@ test_setup_guided_finds_a_private_github_repo_after_the_sign_in() {
   run_tty '' me '' '' -- macelium-setup
   assert_status 0
   assert_order "$STUB_LOG" "gh auth login" "gh auth setup-git" "gh api --hostname github.com user" "gh repo view github.com/me/macelium-state" \
-    "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_order "$out" "No public me/macelium-state found; signing in to look for a private one." \
-    "✔ Signed in to GitHub as me" "Found https://github.com/me/macelium-state. Set up this machine from it?"
+    "✔ Signed in to GitHub as me" "Found https://github.com/me/macelium-state. Set up this Mac from it?"
   assert_not_contains "$out" "so you can push changes from this machine"
   [[ -f $HOME/.local/share/macelium/macelium-state/macelium.conf ]] || fail "not cloned"
 }
@@ -452,7 +452,7 @@ test_setup_guided_has_an_account_created_with_no_username() {
   assert_order "$out" "You'll need a GitHub account. Opening https://github.com/signup in your browser." \
     "Create the account there, then come back and press Enter to sign in" "✔ Signed in to GitHub as me"
   assert_order "$STUB_LOG" "open https://github.com/signup" "gh auth login" "gh api --hostname github.com user"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
 }
 
 test_setup_guided_takes_another_name_when_none_is_found() {
@@ -466,7 +466,7 @@ test_setup_guided_takes_another_name_when_none_is_found() {
     "First time: create me/macelium-state" "Something else: give its name or URL"
   assert_contains "$out" "Where do you want to clone the state repo? [$HOME/.local/share/macelium/dotfiles]:"
   [[ -f $HOME/.local/share/macelium/dotfiles/macelium.conf ]] || fail "not cloned"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/dotfiles tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/dotfiles tty=yes"
 }
 
 test_setup_guided_creates_a_private_github_repo_the_first_time_then_resumes_at_the_bootstrap() {
@@ -474,9 +474,9 @@ test_setup_guided_creates_a_private_github_repo_the_first_time_then_resumes_at_t
   export STUB_GH_LOGIN=me
   run_tty '' me '' '' '' '' '' -- macelium-setup
   assert_status 0
-  assert_order "$out" "Who can read the new repo?" "Only you (private)" "Anyone (public), not recommended: it reveals your machine's configuration"
+  assert_order "$out" "Who can read the new repo?" "Only you (private)" "Anyone (public), not recommended: it reveals your Mac's configuration"
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" \
-    "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_pushed "$sandbox/github/me/macelium-state.git"
   assert_upstream "$HOME/.local/share/macelium/macelium-state"
   [[ ! -e $sandbox/github/me/macelium-state.public ]] || fail "created public"
@@ -487,11 +487,11 @@ test_setup_guided_creates_a_private_github_repo_the_first_time_then_resumes_at_t
   : >"$STUB_LOG"
   run_tty '' -- macelium-setup
   assert_status 0
-  assert_contains "$out" "Found your state repo at $HOME/.local/share/macelium/macelium-state (https://github.com/me/macelium-state). Set up this machine from it?"
+  assert_contains "$out" "Found your state repo at $HOME/.local/share/macelium/macelium-state (https://github.com/me/macelium-state). Set up this Mac from it?"
   assert_not_contains "$out" "What source control provider do you use?"
   assert_not_contains "$out" "Git name"
   ! grep -v '^gh auth status ' "$STUB_LOG" | grep -q '^gh ' || fail "it called gh beyond auth status: $(cat "$STUB_LOG")"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
 }
 
 test_setup_guided_creates_a_public_github_repo() {
@@ -501,7 +501,7 @@ test_setup_guided_creates_a_public_github_repo() {
   assert_status 0
   assert_contains "$out" "✔ Created me/macelium-state."
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --public" \
-    "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   [[ -e $sandbox/github/me/macelium-state.public ]] || fail "not created public"
 }
 
@@ -511,9 +511,9 @@ test_setup_guided_offers_public_when_github_refuses_a_private_repo() {
   run_tty '' me '' '' '' '' '' y -- macelium-setup
   assert_status 0
   assert_order "$out" "GraphQL: private repositories are not available on this plan" \
-    "GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it reveals your machine's configuration."
+    "GitHub did not create a private repo, for the reason above. Create a public one? Not recommended: it reveals your Mac's configuration."
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" "gh repo create me/macelium-state --public" \
-    "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_pushed "$sandbox/github/me/macelium-state.git"
 }
 
@@ -524,7 +524,7 @@ test_setup_guided_stops_when_public_is_declined_after_github_refuses_private() {
   assert_status 3
   assert_contains "$out" "stopped: gh repo create me/macelium-state failed"
   assert_not_contains "$STUB_LOG" "--public"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 # The repo setup creates is born blocked, as an org's ruleset can make it:
@@ -546,7 +546,7 @@ test_setup_guided_stops_when_the_repo_it_creates_is_born_blocked_then_resumes_at
     "The repo was created but nothing was pushed. Fix the repo, then run macelium setup again."
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" "gh api --hostname github.com repos/me/macelium-state"
   [[ -z $(git -C "$sandbox/github/me/macelium-state.git" for-each-ref) ]] || fail "it pushed"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 
   rm -r "$STUB_GH_API_DIR"
   forget_private_repo me/macelium-state
@@ -577,7 +577,7 @@ test_setup_guided_resumes_at_the_create_when_the_checkout_is_written() {
   assert_contains "$out" "✔ $HOME/git/state already holds the new state repo"
   assert_not_contains "$out" "Git name"
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" \
-    "Setting up this machine from $HOME/git/state tty=yes"
+    "Setting up this Mac from $HOME/git/state tty=yes"
 }
 
 test_setup_guided_asks_the_path_when_the_checkout_never_pushed_names_another_repo() {
@@ -591,7 +591,7 @@ test_setup_guided_asks_the_path_when_the_checkout_never_pushed_names_another_rep
   assert_order "$out" "Found a state repo not pushed yet at $HOME/git/old." \
     "$HOME/git/old's remote names another repo than me/macelium-state, so it is not the new state repo." \
     "Where do you want to keep the new state repo? [$HOME/.local/share/macelium/macelium-state]:"
-  assert_order "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_order "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
 }
 
 test_setup_guided_resumes_at_the_create_when_init_has_run() {
@@ -604,7 +604,7 @@ test_setup_guided_resumes_at_the_create_when_init_has_run() {
   assert_contains "$out" "✔ $HOME/.local/share/macelium/macelium-state already holds the new state repo"
   assert_not_contains "$out" "Git name"
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" \
-    "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
 }
 
 test_setup_guided_stops_at_an_empty_repo_that_refuses_pushes() {
@@ -631,7 +631,7 @@ test_setup_guided_pushes_into_an_empty_github_repo() {
   assert_status 0
   assert_contains "$out" "Found https://github.com/me/macelium-state, with nothing in it yet. Use it as your state repo?"
   assert_not_contains "$out" "Who can read the new repo?"
-  assert_order "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_order "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_not_contains "$STUB_LOG" "gh repo create"
   [[ $(git -C "$HOME/.local/share/macelium/macelium-state" config --get remote.origin.url) == https://github.com/me/macelium-state ]] ||
     fail "origin: $(git -C "$HOME/.local/share/macelium/macelium-state" config --get remote.origin.url)"
@@ -646,8 +646,8 @@ test_setup_guided_confirms_an_empty_public_github_repo_before_using_it() {
   assert_status 0
   assert_contains "$out" "Found https://github.com/me/macelium-state, with nothing in it yet."
   assert_contains "$out" "Use it as your state repo?"
-  assert_contains "$out" "me/macelium-state is public: anyone can read it, and it reveals your machine's configuration."
-  assert_order "$STUB_LOG" "gh auth login" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_contains "$out" "me/macelium-state is public: anyone can read it, and it reveals your Mac's configuration."
+  assert_order "$STUB_LOG" "gh auth login" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_not_contains "$STUB_LOG" "gh repo create"
   assert_pushed "$sandbox/github/me/macelium-state.git"
 }
@@ -672,7 +672,7 @@ test_setup_guided_refuses_to_create_for_a_path_whose_remote_names_a_missing_repo
   assert_status 3
   assert_contains "$out" "stopped: $HOME/.local/share/macelium/macelium-state's remote names me/macelium-state, which GitHub does not have"
   assert_not_contains "$STUB_LOG" "gh repo create"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 test_setup_guided_starts_in_a_clone_of_the_empty_repo_unless_it_holds_something() {
@@ -715,7 +715,7 @@ test_setup_guided_clones_from_another_host_to_the_path_given() {
   assert_contains "$out" "==> Cloning https://git.example.org/me/state to $HOME/elsewhere/state"
   [[ $(grep -c 'sign-in: needs' "$out") == 1 ]] || fail "the sign-in line is not printed once"
   [[ -f $HOME/elsewhere/state/macelium.conf ]] || fail "not cloned"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/elsewhere/state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/elsewhere/state tty=yes"
   assert_not_contains "$STUB_LOG" "gh "
 }
 
@@ -727,7 +727,7 @@ test_setup_guided_stops_at_another_host_git_cannot_read() {
   assert_contains "$out" "stopped: git can't read https://git.example.org/me/missing. git.example.org sign-in: needs a personal access token or a registered SSH key"
   assert_not_contains "$out" "Where do you want to clone the state repo?"
   assert_not_contains "$out" "Git name"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 test_setup_guided_pushes_into_an_empty_repo_on_another_host_at_an_empty_path() {
@@ -738,7 +738,7 @@ test_setup_guided_pushes_into_an_empty_repo_on_another_host_at_an_empty_path() {
   run_tty "$down" https://git.example.org/me/empty '' '' '' -- macelium-setup
   assert_status 0
   assert_not_contains "$out" "Who can read the new repo?"
-  assert_order "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/empty tty=yes"
+  assert_order "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/empty tty=yes"
   [[ $(git -C "$HOME/.local/share/macelium/empty" config --get remote.origin.url) == https://git.example.org/me/empty ]] ||
     fail "origin: $(git -C "$HOME/.local/share/macelium/empty" config --get remote.origin.url)"
   assert_pushed "$sandbox/empty.git"
@@ -771,8 +771,8 @@ assert_stops_at_end_of_file() {
   assert_status 3
   assert_contains "$out" "stopped: no answer"
   assert_not_contains "$out" "Git name"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
   assert_not_contains "$STUB_LOG" "gh repo create"
   [[ ! -e $HOME/.local/share/macelium/macelium-state && ! -e $HOME/.local/share/macelium/state ]] || fail "it wrote the path"
 }
@@ -808,7 +808,7 @@ test_setup_guided_confirms_the_account_gh_is_signed_in_as() {
     "✔ Signed in to GitHub as me" "Found https://github.com/me/macelium-state."
   assert_not_contains "$out" "GitHub username"
   assert_not_contains "$STUB_LOG" "gh auth login"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
 }
 
 test_setup_guided_signs_in_to_another_account_when_the_signed_in_one_is_declined() {
@@ -819,7 +819,7 @@ test_setup_guided_signs_in_to_another_account_when_the_signed_in_one_is_declined
   run_tty '' "$down" '' -- macelium-setup
   assert_status 0
   assert_order "$out" "Continue as me?" "==> Signing in to GitHub" "✔ Signed in to GitHub as bob"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_contains "$STUB_LOG" "gh repo view github.com/bob/macelium-state"
 }
 
@@ -852,7 +852,7 @@ test_setup_guided_stops_when_the_second_sign_in_is_not_the_username_given() {
   assert_status 3
   assert_contains "$out" "stopped: signed in as me, not bob"
   assert_not_contains "$out" "Git name"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 # A state repo already on this Mac.
@@ -871,11 +871,11 @@ test_setup_guided_offers_a_clone_found_under_a_code_directory_before_any_questio
   clone_state "$HOME/git/my-state"
   run_tty '' -- macelium-setup
   assert_status 0
-  assert_contains "$out" "Found your state repo at $HOME/git/my-state (https://github.com/me/macelium-state). Set up this machine from it?"
+  assert_contains "$out" "Found your state repo at $HOME/git/my-state (https://github.com/me/macelium-state). Set up this Mac from it?"
   assert_not_contains "$out" "What source control provider do you use?"
   assert_not_contains "$out" "==> Clon"
-  assert_contains "$out" "==> Setting up this machine from $HOME/git/my-state"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/git/my-state tty=yes"
+  assert_contains "$out" "==> Setting up this Mac from $HOME/git/my-state"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/my-state tty=yes"
   ! grep -v '^gh auth status ' "$STUB_LOG" | grep -q '^gh ' || fail "it called gh beyond auth status: $(cat "$STUB_LOG")"
   [[ ! -e $HOME/.local/share/macelium/macelium-state ]] || fail "it cloned a second copy"
 }
@@ -891,10 +891,10 @@ test_setup_guided_offers_the_clone_it_runs_in_first() {
   # shellcheck disable=SC2016 # the script's $1 is bash's
   run_tty --after "↑↓ move" "$down" n -- /bin/bash -c 'stty cols 200; cd "$1" && exec macelium-setup' _ "$sandbox/elsewhere/state/sub"
   assert_status 0
-  assert_order "$out" "Found these state repos on this machine. Which one do you want to set up this machine from?" \
+  assert_order "$out" "Found these state repos on this Mac. Which one do you want to set up this Mac from?" \
     "$sandbox/elsewhere/state (https://github.com/me/macelium-state)" \
     "$HOME/git/a-state (https://github.com/me/macelium-state)" "None of these"
-  assert_contains "$STUB_LOG" "Setting up this machine from $sandbox/elsewhere/state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $sandbox/elsewhere/state tty=yes"
 }
 
 test_setup_guided_goes_on_as_before_when_none_of_the_clones_found_is_chosen() {
@@ -907,7 +907,7 @@ test_setup_guided_goes_on_as_before_when_none_of_the_clones_found_is_chosen() {
   assert_contains "$out" "None of these"
   assert_contains "$out" "What source control provider do you use?"
   assert_contains "$out" "Where do you want to clone the state repo?"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/other tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/other tty=yes"
 }
 
 test_setup_guided_asks_the_path_when_the_clone_found_is_declined() {
@@ -917,10 +917,10 @@ test_setup_guided_asks_the_path_when_the_clone_found_is_declined() {
   run_tty n --after "What source control provider" '' me '' "$HOME/other" n -- macelium-setup
   assert_status 0
   assert_contains "$out" "Found your state repo at $HOME/my-state"
-  assert_contains "$out" "Set up this machine from it?"
+  assert_contains "$out" "Set up this Mac from it?"
   assert_not_contains "$out" "It is already cloned at"
   assert_contains "$out" "Where do you want to clone the state repo? [$HOME/.local/share/macelium/macelium-state]:"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/other tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/other tty=yes"
 }
 
 test_setup_guided_stops_at_end_of_file_on_a_clone_found() {
@@ -930,7 +930,7 @@ test_setup_guided_stops_at_end_of_file_on_a_clone_found() {
   run_tty "$eof" "$eof" -- macelium-setup
   assert_status 3
   assert_contains "$out" "stopped: no answer"
-  assert_not_contains "$STUB_LOG" "Setting up this machine"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac"
 }
 
 # A Mac set up already, from the checkout chezmoi's config names.
@@ -943,11 +943,11 @@ test_setup_guided_sets_a_mac_set_up_already_up_again_from_its_checkout() {
   : >"$STUB_LOG"
   run_tty '' -- macelium-setup
   assert_status 0
-  assert_order "$out" "This machine is already set up from $HOME/git/macelium-state (https://github.com/me/macelium-state)." \
-    "Set it up again from there" "Use a different state repo" "==> Setting up this machine from $HOME/git/macelium-state"
+  assert_order "$out" "This Mac is already set up from $HOME/git/macelium-state (https://github.com/me/macelium-state)." \
+    "Set it up again from there" "Use a different state repo" "==> Setting up this Mac from $HOME/git/macelium-state"
   assert_not_contains "$out" "Found your state repo"
   assert_not_contains "$out" "What source control provider do you use?"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/git/macelium-state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/macelium-state tty=yes"
   ! grep -v '^gh auth status ' "$STUB_LOG" | grep -q '^gh ' || fail "it called gh beyond auth status: $(cat "$STUB_LOG")"
 }
 
@@ -959,16 +959,16 @@ test_setup_guided_offers_no_github_sign_in_setting_up_again_from_a_checkout_not_
   git -C "$HOME/git/macelium-state" remote set-url origin https://gitlab.com/me/macelium-state
   run_tty '' -- macelium-setup
   assert_status 0
-  assert_contains "$out" "This machine is already set up from $HOME/git/macelium-state (https://gitlab.com/me/macelium-state)."
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/git/macelium-state tty=yes"
+  assert_contains "$out" "This Mac is already set up from $HOME/git/macelium-state (https://gitlab.com/me/macelium-state)."
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/macelium-state tty=yes"
   assert_not_contains "$out" "Sign in to GitHub"
 
   git -C "$HOME/git/macelium-state" remote remove origin
   : >"$STUB_LOG"
   run_tty '' -- macelium-setup
   assert_status 0
-  assert_contains "$out" "This machine is already set up from $HOME/git/macelium-state."
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/git/macelium-state tty=yes"
+  assert_contains "$out" "This Mac is already set up from $HOME/git/macelium-state."
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/macelium-state tty=yes"
   assert_not_contains "$out" "Sign in to GitHub"
 }
 
@@ -980,10 +980,10 @@ test_setup_guided_moves_a_mac_set_up_already_to_another_state_repo() {
   chezmoi_config "$HOME/.local/share/macelium/macelium-state"
   run_tty "$down" '' me n me/dotfiles '' n -- macelium-setup
   assert_status 0
-  assert_order "$out" "This machine is already set up from $HOME/.local/share/macelium/macelium-state" "What source control provider do you use?"
+  assert_order "$out" "This Mac is already set up from $HOME/.local/share/macelium/macelium-state" "What source control provider do you use?"
   assert_not_contains "$out" "Found your state repo"
   assert_not_contains "$out" "It is already cloned at"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/dotfiles tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/dotfiles tty=yes"
 }
 
 test_setup_guided_never_offers_the_checkout_being_replaced() {
@@ -995,7 +995,7 @@ test_setup_guided_never_offers_the_checkout_being_replaced() {
   assert_status 0
   assert_not_contains "$out" "It is already cloned at"
   assert_contains "$out" "Where do you want to clone the state repo?"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/other tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/other tty=yes"
 }
 
 test_setup_guided_signed_in_asks_before_taking_the_repo_being_replaced() {
@@ -1007,10 +1007,10 @@ test_setup_guided_signed_in_asks_before_taking_the_repo_being_replaced() {
   chezmoi_config "$HOME/.local/share/macelium/macelium-state"
   run_tty "$down" '' '' n me/other '' n -- macelium-setup
   assert_status 0
-  assert_order "$out" "Continue as me?" "Found https://github.com/me/macelium-state. Set up this machine from it?" \
+  assert_order "$out" "Continue as me?" "Found https://github.com/me/macelium-state. Set up this Mac from it?" \
     "Your state repo, as <owner>/<repo> on GitHub or a git URL:" "Where do you want to clone the state repo? [$HOME/.local/share/macelium/other]:"
   [[ -f $HOME/.local/share/macelium/other/macelium.conf ]] || fail "not cloned"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/other tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/other tty=yes"
 }
 
 test_setup_guided_signed_in_goes_on_with_the_repo_being_replaced_when_confirmed() {
@@ -1021,10 +1021,10 @@ test_setup_guided_signed_in_goes_on_with_the_repo_being_replaced_when_confirmed(
   chezmoi_config "$HOME/.local/share/macelium/macelium-state"
   run_tty "$down" '' '' '' "$HOME/other" n -- macelium-setup
   assert_status 0
-  assert_order "$out" "Found https://github.com/me/macelium-state. Set up this machine from it?" \
+  assert_order "$out" "Found https://github.com/me/macelium-state. Set up this Mac from it?" \
     "Where do you want to clone the state repo?"
   assert_not_contains "$out" "Your state repo, as"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/other tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/other tty=yes"
 }
 
 test_setup_guided_signed_in_asks_before_taking_the_repo_of_a_declined_clone() {
@@ -1036,8 +1036,8 @@ test_setup_guided_signed_in_asks_before_taking_the_repo_of_a_declined_clone() {
   run_tty n --after "What source control provider" '' '' n me/other '' n -- macelium-setup
   assert_status 0
   assert_order "$out" "Found your state repo at $HOME/git/my-state" "Continue as me?" \
-    "Found https://github.com/me/macelium-state. Set up this machine from it?" "Your state repo, as <owner>/<repo> on GitHub or a git URL:"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/other tty=yes"
+    "Found https://github.com/me/macelium-state. Set up this Mac from it?" "Your state repo, as <owner>/<repo> on GitHub or a git URL:"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/other tty=yes"
 }
 
 test_setup_guided_never_takes_the_checkout_being_replaced_as_the_clone_path() {
@@ -1052,7 +1052,7 @@ test_setup_guided_never_takes_the_checkout_being_replaced_as_the_clone_path() {
   assert_not_contains "$out" "Where do you want to clone the state repo? ["
   assert_order "$out" "Where do you want to clone the state repo?" "answer a path" \
     "$replaced is the checkout you turned down: answer another path"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/other tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/other tty=yes"
 }
 
 test_setup_guided_never_takes_a_declined_clone_as_the_clone_path() {
@@ -1064,9 +1064,9 @@ test_setup_guided_never_takes_a_declined_clone_as_the_clone_path() {
   run_tty n --after "What source control provider" '' '' '' "$declined" "$HOME/other" n -- macelium-setup
   assert_status 0
   assert_not_contains "$out" "It is already cloned at"
-  assert_order "$out" "Found https://github.com/me/macelium-state. Set up this machine from it?" \
+  assert_order "$out" "Found https://github.com/me/macelium-state. Set up this Mac from it?" \
     "$declined is the checkout you turned down: answer another path"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/other tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/other tty=yes"
 }
 
 test_setup_guided_asks_for_another_repo_when_the_private_one_found_after_the_sign_in_is_declined() {
@@ -1076,9 +1076,9 @@ test_setup_guided_asks_for_another_repo_when_the_private_one_found_after_the_sig
   github_repo me/other private
   run_tty '' me n me/other '' n -- macelium-setup
   assert_status 0
-  assert_order "$out" "✔ Signed in to GitHub as me" "Found https://github.com/me/macelium-state. Set up this machine from it?" \
+  assert_order "$out" "✔ Signed in to GitHub as me" "Found https://github.com/me/macelium-state. Set up this Mac from it?" \
     "Your state repo, as <owner>/<repo> on GitHub or a git URL:"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/other tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/other tty=yes"
 }
 
 test_setup_guided_offers_another_clone_past_the_checkout_being_replaced() {
@@ -1089,8 +1089,8 @@ test_setup_guided_offers_another_clone_past_the_checkout_being_replaced() {
   clone_state "$HOME/git/my-state"
   run_tty "$down" '' me '' '' n -- macelium-setup
   assert_status 0
-  assert_contains "$out" "It is already cloned at $HOME/git/my-state. Set up this machine from that clone?"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/git/my-state tty=yes"
+  assert_contains "$out" "It is already cloned at $HOME/git/my-state. Set up this Mac from that clone?"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/my-state tty=yes"
 }
 
 test_setup_guided_offers_a_clone_at_the_default_path_once_past_a_mac_set_up_already() {
@@ -1101,10 +1101,10 @@ test_setup_guided_offers_a_clone_at_the_default_path_once_past_a_mac_set_up_alre
   run_tty "$down" '' me '' '' n -- macelium-setup
   assert_status 0
   assert_contains "$out" "Found https://github.com/me/macelium-state."
-  assert_contains "$out" "It is already cloned at $HOME/.local/share/macelium/macelium-state. Set up this machine from that clone?"
+  assert_contains "$out" "It is already cloned at $HOME/.local/share/macelium/macelium-state. Set up this Mac from that clone?"
   assert_contains "$out" "✔ Clone: $HOME/.local/share/macelium/macelium-state is already a clone of me/macelium-state"
   assert_not_contains "$out" "Where do you want to clone"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
 }
 
 test_setup_guided_offers_a_clone_under_a_code_directory_once_past_a_mac_set_up_already() {
@@ -1114,8 +1114,8 @@ test_setup_guided_offers_a_clone_under_a_code_directory_once_past_a_mac_set_up_a
   clone_state "$HOME/git/my-state"
   run_tty "$down" '' me '' '' n -- macelium-setup
   assert_status 0
-  assert_contains "$out" "It is already cloned at $HOME/git/my-state. Set up this machine from that clone?"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/git/my-state tty=yes"
+  assert_contains "$out" "It is already cloned at $HOME/git/my-state. Set up this Mac from that clone?"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/git/my-state tty=yes"
 }
 
 test_setup_guided_asks_the_path_when_the_clone_at_the_default_path_is_declined() {
@@ -1126,7 +1126,7 @@ test_setup_guided_asks_the_path_when_the_clone_at_the_default_path_is_declined()
   run_tty "$down" '' me '' n "$HOME/other" n -- macelium-setup
   assert_status 0
   assert_contains "$out" "Where do you want to clone the state repo? [$HOME/.local/share/macelium/macelium-state]:"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/other tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/other tty=yes"
 }
 
 test_setup_guided_offers_a_clone_of_a_private_repo_at_the_default_path() {
@@ -1137,8 +1137,8 @@ test_setup_guided_offers_a_clone_of_a_private_repo_at_the_default_path() {
   clone_state "$HOME/.local/share/macelium/macelium-state"
   run_tty "$down" '' '' '' '' -- macelium-setup
   assert_status 0
-  assert_order "$out" "Found https://github.com/me/macelium-state. Set up this machine from it?" "It is already cloned at $HOME/.local/share/macelium/macelium-state."
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+  assert_order "$out" "Found https://github.com/me/macelium-state. Set up this Mac from it?" "It is already cloned at $HOME/.local/share/macelium/macelium-state."
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
 }
 
 # A path whose directory is missing.
@@ -1151,7 +1151,7 @@ test_setup_guided_asks_the_path_again_when_creating_its_directory_is_declined() 
   assert_contains "$out" "The path $HOME/a does not exist, should I create it?"
   assert_contains "$out" "The path $HOME/b does not exist, should I create it?"
   [[ ! -e $HOME/a ]] || fail "created $HOME/a"
-  assert_contains "$STUB_LOG" "Setting up this machine from $HOME/b/state tty=yes"
+  assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/b/state tty=yes"
 }
 
 # The secret scan and the review before the push.
@@ -1170,7 +1170,7 @@ test_setup_guided_scans_the_staged_diff_then_reviews_it_and_scans_the_push() {
     "==> Scanning the commits me/macelium-state lacks for secrets (betterleaks)" "No secrets detected in the commits to push."
   assert_not_contains "$out" "inspect the files"
   assert_order "$STUB_LOG" \
-    "chezmoi data --source $HOME/.local/share/macelium/macelium-state" "gh repo create" "Setting up this machine from"
+    "chezmoi data --source $HOME/.local/share/macelium/macelium-state" "gh repo create" "Setting up this Mac from"
   [[ $(git -C "$HOME/.local/share/macelium/macelium-state" log -1 --format='%an <%ae>') == "Ann Lee <ann@example.com>" ]] ||
     fail "author: $(git -C "$HOME/.local/share/macelium/macelium-state" log -1 --format='%an <%ae>')"
   [[ $(git -C "$HOME/.local/share/macelium/macelium-state" rev-list --count HEAD) == 1 ]] || fail "more than one commit"
@@ -1202,7 +1202,7 @@ test_setup_guided_commits_nothing_on_a_secret_found_then_resumes_at_the_scan() {
   [[ -z $(git -C "$HOME/.local/share/macelium/macelium-state" rev-list --all) ]] || fail "it committed"
   [[ -z $(git -C "$HOME/.local/share/macelium/macelium-state" diff --cached --name-only) ]] || fail "it left it staged"
   assert_not_contains "$STUB_LOG" "gh repo create"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
   [[ ! -e $sandbox/github/me/macelium-state.git ]] || fail "created the repo"
 
   rm "$HOME/.local/share/macelium/macelium-state/secret.sh"
@@ -1213,7 +1213,7 @@ test_setup_guided_commits_nothing_on_a_secret_found_then_resumes_at_the_scan() {
   assert_contains "$out" "No secrets detected in the staged changes."
   assert_not_contains "$out" "Git name"
   assert_order "$STUB_LOG" "gh repo create me/macelium-state --private" \
-    "Setting up this machine from $HOME/.local/share/macelium/macelium-state tty=yes"
+    "Setting up this Mac from $HOME/.local/share/macelium/macelium-state tty=yes"
   assert_pushed "$sandbox/github/me/macelium-state.git"
 }
 
@@ -1225,7 +1225,7 @@ test_setup_guided_pushes_nothing_when_the_review_is_declined() {
   assert_status 3
   assert_contains "$out" "Nothing was committed or pushed."
   assert_not_contains "$STUB_LOG" "gh repo create"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 test_setup_guided_shows_the_whole_diff_then_asks_the_review_again() {
@@ -1242,7 +1242,7 @@ test_setup_guided_shows_the_whole_diff_then_asks_the_review_again() {
   assert_not_contains "$sandbox/asked-again" "Show the whole diff"
   [[ -z $(git -C "$checkout" rev-list --all) ]] || fail "it committed"
   assert_not_contains "$STUB_LOG" "gh repo create"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 test_setup_guided_stops_at_end_of_file_on_the_review() {
@@ -1253,7 +1253,7 @@ test_setup_guided_stops_at_end_of_file_on_the_review() {
   assert_status 3
   assert_contains "$out" "stopped: no answer"
   assert_not_contains "$STUB_LOG" "gh repo create"
-  assert_not_contains "$STUB_LOG" "Setting up this machine from"
+  assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
 test_setup_guided_stops_when_the_scan_fails() {

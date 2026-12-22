@@ -19,7 +19,7 @@ assert_only_checked_for_macelium_and_looked_for_the_checkout() {
 test_diff_and_resolve_before_setup_say_to_run_setup() {
   # chezmoi with no config names its default source, which does not exist.
   export STUB_SOURCE_PATH=$HOME/.local/share/chezmoi STUB_BREW_SELF_OUTDATED='0.21.0 0.99.0'
-  local message="macelium isn't set up: no state repo on this machine. Run \`macelium setup\`."
+  local message="macelium isn't set up: no state repo on this Mac. Run \`macelium setup\`."
   run diff
   assert_status 3
   [[ $(cat "$err") == "macelium diff: $message" ]] || fail "printed: $(cat "$err")"
@@ -85,7 +85,7 @@ test_diff_and_resolve_find_the_state_repo_when_chezmoi_warns() {
 
   run_tty -- "$tool" resolve
   assert_status 0
-  assert_contains "$out" "No changes. This machine matches the state repo."
+  assert_contains "$out" "No changes. This Mac matches the state repo."
 }
 
 test_diff_and_resolve_with_the_chezmoiroot_directory_missing_say_the_checkout_is_there() {
@@ -107,7 +107,7 @@ test_diff_before_setup_with_home_in_git_says_to_run_setup() {
   export STUB_SOURCE_PATH=$HOME/.local/share/chezmoi
   run diff
   assert_status 3
-  [[ $(cat "$err") == "macelium diff: macelium isn't set up: no state repo on this machine. Run \`macelium setup\`." ]] || fail "printed: $(cat "$err")"
+  [[ $(cat "$err") == "macelium diff: macelium isn't set up: no state repo on this Mac. Run \`macelium setup\`." ]] || fail "printed: $(cat "$err")"
 }
 
 test_diff_and_resolve_when_git_fails_in_the_default_source_say_why() {
@@ -124,5 +124,5 @@ test_diff_before_setup_with_chezmoi_naming_no_source_says_to_run_setup() {
   unset STUB_SOURCE_PATH
   run diff
   assert_status 3
-  [[ $(cat "$err") == "macelium diff: macelium isn't set up: no state repo on this machine. Run \`macelium setup\`." ]] || fail "printed: $(cat "$err")"
+  [[ $(cat "$err") == "macelium diff: macelium isn't set up: no state repo on this Mac. Run \`macelium setup\`." ]] || fail "printed: $(cat "$err")"
 }

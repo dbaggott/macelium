@@ -26,6 +26,6 @@ test_diff_on_contract1_lists_its_drift() {
   run diff
   assert_status 2
   assert_contains "$out" "com.example.macelium-example greeting: (not set) → hello"
-  assert_contains "$out" "run example (not run on this machine yet)"
+  assert_contains "$out" "run example (not run on this Mac yet)"
   assert_contains "$out" "2 macOS settings differ · 1 job to run."
 }

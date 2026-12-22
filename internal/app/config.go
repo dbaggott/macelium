@@ -13,6 +13,7 @@ import (
 	"github.com/dbaggott/macelium/internal/paths"
 	"github.com/dbaggott/macelium/internal/schedule"
 	"github.com/dbaggott/macelium/internal/ui"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // configName is how messages name this Mac's settings file.
@@ -216,12 +217,12 @@ func (r *Run) configChange(key, value string, inStateRepo bool) int {
 			return 1
 		}
 	}
-	message := changed(key, "on this machine", "from this machine", before, value)
+	message := changed(key, wording.Fill("on this {machine}"), wording.Fill("from this {machine}"), before, value)
 	// Lines the value doesn't show: bad ones, repeats, or its own spelling.
 	if rewrote && before == value {
-		message = fmt.Sprintf("%s is already %s on this machine. Rewrote its lines in %s.", key, value, configName)
+		message = fmt.Sprintf(wording.Fill("%s is already %s on this {machine}. Rewrote its lines in %s."), key, value, configName)
 		if value == "" {
-			message = fmt.Sprintf("Removed %s's bad lines from this machine.", key)
+			message = fmt.Sprintf(wording.Fill("Removed %s's bad lines from this {machine}."), key)
 		}
 	}
 	r.println(message + "\n")
@@ -265,7 +266,7 @@ func (r *Run) configList() int {
 	settingsErr := r.printSettings(f, SettingKeys(), "Settings")
 	p := r.ui()
 	hints := [][]string{
-		{"Set on this machine", "macelium config set <setting> <value>"},
+		{wording.Fill("Set on this {machine}"), "macelium config set <setting> <value>"},
 		{"Remove a value", "macelium config unset <setting>"},
 	}
 	if r.repo != "" {
@@ -283,7 +284,7 @@ func (r *Run) configList() int {
 	}
 	entries, ignoredErr := r.ignoredEntries()
 	if ignoredErr == nil {
-		tracked = append(tracked, []string{"  " + ignoredWord, fmt.Sprintf("%d on this machine", len(entries))})
+		tracked = append(tracked, []string{"  " + ignoredWord, fmt.Sprintf(wording.Fill("%d on this {machine}"), len(entries))})
 		commands = append(commands, ignoredWord)
 	}
 	if len(commands) > 0 {
@@ -340,7 +341,7 @@ func indented(lines []string) []string {
 // and by default. It returns why the state repo's settings can't be
 // read, if they can't.
 func (s *Session) printSettings(f *localconfig.File, keys []string, heading string) error {
-	rows := [][]string{{heading, "Current", "This machine", s.stateRepoColumn(), "Default"}}
+	rows := [][]string{{heading, "Current", wording.Fill("This {machine}"), s.stateRepoColumn(), "Default"}}
 	indent := ""
 	if len(keys) > 1 {
 		indent = "  "

@@ -13,6 +13,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/app"
 	"github.com/dbaggott/macelium/internal/component/guard"
+	"github.com/dbaggott/macelium/internal/wording"
 )
 
 // Version is macelium's version, set at build time.
@@ -119,7 +120,7 @@ func newRoot() *cobra.Command {
 	root.Flags().SortFlags = false
 
 	setup := &cobra.Command{
-		Use: "setup", Short: "Find or create the state repo, and set this machine up from it",
+		Use: "setup", Short: wording.Fill("Find or create the state repo, and set this {machine} up from it"),
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 2 {
 				return unexpected("setup", args[2])
@@ -150,7 +151,7 @@ func newRoot() *cobra.Command {
 
 	var notify bool
 	diff := &cobra.Command{
-		Use: "diff", Short: "Show how this machine differs from the state repo", Args: maxArgs(0),
+		Use: "diff", Short: wording.Fill("Show how this {machine} differs from the state repo"), Args: maxArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if notify {
 				return scheduledCheck(false)(cmd, args)
@@ -171,7 +172,7 @@ func newRoot() *cobra.Command {
 	scheduled.Flags().BoolVar(&now, "now", false, "Check whether or not one is due, without moving the schedule")
 
 	resolve := &cobra.Command{
-		Use: "resolve", Short: "Resolve differences between this machine and the state repo", Args: maxArgs(0),
+		Use: "resolve", Short: wording.Fill("Resolve differences between this {machine} and the state repo"), Args: maxArgs(0),
 		RunE: gated(always, func(s *app.Session, _ []string) int { return s.Resolve() }),
 	}
 
@@ -222,7 +223,7 @@ func newRoot() *cobra.Command {
 	}
 	var setInStateRepo, unsetInStateRepo bool
 	set := &cobra.Command{
-		Use: "set", Short: "Set a setting on this machine, or in the state repo",
+		Use: "set", Short: wording.Fill("Set a setting on this {machine}, or in the state repo"),
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return needSetting("config set")
@@ -236,7 +237,7 @@ func newRoot() *cobra.Command {
 	}
 	set.Flags().BoolVar(&setInStateRepo, "state-repo", false, "Set it in the state repo's macelium.conf")
 	unset := &cobra.Command{
-		Use: "unset", Short: "Remove a setting from this machine, or from the state repo",
+		Use: "unset", Short: wording.Fill("Remove a setting from this {machine}, or from the state repo"),
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
 				return needSetting("config unset")
@@ -250,7 +251,7 @@ func newRoot() *cobra.Command {
 	}
 	unset.Flags().BoolVar(&unsetInStateRepo, "state-repo", false, "Remove it from the state repo's macelium.conf")
 	ignored := &cobra.Command{
-		Use: "ignored", Short: "List what this machine ignores, and stop ignoring some of it", Args: maxArgs(0),
+		Use: "ignored", Short: wording.Fill("List what this {machine} ignores, and stop ignoring some of it"), Args: maxArgs(0),
 		RunE: gated(always, func(s *app.Session, _ []string) int { return s.ConfigIgnored() }),
 	}
 	catalog := &cobra.Command{
