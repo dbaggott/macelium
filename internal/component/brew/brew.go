@@ -1206,17 +1206,19 @@ func mentions(text string, e entryRef) bool {
 	return false
 }
 
-// Restore runs brew bundle over the lines of each Brewfile that restore
-// the entries decided and run the upgrades decided, and nothing else
+// Restore uninstalls the casks that those to install conflict with
+// (replace), then runs brew bundle over the lines of each Brewfile that
+// restore the entries decided and run the upgrades decided, and nothing else
 // (install), leaving out one whose line restores an undecided item too
-// (alone), then pins each
-// entry chosen whose package is not pinned and that the Brewfiles still list
-// with pin: true, then removes what no Brewfile lists: uninstalls the
-// extensions, then the packages, then untaps the taps. An item that follows
-// the state repo has had its Brewfile.local entry removed already, so the
-// Brewfiles say whether its entry is still pinned. A step that fails stops none of the rest but the pin of what failed
-// to install, and, when brew bundle did, the uninstalls, since what
-// failed to install may be what replaces a package to uninstall.
+// (alone), then pins each entry chosen whose package is not pinned and that
+// the Brewfiles still list with pin: true, then removes the rest of what no
+// Brewfile lists: uninstalls the extensions, then the packages, then untaps
+// the taps. An item that follows the state repo has had its Brewfile.local
+// entry removed already, so the Brewfiles say whether its entry is still
+// pinned. A step that fails stops none of the rest but the install that needs
+// it, the pin of what failed to install, and, when anything did, those last
+// uninstalls, since what failed to install may be what replaces a package to
+// uninstall.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
 	// Those brew pin restores, and those to uninstall.
 	var items, removing []component.Item
@@ -1230,7 +1232,9 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 			x.Warn(why)
 		}
 	}
-	failed, ok := c.install(x, env, c.alone(x, decisions))
+	installing, removing, blocked := c.replace(x, c.alone(x, decisions), removing)
+	failed, ok := c.install(x, env, installing)
+	failed, ok = append(failed, blocked...), ok && len(blocked) == 0
 	if err := pin(x, env, items, failed); err != nil {
 		x.FailedStep("brew pin", err.Error())
 	}
@@ -1244,21 +1248,28 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 	c.uninstallExtensions(x, removing)
 	for _, taps := range []bool{false, true} {
 		for _, item := range removing {
-			word, name, ok := itemEntry(item)
+			word, _, ok := itemEntry(item)
 			if !ok || word == "vscode" || (word == "tap") != taps {
 				continue
 			}
-			argv := []string{"brew", "uninstall", name}
-			switch word {
-			case "cask":
-				argv = []string{"brew", "uninstall", "--cask", name}
-			case "tap":
-				argv = []string{"brew", "untap", name}
-			}
-			x.LoggedStep(strings.Join(argv, " "), argv...)
+			uninstall(x, item)
 		}
 	}
 	return nil
+}
+
+// uninstall uninstalls the formula or cask, or untaps the tap, that item is,
+// and reports whether it did.
+func uninstall(x component.Executor, item component.Item) bool {
+	word, name, _ := itemEntry(item)
+	argv := []string{"brew", "uninstall", name}
+	switch word {
+	case "cask":
+		argv = []string{"brew", "uninstall", "--cask", name}
+	case "tap":
+		argv = []string{"brew", "untap", name}
+	}
+	return x.LoggedStep(strings.Join(argv, " "), argv...) == 0
 }
 
 // pin runs brew pin for each pin item of items whose entry the Brewfiles

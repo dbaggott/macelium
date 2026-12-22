@@ -484,6 +484,16 @@ test_resolve_says_nothing_of_a_password_when_nothing_asks_for_one() {
   assert_not_contains "$out" "your password"
 }
 
+test_resolve_uninstalls_a_cask_before_installing_one_that_conflicts_with_it() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "claude-code@latest"\n'
+  export STUB_BREW_MISSING='Cask claude-code@latest' STUB_BREW_UNLISTED_CASKS=$'claude-code\nfirefox' \
+    STUB_BREW_CASK_CONFLICTS='claude-code@latest claude-code'
+  run_tty e uju r y -- "$tool" resolve
+  assert_status 0
+  assert_order "$STUB_LOG" "brew fetch --cask claude-code@latest" "brew uninstall --cask claude-code" "brew bundle --file=-" \
+    "brew uninstall --cask firefox"
+}
+
 # Decide each opens a checklist of the upgrades, every one checked.
 # The unchecked ones are held back with brew bundle's skip lists, which
 # leave the rest to upgrade, and the go-ahead and the log name both.
