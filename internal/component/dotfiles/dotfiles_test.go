@@ -31,7 +31,8 @@ func editedSinceSynced(t *testing.T, repo, rel string) *component.Env {
 }
 
 func TestItemsCarryEveryField(t *testing.T) {
-	componenttest.Stub(t, "chezmoi", `[ "$1" != status ] || printf 'MM .zshrc\n A .config/new\n R .chezmoiscripts/run.sh\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'`)
+	componenttest.Stub(t, "chezmoi", `[ "$*" != managed ] || printf '.zshrc\n.config/new\n.chezmoiscripts/run.sh\n'
+[ "$1" != status ] || printf 'MM .zshrc\n A .config/new\n R .chezmoiscripts/run.sh\nwarning: config file template has changed, run chezmoi init to regenerate config file\n'`)
 	repo := t.TempDir()
 	componenttest.Write(t, repo+"/.chezmoiroot", "home\n")
 	source := repo + "/home"

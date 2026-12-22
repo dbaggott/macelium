@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -67,7 +69,8 @@ func (g *GitHub) Login() (string, error) {
 }
 
 // SignIn runs gh's browser sign-in when gh is signed out, or for another,
-// then gh auth setup-git.
+// then gh auth setup-git. Signing in per repo, it runs no setup-git, and gives
+// the sign-in, which offers to do the same, a global git config of its own.
 func (g *GitHub) SignIn(t Terminal, another bool) error {
 	if another || !g.SignedIn() {
 		cmd := exec.Command("gh", "auth", "login", "--hostname", gitHubHost, "--git-protocol", "https", "--web")
@@ -76,9 +79,20 @@ func (g *GitHub) SignIn(t Terminal, another bool) error {
 			cmd.Stdin = tty
 		}
 		cmd.Stdout, cmd.Stderr = t.Out, t.Err
+		if signInPerRepo {
+			dir, err := os.MkdirTemp("", "macelium-sign-in-")
+			if err != nil {
+				return err
+			}
+			defer func() { _ = os.RemoveAll(dir) }()
+			cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL="+filepath.Join(dir, "gitconfig"))
+		}
 		if cmd.Run() != nil {
 			return errors.New("gh auth login failed")
 		}
+	}
+	if signInPerRepo {
+		return nil
 	}
 	if onTerminal(t, "gh", "auth", "setup-git", "--hostname", gitHubHost) != nil {
 		return errors.New("gh auth setup-git failed")
@@ -86,10 +100,37 @@ func (g *GitHub) SignIn(t Terminal, another bool) error {
 	return nil
 }
 
+// GitConfig names gh as gh auth setup-git does, by its path, after an empty
+// helper, which has git drop those it had.
+func (g *GitHub) GitConfig() []string {
+	if !signInPerRepo {
+		return nil
+	}
+	gh, err := exec.LookPath("gh")
+	if err != nil || !g.SignedIn() {
+		return nil
+	}
+	helper := g.HelperKey() + "="
+	return []string{helper, helper + "!'" + strings.ReplaceAll(gh, "'", `'\''`) + signInHelperEnd}
+}
+
+// signInHelperEnd ends the helper GitConfig gives, after gh's path.
+const signInHelperEnd = "' auth git-credential"
+
+func (g *GitHub) HelperKey() string { return "credential.https://" + gitHubHost + ".helper" }
+
+func (g *GitHub) IsSignInHelper(value string) bool {
+	return strings.HasPrefix(value, "!'") && strings.HasSuffix(value, signInHelperEnd)
+}
+
 func (g *GitHub) ReadRefs(path string, anonymous bool) (string, bool) {
 	args := []string{"ls-remote", g.CloneURL(path)}
+	config := g.GitConfig
 	if anonymous {
-		args = append([]string{"-c", "credential.helper="}, args...)
+		config = func() []string { return []string{"credential.helper="} }
+	}
+	for _, c := range slices.Backward(config()) {
+		args = append([]string{"-c", c}, args...)
 	}
 	cmd := exec.Command("git", args...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")

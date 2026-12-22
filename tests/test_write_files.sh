@@ -94,8 +94,8 @@ test_write_files_writes_every_file_with_one_apply_before_any_script() {
   each_way
   resolve_each_way
   assert_status 0
-  [[ $(applies | grep -c recursive=false) == 1 && $(applies | wc -l) -eq 2 ]] || fail "applied: $(applies)"
-  assert_order "$STUB_LOG" "chezmoi apply --force --recursive=false" "script ran" "brew bundle --file=-"
+  [[ $(applies | grep -c keep-going) == 1 && $(applies | wc -l) -eq 2 ]] || fail "applied: $(applies)"
+  assert_order "$STUB_LOG" "chezmoi apply --force --keep-going --recursive=false" "script ran" "brew bundle --file=-"
   assert_file .pushed two
   assert_file .taken new
   assert_file .new/file new
@@ -314,7 +314,7 @@ test_write_files_a_file_the_run_has_nothing_to_write_to_can_be_edited_meanwhile(
 test_write_files_keeps_an_edit_made_between_the_snapshot_and_the_comparison() {
   pushing 'echo new >home/dot_file' home/dot_file $'old\n'
   # After the comparison's chezmoi status, which it would not have listed.
-  echo '[[ $* != status || -e $HOME/once ]] || { touch "$HOME/once"; echo edit >>"$HOME/.file"; }' >"$sandbox/after-chezmoi"
+  echo '[[ $* != "status --recursive=false "* || -e $HOME/once ]] || { touch "$HOME/once"; echo edit >>"$HOME/.file"; }' >"$sandbox/after-chezmoi"
   run_tty m y y -- "$tool" resolve
   assert_status 1
   assert_file .file $'old\nedit'

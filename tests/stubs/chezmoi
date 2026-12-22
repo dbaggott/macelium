@@ -2,7 +2,9 @@
 # Records the call, and runs the real chezmoi for one with
 # --persistent-state. source-path names $STUB_SOURCE_PATH, with
 # $STUB_CHEZMOI_SOURCE_PATH_WARNS also warning on stderr, status prints
-# $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED. With
+# $STUB_CHEZMOI_STATUS, managed prints $STUB_CHEZMOI_MANAGED, and with no
+# filter the targets $STUB_CHEZMOI_STATUS lists too. status, diff and apply fail
+# when given no target, which the real chezmoi takes for all of them. With
 # --exclude=scripts, managed adds the files $STUB_CHEZMOI_STATUS lists, and
 # status the targets in both $STUB_CHEZMOI_MANAGED and $STUB_CHEZMOI_SOURCES
 # that differ from their sources. With --include=scripts, managed prints the
@@ -74,6 +76,15 @@ target_of() {
 }
 
 case ${1:-} in
+  status | diff | apply)
+    if [[ " $*" != *" /"* ]]; then
+      echo "chezmoi $*: the stub was given no target" >&2
+      exit 1
+    fi
+    ;;
+esac
+
+case ${1:-} in
   target-path)
     shift
     for source in "$@"; do
@@ -102,6 +113,10 @@ case ${1:-} in
   managed)
     case "${2:-} ${*: -1}" in
       *--path-style=all) echo '{}' ;;
+      " managed")
+        printf '%s\n' "${STUB_CHEZMOI_STATUS:-}" | sed -n 's/^[ ADMR][ ADMR] //p'
+        printf '%s' "${STUB_CHEZMOI_MANAGED:-}"
+        ;;
       --include=scripts*) printf '%s\n' "${STUB_CHEZMOI_STATUS:-}" | sed -n 's/^[ ADMR]R //p' ;;
       --exclude=scripts*)
         printf '%s\n' "${STUB_CHEZMOI_STATUS:-}" | sed -n 's/^[ ADMR][ ADM] //p'

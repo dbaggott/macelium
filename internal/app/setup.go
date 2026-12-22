@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -443,6 +444,14 @@ func (u *setup) signIn(another bool) bool {
 	}
 	u.login = login
 	u.ui().Done("Signed in to GitHub as " + u.login)
+	if platform.Current().SignInPerRepo {
+		// Before the state repo is known, it is the one setup looks for first.
+		name := "macelium-state"
+		if u.repoPath != "" {
+			name = path.Base(u.repoPath)
+		}
+		u.println("git is set up to use this sign-in for " + name + " only. For your other repos, run gh auth setup-git.")
+	}
 	u.signedIn = true
 	return true
 }
@@ -525,7 +534,12 @@ func (u *setup) cloneAndUse(cloned bool) {
 		u.ui().Done("Clone: " + u.path + " is already a clone of " + u.name)
 	} else {
 		u.ui().Step("Cloning " + u.name + " to " + u.path)
-		if os.MkdirAll(dirname(u.path), 0o755) != nil || u.interactive("git", "clone", u.url, u.path) != 0 {
+		// git clone -c keeps what it is given in the clone's own config.
+		args := []string{"clone"}
+		for _, c := range signInConfig(u.url) {
+			args = append(args, "-c", c)
+		}
+		if os.MkdirAll(dirname(u.path), 0o755) != nil || u.interactive("git", append(args, u.url, u.path)...) != 0 {
 			u.stopFor("git clone " + u.url + " failed")
 			return
 		}
@@ -607,7 +621,7 @@ func (u *setup) createOnForge(branch string) error {
 	if u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
 		return errors.New("git remote add origin " + u.url + " failed")
 	}
-	return nil
+	return keepSignIn(u.path, u.url)
 }
 
 // createStateRepo, for a GitHub repo to create (create) or a repo with no
@@ -739,9 +753,12 @@ func (u *setup) commitAndPublish(create bool, author *staterepo.Author) bool {
 	var before func() error
 	if create {
 		before = func() error { return u.createOnForge(c.Branch) }
-	} else if u.pathState != "named" && u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
-		u.stopFor("git remote add origin " + u.url + " failed")
-		return false
+	} else {
+		if u.pathState != "named" && u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
+			u.stopFor("git remote add origin " + u.url + " failed")
+			return false
+		}
+		before = func() error { return keepSignIn(u.path, u.url) }
 	}
 	var blocked *blockedError
 	switch err := c.Publish(before); {

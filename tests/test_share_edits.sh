@@ -166,7 +166,7 @@ test_share_edits_an_edit_shared_leaves_diff_clean_and_a_later_one_shows_as_this_
   assert_order "$out" "Update state from this Mac  m" "── Ready to apply" "Update state from this Mac" "    ~/.config/app/plain" "Changes applied"
   assert_one_commit_of home/dot_config/app/plain "$commits"
   [[ $(in_repo home/dot_config/app/plain) == $'shared\nmine' ]] || fail "the source: $(in_repo home/dot_config/app/plain)"
-  assert_not_contains "$STUB_LOG" "chezmoi apply --force --recursive=false"
+  assert_not_contains "$STUB_LOG" "chezmoi apply --force --keep-going --recursive=false"
   assert_clean_diff
   printf 'shared\nmine\nlater\n' >"$HOME/.config/app/plain"
   run diff

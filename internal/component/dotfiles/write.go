@@ -156,7 +156,7 @@ const (
 	onlySymlinks = "--include=symlinks"
 )
 
-// Managed returns the files chezmoi manages, as absolute paths.
+// Managed returns the files chezmoi manages for this machine, as absolute paths.
 func Managed(env *component.Env) ([]string, error) { return managedTargets(env, onlyFiles) }
 
 // Manages reports whether chezmoi manages target, so that the state repo has it.
@@ -172,20 +172,11 @@ func Seeded(target string) bool {
 	return status == 0 && strings.HasPrefix(filepath.Base(source), "create_")
 }
 
-// managedTargets returns the targets chezmoi manages that filter names, as
-// absolute paths, what it is to delete among them while that exists.
+// managedTargets returns the targets for this machine that filter names
+// (managedHere), as absolute paths.
 func managedTargets(env *component.Env, filter string) ([]string, error) {
-	out, errs, status := chezmoi.Managed(filter)
-	if status != 0 {
-		return nil, errors.New(run.Failure("chezmoi managed", errs, status))
-	}
-	var managed []string
-	for _, line := range strings.Split(out, "\n") {
-		if line != "" {
-			managed = append(managed, filepath.Join(env.Home, line))
-		}
-	}
-	return managed, nil
+	here, _, err := managedHere(filter)
+	return inHome(env, here), err
 }
 
 // statuses returns chezmoi status's code for each of targets that differs, in
@@ -194,7 +185,7 @@ func managedTargets(env *component.Env, filter string) ([]string, error) {
 // telling for every target not in failed, is shared instead.
 func statuses(env *component.Env, filter string, targets []string) (order []string, codes, failed map[string]string, shared string) {
 	codes, failed = map[string]string{}, map[string]string{}
-	out, _, status := chezmoi.Status(filter)
+	out, _, status := chezmoi.Status(targets, filter)
 	if status != 0 {
 		// One template that fails has chezmoi list nothing.
 		findFailing(filter, targets, failed)
@@ -202,18 +193,15 @@ func statuses(env *component.Env, filter string, targets []string) (order []stri
 			return nil, codes, map[string]string{}, shared
 		}
 		rest := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return failed[target] != "" })
-		out = ""
-		if len(rest) > 0 {
-			var errs string
-			out, errs, status = chezmoi.Status(append([]string{filter, "--recursive=false"}, rest...)...)
-			if status != 0 {
-				// No one target reproduces this failure, so chezmoi can't tell
-				// for any of them, whatever it printed.
-				return nil, codes, failed, run.Failure("chezmoi status", errs, status)
-			}
+		var errs string
+		out, errs, status = chezmoi.Status(rest, filter)
+		if status != 0 {
+			// No one target reproduces this failure, so chezmoi can't tell
+			// for any of them, whatever it printed.
+			return nil, codes, failed, run.Failure("chezmoi status", errs, status)
 		}
 	}
-	for _, line := range strings.Split(out, "\n") {
+	for _, line := range inRunOrder(env, strings.Split(out, "\n")) {
 		if !statusLine.MatchString(line) || line[1] == ' ' {
 			continue
 		}
@@ -222,6 +210,42 @@ func statuses(env *component.Env, filter string, targets []string) (order []stri
 		}
 	}
 	return order, codes, failed, ""
+}
+
+// inRunOrder returns chezmoi status's lines with its scripts in the order
+// chezmoi runs them: a before_ script first, and an after_ one last. Given
+// targets, chezmoi status lists them by name.
+func inRunOrder(env *component.Env, lines []string) []string {
+	order := map[string]int{}
+	for _, line := range lines {
+		if statusLine.MatchString(line) && line[1] == 'R' {
+			order[line] = 0
+		}
+	}
+	if len(order) < 2 {
+		return lines
+	}
+	for line := range order {
+		source, _ := chezmoi.SourcePath(filepath.Join(env.Home, line[3:]))
+		order[line] = scriptOrder(filepath.Base(source))
+	}
+	lines = slices.Clone(lines)
+	slices.SortStableFunc(lines, func(a, b string) int { return order[a] - order[b] })
+	return lines
+}
+
+// scriptOrder returns when chezmoi runs the script with a source's name: -1
+// before it writes the files, 1 after, or 0 as it does.
+func scriptOrder(source string) int {
+	name := strings.TrimPrefix(source, "run_")
+	name = strings.TrimPrefix(strings.TrimPrefix(name, "once_"), "onchange_")
+	switch {
+	case strings.HasPrefix(name, "before_"):
+		return -1
+	case strings.HasPrefix(name, "after_"):
+		return 1
+	}
+	return 0
 }
 
 // sharedBy returns the failure every one of targets failed with, such as a
@@ -245,7 +269,7 @@ func findFailing(filter string, targets []string, failed map[string]string) {
 	if len(targets) == 0 {
 		return
 	}
-	_, errs, status := chezmoi.Status(append([]string{filter, "--recursive=false"}, targets...)...)
+	_, errs, status := chezmoi.Status(targets, filter)
 	switch {
 	case status == 0:
 	case len(targets) == 1:
@@ -393,7 +417,7 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 			candidates = append(candidates, target)
 		}
 	}
-	_, codes, unknown, shared := statuses(env, onlyFiles, candidates)
+	_, codes, unknown, shared := statuses(env, onlyFiles, slices.DeleteFunc(slices.Clone(candidates), func(target string) bool { return !manages[target] }))
 	held.why = shared
 	for _, target := range candidates {
 		isAgreed := slices.Contains(agreed, target)
@@ -641,8 +665,7 @@ func (c *Component) apply(x component.Executor, env *component.Env, targets []st
 	if len(targets) == 0 {
 		return
 	}
-	// Not recursive: what a directory holds can be skipped or ignored.
-	if chezmoi.Apply(x.Interactive, append(append([]string{"--force", "--recursive=false"}, targets...), "--keep-going")...) == 0 {
+	if chezmoi.Apply(x.Interactive, targets, "--force", "--keep-going") == 0 {
 		return
 	}
 	if managed, err := managedTargets(env, onlyFiles); err == nil {
@@ -726,7 +749,7 @@ func (c *Component) RunScripts(x component.Executor, env *component.Env, decisio
 		if left(script) {
 			continue
 		}
-		if chezmoi.Apply(logged(x, component.Tilde(env.Home, script)), "--force", script) != 0 && !c.differed[script] {
+		if chezmoi.Apply(logged(x, component.Tilde(env.Home, script)), []string{script}, "--force") != 0 && !c.differed[script] {
 			failed[script] = true
 		}
 	}
@@ -737,9 +760,14 @@ func (c *Component) RunScripts(x component.Executor, env *component.Env, decisio
 const scriptsStep = "chezmoi's scripts"
 
 // ConfigStale reports whether chezmoi's config was rendered from an older
-// config template, as chezmoi status warns even when it then fails.
-func ConfigStale() bool {
-	out, errs, _ := chezmoi.Status(onlyScripts)
+// config template, as chezmoi status warns, asked to compare nothing of the
+// targets it is given, so that it renders none.
+func ConfigStale(env *component.Env) bool {
+	here, _, err := managedHere()
+	if err != nil {
+		return false
+	}
+	out, errs, _ := chezmoi.Status(inHome(env, here), "--include=none")
 	return slices.ContainsFunc(strings.Split(out+"\n"+errs, "\n"), warnsOfStaleConfig)
 }
 

@@ -180,8 +180,16 @@ an app lists is like any other. In each phase:
 
 - **PreFlight**: Homebrew is neither needed nor looked for, and no component
   upgrades macelium, so no upgrade is offered.
-- **Connect**: on a new connection there is no FileVault note and no drift
-  check to start, and the guard hooks look for macelium in `~/.local/bin`.
+- **Finding the state repo**: signing in to GitHub leaves the user's global git
+  config as it is, and says so. Until there is a checkout, each git command
+  that reads GitHub over HTTPS is given `gh`'s credential helper, and the clone,
+  or the new repo, keeps it in its own config. Where `gh` isn't signed in, git
+  uses the sign-in it has, and `setup` takes the helper it gave an earlier
+  checkout out again.
+- **Connect**: on a new connection the checkout is given that helper before it is
+  first reached, and again after a sign-in. There is no FileVault note and no
+  drift check to start, and the guard hooks look for macelium in
+  `~/.local/bin`.
 - **Inspect to Apply**: only the components above are checked, compared and
   applied, and a commit re-parses none of the parts left alone.
 - **Finish**: no question about notifications, and `setup` starts no drift
@@ -189,6 +197,13 @@ an app lists is like any other. In each phase:
   nothing, and its log line says `notified=off` where a Mac would post.
 
 The logs are in `~/.local/state/macelium/logs/`.
+
+On either system, a dotfile for the other one is left off: what is in
+`~/Library` and what the built-in catalog marks as for one OS (`forOtherOS`,
+`internal/component/dotfiles/oneos.go`). That is decided on the list of targets,
+before chezmoi renders, compares, writes or runs any, and every such call is
+given its targets by name. Nothing is said of a target left off, and one that
+was synced before stays on the machine and in the sync record.
 
 The test build runs either flow on either system: `MACELIUM_HARNESS_PLATFORM`
 names the OS, as a `GOOS`.

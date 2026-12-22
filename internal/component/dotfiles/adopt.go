@@ -270,7 +270,7 @@ func removableSources(env *component.Env) (map[string]string, error) {
 	}
 	sources := map[string]string{}
 	for target, paths := range managed {
-		if source := paths.SourceAbsolute; committed[source] && sourceKind(source) != otherSource {
+		if source := paths.SourceAbsolute; !forOtherOS(target) && committed[source] && sourceKind(source) != otherSource {
 			sources[target] = source
 		}
 	}

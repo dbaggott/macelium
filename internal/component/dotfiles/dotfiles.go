@@ -79,6 +79,9 @@ type Component struct {
 	// target edited on this Mac adds to the state repo, by target, once a
 	// full Check scanned it.
 	edits map[string][]int
+	// What looks wrong for this machine in the state repo's version of each file
+	// it was never given, by target, once a full Check read them.
+	unsuited map[string]Unsuited
 	// The dropped files, by target, with what their screens show once a full
 	// Check read them.
 	dropped map[string]Dropped
@@ -259,6 +262,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.configStale, c.diffs, c.appTargets = false, nil, false
 	c.record, c.repo, c.sides, c.sourceShown = syncrecord.New(), map[string]repoState{}, map[string]Sides{}, map[string]string{}
 	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
+	c.unsuited = map[string]Unsuited{}
 	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
 	c.snapshot, c.dropped, c.linkNotes = map[string]string{}, map[string]Dropped{}, map[string]LinkNote{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -322,6 +326,11 @@ func (c *Component) Check(env *component.Env, full bool) {
 		sources, c.removableErr = removableSources(env)
 		return sources
 	})
+	gives := sync.OnceValue(func() []string {
+		// Without them, a line is at worst pointed out for no reason.
+		externals, _, _ := managedHere("--include=externals")
+		return append(externals, inv.managed...)
+	})
 	for _, f := range inv.Files {
 		target := filepath.Join(env.Home, f.Rel)
 		switch {
@@ -347,11 +356,15 @@ func (c *Component) Check(env *component.Env, full bool) {
 				folders[target] = f.Ignored
 				continue
 			}
+			if _, synced := c.record.Get(target); full && f.File && !f.Ignored && !synced && f.Status[1] != 'D' && !c.repoLinks[target] {
+				c.readUnsuited(env, target, gives)
+			}
 			if f.App != "" {
 				c.appTargets = true
 				continue
 			}
-			// A folder this Mac lacks is written with any of its files (ToWrite),
+			// A folder this Mac lacks is written with any of its files (ToWrite), so
+			// not at all when they are all left off (forOtherOS),
 			// and goes from the state repo with the last of them, so they are
 			// what is asked about.
 			if f.Status[1] == 'A' && inv.holds(f.Rel) {

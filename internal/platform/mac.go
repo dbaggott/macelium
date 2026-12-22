@@ -23,6 +23,7 @@ import (
 const macGuardPath = "/opt/homebrew/bin:/usr/local/bin"
 
 var mac = &Platform{
+	OS:      dotfiles.MacOS,
 	Machine: "Mac",
 	Components: []func() component.Component{
 		dotfiles.New,

@@ -29,9 +29,13 @@ func Diffs(env *component.Env) (map[string]gitdiff.File, error) {
 
 // diffs is Diffs, given the targets the state repo gives as links (repoLinks).
 func diffs(env *component.Env, links map[string]bool) (map[string]gitdiff.File, error) {
+	here, _, err := managedHere()
+	if err != nil {
+		return nil, err
+	}
 	// Split: chezmoi warns on stderr, of a stale config say, which is no
 	// part of any file's diff.
-	out, errs, status := chezmoi.Diff("--no-pager", "--color=false")
+	out, errs, status := chezmoi.Diff(inHome(env, here), "--no-pager", "--color=false")
 	if status != 0 {
 		return nil, errors.New(run.Failure("chezmoi diff", strings.TrimSpace(out+"\n"+errs), status))
 	}

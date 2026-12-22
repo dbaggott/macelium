@@ -129,7 +129,7 @@ installs_every_file() {
   run_as r y
   assert_status 0
   assert_order "$out" "In state, not on this Mac (3)" "/.a " "/.b " "/.c " "Add all 3 to this Mac  r" "── Ready to apply"
-  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.a $HOME/.b $HOME/.c --keep-going"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --keep-going --recursive=false $HOME/.a $HOME/.b $HOME/.c"
 }
 test_groups_one_answer_adds_every_file_this_mac_lacks() { in_both installs_every_file; }
 
@@ -144,7 +144,7 @@ installs_an_apps_files() {
   run_as r y
   assert_status 0
   assert_order "$out" "In state, not on this Mac (2)" "one: b is missing" "one:  A .a" "Add both to this Mac  r" "Ignore both on this Mac  i" "── Ready to apply" "Add to this Mac"
-  assert_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/.b $HOME/.a"
+  assert_contains "$STUB_LOG" "chezmoi apply --force --keep-going --recursive=false $HOME/.b $HOME/.a"
 }
 test_groups_one_answer_adds_every_file_this_mac_lacks_that_an_app_lists() { in_both installs_an_apps_files; }
 
@@ -166,13 +166,13 @@ runs_the_jobs() {
   assert_status 0
   assert_order "$out" "2 jobs to run · 1 Homebrew upgrade." "── To run on this Mac (2)" "/script.sh" "run one" "Run both  r" "Decide each  e" "── Homebrew upgrades (1)"
   assert_not_contains "$STUB_LOG" "hook one ran"
-  assert_not_contains "$STUB_LOG" "chezmoi apply --force $HOME/script.sh"
+  assert_not_contains "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/script.sh"
   run diff
   assert_contains "$out" "── To run on this Mac (2)"
   # The hooks in the list, then the script on its own screen.
   run_as e s '' r s y
   assert_not_contains "$STUB_LOG" "hook one ran"
-  assert_order "$STUB_LOG" "chezmoi apply --force $HOME/script.sh"
+  assert_order "$STUB_LOG" "chezmoi apply --force --recursive=false $HOME/script.sh"
   run_as r s y
   assert_status 0
   assert_order "$out" "✔ Run both" "Run on this Mac" "/script.sh" "run one" "Go ahead?"

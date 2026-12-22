@@ -275,7 +275,7 @@ func (r *Run) compare() {
 // warnConfigStale warns, on a run that can't regenerate it, of chezmoi's
 // config being from an older config template.
 func (r *Run) warnConfigStale() {
-	if slices.ContainsFunc(r.components, func(c component.Component) bool { _, ok := c.(*dotfiles.Component); return ok }) && dotfiles.ConfigStale() {
+	if slices.ContainsFunc(r.components, func(c component.Component) bool { _, ok := c.(*dotfiles.Component); return ok }) && dotfiles.ConfigStale(r.env()) {
 		r.warn("chezmoi's config is from an older config template, so the files are compared using it: `macelium resolve` offers to regenerate it")
 	}
 }
@@ -286,7 +286,7 @@ func (r *Run) warnConfigStale() {
 // no answer, having said the run stopped.
 func (r *Run) offerConfig() bool {
 	i := slices.IndexFunc(r.components, func(c component.Component) bool { _, ok := c.(*dotfiles.Component); return ok })
-	if i < 0 || !dotfiles.ConfigStale() {
+	if i < 0 || !dotfiles.ConfigStale(r.env()) {
 		return true
 	}
 	const question = "Regenerate chezmoi's config?"
