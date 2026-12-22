@@ -17,6 +17,13 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.9.2 — 2026-12-22
+
+- `resolve` can switch between two casks that conflict but don't install the
+  same app, such as from `claude-code` to `claude-code@latest`. It downloads
+  the new one, uninstalls the old one, then installs the new one, where the
+  install used to fail and the uninstall was never run.
+
 ## 3.9.1 — 2026-12-21
 
 - `resolve` asks about a catalog pattern's new files the way it asks about any other group: adding them, ignoring them on this Mac, deciding each, or skipping. Ignoring records each file, so the pattern still finds the files it matches later. A pattern's only new file is asked its own question, which can ignore it. Before, the only ignore offered was for everything the pattern matched, so a pattern's only new file could not be ignored alone. Patterns already ignored on a Mac stay ignored until you uncheck them in `macelium config ignored` or add the pattern again.
