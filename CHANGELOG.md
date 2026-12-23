@@ -17,6 +17,13 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.11.0 — 2026-12-23
+
+- Before `macelium resolve` first writes a shared file to your Mac, it points
+  out the lines that look like they're for Linux only, such as those naming
+  Homebrew's Linux path, and those that load Oh My Zsh or Powerlevel10k where
+  it isn't installed.
+
 ## 3.10.4 — 2026-12-22
 
 - The diagrams in the README and in each state repo's README say "machine"
