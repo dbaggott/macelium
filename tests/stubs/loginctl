@@ -1,0 +1,3 @@
+#!/bin/bash
+# Records the call.
+echo "loginctl $*" >>"$STUB_LOG"

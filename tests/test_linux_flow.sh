@@ -1,6 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, sandbox, state, out and err
 # The Linux flow, which the test build runs on any system: dotfiles, the state
-# repo and its guard hooks, with the state repo's other parts left alone.
+# repo and its guard hooks, and the drift check, with the state repo's other
+# parts left alone.
 
 # A state repo with a dotfile that differs, and parts for a Mac that a Mac
 # could not read.
@@ -51,11 +52,12 @@ test_linux_flow_diff_and_scheduled_check_compare_dotfiles_alone() {
   run diff
   assert_status 2
   assert_contains "$out" "already on this machine, differs from state"
+  assert_order "$out" "Installed without asking (2)" "Drift check" "drift message   missing from new zsh shells" "drift message   not loaded: ~/.zshrc doesn't load ~/.zshrc.local"
   assert_macs_parts_left_alone
   run_due_check
   assert_status 2
-  assert_contains "$out" " chezmoi=drift behind=clean guard=clean "
-  assert_contains "$out" " notified=off"
+  assert_contains "$out" " chezmoi=drift behind=clean guard=clean drift_check=drift "
+  assert_contains "$out" " notified=shell"
   assert_macs_parts_left_alone
 }
 
@@ -64,9 +66,58 @@ test_linux_flow_setup_needs_no_homebrew() {
   unset STUB_CHEZMOI_STATUS
   rm "$sandbox/bin/brew"
   chezmoi_config "$state"
-  PATH=$sandbox/bin:/usr/bin:/bin run_tty '' -- "$tool" setup
+  PATH=$sandbox/bin:/usr/bin:/bin run_tty '' --after "Go ahead?" y -- "$tool" setup
   assert_status 0
   assert_order "$out" "This machine is already set up from $state" "Setup complete."
+}
+
+# Prints the line new shells print, or nothing.
+drift_line() { tail -n +2 "$HOME/.local/state/macelium/drift-check"; }
+
+test_linux_flow_setup_installs_the_drift_check_on_the_go_ahead_alone() {
+  linux_state
+  export STUB_SYSTEMD=$sandbox/systemd
+  run_tty s n -- "$harness" __bootstrap "$state"
+  assert_order "$out" "2 drift check items need installing." "Ready to apply" "Install" "drift message" "drift timer" "No changes made."
+  [[ $(cat "$HOME/.zshrc") == mine ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
+  local rel
+  for rel in .zshrc.local .config/systemd .local/state/macelium/shell; do
+    [[ ! -e $HOME/$rel ]] || fail "declined, and wrote ~/$rel"
+  done
+  assert_not_contains "$STUB_LOG" "systemctl --user enable"
+
+  # Every file skipped.
+  run_tty s y -- "$harness" __bootstrap "$state"
+  assert_status 0
+  assert_order "$STUB_LOG" "systemctl --user daemon-reload" "systemctl --user enable macelium.timer" "systemctl --user restart macelium.timer" "loginctl --no-ask-password enable-linger"
+  assert_contains "$HOME/.zshrc.local" .local/state/macelium/shell/drift.zsh
+  [[ -r $HOME/.local/state/macelium/shell/drift.zsh ]] || fail "no part for zsh"
+  assert_contains "$HOME/.config/systemd/user/macelium.service" "ExecStart=%h/.local/bin/macelium scheduled-check"
+  # What was skipped still counts.
+  [[ $(drift_line) == "macelium: this machine has drifted from state. "*" Run \`macelium resolve\`." ]] || fail "the line: $(drift_line)"
+}
+
+test_linux_flow_the_line_that_loads_the_message_goes_in_the_state_repo() {
+  linux_state
+  unset STUB_CHEZMOI_STATUS
+  printf 'shared\n' >"$HOME/.zshrc"
+  synced .zshrc
+  # Installs the part, with the change to the shared file skipped.
+  run_tty s y -- "$tool" resolve
+  assert_contains "$out" "Add the line that loads it"
+  [[ $(cat "$HOME/.zshrc") == shared ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
+  run diff
+  assert_status 2
+  assert_order "$out" "load ~/.zshrc.local (asked on its own)" "drift message   not loaded: ~/.zshrc doesn't load ~/.zshrc.local"
+  # Skipped again, there is nothing to go ahead with.
+  run_tty s -- "$tool" resolve
+  assert_contains "$out" "No changes made."
+  assert_not_contains "$out" "Go ahead"
+  [[ -n $(drift_line) ]] || fail "no line for what was skipped"
+
+  run_tty m y y -- "$tool" resolve
+  git -C "$state" show HEAD:home/dot_zshrc >"$sandbox/pushed"
+  assert_contains "$sandbox/pushed" "[ ! -r ~/.zshrc.local ] || . ~/.zshrc.local"
 }
 
 # Runs setup up to the question that

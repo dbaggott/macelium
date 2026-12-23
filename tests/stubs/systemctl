@@ -1,0 +1,19 @@
+#!/bin/bash
+# Records the call, and keeps in the folder $STUB_SYSTEMD whether macelium's
+# timer is enabled and active. With it unset, there is no user session to talk
+# to, and every call fails.
+echo "systemctl $*" >>"$STUB_LOG"
+if [[ -z ${STUB_SYSTEMD:-} ]]; then
+  echo "Failed to connect to user scope bus" >&2
+  exit 1
+fi
+mkdir -p "$STUB_SYSTEMD"
+case ${2:-} in
+  enable) touch "$STUB_SYSTEMD/enabled" ;;
+  restart) touch "$STUB_SYSTEMD/active" ;;
+  show)
+    if [[ -e $STUB_SYSTEMD/active ]]; then echo ActiveState=active; else echo ActiveState=inactive; fi
+    if [[ -e $STUB_SYSTEMD/enabled ]]; then echo UnitFileState=enabled; else echo UnitFileState=; fi
+    ;;
+esac
+exit 0

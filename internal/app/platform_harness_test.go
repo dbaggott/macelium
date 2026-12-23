@@ -22,7 +22,8 @@ import (
 const stateURL = "https://git.example.org/me/state.git"
 
 // flowRun is a session in the flow of goos, whatever the test runs on, on a
-// terminal, with a state repo of files, and no components but the platform's.
+// terminal, with a state repo of files, no components but the platform's, and,
+// on Linux, the drift check installed for zsh, with no systemd user session.
 func flowRun(t *testing.T, goos, command string, files map[string]string) (*Session, *bytes.Buffer) {
 	t.Helper()
 	wasInteractive := interactive
@@ -48,10 +49,18 @@ func flowRun(t *testing.T, goos, command string, files map[string]string) (*Sess
 			t.Fatalf("git %v: %v\n%s", args, err, output)
 		}
 	}
-	componenttest.Write(t, os.Getenv("STUB_LOG"), "")
+	t.Setenv("SHELL", "/bin/zsh")
 	s := r.Session
 	s.Sub = command
 	s.components = slices.DeleteFunc(s.components, func(c component.Component) bool { return c.Name() == "harness" })
+	for _, c := range s.components {
+		if c.Name() == "driftcheck" {
+			if err := c.(component.Restorer).Restore(&componenttest.Executor{}, s.env(), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	componenttest.Write(t, os.Getenv("STUB_LOG"), "")
 	return s, out
 }
 
@@ -105,7 +114,7 @@ func TestTheLinuxFlowLeavesTheMacsPartsAlone(t *testing.T) {
 				"setup":           {"Connecting this machine to ", "exec $SHELL -l", "Setup complete."},
 				"diff":            {"No changes. This machine matches the state repo."},
 				"resolve":         {"No changes. This machine matches the state repo."},
-				"scheduled-check": {" chezmoi=clean", " guard=clean", " notified=no\n"},
+				"scheduled-check": {" chezmoi=clean", " guard=clean drift_check=clean", " notified=no\n"},
 			}[command]
 			check(t, "the output", out.String(), wants, []string{"this Mac", "This Mac", "macOS", "Homebrew", "brew", "Demo", "arning", "background"})
 			check(t, "the call log", calls(t), []string{"chezmoi "}, []string{"brew", "defaults", "osascript", "fdesetup", "open ", " install", "macelium-notifier"})
@@ -146,7 +155,7 @@ func TestSetupLogsInThePlatformsFolder(t *testing.T) {
 }
 
 func TestDriftIsAnnouncedAsThePlatformDoes(t *testing.T) {
-	for goos, want := range map[string]string{"darwin": " notified=yes", "linux": " notified=off"} {
+	for goos, want := range map[string]string{"darwin": " notified=yes", "linux": " notified=shell"} {
 		s, out := flowRun(t, goos, "scheduled-check", nil)
 		t.Setenv("STUB_CHEZMOI_STATUS", " M .zshrc\n")
 		if status := s.ScheduledCheck(true); status != 2 {

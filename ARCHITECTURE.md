@@ -109,7 +109,7 @@ phase's messages are recorded and not shown.
 | Compare | `checked` | `differences`, with the checks that failed | nothing | nothing |
 | Reconcile | `differences` | `decisions`, given the go-ahead where any is decided | a choice for each item, and the go-ahead | nothing |
 | Apply | `decisions` | `applied` | an edit by hand, where a choice can't be written line by line | the state repo, pushed, then this Mac, and the sync record |
-| Finish | the whole run | the exit status | whether to allow notifications | `setup`'s drift check, when it could not start before; Macelium notifications, cleared when `resolve` or `setup` exits 0; the run's record |
+| Finish | the whole run | the exit status | whether to allow notifications | `setup`'s drift check, when it could not start before; what the scheduled check announced: on a Mac, notifications cleared when `resolve` or `setup` exits 0, on Linux, the line new shells print; the run's record |
 
 Connect's input is the checkout, and what the command gives it: a
 `newConnection` (`setup`) connects this Mac to the checkout, and may sign in
@@ -174,8 +174,8 @@ holds everything that differs by the OS macelium runs on: `mac.go` and
 `linux.go` each give one. No code outside it asks which OS that is, but for
 files split by build tag, so the lists of phases above are the same on both.
 What a phase does differs only by what `Platform` gives it. On Linux the
-components are the dotfiles, the state repo and its guard hooks, and the state
-repo's `Brewfile`, `macos.sh` and `apps/` are as if it had none, so a dotfile
+components are the dotfiles, the state repo and its guard hooks, and the drift
+check (`internal/component/driftcheck`), and the state repo's `Brewfile`, `macos.sh` and `apps/` are as if it had none, so a dotfile
 an app lists is like any other. In each phase:
 
 - **PreFlight**: Homebrew is neither needed nor looked for, and no component
@@ -187,14 +187,26 @@ an app lists is like any other. In each phase:
   uses the sign-in it has, and `setup` takes the helper it gave an earlier
   checkout out again.
 - **Connect**: on a new connection the checkout is given that helper before it is
-  first reached, and again after a sign-in. There is no FileVault note and no
-  drift check to start, and the guard hooks look for macelium in
+  first reached, and again after a sign-in. There is no FileVault note, the
+  drift check waits for Apply, and the guard hooks look for macelium in
   `~/.local/bin`.
 - **Inspect to Apply**: only the components above are checked, compared and
   applied, and a commit re-parses none of the parts left alone.
+- **Apply**: the drift check is installed, last, so that it reads the startup
+  files the run wrote: for each shell in use a part that prints the last
+  check's line, and a systemd user timer where there is a user session. Both
+  are silent items, installed on the go-ahead and put back when missing. A
+  shared startup file that doesn't load the part is an item of its own, since
+  only the state repo can change it.
 - **Finish**: no question about notifications, and `setup` starts no drift
-  check and lists only the step for the shell. The scheduled check announces
-  nothing, and its log line says `notified=off` where a Mac would post.
+  check and lists only the step for the shell. `setup`, `diff`, `resolve` and
+  the scheduled check each write what they know still differs, as one line or
+  none, and when the next check is overdue, to
+  `~/.local/state/macelium/drift-check`, which new shells read. After changes
+  were applied, `setup` and `resolve` check this machine again for it. A run
+  that stopped before it compared leaves the file alone, but for the scheduled
+  check, whose line says why, and a fetch that has failed for less than a day
+  leaves the line. The log line says `notified=shell` where a Mac would post.
 
 The logs are in `~/.local/state/macelium/logs/`.
 
