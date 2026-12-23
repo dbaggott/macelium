@@ -24,16 +24,14 @@ machine() {
 }
 
 # A Mac's files: one that no other system can render, and a script.
-macs_files=(home/Library/Preferences/x.plist.tmpl '{{ output "no-such-program" }}' home/Library/run_once_mac.sh $'#!/bin/sh\necho "mac script ran" >>"$STUB_LOG"\n'
-  home/dot_yabairc $'yabai\n' home/dot_config/yabai/yabairc $'yabai\n')
+macs_files=(home/Library/Preferences/x.plist.tmpl '{{ output "no-such-program" }}' home/Library/run_once_mac.sh $'#!/bin/sh\necho "mac script ran" >>"$STUB_LOG"\n')
 
 # Fails the test if chezmoi was asked to render, write or run a Mac's file.
 assert_left_off() {
-  if grep -E '^chezmoi (status|diff|apply|cat) ' "$STUB_LOG" | grep -E 'Library|yabairc'; then fail "chezmoi was given a Mac's file"; fi
+  if grep -E '^chezmoi (status|diff|apply|cat) ' "$STUB_LOG" | grep Library; then fail "chezmoi was given a Mac's file"; fi
   assert_not_contains "$STUB_LOG" "mac script ran"
-  assert_not_contains "$out" yabai
   assert_not_contains "$out" Library/
-  [[ ! -e $HOME/Library && ! -e $HOME/.config/yabai ]] || fail "wrote a Mac's file"
+  [[ ! -e $HOME/Library ]] || fail "wrote a Mac's file"
 }
 
 test_one_os_diff_on_linux_leaves_a_macs_files_off() {
@@ -46,7 +44,7 @@ test_one_os_diff_on_linux_leaves_a_macs_files_off() {
 }
 
 test_one_os_a_repo_with_nothing_for_linux_has_chezmoi_compare_nothing() {
-  machine linux "${macs_files[@]:0:4}"
+  machine linux "${macs_files[@]}"
   run diff
   assert_status 0
   run_tty -- "$tool" resolve
@@ -67,29 +65,29 @@ test_one_os_a_macs_script_never_runs_on_linux() {
 }
 
 test_one_os_a_file_synced_then_left_off_stays_and_is_not_mentioned() {
-  machine darwin home/dot_yabairc $'yabai\n' home/dot_vimrc $'shared\n'
-  chezmoi apply --force "$HOME/.yabairc" "$HOME/.vimrc" || fail "chezmoi apply failed"
+  machine darwin home/Library/tool.conf $'tool\n' home/dot_vimrc $'shared\n'
+  chezmoi apply --force "$HOME/Library" "$HOME/Library/tool.conf" "$HOME/.vimrc" || fail "chezmoi apply failed"
   "$harness" __record-sync || fail "recording the sync failed"
   export MACELIUM_HARNESS_PLATFORM=linux
   "$harness" __install-guard "$state" >/dev/null
   local kept record=$HOME/.local/state/macelium/sync-record
-  kept=$(grep yabairc "$record")
+  kept=$(grep tool.conf "$record")
   echo mine >"$HOME/.vimrc"
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_not_contains "$out" yabai
+  assert_not_contains "$out" tool.conf
   run diff
   assert_status 0
-  assert_not_contains "$out" yabai
+  assert_not_contains "$out" tool.conf
   # Nor once the state repo has no source for it.
-  git -C "$state" rm -q home/dot_yabairc
+  git -C "$state" rm -q home/Library/tool.conf
   git -C "$state" -c user.name=t -c user.email=t@example.com commit -q -m gone
   git -C "$state" push -q
   run diff
   assert_status 0
-  assert_not_contains "$out" yabai
-  [[ $(cat "$HOME/.yabairc") == yabai ]] || fail "$HOME/.yabairc changed"
-  [[ $(grep yabairc "$record") == "$kept" ]] || fail "the record: $(cat "$record")"
+  assert_not_contains "$out" tool.conf
+  [[ $(cat "$HOME/Library/tool.conf") == tool ]] || fail "$HOME/Library/tool.conf changed"
+  [[ $(grep tool.conf "$record") == "$kept" ]] || fail "the record: $(cat "$record")"
 }
 
 removes_what_the_state_repo_removes() {

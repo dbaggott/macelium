@@ -29,6 +29,27 @@ AGENTS.md, CLAUDE.md Instructions for coding agents (yours to change)
 * **Local dotfile lines:** Keep work identities or machine-specific shell tweaks out of git in a `.local` file, such as `~/.gitconfig.local` or `~/.zshrc.local`. `~/.gitconfig` has one, and so does each startup file of zsh (`.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout`) and bash (`.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.bash_logout`). Adding one of these files to the state repo with `resolve` makes it load its `.local` file.
 * **This machine only:** Packages and settings unique to one machine live under `~/.config/macelium/` and never enter the state repo: `Brewfile.local` adds packages, `macos.local.sh` gives settings this machine's own values, and `ignored` lists what macelium ignores on this machine (see [Configuration reference](configuration.md)).
 
+## One file in two places
+
+Some apps read the same settings from a different folder on each OS. VS Code's are in `~/Library/Application Support/Code/User/` on a Mac and in `~/.config/Code/User/` on Linux. To keep one copy, keep the file at its Linux place on every machine, and on Macs put a link to it at the other place. macelium leaves everything in `~/Library` off Linux, so the link reaches only Macs.
+
+Set it up once, on a Mac where `macelium diff` finds no changes. Finish these steps before you run `resolve`, which would otherwise offer to replace the link with a regular file:
+
+```bash
+app=~/"Library/Application Support/Code/User/settings.json"
+shared=~/.config/Code/User/settings.json
+mkdir -p "$(dirname "$shared")"
+mv "$app" "$shared"
+ln -s "$shared" "$app"
+chezmoi add --template-symlinks "$shared" "$app"
+```
+
+If the state repo already has the file at its Linux place, that copy is the one to keep: replace the `mv` with `rm "$app"`, once you've copied over anything you want from it.
+
+Then commit and push the state repo, and run `macelium resolve` on your other machines. On another Mac, choose **Update this Mac from `macelium-state`** for the `~/Library` file, which puts the link there. Its own file is saved first: `macelium history local` lists the copy.
+
+From then on, an edit on any machine shows as a change to the file in `~/.config`. This needs an app that saves through a link, as VS Code does. If an app replaces the link with a file of its own, `diff` lists the `~/Library` path, and updating it from `macelium-state` puts the link back.
+
 ## Settings in the state repo
 
 `macelium config set <setting> <value> --state-repo` writes a setting to `macelium.conf`, then commits and pushes it, so a machine set up from the state repo takes it. `macelium config unset <setting> --state-repo` removes it from there. A machine's own value, set with `macelium config set <setting> <value>`, overrides the state repo's on that machine. `macelium config` shows each setting's current value, and its value on this machine, in the state repo and by default. The first setting written to `macelium.conf` raises its contract to 2, so a machine with an older macelium asks to upgrade.
