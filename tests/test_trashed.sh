@@ -96,14 +96,45 @@ test_trashed_app_ignored() {
   assert_diff_quiet
 }
 
-test_trashed_app_put_back_before_the_uninstall_is_kept() {
+test_trashed_app_put_back_while_the_rest_installs_is_kept() {
   trashed_in shared
-  # The app comes back once the line is published, before the uninstall.
-  printf '#!/bin/bash\nmkdir -p "%s"\n' "$sandbox/Applications/Example App.app" >"$state/.git/hooks/post-commit"
-  chmod +x "$state/.git/hooks/post-commit"
-  run_tty m y y -- "$harness" resolve
+  export STUB_BREW_MISSING='Formula jq'
+  # The app comes back during the brew bundle that runs before the uninstall.
+  mv "$sandbox/bin/brew" "$sandbox/bin/brew-stub"
+  # shellcheck disable=SC2016 # the script expands them
+  printf '#!/bin/bash\n[[ "$*" != "bundle --file=-" ]] || mkdir -p "%s"\nexec "%s" "$@"\n' \
+    "$sandbox/Applications/Example App.app" "$sandbox/bin/brew-stub" >"$sandbox/bin/brew"
+  chmod +x "$sandbox/bin/brew"
+  run_tty m o y y -- "$harness" resolve
   assert_contains "$out" "example-app was not uninstalled: its app may be back."
+  assert_contains "$STUB_BREW_STDIN" 'brew "jq"'
   assert_not_contains "$STUB_LOG" "brew uninstall"
+}
+
+test_trashed_pinned_app_installed_again_is_pinned_again() {
+  trashed_in shared
+  export STUB_BREW_PINNED_CASKS=example-app
+  run_tty r y -- "$harness" resolve
+  assert_status 0
+  assert_order "$STUB_LOG" "brew unpin --cask example-app" "brew reinstall --cask example-app" "brew pin --cask example-app"
+}
+
+test_trashed_pinned_app_removed_is_unpinned_first() {
+  trashed_in shared
+  export STUB_BREW_PINNED_CASKS=example-app
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  assert_order "$STUB_LOG" "brew unpin --cask example-app" "brew uninstall --cask example-app"
+}
+
+test_trashed_app_that_fails_to_reinstall_stops_the_uninstalls_alone() {
+  trashed_in shared
+  export STUB_BREW_REINSTALL_FAILS=1 STUB_BREW_MISSING='Formula jq' STUB_BREW_UNLISTED=wget
+  run_tty u r o y -- "$harness" resolve
+  assert_status 1
+  assert_contains "$STUB_BREW_STDIN" 'brew "jq"'
+  assert_not_contains "$STUB_LOG" "brew uninstall"
+  assert_contains "$out" "uninstall formula wget"
 }
 
 test_trashed_outdated_app_is_left_out_of_every_brew_bundle() {

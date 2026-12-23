@@ -1245,7 +1245,6 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 			x.Warn(why)
 		}
 	}
-	removing = c.keepReturned(x, removing)
 	reinstalled := c.reinstall(x, decisions)
 	installing, removing, blocked := c.replace(x, c.alone(x, decisions), removing)
 	failed, ok := c.install(x, env, installing)
@@ -1271,7 +1270,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 			if !ok || word == "vscode" || (word == "tap") != taps {
 				continue
 			}
-			uninstall(x, item)
+			c.uninstall(x, item)
 		}
 	}
 	return nil
@@ -1279,7 +1278,10 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 
 // uninstall uninstalls the formula or cask, or untaps the tap, that item is,
 // and reports whether it did.
-func uninstall(x component.Executor, item component.Item) bool {
+func (c *Component) uninstall(x component.Executor, item component.Item) bool {
+	if t, gone := c.appGone[item.Key]; gone && !t.readyToUninstall(x) {
+		return false
+	}
 	word, name, _ := itemEntry(item)
 	argv := []string{"brew", "uninstall", name}
 	switch word {

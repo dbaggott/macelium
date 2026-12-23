@@ -45,7 +45,7 @@ func (c *Component) replace(x component.Executor, installing, removing []compone
 			if !ok {
 				break
 			}
-			ok = uninstall(x, item)
+			ok = c.uninstall(x, item)
 			remove = slices.DeleteFunc(remove, func(r component.Item) bool { return r.Key == item.Key })
 		}
 		if !ok {
