@@ -189,7 +189,8 @@ an app lists is like any other. In each phase:
   build offers no upgrade. What is written to disk names the link, never a
   version's folder.
 - **Finding the state repo**: a state repo named by an SSH URL is read with git
-  alone, whoever hosts it, so it needs no `gh`. Signing in to GitHub without `gh`
+  alone, whoever hosts it, so it needs no `gh`. A clone of it made over HTTPS is
+  given that URL, where git can read it. Signing in to GitHub without `gh`
   stops, saying how to get it. Signing in to GitHub leaves the user's global git
   config as it is, and says so. Until there is a checkout, each git command
   that reads GitHub over HTTPS is given `gh`'s credential helper, and the clone,

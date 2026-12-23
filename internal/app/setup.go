@@ -546,6 +546,9 @@ func (u *setup) findRepo(anonymous bool) bool {
 func (u *setup) cloneAndUse(cloned bool) {
 	if cloned {
 		u.ui().Done("Clone: " + u.path + " is already a clone of " + u.name)
+		if !u.useSSH() {
+			return
+		}
 	} else {
 		u.ui().Step("Cloning " + u.name + " to " + u.path)
 		// git clone -c keeps what it is given in the clone's own config.
@@ -572,6 +575,25 @@ func (u *setup) cloneAndUse(cloned bool) {
 		return
 	}
 	u.setUpFromPath()
+}
+
+// useSSH has a clone made over HTTPS use the SSH URL setup was given, where the
+// platform reads one with git alone and git can read it. A clone whose URL it
+// can't read stays as it is. It reports whether setup goes on.
+func (u *setup) useSSH() bool {
+	was := originOf(u.path)
+	if !platform.Current().SSHIsPlainGit || overHTTPS(u.url) || !overHTTPS(was) {
+		return true
+	}
+	if _, status := runStdout("git", "ls-remote", u.url); status != 0 {
+		return true
+	}
+	if u.interactive("git", "-C", u.path, "remote", "set-url", "origin", u.url) != 0 {
+		u.stopFor("git remote set-url origin " + u.url + " failed")
+		return false
+	}
+	u.ui().Note(u.path + " now uses " + u.url + " in place of " + hidePassword.ReplaceAllString(was, "$1"))
+	return true
 }
 
 // setUpFromPath takes the checkout at the path as the one to set this Mac up

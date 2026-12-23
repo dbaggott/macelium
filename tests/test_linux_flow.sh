@@ -318,10 +318,47 @@ test_linux_flow_without_gh_a_private_github_repo_is_read_over_ssh() {
   assert_status 0
   assert_order "$out" "github.com sign-in: needs a personal access token or a registered SSH key" "==> Cloning $ssh_url" "Setup complete."
   assert_no_https_nor_gh
-  # A clone made over HTTPS is the same repo.
+}
+
+test_linux_flow_a_clone_made_over_https_takes_the_ssh_url_git_can_read() {
+  github_over_ssh
+  git clone -q "$sandbox/state.git" "$clone"
+  git -C "$clone" remote set-url origin https://me:hunter2@github.com/Me/macelium-state
+  run_tty -- "$tool" setup "$ssh_url" "$clone"
+  assert_status 0
+  assert_order "$out" "✔ Clone: $clone is already a clone of $ssh_url" \
+    "$clone now uses $ssh_url in place of https://github.com/Me/macelium-state" "Setup complete."
+  [[ $(git -C "$clone" remote get-url origin) == "$ssh_url" ]] || fail "origin: $(git -C "$clone" remote get-url origin)"
+  assert_no_https_nor_gh
+  run_tty -- "$tool" setup "$ssh_url" "$clone"
+  assert_status 0
+  assert_not_contains "$out" "now uses"
+}
+
+test_linux_flow_a_clone_made_over_https_stays_so_when_git_cant_read_the_ssh_url() {
+  github_over_https
+  run_tty y -- "$tool" setup me/macelium-state "$clone"
+  assert_status 0
+  printf '#!/bin/bash\nexit 255\n' >"$sandbox/bin/ssh"
+  chmod +x "$sandbox/bin/ssh"
+  unset GIT_SSH GIT_SSH_COMMAND
+  run_tty -- "$tool" setup git@github.com:me/macelium-state "$clone"
+  assert_status 0
+  assert_not_contains "$out" "now uses"
+  [[ $(git -C "$clone" remote get-url origin) == https://github.com/me/macelium-state ]] || fail "origin: $(git -C "$clone" remote get-url origin)"
+  assert_signed_in_for_the_clone_alone
+}
+
+test_macos_flow_a_clone_made_over_https_stays_so() {
+  github_over_ssh
+  export MACELIUM_HARNESS_PLATFORM=darwin
+  git clone -q "$sandbox/state.git" "$clone"
   git -C "$clone" remote set-url origin https://github.com/me/macelium-state
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/me/macelium-state
   run_tty "$eof" -- "$tool" setup "$ssh_url" "$clone"
-  assert_contains "$out" "✔ Clone: $clone is already a clone of $ssh_url"
+  assert_contains "$out" "already a clone of me/macelium-state"
+  assert_not_contains "$out" "now uses"
+  [[ $(git -C "$clone" config remote.origin.url) == https://github.com/me/macelium-state ]] || fail "the origin changed"
 }
 
 test_linux_flow_without_gh_an_empty_github_repo_is_created_over_ssh() {
