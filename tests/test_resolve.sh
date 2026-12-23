@@ -494,6 +494,59 @@ test_resolve_uninstalls_a_cask_before_installing_one_that_conflicts_with_it() {
     "brew uninstall --cask firefox"
 }
 
+test_resolve_unpins_a_pinned_cask_before_installing_one_that_conflicts_with_it() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "claude-code@latest"\n'
+  export STUB_BREW_MISSING='Cask claude-code@latest' STUB_BREW_UNLISTED_CASKS=claude-code \
+    STUB_BREW_CASK_CONFLICTS='claude-code@latest claude-code' STUB_BREW_PINNED_CASKS=claude-code
+  run_tty u r y -- "$tool" resolve
+  assert_status 0
+  assert_order "$STUB_LOG" "brew unpin --cask claude-code" "brew uninstall --cask claude-code" "brew bundle --file=-"
+}
+
+# Two packages of each kind that no Brewfile lists, one of them pinned and named with its tap.
+pinned_and_not() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\n'
+  export STUB_BREW_UNLISTED=$'me/tap/node\njq' STUB_BREW_UNLISTED_CASKS=$'me/tap/zen\nfirefox' \
+    STUB_BREW_PINNED=node STUB_BREW_PINNED_CASKS=zen
+}
+
+test_resolve_unpins_a_pinned_package_before_uninstalling_it() {
+  pinned_and_not
+  run_tty e ujujuju y -- "$tool" resolve
+  assert_status 0
+  assert_order "$STUB_LOG" "brew unpin --cask me/tap/zen" "brew uninstall --cask me/tap/zen"
+  assert_order "$STUB_LOG" "brew unpin --formula me/tap/node" "brew uninstall me/tap/node"
+  assert_contains "$STUB_LOG" "brew uninstall --cask firefox"
+  assert_contains "$STUB_LOG" "brew uninstall jq"
+  assert_not_contains "$STUB_LOG" "brew unpin --cask firefox"
+  assert_not_contains "$STUB_LOG" "brew unpin --formula jq"
+  assert_not_contains "$STUB_LOG" "brew pin"
+  run diff
+  assert_status 0
+}
+
+test_resolve_does_not_uninstall_a_package_it_cannot_unpin() {
+  pinned_and_not
+  export STUB_BREW_UNPIN_FAILS=1
+  run_tty e ujujuju y -- "$tool" resolve
+  assert_status 1
+  assert_contains "$out" "── Failed (2)"
+  assert_not_contains "$STUB_LOG" "brew uninstall --cask me/tap/zen"
+  assert_not_contains "$STUB_LOG" "brew uninstall me/tap/node"
+  assert_contains "$STUB_LOG" "brew uninstall jq"
+}
+
+test_resolve_pins_a_package_again_that_fails_to_uninstall() {
+  pinned_and_not
+  export STUB_BREW_UNINSTALL_FAILS=1
+  run_tty e ujujuju y -- "$tool" resolve
+  assert_status 1
+  assert_order "$STUB_LOG" "brew unpin --cask me/tap/zen" "brew uninstall --cask me/tap/zen" "brew pin --cask me/tap/zen"
+  assert_order "$STUB_LOG" "brew unpin --formula me/tap/node" "brew uninstall me/tap/node" "brew pin --formula me/tap/node"
+  assert_not_contains "$STUB_LOG" "brew pin --cask firefox"
+  assert_not_contains "$STUB_LOG" "brew pin --formula jq"
+}
+
 # Decide each opens a checklist of the upgrades, every one checked.
 # The unchecked ones are held back with brew bundle's skip lists, which
 # leave the rest to upgrade, and the go-ahead and the log name both.

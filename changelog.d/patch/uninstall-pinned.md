@@ -1,0 +1,1 @@
+- Choosing **Uninstall** in `resolve` for a pinned package now uninstalls it. Homebrew skips a pinned package without reporting a failure, so `resolve` said it had worked while the package was still there. macelium now unpins it first, and pins it again if uninstalling it fails. It also pins an app you dragged to the Trash again when reinstalling it fails.

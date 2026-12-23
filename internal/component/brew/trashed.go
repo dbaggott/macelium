@@ -81,8 +81,8 @@ func appsGone(folder string) bool {
 	return found
 }
 
-// reinstall reinstalls the casks among decisions whose apps are gone, pinning
-// each that was pinned again, and reports whether none failed.
+// reinstall reinstalls the casks among decisions whose apps are gone, and
+// reports whether none failed.
 func (c *Component) reinstall(x component.Executor, decisions []component.Decision) bool {
 	ok := true
 	for _, d := range decisions {
@@ -90,42 +90,18 @@ func (c *Component) reinstall(x component.Executor, decisions []component.Decisi
 		if !gone || d.Drops() {
 			continue
 		}
-		pinned, unpinned := t.unpin(x)
-		if !unpinned || x.LoggedStep("brew reinstall --cask "+t.name, "brew", "reinstall", "--cask", t.name) != 0 {
-			ok = false
-			continue
-		}
-		if pinned {
-			ok = x.LoggedStep("brew pin --cask "+t.name, "brew", "pin", "--cask", t.name) == 0 && ok
-		}
+		ok = whileUnpinned(x, entryRef{"cask", t.name}, true, "brew", "reinstall", "--cask", t.name) && ok
 	}
 	return ok
 }
 
-// unpin unpins the cask when it is pinned, since Homebrew neither reinstalls
-// nor uninstalls a pinned one, and exits 0 all the same. It reports whether
-// the cask was pinned, and whether it no longer is.
-func (t trashedCask) unpin(x component.Executor) (pinned, ok bool) {
-	argv := []string{"brew", "list", "--pinned", "--cask"}
-	out, status := run.Capture(nil, argv[0], argv[1:]...)
-	if status != 0 {
-		x.FailedStep(strings.Join(argv, " "), run.Failure(strings.Join(argv, " "), out, status))
-		return false, false
-	}
-	if !slices.Contains(strings.Fields(out), skipName(t.name)) {
-		return false, true
-	}
-	return true, x.LoggedStep("brew unpin --cask "+t.name, "brew", "unpin", "--cask", t.name) == 0
-}
-
-// readyToUninstall readies the cask to be uninstalled, and reports whether it
-// can be: not when its app is back since the last Check, as from the Trash,
-// since uninstalling would delete it.
+// readyToUninstall reports whether the cask can be uninstalled: not when its
+// app is back since the last Check, as from the Trash, since uninstalling
+// would delete it.
 func (t trashedCask) readyToUninstall(x component.Executor) bool {
-	if !appsGone(t.folder) {
-		x.Warn(t.name + " was not uninstalled: its app may be back. Run `macelium resolve` again to decide what to do with it.")
-		return false
+	if appsGone(t.folder) {
+		return true
 	}
-	_, ok := t.unpin(x)
-	return ok
+	x.Warn(t.name + " was not uninstalled: its app may be back. Run `macelium resolve` again to decide what to do with it.")
+	return false
 }
