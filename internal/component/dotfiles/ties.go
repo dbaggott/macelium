@@ -133,15 +133,15 @@ func gitOrder(o OS, content, companion string) (map[string][]string, bool) {
 			section, _, _ := strings.Cut(key, ".")
 			key = section + key[strings.LastIndex(key, "."):]
 			if key == "include.path" && !included {
-				switch path.Base(value) {
-				case gitconfigPath + companionSuffixes[o]:
+				switch fromHome(value) {
+				case companionFor(gitconfigPath, o).path:
 					inner, ok := read(companion, true)
 					if !ok {
 						return nil, false
 					}
 					entries = append(entries, inner...)
 					continue
-				case gitconfigPath + companionSuffixes[notOS(o)]:
+				case companionFor(gitconfigPath, notOS(o)).path:
 					continue
 				}
 			}
@@ -163,6 +163,12 @@ func gitOrder(o OS, content, companion string) (map[string][]string, bool) {
 		}
 	}
 	return order, ok
+}
+
+// fromHome returns the path of a file that ~/.gitconfig includes, from the home
+// directory, which one with no folder is relative to.
+func fromHome(included string) string {
+	return path.Clean(strings.TrimPrefix(included, "~/"))
 }
 
 // tieLines writes the edit d chose under w's root.
@@ -226,7 +232,7 @@ func (l dotLocal) includedIn(content string) int {
 	lines := strings.Split(content, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		key, value, _ := strings.Cut(strings.TrimSpace(lines[i]), "=")
-		if strings.EqualFold(strings.TrimSpace(key), "path") && path.Base(strings.Trim(strings.TrimSpace(value), `"`)) == path.Base(l.path) {
+		if strings.EqualFold(strings.TrimSpace(key), "path") && fromHome(strings.Trim(strings.TrimSpace(value), `"`)) == l.path {
 			return i
 		}
 	}

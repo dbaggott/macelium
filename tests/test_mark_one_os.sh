@@ -273,15 +273,15 @@ eval greet 2>/dev/null || echo "no greet"' x "$1"
 
 test_mark_one_os_wrapping_lines_keeps_what_a_startup_file_does() {
   echo 'LIB=sourced' >"$sandbox/lib"
-  local lines=$'export PATH="/opt/homebrew/bin:$PATH"\nexport PATH="$HOME/bin:$PATH"\nexport PATH="/Applications/P.app/bin:$PATH"\n'
-  lines+=". $sandbox/lib # /opt/homebrew"$'\n'". $sandbox/lib; : /opt/homebrew"$'\n'
-  lines+=$'alias greet="echo /opt/homebrew"\nSUB="/opt/homebrew $(greet)"\n'
-  machines 1 home/dot_profile "$lines"
+  local startup=$'export PATH="/opt/homebrew/bin:$PATH"\nexport PATH="$HOME/bin:$PATH"\nexport PATH="/Applications/P.app/bin:$PATH"\n'
+  startup+=". $sandbox/lib # /opt/homebrew"$'\n'". $sandbox/lib; : /opt/homebrew"$'\n'
+  startup+=$'alias greet="echo /opt/homebrew"\ngreet directly /opt/homebrew\nSUB="/opt/homebrew $(greet)"\n'
+  machines 1 home/dot_profile "$startup"
   on linux
-  printf '%s' "$lines" >"$sandbox/before"
+  printf '%s' "$startup" >"$sandbox/before"
   run_tty v y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "These 5 lines look like they're for macOS only:" "Wrap those lines in a check for macOS  v" "Add to this machine  r" "Ignore on this machine  i" "Skip for now" \
+  assert_order "$out" "These 6 lines look like they're for macOS only:" "Wrap those lines in a check for macOS  v" "Add to this machine  r" "Ignore on this machine  i" "Skip for now" \
     "Ready to apply" "Wrap lines in state in a check for macOS" "Add to this machine" "Commit this and push it"
   [[ $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD) == home/dot_profile ]] || fail "committed: $(git --git-dir="$sandbox/state.git" show --stat HEAD)"
   assert_contract 1
@@ -289,6 +289,7 @@ test_mark_one_os_wrapping_lines_keeps_what_a_startup_file_does() {
   pushed home/dot_profile >"$sandbox/after"
   [[ $(as_os Darwin bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/before") == "$(as_os Darwin bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/after")" ]] ||
     fail "on a Mac, $(cat "$sandbox/after")"$'\ngives '"$(as_os Darwin bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/after" 2>&1)"
+  [[ $(as_os Darwin bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/after" | grep -c directly) == 3 ]] || fail "a shell did not run the alias directly"
   printf '%s\n' 'export PATH="$HOME/bin:$PATH"' ". $sandbox/lib" >"$sandbox/stays"
   [[ $(as_os Linux bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/stays") == "$(as_os Linux bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/after")" ]] ||
     fail "on Linux, $(cat "$sandbox/after")"
@@ -350,6 +351,14 @@ test_mark_one_os_wrapping_lines_leaves_a_version_of_this_machines_own() {
   run diff
   assert_status 2
   assert_contains "$out" "~/.zprofile"
+}
+
+test_mark_one_os_a_line_for_both_is_not_wrapped() {
+  machines 1 home/dot_zprofile $'if [ -d /opt/homebrew ]; then P=/opt/homebrew; else P=/usr/local; fi\n'
+  on linux
+  run_tty s -- "$tool" resolve
+  assert_contains "$out" "This line looks like it's for macOS only:"
+  assert_not_contains "$out" "Wrap that line"
 }
 
 test_mark_one_os_lines_are_not_wrapped_in_a_template() {

@@ -144,18 +144,24 @@ var ownCommands = []string{"eval", "source", ".", "[", "alias"}
 
 // wrap returns the text with the lines numbered in a check that the OS is o,
 // each run of adjacent ones in a block of its own, or false when one of them is
-// not made of whole statements alone.
+// not made of whole statements alone, or does something for the other OS too.
 func (s script) wrap(numbers []int, o OS) (string, bool) {
 	lines := strings.Split(s.text, "\n")
-	whole, runs := map[int]bool{}, map[int]bool{}
+	whole, starts := map[int]bool{}, map[int]bool{}
 	for _, stmt := range s.file.Stmts {
 		first, last := int(stmt.Pos().Line()), int(end(stmt).Line())
+		if hasHeredoc(stmt) {
+			// The parser gives an empty one no place, and it has a line at least.
+			last = max(last, first+1)
+		}
 		for n := first; n <= last; n++ {
 			was, seen := whole[n]
-			whole[n] = first == last && (was || !seen)
+			whole[n] = first == last && !hasAlternatives(stmt) && (was || !seen)
 		}
-		runs[first] = runs[first] || runsCommand(stmt)
+		starts[first] = starts[first] || runsCommand(stmt)
+		starts[first+1] = starts[first+1] || aliasesAnywhere(stmt)
 	}
+	named := linesNaming(notOS(o), s.runsOn(o))
 	var out []string
 	for i, line := range lines {
 		n := i + 1
@@ -163,16 +169,16 @@ func (s script) wrap(numbers []int, o OS) (string, bool) {
 			out = append(out, line)
 			continue
 		}
-		if !whole[n] {
+		if !whole[n] || slices.Contains(named, n) {
 			return "", false
 		}
 		// A shell reads a whole block before running any of it, so an alias made
 		// in one can't be used in it.
-		if !slices.Contains(numbers, n-1) || runs[n] {
+		if !slices.Contains(numbers, n-1) || starts[n] {
 			out = append(out, `if [ "$(uname)" = `+osNames[o].uname+" ]; then")
 		}
 		out = append(out, "  "+line)
-		if !slices.Contains(numbers, n+1) || runs[n+1] {
+		if !slices.Contains(numbers, n+1) || starts[n+1] {
 			out = append(out, "fi")
 		}
 	}
@@ -191,6 +197,51 @@ func runsCommand(stmt *shell.Stmt) bool {
 			found = found || node.Variant.Value != "export"
 		case *shell.FuncDecl, *shell.LetClause:
 			found = true
+		}
+		return true
+	})
+	return found
+}
+
+// hasAlternatives reports whether stmt picks between things to do, or does one
+// for each of several values, any of which can be for another OS.
+func hasAlternatives(stmt *shell.Stmt) bool {
+	found := false
+	shell.Walk(stmt, func(node shell.Node) bool {
+		switch node := node.(type) {
+		case *shell.IfClause:
+			found = found || node.Else != nil
+		case *shell.BinaryCmd:
+			found = found || node.Op == shell.OrStmt
+		case *shell.BinaryTest:
+			found = found || node.Op == shell.OrTest
+		case *shell.CaseClause, *shell.ForClause, *shell.WhileClause:
+			found = true
+		}
+		return true
+	})
+	return found
+}
+
+// hasHeredoc reports whether stmt has a heredoc.
+func hasHeredoc(stmt *shell.Stmt) bool {
+	found := false
+	shell.Walk(stmt, func(node shell.Node) bool {
+		if r, ok := node.(*shell.Redirect); ok {
+			found = found || r.Op == shell.Hdoc || r.Op == shell.DashHdoc
+		}
+		return true
+	})
+	return found
+}
+
+// aliasesAnywhere reports whether stmt runs alias with an option, as zsh's -g,
+// which makes one that is used wherever it is written, not only as a command.
+func aliasesAnywhere(stmt *shell.Stmt) bool {
+	found := false
+	shell.Walk(stmt, func(node shell.Node) bool {
+		if call, ok := node.(*shell.CallExpr); ok && len(call.Args) > 1 && call.Args[0].Lit() == "alias" {
+			found = found || strings.HasPrefix(call.Args[1].Lit(), "-")
 		}
 		return true
 	})

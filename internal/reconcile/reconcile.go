@@ -286,8 +286,8 @@ func shared(item component.Item) (value, source string) {
 // state repo and on this Mac only, a to add a file with the lines that look
 // like secrets, e to decide each of a tool's versions, u to uninstall, b to
 // merge both sides' edits, i to ignore, f to have a file or script for one OS, v
-// to move lines to a file for one, and s to skip. What is missing is kept so by deleting its
-// declaration, under m and l too.
+// to have a file's lines take effect on one, wrapped or moved, and s to skip.
+// What is missing is kept so by deleting its declaration, under m and l too.
 func Key(d component.Decision) byte {
 	switch {
 	case d.Each:

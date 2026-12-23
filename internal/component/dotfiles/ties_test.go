@@ -82,6 +82,18 @@ func TestLinesAreWrappedWhereTheyAre(t *testing.T) {
 		{"one in backticks", "alias b=/opt/homebrew/b\nB=/opt/homebrew`b`", check("alias b=/opt/homebrew/b") + "\n" + check("B=/opt/homebrew`b`")},
 		{"one by a path", app + "\n" + eval, check(app) + "\n" + check(eval)},
 		{"any whole line", "fpath=(/opt/homebrew/f $fpath)\n[ -d /opt/homebrew ] && a=b; " + app + " # c", check("fpath=(/opt/homebrew/f $fpath)", "[ -d /opt/homebrew ] && a=b; "+app+" # c")},
+		{"an alias used anywhere", "alias -g B=/opt/homebrew/b\nsource B /opt/homebrew", check("alias -g B=/opt/homebrew/b") + "\n" + check("source B /opt/homebrew")},
+		{"a heredoc with nothing in it", "cat >/opt/homebrew/x <<END\nEND", ""},
+		{"with an else", "if [ -d /opt/homebrew ]; then P=/opt/homebrew; else P=/usr/local; fi", ""},
+		{"with an elif", "if [ -d /opt/homebrew ]; then P=/opt/homebrew; elif [ -d /x ]; then P=/x; fi", ""},
+		{"with no else", "if [ -d /opt/homebrew ]; then P=/opt/homebrew; fi", check("if [ -d /opt/homebrew ]; then P=/opt/homebrew; fi")},
+		{"with an or", "[[ $OSTYPE == linux* ]] && P=/x || P=/opt/homebrew", ""},
+		{"with an or in a test", "[[ -d /opt/homebrew || -d /x ]] && P=1", ""},
+		{"with a case", "case $X in a) P=/opt/homebrew ;; *) P=/x ;; esac", ""},
+		{"with a loop", "for d in /opt/homebrew /usr/local; do P=$d; done", ""},
+		{"with a while", "while false; do P=/opt/homebrew; done", ""},
+		{"for both", "export PATH=/home/linuxbrew/.linuxbrew/bin:/opt/homebrew/bin", ""},
+		{"for both in a comment", "P=/opt/homebrew # not /home/linuxbrew", check("P=/opt/homebrew # not /home/linuxbrew")},
 		{"beside a block", "if true; then\n  a=b\nfi\n" + app, "if true; then\n  a=b\nfi\n" + check(app)},
 		{"in a block", "if true; then\n" + app + "\nfi", ""},
 		{"ending a block", "if true; then\na=b\nfi; " + app, ""},
@@ -121,6 +133,8 @@ func TestLinesOfAGitconfigMoveOnlyWhenEachSettingKeepsItsOrder(t *testing.T) {
 		{"below another include", include(".other") + editor, "", true},
 		{"above a conditional include", editor + "[includeIf \"gitdir:~/w/\"]\n\tpath = ~/.w\n", "", false},
 		{"above the other OS's companion", editor + include(".gitconfig.linux"), "", true},
+		{"above another folder's file of the companion's name", editor + include("work/.gitconfig.macos"), "", false},
+		{"below it", include("work/.gitconfig.macos") + editor, "", true},
 		{"above its companion", editor + include(".gitconfig.macos"), "[a]\n\tb = c\n", true},
 		{"above its companion, which sets it", editor + include(".gitconfig.macos"), "[core]\n\teditor = vim\n", false},
 		{"below its companion", include(".gitconfig.macos") + editor, "[a]\n\tb = c\n", true},
@@ -145,6 +159,9 @@ func TestLinesOfAGitconfigMoveOnlyWhenEachSettingKeepsItsOrder(t *testing.T) {
 		}
 		if ok && len(linesFor(MacOS, ".gitconfig", tied.left)) > 0 {
 			t.Errorf("%s: left\n%s", c.name, tied.left)
+		}
+		if ok && !strings.Contains(tied.left, "path = ~/.gitconfig.macos") {
+			t.Errorf("%s: the companion is not included:\n%s", c.name, tied.left)
 		}
 	}
 }

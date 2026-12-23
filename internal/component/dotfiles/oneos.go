@@ -119,9 +119,13 @@ func namesOnly(o OS, line string) bool {
 
 // linesFor returns the numbers of the lines of the file rel's text that name
 // something only o has, in what is not known to run there alone (runsOn).
-func linesFor(o OS, rel, text string) []int {
+func linesFor(o OS, rel, text string) []int { return linesNaming(o, runsOn(o, rel, text)) }
+
+// linesNaming returns the numbers of the lines of text that name something only
+// o has.
+func linesNaming(o OS, text string) []int {
 	var numbers []int
-	for i, line := range strings.Split(runsOn(o, rel, text), "\n") {
+	for i, line := range strings.Split(text, "\n") {
 		if namesOnly(o, line) {
 			numbers = append(numbers, i+1)
 		}
