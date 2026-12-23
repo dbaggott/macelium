@@ -23,7 +23,7 @@ import (
 const (
 	prompt = "READY> "
 	line   = "macelium: this machine has drifted from state. 2 files differ. Run `macelium resolve`."
-	rcs    = "PS1='" + prompt + "'\n"
+	rcs    = "PS1='" + prompt + "'\nunset HISTFILE\n"
 )
 
 // waitFor is how long a shell has to write what a test waits for.
@@ -57,7 +57,7 @@ func shellsHome(t *testing.T) *component.Env {
 		// Ubuntu's own zshrc otherwise asks about folders others can write to.
 		".zshenv": "skip_global_compinit=1\n",
 		".zshrc":  rcs, ".bashrc": rcs, ".profile": rcs,
-		".config/fish/config.fish": "set -g fish_greeting\nfunction fish_prompt; echo -n '" + prompt + "'; end\n",
+		".config/fish/config.fish": "set -g fish_greeting\nset -g fish_history ''\nfunction fish_prompt; echo -n '" + prompt + "'; end\n",
 	})
 	restore(t, c, env)
 	macelium := filepath.Join(env.Home, ".local/bin/macelium")
@@ -222,12 +222,11 @@ func TestATerminalPrintsNothingWhenNothingDiffers(t *testing.T) {
 	})
 }
 
-// With an empty PATH, a program started would say it is not found.
+// With an empty PATH, a program started would say it is not found. fish starts
+// some of its own, and names the function a missing one was called from.
 func TestATerminalWithARecentResultStartsNoProgram(t *testing.T) {
 	eachKind(t, func(t *testing.T, env *component.Env, argv []string) {
 		leave(t, env, line, time.Hour)
-		// fish makes its own folders with a program, the first time.
-		start(t, argv...).await(prompt)
 		for _, rel := range []string{".zshrc", ".bashrc", ".profile"} {
 			componenttest.Write(t, filepath.Join(env.Home, rel), "PATH=\n"+text(t, env, rel))
 		}
@@ -236,7 +235,12 @@ func TestATerminalWithARecentResultStartsNoProgram(t *testing.T) {
 		s.await(line)
 		s.await(prompt)
 		s.enter("echo a''b", "ab")
-		if shown := s.text(); strings.Contains(shown, "not found") || strings.Contains(shown, "No such file") || strings.Contains(shown, "Unknown command") {
+		shown := s.text()
+		started := strings.Contains(shown, "not found") || strings.Contains(shown, "No such file")
+		if argv[0] == "fish" {
+			started = strings.Contains(shown, "_macelium_drift")
+		}
+		if started {
 			t.Errorf("started a program:\n%q", shown)
 		}
 	})
