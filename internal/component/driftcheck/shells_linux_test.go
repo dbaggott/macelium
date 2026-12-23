@@ -54,8 +54,6 @@ func needs(t *testing.T, shell string) {
 func shellsHome(t *testing.T) *component.Env {
 	t.Helper()
 	c, env := machine(t, "/bin/zsh", map[string]string{
-		// fish makes its folders with a program, the first time.
-		".config/fish/completions/.keep": "", ".config/fish/functions/.keep": "",
 		".zshrc": rcs, ".bashrc": rcs, ".profile": rcs,
 		".config/fish/config.fish": "set -g fish_greeting\nfunction fish_prompt; echo -n '" + prompt + "'; end\n",
 	})
@@ -225,6 +223,8 @@ func TestATerminalPrintsNothingWhenNothingDiffers(t *testing.T) {
 func TestATerminalWithARecentResultStartsNoProgram(t *testing.T) {
 	eachKind(t, func(t *testing.T, env *component.Env, argv []string) {
 		leave(t, env, line, time.Hour)
+		// fish makes its own folders with a program, the first time.
+		start(t, argv...).await(prompt)
 		for _, rel := range []string{".zshrc", ".bashrc", ".profile"} {
 			componenttest.Write(t, filepath.Join(env.Home, rel), "PATH=\n"+text(t, env, rel))
 		}
