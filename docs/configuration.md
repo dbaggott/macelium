@@ -48,12 +48,23 @@ From contract 4, each file with a `.local` file, such as `~/.zprofile` or `~/.gi
 [ ! -r ~/.zprofile.local ] || . ~/.zprofile.local
 ```
 
-`~/.gitconfig` loads each with an `[include]` section, and git skips one that isn't there. For lines such as `helper = osxkeychain`, put them in `~/.gitconfig.macos` and add this above what includes `~/.gitconfig.local`:
+`~/.gitconfig` loads each with an `[include]` section, and git skips one that isn't there. To move a setting that only works on Macs there:
 
-```ini
-[include]
-	path = ~/.gitconfig.macos
-```
+1. Put it in `~/.gitconfig.macos`, with its section's header:
+
+   ```ini
+   [credential]
+   	helper = osxkeychain
+   ```
+
+2. In `~/.gitconfig`, take it out, and add this above what includes `~/.gitconfig.local`:
+
+   ```ini
+   [include]
+   	path = ~/.gitconfig.macos
+   ```
+
+3. Run `macelium config catalog add '~/.gitconfig.macos'`, so that macelium looks for the new file, then `macelium resolve`, and share both changes together. Without the new file, your other Macs would lose the setting.
 
 macelium doesn't look for lines that only work on one OS, or move them for you. Before contract 4, a file with such a name is an ordinary one.
 

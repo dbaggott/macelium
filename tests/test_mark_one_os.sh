@@ -157,15 +157,13 @@ test_mark_one_os_a_new_file_and_its_mark_go_in_one_commit() {
 # Takes a contract. Checks that a Mac connected to a state repo that isn't used
 # with Linux is offered nothing about it.
 offers_a_mac_nothing_about_linux() {
-  machines "$1" home/dot_tool $'tool\n' home/dot_profile $'export PATH=/home/linuxbrew/.linuxbrew/bin\n' home/run_once_job.sh $'#!/bin/sh\ntrue\n'
+  machines "$1" home/dot_tool $'tool\n' home/dot_profile $'export A=b\n' home/run_once_job.sh $'#!/bin/sh\ntrue\n'
   on darwin
   echo mine >"$HOME/.vimrc"
   run_tty e s s s s s -- "$tool" resolve
   assert_contains "$out" "Add to this Mac"
   assert_contains "$out" "Run it"
-  assert_contains "$out" "This line looks like it's for Linux only:"
   assert_not_contains "$out" "Keep for"
-  assert_not_contains "$out" "Move that line"
   assert_not_contains "$out" "for macOS only"
 }
 test_mark_one_os_a_mac_below_contract_4_gets_the_choices_it_had() { offers_a_mac_nothing_about_linux 3; }
