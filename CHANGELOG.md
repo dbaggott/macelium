@@ -20,6 +20,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.14.0 — 2026-12-23
+
+- `diff` and `resolve` notice an app that Homebrew installed and you dragged to the Trash. `resolve` offers to install it again, ignore it on this Mac, or remove it from your `Brewfile` or `Brewfile.local`, which also clears Homebrew's record of it. An app on a drive that isn't connected is not reported.
+
 ## 3.13.1 — 2026-12-23
 
 * On Linux, macelium no longer leaves out the settings of AeroSpace, JankyBorders, Karabiner-Elements, skhd and yabai by itself. The one thing it takes to be for macOS only is `~/Library`. To leave another file off Linux, choose **Keep for macOS only** in `resolve`, or run `macelium config catalog os <path> macos`.
