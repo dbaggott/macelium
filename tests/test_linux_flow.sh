@@ -371,6 +371,35 @@ test_linux_flow_without_gh_an_empty_github_repo_is_created_over_ssh() {
   assert_no_https_nor_gh
 }
 
+test_linux_flow_guided_an_empty_repos_checkout_made_over_https_takes_the_ssh_url() {
+  github_over_ssh
+  local clone=$HOME/git/new-state https=https://github.com/me/macelium-state
+  rm -rf "$sandbox/state.git" "$state"
+  git init -q --bare "$sandbox/state.git"
+  git clone -q "$sandbox/state.git" "$clone"
+  git -C "$clone" remote set-url origin "$https"
+  run_tty "$down" "$ssh_url" "$clone" '' '' "$eof" -- "$tool" setup
+  assert_took_ssh_url_and_pushed
+
+  # The same checkout, as a run whose push did not happen leaves it.
+  rm -rf "$sandbox/state.git"
+  git init -q --bare "$sandbox/state.git"
+  git -C "$clone" remote remove origin
+  git -C "$clone" remote add origin "$https"
+  rm -rf "$HOME/.config/chezmoi"
+  run_tty "$down" "$ssh_url" "$eof" -- "$tool" setup
+  assert_contains "$out" "Found a state repo not pushed yet at $clone."
+  assert_took_ssh_url_and_pushed
+}
+
+assert_took_ssh_url_and_pushed() {
+  assert_order "$out" "$clone now uses $ssh_url in place of $https" "==> Pushing $clone to $ssh_url" "$ssh_url is ready."
+  [[ $(grep -c "now uses" "$out") == 1 ]] || fail "the origin's line is not printed once: $(cat "$out")"
+  [[ $(git -C "$clone" remote get-url origin) == "$ssh_url" ]] || fail "origin: $(git -C "$clone" remote get-url origin)"
+  [[ -n $(git -C "$sandbox/state.git" for-each-ref) ]] || fail "nothing was pushed: $(cat "$out")"
+  assert_no_https_nor_gh
+}
+
 test_linux_flow_a_public_github_repo_named_over_ssh_is_said_to_be_public() {
   github_over_ssh
   rm -rf "$sandbox/state.git" "$state"

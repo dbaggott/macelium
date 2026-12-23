@@ -546,9 +546,6 @@ func (u *setup) findRepo(anonymous bool) bool {
 func (u *setup) cloneAndUse(cloned bool) {
 	if cloned {
 		u.ui().Done("Clone: " + u.path + " is already a clone of " + u.name)
-		if !u.useSSH() {
-			return
-		}
 	} else {
 		u.ui().Step("Cloning " + u.name + " to " + u.path)
 		// git clone -c keeps what it is given in the clone's own config.
@@ -574,26 +571,36 @@ func (u *setup) cloneAndUse(cloned bool) {
 			"Move it somewhere else or delete it, then run macelium setup again, which clones "+u.name+" afresh.")
 		return
 	}
+	if err := u.setOrigin(); err != nil {
+		u.stopFor(err.Error())
+		return
+	}
 	u.setUpFromPath()
 }
 
-// useSSH has a clone made over HTTPS use the SSH URL setup was given, where the
-// platform reads one with git alone and git can read it. A clone whose URL it
-// can't read stays as it is. It reports whether setup goes on.
-func (u *setup) useSSH() bool {
+// setOrigin has the checkout at the path reach the state repo by the URL setup
+// was given. A checkout with no origin gets it. One made over HTTPS takes an
+// SSH URL where the platform reads that with git alone and git can read it, and
+// any other origin stays as it is.
+func (u *setup) setOrigin() error {
 	was := originOf(u.path)
+	if was == "" {
+		if u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
+			return errors.New("git remote add origin " + u.url + " failed")
+		}
+		return nil
+	}
 	if !platform.Current().SSHIsPlainGit || overHTTPS(u.url) || !overHTTPS(was) {
-		return true
+		return nil
 	}
 	if _, status := runStdout("git", "ls-remote", u.url); status != 0 {
-		return true
+		return nil
 	}
 	if u.interactive("git", "-C", u.path, "remote", "set-url", "origin", u.url) != 0 {
-		u.stopFor("git remote set-url origin " + u.url + " failed")
-		return false
+		return errors.New("git remote set-url origin " + u.url + " failed")
 	}
 	u.ui().Note(u.path + " now uses " + u.url + " in place of " + hidePassword.ReplaceAllString(was, "$1"))
-	return true
+	return nil
 }
 
 // setUpFromPath takes the checkout at the path as the one to set this Mac up
@@ -654,8 +661,8 @@ func (u *setup) createOnForge(branch string) error {
 	if blocked := pushBlocked(u.url, branch); blocked != nil {
 		return blocked
 	}
-	if u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
-		return errors.New("git remote add origin " + u.url + " failed")
+	if err := u.setOrigin(); err != nil {
+		return err
 	}
 	return keepSignIn(u.path, u.url)
 }
@@ -790,8 +797,8 @@ func (u *setup) commitAndPublish(create bool, author *staterepo.Author) bool {
 	if create {
 		before = func() error { return u.createOnForge(c.Branch) }
 	} else {
-		if u.pathState != "named" && u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
-			u.stopFor("git remote add origin " + u.url + " failed")
+		if err := u.setOrigin(); err != nil {
+			u.stopFor(err.Error())
 			return false
 		}
 		before = func() error { return keepSignIn(u.path, u.url) }
@@ -1189,8 +1196,8 @@ func (u *setup) findStateRepo(args []string) {
 		return
 	}
 
-	// A GitHub repo is probed over HTTPS, whatever form names it, since that
-	// is what an anonymous read and gh's sign-in both use.
+	// A forge's repo is probed over HTTPS, since that is what an anonymous read
+	// and gh's sign-in both use.
 	if u.forge == nil {
 		if !cloned {
 			u.tellSignIn(u.host)
