@@ -1,6 +1,7 @@
 package dotfiles
 
 import (
+	"regexp"
 	"strings"
 
 	shell "mvdan.cc/sh/v3/syntax"
@@ -45,4 +46,18 @@ func (s statements) at(n int) (statement, bool) {
 		}
 	}
 	return statement{}, false
+}
+
+var evalStatement = regexp.MustCompile(`^eval[ \t]`)
+
+// movable reports whether line n of the file can go to another file without
+// breaking either: it is a comment, or an assignment, export, alias or eval,
+// and no statement it is in has another line.
+func (s statements) movable(lines []string, n int) bool {
+	for _, st := range s {
+		if st.first <= n && n <= st.last && st.first != st.last {
+			return false
+		}
+	}
+	return shellStatement.MatchString(lines[n-1]) || evalStatement.MatchString(lines[n-1])
 }

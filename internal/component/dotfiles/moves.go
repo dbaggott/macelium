@@ -48,15 +48,19 @@ func readMove(env *component.Env, rel string, o OS) (move, bool) {
 		return move{}, false
 	}
 	lines := strings.Split(string(m.shown), "\n")
-	if _, reads := readStatements(lines); companion.syntax == shellSyntax && !reads {
-		return move{}, false
+	movable := movableInGitconfig
+	if companion.syntax == shellSyntax {
+		read, ok := readStatements(lines)
+		if !ok {
+			return move{}, false
+		}
+		movable = read.movable
 	}
 	for i, line := range lines {
 		if !namesOnly(o, line) {
 			continue
 		}
-		// Moving a section's header would take the rest of its section along.
-		if !standsAlone(companion.syntax, lines, i+1) || companion.syntax == gitconfigSyntax && sectionHeader.MatchString(line) {
+		if !movable(lines, i+1) {
 			return move{}, false
 		}
 		m.numbers = append(m.numbers, i+1)
@@ -64,6 +68,12 @@ func readMove(env *component.Env, rel string, o OS) (move, bool) {
 	m.source, _ = filepath.Rel(env.Repo, source)
 	m.to, _ = filepath.Rel(env.Repo, to)
 	return m, len(m.numbers) > 0
+}
+
+// movableInGitconfig reports whether line n of a gitconfig can go to another
+// file. Moving a section's header would take the rest of its section along.
+func movableInGitconfig(lines []string, n int) bool {
+	return standsAlone(gitconfigSyntax, lines, n) && !sectionHeader.MatchString(lines[n-1])
 }
 
 // moveLines writes the move d chose under w's root: the lines leave the shared

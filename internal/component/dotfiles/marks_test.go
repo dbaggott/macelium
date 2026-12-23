@@ -130,26 +130,29 @@ func TestACompanionIsLoadedBeforeTheLocalFile(t *testing.T) {
 	}
 }
 
-func TestAnEvalStandsAloneOnlyUnindentedAndClosed(t *testing.T) {
-	for line, want := range map[string]bool{
-		`eval "$(/opt/homebrew/bin/brew shellenv)"`: true, `  eval "$(brew shellenv)"`: false,
-		`eval "$(brew`: false, `eval "$(brew shellenv)" &&`: false, `evaluate x`: false,
+func TestOnlyAStatementOfItsOwnMovesToACompanion(t *testing.T) {
+	const eval = `eval "$(/opt/homebrew/bin/brew shellenv)"`
+	for _, c := range []struct {
+		content string
+		line    int
+		want    bool
+	}{
+		{eval, 1, true},
+		{"true\nX=1\ntrue", 2, true},
+		{"for f in ~/z/*(N); do source $f; done\nX=1", 2, true},
+		{"  " + eval, 1, false},
+		{eval + " &&\n  true", 1, false},
+		{"true &&\nX=1", 2, false},
+		{"source x", 1, false},
+		{"if true; then\nX=1\nfi", 2, false},
+		{"X=1; if true; then\ntrue\nfi", 1, false},
+		{"f() {\n\nX=1\n}", 3, false},
+		{"cat <<END\nX=1\nEND", 2, false},
 	} {
-		if got := standsAlone(shellSyntax, []string{line}, 1); got != want {
-			t.Errorf("%q: %v", line, got)
-		}
-	}
-}
-
-func TestALineInABlockDoesNotStandAlone(t *testing.T) {
-	for content, want := range map[string]bool{
-		"if true; then\nX=1\nfi": false, "f() {\n\nX=1\n}": false, "cat <<END\nX=1\nEND": false, "true\nX=1\ntrue": true,
-		"for f in ~/z/*(N); do source $f; done\nX=1": true,
-	} {
-		lines := strings.Split(content, "\n")
-		n := slices.Index(lines, "X=1") + 1
-		if got := standsAlone(shellSyntax, lines, n); got != want {
-			t.Errorf("%q: %v", content, got)
+		lines := strings.Split(c.content, "\n")
+		read, ok := readStatements(lines)
+		if got := ok && read.movable(lines, c.line); got != c.want {
+			t.Errorf("%q: %v", c.content, got)
 		}
 	}
 }
