@@ -2,12 +2,13 @@ name: release
 
 # A merge to main that changes VERSION, which only release-pr.yml's release PR
 # does, IS a release: this workflow tags the commit that set VERSION
-# v<VERSION>, GoReleaser builds the macOS binaries and publishes a
+# v<VERSION>, GoReleaser builds the macOS and Linux binaries and publishes a
 # GitHub Release with them and install.sh attached (.goreleaser.yaml), its
 # notes the version's CHANGELOG.md section (.github/release-notes.sh), and
 # the workflow writes the Homebrew tap's formula, which installs the
-# binaries. Pushes that don't change VERSION (or re-runs after a release)
-# find the release already present and skip the tag and the release. Tagging,
+# macOS binaries. install.sh and macelium's own upgrade install the Linux ones.
+# Pushes that don't change VERSION (or re-runs after a release) find the
+# release already present and skip the tag and the release. Tagging,
 # releasing, and the tap update live in one workflow because tags created
 # with the workflow's GITHUB_TOKEN do not trigger other workflows. The verify
 # job then installs what the tap now holds and checks the service's plist

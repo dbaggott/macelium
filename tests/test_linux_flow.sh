@@ -287,3 +287,151 @@ test_linux_flow_setup_takes_out_the_sign_in_of_a_gh_that_is_gone() {
     fail "the clone's config: $(cat "$clone/.git/config")"
   git -C "$clone" fetch -q || fail "git can't fetch"
 }
+
+# GitHub's private repo at git@github.com:me/macelium-state, which its SSH key
+# alone reads: HTTPS fails, and there is no gh.
+github_over_ssh() {
+  github_over_https
+  gh_gone_for_another_helper
+  git config --global --unset-all credential.https://github.com.helper
+  cat >"$sandbox/bin/ssh" <<EOF
+#!/bin/bash
+echo "ssh \$*" >>"$STUB_LOG"
+[[ \$* == *"git@github.com git-"*"'me/macelium-state'" ]] || exit 255
+command=\${*: -1}
+exec git "\$(sed 's/^git-//; s/ .*//' <<<"\$command")" "$sandbox/state.git"
+EOF
+  chmod +x "$sandbox/bin/ssh"
+  unset GIT_SSH GIT_SSH_COMMAND
+  ssh_url=git@github.com:me/macelium-state
+}
+
+assert_no_https_nor_gh() {
+  assert_not_contains "$STUB_LOG" "https git-"
+  assert_not_contains "$out" "needs gh"
+  assert_not_contains "$out" "Signing in"
+}
+
+test_linux_flow_without_gh_a_private_github_repo_is_read_over_ssh() {
+  github_over_ssh
+  run_tty -- "$tool" setup "$ssh_url" "$clone"
+  assert_status 0
+  assert_order "$out" "github.com sign-in: needs a personal access token or a registered SSH key" "==> Cloning $ssh_url" "Setup complete."
+  assert_no_https_nor_gh
+}
+
+test_linux_flow_a_clone_made_over_https_takes_the_ssh_url_git_can_read() {
+  github_over_ssh
+  git clone -q "$sandbox/state.git" "$clone"
+  git -C "$clone" remote set-url origin https://me:hunter2@github.com/Me/macelium-state
+  run_tty -- "$tool" setup "$ssh_url" "$clone"
+  assert_status 0
+  assert_order "$out" "✔ Clone: $clone is already a clone of $ssh_url" \
+    "$clone now uses $ssh_url in place of https://github.com/Me/macelium-state" "Setup complete."
+  [[ $(git -C "$clone" remote get-url origin) == "$ssh_url" ]] || fail "origin: $(git -C "$clone" remote get-url origin)"
+  assert_no_https_nor_gh
+  run_tty -- "$tool" setup "$ssh_url" "$clone"
+  assert_status 0
+  assert_not_contains "$out" "now uses"
+}
+
+test_linux_flow_a_clone_made_over_https_stays_so_when_git_cant_read_the_ssh_url() {
+  github_over_https
+  run_tty y -- "$tool" setup me/macelium-state "$clone"
+  assert_status 0
+  printf '#!/bin/bash\nexit 255\n' >"$sandbox/bin/ssh"
+  chmod +x "$sandbox/bin/ssh"
+  unset GIT_SSH GIT_SSH_COMMAND
+  run_tty -- "$tool" setup git@github.com:me/macelium-state "$clone"
+  assert_status 0
+  assert_not_contains "$out" "now uses"
+  [[ $(git -C "$clone" remote get-url origin) == https://github.com/me/macelium-state ]] || fail "origin: $(git -C "$clone" remote get-url origin)"
+  assert_signed_in_for_the_clone_alone
+}
+
+test_macos_flow_a_clone_made_over_https_stays_so() {
+  github_over_ssh
+  export MACELIUM_HARNESS_PLATFORM=darwin
+  git clone -q "$sandbox/state.git" "$clone"
+  git -C "$clone" remote set-url origin https://github.com/me/macelium-state
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/me/macelium-state
+  run_tty "$eof" -- "$tool" setup "$ssh_url" "$clone"
+  assert_contains "$out" "already a clone of me/macelium-state"
+  assert_not_contains "$out" "now uses"
+  [[ $(git -C "$clone" config remote.origin.url) == https://github.com/me/macelium-state ]] || fail "the origin changed"
+}
+
+test_linux_flow_without_gh_an_empty_github_repo_is_created_over_ssh() {
+  github_over_ssh
+  rm -rf "$sandbox/state.git" "$state"
+  git init -q --bare "$sandbox/state.git"
+  run_tty "$clone" '' '' -- "$tool" setup "$ssh_url" "$clone"
+  assert_contains "$out" "$ssh_url is ready."
+  [[ -n $(git -C "$sandbox/state.git" for-each-ref) ]] || fail "nothing was pushed: $(cat "$out")"
+  assert_no_https_nor_gh
+}
+
+test_linux_flow_guided_an_empty_repos_checkout_made_over_https_takes_the_ssh_url() {
+  github_over_ssh
+  local clone=$HOME/git/new-state https=https://github.com/me/macelium-state
+  rm -rf "$sandbox/state.git" "$state"
+  git init -q --bare "$sandbox/state.git"
+  git clone -q "$sandbox/state.git" "$clone"
+  git -C "$clone" remote set-url origin "$https"
+  run_tty "$down" "$ssh_url" "$clone" '' '' "$eof" -- "$tool" setup
+  assert_took_ssh_url_and_pushed
+
+  # The same checkout, as a run whose push did not happen leaves it.
+  rm -rf "$sandbox/state.git"
+  git init -q --bare "$sandbox/state.git"
+  git -C "$clone" remote remove origin
+  git -C "$clone" remote add origin "$https"
+  rm -rf "$HOME/.config/chezmoi"
+  run_tty "$down" "$ssh_url" "$eof" -- "$tool" setup
+  assert_contains "$out" "Found a state repo not pushed yet at $clone."
+  assert_took_ssh_url_and_pushed
+}
+
+assert_took_ssh_url_and_pushed() {
+  assert_order "$out" "$clone now uses $ssh_url in place of $https" "==> Pushing $clone to $ssh_url" "$ssh_url is ready."
+  [[ $(grep -c "now uses" "$out") == 1 ]] || fail "the origin's line is not printed once: $(cat "$out")"
+  [[ $(git -C "$clone" remote get-url origin) == "$ssh_url" ]] || fail "origin: $(git -C "$clone" remote get-url origin)"
+  [[ -n $(git -C "$sandbox/state.git" for-each-ref) ]] || fail "nothing was pushed: $(cat "$out")"
+  assert_no_https_nor_gh
+}
+
+test_linux_flow_a_public_github_repo_named_over_ssh_is_said_to_be_public() {
+  github_over_ssh
+  rm -rf "$sandbox/state.git" "$state"
+  git init -q --bare "$sandbox/state.git"
+  # HTTPS reads it with no sign-in.
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/me/macelium-state
+  run_tty "$clone" '' '' -- "$tool" setup "$ssh_url" "$clone"
+  assert_order "$out" "$ssh_url is public: anyone can read it" "$ssh_url is ready."
+}
+
+test_linux_flow_without_gh_what_needs_it_says_how_to_get_it() {
+  github_over_ssh
+  local needs="needs gh to sign in to GitHub: see https://cli.github.com. Or give setup the state repo's SSH URL."
+  run_tty -- "$tool" setup me/macelium-state "$clone"
+  assert_status 3
+  assert_contains "$out" "$needs"
+  run_tty '' me "$eof" -- "$tool" setup
+  assert_status 3
+  assert_contains "$out" "$needs"
+}
+
+# The macOS flow signs in to GitHub for an SSH URL, and probes over HTTPS.
+test_macos_flow_a_github_ssh_url_still_signs_in_with_gh() {
+  github_over_ssh
+  export MACELIUM_HARNESS_PLATFORM=darwin
+  # shellcheck disable=SC2016 # the stub's own
+  printf '#!/bin/bash\necho "gh $*" >>"$STUB_LOG"\nexit 1\n' >"$sandbox/bin/gh"
+  chmod +x "$sandbox/bin/gh"
+  run_tty -- "$tool" setup "$ssh_url" "$clone"
+  assert_status 3
+  assert_order "$STUB_LOG" "gh auth status" "gh auth login"
+  assert_contains "$out" "stopped: git can't read me/macelium-state without a GitHub sign-in"
+  assert_not_contains "$out" "needs gh"
+  assert_not_contains "$STUB_LOG" "ssh "
+}

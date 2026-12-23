@@ -4,7 +4,10 @@ package app
 
 import (
 	"fmt"
+	"net"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/guard"
 	"github.com/dbaggott/macelium/internal/component/macos"
 	"github.com/dbaggott/macelium/internal/platform"
+	releases "github.com/dbaggott/macelium/internal/release"
 	"github.com/dbaggott/macelium/internal/shellenv"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/wording"
@@ -88,6 +92,37 @@ func init() {
 	if os.Getenv("MACELIUM_HARNESS_TEND") != "" {
 		releaseBuild = func() bool { return true }
 	}
+}
+
+// The test build reads macelium's releases at MACELIUM_HARNESS_RELEASES, a URL,
+// when set.
+func init() {
+	if url := os.Getenv("MACELIUM_HARNESS_RELEASES"); url != "" {
+		releases.URL = url
+	}
+}
+
+// HarnessServeReleases serves the releases in dir as GitHub does macelium's,
+// having written their URL to the file at urlFile: dir/latest holds the latest
+// version, and dir/<version> a version's files.
+func HarnessServeReleases(dir, urlFile string) error {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(urlFile, []byte("http://"+listener.Addr().String()), 0o644); err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/latest", func(w http.ResponseWriter, r *http.Request) {
+		version, _ := os.ReadFile(filepath.Join(dir, "latest"))
+		http.Redirect(w, r, "/releases/tag/v"+strings.TrimSpace(string(version)), http.StatusFound)
+	})
+	mux.HandleFunc("/releases/tag/", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("/download/{tag}/{file}", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, filepath.Join(dir, strings.TrimPrefix(r.PathValue("tag"), "v"), r.PathValue("file")))
+	})
+	return http.Serve(listener, mux)
 }
 
 func stubLog(line string) {

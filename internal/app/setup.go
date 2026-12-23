@@ -54,8 +54,9 @@ func parseGitURL(u string) (host, path string, ok bool) {
 	return host, path, path != "" && !strings.ContainsAny(path, " \t\n\r\v\f")
 }
 
-// stateRepo is the state repo setup works with: its host, the forge there,
-// nil for plain git, its path there, the URL to clone, and how to name it.
+// stateRepo is the state repo setup works with: its host, the forge it is read
+// and signed in to through, nil for plain git, its path there, the URL to clone,
+// and how to name it.
 type stateRepo struct {
 	host     string
 	forge    forge.Forge
@@ -76,11 +77,16 @@ func parseStateRepo(arg string) (stateRepo, bool) {
 		return r, false
 	}
 	r.name = r.url
-	if r.forge != nil {
-		r.name = r.repoPath
-		return r, r.forge.ValidPath(r.repoPath)
+	if r.forge == nil {
+		return r, true
 	}
-	return r, true
+	ok := r.forge.ValidPath(r.repoPath)
+	if platform.Current().SSHIsPlainGit && !overHTTPS(r.url) {
+		r.forge = nil
+	} else {
+		r.name = r.repoPath
+	}
+	return r, ok
 }
 
 // NamesStateRepo reports whether setup takes arg as its state repo.
@@ -96,8 +102,8 @@ func (r stateRepo) names(remote string) bool {
 	if !ok {
 		return false
 	}
-	if r.forge != nil {
-		return forge.ForHost(host) == r.forge && r.forge.SameRepo(path, r.repoPath)
+	if f := forge.ForHost(r.host); f != nil {
+		return forge.ForHost(host) == f && f.SameRepo(path, r.repoPath)
 	}
 	return host == r.host && path == r.repoPath
 }
@@ -430,6 +436,10 @@ func (u *setup) signIn(another bool) bool {
 	if u.signedIn && !another {
 		return true
 	}
+	if platform.Current().SSHIsPlainGit && !u.forge.HasCLI() {
+		u.refuse("needs gh to sign in to GitHub: see https://cli.github.com. Or give setup the state repo's SSH URL.")
+		return false
+	}
 	if !another && !u.forge.SignedIn() {
 		u.ui().Step("Signing in to GitHub")
 	}
@@ -469,7 +479,8 @@ func runStdout(name string, args ...string) (string, int) {
 // no refs) or missing, and public when git reads it without a sign-in. On a
 // forge it reads anonymously, then, unless anonymous, signs in and asks the
 // forge; elsewhere it reads with git, and a repo git can't read stops the
-// run.
+// run. One read with git alone that is on a forge all the same is public when
+// an anonymous read there works too.
 func (u *setup) findRepo(anonymous bool) bool {
 	u.found, u.public = "missing", false
 	if u.forge != nil {
@@ -523,6 +534,9 @@ func (u *setup) findRepo(anonymous bool) bool {
 	if refs == "" {
 		u.found = "empty"
 	}
+	if f := forge.ForHost(u.host); f != nil {
+		_, u.public = f.ReadRefs(u.repoPath, true)
+	}
 	return true
 }
 
@@ -557,7 +571,36 @@ func (u *setup) cloneAndUse(cloned bool) {
 			"Move it somewhere else or delete it, then run macelium setup again, which clones "+u.name+" afresh.")
 		return
 	}
+	if err := u.setOrigin(); err != nil {
+		u.stopFor(err.Error())
+		return
+	}
 	u.setUpFromPath()
+}
+
+// setOrigin has the checkout at the path reach the state repo by the URL setup
+// was given. A checkout with no origin gets it. One made over HTTPS takes an
+// SSH URL where the platform reads that with git alone and git can read it, and
+// any other origin stays as it is.
+func (u *setup) setOrigin() error {
+	was := originOf(u.path)
+	if was == "" {
+		if u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
+			return errors.New("git remote add origin " + u.url + " failed")
+		}
+		return nil
+	}
+	if !platform.Current().SSHIsPlainGit || overHTTPS(u.url) || !overHTTPS(was) {
+		return nil
+	}
+	if _, status := runStdout("git", "ls-remote", u.url); status != 0 {
+		return nil
+	}
+	if u.interactive("git", "-C", u.path, "remote", "set-url", "origin", u.url) != 0 {
+		return errors.New("git remote set-url origin " + u.url + " failed")
+	}
+	u.ui().Note(u.path + " now uses " + u.url + " in place of " + hidePassword.ReplaceAllString(was, "$1"))
+	return nil
 }
 
 // setUpFromPath takes the checkout at the path as the one to set this Mac up
@@ -618,8 +661,8 @@ func (u *setup) createOnForge(branch string) error {
 	if blocked := pushBlocked(u.url, branch); blocked != nil {
 		return blocked
 	}
-	if u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
-		return errors.New("git remote add origin " + u.url + " failed")
+	if err := u.setOrigin(); err != nil {
+		return err
 	}
 	return keepSignIn(u.path, u.url)
 }
@@ -716,10 +759,10 @@ func hasCommit(path string) bool {
 // visibility returns the state repo's, as staterepo.Review has it.
 func (u *setup) visibility() string {
 	switch {
-	case u.forge == nil:
-		return ""
 	case u.public:
 		return "PUBLIC"
+	case u.forge == nil:
+		return ""
 	}
 	return "PRIVATE"
 }
@@ -754,8 +797,8 @@ func (u *setup) commitAndPublish(create bool, author *staterepo.Author) bool {
 	if create {
 		before = func() error { return u.createOnForge(c.Branch) }
 	} else {
-		if u.pathState != "named" && u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
-			u.stopFor("git remote add origin " + u.url + " failed")
+		if err := u.setOrigin(); err != nil {
+			u.stopFor(err.Error())
 			return false
 		}
 		before = func() error { return keepSignIn(u.path, u.url) }
@@ -1153,8 +1196,8 @@ func (u *setup) findStateRepo(args []string) {
 		return
 	}
 
-	// A GitHub repo is probed over HTTPS, whatever form names it, since that
-	// is what an anonymous read and gh's sign-in both use.
+	// A forge's repo is probed over HTTPS, since that is what an anonymous read
+	// and gh's sign-in both use.
 	if u.forge == nil {
 		if !cloned {
 			u.tellSignIn(u.host)

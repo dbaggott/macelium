@@ -11,7 +11,10 @@ import (
 )
 
 // The tests expect a Mac's wording, whatever they run on.
-func init() { wording.SetMachine("Mac") }
+func init() {
+	wording.SetMachine("Mac")
+	wording.SetUpgrade("brew upgrade macelium")
+}
 
 // withContract writes the contract file under a new home folder, holding
 // text, and returns the home folder.

@@ -74,7 +74,7 @@ func ParseContract(shown string, data []byte) (int, error) {
 	}
 	contract, err := strconv.Atoi(declared)
 	if err != nil || contract > KnownContract {
-		return 0, NewerContractError{fmt.Sprintf(wording.Fill("%s is written to {machine} contract %s, and this macelium reads {machine} contract %d: upgrade macelium (`brew upgrade macelium`)"), shown, declared, KnownContract)}
+		return 0, NewerContractError{fmt.Sprintf(wording.Fill("%s is written to {machine} contract %s, and this macelium reads {machine} contract %d: upgrade macelium (`{upgrade}`)"), shown, declared, KnownContract)}
 	}
 	f, errs, err := declare.Parse(shown, data, []string{"contract"})
 	switch {

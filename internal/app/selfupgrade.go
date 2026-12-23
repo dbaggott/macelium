@@ -15,15 +15,21 @@ import (
 	"github.com/dbaggott/macelium/internal/term"
 )
 
-// selfUpgrader returns the component through which macelium upgrades
-// itself, or nil when no component does.
-func (s *Session) selfUpgrader() component.SelfUpgrader {
-	for _, c := range s.components {
+// selfUpgrader returns what macelium upgrades itself through: a component,
+// or else, in a release's build, the platform's. It is nil when there is
+// neither.
+func (r *Run) selfUpgrader() component.SelfUpgrader {
+	for _, c := range r.components {
 		if u, ok := c.(component.SelfUpgrader); ok {
 			return u
 		}
 	}
-	return nil
+	if r.upgrader == nil && releaseBuild() {
+		if newUpgrader := platform.Current().SelfUpgrader; newUpgrader != nil {
+			r.upgrader = newUpgrader(r.home, r.Version)
+		}
+	}
+	return r.upgrader
 }
 
 // selfCheck is a check for a newer macelium: the release it read, why
