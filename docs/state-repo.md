@@ -44,7 +44,7 @@ ln -s "$shared" "$app"
 chezmoi add --template-symlinks "$shared" "$app"
 ```
 
-If the state repo already has the file at its Linux place, that copy is the one to keep: replace the `mv` with `rm "$app"`, once you've copied over anything you want from it.
+If the state repo already has the file at its Linux place, get it onto this Mac first: if you marked it for Linux only, run `macelium config catalog os ~/.config/Code/User/settings.json both`, then run `macelium resolve`. Copy anything you want to keep from the Mac's own file into it, and use `rm "$app"` in place of the `mv`.
 
 Then commit and push the state repo, and run `macelium resolve` on your other machines. On another Mac, choose **Update this Mac from `macelium-state`** for the `~/Library` file, which puts the link there. Its own file is saved first: `macelium history local` lists the copy.
 
