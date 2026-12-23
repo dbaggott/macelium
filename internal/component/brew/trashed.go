@@ -23,7 +23,8 @@ import (
 // Caskroom.
 type trashedCask struct{ name, folder string }
 
-// trashed returns the casks the Brewfiles list that Homebrew counts as installed though their apps are gone.
+// trashed returns the casks the Brewfiles list that Homebrew counts as
+// installed though their apps are gone.
 func (c *Component) trashed(inv *inventory) []trashedCask {
 	var listed []entryRef
 	for _, e := range slices.Concat(inv.shared, inv.local) {
@@ -100,7 +101,7 @@ func (c *Component) keepReturned(x component.Executor, removing []component.Item
 		if !wasGone || appsGone(t.folder) {
 			return false
 		}
-		x.Warn(t.name + " was not uninstalled: its app is back. Run `macelium resolve` again to decide what to do with it.")
+		x.Warn(t.name + " was not uninstalled: its app may be back. Run `macelium resolve` again to decide what to do with it.")
 		return true
 	})
 }

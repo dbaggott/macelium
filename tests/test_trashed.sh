@@ -102,7 +102,7 @@ test_trashed_app_put_back_before_the_uninstall_is_kept() {
   printf '#!/bin/bash\nmkdir -p "%s"\n' "$sandbox/Applications/Example App.app" >"$state/.git/hooks/post-commit"
   chmod +x "$state/.git/hooks/post-commit"
   run_tty m y y -- "$harness" resolve
-  assert_contains "$out" "example-app was not uninstalled: its app is back."
+  assert_contains "$out" "example-app was not uninstalled: its app may be back."
   assert_not_contains "$STUB_LOG" "brew uninstall"
 }
 
