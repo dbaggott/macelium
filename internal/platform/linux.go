@@ -31,10 +31,10 @@ var linux = &Platform{
 		},
 	},
 
-	Unmet:           func() string { return "" },
-	Chezmoi:         "chezmoi",
-	GetChezmoi:      "see https://www.chezmoi.io/install/",
-	ConnectNote:     func() ([]string, string) { return nil, "" },
+	Unmet:       func() string { return "" },
+	Chezmoi:     "chezmoi",
+	GetChezmoi:  "see https://www.chezmoi.io/install/",
+	ConnectNote: func() ([]string, string) { return nil, "" },
 	// Its component installs it, on the go-ahead.
 	StartDriftCheck: func(component.Executor, *component.Env) (bool, error) { return false, nil },
 	Drift:           shellMessage{},
