@@ -437,10 +437,10 @@ func Indent(s string) string {
 // have this Mac follow the state repo, removing an item the repo does not have
 // (Decision.Removes), or go back to its recorded version, and runs jobs and
 // the upgrades decided to run. It changes nothing those decisions do not
-// call for, but for macelium's own files on this Mac. resolve runs each restorer in registry order, after writing
-// this Mac's files. A restore goes on past what fails,
-// recording each failure and what it did not run for one, or returning an
-// error for resolve to record.
+// call for, but for macelium's own files on this Mac. resolve runs each
+// restorer in registry order, after writing this Mac's files. A restore goes
+// on past what fails, recording each failure and what it did not run for one,
+// or returning an error for resolve to record.
 type Restorer interface {
 	Restore(x Executor, env *Env, decisions []Decision) error
 }

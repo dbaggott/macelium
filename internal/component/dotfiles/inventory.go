@@ -220,7 +220,7 @@ func (inv Files) differing(env *component.Env, rel string, apply byte) File {
 	here := err == nil
 	// One that can't be read was edited, for all that can be told.
 	hash, _ := syncrecord.Hash(target)
-	if here && apply == 'M' && onlyLoads(env.Home, rel) && !(synced && hash == entry.Hash) {
+	if here && apply == 'M' && onlyLoads(env.Home, rel) && (!synced || hash != entry.Hash) {
 		here, apply = false, 'A'
 	}
 	switch {
