@@ -20,6 +20,17 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.15.0 — 2026-12-23
+
+- `macelium resolve` no longer points out lines that look like they're for the
+  other system, or that load Oh My Zsh or Powerlevel10k where it isn't
+  installed, and no longer offers to wrap or move them. To have lines take
+  effect on one system alone, put them under a check of the system, or in a file
+  such as `~/.zprofile.macos`, and override a git setting in
+  `~/.gitconfig.local`: `docs/configuration.md` shows how. Files marked
+  for one system, files whose names end in `.macos` or `.linux`, and lines
+  already wrapped or moved work as before.
+
 ## 3.14.0 — 2026-12-23
 
 - `diff` and `resolve` notice an app that Homebrew installed and you dragged to the Trash. `resolve` offers to install it again, ignore it on this Mac, or remove it from your `Brewfile` or `Brewfile.local`, which also clears Homebrew's record of it. An app on a drive that isn't connected is not reported.
