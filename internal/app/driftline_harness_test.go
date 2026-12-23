@@ -70,6 +70,7 @@ func TestWhatANewShellPrintsOfEachFinding(t *testing.T) {
 			checkOf(t, r.Session, "dotfiles").Fail("chezmoi failed")
 		},
 	} {
+		t.Setenv("XDG_CONFIG_HOME", "")
 		s, _ := flowRun(t, "linux", "scheduled-check", nil)
 		s.findCheckout()
 		r := s.newRun()

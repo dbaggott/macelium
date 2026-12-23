@@ -54,7 +54,9 @@ func needs(t *testing.T, shell string) {
 func shellsHome(t *testing.T) *component.Env {
 	t.Helper()
 	c, env := machine(t, "/bin/zsh", map[string]string{
-		".zshrc": rcs, ".bashrc": rcs, ".profile": rcs,
+		// Ubuntu's own zshrc otherwise asks about folders others can write to.
+		".zshenv": "skip_global_compinit=1\n",
+		".zshrc":  rcs, ".bashrc": rcs, ".profile": rcs,
 		".config/fish/config.fish": "set -g fish_greeting\nfunction fish_prompt; echo -n '" + prompt + "'; end\n",
 	})
 	restore(t, c, env)
@@ -112,7 +114,8 @@ func start(t *testing.T, argv ...string) *terminal {
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-	cmd.Env = append(os.Environ(), "TERM=xterm")
+	// None of this machine's own, such as an XDG_CONFIG_HOME for fish to read.
+	cmd.Env = []string{"TERM=xterm", "LANG=C.UTF-8", "HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH")}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
