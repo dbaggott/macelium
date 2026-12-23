@@ -75,14 +75,23 @@ var linux = &Platform{
 	CreatesStartupFiles: true,
 }
 
-// bundledChezmoi returns the chezmoi that is beside macelium's binary in a
-// release, or, for a build with none, the one on PATH.
+// bundledChezmoi returns the chezmoi released with the macelium running.
 func bundledChezmoi() string {
 	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		return chezmoi.Name
 	}
-	if beside := filepath.Join(filepath.Dir(exe), chezmoi.Name); err == nil && run.Lookable(beside) {
+	return chezmoiBeside(exe)
+}
+
+// chezmoiBeside returns the chezmoi that is beside the binary at exe, its links
+// followed, as in a release, or, with none, the one on PATH.
+func chezmoiBeside(exe string) string {
+	exe, err := filepath.EvalSymlinks(exe)
+	if err != nil {
+		return chezmoi.Name
+	}
+	if beside := filepath.Join(filepath.Dir(exe), chezmoi.Name); run.Lookable(beside) {
 		return beside
 	}
 	return chezmoi.Name

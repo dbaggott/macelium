@@ -186,3 +186,30 @@ func TestLinuxOpensABrowserOnlyWhereThereIsAnOpener(t *testing.T) {
 		t.Error("did not run xdg-open")
 	}
 }
+
+func TestTheChezmoiBesideMaceliumIsRunThroughItsLink(t *testing.T) {
+	home := t.TempDir()
+	home, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := filepath.Join(home, linuxVersions, "1.0.0")
+	componenttest.Write(t, filepath.Join(version, "macelium"), "")
+	link := filepath.Join(home, linuxCommand)
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(version, "macelium"), link); err != nil {
+		t.Fatal(err)
+	}
+	if got := chezmoiBeside(link); got != "chezmoi" {
+		t.Errorf("with none beside it, runs %s", got)
+	}
+	beside := filepath.Join(version, "chezmoi")
+	if err := os.WriteFile(beside, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := chezmoiBeside(link); got != beside {
+		t.Errorf("runs %s, want %s", got, beside)
+	}
+}

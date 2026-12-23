@@ -14,3 +14,11 @@ func TestFillNamesTheComputerByTheWordSet(t *testing.T) {
 		}
 	}
 }
+
+func TestFillGivesTheUpgradeCommandSet(t *testing.T) {
+	t.Cleanup(func() { SetUpgrade("") })
+	SetUpgrade("get it")
+	if got := Fill("upgrade it (`{upgrade}`)"); got != "upgrade it (`get it`)" {
+		t.Errorf("%q", got)
+	}
+}
