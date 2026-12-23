@@ -647,21 +647,20 @@ func (c *Component) unpinned(env *component.Env, d declarations, brewfiles strin
 	var items []component.Item
 	for _, e := range entries {
 		kind := map[string]string{"brew": "formula", "cask": "cask"}[e.word]
-		flag := pinFlags[kind+"-pin"]
+		flag := e.pinFlag()
 		if absent[entry{kind, e.name}.key()] {
 			continue
 		}
 		if pinned[kind] == nil {
-			out, status := run.Capture(nil, "brew", "list", "--pinned", flag)
-			if status != 0 {
-				return nil, run.Failure("brew list --pinned "+flag, out, status)
+			names, why := listPinned(flag)
+			if why != "" {
+				return nil, why
 			}
 			pinned[kind] = map[string]bool{}
-			for _, line := range strings.Fields(out) {
-				pinned[kind][line] = true
+			for _, name := range names {
+				pinned[kind][name] = true
 			}
 		}
-		// brew list names a package without its tap.
 		if pinned[kind][e.name[strings.LastIndex(e.name, "/")+1:]] {
 			continue
 		}
@@ -1290,7 +1289,7 @@ func (c *Component) uninstall(x component.Executor, item component.Item) bool {
 	case "tap":
 		argv = []string{"brew", "untap", name}
 	}
-	return x.LoggedStep(strings.Join(argv, " "), argv...) == 0
+	return whileUnpinned(x, entryRef{word, name}, false, argv...)
 }
 
 // pin runs brew pin for each pin item of items whose entry the Brewfiles

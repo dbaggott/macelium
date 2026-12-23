@@ -125,6 +125,15 @@ test_trashed_pinned_app_removed_is_unpinned_first() {
   run_tty m y y -- "$harness" resolve
   assert_status 0
   assert_order "$STUB_LOG" "brew unpin --cask example-app" "brew uninstall --cask example-app"
+  assert_diff_quiet
+}
+
+test_trashed_pinned_app_that_fails_to_reinstall_is_pinned_again() {
+  trashed_in shared
+  export STUB_BREW_PINNED_CASKS=example-app STUB_BREW_REINSTALL_FAILS=1
+  run_tty r y -- "$harness" resolve
+  assert_status 1
+  assert_order "$STUB_LOG" "brew unpin --cask example-app" "brew reinstall --cask example-app" "brew pin --cask example-app"
 }
 
 test_trashed_app_that_fails_to_reinstall_stops_the_uninstalls_alone() {

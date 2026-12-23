@@ -30,8 +30,34 @@
 # with $STUB_BREW_INFO_ERROR when that is; only `info --installed` fails, with $STUB_BREW_INFO_INSTALLED_ERROR,
 # when that is. `bundle dump --vscode` lists $STUB_BREW_EXTENSIONS, an extension a
 # line, when /usr/local/bin is on PATH, as if the editor were there, and fails when $STUB_BREW_EXTENSIONS_FAIL
-# is set. `install mas` puts a mas beside this stub.
+# is set. `install mas` puts a mas beside this stub. `pin` and `unpin` change what `list --pinned` prints, and
+# `unpin` fails when $STUB_BREW_UNPIN_FAILS is set. `uninstall` and `reinstall` of a pinned package print an error,
+# keep it and exit 0, as Homebrew does. Any other `uninstall` fails when $STUB_BREW_UNINSTALL_FAILS is set, and
+# otherwise takes the package out of what is installed.
 echo "brew $*" >>"$STUB_LOG"
+# Takes --cask or --formula. Prints the pinned packages of that kind.
+pinned() {
+  if [[ -e $STUB_LOG.pinned$1 ]]; then
+    cat "$STUB_LOG.pinned$1"
+  elif [[ $1 == --cask ]]; then
+    printf '%s\n' "${STUB_BREW_PINNED_CASKS:-}" | sed '/^$/d'
+  else
+    printf '%s\n' "${STUB_BREW_PINNED:-}" | sed '/^$/d'
+  fi
+}
+# Takes --cask or --formula, and a package. Exits as Homebrew does when the package is pinned.
+refuse_pinned() {
+  if pinned "$1" | grep -qxF -- "${2##*/}"; then
+    echo "Error: $2 is pinned. You must unpin it to ${call:?}." >&2
+    exit 0
+  fi
+}
+# Takes --cask or --formula, and names, a line each. Prints those not uninstalled.
+still_installed() {
+  touch "$STUB_LOG.uninstalled$1"
+  printf '%s\n' "$2" | grep -vxF -f "$STUB_LOG.uninstalled$1"
+}
+call=${1:-}
 if [[ "$*" == "bundle dump --vscode "* ]]; then
   if [[ -n ${STUB_BREW_EXTENSIONS_FAIL:-} ]]; then
     echo "Error: the editor failed" >&2
@@ -49,8 +75,8 @@ if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
   # Takes a Brewfile word, then names, a line each.
   dump_lines() { [[ -z $2 ]] || printf '%s\n' "$2" | sed "s|.*|$1 \"&\"|"; }
   dump_lines tap "${STUB_BREW_UNLISTED_TAPS:-}"
-  dump_lines brew "${STUB_BREW_UNLISTED:-}"
-  dump_lines cask "${STUB_BREW_UNLISTED_CASKS:-}"
+  dump_lines brew "$(still_installed --formula "${STUB_BREW_UNLISTED:-}")"
+  dump_lines cask "$(still_installed --cask "${STUB_BREW_UNLISTED_CASKS:-}")"
   [[ -z ${STUB_BREW_CASKROOM:-} ]] || dump_lines cask "$(ls "$STUB_BREW_CASKROOM")"
   exit 0
 fi
@@ -73,7 +99,7 @@ if [[ "$*" == "info --formula --json=v2 --installed" ]]; then
     tap=homebrew/core
     [[ $name == */* ]] && tap=${name%/*}
     formulae+=${formulae:+,}$(printf '{"name": "%s", "full_name": "%s", "tap": "%s", "installed": [{"installed_on_request": true}]}' "${name##*/}" "$name" "$tap")
-  done <<<"${STUB_BREW_UNLISTED:-}"
+  done <<<"$(still_installed --formula "${STUB_BREW_UNLISTED:-}")"
   printf '{"formulae": [%s], "casks": []}\n' "$formulae"
   exit 0
 fi
@@ -96,11 +122,7 @@ case ${1:-} in
     ;;
   list)
     if [[ " $* " == *" --pinned "* ]]; then
-      if [[ " $* " == *" --cask "* ]]; then
-        [[ -n ${STUB_BREW_PINNED_CASKS:-} ]] && printf '%s\n' "$STUB_BREW_PINNED_CASKS"
-      else
-        [[ -n ${STUB_BREW_PINNED:-} ]] && printf '%s\n' "$STUB_BREW_PINNED"
-      fi
+      if [[ " $* " == *" --cask "* ]]; then pinned --cask; else pinned --formula; fi
     fi
     ;;
   info)
@@ -192,7 +214,17 @@ case ${1:-} in
       chmod +x "$(dirname "$0")/mas"
     fi
     ;;
+  pin | unpin)
+    if [[ $1 == unpin && -n ${STUB_BREW_UNPIN_FAILS:-} ]]; then
+      echo "Error: the unpin failed" >&2
+      exit 1
+    fi
+    pins=$(pinned "$2" | grep -vxF -- "${3##*/}")
+    [[ $1 == unpin ]] || pins+=$'\n'${3##*/}
+    printf '%s\n' "$pins" | sed '/^$/d' >"$STUB_LOG.pinned$2"
+    ;;
   reinstall)
+    refuse_pinned --cask "$3"
     if [[ -n ${STUB_BREW_REINSTALL_FAILS:-} ]]; then
       echo "Error: the reinstall failed" >&2
       exit 1
@@ -202,6 +234,14 @@ case ${1:-} in
     done
     ;;
   uninstall)
+    kind=--formula
+    [[ $2 != --cask ]] || kind=--cask
+    refuse_pinned "$kind" "${!#}"
+    if [[ -n ${STUB_BREW_UNINSTALL_FAILS:-} ]]; then
+      echo "Error: the uninstall failed" >&2
+      exit 1
+    fi
+    echo "${!#}" >>"$STUB_LOG.uninstalled$kind"
     [[ $2 != --cask || -z ${STUB_BREW_CASKROOM:-} ]] || rm -rf "${STUB_BREW_CASKROOM:?}/${3##*/}"
     ;;
   upgrade)
