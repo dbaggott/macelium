@@ -17,6 +17,14 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.12.0 — 2026-12-23
+
+- `install.sh` now also installs macelium on Linux (x86_64 and arm64), for your
+  dotfiles alone. This is an early version. It needs `git`, and neither root nor
+  Homebrew. It installs in `~/.local`, with the chezmoi macelium runs, and
+  leaves a chezmoi of your own alone. `setup`, `diff` and `resolve` offer to
+  upgrade it, as on a Mac.
+
 ## 3.11.0 — 2026-12-23
 
 - Before `macelium resolve` first writes a shared file to your Mac, it points
