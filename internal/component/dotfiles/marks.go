@@ -20,8 +20,8 @@ import (
 const OSContract = 4
 
 // Mark is the user's word on which OS a target, a file or a script, is for: OS,
-// or "" for any, which the built-in catalog says otherwise of. Path is from the
-// home directory, as chezmoi managed lists it, and is no pattern.
+// or "" for any, which a target with no mark is for too. Path is from the home
+// directory, as chezmoi managed lists it, and is no pattern.
 type Mark struct {
 	Path string
 	OS   OS
@@ -57,15 +57,15 @@ func (m Marks) index(rel string) int {
 	return slices.IndexFunc(m, func(mark Mark) bool { return paths.FoldCase(mark.Path) == rel })
 }
 
-// With returns the marks with rel for o alone, or for any OS when o is "". A
-// mark that only says what holds without one is left out.
+// With returns the marks with rel for o alone, or with no mark for rel when o is
+// "".
 func (m Marks) With(rel string, o OS) Marks {
 	m = slices.Clone(m)
 	i := m.index(rel)
 	switch {
-	case o == builtInOS(rel) && i >= 0:
+	case o == "" && i >= 0:
 		return slices.Delete(m, i, i+1)
-	case o == builtInOS(rel):
+	case o == "":
 		return m
 	case i >= 0:
 		m[i].OS = o
@@ -124,7 +124,7 @@ func (r osRules) osOf(rel string) OS {
 	if i := r.marks.index(rel); i >= 0 {
 		return r.marks[i].OS
 	}
-	return builtInOS(rel)
+	return ""
 }
 
 // forOtherOS reports whether rel, a target from the home directory, is for
@@ -143,18 +143,6 @@ func fixedOS(rel string, companions bool) OS {
 	}
 	if companions {
 		return companionOS(rel)
-	}
-	return ""
-}
-
-// builtInOS returns the OS the built-in catalog says rel is for, or "".
-func builtInOS(rel string) OS {
-	for _, a := range lookedFor {
-		for _, f := range a.files {
-			if f.path == rel {
-				return f.os
-			}
-		}
 	}
 	return ""
 }

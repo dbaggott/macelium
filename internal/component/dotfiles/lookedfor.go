@@ -29,11 +29,10 @@ type app struct {
 }
 
 // dotfile is a file, from the home directory, and its .local file, its
-// companion, if it has one. os is the one OS it is for, or "" for any.
+// companion, if it has one.
 type dotfile struct {
 	path  string
 	local dotLocal
-	os    OS
 }
 
 // dotLocal is the file, from the home directory, that holds this Mac's own
@@ -48,7 +47,7 @@ type dotLocal struct {
 // Mac, and neither credentials nor one Mac's state. testdata/sources.tsv says
 // where each path was checked.
 var lookedFor = []app{
-	{"AeroSpace", only(MacOS, plain(".aerospace.toml", ".config/aerospace/aerospace.toml"))},
+	{"AeroSpace", plain(".aerospace.toml", ".config/aerospace/aerospace.toml")},
 	{"Alacritty", plain(".config/alacritty/alacritty.toml", ".alacritty.toml")},
 	{"Atuin", plain(".atuin/config.toml", ".config/atuin/config.toml")},
 	{"Bash", []dotfile{
@@ -92,8 +91,8 @@ var lookedFor = []app{
 	{"Herdr app", plain(".config/herdr-app/keys.json", ".config/herdr-app/settings.json", ".config/herdr-app/programs.json")},
 	{"IdeaVim", plain(".ideavimrc")},
 	{"IRB", plain(".irbrc", ".config/irb/irbrc")},
-	{"JankyBorders", only(MacOS, plain(".config/borders/bordersrc"))},
-	{"Karabiner-Elements", only(MacOS, plain(".config/karabiner/karabiner.json"))},
+	{"JankyBorders", plain(".config/borders/bordersrc")},
+	{"Karabiner-Elements", plain(".config/karabiner/karabiner.json")},
 	{"kitty", plain(".config/kitty/kitty.conf", ".config/kitty/current-theme.conf")},
 	{"lazydocker", plain(
 		"Library/Application Support/lazydocker/config.yml", "Library/Application Support/jesseduffield/lazydocker/config.yml",
@@ -110,7 +109,7 @@ var lookedFor = []app{
 	{"psql", plain(".psqlrc")},
 	{"Readline", plain(".inputrc")},
 	{"ripgrep", plain(".ripgreprc")},
-	{"skhd", only(MacOS, plain(".config/skhd/skhdrc", ".skhdrc"))},
+	{"skhd", plain(".config/skhd/skhdrc", ".skhdrc")},
 	{"SQLite", plain(".sqliterc", ".config/sqlite3/sqliterc")},
 	{"SSH", plain(".ssh/config")},
 	{"Starship", plain(".config/starship.toml")},
@@ -120,7 +119,7 @@ var lookedFor = []app{
 	{"VS Code", plain("Library/Application Support/Code/User/settings.json", "Library/Application Support/Code/User/keybindings.json")},
 	{"VSCodium", plain("Library/Application Support/VSCodium/User/settings.json", "Library/Application Support/VSCodium/User/keybindings.json")},
 	{"WezTerm", plain(".wezterm.lua", ".config/wezterm/wezterm.lua")},
-	{"yabai", only(MacOS, plain(".config/yabai/yabairc", ".yabairc"))},
+	{"yabai", plain(".config/yabai/yabairc", ".yabairc")},
 	{"Yazi", plain(".config/yazi/yazi.toml", ".config/yazi/keymap.toml", ".config/yazi/theme.toml")},
 	{"Zed", plain(".config/zed/keymap.json")},
 	{"Zellij", plain(".config/zellij/config.kdl")},
@@ -138,14 +137,6 @@ func plain(paths ...string) []dotfile {
 	files := make([]dotfile, len(paths))
 	for i, path := range paths {
 		files[i].path = path
-	}
-	return files
-}
-
-// only returns files as for one OS.
-func only(o OS, files []dotfile) []dotfile {
-	for i := range files {
-		files[i].os = o
 	}
 	return files
 }

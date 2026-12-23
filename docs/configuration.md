@@ -30,7 +30,7 @@ Written by `macelium config catalog` and `macelium resolve`: don't edit it by ha
 | `added ~/<path>` | `1` | A file to look for. From contract 3, it can be a pattern, such as `~/.zsh/**`. |
 | `excluded ~/<path>` | `3` | A file or pattern to leave out. Of the lines that match a file, the last one wins. |
 | `macos ~/<path>`<br>`linux ~/<path>` | `4` | A file or script in your state repo that is for one OS. It is left off machines running the other. It names one path, never a pattern, and can name one that also has an `added` line. |
-| `both ~/<path>` | `4` | A file macelium takes to be for one OS that is for both. |
+| `both ~/<path>` | `4` | A file for both, as every file without a mark is, other than those in `~/Library`. Only macelium 3.13 writes this line: marking a file for both now removes its line. |
 
 A `removed ~/<path>` line, from an older macelium, means only that the path isn't in the catalog.
 

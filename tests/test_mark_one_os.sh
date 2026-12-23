@@ -182,19 +182,20 @@ test_mark_one_os_a_mac_only_template_fails_nothing_on_linux() {
   assert_no_diff
 }
 
-test_mark_one_os_overrides_the_built_in_catalog_but_not_the_library() {
+test_mark_one_os_only_the_library_is_marked_without_the_user() {
   machines 1 home/dot_yabairc $'yabai\n' home/Library/x $'x\n'
   on linux
+  run diff
+  assert_status 2
+  assert_contains "$out" "~/.yabairc"
+  assert_not_contains "$out" "Library"
+  run config catalog os "~/.yabairc" macos
+  assert_status 0
+  [[ $(pushed_marks) == "macos ~/.yabairc" ]] || fail "marks: $(pushed_marks)"
   assert_no_diff
   run config catalog os "~/.yabairc" both
   assert_status 0
   assert_contains "$out" "~/.yabairc is now for macOS and Linux."
-  [[ $(pushed_marks) == "both ~/.yabairc" ]] || fail "marks: $(pushed_marks)"
-  run diff
-  assert_status 2
-  assert_contains "$out" "~/.yabairc"
-  run config catalog os "~/.yabairc" macos
-  assert_status 0
   [[ -z $(pushed_marks) ]] || fail "marks: $(pushed_marks)"
   run config catalog os "~/Library/x" linux
   assert_status 1
@@ -461,4 +462,56 @@ test_mark_one_os_the_contract_4_fixture_is_read() {
   assert_contains "$out" "~/.zprofile.linux"
   assert_not_contains "$out" "mac-only"
   assert_not_contains "$out" ".macos"
+}
+
+# The steps of docs/state-repo.md, "One file in two places".
+test_mark_one_os_one_copy_of_a_file_macos_keeps_in_the_library() {
+  local dir="Library/Application Support/Code/User" shared=.config/Code/User/settings.json
+  machines 1 "home/$dir/settings.json" $'{"a": 1}\n'
+  on darwin
+  chezmoi apply --force "$HOME/Library" || fail "chezmoi apply failed"
+  mkdir -p "$HOME/.config/Code/User"
+  mv "$HOME/$dir/settings.json" "$HOME/$shared"
+  ln -s "$HOME/$shared" "$HOME/$dir/settings.json"
+  chezmoi add --template-symlinks "$HOME/$shared" "$HOME/$dir/settings.json" || fail "chezmoi add failed"
+  commit "one copy"
+  assert_no_diff
+
+  # A Linux machine gets the file and no link, and shares an edit.
+  on linux
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_no_diff
+  [[ ! -e $HOME/Library ]] || fail "wrote ~/Library on Linux"
+  echo '{"a": 2}' >"$HOME/$shared"
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  [[ $(pushed "home/dot_config/Code/User/settings.json") == '{"a": 2}' ]] || fail "the edit wasn't shared"
+
+  # So does the Mac, saving through the link.
+  on darwin
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  [[ $(cat "$HOME/$dir/settings.json") == '{"a": 2}' ]] || fail "the Mac has: $(cat "$HOME/$dir/settings.json")"
+  echo '{"a": 3}' >"$HOME/$dir/settings.json"
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  [[ $(pushed "home/dot_config/Code/User/settings.json") == '{"a": 3}' ]] || fail "the Mac's edit wasn't shared"
+
+  # Another Mac's own file is asked about before the link takes its place, and
+  # so is a file an app puts in the link's.
+  on mac2
+  export MACELIUM_HARNESS_PLATFORM=darwin
+  "$harness" __install-guard "$state" >/dev/null
+  mkdir -p "$HOME/$dir"
+  echo '{"b": 1}' >"$HOME/$dir/settings.json"
+  run_tty r r y -- "$tool" resolve
+  assert_status 0
+  [[ -L $HOME/$dir/settings.json && $(cat "$HOME/$dir/settings.json") == '{"a": 3}' ]] || fail "the second Mac has: $(cat "$HOME/$dir/settings.json")"
+  [[ $(cat "$HOME"/.local/state/macelium/history/*/files/"$dir/settings.json") == '{"b": 1}' ]] || fail "the second Mac's own file wasn't saved"
+  rm "$HOME/$dir/settings.json"
+  echo '{"c": 1}' >"$HOME/$dir/settings.json"
+  run diff
+  assert_status 2
+  assert_contains "$out" "settings.json"
 }

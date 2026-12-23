@@ -13,7 +13,7 @@ import (
 func TestAMarkDecidesButNotUnderLibraryOrOverAName(t *testing.T) {
 	rules := osRules{companions: true, marks: Marks{{"Library/x", Linux}, {".zshrc.macos", Linux}, {".yabairc", ""}, {".tool", Linux}}}
 	for rel, want := range map[string]OS{
-		"Library/x": MacOS, ".zshrc.macos": MacOS, ".zshrc.linux": Linux, ".yabairc": "", ".skhdrc": MacOS, ".tool": Linux,
+		"Library/x": MacOS, ".zshrc.macos": MacOS, ".zshrc.linux": Linux, ".yabairc": "", ".skhdrc": "", ".tool": Linux,
 		".tool.macos": "", ".zshrc.local": "", ".gitconfig.linux": Linux,
 	} {
 		if got := rules.osOf(rel); got != want {
@@ -26,7 +26,7 @@ func TestAMarkDecidesButNotUnderLibraryOrOverAName(t *testing.T) {
 	}
 }
 
-func TestMarksKeepOnlyWhatTheBuiltInCatalogDoesNotSay(t *testing.T) {
+func TestMarkingForBothTakesTheMarkOut(t *testing.T) {
 	var m Marks
 	for _, step := range []struct {
 		rel  string
@@ -34,11 +34,10 @@ func TestMarksKeepOnlyWhatTheBuiltInCatalogDoesNotSay(t *testing.T) {
 		want Marks
 	}{
 		{".tool", MacOS, Marks{{".tool", MacOS}}},
-		{".yabairc", "", Marks{{".tool", MacOS}, {".yabairc", ""}}},
-		{".tool", Linux, Marks{{".tool", Linux}, {".yabairc", ""}}},
-		{".yabairc", MacOS, Marks{{".tool", Linux}}},
-		{".yabairc", MacOS, Marks{{".tool", Linux}}},
-		{".tool", "", Marks{}},
+		{".yabairc", "", Marks{{".tool", MacOS}}},
+		{".yabairc", MacOS, Marks{{".tool", MacOS}, {".yabairc", MacOS}}},
+		{".tool", Linux, Marks{{".tool", Linux}, {".yabairc", MacOS}}},
+		{".tool", "", Marks{{".yabairc", MacOS}}},
 	} {
 		if m = m.With(step.rel, step.os); !slices.Equal(m, step.want) {
 			t.Fatalf("%s for %q: %v, want %v", step.rel, step.os, m, step.want)
