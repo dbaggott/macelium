@@ -78,16 +78,6 @@ func (m Marks) With(rel string, o OS) Marks {
 // that a file with a .local file loads before it.
 var companionSuffixes = map[OS]string{MacOS: ".macos", Linux: ".linux"}
 
-// companionFor returns the companion for o of the file rel, with no path when
-// rel has no companions.
-func companionFor(rel string, o OS) dotLocal {
-	local := localOf(rel)
-	if local.path != "" {
-		local.path = rel + companionSuffixes[o]
-	}
-	return local
-}
-
 // companionOS returns the OS whose companion rel is, or "" for no companion.
 func companionOS(rel string) OS {
 	for o, suffix := range companionSuffixes {
@@ -265,7 +255,7 @@ func raises(env *component.Env, d component.Decision) bool {
 
 // needsOSContract reports whether d writes a mark or a companion for one OS.
 func needsOSContract(d component.Decision) bool {
-	return marks(d) || d.Outcome.Repo == component.RepoTied && d.Tie.MovedTo != "" || adds(d) && companionOS(homePath(d.Item)) != ""
+	return marks(d) || adds(d) && companionOS(homePath(d.Item)) != ""
 }
 
 // marks reports whether d writes a mark: for this OS, of a file it adds, or

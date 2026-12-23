@@ -79,12 +79,6 @@ type Component struct {
 	// target edited on this Mac adds to the state repo, by target, once a
 	// full Check scanned it.
 	edits map[string][]int
-	// What looks wrong for this machine in the state repo's version of each file
-	// it was never given, by target, once a full Check read them.
-	unsuited map[string]Unsuited
-	// The edit that makes the lines for the other OS in each of those files take
-	// effect there alone, by target, where it is offered.
-	ties map[string]tie
 	// The files whose names say, now that a decision raised the state repo's
 	// contract, which OS they are for (NowForOneOS).
 	nowForOneOS []string
@@ -268,7 +262,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.configStale, c.diffs, c.appTargets = false, nil, false
 	c.record, c.repo, c.sides, c.sourceShown = syncrecord.New(), map[string]repoState{}, map[string]Sides{}, map[string]string{}
 	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
-	c.unsuited, c.ties, c.nowForOneOS = map[string]Unsuited{}, map[string]tie{}, nil
+	c.nowForOneOS = nil
 	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
 	c.snapshot, c.dropped, c.linkNotes = map[string]string{}, map[string]Dropped{}, map[string]LinkNote{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -351,11 +345,6 @@ func (c *Component) Check(env *component.Env, full bool) {
 		sources, c.removableErr = removableSources(env)
 		return sources
 	})
-	gives := sync.OnceValue(func() []string {
-		// Without them, a line is at worst pointed out for no reason.
-		externals, _, _ := managedHere(env, "--include=externals")
-		return append(externals, inv.managed...)
-	})
 	for _, f := range inv.Files {
 		target := filepath.Join(env.Home, f.Rel)
 		switch {
@@ -381,14 +370,6 @@ func (c *Component) Check(env *component.Env, full bool) {
 				folders[target] = f.Ignored
 				continue
 			}
-			if _, synced := c.record.Get(target); full && f.File && !f.Ignored && !synced && f.Status[1] != 'D' && !c.repoLinks[target] {
-				c.readUnsuited(env, target, f.Rel, gives)
-				if u := c.unsuited[target]; linux && f.App == "" && len(u.Lines) > 0 {
-					if t, ok := readTie(env, f.Rel, u.OS); ok {
-						c.ties[target] = t
-					}
-				}
-			}
 			if f.App != "" {
 				c.appTargets = true
 				continue
@@ -407,9 +388,6 @@ func (c *Component) Check(env *component.Env, full bool) {
 			it, here, there := inspect(env, line, source, unwritten, removable)
 			if f.Status[1] == 'R' || f.File && f.Status[1] != 'D' {
 				it.OnlyFor = markable(f, otherOS())
-			}
-			if t, ok := c.ties[target]; ok {
-				it.Tie = t.shownTie()
 			}
 			if it.Kind == component.Pending {
 				jobs = append(jobs, component.Job{ID: it.Key, Name: f.Rel})

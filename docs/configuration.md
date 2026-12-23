@@ -48,7 +48,14 @@ From contract 4, each file with a `.local` file, such as `~/.zprofile` or `~/.gi
 [ ! -r ~/.zprofile.local ] || . ~/.zprofile.local
 ```
 
-`~/.gitconfig` loads each with an `[include]` section. Before contract 4, a file with such a name is an ordinary one.
+`~/.gitconfig` loads each with an `[include]` section, and git skips one that isn't there. For lines such as `helper = osxkeychain`, put them in `~/.gitconfig.macos` and add this above what includes `~/.gitconfig.local`:
+
+```ini
+[include]
+	path = ~/.gitconfig.macos
+```
+
+macelium doesn't look for lines that only work on one OS, or move them for you. Before contract 4, a file with such a name is an ordinary one.
 
 In a shell's startup file, lines for one OS can also stay where they are, under a check of the OS, which needs no contract:
 
