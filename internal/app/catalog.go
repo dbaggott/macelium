@@ -30,20 +30,21 @@ const (
 	catalogWord = "catalog"
 	addWord     = "add"
 	removeWord  = "remove"
+	osWord      = "os"
 )
 
-// userList returns the user's part of the catalog, and whether this Mac has a
-// state repo to hold it.
-func (s *Session) userList() (list dotfiles.UserList, ok bool, err error) {
+// userList returns the user's part of the catalog and their marks, and whether
+// this Mac has a state repo to hold them.
+func (s *Session) userList() (list dotfiles.SharedList, ok bool, err error) {
 	s.findCheckout()
 	switch {
 	case s.repo != "":
 		list, err = dotfiles.ReadList(s.repo)
 		return list, true, err
 	case s.missingManifest, s.neverSetUp():
-		return nil, false, nil
+		return list, false, nil
 	}
-	return nil, false, errors.New(s.repoDetail)
+	return list, false, errors.New(s.repoDetail)
 }
 
 // CatalogEntries returns the paths `macelium config catalog remove` takes that
@@ -51,7 +52,7 @@ func (s *Session) userList() (list dotfiles.UserList, ok bool, err error) {
 func (s *Session) CatalogEntries(typed string) []string {
 	list, _, _ := s.userList()
 	var entries []string
-	for _, entry := range list.Added() {
+	for _, entry := range list.Lines.Added() {
 		if strings.HasPrefix(entry, s.tilde(typed)) || strings.HasPrefix(entry, "!"+s.tilde(strings.TrimPrefix(typed, "!"))) {
 			entries = append(entries, entry)
 		}
@@ -69,10 +70,13 @@ func (r *Run) configCatalog(args []string) int {
 	switch {
 	case len(args) == 0:
 		return r.printCatalog()
-	case args[0] != addWord && args[0] != removeWord:
-		r.printError("unknown command '" + args[0] + "': catalog takes add <path> or remove <path>")
+	case args[0] != addWord && args[0] != removeWord && args[0] != osWord:
+		r.printError("unknown command '" + args[0] + "': catalog takes add <path>, remove <path>, or os <path> macos|linux|both")
 		return 1
-	case len(args) != 2:
+	case args[0] == osWord && len(args) != 3:
+		r.printError("os takes a path, then macos, linux or both. Put quotes around a path with spaces.")
+		return 1
+	case args[0] != osWord && len(args) != 2:
 		r.printError(args[0] + " takes one path. Put quotes around one with spaces, or a pattern.")
 		return 1
 	}
@@ -88,11 +92,16 @@ func (r *Run) configCatalog(args []string) int {
 	if !r.requireIgnored() {
 		return 1
 	}
-	change := r.addToCatalog
-	if args[0] == removeWord {
-		change = r.removeFromCatalog
+	var err error
+	switch args[0] {
+	case addWord:
+		err = r.addToCatalog(args[1])
+	case removeWord:
+		err = r.removeFromCatalog(args[1])
+	case osWord:
+		err = r.markForOS(args[1], args[2])
 	}
-	if err := change(args[1]); err != nil {
+	if err != nil {
 		// The manifest refused only once the pull brought a newer one.
 		if r.manifestFailed {
 			r.refuseManifest()
@@ -132,8 +141,16 @@ func (r *Run) printCatalog() int {
 		rows = append(rows, []string{a.Name, strings.Join(fromHome(a.Files), ", ")})
 	}
 	r.ui().Rows(rows)
-	if added := list.Added(); len(added) > 0 {
+	if added := list.Lines.Added(); len(added) > 0 {
 		r.println("\nAdded by you:\n  " + strings.Join(added, "\n  "))
+	}
+	if len(list.Marks) > 0 {
+		r.println("\nMarked by you:")
+		var rows [][]string
+		for _, m := range list.Marks {
+			rows = append(rows, []string{"~/" + m.Path, m.OS.Only()})
+		}
+		r.ui().Rows(rows)
 	}
 	intro := "The catalog above tells macelium what to look for during diff and resolve.\n" +
 		"Entries can be exact paths, glob patterns (~/.zsh/**), or exclusions (!~/.zsh/*.local.zsh).\n" +
@@ -248,17 +265,23 @@ func (r *Run) addToCatalog(given string) error {
 	if err != nil {
 		return err
 	}
-	at := list.Index(line.Path)
-	if at >= 0 && list[at].Exclude == line.Exclude {
+	at := list.Lines.Index(line.Path)
+	if at >= 0 && list.Lines[at].Exclude == line.Exclude {
 		r.println(line.Shown() + " is already in the catalog.")
 		return r.stopIgnoringPattern(line)
 	}
-	before := dotfiles.NewCatalog(list).Matches(r.env())
-	if at >= 0 {
-		list = slices.Delete(list, at, at+1)
+	before, err := dotfiles.NewCatalog(list.Lines).Matches(r.env())
+	if err != nil {
+		return err
 	}
-	list = append(list, line)
-	after := dotfiles.NewCatalog(list).Matches(r.env())
+	if at >= 0 {
+		list.Lines = slices.Delete(list.Lines, at, at+1)
+	}
+	list.Lines = append(list.Lines, line)
+	after, err := dotfiles.NewCatalog(list.Lines).Matches(r.env())
+	if err != nil {
+		return err
+	}
 	var files []string
 	if line.Exclude {
 		for _, m := range before {
@@ -347,14 +370,14 @@ func (r *Run) addFile(line dotfiles.Line) error {
 	if err != nil {
 		return err
 	}
-	if dotfiles.NewCatalog(list).Has(rel) {
+	if dotfiles.NewCatalog(list.Lines).Has(rel) {
 		r.println(already)
 		return r.stopIgnoring(rel)
 	}
-	if at := list.Index(line.Path); at >= 0 {
-		list = slices.Delete(list, at, at+1)
+	if at := list.Lines.Index(line.Path); at >= 0 {
+		list.Lines = slices.Delete(list.Lines, at, at+1)
 	}
-	list = append(list, line)
+	list.Lines = append(list.Lines, line)
 	if err := r.pushCatalog(list, "add ~/"+rel+" to the catalog"); err != nil {
 		return err
 	}
@@ -391,14 +414,14 @@ func (r *Run) removeFromCatalog(given string) error {
 	if err != nil {
 		return err
 	}
-	at := list.Index(line.Path)
-	if at < 0 || list[at].Exclude != line.Exclude {
-		if by, ok := dotfiles.NewCatalog(list).Decider(rel); ok && file && !by.Exclude {
+	at := list.Lines.Index(line.Path)
+	if at < 0 || list.Lines[at].Exclude != line.Exclude {
+		if by, ok := dotfiles.NewCatalog(list.Lines).Decider(rel); ok && file && !by.Exclude {
 			return errors.New(shown + " is in the catalog through " + by.Shown() + ". To leave it out, run `macelium config catalog add '" + dotfiles.FileLine(rel, true).Shown() + "'`.")
 		}
 		return errors.New(shown + " isn't in the catalog.")
 	}
-	list = slices.Delete(list, at, at+1)
+	list.Lines = slices.Delete(list.Lines, at, at+1)
 	if err := r.pushCatalog(list, "remove "+line.Shown()+" from the catalog"); err != nil {
 		return err
 	}
@@ -410,25 +433,80 @@ func (r *Run) removeFromCatalog(given string) error {
 	return nil
 }
 
-// pushCatalog pushes the user's part of the catalog as list, with the change it
-// makes, raising the state repo's contract to dotfiles.PatternContract with it
-// when the list needs that contract and the state repo is written to an
-// older one.
-func (r *Run) pushCatalog(list dotfiles.UserList, change string) error {
-	files := map[string][]byte{dotfiles.ListFile: []byte(list.String())}
-	if list.NeedsPatterns() {
-		path := filepath.Join(r.repo, "macelium.conf")
-		text, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		raised, err := withContract(path, text, dotfiles.PatternContract)
-		if err != nil {
-			return err
-		}
-		if raised != string(text) {
-			files["macelium.conf"] = []byte(raised)
-		}
+// markForOS marks the file or script given as for the OS word names alone, or
+// for both, on every machine.
+func (r *Run) markForOS(given, word string) error {
+	o, ok := dotfiles.ParseOS(word)
+	if !ok {
+		return errors.New("'" + word + "' is not macos, linux or both.")
+	}
+	rel, err := r.pathFromHome(given)
+	if err != nil {
+		return err
+	}
+	list, err := r.latestList()
+	if err != nil {
+		return err
+	}
+	rel, folder, err := dotfiles.Target(r.env(), rel)
+	if err != nil {
+		return err
+	}
+	if err := r.cannotMark(rel, folder); err != nil {
+		return err
+	}
+	shown := "~/" + rel
+	marks := list.Marks.With(rel, o)
+	if slices.Equal(marks, list.Marks) {
+		r.println(shown + " is already for " + o.Only() + ".")
+		return nil
+	}
+	list.Marks = marks
+	byName, err := dotfiles.NowForOneOS(r.env())
+	if err != nil {
+		return err
+	}
+	if err := r.pushCatalog(list, "mark "+shown+" as for "+o.Only()); err != nil {
+		return err
+	}
+	r.println(shown + " is now for " + o.Only() + ".")
+	for _, line := range byName {
+		r.ui().Warn(line)
+	}
+	if r.isPublic() {
+		r.println(r.stateRepoName() + " is public: anyone can read this path.")
+	}
+	return nil
+}
+
+// cannotMark returns why the target rel can't be marked for an OS, or nil;
+// folder is whether the state repo has a folder there.
+func (s *Session) cannotMark(rel string, folder bool) error {
+	target := filepath.Join(s.home, rel)
+	shown := s.tilde(target)
+	why := dotfiles.CannotMark(rel)
+	switch own, refused := s.neverShared().Of(target); {
+	case folder || paths.IsDir(target):
+		return errors.New(shown + " is a folder. Mark each file in it.")
+	case refused:
+		return errors.New(own.Why(shown))
+	case why != "":
+		return errors.New(why)
+	case !dotfiles.CanList(rel):
+		return errors.New(strconv.Quote(shown) + " can't be marked: its path has a tab, a line break, or a space at its start or end.")
+	case dotfiles.Line{Path: rel}.IsPattern() && !paths.IsFile(target) && !dotfiles.Manages(target):
+		return errors.New(shown + " is a pattern. Mark one path at a time.")
+	}
+	return nil
+}
+
+// pushCatalog pushes the user's part of the catalog and their marks as list,
+// with the change it makes, raising the state repo's contract with it to what
+// the list needs when the state repo is written to an older one.
+func (r *Run) pushCatalog(list dotfiles.SharedList, change string) error {
+	files, err := dotfiles.ListFiles(r.repo, list, 0)
+	if err != nil {
+		return err
 	}
 	return r.pushStateFiles(files, change)
 }
@@ -462,11 +540,11 @@ func (s *Session) stopIgnoring(rel string) error {
 	return err
 }
 
-// latestList returns the user's part of the catalog once the checkout has the
+// latestList returns the user's part of the catalog and their marks once the checkout has the
 // commits it lacked, as latestCheckout has it.
-func (s *Session) latestList() (dotfiles.UserList, error) {
+func (s *Session) latestList() (dotfiles.SharedList, error) {
 	if err := s.latestCheckout(); err != nil {
-		return nil, err
+		return dotfiles.SharedList{}, err
 	}
 	return dotfiles.ReadList(s.repo)
 }

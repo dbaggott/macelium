@@ -1,0 +1,4 @@
+export EXAMPLE=shared
+[ ! -r ~/.zprofile.macos ] || . ~/.zprofile.macos
+[ ! -r ~/.zprofile.linux ] || . ~/.zprofile.linux
+[ ! -r ~/.zprofile.local ] || . ~/.zprofile.local

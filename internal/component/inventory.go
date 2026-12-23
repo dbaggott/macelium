@@ -101,6 +101,11 @@ const (
 	RepoMacVersion RepoAnswer = "this {machine}'s version"
 	RepoRemove     RepoAnswer = "remove"
 	RepoMerged     RepoAnswer = "merged"
+	// RepoMarked marks a file or script as for the other OS alone (Item.OnlyFor),
+	// and RepoTied makes a file's lines for the other OS take effect there alone
+	// (Item.Tie).
+	RepoMarked RepoAnswer = "marked for the other OS"
+	RepoTied   RepoAnswer = "lines tied to the other OS"
 )
 
 // MacAnswer is what this Mac should do about an item.
@@ -113,6 +118,8 @@ const (
 	// MacRecorded goes back to the recorded local version.
 	MacRecorded MacAnswer = "its recorded local version"
 	MacIgnore   MacAnswer = "ignore"
+	// MacAsIs changes nothing, neither what this Mac has nor its records.
+	MacAsIs MacAnswer = "as it is"
 )
 
 // Outcome is what becomes of an item.
@@ -359,6 +366,8 @@ type Decision struct {
 	// numbers of its lines that look like secrets, which Item.Secrets shows.
 	Merged        []byte
 	MergedSecrets []int
+	// OneOS is a file added to the state repo for this OS alone (Item.OnlyFor).
+	OneOS bool
 	// Each is the choice to decide each of a tool's versions (Item.Several) on
 	// its own, which decides nothing itself.
 	Each bool
@@ -390,7 +399,7 @@ func (d Decision) Removes() bool {
 func (d Decision) Restores() bool {
 	switch d.Outcome.Mac {
 	case MacFollow:
-		return d.Outcome.Repo == RepoAsIs && d.Compared.Repo != nil || d.Removes()
+		return (d.Outcome.Repo == RepoAsIs || d.Outcome.Repo == RepoTied) && d.Compared.Repo != nil || d.Removes()
 	case MacRecorded:
 		return true
 	}

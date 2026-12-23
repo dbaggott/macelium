@@ -109,6 +109,13 @@ type Item struct {
 	Scan        Scan
 	Secrets     []string
 	SecretsMove bool
+	// OnlyFor is the one OS, by name, that resolve offers to mark a file or
+	// script for, for every machine: the other OS for one the state repo has,
+	// and this one for a file it lacks. It is "" for no offer.
+	OnlyFor string
+	// Tie is the lines of the state repo's version of a file that resolve
+	// offers to make take effect on the other OS alone, or nil.
+	Tie *LineTie
 	// Silent is an item whose only resolution is a restore that loses and
 	// moves nothing on this Mac, which resolve makes on the go-ahead without
 	// asking.
@@ -157,6 +164,14 @@ type Item struct {
 	// this item's Target is under, or "" (MarkIn).
 	LinkedFolder bool
 	In           string
+}
+
+// LineTie is Count lines of a shared file that can take effect on the OS named
+// alone: in the file MovedTo, as shown, or where they are, in a check of the OS,
+// when that is "".
+type LineTie struct {
+	Count       int
+	OS, MovedTo string
 }
 
 // MarkIn returns items with each whose Target is under a linked folder's

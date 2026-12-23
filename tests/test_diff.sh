@@ -124,23 +124,23 @@ test_diff_offers_the_self_upgrade_before_a_fetch_that_fails() {
 test_diff_upgrading_for_a_newer_pulled_contract_runs_diff_again() {
   make_outdated_self
   git clone -q "$sandbox/state.git" "$sandbox/other"
-  printf 'contract 4\n' >"$sandbox/other/macelium.conf"
+  printf 'contract 5\n' >"$sandbox/other/macelium.conf"
   git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -am newer
   git -C "$sandbox/other" push -q
-  run_tty "$down" --after "is written to contract 4" '' -- "$tool" diff
+  run_tty "$down" --after "is written to contract 5" '' -- "$tool" diff
   assert_status 0
-  assert_order "$out" "✔ Proceed without upgrading" "is written to contract 4" "Upgrade macelium"
+  assert_order "$out" "✔ Proceed without upgrading" "is written to contract 5" "Upgrade macelium"
   assert_upgraded_and_execd diff
   assert_compared_nothing
 }
 
 test_diff_for_a_newer_local_contract_offers_only_the_upgrade() {
   make_outdated_self
-  printf 'contract 4\n' >"$state/macelium.conf"
+  printf 'contract 5\n' >"$state/macelium.conf"
   git -C "$state" -c user.name=test -c user.email=test@example.com commit -q -am newer
   run_tty "$down" -- "$tool" diff
   assert_status 3
-  assert_order "$out" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "✔ Exit" \
+  assert_order "$out" "is written to contract 5, and this macelium reads contract 4" "Upgrade macelium" "✔ Exit" \
     "Stopped before comparing this Mac with the state repo."
   assert_not_contains "$out" "Proceed without upgrading"
   assert_not_contains "$STUB_LOG" "brew upgrade"
@@ -154,12 +154,12 @@ test_diff_for_a_newer_local_contract_offers_only_the_upgrade() {
 test_diff_exiting_at_a_newer_pulled_contract_exits_1() {
   make_outdated_self
   git clone -q "$sandbox/state.git" "$sandbox/other"
-  printf 'contract 4\n' >"$sandbox/other/macelium.conf"
+  printf 'contract 5\n' >"$sandbox/other/macelium.conf"
   git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -am newer
   git -C "$sandbox/other" push -q
-  run_tty "$down" --after "is written to contract 4" "$down" -- "$tool" diff
+  run_tty "$down" --after "is written to contract 5" "$down" -- "$tool" diff
   assert_status 1
-  assert_order "$out" "✔ Proceed without upgrading" "is written to contract 4" "✔ Exit" \
+  assert_order "$out" "✔ Proceed without upgrading" "is written to contract 5" "✔ Exit" \
     "Stopped before comparing this Mac with the state repo."
   assert_not_contains "$STUB_LOG" "brew upgrade"
   assert_compared_nothing

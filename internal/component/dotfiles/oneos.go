@@ -26,36 +26,27 @@ var thisOS = MacOS
 // SetOS sets the OS whose targets this machine is given.
 func SetOS(o OS) { thisOS = o }
 
-// osOf returns the one OS that rel, a target from the home directory, is for,
-// or "" for a target that is for any.
-func osOf(rel string) OS {
-	if within([]string{"Library"}, rel) {
+// otherOS returns the OS this machine does not run.
+func otherOS() OS { return notOS(thisOS) }
+
+// notOS returns the OS that is not o.
+func notOS(o OS) OS {
+	if o == Linux {
 		return MacOS
 	}
-	for _, a := range lookedFor {
-		for _, f := range a.files {
-			if f.path == rel {
-				return f.os
-			}
-		}
-	}
-	return ""
-}
-
-// forOtherOS reports whether rel, a target from the home directory, is for
-// another OS. Such a target is never given to chezmoi, so it is neither
-// rendered, compared, written nor run, and nothing is said of it.
-func forOtherOS(rel string) bool {
-	o := osOf(rel)
-	return o != "" && o != thisOS
+	return Linux
 }
 
 // managedHere returns the targets, from the home directory, that chezmoi
 // managed lists with filter, what it is to delete among them while that
-// exists: those for this machine, and apart those left off it (forOtherOS). It
+// exists: those for this machine, and apart those left off it (osRules). It
 // renders none. Every chezmoi call that renders, writes or runs targets is
 // given its targets from here.
-func managedHere(filter ...string) (here, off []string, err error) {
+func managedHere(env *component.Env, filter ...string) (here, off []string, err error) {
+	rules, err := readOSRules(env)
+	if err != nil {
+		return nil, nil, err
+	}
 	out, errs, status := chezmoi.Managed(filter...)
 	if status != 0 {
 		return nil, nil, errors.New(run.Failure(strings.Join(append([]string{"chezmoi managed"}, filter...), " "), errs, status))
@@ -63,7 +54,7 @@ func managedHere(filter ...string) (here, off []string, err error) {
 	for _, rel := range strings.Split(out, "\n") {
 		switch {
 		case rel == "":
-		case forOtherOS(rel):
+		case rules.forOtherOS(rel):
 			off = append(off, rel)
 		default:
 			here = append(here, rel)
@@ -109,26 +100,45 @@ func (c *Component) Unsuited(target string) (Unsuited, bool) {
 }
 
 // readUnsuited keeps what looks wrong for this machine in the state repo's
-// version of target. gives returns the files the state repo gives this machine,
+// version of target, rel from the home directory. gives returns the files the state repo gives this machine,
 // from the home directory, and the folders it gives whole.
-func (c *Component) readUnsuited(env *component.Env, target string, gives func() []string) {
+func (c *Component) readUnsuited(env *component.Env, target, rel string, gives func() []string) {
 	out, _, status := chezmoi.Cat(target)
 	if status != 0 || !isText(out) {
 		return
 	}
-	if u := unsuited(env.Home, shownText(out), gives); len(u.Lines)+len(u.Loads) > 0 {
+	if u := unsuited(env.Home, rel, shownText(out), gives); len(u.Lines)+len(u.Loads) > 0 {
 		c.unsuited[target] = u
 	}
 }
 
-func unsuited(home, text string, gives func() []string) Unsuited {
-	u := Unsuited{OS: Linux}
-	if thisOS == Linux {
-		u.OS = MacOS
+// namesOnly reports whether line names something only o has.
+func namesOnly(o OS, line string) bool {
+	return slices.ContainsFunc(otherOSText[o], func(s string) bool { return strings.Contains(line, s) })
+}
+
+// linesFor returns the numbers of the lines of the file rel's text that name
+// something only o has, in what is not known to run there alone (runsOn).
+func linesFor(o OS, rel, text string) []int { return linesNaming(o, runsOn(o, rel, text)) }
+
+// linesNaming returns the numbers of the lines of text that name something only
+// o has.
+func linesNaming(o OS, text string) []int {
+	var numbers []int
+	for i, line := range strings.Split(text, "\n") {
+		if namesOnly(o, line) {
+			numbers = append(numbers, i+1)
+		}
 	}
-	for _, line := range strings.Split(text, "\n") {
-		shown := strings.TrimSpace(line)
-		if slices.ContainsFunc(otherOSText[u.OS], func(s string) bool { return strings.Contains(line, s) }) {
+	return numbers
+}
+
+func unsuited(home, rel, text string, gives func() []string) Unsuited {
+	u := Unsuited{OS: otherOS()}
+	lines, numbers := strings.Split(text, "\n"), linesFor(u.OS, rel, text)
+	for i, line := range strings.Split(runsOn(u.OS, rel, text), "\n") {
+		shown := strings.TrimSpace(lines[i])
+		if slices.Contains(numbers, i+1) {
 			u.Lines = append(u.Lines, shown)
 			continue
 		}

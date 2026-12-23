@@ -70,6 +70,13 @@ func ReadStartup(env *component.Env, rel string) (Startup, error) {
 	if status != 0 {
 		return s, notManaged(target)
 	}
+	rules, err := readOSRules(env)
+	if err != nil {
+		return s, err
+	}
+	if rules.forOtherOS(rel) {
+		return s, nil
+	}
 	// What chezmoi only creates is this machine's once it is there.
 	if strings.HasPrefix(filepath.Base(source), "create_") {
 		return s, nil

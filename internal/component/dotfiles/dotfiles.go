@@ -82,6 +82,12 @@ type Component struct {
 	// What looks wrong for this machine in the state repo's version of each file
 	// it was never given, by target, once a full Check read them.
 	unsuited map[string]Unsuited
+	// The edit that makes the lines for the other OS in each of those files take
+	// effect there alone, by target, where it is offered.
+	ties map[string]tie
+	// The files whose names say, now that a decision raised the state repo's
+	// contract, which OS they are for (NowForOneOS).
+	nowForOneOS []string
 	// The dropped files, by target, with what their screens show once a full
 	// Check read them.
 	dropped map[string]Dropped
@@ -262,7 +268,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.configStale, c.diffs, c.appTargets = false, nil, false
 	c.record, c.repo, c.sides, c.sourceShown = syncrecord.New(), map[string]repoState{}, map[string]Sides{}, map[string]string{}
 	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
-	c.unsuited = map[string]Unsuited{}
+	c.unsuited, c.ties, c.nowForOneOS = map[string]Unsuited{}, map[string]tie{}, nil
 	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
 	c.snapshot, c.dropped, c.linkNotes = map[string]string{}, map[string]Dropped{}, map[string]LinkNote{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -287,6 +293,25 @@ func (c *Component) Check(env *component.Env, full bool) {
 	if err != nil {
 		c.chezmoi.Fail(err.Error())
 		return
+	}
+	rules, err := readOSRules(env)
+	if err != nil {
+		c.chezmoi.Fail(err.Error())
+		return
+	}
+	linux, err := UsedWithLinux(env)
+	if err != nil {
+		c.chezmoi.Fail(err.Error())
+		return
+	}
+	// markable is o, the OS resolve can offer to mark f for, or "" when it
+	// can't: only something for any OS now that the user can mark, in a state repo used
+	// with Linux.
+	markable := func(f File, o OS) string {
+		if !linux || f.Ignored || !CanList(f.Rel) || rules.osOf(f.Rel) != "" || CannotMark(f.Rel) != "" {
+			return ""
+		}
+		return string(o)
 	}
 	c.held, c.record, c.wide, c.leftOff = inv.Held, inv.Record, inv.Wide, inv.LeftOff
 	removeSavedBases(env)
@@ -328,7 +353,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	})
 	gives := sync.OnceValue(func() []string {
 		// Without them, a line is at worst pointed out for no reason.
-		externals, _, _ := managedHere("--include=externals")
+		externals, _, _ := managedHere(env, "--include=externals")
 		return append(externals, inv.managed...)
 	})
 	for _, f := range inv.Files {
@@ -357,14 +382,19 @@ func (c *Component) Check(env *component.Env, full bool) {
 				continue
 			}
 			if _, synced := c.record.Get(target); full && f.File && !f.Ignored && !synced && f.Status[1] != 'D' && !c.repoLinks[target] {
-				c.readUnsuited(env, target, gives)
+				c.readUnsuited(env, target, f.Rel, gives)
+				if u := c.unsuited[target]; linux && f.App == "" && len(u.Lines) > 0 {
+					if t, ok := readTie(env, f.Rel, u.OS); ok {
+						c.ties[target] = t
+					}
+				}
 			}
 			if f.App != "" {
 				c.appTargets = true
 				continue
 			}
 			// A folder this Mac lacks is written with any of its files (ToWrite), so
-			// not at all when they are all left off (forOtherOS),
+			// not at all when they are all left off (osRules),
 			// and goes from the state repo with the last of them, so they are
 			// what is asked about.
 			if f.Status[1] == 'A' && inv.holds(f.Rel) {
@@ -375,6 +405,12 @@ func (c *Component) Check(env *component.Env, full bool) {
 				c.unwritten[target] = true
 			}
 			it, here, there := inspect(env, line, source, unwritten, removable)
+			if f.Status[1] == 'R' || f.File && f.Status[1] != 'D' {
+				it.OnlyFor = markable(f, otherOS())
+			}
+			if t, ok := c.ties[target]; ok {
+				it.Tie = t.shownTie()
+			}
 			if it.Kind == component.Pending {
 				jobs = append(jobs, component.Job{ID: it.Key, Name: f.Rel})
 			} else {
@@ -428,6 +464,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 			if f.Pattern != "" {
 				it.Pattern = Line{Path: f.Pattern}.Shown()
 			}
+			it.OnlyFor = markable(f, thisOS)
 			if f.Ignored {
 				here.Exception = &component.Exception{As: component.AsIgnored}
 			}

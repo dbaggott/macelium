@@ -41,6 +41,8 @@ func TestStandsAlone(t *testing.T) {
 		{shellSyntax, "export GITHUB_TOKEN=abc && \n  echo set", 1, false},
 		{shellSyntax, "[[ -n $work ]] &&\nexport GITHUB_TOKEN=abc\necho set", 2, false},
 		{shellSyntax, "  export GITHUB_TOKEN=abc", 1, false},
+		{shellSyntax, "if true; then\nexport GITHUB_TOKEN=abc\nfi", 2, true},
+		{shellSyntax, `eval "$(GITHUB_TOKEN=abc tool init)"`, 1, false},
 		{gitconfigSyntax, "\textraHeader = \"Authorization: (abc\"", 1, true},
 		{gitconfigSyntax, "\textraHeader = abc\\\n\tdef", 1, false},
 	} {

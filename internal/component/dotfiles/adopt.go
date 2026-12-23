@@ -268,9 +268,13 @@ func removableSources(env *component.Env) (map[string]string, error) {
 	for _, rel := range strings.Split(tree, "\x00") {
 		committed[filepath.Join(env.Repo, rel)] = true
 	}
+	rules, err := readOSRules(env)
+	if err != nil {
+		return nil, err
+	}
 	sources := map[string]string{}
 	for target, paths := range managed {
-		if source := paths.SourceAbsolute; !forOtherOS(target) && committed[source] && sourceKind(source) != otherSource {
+		if source := paths.SourceAbsolute; !rules.forOtherOS(target) && committed[source] && sourceKind(source) != otherSource {
 			sources[target] = source
 		}
 	}
@@ -283,7 +287,17 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 	var paths []string
 	for _, d := range decisions {
 		item := d.Item
-		if !inCheckout(env, item.Source) {
+		if marks(d) {
+			paths = append(paths, ListFile)
+		}
+		if raises(env, d) {
+			// Raising the contract can rewrite the list too (ListFiles).
+			paths = append(paths, manifestFile, ListFile)
+		}
+		if t, ok := c.ties[item.Target]; ok && d.Outcome.Repo == component.RepoTied {
+			paths = append(paths, t.writes()...)
+		}
+		if !inCheckout(env, item.Source) || d.Outcome.Repo == component.RepoMarked || d.Outcome.Repo == component.RepoTied {
 			continue
 		}
 		if rel, err := sourcePath(env, item); err == nil {
@@ -300,14 +314,30 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 // state repo lacks, or a dropped one, as a new source, a plain file as it is,
 // or as a merge resolved it (writePlain), and a template or a modify_ script by an edit by hand in
 // $EDITOR, after which it checks whether the target still differs. It deletes the source of one to
-// remove.
+// remove, makes lines take effect on one OS alone (tieLines), and marks files
+// and scripts as for one (writeMarks).
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var plain []component.Decision
 	var edited []component.Item
 	var refused []component.Refusal
+	var forOneOS []component.Decision
+	if slices.ContainsFunc(decisions, func(d component.Decision) bool { return raises(env, d) }) {
+		var err error
+		if c.nowForOneOS, err = NowForOneOS(env); err != nil {
+			return nil, err
+		}
+	}
 	for _, d := range decisions {
 		item := d.Item
+		before := len(refused)
 		switch {
+		case d.Outcome.Repo == component.RepoMarked:
+		case d.Outcome.Repo == component.RepoTied:
+			r, err := c.tieLines(w, env, d)
+			if err != nil {
+				return nil, err
+			}
+			refused = append(refused, r...)
 		case !inCheckout(env, item.Source):
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is outside the checkout"})
 		case d.Outcome.Repo == component.RepoRemove:
@@ -329,6 +359,16 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		default:
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is no longer a file chezmoi can adopt"})
 		}
+		if needsOSContract(d) && len(refused) == before {
+			forOneOS = append(forOneOS, d)
+		}
+	}
+	if len(forOneOS) > 0 {
+		if err := c.writeMarks(w, env, forOneOS); err != nil {
+			return nil, err
+		}
+	} else {
+		c.nowForOneOS = nil
 	}
 	if len(plain) > 0 {
 		r, err := c.writePlain(w, env, plain)
@@ -346,6 +386,10 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 	}
 	return refused, nil
 }
+
+// NowForOneOS returns, a line each, the files that what the last Adopt wrote
+// makes for one OS, by their names (NowForOneOS).
+func (c *Component) NowForOneOS() []string { return c.nowForOneOS }
 
 // removeSource deletes an item's source under w's root, with each folder that
 // leaves empty in the directory chezmoi reads.
@@ -468,6 +512,13 @@ func PlainSource(env *component.Env, target string) (source, why string) {
 		return "", target + " is not a file chezmoi manages"
 	case !inCheckout(env, out):
 		return "", target + "'s source " + out + " is outside the checkout"
+	}
+	rules, err := readOSRules(env)
+	if err != nil {
+		return "", err.Error()
+	}
+	if rel := strings.TrimPrefix(target, env.Home+"/"); rules.forOtherOS(rel) {
+		return "", target + "'s source " + out + " is for " + rules.osOf(rel).Only()
 	}
 	switch sourceKind(out) {
 	case plainFile:

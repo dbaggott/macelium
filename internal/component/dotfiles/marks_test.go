@@ -1,0 +1,128 @@
+package dotfiles
+
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/component/componenttest"
+)
+
+func TestAMarkDecidesButNotUnderLibraryOrOverAName(t *testing.T) {
+	rules := osRules{companions: true, marks: Marks{{"Library/x", Linux}, {".zshrc.macos", Linux}, {".yabairc", ""}, {".tool", Linux}}}
+	for rel, want := range map[string]OS{
+		"Library/x": MacOS, ".zshrc.macos": MacOS, ".zshrc.linux": Linux, ".yabairc": "", ".skhdrc": MacOS, ".tool": Linux,
+		".tool.macos": "", ".zshrc.local": "", ".gitconfig.linux": Linux,
+	} {
+		if got := rules.osOf(rel); got != want {
+			t.Errorf("%s is for %q, want %q", rel, got, want)
+		}
+	}
+	rules.companions = false
+	if got := rules.osOf(".zshrc.linux"); got != "" {
+		t.Errorf("below the contract, .zshrc.linux is for %q", got)
+	}
+}
+
+func TestMarksKeepOnlyWhatTheBuiltInCatalogDoesNotSay(t *testing.T) {
+	var m Marks
+	for _, step := range []struct {
+		rel  string
+		os   OS
+		want Marks
+	}{
+		{".tool", MacOS, Marks{{".tool", MacOS}}},
+		{".yabairc", "", Marks{{".tool", MacOS}, {".yabairc", ""}}},
+		{".tool", Linux, Marks{{".tool", Linux}, {".yabairc", ""}}},
+		{".yabairc", MacOS, Marks{{".tool", Linux}}},
+		{".yabairc", MacOS, Marks{{".tool", Linux}}},
+		{".tool", "", Marks{}},
+	} {
+		if m = m.With(step.rel, step.os); !slices.Equal(m, step.want) {
+			t.Fatalf("%s for %q: %v, want %v", step.rel, step.os, m, step.want)
+		}
+	}
+}
+
+func TestListFilesRaisesTheContractOnlyForWhatNeedsIt(t *testing.T) {
+	for _, c := range []struct {
+		name, conf, list string
+		change           func(*SharedList)
+		contract         int
+		wantConf         string
+		wantLines        string
+	}{
+		{"nothing", "contract 1\n", "added ~/.a\n", func(*SharedList) {}, 0, "", ""},
+		{"a mark", "contract 2\n", "added ~/.a\n", func(l *SharedList) { l.Marks = l.Marks.With(".b", Linux) }, 0, "contract 4\n", "added ~/.a|linux ~/.b"},
+		{"a pattern", "contract 1\n", "", func(l *SharedList) { l.Lines = UserList{{Path: ".z/*"}} }, 0, "contract 3\n", "added ~/.z/*"},
+		{"a companion", "contract 3\n", "added ~/.a\n", func(*SharedList) {}, OSContract, "contract 4\n", ""},
+		// A path's special characters are escaped from contract 3.
+		{"a companion, from before patterns", "contract 1\n", "added ~/.a*\n", func(*SharedList) {}, OSContract, "contract 4\n", `added ~/.a\*`},
+		{"a mark at contract 4", "contract 4\n", "macos ~/.b\n", func(l *SharedList) { l.Marks = l.Marks.With(".b", "") }, 0, "", ""},
+	} {
+		repo := t.TempDir()
+		componenttest.Write(t, filepath.Join(repo, manifestFile), c.conf)
+		componenttest.Write(t, filepath.Join(repo, ListFile), c.list)
+		list, err := ReadList(repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.change(&list)
+		files, err := ListFiles(repo, list, c.contract)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, line := range strings.Split(string(files[ListFile]), "\n") {
+			if line != "" && !strings.HasPrefix(line, "#") {
+				got = append(got, line)
+			}
+		}
+		if string(files[manifestFile]) != c.wantConf || strings.Join(got, "|") != c.wantLines {
+			t.Errorf("%s: manifest %q, list %q", c.name, files[manifestFile], got)
+		}
+	}
+}
+
+func TestReadListRoundTripsMarksBesideLines(t *testing.T) {
+	repo := t.TempDir()
+	componenttest.Write(t, filepath.Join(repo, manifestFile), "contract 4\n")
+	want := SharedList{Lines: UserList{{Path: ".a"}}, Marks: Marks{{".a", Linux}, {".b c", MacOS}, {".yabairc", ""}}}
+	componenttest.Write(t, filepath.Join(repo, ListFile), want.String())
+	got, err := ReadList(repo)
+	if err != nil || got.String() != want.String() || len(got.Marks) != 3 || len(got.Lines) != 1 {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	for _, bad := range []string{"macos ~/.a\nlinux ~/.a\n", "macos .a\n", "windows ~/.a\n"} {
+		componenttest.Write(t, filepath.Join(repo, ListFile), bad)
+		if _, err := ReadList(repo); err == nil {
+			t.Errorf("read %q", bad)
+		}
+	}
+}
+
+func TestAMacIsUsedWithLinuxOnlyOnceSomethingIsForOneOS(t *testing.T) {
+	componenttest.Stub(t, "chezmoi", `printf '%s\n' .zshrc $STUB_MANAGED`)
+	for _, c := range []struct {
+		conf, list, managed string
+		this                OS
+		want                bool
+	}{
+		{"contract 4\n", "", "", MacOS, false},
+		{"contract 4\n", "", "", Linux, true},
+		{"contract 4\n", "linux ~/.a\n", "", MacOS, true},
+		{"contract 4\n", "", ".zshrc.linux", MacOS, true},
+		{"contract 3\n", "", ".zshrc.linux", MacOS, false},
+	} {
+		on(t, c.this)
+		t.Setenv("STUB_MANAGED", c.managed)
+		repo := t.TempDir()
+		componenttest.Write(t, filepath.Join(repo, manifestFile), c.conf)
+		componenttest.Write(t, filepath.Join(repo, ListFile), c.list)
+		if got, err := UsedWithLinux(&component.Env{Repo: repo}); err != nil || got != c.want {
+			t.Errorf("%+v: %v, %v", c, got, err)
+		}
+	}
+}

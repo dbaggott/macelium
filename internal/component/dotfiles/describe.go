@@ -29,7 +29,7 @@ func Diffs(env *component.Env) (map[string]gitdiff.File, error) {
 
 // diffs is Diffs, given the targets the state repo gives as links (repoLinks).
 func diffs(env *component.Env, links map[string]bool) (map[string]gitdiff.File, error) {
-	here, _, err := managedHere()
+	here, _, err := managedHere(env)
 	if err != nil {
 		return nil, err
 	}

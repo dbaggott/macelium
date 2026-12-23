@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"mvdan.cc/sh/v3/expand"
@@ -56,6 +58,22 @@ func Contract(text []byte) (string, bool) {
 	}
 	return "", false
 }
+
+// RaiseContract returns text with the contract it declares raised to contract,
+// or as it is when that is no older. Only the number changes.
+func RaiseContract(text []byte, contract int) []byte {
+	at := contractLine.FindSubmatchIndex(text)
+	if at == nil {
+		return text
+	}
+	if n, err := strconv.Atoi(string(text[at[2]:at[3]])); err != nil || n >= contract {
+		return text
+	}
+	return slices.Concat(text[:at[2]], []byte(strconv.Itoa(contract)), text[at[3]:])
+}
+
+// contractLine matches the declaration of a contract, up to its number.
+var contractLine = regexp.MustCompile(`(?m)^[ \t]*contract[ \t]+(\d+)\b`)
 
 // Read reads the file at path, taking the declarations names lists. It fails
 // only when the file cannot be read or is not shell words; a line that is

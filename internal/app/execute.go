@@ -135,10 +135,14 @@ func (e *execution) publish() bool {
 		}
 		return true
 	}
+	review := adoptReview(cs)
+	if files := e.dotfiles(); files != nil {
+		review.Notes = files.NowForOneOS()
+	}
 	err = cs.Commit(staterepo.Commit{
 		Message:  adoptMessage(writing),
 		Validate: validateStateFiles,
-		Review:   adoptReview(cs),
+		Review:   review,
 		Resume:   "run macelium resolve again",
 	})
 	if err != nil {
@@ -545,7 +549,7 @@ func (e *execution) left() []string {
 		switch {
 		case d.Restores():
 			done = e.restored[c] || e.settled[d.Key]
-		case d.Outcome.Mac == component.MacFollow:
+		case d.Outcome.Mac == component.MacFollow, d.Outcome.Mac == component.MacAsIs:
 			done = done || e.published[d.Key]
 		}
 		// What is left once an item is adopted: an app to take over, or a

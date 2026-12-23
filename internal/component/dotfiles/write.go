@@ -175,7 +175,7 @@ func Seeded(target string) bool {
 // managedTargets returns the targets for this machine that filter names
 // (managedHere), as absolute paths.
 func managedTargets(env *component.Env, filter string) ([]string, error) {
-	here, _, err := managedHere(filter)
+	here, _, err := managedHere(env, filter)
 	return inHome(env, here), err
 }
 
@@ -386,6 +386,10 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	if err != nil {
 		return nil, nil, held, err
 	}
+	rules, err := readOSRules(env)
+	if err != nil {
+		return nil, nil, held, err
+	}
 	manages := map[string]bool{}
 	var agreed []string
 	adopting := map[string]bool{}
@@ -424,6 +428,8 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 		code, differs := codes[target]
 		switch {
 		case slices.ContainsFunc(plan, func(w write) bool { return w.target == target }):
+		case rules.forOtherOS(strings.TrimPrefix(target, env.Home+"/")):
+			// The contract this run raised says so of its name.
 		case !manages[target]:
 			// chezmoi no longer manages what it was to delete, once it is gone.
 			if paths.Exists(target) || c.snapshot[target] == absent {
@@ -763,7 +769,7 @@ const scriptsStep = "chezmoi's scripts"
 // config template, as chezmoi status warns, asked to compare nothing of the
 // targets it is given, so that it renders none.
 func ConfigStale(env *component.Env) bool {
-	here, _, err := managedHere()
+	here, _, err := managedHere(env)
 	if err != nil {
 		return false
 	}

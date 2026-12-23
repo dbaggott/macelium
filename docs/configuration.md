@@ -7,7 +7,7 @@
 
 | Declaration | Default | Description |
 | :--- | :--- | :--- |
-| `contract <n>` | *Required* | Schema version, `1` or `2`; exits early if macelium needs an upgrade. |
+| `contract <n>` | *Required* | Schema version, `1` to `4`; exits early if macelium needs an upgrade. macelium raises it when it first writes something that needs a newer one. |
 | `brewfile <path>` | `Brewfile` | Path to your Brewfile. |
 | `settings <path>` | `macos.sh` | Path to your macOS settings list. |
 | `apps <dir>` | `apps` | Directory containing per-app hooks and notes. |
@@ -23,9 +23,40 @@ init_notes init-notes.txt
 <details>
 <summary><strong><code>.macelium-catalog</code> (Files you added to the catalog)</strong></summary>
 
-Written by `macelium config catalog add` and `remove`: don't edit it by hand. It is always at the repo's root, and chezmoi never copies it to a machine. It has a line per path, `added ~/bin/backup.sh` or `removed ~/.config/old/config`. A removed path stays in it, so that your other machines can tell their copies are left over.
+Written by `macelium config catalog` and `macelium resolve`: don't edit it by hand. It is always at the repo's root, and chezmoi never copies it to a machine. Each line is a word, then a path from your home folder:
+
+| Line | From contract | Description |
+| :--- | :--- | :--- |
+| `added ~/<path>` | `1` | A file to look for. From contract 3, it can be a pattern, such as `~/.zsh/**`. |
+| `excluded ~/<path>` | `3` | A file or pattern to leave out. Of the lines that match a file, the last one wins. |
+| `macos ~/<path>`<br>`linux ~/<path>` | `4` | A file or script in your state repo that is for one OS. It is left off machines running the other. It names one path, never a pattern, and can name one that also has an `added` line. |
+| `both ~/<path>` | `4` | A file macelium takes to be for one OS that is for both. |
+
+A `removed ~/<path>` line, from an older macelium, means only that the path isn't in the catalog.
 
 A line macelium can't read makes `diff` exit 1, and stops `resolve`, `setup` and `macelium config catalog`.
+</details>
+
+<details>
+<summary><strong><code>&lt;file&gt;.macos</code> and <code>&lt;file&gt;.linux</code> (Lines for one OS)</strong></summary>
+
+From contract 4, each file with a `.local` file, such as `~/.zprofile` or `~/.gitconfig`, can have one for each OS beside it: `~/.zprofile.macos` and `~/.zprofile.linux`. They are shared like any other file, but each is only written on machines running the OS it is named for. The shared file loads them before its `.local` file, which overrides them:
+
+```sh
+[ ! -r ~/.zprofile.macos ] || . ~/.zprofile.macos
+[ ! -r ~/.zprofile.linux ] || . ~/.zprofile.linux
+[ ! -r ~/.zprofile.local ] || . ~/.zprofile.local
+```
+
+`~/.gitconfig` loads each with an `[include]` section. Before contract 4, a file with such a name is an ordinary one.
+
+In a shell's startup file, lines for one OS can also stay where they are, under a check of the OS, which needs no contract:
+
+```sh
+if [ "$(uname)" = Darwin ]; then
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+fi
+```
 </details>
 
 <details>

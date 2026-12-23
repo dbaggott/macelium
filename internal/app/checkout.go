@@ -38,6 +38,7 @@ var manifestDeclarations = map[int][]string{
 	baseContract:             pathDeclarations,
 	sharedContract:           append(slices.Clone(pathDeclarations), SettingKeys()...),
 	dotfiles.PatternContract: append(slices.Clone(pathDeclarations), SettingKeys()...),
+	dotfiles.OSContract:      append(slices.Clone(pathDeclarations), SettingKeys()...),
 }
 
 var pathDeclarations = []string{"contract", "brewfile", "settings", "apps", "init_notes"}
