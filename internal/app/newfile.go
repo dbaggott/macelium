@@ -64,48 +64,6 @@ func (s *Session) printSecrets(item component.Item) {
 	}
 }
 
-// printUnsuited shows the lines of the state repo's version of a file, one this
-// machine was never given, that look wrong for it.
-func (s *Session) printUnsuited(item component.Item) {
-	files := s.files()
-	if files == nil {
-		return
-	}
-	u, ok := files.Unsuited(item.Target)
-	if !ok {
-		return
-	}
-	p := s.ui()
-	if n := len(u.Lines); n > 0 {
-		look := "This line looks like it's for " + string(u.OS) + " only:"
-		if n > 1 {
-			look = fmt.Sprintf("These %d lines look like they're for %s only:", n, u.OS)
-		}
-		s.println()
-		s.println("  " + p.Warning(look))
-		s.printLines(u.Lines)
-	}
-	for _, l := range u.Loads {
-		s.println()
-		s.println("  " + p.Warning("This line loads "+l.Name+wording.Fill(", which isn't installed on this {machine}:")))
-		s.printLines([]string{l.Line})
-	}
-}
-
-// printGroupUnsuited is printUnsuited for each file of a group, under its name.
-func (r *Run) printGroupUnsuited(items []component.Item) {
-	files := r.files()
-	if files == nil {
-		return
-	}
-	for _, item := range items {
-		if _, ok := files.Unsuited(item.Target); ok {
-			r.println("\n  " + component.Tilde(r.home, item.Target))
-			r.printUnsuited(item)
-		}
-	}
-}
-
 // printAdding says what adding a file the state repo lacks does.
 func (s *Session) printAdding(item component.Item) {
 	f, ok := s.newFile(item)

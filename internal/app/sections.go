@@ -406,7 +406,6 @@ func (r *Run) decideSection(sec section) ([]component.Decision, bool) {
 				r.printGroupHead(g, items)
 			} else {
 				r.printGroup(g, items)
-				r.printGroupUnsuited(items)
 			}
 			d, ok := r.askGroup(g, items)
 			if !ok {
@@ -962,7 +961,6 @@ func (r *Run) pickItem(item component.Item, choices []component.Decision, at pla
 	r.printNewFile(item)
 	r.printDropped(item)
 	r.printSecrets(item)
-	r.printUnsuited(item)
 	r.printAdding(item)
 	r.printTaking(item)
 	r.printLinkNote(item)

@@ -294,10 +294,7 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 			// Raising the contract can rewrite the list too (ListFiles).
 			paths = append(paths, manifestFile, ListFile)
 		}
-		if t, ok := c.ties[item.Target]; ok && d.Outcome.Repo == component.RepoTied {
-			paths = append(paths, t.writes()...)
-		}
-		if !inCheckout(env, item.Source) || d.Outcome.Repo == component.RepoMarked || d.Outcome.Repo == component.RepoTied {
+		if !inCheckout(env, item.Source) || d.Outcome.Repo == component.RepoMarked {
 			continue
 		}
 		if rel, err := sourcePath(env, item); err == nil {
@@ -314,8 +311,7 @@ func (c *Component) Touches(env *component.Env, decisions []component.Decision) 
 // state repo lacks, or a dropped one, as a new source, a plain file as it is,
 // or as a merge resolved it (writePlain), and a template or a modify_ script by an edit by hand in
 // $EDITOR, after which it checks whether the target still differs. It deletes the source of one to
-// remove, makes lines take effect on one OS alone (tieLines), and marks files
-// and scripts as for one (writeMarks).
+// remove, and marks files and scripts as for one OS (writeMarks).
 func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *component.Env, decisions []component.Decision) ([]component.Refusal, error) {
 	var plain []component.Decision
 	var edited []component.Item
@@ -332,12 +328,6 @@ func (c *Component) Adopt(x component.Executor, w component.StateWriter, env *co
 		before := len(refused)
 		switch {
 		case d.Outcome.Repo == component.RepoMarked:
-		case d.Outcome.Repo == component.RepoTied:
-			r, err := c.tieLines(w, env, d)
-			if err != nil {
-				return nil, err
-			}
-			refused = append(refused, r...)
 		case !inCheckout(env, item.Source):
 			refused = append(refused, component.Refusal{Item: item, Why: item.Source + " is outside the checkout"})
 		case d.Outcome.Repo == component.RepoRemove:

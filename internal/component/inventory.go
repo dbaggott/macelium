@@ -104,11 +104,8 @@ const (
 	RepoMacVersion RepoAnswer = "this {machine}'s version"
 	RepoRemove     RepoAnswer = "remove"
 	RepoMerged     RepoAnswer = "merged"
-	// RepoMarked marks a file or script as for the other OS alone (Item.OnlyFor),
-	// and RepoTied makes a file's lines for the other OS take effect there alone
-	// (Item.Tie).
+	// RepoMarked marks a file or script as for the other OS alone (Item.OnlyFor).
 	RepoMarked RepoAnswer = "marked for the other OS"
-	RepoTied   RepoAnswer = "lines tied to the other OS"
 )
 
 // MacAnswer is what this Mac should do about an item.
@@ -402,7 +399,7 @@ func (d Decision) Removes() bool {
 func (d Decision) Restores() bool {
 	switch d.Outcome.Mac {
 	case MacFollow:
-		return (d.Outcome.Repo == RepoAsIs || d.Outcome.Repo == RepoTied) && d.Compared.Repo != nil || d.Removes() ||
+		return d.Outcome.Repo == RepoAsIs && d.Compared.Repo != nil || d.Removes() ||
 			d.Drops() && d.Compared.Mac != nil && d.Compared.Mac.Recorded
 	case MacRecorded:
 		return true

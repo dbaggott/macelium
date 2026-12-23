@@ -229,11 +229,9 @@ as `~/.zshrc.linux`, by its name, and what the user marked, in
 renders, compares, writes or runs any, and every such call is given its targets
 by name. Nothing is said of a target left off, and one that
 was synced before stays on the machine and in the sync record. A Mac is offered
-the choices about Linux, to mark a file or make lines take effect on one OS
-alone, only where the state repo is used with Linux (`UsedWithLinux`). Such lines
-are wrapped in a check of the OS in a shell's startup file, and move to a
-companion in `.gitconfig` (`readTie`, `internal/component/dotfiles/ties.go`). An
-edit that could change what a machine of that OS does is never offered.
+the choice to mark a file only where the state repo is used with Linux
+(`UsedWithLinux`). Lines for one OS inside a shared file are the user's to put
+under a check of the OS or in a companion.
 
 The test build runs either flow on either system: `MACELIUM_HARNESS_PLATFORM`
 names the OS, as a `GOOS`.
