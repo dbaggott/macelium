@@ -7,6 +7,7 @@
 package driftcheck
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -129,9 +130,10 @@ func (c *Component) Diff(*component.Env) ([]component.Section, []string) { retur
 
 // Restore installs what is missing as this machine now is, whatever decisions
 // say, since the run may have written the startup files that are to load a
-// shell's part.
+// shell's part. What can't be installed stops nothing else.
 func (c *Component) Restore(x component.Executor, env *component.Env, _ []component.Decision) error {
 	stepped := false
+	var failed []error
 	step := func(installing string) {
 		if !stepped {
 			x.UI().Step("Drift check")
@@ -142,22 +144,23 @@ func (c *Component) Restore(x component.Executor, env *component.Env, _ []compon
 	for _, sh := range c.shellsHere(env.Home) {
 		s, err := sh.state(env)
 		if err != nil {
-			return err
+			failed = append(failed, err)
+			continue
 		}
 		if s.condition() == installed {
 			continue
 		}
 		step("the drift message in new " + sh.name + " shells")
 		if err := s.install(x.History(), env); err != nil {
-			return err
+			failed = append(failed, err)
 		}
 	}
 	how, applies, err := timerCondition(env.Home)
-	if err != nil || !applies || how == installed {
-		return err
+	if err == nil && applies && how != installed {
+		step("the drift timer")
+		err = installTimer(x, env)
 	}
-	step("the drift timer")
-	return installTimer(x, env)
+	return errors.Join(append(failed, err)...)
 }
 
 // Touches returns the sources of the startup files decisions change.

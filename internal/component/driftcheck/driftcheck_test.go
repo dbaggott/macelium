@@ -196,6 +196,23 @@ func TestASharedStartupFileIsLeftToTheStateRepo(t *testing.T) {
 	expect(t, "once it loads it", found(t, c, env))
 }
 
+// A folder in the way of ~/.zshrc.local, which even root can't write to.
+func TestWhatCannotBeInstalledStopsNothingElse(t *testing.T) {
+	c, env := machine(t, "/bin/zsh", map[string]string{".bashrc": "mine\n"})
+	if err := os.Mkdir(filepath.Join(env.Home, ".zshrc.local"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Restore(&componenttest.Executor{}, env, nil); err == nil || !strings.Contains(err.Error(), ".zshrc.local") {
+		t.Errorf("the failure: %v", err)
+	}
+	if !strings.Contains(text(t, env, ".bashrc.local"), "drift.bash") {
+		t.Error("bash's part isn't loaded")
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("UNITS"), "active")); err != nil {
+		t.Error("the timer isn't running")
+	}
+}
+
 func TestWithNoSystemdSessionThereIsNoTimer(t *testing.T) {
 	c, env := machine(t, "/bin/zsh", nil)
 	if err := os.Remove(os.Getenv("UNITS")); err != nil {

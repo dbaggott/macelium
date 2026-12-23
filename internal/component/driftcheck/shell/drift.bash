@@ -35,7 +35,10 @@ if [[ $- == *i* && ${BASH##*/} != sh && -z ${_macelium_drift-} ]]; then
       ((now >= overdue)) || return 0
     fi
     [[ -w ${log%/*} ]] || log=/dev/null
-    ("$macelium" scheduled-check </dev/null >>"$log" 2>&1 &)
+    # Away from the terminal, where git or ssh would ask for a password.
+    local detach=''
+    ! type -P setsid >/dev/null || detach=setsid
+    ($detach "$macelium" scheduled-check </dev/null >>"$log" 2>&1 &)
   }
 
   # First, so that what is there keeps the status it reads. Some systems make it

@@ -59,7 +59,7 @@ func shellsHome(t *testing.T) *component.Env {
 	})
 	restore(t, c, env)
 	macelium := filepath.Join(env.Home, ".local/bin/macelium")
-	componenttest.Write(t, macelium, "#!/bin/sh\necho noise\nsleep 2\necho \"$*\" >>\"$HOME/ran\"\n")
+	componenttest.Write(t, macelium, "#!/bin/sh\necho noise\nsleep 2\n(: </dev/tty) 2>/dev/null && set -- \"$*\" on a terminal\necho \"$*\" >>\"$HOME/ran\"\n")
 	if err := os.Chmod(macelium, 0o755); err != nil {
 		t.Fatal(err)
 	}

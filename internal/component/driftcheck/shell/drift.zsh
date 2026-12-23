@@ -40,7 +40,10 @@ if [[ -o interactive && -z ${_macelium_drift-} ]]; then
       (( now >= overdue )) || return 0
     fi
     [[ -w ${log:h} ]] || log=/dev/null
-    ( $macelium scheduled-check </dev/null >>$log 2>&1 & )
+    # Away from the terminal, where git or ssh would ask for a password.
+    local detach=
+    (( ! $+commands[setsid] )) || detach=setsid
+    ( $detach $macelium scheduled-check </dev/null >>$log 2>&1 & )
   }
 
   typeset -ga precmd_functions

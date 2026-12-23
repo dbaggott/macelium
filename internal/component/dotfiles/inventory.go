@@ -211,18 +211,18 @@ func Inventory(env *component.Env) (Files, error) {
 // Mac no longer has, and M for one whose content is not what was synced. A
 // target with no entry shows none, and is Unwritten when this Mac has it and
 // apply would replace or remove it. One that counts as not there (onlyLoads) is
-// as on a Mac without it.
+// as on a Mac without it, unless that is what was synced.
 func (inv Files) differing(env *component.Env, rel string, apply byte) File {
 	target := filepath.Join(env.Home, rel)
 	since := byte(' ')
 	entry, synced := inv.Record.Get(target)
 	_, err := os.Lstat(target)
 	here := err == nil
-	if here && apply == 'M' && onlyLoads(env.Home, rel) {
-		here, apply = false, 'A'
-	}
 	// One that can't be read was edited, for all that can be told.
 	hash, _ := syncrecord.Hash(target)
+	if here && apply == 'M' && onlyLoads(env.Home, rel) && !(synced && hash == entry.Hash) {
+		here, apply = false, 'A'
+	}
 	switch {
 	case apply == 'R':
 	case synced && !here:

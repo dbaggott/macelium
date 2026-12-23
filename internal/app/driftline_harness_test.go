@@ -128,6 +128,22 @@ func TestDiffAndTheScheduledCheckWriteTheLine(t *testing.T) {
 	}
 }
 
+// The schedule changed since the last check said when the next is overdue.
+func TestACheckNotDueMovesTheOverdueTimeAndKeepsTheLine(t *testing.T) {
+	s, _ := flowRun(t, "linux", "scheduled-check", nil)
+	const before = "macelium: as it was"
+	if err := (driftcheck.Message{Line: before, Overdue: time.Now().Add(-time.Minute)}).Write(s.stateDir()); err != nil {
+		t.Fatal(err)
+	}
+	s.recordCheck(time.Now())
+	if status := s.ScheduledCheck(false); status != 0 {
+		t.Errorf("status %d", status)
+	}
+	if m := message(t, s); m.Line != before || time.Until(m.Overdue) < time.Hour {
+		t.Errorf("left %+v", m)
+	}
+}
+
 // nextSession returns a session as another run of s's command starts with.
 func nextSession(s *Session) *Session {
 	next := NewSession(s.Sub, "test")

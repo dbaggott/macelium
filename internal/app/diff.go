@@ -455,6 +455,9 @@ func (r *Run) notDueLine() string {
 func (r *Run) finishScheduledCheck(started time.Time, now bool) int {
 	if r.stopping() && r.stop.status == 0 {
 		r.printStopLines()
+		// The schedule may have changed since the last check said when the next
+		// is overdue.
+		_, _ = platform.Current().Drift.Announce(platform.Finding{Unsettled: true, Overdue: r.checkSchedule().Overdue(r.lastCheck()), StateDir: r.stateDir()})
 		return 0
 	}
 	if !r.stopping() && r.differences == nil {

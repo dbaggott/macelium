@@ -5,11 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/history"
+	"github.com/dbaggott/macelium/internal/run"
 )
 
 // A startup file is a dotfile a shell runs as it starts, and whose .local file
@@ -64,8 +67,11 @@ func ReadStartup(env *component.Env, rel string) (Startup, error) {
 		return s, nil
 	}
 	source, status := chezmoi.SourcePath(target)
+	if status != 0 {
+		return s, notManaged(target)
+	}
 	// What chezmoi only creates is this machine's once it is there.
-	if status != 0 || strings.HasPrefix(filepath.Base(source), "create_") {
+	if strings.HasPrefix(filepath.Base(source), "create_") {
 		return s, nil
 	}
 	ignores, err := ignoring(env)
@@ -84,11 +90,27 @@ func ReadStartup(env *component.Env, rel string) (Startup, error) {
 	return s, nil
 }
 
-// loadsLocal reports whether a line of content that is no comment names the
-// .local file local.
+// notManaged returns nil when chezmoi doesn't manage target, for which it named
+// no source, and why that can't be told otherwise.
+func notManaged(target string) error {
+	managed, errs, status := chezmoi.Managed("--path-style=absolute")
+	if status != 0 {
+		return errors.New(run.Failure("chezmoi managed", errs, status))
+	}
+	if slices.Contains(strings.Split(managed, "\n"), target) {
+		return errors.New("chezmoi named no source for " + target)
+	}
+	return nil
+}
+
+// sources is a shell's command that runs a file, where a command can start.
+var sources = regexp.MustCompile(`(^|[\s;&|({])(\.|source)\s`)
+
+// loadsLocal reports whether a line of content that is no comment runs a file
+// and names the .local file local.
 func loadsLocal(content, local string) bool {
 	for _, line := range strings.Split(content, "\n") {
-		if strings.Contains(line, local) && !strings.HasPrefix(strings.TrimSpace(line), "#") {
+		if strings.Contains(line, local) && sources.MatchString(line) && !strings.HasPrefix(strings.TrimSpace(line), "#") {
 			return true
 		}
 	}
