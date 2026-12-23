@@ -206,7 +206,8 @@ an app lists is like any other. In each phase:
   were applied, `setup` and `resolve` check this machine again for it. A run
   that stopped before it compared leaves the file alone, but for the scheduled
   check, whose line says why, and a fetch that has failed for less than a day
-  leaves the line. The log line says `notified=shell` where a Mac would post.
+  leaves the line. A scheduled check that isn't due moves only the time. The log
+  line says `notified=shell` where a Mac would post.
 
 The logs are in `~/.local/state/macelium/logs/`.
 
