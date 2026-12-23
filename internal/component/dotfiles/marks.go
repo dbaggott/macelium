@@ -277,7 +277,7 @@ func raises(env *component.Env, d component.Decision) bool {
 
 // needsOSContract reports whether d writes a mark or a companion for one OS.
 func needsOSContract(d component.Decision) bool {
-	return marks(d) || d.Outcome.Repo == component.RepoMoved || adds(d) && companionOS(homePath(d.Item)) != ""
+	return marks(d) || d.Outcome.Repo == component.RepoTied && d.Tie.MovedTo != "" || adds(d) && companionOS(homePath(d.Item)) != ""
 }
 
 // marks reports whether d writes a mark: for this OS, of a file it adds, or

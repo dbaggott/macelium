@@ -103,60 +103,6 @@ func TestReadListRoundTripsMarksBesideLines(t *testing.T) {
 	}
 }
 
-func TestACompanionIsLoadedBeforeTheLocalFile(t *testing.T) {
-	const mac, local = "[ ! -r ~/.zshrc.macos ] || . ~/.zshrc.macos", "[ ! -r ~/.zshrc.local ] || . ~/.zshrc.local"
-	const gitMac, gitLocal = "[include]\n\tpath = ~/.gitconfig.macos", "[include]\n\tpath = ~/.gitconfig.local"
-	for _, c := range []struct {
-		rel, content, want string
-		at                 int
-	}{
-		{".zshrc", "", mac, 9},
-		{".zshrc", "a=b", "a=b\n" + mac, 9},
-		{".zshrc", "a=b\n" + local, "a=b\n" + mac + "\n" + local, 9},
-		{".zshrc", mac + "\na=b", mac + "\na=b", 9},
-		{".zshrc", "a=b\nif [ -r ~/.zshrc.local ]; then\n  source ~/.zshrc.local\nfi", "a=b\n" + mac + "\nif [ -r ~/.zshrc.local ]; then\n  source ~/.zshrc.local\nfi", 9},
-		{".zshrc", "a=b\nif [ -r ~/.zshrc.local ]; then\nsource ~/.zshrc.local\nfi", "a=b\n" + mac + "\nif [ -r ~/.zshrc.local ]; then\nsource ~/.zshrc.local\nfi", 9},
-		{".zshrc", "a=b\n[ -r ~/.zshrc.local ] &&\nsource ~/.zshrc.local", "a=b\n" + mac + "\n[ -r ~/.zshrc.local ] &&\nsource ~/.zshrc.local", 9},
-		{".gitconfig", "[a]\n\tb = c", "[a]\n\tb = c\n\n" + gitMac, 9},
-		{".gitconfig", "[a]\n\tb = c\n\n" + gitLocal, "[a]\n\tb = c\n\n" + gitMac + "\n" + gitLocal, 9},
-		{".gitconfig", "[include]\n\tpath = ~/.other\n\tpath = ~/.gitconfig.local", gitMac + "\n[include]\n\tpath = ~/.other\n\tpath = ~/.gitconfig.local", 9},
-		// Where the lines were, for what comes after them.
-		{".zshrc", "a=b\nc=d", "a=b\n" + mac + "\nc=d", 1},
-		{".zshrc", local + "\nc=d", mac + "\n" + local + "\nc=d", 1},
-	} {
-		if got := companionFor(c.rel, MacOS).loadedBefore(localOf(c.rel), c.content, c.at); got != c.want {
-			t.Errorf("%q:\n%s\nwant\n%s", c.content, got, c.want)
-		}
-	}
-}
-
-func TestOnlyAStatementOfItsOwnMovesToACompanion(t *testing.T) {
-	const eval = `eval "$(/opt/homebrew/bin/brew shellenv)"`
-	for _, c := range []struct {
-		content string
-		line    int
-		want    bool
-	}{
-		{eval, 1, true},
-		{"true\nX=1\ntrue", 2, true},
-		{"for f in ~/z/*(N); do source $f; done\nX=1", 2, true},
-		{"  " + eval, 1, false},
-		{eval + " &&\n  true", 1, false},
-		{"true &&\nX=1", 2, false},
-		{"source x", 1, false},
-		{"if true; then\nX=1\nfi", 2, false},
-		{"X=1; if true; then\ntrue\nfi", 1, false},
-		{"f() {\n\nX=1\n}", 3, false},
-		{"cat <<END\nX=1\nEND", 2, false},
-	} {
-		lines := strings.Split(c.content, "\n")
-		read, ok := readStatements(lines)
-		if got := ok && read.movable(lines, c.line); got != c.want {
-			t.Errorf("%q: %v", c.content, got)
-		}
-	}
-}
-
 func TestAMacIsUsedWithLinuxOnlyOnceSomethingIsForOneOS(t *testing.T) {
 	componenttest.Stub(t, "chezmoi", `printf '%s\n' .zshrc $STUB_MANAGED`)
 	for _, c := range []struct {

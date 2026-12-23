@@ -82,9 +82,9 @@ type Component struct {
 	// What looks wrong for this machine in the state repo's version of each file
 	// it was never given, by target, once a full Check read them.
 	unsuited map[string]Unsuited
-	// The move of the lines for the other OS in each of those files, by target,
-	// where it is offered.
-	moves map[string]move
+	// The edit that makes the lines for the other OS in each of those files take
+	// effect there alone, by target, where it is offered.
+	ties map[string]tie
 	// The files whose names say, now that a decision raised the state repo's
 	// contract, which OS they are for (NowForOneOS).
 	nowForOneOS []string
@@ -268,7 +268,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.configStale, c.diffs, c.appTargets = false, nil, false
 	c.record, c.repo, c.sides, c.sourceShown = syncrecord.New(), map[string]repoState{}, map[string]Sides{}, map[string]string{}
 	c.unwritten, c.held, c.wide, c.leftOff = map[string]bool{}, nil, nil, nil
-	c.unsuited, c.moves, c.nowForOneOS = map[string]Unsuited{}, map[string]move{}, nil
+	c.unsuited, c.ties, c.nowForOneOS = map[string]Unsuited{}, map[string]tie{}, nil
 	c.newFiles, c.taking, c.edits = map[string]NewFile{}, map[string]Taking{}, map[string][]int{}
 	c.snapshot, c.dropped, c.linkNotes = map[string]string{}, map[string]Dropped{}, map[string]LinkNote{}
 	c.matched, c.differed, c.unsaved = map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -382,10 +382,10 @@ func (c *Component) Check(env *component.Env, full bool) {
 				continue
 			}
 			if _, synced := c.record.Get(target); full && f.File && !f.Ignored && !synced && f.Status[1] != 'D' && !c.repoLinks[target] {
-				c.readUnsuited(env, target, gives)
+				c.readUnsuited(env, target, f.Rel, gives)
 				if u := c.unsuited[target]; linux && f.App == "" && len(u.Lines) > 0 {
-					if m, ok := readMove(env, f.Rel, u.OS); ok {
-						c.moves[target] = m
+					if t, ok := readTie(env, f.Rel, u.OS); ok {
+						c.ties[target] = t
 					}
 				}
 			}
@@ -408,8 +408,8 @@ func (c *Component) Check(env *component.Env, full bool) {
 			if f.Status[1] == 'R' || f.File && f.Status[1] != 'D' {
 				it.OnlyFor = markable(f, otherOS())
 			}
-			if m, ok := c.moves[target]; ok {
-				it.Moves = &component.LineMove{Count: len(m.numbers), To: m.companion.shown(), OS: string(c.unsuited[target].OS)}
+			if t, ok := c.ties[target]; ok {
+				it.Tie = t.shownTie()
 			}
 			if it.Kind == component.Pending {
 				jobs = append(jobs, component.Job{ID: it.Key, Name: f.Rel})

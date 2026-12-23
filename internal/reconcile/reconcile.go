@@ -32,11 +32,11 @@ var (
 	// ForOtherOS marks a file or script as for the other OS alone, and leaves
 	// this Mac's copy.
 	ForOtherOS = component.Outcome{Repo: component.RepoMarked, Mac: component.MacAsIs}
-	// MoveLines moves lines for the other OS to a file of their own, and gives
-	// this Mac the rest of a file it lacks. MoveLinesOnly leaves this Mac's
+	// TieLines makes lines for the other OS take effect there alone, and gives
+	// this Mac the file as it then is if it lacks it. TieLinesOnly leaves this Mac's
 	// version, which differs from both.
-	MoveLines     = component.Outcome{Repo: component.RepoMoved, Mac: component.MacFollow}
-	MoveLinesOnly = component.Outcome{Repo: component.RepoMoved, Mac: component.MacAsIs}
+	TieLines     = component.Outcome{Repo: component.RepoTied, Mac: component.MacFollow}
+	TieLinesOnly = component.Outcome{Repo: component.RepoTied, Mac: component.MacAsIs}
 )
 
 // The orders the choices are listed in: of an item with a value, of one with a
@@ -84,13 +84,13 @@ func Offers(item component.Item) []component.Decision {
 }
 
 // withOneOS returns an item's choices with those about one OS, then undecided:
-// to move lines for the other OS first, to add a file for this one after adding
+// to make lines take effect on the other OS alone first, to add a file for this one after adding
 // it for any, and to keep what the state repo has for the other one last.
 func withOneOS(item component.Item, choices []component.Decision, undecided component.Decision) []component.Decision {
-	if item.Moves != nil {
-		o := MoveLinesOnly
+	if item.Tie != nil {
+		o := TieLinesOnly
 		if lacks(item.Compared) {
-			o = MoveLines
+			o = TieLines
 		}
 		choices = slices.Insert(choices, 0, component.Decision{Item: item, Outcome: o})
 	}
@@ -318,7 +318,7 @@ func Key(d component.Decision) byte {
 		return 'b'
 	case ForOtherOS:
 		return 'f'
-	case MoveLines, MoveLinesOnly:
+	case TieLines, TieLinesOnly:
 		return 'v'
 	case Ignore, ShareIgnored:
 		if dropsLocal(d) && d.Replace == "" {
@@ -375,12 +375,15 @@ func Label(d component.Decision, repo string, width int) string {
 		return "Adopt it"
 	case o == ForOtherOS:
 		return "Keep for " + item.OnlyFor + " only"
-	case o.Repo == component.RepoMoved:
+	case o.Repo == component.RepoTied:
 		those := "those lines"
-		if item.Moves.Count == 1 {
+		if item.Tie.Count == 1 {
 			those = "that line"
 		}
-		return "Move " + those + " to " + item.Moves.To + ", for " + item.Moves.OS + " only"
+		if item.Tie.MovedTo == "" {
+			return "Wrap " + those + " in a check for " + item.Tie.OS
+		}
+		return "Move " + those + " to " + item.Tie.MovedTo + ", for " + item.Tie.OS + " only"
 	case item.FollowLabel != "":
 		return item.FollowLabel
 	case item.Kind == component.Pending:
@@ -526,10 +529,11 @@ const (
 	Upgrades       = "Upgrade"
 	HoldsBack      = "Hold back"
 	LeavesForLater = "Skip for now"
-	// These start headings that end with an OS (forOS).
+	// These start headings that end with an OS (forOS), wrapsFor without "only".
 	addsFor  = Adds + ", for "
 	keepsFor = "Keep for "
 	movesFor = "Move lines in {repo} to a file for "
+	wrapsFor = "Wrap lines in {repo} in a check for "
 )
 
 // forOS is a heading about one OS.
@@ -538,7 +542,7 @@ func forOS(heading, os string) string { return heading + os + " only" }
 // HeadingOrder is the order of the headings.
 var HeadingOrder = []string{
 	Installs, Uninstalls, Adds, forOS(addsFor, "macOS"), forOS(addsFor, "Linux"), forOS(keepsFor, "macOS"), forOS(keepsFor, "Linux"),
-	forOS(movesFor, "macOS"), forOS(movesFor, "Linux"), Removes, RemovesLocal, AddsToMac, RemovesFromMac, UpdatesMac, AdoptsFolders, UsesLocal, UpdatesRepo,
+	wrapsFor + "macOS", wrapsFor + "Linux", forOS(movesFor, "macOS"), forOS(movesFor, "Linux"), Removes, RemovesLocal, AddsToMac, RemovesFromMac, UpdatesMac, AdoptsFolders, UsesLocal, UpdatesRepo,
 	KeepsLocal, Ignores, Replaces, Merges, Runs, Upgrades, HoldsBack, LeavesForLater,
 }
 
@@ -580,8 +584,12 @@ func Headings(d component.Decision) []string {
 		out = append(out, RemovesLocal)
 	}
 	switch d.Outcome.Repo {
-	case component.RepoMoved:
-		out = append(out, forOS(movesFor, d.Moves.OS))
+	case component.RepoTied:
+		if d.Tie.MovedTo == "" {
+			out = append(out, wrapsFor+d.Tie.OS)
+		} else {
+			out = append(out, forOS(movesFor, d.Tie.OS))
+		}
 	case component.RepoMacVersion:
 		if d.OneOS {
 			out = append(out, forOS(addsFor, d.OnlyFor))

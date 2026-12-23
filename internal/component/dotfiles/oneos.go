@@ -27,8 +27,11 @@ var thisOS = MacOS
 func SetOS(o OS) { thisOS = o }
 
 // otherOS returns the OS this machine does not run.
-func otherOS() OS {
-	if thisOS == Linux {
+func otherOS() OS { return notOS(thisOS) }
+
+// notOS returns the OS that is not o.
+func notOS(o OS) OS {
+	if o == Linux {
 		return MacOS
 	}
 	return Linux
@@ -97,14 +100,14 @@ func (c *Component) Unsuited(target string) (Unsuited, bool) {
 }
 
 // readUnsuited keeps what looks wrong for this machine in the state repo's
-// version of target. gives returns the files the state repo gives this machine,
+// version of target, rel from the home directory. gives returns the files the state repo gives this machine,
 // from the home directory, and the folders it gives whole.
-func (c *Component) readUnsuited(env *component.Env, target string, gives func() []string) {
+func (c *Component) readUnsuited(env *component.Env, target, rel string, gives func() []string) {
 	out, _, status := chezmoi.Cat(target)
 	if status != 0 || !isText(out) {
 		return
 	}
-	if u := unsuited(env.Home, shownText(out), gives); len(u.Lines)+len(u.Loads) > 0 {
+	if u := unsuited(env.Home, rel, shownText(out), gives); len(u.Lines)+len(u.Loads) > 0 {
 		c.unsuited[target] = u
 	}
 }
@@ -114,11 +117,24 @@ func namesOnly(o OS, line string) bool {
 	return slices.ContainsFunc(otherOSText[o], func(s string) bool { return strings.Contains(line, s) })
 }
 
-func unsuited(home, text string, gives func() []string) Unsuited {
+// linesFor returns the numbers of the lines of the file rel's text that name
+// something only o has, in what is not known to run there alone (runsOn).
+func linesFor(o OS, rel, text string) []int {
+	var numbers []int
+	for i, line := range strings.Split(runsOn(o, rel, text), "\n") {
+		if namesOnly(o, line) {
+			numbers = append(numbers, i+1)
+		}
+	}
+	return numbers
+}
+
+func unsuited(home, rel, text string, gives func() []string) Unsuited {
 	u := Unsuited{OS: otherOS()}
-	for _, line := range strings.Split(text, "\n") {
-		shown := strings.TrimSpace(line)
-		if namesOnly(u.OS, line) {
+	lines, numbers := strings.Split(text, "\n"), linesFor(u.OS, rel, text)
+	for i, line := range strings.Split(runsOn(u.OS, rel, text), "\n") {
+		shown := strings.TrimSpace(lines[i])
+		if slices.Contains(numbers, i+1) {
 			u.Lines = append(u.Lines, shown)
 			continue
 		}

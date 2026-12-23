@@ -139,11 +139,11 @@ test_one_os_a_first_write_points_out_the_lines_for_macos() {
   run_tty r y -- "$tool" resolve
   assert_status 0
   assert_not_contains "$out" "look like"
-  assert_not_contains "$out" "Move "
+  assert_not_contains "$out" "Wrap "
 }
 
 test_one_os_a_group_names_each_file_with_lines_for_macos() {
-  # Lines in a block can't be moved, so the file stays in its group.
+  # Lines in a block can't be wrapped, so the file stays in its group.
   machine linux home/dot_zprofile $'if true; then\n  eval "$(/opt/homebrew/bin/brew shellenv)"\n  X=/Applications/X.app\nfi\n' home/dot_vimrc $'set nu\n' home/dot_zshrc $'export ZSH="$HOME/.oh-my-zsh"\nZSH_THEME="powerlevel10k/powerlevel10k"\nsource $ZSH/oh-my-zsh.sh\n'
   run diff
   assert_not_contains "$out" "looks like"

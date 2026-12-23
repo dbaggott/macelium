@@ -113,9 +113,9 @@ type Item struct {
 	// script for, for every machine: the other OS for one the state repo has,
 	// and this one for a file it lacks. It is "" for no offer.
 	OnlyFor string
-	// Moves is the lines of the state repo's version of a file that resolve
-	// offers to move to a file for the other OS, or nil.
-	Moves *LineMove
+	// Tie is the lines of the state repo's version of a file that resolve
+	// offers to make take effect on the other OS alone, or nil.
+	Tie *LineTie
 	// Silent is an item whose only resolution is a restore that loses and
 	// moves nothing on this Mac, which resolve makes on the go-ahead without
 	// asking.
@@ -166,11 +166,12 @@ type Item struct {
 	In           string
 }
 
-// LineMove is Count lines of a shared file, for the OS named alone, that can go
-// to the file To, as shown.
-type LineMove struct {
-	Count  int
-	To, OS string
+// LineTie is Count lines of a shared file that can take effect on the OS named
+// alone: in the file MovedTo, as shown, or where they are, in a check of the OS,
+// when that is "".
+type LineTie struct {
+	Count       int
+	OS, MovedTo string
 }
 
 // MarkIn returns items with each whose Target is under a linked folder's

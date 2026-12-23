@@ -49,6 +49,14 @@ From contract 4, each file with a `.local` file, such as `~/.zprofile` or `~/.gi
 ```
 
 `~/.gitconfig` loads each with an `[include]` section. Before contract 4, a file with such a name is an ordinary one.
+
+In a shell's startup file, lines for one OS can also stay where they are, under a check of the OS, which needs no contract:
+
+```sh
+if [ "$(uname)" = Darwin ]; then
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+fi
+```
 </details>
 
 <details>

@@ -65,7 +65,7 @@ func GroupOf(item component.Item) Group {
 		return Jobs
 	case item.Pattern != "" && c != nil && c.Repo == nil:
 		return Matched
-	case c == nil, item.Alone, item.Several != nil, item.Question != "", isLocal(c), len(Offers(item)) == 1, len(item.Secrets) > 0, item.Moves != nil:
+	case c == nil, item.Alone, item.Several != nil, item.Question != "", isLocal(c), len(Offers(item)) == 1, len(item.Secrets) > 0, item.Tie != nil:
 		return Alone
 	case c.Repo == nil && c.Mac.ByHand:
 		return ByHand

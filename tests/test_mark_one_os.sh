@@ -248,23 +248,69 @@ test_mark_one_os_a_companion_is_written_on_its_os_and_local_wins() {
   done
 }
 
-test_mark_one_os_moving_lines_to_a_file_for_macos() {
-  machines 1 home/dot_zprofile "$brew_lines"$'[ ! -r ~/.zprofile.local ] || . ~/.zprofile.local\n'
+# Takes an OS as uname names it, then a command. Runs it with a uname that
+# prints that.
+as_os() {
+  mkdir -p "$sandbox/uname-$1"
+  printf '#!/bin/sh\necho %s\n' "$1" >"$sandbox/uname-$1/uname"
+  chmod +x "$sandbox/uname-$1/uname"
+  local os=$1
+  shift
+  env PATH="$sandbox/uname-$os:/usr/bin:/bin" "$@"
+}
+
+# Takes a startup file. Prints the PATH, a variable, an alias and what was
+# sourced that each shell has once it read the file.
+what_it_gives() {
+  local shell
+  for shell in "zsh -f" "bash --norc --noprofile" dash; do
+    # shellcheck disable=SC2086 # a shell and its options
+    $shell -c '[ -z "${BASH_VERSION-}" ] || shopt -s expand_aliases; . "$1"
+echo "$PATH ${SUB-unset} ${LIB-unset}"
+eval greet 2>/dev/null || echo "no greet"' x "$1"
+  done
+}
+
+test_mark_one_os_wrapping_lines_keeps_what_a_startup_file_does() {
+  echo 'LIB=sourced' >"$sandbox/lib"
+  local lines=$'export PATH="/opt/homebrew/bin:$PATH"\nexport PATH="$HOME/bin:$PATH"\nexport PATH="/Applications/P.app/bin:$PATH"\n'
+  lines+=". $sandbox/lib # /opt/homebrew"$'\n'". $sandbox/lib; : /opt/homebrew"$'\n'
+  lines+=$'alias greet="echo /opt/homebrew"\nSUB="/opt/homebrew $(greet)"\n'
+  machines 1 home/dot_profile "$lines"
   on linux
+  printf '%s' "$lines" >"$sandbox/before"
   run_tty v y y -- "$tool" resolve
   assert_status 0
-  assert_order "$out" "These 2 lines look like they're for macOS only:" "Move those lines to ~/.zprofile.macos, for macOS only  v" "Add to this machine  r" "Ignore on this machine  i" "Skip for now" \
-    "Ready to apply" "Move lines in state to a file for macOS only" "Add to this machine" "Commit this and push it"
-  [[ $(pushed home/dot_zprofile) == $'[ ! -r ~/.zprofile.macos ] || . ~/.zprofile.macos\nalias a=b\n[ ! -r ~/.zprofile.local ] || . ~/.zprofile.local' ]] || fail "shared: $(pushed home/dot_zprofile)"
-  [[ $(pushed home/dot_zprofile.macos) == $'eval "$(/opt/homebrew/bin/brew shellenv)"\nexport X=/Applications/X.app' ]] || fail "companion: $(pushed home/dot_zprofile.macos)"
-  assert_contract 4
-  [[ $(git --git-dir="$sandbox/state.git" log --oneline | wc -l) -eq 2 ]] || fail "not one commit"
+  assert_order "$out" "These 5 lines look like they're for macOS only:" "Wrap those lines in a check for macOS  v" "Add to this machine  r" "Ignore on this machine  i" "Skip for now" \
+    "Ready to apply" "Wrap lines in state in a check for macOS" "Add to this machine" "Commit this and push it"
+  [[ $(git --git-dir="$sandbox/state.git" show --format= --name-only HEAD) == home/dot_profile ]] || fail "committed: $(git --git-dir="$sandbox/state.git" show --stat HEAD)"
+  assert_contract 1
   assert_no_diff
-  [[ ! -e $HOME/.zprofile.macos ]] || fail "Linux has the Mac's file"
+  pushed home/dot_profile >"$sandbox/after"
+  [[ $(as_os Darwin bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/before") == "$(as_os Darwin bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/after")" ]] ||
+    fail "on a Mac, $(cat "$sandbox/after")"$'\ngives '"$(as_os Darwin bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/after" 2>&1)"
+  printf '%s\n' 'export PATH="$HOME/bin:$PATH"' ". $sandbox/lib" >"$sandbox/stays"
+  [[ $(as_os Linux bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/stays") == "$(as_os Linux bash -c "$(declare -f what_it_gives); what_it_gives $sandbox/after")" ]] ||
+    fail "on Linux, $(cat "$sandbox/after")"
+  # Not pointed out again, to a machine that is given it for the first time.
+  rm -rf "$HOME" "$sandbox/linux-state"
+  on linux
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  assert_not_contains "$out" "look like"
   on darwin
   run_tty r y -- "$tool" resolve
   assert_status 0
-  [[ -e $HOME/.zprofile.macos ]] || fail "the Mac lacks its file"
+  assert_no_diff
+}
+
+test_mark_one_os_a_mac_wraps_lines_for_linux() {
+  machines 4 home/dot_zprofile $'export B=/home/linuxbrew/.linuxbrew\n' .macelium-catalog $'linux ~/.tool\n'
+  on darwin
+  run_tty v y y -- "$tool" resolve
+  assert_status 0
+  assert_order "$out" "Wrap that line in a check for Linux  v" "Wrap lines in state in a check for Linux"
+  [[ $(pushed home/dot_zprofile) == $'if [ "$(uname)" = Linux ]; then\n  export B=/home/linuxbrew/.linuxbrew\nfi' ]] || fail "$(pushed home/dot_zprofile)"
   assert_no_diff
 }
 
@@ -276,9 +322,25 @@ test_mark_one_os_moving_a_line_of_a_gitconfig() {
   assert_contains "$out" "Move that line to ~/.gitconfig.macos, for macOS only"
   [[ $(pushed home/dot_gitconfig.macos) == $'[credential]\n\thelper = osxkeychain' ]] || fail "companion: $(pushed home/dot_gitconfig.macos)"
   [[ $(pushed home/dot_gitconfig) == $'[credential]\n[a]\n\tb = c\n\n[include]\n\tpath = ~/.gitconfig.macos' ]] || fail "shared: $(pushed home/dot_gitconfig)"
+  assert_contract 4
+  assert_no_diff
+  [[ ! -e $HOME/.gitconfig.macos ]] || fail "Linux has the Mac's file"
+  on darwin
+  run_tty r y -- "$tool" resolve
+  assert_status 0
+  [[ $(git config --file "$HOME/.gitconfig" --includes credential.helper) == osxkeychain ]] || fail "the Mac's helper: $(cat "$HOME/.gitconfig")"
+  assert_no_diff
 }
 
-test_mark_one_os_moving_lines_leaves_a_version_of_this_machines_own() {
+test_mark_one_os_a_line_of_a_gitconfig_another_overrides_is_not_moved() {
+  machines 1 home/dot_gitconfig $'[core]\n\teditor = /Applications/E.app/e\n[core]\n\teditor = vim\n'
+  on linux
+  run_tty s -- "$tool" resolve
+  assert_contains "$out" "This line looks like it's for macOS only:"
+  assert_not_contains "$out" "Move that line"
+}
+
+test_mark_one_os_wrapping_lines_leaves_a_version_of_this_machines_own() {
   machines 1 home/dot_zprofile "$brew_lines"
   on linux
   echo 'export MINE=1' >"$HOME/.zprofile"
@@ -290,12 +352,12 @@ test_mark_one_os_moving_lines_leaves_a_version_of_this_machines_own() {
   assert_contains "$out" "~/.zprofile"
 }
 
-test_mark_one_os_lines_are_not_moved_from_a_template() {
+test_mark_one_os_lines_are_not_wrapped_in_a_template() {
   machines 1 home/dot_zprofile.tmpl "$brew_lines"
   on linux
   run_tty s -- "$tool" resolve
   assert_contains "$out" "These 2 lines look like they're for macOS only:"
-  assert_not_contains "$out" "Move those lines"
+  assert_not_contains "$out" "Wrap those lines"
 }
 
 test_mark_one_os_a_name_means_nothing_below_contract_4() {
