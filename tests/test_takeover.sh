@@ -571,6 +571,8 @@ test_takeover_without_app_management_skips_the_app_and_does_the_rest() {
   trap 'chflags -R nouchg "$sandbox/Applications"; rm -rf "$sandbox"' EXIT
   for run in resolve "__bootstrap $state"; do
     : >"$STUB_LOG"
+    # wget is installed again for the second run.
+    rm -f "$STUB_LOG".uninstalled*
     # shellcheck disable=SC2086 # the command and its argument
     run_tty u r --after "Skip these apps for now" c s y -- "$harness" $run
     assert_status 0

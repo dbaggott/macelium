@@ -25,6 +25,7 @@ func switching(t *testing.T, failing, info string) ([]string, *componenttest.Exe
 	log := filepath.Join(dir, "log")
 	componenttest.Stub(t, "brew", `case "$1" in
 info) echo '{"casks": [{"token": "new", `+info+`}, {"token": "other"}, {"token": "old", "installed": "1"}, {"token": "staying", "installed": "1"}]}'; exit ;;
+list) exit ;;
 bundle) echo "bundle $(grep -o '"[a-z]*"' | tr -d '"' | tr '\n' ' ')" | sed 's/ $//' >>`+log+` ;;
 *) echo "$*" >>`+log+` ;;
 esac
