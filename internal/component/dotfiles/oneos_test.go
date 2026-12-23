@@ -28,7 +28,7 @@ func TestAFileForTheOtherOSIsLeftOffInEitherDirection(t *testing.T) {
 	} {
 		for _, this := range []OS{MacOS, Linux} {
 			on(t, this)
-			if got := forOtherOS(rel); got != (want != "" && want != this) {
+			if got := (osRules{}).forOtherOS(rel); got != (want != "" && want != this) {
 				t.Errorf("%s: %s left off: %v", this, rel, got)
 			}
 		}
@@ -37,7 +37,11 @@ func TestAFileForTheOtherOSIsLeftOffInEitherDirection(t *testing.T) {
 	for this, offered := range map[OS]string{MacOS: ".yabairc", Linux: ".config/linux-app"} {
 		on(t, this)
 		var found []string
-		for _, m := range NewCatalog(nil).Matches(&component.Env{Home: home}) {
+		matches, err := NewCatalog(nil).Matches(&component.Env{Home: home})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range matches {
 			if m.Rel == ".yabairc" || m.Rel == ".config/linux-app" {
 				found = append(found, m.Rel)
 			}

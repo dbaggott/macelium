@@ -255,25 +255,33 @@ func newRoot() *cobra.Command {
 		RunE: gated(always, func(s *app.Session, _ []string) int { return s.ConfigIgnored() }),
 	}
 	catalog := &cobra.Command{
-		Use: "catalog", Short: "List the files macelium looks for, and add or remove your own",
+		Use: "catalog", Short: "List the files macelium looks for, and change them",
 		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 			switch {
 			case len(args) == 0:
 				var offered []string
-				for _, w := range []string{"add", "remove"} {
+				for _, w := range []string{"add", "os", "remove"} {
 					if strings.HasPrefix(w, toComplete) {
 						offered = append(offered, w)
 					}
 				}
 				return offered, cobra.ShellCompDirectiveNoFileComp
-			case len(args) == 1 && args[0] == "add":
+			case len(args) == 1 && (args[0] == "add" || args[0] == "os"):
 				return nil, cobra.ShellCompDirectiveDefault
 			case len(args) == 1 && args[0] == "remove":
 				return session(cmd).CatalogEntries(toComplete), cobra.ShellCompDirectiveNoFileComp
+			case len(args) == 2 && args[0] == "os":
+				var offered []string
+				for _, w := range []string{"macos", "linux", "both"} {
+					if strings.HasPrefix(w, toComplete) {
+						offered = append(offered, w)
+					}
+				}
+				return offered, cobra.ShellCompDirectiveNoFileComp
 			}
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},
-		// The listing, with no arguments, changes nothing; add and remove do.
+		// The listing, with no arguments, changes nothing; the rest do.
 		RunE: gated(func(args []string) bool { return len(args) > 0 },
 			func(s *app.Session, args []string) int { return s.ConfigCatalog(args) }),
 	}

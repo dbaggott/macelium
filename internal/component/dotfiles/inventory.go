@@ -73,7 +73,7 @@ type Files struct {
 	// Notes are chezmoi status's lines that are not a target's, its warnings.
 	Notes []string
 	// managed are the files and symlinks chezmoi manages, held ones included,
-	// but for those left off this machine (forOtherOS), which otherOS are.
+	// but for those left off this machine (osRules), which otherOS are.
 	managed, otherOS []string
 	// Record is the sync record it was read with.
 	Record *syncrecord.Record
@@ -92,7 +92,7 @@ const WideMatches = 200
 // Inventory returns the files macelium inventories on this Mac: those the
 // state repo gives it, as chezmoi says, those it gave this Mac as last synced
 // and no longer does, and those the catalog matches that the state repo has no
-// source for, less macelium's own files and those for another OS (forOtherOS), each with the app that lists it and
+// source for, less macelium's own files and those for another OS (osRules), each with the app that lists it and
 // whether this Mac ignores it. It is the one place a file is found dropped.
 func Inventory(env *component.Env) (Files, error) {
 	inv := Files{Record: readRecord(env), Wide: map[string]int{}}
@@ -115,7 +115,7 @@ func Inventory(env *component.Env) (Files, error) {
 			inv.LeftOff = append(inv.LeftOff, rel)
 		}
 	}
-	targetsHere, _, err := managedHere()
+	targetsHere, _, err := managedHere(env)
 	if err != nil {
 		return inv, err
 	}
@@ -127,7 +127,7 @@ func Inventory(env *component.Env) (Files, error) {
 	}
 	// chezmoi status gives only what differs, and chezmoi dump, which renders
 	// every file's contents, neither what chezmoi last wrote nor what it removes.
-	if inv.managed, inv.otherOS, err = managedHere("--include=files,symlinks"); err != nil {
+	if inv.managed, inv.otherOS, err = managedHere(env, "--include=files,symlinks"); err != nil {
 		return inv, err
 	}
 	listed := targets.Read(env)
@@ -182,7 +182,11 @@ func Inventory(env *component.Env) (Files, error) {
 	}
 	var looked []string
 	counts := map[string]int{}
-	for _, m := range catalog.Matches(env) {
+	matches, err := catalog.Matches(env)
+	if err != nil {
+		return inv, err
+	}
+	for _, m := range matches {
 		looked = append(looked, m.Rel)
 		if m.Pattern != "" {
 			counts[m.Pattern]++
@@ -238,9 +242,13 @@ func (inv Files) differing(env *component.Env, rel string, apply byte) File {
 }
 
 // dropped returns the files the sync record has that this Mac has, and the
-// state repo no longer gives it, but for those left off it (forOtherOS), each with whether it can be added back. It
+// state repo no longer gives it, but for those left off it (osRules), each with whether it can be added back. It
 // gives this Mac those differs, the IDs chezmoi status lists, too.
 func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, error) {
+	rules, err := readOSRules(env)
+	if err != nil {
+		return nil, err
+	}
 	managed := map[string]bool{}
 	for _, rel := range inv.managed {
 		managed[paths.Comparable(filepath.Join(env.Home, rel), false)] = true
@@ -251,7 +259,7 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 		rel, ok := strings.CutPrefix(path, env.Home+"/")
 		info, err := os.Lstat(path)
 		// A folder has no content of its own to drop: its files are dropped.
-		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] || forOtherOS(rel) || onlyLoads(env.Home, rel) {
+		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] || rules.forOtherOS(rel) || onlyLoads(env.Home, rel) {
 			continue
 		}
 		rels, regular[rel] = append(rels, rel), info.Mode().IsRegular()
@@ -327,5 +335,5 @@ func readCatalog(env *component.Env) (Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewCatalog(list), nil
+	return NewCatalog(list.Lines), nil
 }

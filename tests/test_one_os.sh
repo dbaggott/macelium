@@ -138,11 +138,13 @@ test_one_os_a_first_write_points_out_the_lines_for_macos() {
   echo more >>"$HOME/.zprofile"
   run_tty r y -- "$tool" resolve
   assert_status 0
-  assert_not_contains "$out" "for macOS only"
+  assert_not_contains "$out" "look like"
+  assert_not_contains "$out" "Move "
 }
 
 test_one_os_a_group_names_each_file_with_lines_for_macos() {
-  machine linux home/dot_zprofile "$brew_lines" home/dot_vimrc $'set nu\n' home/dot_zshrc $'export ZSH="$HOME/.oh-my-zsh"\nZSH_THEME="powerlevel10k/powerlevel10k"\nsource $ZSH/oh-my-zsh.sh\n'
+  # Lines in a block can't be moved, so the file stays in its group.
+  machine linux home/dot_zprofile $'if true; then\n  eval "$(/opt/homebrew/bin/brew shellenv)"\n  X=/Applications/X.app\nfi\n' home/dot_vimrc $'set nu\n' home/dot_zshrc $'export ZSH="$HOME/.oh-my-zsh"\nZSH_THEME="powerlevel10k/powerlevel10k"\nsource $ZSH/oh-my-zsh.sh\n'
   run diff
   assert_not_contains "$out" "looks like"
   assert_not_contains "$out" "look like"

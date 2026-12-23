@@ -175,7 +175,7 @@ func Seeded(target string) bool {
 // managedTargets returns the targets for this machine that filter names
 // (managedHere), as absolute paths.
 func managedTargets(env *component.Env, filter string) ([]string, error) {
-	here, _, err := managedHere(filter)
+	here, _, err := managedHere(env, filter)
 	return inHome(env, here), err
 }
 
@@ -763,7 +763,7 @@ const scriptsStep = "chezmoi's scripts"
 // config template, as chezmoi status warns, asked to compare nothing of the
 // targets it is given, so that it renders none.
 func ConfigStale(env *component.Env) bool {
-	here, _, err := managedHere()
+	here, _, err := managedHere(env)
 	if err != nil {
 		return false
 	}

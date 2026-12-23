@@ -1,0 +1,8 @@
+# The files you added to macelium's catalog. Don't edit this by hand: run
+# `macelium config catalog add <path>` or `macelium config catalog remove <path>`.
+added ~/.zsh/**
+excluded ~/.zsh/*.local.zsh
+# Which OS files are for, as `macelium config catalog os <path> macos|linux|both` says.
+macos ~/.config/macelium-example/mac-only
+linux ~/.config/macelium-example/linux-only
+both ~/.yabairc

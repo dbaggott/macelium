@@ -40,7 +40,7 @@ func synopsis(command string) string {
 	case "config ignored":
 		return "config ignored"
 	case "config catalog":
-		return "config catalog [add <path>|remove <path>]"
+		return "config catalog [add <path>|remove <path>|os <path> macos|linux|both]"
 	case "history":
 		return "history <command>"
 	case "history local":
@@ -160,7 +160,7 @@ Commands:
   set      Set a setting on this {machine}, or in the state repo
   unset    Remove a setting from this {machine}, or from the state repo
   ignored  List what this {machine} ignores, and stop ignoring some of it
-  catalog  List the files macelium looks for, and add or remove your own
+  catalog  List the files macelium looks for, and change them
 
 Settings:
   schedule      When the background drift check runs: every <N>h, N from 1
@@ -217,12 +217,18 @@ the default ones, and the ones you added.
   macelium config catalog add <path>      Add a file to the catalog, and stop
                                           ignoring it on this {machine}
   macelium config catalog remove <path>   Remove one you added
+  macelium config catalog os <path> macos|linux|both
+                                          Say which OS a file or script is
+                                          for, on every machine
 
-add and remove commit and push the list of files you added, .macelium-catalog
-in the state repo, and nothing else: macelium resolve is what adds the files
-themselves. While the state repo has a file, it keeps syncing, whatever the
-catalog says. Once you have removed a file from both, resolve offers to remove
-it from each machine that still has it.
+They commit and push .macelium-catalog in the state repo, and nothing else:
+it lists the files you added, and what you said is for one OS. macelium
+resolve is what adds the files themselves. While the state repo has a file,
+it keeps syncing, whatever the catalog says. Once you have removed a file
+from both, resolve offers to remove it from each machine that still has it.
+
+A file or script for one OS is left off every machine running the other. A
+copy already on one stays there.
 
 Options:
   -h, --help  Show this help

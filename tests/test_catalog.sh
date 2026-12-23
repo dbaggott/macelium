@@ -384,7 +384,7 @@ test_catalog_with_the_state_repo_gone_says_why() {
 # Takes the remote's newer manifest, which another clone pushes.
 push_newer_manifest() {
   git clone -q "$sandbox/state.git" "$sandbox/other"
-  printf 'contract 4\n' >"$sandbox/other/macelium.conf"
+  printf 'contract 5\n' >"$sandbox/other/macelium.conf"
   git -C "$sandbox/other" -c user.name=test -c user.email=test@example.com commit -q -am newer
   git -C "$sandbox/other" push -q
 }
@@ -396,7 +396,7 @@ assert_reran() {
 }
 
 test_catalog_on_a_newer_contract_offers_the_upgrade_then_runs_the_same_command() {
-  catalog_mac macelium.conf $'contract 4\n' .macelium-catalog $'added ~/.active\n'
+  catalog_mac macelium.conf $'contract 5\n' .macelium-catalog $'added ~/.active\n'
   make_outdated_self_prefix
   local command
   for command in "config catalog" "config catalog add ~/.foo" "config catalog remove -- ~/.active"; do
@@ -404,7 +404,7 @@ test_catalog_on_a_newer_contract_offers_the_upgrade_then_runs_the_same_command()
     # shellcheck disable=SC2086 # the command's words
     run_tty '' -- "$tool" $command
     assert_status 0
-    assert_order "$out" "is written to contract 4, and this macelium reads contract 3" "Upgrade macelium" "Exit"
+    assert_order "$out" "is written to contract 5, and this macelium reads contract 4" "Upgrade macelium" "Exit"
     assert_not_contains "$out" "Proceed without upgrading"
     assert_reran "$command"
     assert_not_contains "$STUB_LOG" "upgraded macelium resolve"
@@ -421,7 +421,7 @@ test_catalog_add_and_remove_offer_the_upgrade_when_the_pull_brings_a_newer_contr
     # shellcheck disable=SC2086 # the command's words
     run_tty '' -- "$tool" config catalog $command
     assert_status 0
-    assert_order "$out" "is written to contract 4" "Upgrade macelium" "Exit"
+    assert_order "$out" "is written to contract 5" "Upgrade macelium" "Exit"
     assert_reran "config catalog $command"
   done
   [[ $(pushed_list) == "added ~/.active" ]] || fail "the list changed"
@@ -433,7 +433,7 @@ test_catalog_add_and_remove_offer_the_upgrade_when_the_pull_brings_a_newer_contr
 }
 
 test_catalog_on_a_newer_contract_changes_nothing_on_exit() {
-  catalog_mac macelium.conf $'contract 4\n' .macelium-catalog $'added ~/.active\n'
+  catalog_mac macelium.conf $'contract 5\n' .macelium-catalog $'added ~/.active\n'
   home_file .foo x
   ignore .foo .active
   make_outdated_self_prefix
@@ -452,23 +452,23 @@ test_catalog_on_a_newer_contract_changes_nothing_on_exit() {
 }
 
 test_catalog_after_a_self_upgrade_refuses_a_contract_still_too_new() {
-  catalog_mac macelium.conf $'contract 4\n'
+  catalog_mac macelium.conf $'contract 5\n'
   make_outdated_self_prefix
   export MACELIUM_UPGRADED_FROM=0.0.1
   run_tty -- "$tool" config catalog add "~/.foo"
   assert_status 1
-  assert_order "$out" "Upgraded macelium to" "macelium config catalog: $state/macelium.conf is written to contract 4"
+  assert_order "$out" "Upgraded macelium to" "macelium config catalog: $state/macelium.conf is written to contract 5"
   assert_not_contains "$out" "Exit"
   assert_not_contains "$STUB_LOG" "brew outdated"
 }
 
 test_catalog_on_a_newer_contract_without_a_terminal_refuses_as_diff_does() {
-  catalog_mac macelium.conf $'contract 4\n' .macelium-catalog $'added ~/.active\n'
+  catalog_mac macelium.conf $'contract 5\n' .macelium-catalog $'added ~/.active\n'
   make_outdated_self_prefix
   run diff
   assert_status 3
   local refusal change
-  refusal=$(grep -F "is written to contract 4" "$err") || fail "diff does not refuse"
+  refusal=$(grep -F "is written to contract 5" "$err") || fail "diff does not refuse"
   snapshot
   for change in "" "add ~/.foo" "remove ~/.active"; do
     : >"$STUB_LOG"

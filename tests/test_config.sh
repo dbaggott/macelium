@@ -319,7 +319,7 @@ test_scheduled_check_records_a_failed_fetch_with_another_failed_check() {
 }
 
 test_scheduled_check_records_a_refused_manifest() {
-  make_state macelium.conf $'contract 4\n'
+  make_state macelium.conf $'contract 5\n'
   run scheduled-check
   assert_status 1
   assert_contains "$out" "manifest=error"
@@ -376,7 +376,7 @@ test_scheduled_check_with_a_bad_config_line_applies_the_good_ones_and_logs_it() 
 }
 
 test_scheduled_check_on_a_refused_manifest_logs_a_bad_config_line_last() {
-  make_state macelium.conf $'contract 4\n'
+  make_state macelium.conf $'contract 5\n'
   mkdir -p "$HOME/.config/macelium"
   printf 'schedule every 99h\n' >"$(config_file)"
   run scheduled-check
@@ -491,7 +491,7 @@ test_config_lists_the_state_repos_settings_and_its_checkout() {
 }
 
 test_config_says_when_the_state_repos_settings_cannot_be_read() {
-  make_state macelium.conf $'contract 4\nhistory-days 400\n'
+  make_state macelium.conf $'contract 5\nhistory-days 400\n'
   chezmoi_config "$state"
   run config
   assert_status 1

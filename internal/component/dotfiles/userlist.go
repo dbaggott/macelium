@@ -2,14 +2,11 @@ package dotfiles
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
-	"github.com/dbaggott/macelium/internal/declare"
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/paths"
 )
@@ -25,6 +22,8 @@ const PatternContract = 3
 
 const listHeader = "# The files you added to macelium's catalog. Don't edit this by hand: run\n" +
 	"# `macelium config catalog add <path>` or `macelium config catalog remove <path>`.\n"
+
+const marksHeader = "# Which OS files are for, as `macelium config catalog os <path> macos|linux|both` says.\n"
 
 // Line is a line of the catalog: Path, from the home directory, names a file
 // or is a pattern (pattern.go), and Exclude takes what it matches out.
@@ -70,55 +69,85 @@ func CanList(rel string) bool {
 	return filepath.IsLocal(rel) && rel != "." && filepath.Clean(rel) == rel && ignored.Dotfile(rel).Key != ""
 }
 
-// ReadList returns the user's part of the catalog in the state repo at repo,
-// empty without one.
-func ReadList(repo string) (UserList, error) {
+// SharedList is what ListFile holds: the user's part of the catalog, and which
+// OS the user says files and scripts are for. One path can be in both.
+type SharedList struct {
+	Lines UserList
+	Marks Marks
+}
+
+// ReadList returns what the state repo at repo has in ListFile, empty without
+// one.
+func ReadList(repo string) (SharedList, error) {
 	file := filepath.Join(repo, ListFile)
 	text, err := component.ReadText(file)
 	if err != nil {
-		return nil, err
+		return SharedList{}, err
 	}
-	patterns := false
-	if conf, err := os.ReadFile(filepath.Join(repo, "macelium.conf")); err == nil {
-		declared, _ := declare.Contract(conf)
-		n, _ := strconv.Atoi(declared)
-		patterns = n >= PatternContract
-	}
-	var list UserList
-	seen := map[string]bool{}
+	contract := repoContract(repo)
+	patterns := contract >= PatternContract
+	var list SharedList
+	seen, marked := map[string]bool{}, map[string]bool{}
 	for i, line := range strings.Split(text, "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
 		word, path, _ := strings.Cut(line, " ")
 		rel, fromHome := strings.CutPrefix(path, "~/")
-		known := word == addedWord || word == removedWord || patterns && word == excludedWord
-		if !known || !fromHome || !CanList(rel) || seen[rel] {
-			return nil, fmt.Errorf("couldn't read the catalog: %s:%d: not a line macelium wrote: %s", file, i+1, line)
+		o, marks := ParseOS(word)
+		marks = marks && contract >= OSContract
+		known := marks || word == addedWord || word == removedWord || patterns && word == excludedWord
+		among := seen
+		if marks {
+			among = marked
 		}
-		seen[rel] = true
+		if !known || !fromHome || !CanList(rel) || among[rel] {
+			return SharedList{}, fmt.Errorf("couldn't read the catalog: %s:%d: not a line macelium wrote: %s", file, i+1, line)
+		}
+		among[rel] = true
+		if marks {
+			list.Marks = append(list.Marks, Mark{Path: rel, OS: o})
+			continue
+		}
 		if !patterns {
 			rel = escaped(rel)
 		}
 		if word != removedWord {
-			list = append(list, Line{Path: rel, Exclude: word == excludedWord})
+			list.Lines = append(list.Lines, Line{Path: rel, Exclude: word == excludedWord})
 		}
 	}
 	return list, nil
 }
 
 // String returns the list as ListFile holds it.
-func (l UserList) String() string {
+func (l SharedList) String() string {
 	var b strings.Builder
 	b.WriteString(listHeader)
-	for _, line := range l {
+	for _, line := range l.Lines {
 		word := addedWord
 		if line.Exclude {
 			word = excludedWord
 		}
 		b.WriteString(word + " ~/" + line.Path + "\n")
 	}
+	if len(l.Marks) > 0 {
+		b.WriteString(marksHeader)
+	}
+	for _, m := range l.Marks {
+		b.WriteString(markWords[m.OS] + " ~/" + m.Path + "\n")
+	}
 	return b.String()
+}
+
+// contract returns the oldest contract that reads the list, or 0 for any.
+func (l SharedList) contract() int {
+	switch {
+	case len(l.Marks) > 0:
+		return OSContract
+	case l.Lines.NeedsPatterns():
+		return PatternContract
+	}
+	return 0
 }
 
 // NeedsPatterns reports whether the list has a line that only PatternContract
@@ -192,9 +221,14 @@ type Match struct {
 
 // Matches returns the paths, from the home directory, that the catalog has
 // macelium look at on this Mac, in the order of the lines that find them, but
-// for macelium's own and those left off this machine (forOtherOS): each a line names alone, whether or not this Mac has it,
-// and each regular file a pattern matches.
-func (c Catalog) Matches(env *component.Env) []Match {
+// for macelium's own and those left off this machine (osRules): each a line
+// names alone, whether or not this Mac has it, and each regular file a pattern
+// matches.
+func (c Catalog) Matches(env *component.Env) ([]Match, error) {
+	rules, err := readOSRules(env)
+	if err != nil {
+		return nil, err
+	}
 	var found []Match
 	seen := map[string]bool{}
 	for _, line := range c {
@@ -210,7 +244,7 @@ func (c Catalog) Matches(env *component.Env) []Match {
 		for _, rel := range rels {
 			decider, ok := c.Decider(rel)
 			same := paths.Comparable(filepath.Join(env.Home, rel), false)
-			if !ok || decider.Exclude || seen[same] || forOtherOS(rel) {
+			if !ok || decider.Exclude || seen[same] || rules.forOtherOS(rel) {
 				continue
 			}
 			seen[same] = true
@@ -221,5 +255,5 @@ func (c Catalog) Matches(env *component.Env) []Match {
 			found = append(found, m)
 		}
 	}
-	return found
+	return found, nil
 }

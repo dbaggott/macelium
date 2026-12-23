@@ -554,10 +554,12 @@ type Author struct{ Name, Email string }
 // Review is what the review before the commit shows about where the commit
 // goes: Target names the repo, and Visibility is GitHub's, PUBLIC or
 // PRIVATE, or "" off GitHub. The review defaults to yes, but for a PUBLIC
-// repo, or, with KnownOnly, for one whose visibility is "".
+// repo, or, with KnownOnly, for one whose visibility is "". Notes are lines to
+// look out for that the diff does not say.
 type Review struct {
 	Target, Visibility string
 	KnownOnly          bool
+	Notes              []string
 }
 
 // Commit is how a change set commits.
@@ -856,6 +858,9 @@ func (c *ChangeSet) review(opts Commit) (yes, ok bool, err error) {
 			p.Note("Branch " + c.Branch + ". Visibility unknown, so this defaults to no: " + r.Target + " is not on github.com, or gh could not say.")
 		default:
 			p.Note("Branch " + c.Branch + ".")
+		}
+		for _, note := range r.Notes {
+			p.Warn(note)
 		}
 		if len(accepted) == 0 {
 			p.Done("betterleaks found no secrets in these changes.")

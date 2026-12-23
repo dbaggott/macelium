@@ -85,9 +85,9 @@ func lineNumbers(found []secrets.Finding) []int {
 }
 
 // A line that stands on its own in a shell's file, when it closes what it opens and
-// nothing continues it: an unindented assignment, export or alias, or a
+// nothing continues it: an unindented assignment, export, alias or eval, or a
 // comment. An indented one may be all a function or an if holds.
-var shellStatement = regexp.MustCompile(`^(export[ \t]+|alias[ \t]+)?[[:alnum:]_.-]+=|^[ \t]*#`)
+var shellStatement = regexp.MustCompile(`^(export[ \t]+|alias[ \t]+)?[[:alnum:]_.-]+=|^eval[ \t]|^[ \t]*#`)
 
 // standsAlone reports whether line n of a file in syntax s can be moved
 // to another file without breaking either.

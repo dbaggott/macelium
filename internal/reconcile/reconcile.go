@@ -29,6 +29,14 @@ var (
 	// RemoveIgnored removes an app from the state repo with a copy of it here.
 	RemoveIgnored = component.Outcome{Repo: component.RepoRemove, Mac: component.MacIgnore}
 	Merge         = component.Outcome{Repo: component.RepoMerged, Mac: component.MacFollow}
+	// ForOtherOS marks a file or script as for the other OS alone, and leaves
+	// this Mac's copy.
+	ForOtherOS = component.Outcome{Repo: component.RepoMarked, Mac: component.MacAsIs}
+	// MoveLines moves lines for the other OS to a file of their own, and gives
+	// this Mac the rest of a file it lacks. MoveLinesOnly leaves this Mac's
+	// version, which differs from both.
+	MoveLines     = component.Outcome{Repo: component.RepoMoved, Mac: component.MacFollow}
+	MoveLinesOnly = component.Outcome{Repo: component.RepoMoved, Mac: component.MacAsIs}
 )
 
 // The orders the choices are listed in: of an item with a value, of one with a
@@ -49,7 +57,7 @@ func Offers(item component.Item) []component.Decision {
 	case item.Blocked:
 		return []component.Decision{undecided}
 	case item.Compared == nil:
-		return []component.Decision{{Item: item, Run: true}, undecided}
+		return withOneOS(item, []component.Decision{{Item: item, Run: true}}, undecided)
 	}
 	order := otherOrder
 	if item.Question != "" {
@@ -72,7 +80,33 @@ func Offers(item component.Item) []component.Decision {
 			out = append(out, component.Decision{Item: item, Outcome: o, WithSecrets: true})
 		}
 	}
-	return append(withVersions(item, out), undecided)
+	return withOneOS(item, withVersions(item, out), undecided)
+}
+
+// withOneOS returns an item's choices with those about one OS, then undecided:
+// to move lines for the other OS first, to add a file for this one after adding
+// it for any, and to keep what the state repo has for the other one last.
+func withOneOS(item component.Item, choices []component.Decision, undecided component.Decision) []component.Decision {
+	if item.Moves != nil {
+		o := MoveLinesOnly
+		if lacks(item.Compared) {
+			o = MoveLines
+		}
+		choices = slices.Insert(choices, 0, component.Decision{Item: item, Outcome: o})
+	}
+	switch {
+	case item.OnlyFor == "":
+	case !IsNew(item):
+		choices = append(choices, component.Decision{Item: item, Outcome: ForOtherOS})
+	default:
+		i := slices.IndexFunc(choices, func(d component.Decision) bool { return d.Outcome == Share && !d.WithSecrets })
+		if i >= 0 {
+			d := choices[i]
+			d.OneOS = true
+			choices = slices.Insert(choices, i+1, d)
+		}
+	}
+	return append(choices, undecided)
 }
 
 // withVersions returns a tool's choices with what can be done about one of its
@@ -251,12 +285,15 @@ func shared(item component.Item) (value, source string) {
 // state repo's and this Mac's own, m and l to keep what this Mac has, in the
 // state repo and on this Mac only, a to add a file with the lines that look
 // like secrets, e to decide each of a tool's versions, u to uninstall, b to
-// merge both sides' edits, i to ignore, and s to skip. What is missing is kept so by deleting its
+// merge both sides' edits, i to ignore, f to have a file or script for one OS, v
+// to move lines to a file for one, and s to skip. What is missing is kept so by deleting its
 // declaration, under m and l too.
 func Key(d component.Decision) byte {
 	switch {
 	case d.Each:
 		return 'e'
+	case d.OneOS:
+		return 'f'
 	case replaces(d):
 		return 'r'
 	case d.WithSecrets:
@@ -279,6 +316,10 @@ func Key(d component.Decision) byte {
 		return 'l'
 	case Merge:
 		return 'b'
+	case ForOtherOS:
+		return 'f'
+	case MoveLines, MoveLinesOnly:
+		return 'v'
 	case Ignore, ShareIgnored:
 		if dropsLocal(d) && d.Replace == "" {
 			return 'l'
@@ -332,6 +373,14 @@ func Label(d component.Decision, repo string, width int) string {
 		return "Skip for now"
 	case AdoptsFolder(d):
 		return "Adopt it"
+	case o == ForOtherOS:
+		return "Keep for " + item.OnlyFor + " only"
+	case o.Repo == component.RepoMoved:
+		those := "those lines"
+		if item.Moves.Count == 1 {
+			those = "that line"
+		}
+		return "Move " + those + " to " + item.Moves.To + ", for " + item.Moves.OS + " only"
 	case item.FollowLabel != "":
 		return item.FollowLabel
 	case item.Kind == component.Pending:
@@ -392,6 +441,9 @@ func shareLabel(d component.Decision, repo string, width int) string {
 	back := d.Compared.Repo != nil && d.Compared.Repo.Deletes
 	if back {
 		add = "Add back to " + repo
+	}
+	if d.OneOS {
+		add += ", for " + d.OnlyFor + " only"
 	}
 	switch {
 	case len(d.Secrets) > 0:
@@ -474,11 +526,19 @@ const (
 	Upgrades       = "Upgrade"
 	HoldsBack      = "Hold back"
 	LeavesForLater = "Skip for now"
+	// These start headings that end with an OS (forOS).
+	addsFor  = Adds + ", for "
+	keepsFor = "Keep for "
+	movesFor = "Move lines in {repo} to a file for "
 )
+
+// forOS is a heading about one OS.
+func forOS(heading, os string) string { return heading + os + " only" }
 
 // HeadingOrder is the order of the headings.
 var HeadingOrder = []string{
-	Installs, Uninstalls, Adds, Removes, RemovesLocal, AddsToMac, RemovesFromMac, UpdatesMac, AdoptsFolders, UsesLocal, UpdatesRepo,
+	Installs, Uninstalls, Adds, forOS(addsFor, "macOS"), forOS(addsFor, "Linux"), forOS(keepsFor, "macOS"), forOS(keepsFor, "Linux"),
+	forOS(movesFor, "macOS"), forOS(movesFor, "Linux"), Removes, RemovesLocal, AddsToMac, RemovesFromMac, UpdatesMac, AdoptsFolders, UsesLocal, UpdatesRepo,
 	KeepsLocal, Ignores, Replaces, Merges, Runs, Upgrades, HoldsBack, LeavesForLater,
 }
 
@@ -507,6 +567,8 @@ func Headings(d component.Decision) []string {
 		return []string{LeavesForLater}
 	case d.Silent, d.FollowLabel != "":
 		return []string{Installs}
+	case d.Outcome == ForOtherOS:
+		return []string{forOS(keepsFor, d.OnlyFor)}
 	case d.Kind == component.Pending:
 		return []string{Runs}
 	case AdoptsFolder(d):
@@ -518,8 +580,12 @@ func Headings(d component.Decision) []string {
 		out = append(out, RemovesLocal)
 	}
 	switch d.Outcome.Repo {
+	case component.RepoMoved:
+		out = append(out, forOS(movesFor, d.Moves.OS))
 	case component.RepoMacVersion:
-		if d.Compared.Repo == nil {
+		if d.OneOS {
+			out = append(out, forOS(addsFor, d.OnlyFor))
+		} else if d.Compared.Repo == nil {
 			out = append(out, Adds)
 		} else {
 			out = append(out, UpdatesRepo)

@@ -14,6 +14,9 @@ macelium refuses a state repo written to a newer contract than its own.
   machine.
 - **2**: contract 1, and the manifest's settings, a `<setting> <value>`
   declaration each, for `schedule` and `history-days`.
+- **3**: contract 2, and patterns and `excluded` lines in `.macelium-catalog`.
+- **4**: contract 3, `macos`, `linux` and `both` lines in `.macelium-catalog`,
+  and files that are for one OS by a name ending in `.macos` or `.linux`.
 
 <!-- releases below -->
 

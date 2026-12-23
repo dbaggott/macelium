@@ -18,9 +18,8 @@ import (
 	"github.com/dbaggott/macelium/internal/ui"
 )
 
-// KnownContract is the newest manifest contract this macelium reads:
-// dotfiles.PatternContract, the first whose catalog takes patterns.
-const KnownContract = dotfiles.PatternContract
+// KnownContract is the newest manifest contract this macelium reads.
+var KnownContract = dotfiles.OSContract
 
 // Session is one run of a command: where it writes, the state repo it
 // found, its components, and the warnings it gives at its end.

@@ -810,7 +810,7 @@ func (s *Session) choice(label string, key byte) term.Choice {
 	switch key {
 	case 'r', 'o', 'i':
 		bold(wording.Fill("this {machine}"))
-	case 'm', 'a', 'b':
+	case 'm', 'a', 'b', 'f':
 		bold(s.stateRepoName())
 	case reconcile.Changed:
 		bold(s.stateRepoName(), wording.Fill("this {machine}"))

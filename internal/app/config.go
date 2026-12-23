@@ -279,7 +279,7 @@ func (r *Run) configList() int {
 
 	tracked, commands := [][]string{{"What macelium tracks"}}, []string{}
 	if connected && listErr == nil {
-		tracked = append(tracked, []string{"  " + catalogWord, fmt.Sprintf("%d added in %s", len(list.Added()), inRepo)})
+		tracked = append(tracked, []string{"  " + catalogWord, fmt.Sprintf("%d added in %s", len(list.Lines.Added()), inRepo)})
 		commands = append(commands, catalogWord)
 	}
 	entries, ignoredErr := r.ignoredEntries()

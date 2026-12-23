@@ -5,6 +5,7 @@ package app
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,6 +48,14 @@ func init() {
 func init() {
 	if goos := os.Getenv("MACELIUM_HARNESS_PLATFORM"); goos != "" {
 		platform.Use(goos)
+	}
+}
+
+// The test build reads contracts up to MACELIUM_HARNESS_CONTRACT when set, as
+// an older macelium does.
+func init() {
+	if known, err := strconv.Atoi(os.Getenv("MACELIUM_HARNESS_CONTRACT")); err == nil {
+		KnownContract = known
 	}
 }
 
