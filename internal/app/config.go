@@ -390,16 +390,21 @@ func (s *Session) printBadLines(f *localconfig.File) int {
 	return 0
 }
 
-// checkDue reports whether the scheduled check is due at now, as the
-// schedule setting has it, or the default when this Mac's contract was
-// refused, which leaves its files unread.
+// checkDue reports whether the scheduled check is due at now.
 func (r *Run) checkDue(now time.Time) bool {
+	return r.checkSchedule().Due(r.lastCheck(), now)
+}
+
+// checkSchedule returns the scheduled check's schedule: what the schedule
+// setting has, or the default when this Mac's contract was refused, which
+// leaves its files unread.
+func (r *Run) checkSchedule() schedule.Schedule {
 	value := schedule.Default
 	if r.machineRefusal == nil {
 		value = r.scheduleInEffect()
 	}
 	sched, _ := schedule.Parse(value)
-	return sched.Due(r.lastCheck(), now)
+	return sched
 }
 
 // lastCheck returns when the last scheduled check started, zero with no
@@ -411,7 +416,7 @@ func (s *Session) lastCheck() time.Time {
 	return time.Time{}
 }
 
-// scheduleInEffect returns the schedule setting in effect for checkDue. It
+// scheduleInEffect returns the schedule setting in effect for checkSchedule. It
 // sets configError when the settings file has a bad line or could not be
 // read. A schedule the state repo sets that can't be read is the default,
 // since the check reports the state repo's problem.

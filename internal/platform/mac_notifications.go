@@ -60,10 +60,32 @@ func notifierPermission(app string) (permission, error) {
 // notifications announces drift as macOS notifications.
 type notifications struct{}
 
-// Announce posts a macOS notification through Macelium.app, or through
+func (n notifications) Announce(f Finding) (notified, failure string) {
+	switch {
+	case f.Unsettled:
+		return "no", ""
+	case f.Title == "":
+		return "no", n.clear()
+	}
+	return n.post(f.Title, f.Message)
+}
+
+// Update clears the notifications once nothing is left to say. Until then the
+// next check replaces them.
+func (n notifications) Update(inLine bool, _ func() (Finding, bool)) (warning string) {
+	if !inLine {
+		return ""
+	}
+	if failure := n.clear(); failure != "" {
+		return "Couldn't clear notifications: " + failure
+	}
+	return ""
+}
+
+// post posts a macOS notification through Macelium.app, or through
 // osascript when the app is missing, fails, or has yet to be allowed or
 // denied.
-func (notifications) Announce(title, message string) (notified, failure string) {
+func (notifications) post(title, message string) (notified, failure string) {
 	if app := notifierApp(); app != "" {
 		p, err := notifierPermission(app)
 		if p == denied {
@@ -92,9 +114,9 @@ func (notifications) Announce(title, message string) (notified, failure string) 
 	return "failed", failure + run.OneLine(run.Failure("osascript", out, status))
 }
 
-// Clear removes the notifications Macelium.app posted. Those osascript posted
+// clear removes the notifications Macelium.app posted. Those osascript posted
 // are Script Editor's to remove.
-func (notifications) Clear() (failure string) {
+func (notifications) clear() (failure string) {
 	app := notifierApp()
 	if app == "" {
 		return ""

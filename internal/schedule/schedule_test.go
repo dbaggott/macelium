@@ -110,3 +110,17 @@ func TestCatchUpRunsOneCheckAfterManyMissedPeriods(t *testing.T) {
 		}
 	}
 }
+
+func TestACheckIsOverdueAfterTwoPeriodsAndNeverSoonerThanTwoHours(t *testing.T) {
+	ended := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	for text, want := range map[string]time.Duration{"daily 9": 48 * time.Hour, "every 1h": 2 * time.Hour, "every 6h": 12 * time.Hour} {
+		s, err := Parse(text)
+		if err != nil {
+			t.Errorf("%s: %v", text, err)
+			continue
+		}
+		if got := s.Overdue(ended).Sub(ended); got != want {
+			t.Errorf("%s: %s, want %s", text, got, want)
+		}
+	}
+}

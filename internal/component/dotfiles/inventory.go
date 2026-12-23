@@ -210,7 +210,8 @@ func Inventory(env *component.Env) (Files, error) {
 // on this Mac since the last sync is from the sync record: D for a file this
 // Mac no longer has, and M for one whose content is not what was synced. A
 // target with no entry shows none, and is Unwritten when this Mac has it and
-// apply would replace or remove it.
+// apply would replace or remove it. One that counts as not there (onlyLoads) is
+// as on a Mac without it, unless that is what was synced.
 func (inv Files) differing(env *component.Env, rel string, apply byte) File {
 	target := filepath.Join(env.Home, rel)
 	since := byte(' ')
@@ -219,6 +220,9 @@ func (inv Files) differing(env *component.Env, rel string, apply byte) File {
 	here := err == nil
 	// One that can't be read was edited, for all that can be told.
 	hash, _ := syncrecord.Hash(target)
+	if here && apply == 'M' && onlyLoads(env.Home, rel) && (!synced || hash != entry.Hash) {
+		here, apply = false, 'A'
+	}
 	switch {
 	case apply == 'R':
 	case synced && !here:
@@ -247,7 +251,7 @@ func (inv Files) dropped(env *component.Env, differs map[string]bool) ([]File, e
 		rel, ok := strings.CutPrefix(path, env.Home+"/")
 		info, err := os.Lstat(path)
 		// A folder has no content of its own to drop: its files are dropped.
-		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] || forOtherOS(rel) {
+		if !ok || err != nil || info.IsDir() || managed[paths.Comparable(path, false)] || differs[targetID(rel)] || forOtherOS(rel) || onlyLoads(env.Home, rel) {
 			continue
 		}
 		rels, regular[rel] = append(rels, rel), info.Mode().IsRegular()

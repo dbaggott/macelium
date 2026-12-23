@@ -37,8 +37,8 @@ assert_left_off() {
 }
 
 test_one_os_diff_on_linux_leaves_a_macs_files_off() {
-  machine linux "${macs_files[@]}" home/dot_zshrc $'shared\n'
-  echo shared >"$HOME/.zshrc"
+  machine linux "${macs_files[@]}" home/dot_vimrc $'shared\n'
+  echo shared >"$HOME/.vimrc"
   run diff
   assert_status 0
   assert_contains "$out" "No changes."
@@ -67,14 +67,14 @@ test_one_os_a_macs_script_never_runs_on_linux() {
 }
 
 test_one_os_a_file_synced_then_left_off_stays_and_is_not_mentioned() {
-  machine darwin home/dot_yabairc $'yabai\n' home/dot_zshrc $'shared\n'
-  chezmoi apply --force "$HOME/.yabairc" "$HOME/.zshrc" || fail "chezmoi apply failed"
+  machine darwin home/dot_yabairc $'yabai\n' home/dot_vimrc $'shared\n'
+  chezmoi apply --force "$HOME/.yabairc" "$HOME/.vimrc" || fail "chezmoi apply failed"
   "$harness" __record-sync || fail "recording the sync failed"
   export MACELIUM_HARNESS_PLATFORM=linux
   "$harness" __install-guard "$state" >/dev/null
   local kept record=$HOME/.local/state/macelium/sync-record
   kept=$(grep yabairc "$record")
-  echo mine >"$HOME/.zshrc"
+  echo mine >"$HOME/.vimrc"
   run_tty r y -- "$tool" resolve
   assert_status 0
   assert_not_contains "$out" yabai

@@ -110,8 +110,8 @@ func (r *Run) findAndOffer(offer func() bool) bool {
 // that exits 0 ends by asking to allow notifications.
 func (r *Run) finishResolve() int {
 	status := r.endHistory(r.resolveEnding())
+	r.updateAnnounced(status == 0)
 	if status == 0 {
-		r.clearNotifications()
 		r.askToNotify()
 	}
 	return status

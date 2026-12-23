@@ -18,6 +18,7 @@ import (
 	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/miseconfig"
 	"github.com/dbaggott/macelium/internal/paths"
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/staterepo"
 	"github.com/dbaggott/macelium/internal/ui"
 	"github.com/dbaggott/macelium/internal/wording"
@@ -191,6 +192,9 @@ func (s *Session) neverShared() component.NeverShared {
 		}),
 	}
 	for _, rel := range dotfiles.Companions() {
+		own = append(own, component.NewOwn(filepath.Join(s.home, rel), false, thisMac))
+	}
+	for _, rel := range platform.Current().OwnFiles {
 		own = append(own, component.NewOwn(filepath.Join(s.home, rel), false, thisMac))
 	}
 	if s.repo != "" {

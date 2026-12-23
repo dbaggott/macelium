@@ -205,7 +205,7 @@ func isPackage(item component.Item) bool {
 func hasValue(item component.Item) bool {
 	c := item.Compared
 	switch {
-	case c == nil, item.FollowLabel != "", item.Replace != "":
+	case c == nil, item.FollowLabel != "", item.ShareLabel != "", item.Replace != "":
 		return false
 	case isPackage(item):
 		return item.InsteadOf != nil || !lacks(c) && (c.Repo != nil || isLocal(c))
@@ -358,6 +358,8 @@ func Label(d component.Decision, repo string, width int) string {
 		return wording.Fill("Remove from this {machine}")
 	case o == Local:
 		return localLabel(d)
+	case o == Share && item.ShareLabel != "":
+		return item.ShareLabel
 	case o == Share:
 		return shareLabel(d, repo, width)
 	}

@@ -183,7 +183,7 @@ func isNew(item component.Item) bool { return item.Kind == component.Unlisted }
 func (inv Files) findUnmanaged(env *component.Env, rels []string, differs map[string]bool) ([]string, error) {
 	var found []string
 	for _, rel := range rels {
-		if paths.IsFile(filepath.Join(env.Home, rel)) && !differs[targetID(rel)] && !within(inv.managed, rel) {
+		if paths.IsFile(filepath.Join(env.Home, rel)) && !onlyLoads(env.Home, rel) && !differs[targetID(rel)] && !within(inv.managed, rel) {
 			found = append(found, rel)
 		}
 	}

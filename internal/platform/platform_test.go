@@ -94,7 +94,7 @@ func TestUseConfiguresThePackagesThatDependOnTheOS(t *testing.T) {
 func TestComponentsAreThoseOfTheOSInTheLogLinesOrder(t *testing.T) {
 	for goos, want := range map[string]string{
 		"darwin": "dotfiles brew repo mise macos apps guard",
-		"linux":  "dotfiles repo guard",
+		"linux":  "dotfiles repo guard driftcheck",
 	} {
 		var names []string
 		for _, newComponent := range For(goos).Components {

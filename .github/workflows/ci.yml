@@ -137,6 +137,10 @@ jobs:
             --pattern "chezmoi_*_linux_$(dpkg --print-architecture).deb"
           sudo dpkg -i "$RUNNER_TEMP"/chezmoi_*.deb
 
+      # The drift message's tests run each shell on a terminal.
+      - name: Install zsh and fish
+        run: sudo apt-get update -q && sudo apt-get install -yq zsh fish
+
       - name: Vet the Go
         timeout-minutes: 10
         run: go vet ./...
@@ -155,8 +159,8 @@ jobs:
     steps:
       # What the steps below and the Go tests run. Some tests run the real
       # chezmoi.
-      - name: Install bash, chezmoi, a C compiler, git, make and tar
-        run: apk add --no-cache bash chezmoi gcc git make musl-dev tar
+      - name: Install bash, chezmoi, a C compiler, fish, git, make, tar and zsh
+        run: apk add --no-cache bash chezmoi fish gcc git make musl-dev tar zsh
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

@@ -12,7 +12,8 @@
 # file's source. data
 # prints $STUB_CHEZMOI_DATA, else {}, diff prints $STUB_CHEZMOI_DIFF, or
 # with $STUB_CHEZMOI_DIFF_FAILS set fails, cat prints one line, the same for
-# every target, and state fails, as macelium keeps its own record. With
+# every target, but with $STUB_CHEZMOI_APPLY_COPIES set a mapped target's
+# source, and state fails, as macelium keeps its own record. With
 # $STUB_CHEZMOI_APPLY_READS set, apply reads a line from stdin and from fd 3,
 # as a script might, and records each it gets.
 #
@@ -132,7 +133,9 @@ case ${1:-} in
     fi
     printf '%s' "${STUB_CHEZMOI_DIFF:-}"
     ;;
-  cat) echo "rendered from the source" ;;
+  cat)
+    if [[ -n ${STUB_CHEZMOI_APPLY_COPIES:-} ]] && source=$(source_of "${2:-}" 2>/dev/null); then cat "$source"; else echo "rendered from the source"; fi
+    ;;
   state)
     echo "chezmoi state: macelium keeps its own sync record" >&2
     exit 1
