@@ -106,19 +106,25 @@ func TestReadListRoundTripsMarksBesideLines(t *testing.T) {
 func TestACompanionIsLoadedBeforeTheLocalFile(t *testing.T) {
 	const mac, local = "[ ! -r ~/.zshrc.macos ] || . ~/.zshrc.macos", "[ ! -r ~/.zshrc.local ] || . ~/.zshrc.local"
 	const gitMac, gitLocal = "[include]\n\tpath = ~/.gitconfig.macos", "[include]\n\tpath = ~/.gitconfig.local"
-	for _, c := range []struct{ rel, content, want string }{
-		{".zshrc", "", mac},
-		{".zshrc", "a=b", "a=b\n" + mac},
-		{".zshrc", "a=b\n" + local, "a=b\n" + mac + "\n" + local},
-		{".zshrc", mac + "\na=b", mac + "\na=b"},
-		{".zshrc", "a=b\nif [ -r ~/.zshrc.local ]; then\n  source ~/.zshrc.local\nfi", "a=b\n" + mac + "\nif [ -r ~/.zshrc.local ]; then\n  source ~/.zshrc.local\nfi"},
-		{".zshrc", "a=b\nif [ -r ~/.zshrc.local ]; then\nsource ~/.zshrc.local\nfi", "a=b\n" + mac + "\nif [ -r ~/.zshrc.local ]; then\nsource ~/.zshrc.local\nfi"},
-		{".zshrc", "a=b\n[ -r ~/.zshrc.local ] &&\nsource ~/.zshrc.local", "a=b\n" + mac + "\n[ -r ~/.zshrc.local ] &&\nsource ~/.zshrc.local"},
-		{".gitconfig", "[a]\n\tb = c", "[a]\n\tb = c\n\n" + gitMac},
-		{".gitconfig", "[a]\n\tb = c\n\n" + gitLocal, "[a]\n\tb = c\n\n" + gitMac + "\n" + gitLocal},
-		{".gitconfig", "[include]\n\tpath = ~/.other\n\tpath = ~/.gitconfig.local", gitMac + "\n[include]\n\tpath = ~/.other\n\tpath = ~/.gitconfig.local"},
+	for _, c := range []struct {
+		rel, content, want string
+		at                 int
+	}{
+		{".zshrc", "", mac, 9},
+		{".zshrc", "a=b", "a=b\n" + mac, 9},
+		{".zshrc", "a=b\n" + local, "a=b\n" + mac + "\n" + local, 9},
+		{".zshrc", mac + "\na=b", mac + "\na=b", 9},
+		{".zshrc", "a=b\nif [ -r ~/.zshrc.local ]; then\n  source ~/.zshrc.local\nfi", "a=b\n" + mac + "\nif [ -r ~/.zshrc.local ]; then\n  source ~/.zshrc.local\nfi", 9},
+		{".zshrc", "a=b\nif [ -r ~/.zshrc.local ]; then\nsource ~/.zshrc.local\nfi", "a=b\n" + mac + "\nif [ -r ~/.zshrc.local ]; then\nsource ~/.zshrc.local\nfi", 9},
+		{".zshrc", "a=b\n[ -r ~/.zshrc.local ] &&\nsource ~/.zshrc.local", "a=b\n" + mac + "\n[ -r ~/.zshrc.local ] &&\nsource ~/.zshrc.local", 9},
+		{".gitconfig", "[a]\n\tb = c", "[a]\n\tb = c\n\n" + gitMac, 9},
+		{".gitconfig", "[a]\n\tb = c\n\n" + gitLocal, "[a]\n\tb = c\n\n" + gitMac + "\n" + gitLocal, 9},
+		{".gitconfig", "[include]\n\tpath = ~/.other\n\tpath = ~/.gitconfig.local", gitMac + "\n[include]\n\tpath = ~/.other\n\tpath = ~/.gitconfig.local", 9},
+		// Where the lines were, for what comes after them.
+		{".zshrc", "a=b\nc=d", "a=b\n" + mac + "\nc=d", 1},
+		{".zshrc", local + "\nc=d", mac + "\n" + local + "\nc=d", 1},
 	} {
-		if got := companionFor(c.rel, MacOS).loadedBefore(localOf(c.rel), c.content); got != c.want {
+		if got := companionFor(c.rel, MacOS).loadedBefore(localOf(c.rel), c.content, c.at); got != c.want {
 			t.Errorf("%q:\n%s\nwant\n%s", c.content, got, c.want)
 		}
 	}
@@ -131,6 +137,19 @@ func TestAnEvalStandsAloneOnlyUnindentedAndClosed(t *testing.T) {
 	} {
 		if got := standsAlone(shellSyntax, []string{line}, 1); got != want {
 			t.Errorf("%q: %v", line, got)
+		}
+	}
+}
+
+func TestALineInABlockDoesNotStandAlone(t *testing.T) {
+	for content, want := range map[string]bool{
+		"if true; then\nX=1\nfi": false, "f() {\n\nX=1\n}": false, "cat <<END\nX=1\nEND": false, "true\nX=1\ntrue": true,
+		"for f in ~/z/*(N); do source $f; done\nX=1": true,
+	} {
+		lines := strings.Split(content, "\n")
+		n := slices.Index(lines, "X=1") + 1
+		if got := standsAlone(shellSyntax, lines, n); got != want {
+			t.Errorf("%q: %v", content, got)
 		}
 	}
 }

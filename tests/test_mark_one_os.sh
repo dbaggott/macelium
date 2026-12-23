@@ -255,7 +255,7 @@ test_mark_one_os_moving_lines_to_a_file_for_macos() {
   assert_status 0
   assert_order "$out" "These 2 lines look like they're for macOS only:" "Move those lines to ~/.zprofile.macos, for macOS only  v" "Add to this machine  r" "Ignore on this machine  i" "Skip for now" \
     "Ready to apply" "Move lines in state to a file for macOS only" "Add to this machine" "Commit this and push it"
-  [[ $(pushed home/dot_zprofile) == $'alias a=b\n[ ! -r ~/.zprofile.macos ] || . ~/.zprofile.macos\n[ ! -r ~/.zprofile.local ] || . ~/.zprofile.local' ]] || fail "shared: $(pushed home/dot_zprofile)"
+  [[ $(pushed home/dot_zprofile) == $'[ ! -r ~/.zprofile.macos ] || . ~/.zprofile.macos\nalias a=b\n[ ! -r ~/.zprofile.local ] || . ~/.zprofile.local' ]] || fail "shared: $(pushed home/dot_zprofile)"
   [[ $(pushed home/dot_zprofile.macos) == $'eval "$(/opt/homebrew/bin/brew shellenv)"\nexport X=/Applications/X.app' ]] || fail "companion: $(pushed home/dot_zprofile.macos)"
   assert_contract 4
   [[ $(git --git-dir="$sandbox/state.git" log --oneline | wc -l) -eq 2 ]] || fail "not one commit"
@@ -308,7 +308,7 @@ test_mark_one_os_a_name_means_nothing_below_contract_4() {
   assert_not_contains "$out" "Keep for"
   # The write that raises the contract says what it does to that file.
   on linux
-  run_tty e s f y y -- "$tool" resolve
+  run_tty e f s y y -- "$tool" resolve
   assert_order "$out" "~/.zshrc.linux is now for Linux only, as its name says." "Commit this and push it"
   assert_contract 4
   on darwin
@@ -328,6 +328,26 @@ test_mark_one_os_adding_a_companion_raises_the_contract() {
   assert_status 0
   assert_contract 4
   assert_no_diff
+}
+
+test_mark_one_os_a_file_the_raised_contract_leaves_off_is_no_failure() {
+  machines 3 .macelium-catalog $'added ~/.zshrc.linux\n' home/dot_zprofile.macos $'export M=1\n'
+  on darwin
+  echo 'export L=1' >"$HOME/.zshrc.linux"
+  run_tty r m y y -- "$tool" resolve
+  assert_status 0
+  assert_not_contains "$out" "left as it is"
+  assert_contract 4
+  [[ $(pushed home/dot_zshrc.linux) == 'export L=1' && -e $HOME/.zprofile.macos ]] || fail "not both done"
+  assert_no_diff
+}
+
+test_mark_one_os_a_companion_is_not_offered_a_mark_below_contract_4() {
+  machines 3 home/dot_zshrc.linux $'export L=1\n'
+  on linux
+  run_tty s -- "$tool" resolve
+  assert_contains "$out" "~/.zshrc.linux"
+  assert_not_contains "$out" "Keep for"
 }
 
 test_mark_one_os_a_marks_line_is_an_error_below_contract_4() {

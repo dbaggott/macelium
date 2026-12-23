@@ -86,7 +86,7 @@ func lineNumbers(found []secrets.Finding) []int {
 
 // A line that stands on its own in a shell's file, when it closes what it opens and
 // nothing continues it: an unindented assignment, export, alias or eval, or a
-// comment. An indented one may be all a function or an if holds.
+// comment.
 var shellStatement = regexp.MustCompile(`^(export[ \t]+|alias[ \t]+)?[[:alnum:]_.-]+=|^eval[ \t]|^[ \t]*#`)
 
 // standsAlone reports whether line n of a file in syntax s can be moved
@@ -96,7 +96,13 @@ func standsAlone(s syntax, lines []string, n int) bool {
 	if continues(s, line) || (n > 1 && continues(s, lines[n-2])) {
 		return false
 	}
-	return s == gitconfigSyntax || (shellStatement.MatchString(line) && closed(line))
+	if s == gitconfigSyntax {
+		return true
+	}
+	// In a file that can't be read, only the line itself says.
+	read, _ := readStatements(lines)
+	st, in := read.at(n)
+	return shellStatement.MatchString(line) && closed(line) && (!in || st.first == st.last)
 }
 
 // continues reports whether the line after this one in a file in syntax s

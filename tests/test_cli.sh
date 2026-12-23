@@ -150,13 +150,15 @@ test_the_completion_completes_commands_options_and_paths() {
 # shellcheck disable=SC2088 # a ~ in quotes is text the completion offers
 test_the_completion_completes_the_catalogs_commands() {
   make_state macelium.conf $'contract 1\n' .macelium-catalog $'added ~/.foo\nadded ~/bin/a b\nremoved ~/.gone\nadded ~/.zshrc\n'
-  [[ $(offers config catalog '' | paste -sd ' ' -) == "add remove" ]] || fail "config catalog: $(offers config catalog '')"
+  [[ $(offers config catalog '' | paste -sd ' ' -) == "add os remove" ]] || fail "config catalog: $(offers config catalog '')"
   [[ -z $(offers config catalog add a) && $(directive config catalog add a) == :0 ]] || fail "add: not left to the shell's path completion"
   [[ $(offers config catalog remove '') == $'~/.foo\n~/bin/a b' && $(directive config catalog remove '') == :4 ]] ||
     fail "remove: $(offers config catalog remove '')"
   # The shell expands a ~ it passes on.
   [[ $(offers config catalog remove "$HOME/b") == '~/bin/a b' && $(offers config catalog remove '~/.f') == '~/.foo' ]] ||
     fail "remove with a path typed: $(offers config catalog remove "$HOME/b")"
+  [[ $(offers config catalog os "~/.x" '' | paste -sd ' ' -) == "macos linux both" && $(directive config catalog os a) == :0 ]] ||
+    fail "os: $(offers config catalog os "~/.x" '')"
   [[ -z $(offers config catalog remove x '') ]] || fail "remove x: $(offers config catalog remove x '')"
 }
 

@@ -48,6 +48,9 @@ func readMove(env *component.Env, rel string, o OS) (move, bool) {
 		return move{}, false
 	}
 	lines := strings.Split(string(m.shown), "\n")
+	if _, reads := readStatements(lines); companion.syntax == shellSyntax && !reads {
+		return move{}, false
+	}
 	for i, line := range lines {
 		if !namesOnly(o, line) {
 			continue
@@ -98,7 +101,7 @@ func (c *Component) moveLines(w component.StateWriter, env *component.Env, d com
 		_, err := w.Revert(m.to)
 		return refuse("the state repo's .chezmoiignore leaves out ~/" + m.companion.path + ", so chezmoi would never write it"), err
 	}
-	left := m.companion.loadedBefore(localOf(homePath(d.Item)), splitLines(true, m.numbers, m.companion.syntax, content))
+	left := m.companion.loadedBefore(localOf(homePath(d.Item)), splitLines(true, m.numbers, m.companion.syntax, content), m.numbers[0]-1)
 	return nil, w.Edit(func(root string) ([]string, error) {
 		return []string{m.source}, os.WriteFile(filepath.Join(root, m.source), []byte(left+"\n"), 0o644)
 	})
@@ -106,34 +109,34 @@ func (c *Component) moveLines(w component.StateWriter, env *component.Env, d com
 
 // loadedBefore returns a dotfile's content with what loads l, unless it loads it
 // already: before what loads its .local file, local, which overrides it, and at
-// its end when nothing does.
-func (l dotLocal) loadedBefore(local dotLocal, content string) string {
+// its end when nothing does. A shell's file loads it at the line of index at
+// when that is sooner, since later lines can need what was there.
+func (l dotLocal) loadedBefore(local dotLocal, content string, at int) string {
 	if l.loadedIn(content) >= 0 {
 		return content
 	}
-	add := strings.Split(l.loads(), "\n")
-	at := local.loadedIn(content)
-	if at < 0 {
-		content = strings.TrimRight(content, "\n")
-		if content == "" {
-			return l.loads()
-		}
-		if l.syntax == gitconfigSyntax {
-			add = slices.Insert(add, 0, "")
-		}
-		return content + "\n" + strings.Join(add, "\n")
+	if content == "" {
+		return l.loads()
 	}
-	lines := strings.Split(content, "\n")
+	lines, loads := strings.Split(content, "\n"), strings.Split(l.loads(), "\n")
+	localAt := local.loadedIn(content)
 	if l.syntax == gitconfigSyntax {
-		for at > 0 && !sectionHeader.MatchString(lines[at]) {
-			at--
+		if localAt < 0 {
+			return content + "\n\n" + l.loads()
 		}
-	} else {
-		for at > 0 && inside(lines, at) {
-			at--
+		for localAt > 0 && !sectionHeader.MatchString(lines[localAt]) {
+			localAt--
 		}
+		return strings.Join(slices.Insert(lines, localAt, loads...), "\n")
 	}
-	return strings.Join(slices.Insert(lines, at, add...), "\n")
+	if localAt >= 0 {
+		statements, _ := readStatements(lines)
+		if s, ok := statements.at(localAt + 1); ok {
+			localAt = s.first - 1
+		}
+		at = min(at, localAt)
+	}
+	return strings.TrimRight(strings.Join(slices.Insert(lines, min(at, len(lines)), loads...), "\n"), "\n")
 }
 
 // loadedIn returns the index of the last line of content that loads l, or -1.
@@ -150,17 +153,4 @@ func (l dotLocal) loadedIn(content string) int {
 		}
 	}
 	return -1
-}
-
-// inside reports whether the line at i of a shell's file may be part of what an
-// earlier line starts: it is indented, or follows a line that goes on, or that
-// opens a block.
-func inside(lines []string, i int) bool {
-	before := strings.TrimSpace(lines[i-1])
-	if strings.HasPrefix(lines[i], " ") || strings.HasPrefix(lines[i], "\t") || continues(shellSyntax, lines[i-1]) {
-		return true
-	}
-	return slices.ContainsFunc([]string{"then", "else", "do", "{", "("}, func(opens string) bool {
-		return before == opens || strings.HasSuffix(before, " "+opens) || strings.HasSuffix(before, ";"+opens) || strings.HasSuffix(before, ")"+opens)
-	})
 }

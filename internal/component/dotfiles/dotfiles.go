@@ -305,9 +305,10 @@ func (c *Component) Check(env *component.Env, full bool) {
 		return
 	}
 	// markable is o, the OS resolve can offer to mark f for, or "" when it
-	// can't: only something for any OS now, in a state repo used with Linux.
+	// can't: only something for any OS now that the user can mark, in a state repo used
+	// with Linux.
 	markable := func(f File, o OS) string {
-		if !linux || f.Ignored || !CanList(f.Rel) || rules.osOf(f.Rel) != "" {
+		if !linux || f.Ignored || !CanList(f.Rel) || rules.osOf(f.Rel) != "" || CannotMark(f.Rel) != "" {
 			return ""
 		}
 		return string(o)

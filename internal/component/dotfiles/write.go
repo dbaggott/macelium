@@ -386,6 +386,10 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 	if err != nil {
 		return nil, nil, held, err
 	}
+	rules, err := readOSRules(env)
+	if err != nil {
+		return nil, nil, held, err
+	}
 	manages := map[string]bool{}
 	var agreed []string
 	adopting := map[string]bool{}
@@ -424,6 +428,8 @@ func (c *Component) ToWrite(env *component.Env, replacing []component.Decision) 
 		code, differs := codes[target]
 		switch {
 		case slices.ContainsFunc(plan, func(w write) bool { return w.target == target }):
+		case rules.forOtherOS(strings.TrimPrefix(target, env.Home+"/")):
+			// The contract this run raised says so of its name.
 		case !manages[target]:
 			// chezmoi no longer manages what it was to delete, once it is gone.
 			if paths.Exists(target) || c.snapshot[target] == absent {

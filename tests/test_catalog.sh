@@ -173,7 +173,7 @@ test_catalog_refusals_change_nothing() {
   assert_refuses '"~/a\nb" can'"'"'t be added: its path has a tab, a line break, or a space at its start or end.' add "~/a"$'\n'b
   assert_refuses '~/.zshrc is a default file, so it can'"'"'t be removed. To ignore it on this Mac, run `macelium resolve`.' remove "~/.zshrc"
   assert_refuses "~/.foo isn't in the catalog." remove "~/.foo"
-  assert_refuses "unknown command 'list': catalog takes add <path> or remove <path>" list
+  assert_refuses "unknown command 'list': catalog takes add <path>, remove <path>, or os <path> macos|linux|both" list
   assert_refuses "add takes one path. Put quotes around one with spaces, or a pattern." add
   assert_refuses "remove takes one path." remove a b
 }
