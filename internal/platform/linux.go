@@ -3,6 +3,7 @@ package platform
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -14,7 +15,13 @@ import (
 	"github.com/dbaggott/macelium/internal/shellenv"
 )
 
-const linuxGuardPath = "~/.local/bin"
+// Where macelium and its logs are, from the home folder.
+const (
+	linuxCommand = ".local/bin/macelium"
+	linuxLogs    = ".local/state/macelium/logs"
+)
+
+var linuxGuardPath = "~/" + filepath.Dir(linuxCommand)
 
 // linux manages dotfiles, the state repo and its guard hooks, and the drift
 // check, and leaves the state repo's other parts alone.
@@ -27,7 +34,8 @@ var linux = &Platform{
 		repo.New,
 		guardHooks(linuxGuardPath),
 		func() component.Component {
-			return driftcheck.New(func() (string, error) { return shellenv.LoginShell(linuxAccountShell) })
+			return driftcheck.New(driftcheck.Places{Command: linuxCommand, Logs: linuxLogs},
+				func() (string, error) { return shellenv.LoginShell(linuxAccountShell) })
 		},
 	},
 
@@ -43,7 +51,7 @@ var linux = &Platform{
 		return []string{"Run `exec $SHELL -l`, so this shell reads its new config."}
 	},
 
-	Logs:         ".local/state/macelium/logs",
+	Logs:         linuxLogs,
 	GuardPath:    linuxGuardPath,
 	AccountShell: linuxAccountShell,
 	ComputerName: func() string {

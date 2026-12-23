@@ -9,9 +9,9 @@ if status is-interactive; and not set -qg _macelium_drift
 
     function _macelium_drift_prompt --on-event fish_prompt
         functions -e _macelium_drift_prompt
-        set -l macelium ~/.local/bin/macelium
+        set -l macelium ~/@command@
         set -l check ~/.local/state/macelium/drift-check
-        set -l log ~/.local/state/macelium/logs/drift.log
+        set -l log ~/@logs@/drift.log
         set -l overdue
         set -l line
         test -x $macelium; or return 0
@@ -38,7 +38,7 @@ if status is-interactive; and not set -qg _macelium_drift
             end
             test "$now" -ge "$overdue"; or return 0
         end
-        test -w ~/.local/state/macelium/logs; or set log /dev/null
+        test -w ~/@logs@; or set log /dev/null
         # Away from the terminal, where git or ssh would ask for a password.
         set -l run $macelium scheduled-check
         command -q setsid; and set -p run setsid

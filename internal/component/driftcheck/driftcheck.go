@@ -18,7 +18,19 @@ import (
 
 const name = "driftcheck"
 
+// Places are where the shells' parts and the timer find macelium and its logs,
+// from the home directory.
+type Places struct {
+	Command, Logs string
+}
+
+// fill returns text with the places it names, as @command@ and @logs@, put in.
+func (p Places) fill(text string) string {
+	return strings.NewReplacer("@command@", p.Command, "@logs@", p.Logs).Replace(text)
+}
+
 type Component struct {
+	places Places
 	// loginShell returns the path of the user's login shell.
 	loginShell func() (string, error)
 	check      component.Check
@@ -34,8 +46,11 @@ var (
 	_ component.Describer = (*Component)(nil)
 )
 
-// New returns the component, for the user whose login shell loginShell returns.
-func New(loginShell func() (string, error)) *Component { return &Component{loginShell: loginShell} }
+// New returns the component, for a macelium at places and the user whose login
+// shell loginShell returns.
+func New(places Places, loginShell func() (string, error)) *Component {
+	return &Component{places: places, loginShell: loginShell}
+}
 
 func (*Component) Name() string                 { return name }
 func (*Component) Stage() component.Stage       { return component.Machine }
@@ -69,7 +84,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 		differs(item, component.Entry{Value: status, Absent: how == missing, CannotFollow: cannotFollow}, "installed")
 	}
 	for _, sh := range c.shellsHere(env.Home) {
-		s, err := sh.state(env)
+		s, err := c.state(sh, env)
 		if err != nil {
 			c.check.Fail(err.Error())
 			return
@@ -97,7 +112,7 @@ func (c *Component) Check(env *component.Env, _ bool) {
 			differs(item, component.Entry{Value: "loaded", CanShare: true, CannotFollow: "the line is to go in the state repo"}, "not loaded")
 		}
 	}
-	switch how, applies, err := timerCondition(env.Home); {
+	switch how, applies, err := c.timerCondition(env.Home); {
 	case err != nil:
 		c.check.Fail(err.Error())
 		return
@@ -142,7 +157,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, _ []compon
 		fmt.Fprintln(x.Out(), "Installing "+installing)
 	}
 	for _, sh := range c.shellsHere(env.Home) {
-		s, err := sh.state(env)
+		s, err := c.state(sh, env)
 		if err != nil {
 			failed = append(failed, err)
 			continue
@@ -155,10 +170,10 @@ func (c *Component) Restore(x component.Executor, env *component.Env, _ []compon
 			failed = append(failed, err)
 		}
 	}
-	how, applies, err := timerCondition(env.Home)
+	how, applies, err := c.timerCondition(env.Home)
 	if err == nil && applies && how != installed {
 		step("the drift timer")
-		err = installTimer(x, env)
+		err = c.installTimer(x, env)
 	}
 	return errors.Join(append(failed, err)...)
 }

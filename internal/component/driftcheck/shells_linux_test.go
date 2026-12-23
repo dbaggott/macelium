@@ -60,7 +60,7 @@ func shellsHome(t *testing.T) *component.Env {
 		".config/fish/config.fish": "set -g fish_greeting\nset -g fish_history ''\nfunction fish_prompt; echo -n '" + prompt + "'; end\n",
 	})
 	restore(t, c, env)
-	macelium := filepath.Join(env.Home, ".local/bin/macelium")
+	macelium := filepath.Join(env.Home, places.Command)
 	componenttest.Write(t, macelium, "#!/bin/sh\necho noise\nsleep 2\n(: </dev/tty) 2>/dev/null && set -- \"$*\" on a terminal\necho \"$*\" >>\"$HOME/ran\"\n")
 	if err := os.Chmod(macelium, 0o755); err != nil {
 		t.Fatal(err)

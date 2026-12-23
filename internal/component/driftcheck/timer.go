@@ -20,9 +20,9 @@ const (
 	timerUnit   = "macelium.timer"
 )
 
-// units are the text of each unit. The check's exit status is diff's, or 75
-// when another macelium holds the lock, and none of those is a failure of the
-// service's.
+// units are the text of each unit, for Places.fill. The check's exit status is
+// diff's, or 75 when another macelium holds the lock, and none of those is a
+// failure of the service's.
 var units = map[string]string{
 	serviceUnit: `# Written by macelium, which rewrites it when it changes.
 [Unit]
@@ -30,9 +30,9 @@ Description=Check whether this machine has drifted from its macelium state repo
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/bin/macelium scheduled-check
+ExecStart=%h/@command@ scheduled-check
 SuccessExitStatus=1 2 75
-StandardOutput=append:%h/.local/state/macelium/logs/drift.log
+StandardOutput=append:%h/@logs@/drift.log
 StandardError=inherit
 `,
 	timerUnit: `# Written by macelium, which rewrites it when it changes.
@@ -59,7 +59,7 @@ func systemctl(args ...string) error {
 
 // timerCondition returns the condition of the timer, and whether there is a
 // systemd user session for it to run in.
-func timerCondition(home string) (how condition, applies bool, err error) {
+func (c *Component) timerCondition(home string) (how condition, applies bool, err error) {
 	if !run.Lookable("systemctl") {
 		return missing, false, nil
 	}
@@ -71,7 +71,7 @@ func timerCondition(home string) (how condition, applies bool, err error) {
 		return missing, true, nil
 	}
 	for unit, text := range units {
-		one, err := textCondition(filepath.Join(home, unitDir, unit), text)
+		one, err := textCondition(filepath.Join(home, unitDir, unit), c.places.fill(text))
 		if err != nil {
 			return missing, true, err
 		}
@@ -82,14 +82,14 @@ func timerCondition(home string) (how condition, applies bool, err error) {
 
 // installTimer writes the units and starts the timer, then has the user's units
 // run while they are logged out, or notes how to when that is refused.
-func installTimer(x component.Executor, env *component.Env) error {
+func (c *Component) installTimer(x component.Executor, env *component.Env) error {
 	for unit, text := range units {
-		if err := writeOwn(x.History(), filepath.Join(env.Home, unitDir, unit), text); err != nil {
+		if err := writeOwn(x.History(), filepath.Join(env.Home, unitDir, unit), c.places.fill(text)); err != nil {
 			return err
 		}
 	}
 	// systemd makes the log, but not its folder.
-	if err := os.MkdirAll(filepath.Join(env.StateDir, "logs"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(env.Home, c.places.Logs), 0o755); err != nil {
 		return err
 	}
 	if err := systemctl("daemon-reload"); err != nil {

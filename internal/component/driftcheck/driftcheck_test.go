@@ -31,6 +31,8 @@ show)
 esac`
 )
 
+var places = Places{Command: ".local/bin/macelium", Logs: ".local/state/macelium/logs"}
+
 // machine is a home folder whose login shell is login, holding files, with a
 // state repo and a systemd user session.
 func machine(t *testing.T, login string, files map[string]string) (*Component, *component.Env) {
@@ -54,7 +56,7 @@ func machine(t *testing.T, login string, files map[string]string) (*Component, *
 	}
 	dotfiles.SetLoadersAreAbsent(true)
 	t.Cleanup(func() { dotfiles.SetLoadersAreAbsent(false) })
-	return New(func() (string, error) { return login, nil }), &component.Env{Home: home, Repo: repo, StateDir: filepath.Join(home, ".local/state/macelium")}
+	return New(places, func() (string, error) { return login, nil }), &component.Env{Home: home, Repo: repo, StateDir: filepath.Join(home, ".local/state/macelium")}
 }
 
 // found returns the check's items, each as it is listed.
@@ -133,6 +135,33 @@ func TestWhatIsMissingIsInstalledAndPutBack(t *testing.T) {
 	expect(t, "with an older timer", found(t, c, env), "drift timer | out of date")
 	restore(t, c, env)
 	expect(t, "at the end", found(t, c, env))
+}
+
+func TestWhatIsInstalledFollowsWhereMaceliumIs(t *testing.T) {
+	c, env := machine(t, "/bin/zsh", map[string]string{".bashrc": "mine\n", ".config/fish/config.fish": "mine\n"})
+	restore(t, c, env)
+	c.places = Places{Command: "elsewhere/macelium", Logs: "its/logs"}
+	expect(t, "once macelium moved", found(t, c, env),
+		"drift message | out of date in new zsh shells", "drift message | out of date in new bash shells",
+		"drift message | out of date in new fish shells", "drift timer | out of date")
+	restore(t, c, env)
+	expect(t, "once installed again", found(t, c, env))
+	for rel, home := range map[string]string{
+		partsDir + "/drift.zsh": "~/", partsDir + "/drift.bash": "~/", partsDir + "/drift.fish": "~/",
+		unitDir + "/" + serviceUnit: "%h/",
+	} {
+		got := text(t, env, rel)
+		for _, want := range []string{home + "elsewhere/macelium", home + "its/logs/drift.log"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s doesn't name %s", rel, want)
+			}
+		}
+		for _, stale := range []string{places.Command, places.Logs, "@"} {
+			if strings.Contains(got, stale) {
+				t.Errorf("%s has %s", rel, stale)
+			}
+		}
+	}
 }
 
 func TestBashLoadsItInTheLoginFileItReads(t *testing.T) {

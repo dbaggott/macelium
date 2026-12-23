@@ -19,7 +19,7 @@ if [[ $- == *i* && ${BASH##*/} != sh && -z ${_macelium_drift-} ]]; then
   }
 
   _macelium_drift_run() {
-    local macelium=~/.local/bin/macelium check=~/.local/state/macelium/drift-check log=~/.local/state/macelium/logs/drift.log
+    local macelium=~/@command@ check=~/.local/state/macelium/drift-check log=~/@logs@/drift.log
     local overdue='' line='' now=''
     [[ -x $macelium ]] || return 0
     if [[ -r $check ]]; then

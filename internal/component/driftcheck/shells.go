@@ -88,12 +88,12 @@ func (sh shell) partFile(home string) string {
 }
 
 // part returns the text of the shell's part, as this macelium writes it.
-func (sh shell) part() string {
+func (c *Component) part(sh shell) string {
 	text, err := parts.ReadFile("shell/drift." + sh.name)
 	if err != nil {
 		panic(err)
 	}
-	return string(text)
+	return c.places.fill(string(text))
 }
 
 // shellsHere returns the shells to print the message in: the login shell, and
@@ -139,6 +139,8 @@ func textCondition(path, text string) (condition, error) {
 // shellState is a shell's part, and its startup files.
 type shellState struct {
 	shell
+	// text is what its part is to hold.
+	text string
 	part condition
 	// lacking are the startup files whose .local file doesn't load the part, and
 	// unloaded those that don't load their .local file.
@@ -164,10 +166,10 @@ func (s shellState) condition() condition {
 // holds is the state repo's to say.
 func isStateRepos(f dotfiles.Startup) bool { return f.Shared && f.Here }
 
-func (sh shell) state(env *component.Env) (shellState, error) {
-	s := shellState{shell: sh}
+func (c *Component) state(sh shell, env *component.Env) (shellState, error) {
+	s := shellState{shell: sh, text: c.part(sh)}
 	var err error
-	if s.part, err = textCondition(sh.partFile(env.Home), sh.part()); err != nil {
+	if s.part, err = textCondition(sh.partFile(env.Home), s.text); err != nil {
 		return s, err
 	}
 	rels := sh.startup(env.Home)
@@ -207,7 +209,7 @@ func worse(a, b condition) condition {
 // install writes the shell's part, and has each startup file load it that this
 // machine alone has a say in.
 func (s shellState) install(rec *history.Record, env *component.Env) error {
-	if err := paths.WriteAtomic(s.partFile(env.Home), []byte(s.shell.part()), 0o644); err != nil {
+	if err := paths.WriteAtomic(s.partFile(env.Home), []byte(s.text), 0o644); err != nil {
 		return err
 	}
 	if len(s.files) == 0 {
