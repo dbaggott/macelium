@@ -12,7 +12,9 @@
 # --file=<path>`, `bundle --file=-` or `bundle --force --file=-` prints $STUB_BREW_BUNDLE_OUTPUT, then fails
 # installing a cask it reads when $STUB_BREW_INSTALL_FAILS holds the cask, or --force for a `bundle --force` and
 # --adopt for any other, as `install` does, and fails when $STUB_BREW_BUNDLE_FAILS is set. `upgrade --dry-run` prints $STUB_BREW_DRY_RUN, and fails when $STUB_BREW_DRY_RUN_FAILS is set; any
-# other `upgrade` fails when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--cache`
+# other `upgrade` fails when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--caskroom` $STUB_BREW_CASKROOM, a folder holding
+# one for each cask installed, which `bundle dump` lists, `reinstall --cask` puts the apps its links lead to back unless
+# $STUB_BREW_REINSTALL_FAILS is set, and `uninstall --cask` deletes the cask's folder there, `--cache`
 # prints $STUB_BREW_CACHE, and `bundle dump` prints $STUB_BREW_DUMP first. `update` fails when $STUB_BREW_UPDATE_FAILS
 # is set. `outdated <formula>` prints its JSON, listing the formula as outdated when $STUB_BREW_SELF_OUTDATED
 # holds its installed and newest versions, "<installed> <newest>", and then exits 1, as Homebrew does for a
@@ -49,6 +51,7 @@ if [[ ${1:-} == bundle && ${2:-} == dump ]]; then
   dump_lines tap "${STUB_BREW_UNLISTED_TAPS:-}"
   dump_lines brew "${STUB_BREW_UNLISTED:-}"
   dump_lines cask "${STUB_BREW_UNLISTED_CASKS:-}"
+  [[ -z ${STUB_BREW_CASKROOM:-} ]] || dump_lines cask "$(ls "$STUB_BREW_CASKROOM")"
   exit 0
 fi
 if [[ ${1:-} == bundle && ${2:-} == list ]]; then
@@ -84,6 +87,9 @@ done
 case ${1:-} in
   --prefix)
     echo "${STUB_BREW_PREFIX:?}"
+    ;;
+  --caskroom)
+    echo "${STUB_BREW_CASKROOM:-}"
     ;;
   --cache)
     echo "${STUB_BREW_CACHE:?}"
@@ -185,6 +191,18 @@ case ${1:-} in
       printf '#!/bin/bash\n' >"$(dirname "$0")/mas"
       chmod +x "$(dirname "$0")/mas"
     fi
+    ;;
+  reinstall)
+    if [[ -n ${STUB_BREW_REINSTALL_FAILS:-} ]]; then
+      echo "Error: the reinstall failed" >&2
+      exit 1
+    fi
+    for link in "${STUB_BREW_CASKROOM:?}/${3##*/}"/*/*.app; do
+      mkdir -p "$(readlink "$link")"
+    done
+    ;;
+  uninstall)
+    [[ $2 != --cask || -z ${STUB_BREW_CASKROOM:-} ]] || rm -rf "${STUB_BREW_CASKROOM:?}/${3##*/}"
     ;;
   upgrade)
     if [[ ${2:-} == --dry-run ]]; then

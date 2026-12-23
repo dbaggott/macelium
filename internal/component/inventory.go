@@ -27,7 +27,10 @@ type Entry struct {
 	Absent bool
 	// Partial is something absent that this Mac has some of, such as one of a
 	// tool's versions, which deleting its declaration would lose.
-	Partial   bool
+	Partial bool
+	// Recorded is something absent that its package manager still counts as
+	// installed, which is uninstalled once nothing declares it.
+	Recorded  bool
 	Exception *Exception
 	// Drifted is an entry that the tool comparing it says is not as declared,
 	// whatever the values show.
@@ -394,12 +397,13 @@ func (d Decision) Removes() bool {
 	return d.Outcome.Mac == MacFollow && !d.declared() && d.Compared.OnMac() && !d.Compared.Mac.Dependency
 }
 
-// Restores reports whether d changes what this Mac has, rather than only the
-// state repo and this Mac's records.
+// Restores reports whether d changes what this Mac has, its package managers'
+// records included, rather than only the state repo and this Mac's records.
 func (d Decision) Restores() bool {
 	switch d.Outcome.Mac {
 	case MacFollow:
-		return (d.Outcome.Repo == RepoAsIs || d.Outcome.Repo == RepoTied) && d.Compared.Repo != nil || d.Removes()
+		return (d.Outcome.Repo == RepoAsIs || d.Outcome.Repo == RepoTied) && d.Compared.Repo != nil || d.Removes() ||
+			d.Drops() && d.Compared.Mac != nil && d.Compared.Mac.Recorded
 	case MacRecorded:
 		return true
 	}
