@@ -47,6 +47,10 @@ archives:
       - src: ".chezmoi/{{ .Os }}_{{ .Arch }}/*"
         strip_parent: true
 
+# A release's version, as install.sh and the self-upgrade take no other.
+snapshot:
+  version_template: "{{ incpatch .Version }}"
+
 checksum:
   name_template: checksums.txt
 

@@ -56,6 +56,7 @@ echo "macelium-$1 \$* tty=\$tty skip=\${MACELIUM_SKIP_SELF_UPGRADE:-} from=\${MA
 [[ -z \${RUN_HARNESS:-} ]] || exec "$harness" "\$@"
 exit "\${STUB_MACELIUM_STATUS:-0}"
 STUB
+  # shellcheck disable=SC2016 # the stub's own
   printf '#!/bin/bash\necho "chezmoi-%s $*" >>"$STUB_LOG"\n' "$1" >"$files/chezmoi"
   chmod +x "$files/macelium" "$files/chezmoi"
   echo ours >"$files/LICENSE"

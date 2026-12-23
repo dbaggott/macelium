@@ -349,6 +349,7 @@ test_linux_flow_without_gh_what_needs_it_says_how_to_get_it() {
 test_macos_flow_a_github_ssh_url_still_signs_in_with_gh() {
   github_over_ssh
   export MACELIUM_HARNESS_PLATFORM=darwin
+  # shellcheck disable=SC2016 # the stub's own
   printf '#!/bin/bash\necho "gh $*" >>"$STUB_LOG"\nexit 1\n' >"$sandbox/bin/gh"
   chmod +x "$sandbox/bin/gh"
   run_tty -- "$tool" setup "$ssh_url" "$clone"
