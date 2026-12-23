@@ -52,6 +52,8 @@ func (g *GitHub) SameLogin(a, b string) bool { return strings.EqualFold(a, b) }
 
 func (g *GitHub) SignUpURL() string { return "https://" + gitHubHost + "/signup" }
 
+func (g *GitHub) HasCLI() bool { return run.Lookable("gh") }
+
 func (g *GitHub) SignedIn() bool {
 	_, status := run.Capture(nil, "gh", "auth", "status", "--hostname", gitHubHost)
 	return status == 0

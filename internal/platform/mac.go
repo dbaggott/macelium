@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/apps"
 	"github.com/dbaggott/macelium/internal/component/brew"
@@ -41,8 +42,9 @@ var mac = &Platform{
 		}
 		return "Homebrew is not installed: see https://brew.sh"
 	},
-	Chezmoi:         "chezmoi",
+	Chezmoi:         func() string { return chezmoi.Name },
 	GetChezmoi:      "brew install chezmoi",
+	Upgrade:         "brew upgrade macelium",
 	ConnectNote:     fileVaultNote,
 	StartDriftCheck: startBrewService,
 	StopChecks:      ", or `brew services stop macelium` to stop these checks",

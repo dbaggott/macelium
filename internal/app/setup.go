@@ -54,8 +54,9 @@ func parseGitURL(u string) (host, path string, ok bool) {
 	return host, path, path != "" && !strings.ContainsAny(path, " \t\n\r\v\f")
 }
 
-// stateRepo is the state repo setup works with: its host, the forge there,
-// nil for plain git, its path there, the URL to clone, and how to name it.
+// stateRepo is the state repo setup works with: its host, the forge it is read
+// and signed in to through, nil for plain git, its path there, the URL to clone,
+// and how to name it.
 type stateRepo struct {
 	host     string
 	forge    forge.Forge
@@ -76,11 +77,16 @@ func parseStateRepo(arg string) (stateRepo, bool) {
 		return r, false
 	}
 	r.name = r.url
-	if r.forge != nil {
-		r.name = r.repoPath
-		return r, r.forge.ValidPath(r.repoPath)
+	if r.forge == nil {
+		return r, true
 	}
-	return r, true
+	ok := r.forge.ValidPath(r.repoPath)
+	if platform.Current().SSHIsPlainGit && !overHTTPS(r.url) {
+		r.forge = nil
+	} else {
+		r.name = r.repoPath
+	}
+	return r, ok
 }
 
 // NamesStateRepo reports whether setup takes arg as its state repo.
@@ -96,8 +102,8 @@ func (r stateRepo) names(remote string) bool {
 	if !ok {
 		return false
 	}
-	if r.forge != nil {
-		return forge.ForHost(host) == r.forge && r.forge.SameRepo(path, r.repoPath)
+	if f := forge.ForHost(r.host); f != nil {
+		return forge.ForHost(host) == f && f.SameRepo(path, r.repoPath)
 	}
 	return host == r.host && path == r.repoPath
 }
@@ -429,6 +435,10 @@ func (u *setup) terminal() forge.Terminal { return forge.Terminal{Out: u.Out, Er
 func (u *setup) signIn(another bool) bool {
 	if u.signedIn && !another {
 		return true
+	}
+	if platform.Current().SSHIsPlainGit && !u.forge.HasCLI() {
+		u.refuse("needs gh to sign in to GitHub: see https://cli.github.com. Or give setup the state repo's SSH URL.")
+		return false
 	}
 	if !another && !u.forge.SignedIn() {
 		u.ui().Step("Signing in to GitHub")

@@ -50,6 +50,8 @@ type Run struct {
 	// noSelfUpgrade is set when the run offers no newer macelium: it is the
 	// upgraded macelium's run, or its command offers none.
 	noSelfUpgrade bool
+	// upgrader is the platform's, once selfUpgrader has made it.
+	upgrader component.SelfUpgrader
 	// selfCheck is the run's check for a newer macelium, once made.
 	selfCheck *selfCheck
 	// atExit is how the run ends when the operator exits at the

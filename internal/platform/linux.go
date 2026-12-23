@@ -7,18 +7,22 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/component/driftcheck"
 	"github.com/dbaggott/macelium/internal/component/repo"
+	"github.com/dbaggott/macelium/internal/release"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/shellenv"
 )
 
-// Where macelium and its logs are, from the home folder.
+// Where macelium, a link to the current one of its versions, those versions, and
+// its logs are, from the home folder. install.sh has the first two too.
 const (
-	linuxCommand = ".local/bin/macelium"
-	linuxLogs    = ".local/state/macelium/logs"
+	linuxCommand  = ".local/bin/macelium"
+	linuxVersions = ".local/lib/macelium"
+	linuxLogs     = ".local/state/macelium/logs"
 )
 
 var linuxGuardPath = "~/" + filepath.Dir(linuxCommand)
@@ -29,6 +33,7 @@ var linux = &Platform{
 	OS:            dotfiles.Linux,
 	Machine:       "machine",
 	SignInPerRepo: true,
+	SSHIsPlainGit: true,
 	Components: []func() component.Component{
 		dotfiles.New,
 		repo.New,
@@ -39,9 +44,16 @@ var linux = &Platform{
 		},
 	},
 
-	Unmet:       func() string { return "" },
-	Chezmoi:     "chezmoi",
-	GetChezmoi:  "see https://www.chezmoi.io/install/",
+	Unmet:      func() string { return "" },
+	Chezmoi:    bundledChezmoi,
+	GetChezmoi: "see https://www.chezmoi.io/install/",
+	SelfUpgrader: func(home, version string) component.SelfUpgrader {
+		return release.NewUpgrader(release.Places{
+			Versions: filepath.Join(home, linuxVersions),
+			Link:     filepath.Join(home, linuxCommand),
+		}, version)
+	},
+	Upgrade:     "curl -fsSL " + release.URL + "/latest/download/install.sh | bash",
 	ConnectNote: func() ([]string, string) { return nil, "" },
 	// Its component installs it, on the go-ahead.
 	StartDriftCheck: func(component.Executor, *component.Env) (bool, error) { return false, nil },
@@ -61,6 +73,19 @@ var linux = &Platform{
 	OpenBrowser:         openWithXDG,
 	OwnFiles:            driftcheck.OwnFiles(),
 	CreatesStartupFiles: true,
+}
+
+// bundledChezmoi returns the chezmoi that is beside macelium's binary in a
+// release, or, for a build with none, the one on PATH.
+func bundledChezmoi() string {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if beside := filepath.Join(filepath.Dir(exe), chezmoi.Name); err == nil && run.Lookable(beside) {
+		return beside
+	}
+	return chezmoi.Name
 }
 
 // shellMessage announces drift as a line that new shells print, which can't be

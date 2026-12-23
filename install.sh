@@ -1,7 +1,8 @@
 #!/bin/bash
-# Installs Homebrew, when it is missing, and macelium, or upgrades it, then
-# hands over to macelium setup, which finds or creates the state repo and
-# sets the machine up from it:
+# Installs macelium, or upgrades it, then hands over to macelium setup, which
+# finds or creates the state repo and sets the machine up from it. On a Mac it
+# installs through Homebrew, which it installs when it is missing. On Linux it
+# installs for this user alone, with no root:
 #   curl -fsSL https://github.com/dbaggott/macelium/releases/latest/download/install.sh | bash
 # or, naming the state repo:
 #   curl -fsSL https://github.com/dbaggott/macelium/releases/latest/download/install.sh | bash -s <owner>/<repo>|<git URL> [<path>]
@@ -9,7 +10,7 @@
 # Bash reads this script from the pipe as it runs it, so the whole of it is
 # one function, called on the last line, and every step that can prompt
 # reads /dev/tty, since stdin is the pipe. Written for the bash macOS ships,
-# 3.2.
+# 3.2, and on Linux for BusyBox's commands too.
 
 install_macelium() {
   set -uo pipefail
@@ -191,7 +192,108 @@ install_macelium() {
     fi
   }
 
-  has_terminal && install_tools || return 1
+  # Whether the release in the folder is of the version, and runs here.
+  runs_here() {
+    [[ $("$1/macelium" --version 2>&1) == "macelium $2" ]] && "$1/chezmoi" --version >/dev/null 2>&1
+  }
+
+  # Downloads the version's archive for the architecture, checks it, and puts
+  # it whole in its folder among the versions.
+  unpack_release() {
+    local version=$1 arch=$2 versions=$3 archive=macelium_linux_$2.tar.gz url=$releases/download/v$1 want got
+    mkdir -p "$versions" && staging=$(mktemp -d "$versions/.new.XXXXXX") || return 1
+    trap 'rm -rf "$staging"' EXIT
+    if ! with_spinner "Downloading macelium $version" \
+      curl -fsSL --fail-early -o "$staging/checksums.txt" "$url/checksums.txt" -o "$staging/$archive" "$url/$archive"; then
+      echo "install.sh: stopped: downloading macelium $version failed" >&2
+      return 1
+    fi
+    want=$(awk -v name="$archive" '$2 == name { print $1 }' "$staging/checksums.txt")
+    got=$(sha256sum "$staging/$archive")
+    if [[ -z $want || ${got%% *} != "$want" ]]; then
+      echo "install.sh: stopped: the download doesn't match the release's checksums" >&2
+      return 1
+    fi
+    # -o, so that root's files are root's, not the archive's owner's.
+    if ! { mkdir "$staging/$version" && tar -xozf "$staging/$archive" -C "$staging/$version"; }; then
+      echo "install.sh: stopped: unpacking macelium $version failed" >&2
+      return 1
+    fi
+    if ! runs_here "$staging/$version" "$version"; then
+      echo "install.sh: stopped: macelium $version doesn't run here" >&2
+      return 1
+    fi
+    # What is there, if anything, doesn't run.
+    rm -rf "${versions:?}/$version" && mv "$staging/$version" "$versions/$version" || return 1
+    rm -rf "$staging"
+  }
+
+  # Installs macelium, or upgrades it, in ~/.local, laid out as macelium's own
+  # upgrade lays it out (internal/release): a folder for each version, holding
+  # macelium and the chezmoi it runs, and a link to the current one's macelium,
+  # which one rename replaces, so that whatever fails leaves the version there
+  # was. Then hands over to its setup.
+  install_on_linux() {
+    local releases=https://github.com/dbaggott/macelium/releases
+    local versions=$HOME/.local/lib/macelium bin=$HOME/.local/bin
+    local link=$bin/macelium arch version before='' old
+    if ! command -v git >/dev/null; then
+      echo "install.sh: needs git. Install it with your package manager, such as sudo apt install git, then run install.sh again" >&2
+      return 1
+    fi
+    arch=$(uname -m)
+    case $arch in
+      x86_64 | amd64) arch=amd64 ;;
+      aarch64 | arm64) arch=arm64 ;;
+      *)
+        echo "install.sh: stopped: macelium has no build for Linux on $arch, only on x86_64 and arm64" >&2
+        return 1
+        ;;
+    esac
+    # GitHub redirects to the latest release's tag.
+    version=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$releases/latest")
+    version=${version##*/tag/v}
+    if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      echo "install.sh: stopped: couldn't find macelium's latest release" >&2
+      return 1
+    fi
+
+    [[ ! -x $link ]] || before=$("$link" --version 2>/dev/null)
+    before=${before#macelium }
+    if [[ $before == "$version" && $(readlink "$link") == "$versions/$version/macelium" ]] && runs_here "$versions/$version" "$version"; then
+      finished "macelium: already installed, the latest version ($version)"
+    else
+      # It is there when only the link failed last time.
+      runs_here "$versions/$version" "$version" || unpack_release "$version" "$arch" "$versions" || return 1
+      # mv moves it into a folder of the link's name, so where it went is checked.
+      if ! { mkdir -p "$bin" && ln -s "$versions/$version/macelium" "$link.new.$$" && mv -f "$link.new.$$" "$link" &&
+        [[ $(readlink "$link") == "$versions/$version/macelium" ]]; }; then
+        rm -f "$link.new.$$"
+        echo "install.sh: stopped: linking $link to macelium $version failed" >&2
+        return 1
+      fi
+      # All but this version and the one it replaces, which can be running.
+      for old in "$versions"/* "$versions"/.new.*; do
+        [[ $old == "$versions/$version" || $old == "$versions/$before" ]] || rm -rf "$old"
+      done
+      if [[ -z $before || $before == "$version" ]]; then
+        finished "macelium: installed, version $version"
+      else
+        finished "macelium: upgraded from $before to $version"
+      fi
+    fi
+    [[ :$PATH: == *:"$bin":* ]] || echo "Add ~/.local/bin to your PATH to run macelium."
+    # It is the latest.
+    MACELIUM_SKIP_SELF_UPGRADE=1 exec "$link" setup "$@" </dev/tty
+  }
+
+  has_terminal || return 1
+  if [[ $(uname -s) == Linux ]]; then
+    install_on_linux "$@"
+    return
+  fi
+
+  install_tools || return 1
   # A tap whose formula is not yet the release this script came from, or
   # that brew did not refresh, can install a macelium from before setup.
   if ! macelium help setup >/dev/null 2>&1; then
