@@ -1,1 +1,0 @@
-- `diff` and `resolve` notice an app that Homebrew installed and you dragged to the Trash. `resolve` offers to install it again, ignore it on this Mac, or remove it from your `Brewfile` or `Brewfile.local`, which also clears Homebrew's record of it. An app on a drive that isn't connected is not reported.
