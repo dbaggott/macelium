@@ -7,11 +7,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/machine"
 	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/schedule"
 	"github.com/dbaggott/macelium/internal/wording"
 )
 
@@ -127,6 +130,43 @@ func (r *Run) printDiff() {
 	}
 }
 
+// finding returns what the run found, as it is announced, at now, the run's end.
+func (r *Run) finding(now time.Time) platform.Finding {
+	f := platform.Finding{Unsettled: r.differences != nil && r.fetchFailureSilenced(), StateDir: r.stateDir()}
+	f.Title, f.Message = r.notification()
+	f.Line = r.shellLine(f.Title, f.Message)
+	if f.Unsettled {
+		// The check is left due.
+		f.Overdue = now.Add(schedule.Soon)
+	} else {
+		f.Overdue = r.checkSchedule().Overdue(now)
+	}
+	return f
+}
+
+// shellLine returns a notification as the one line a new shell prints. Only
+// drift's title says something its message doesn't.
+func (r *Run) shellLine(title, message string) string {
+	line := message
+	switch {
+	case title == "":
+		return ""
+	case title == cannotFindRepo:
+		line = "can't find the state repo. " + message
+	case r.differences != nil && r.diffStatus() == 2:
+		line = title + ". " + message + "."
+	case r.differences != nil && !r.onlyFetchFailed():
+		// A new terminal names the files without a section to put them under.
+		line = strings.Replace(message, sectionTitle("dotfiles"), "Dotfiles", 1)
+	}
+	first, size := utf8.DecodeRuneInString(line)
+	return "macelium: " + string(unicode.ToLower(first)) + strings.ReplaceAll(line[size:], "\n", " ")
+}
+
+// cannotFindRepo is the title of the notification that the state repo's
+// checkout is gone.
+const cannotFindRepo = "Macelium can't find its state repo"
+
 // notification returns the notification the scheduled check posts for what
 // it found, with the title "" for none.
 func (r *Run) notification() (title, message string) {
@@ -145,7 +185,7 @@ func (r *Run) notification() (title, message string) {
 	case r.neverSetUp():
 		return notSetUp, wording.Fill("No state repo on this {machine}. Run `macelium setup`") + platform.Current().StopChecks + "."
 	case r.repo == "" && r.lookupCause == checkoutGone:
-		return "Macelium can't find its state repo", "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
+		return cannotFindRepo, "It may have been moved or deleted. Run `macelium setup` to see how to fix it."
 	case r.repo == "":
 		return checkFailed, "Couldn't look up the state repo. Run `macelium diff` to see why."
 	case r.fetchFailureSilenced():
@@ -213,19 +253,12 @@ func (s *Session) couldNotCheck() string {
 	return "Couldn't check " + strings.Join(titles, ", ") + "."
 }
 
-// printLogLine posts the run's notification, if it has one, or clears the
-// notifications already posted when the run found nothing, and prints the
+// printLogLine announces what the run found, and prints the
 // scheduled check's one line: the result of each check, or of this Mac's
 // contract, the manifest or the checkout alone when PreFlight stopped on it,
 // before any check, then the warnings.
 func (r *Run) printLogLine() {
-	notified, notifyDetail := "no", ""
-	switch title, message := r.notification(); {
-	case title != "":
-		notified, notifyDetail = platform.Current().Drift.Announce(title, message)
-	case r.diffStatus() == 0:
-		notifyDetail = platform.Current().Drift.Clear()
-	}
+	notified, notifyDetail := platform.Current().Drift.Announce(r.finding(time.Now()))
 	line, errors := timestamp(), ""
 	switch {
 	case r.machineRefusal != nil:
@@ -356,6 +389,7 @@ func (r *Run) finishDiff() int {
 		unexplained(r.Sub)
 	}
 	r.printDiff()
+	r.updateAnnounced(false)
 	return r.diffStatus()
 }
 

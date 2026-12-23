@@ -6,6 +6,7 @@ package platform
 
 import (
 	"runtime"
+	"time"
 
 	"github.com/dbaggott/macelium/internal/chezmoi"
 	"github.com/dbaggott/macelium/internal/component"
@@ -69,22 +70,46 @@ type Platform struct {
 	// IgnoreCase is whether two paths that differ only in letter case name one
 	// file.
 	IgnoreCase bool
+	// OwnFiles are the files, from the home folder, that macelium writes whole in
+	// other programs' folders.
+	OwnFiles []string
+	// CreatesStartupFiles is whether macelium creates a shell's startup file to
+	// load its .local file, so that one that does only that counts as not there.
+	CreatesStartupFiles bool
 }
 
 // Announcer tells the user, who isn't watching, what the scheduled check found.
 type Announcer interface {
-	// Announce returns the log line's notified= value, and what failed, on one
-	// line, or "".
-	Announce(title, message string) (notified, failure string)
-	// Clear takes back what was announced, which a check that finds nothing has
-	// made stale. It returns what failed, on one line, or "".
-	Clear() (failure string)
+	// Announce tells of f, which a scheduled check found, or takes back what was
+	// announced when nothing differs. It returns the log line's notified= value,
+	// and what failed, on one line, or "".
+	Announce(f Finding) (notified, failure string)
+	// Update brings what was announced in line with what a run someone watched
+	// found, which found works out, known being false when the run never did.
+	// inLine is whether the run ended with nothing left to say. It returns a
+	// warning of what failed, or "".
+	Update(inLine bool, found func() (f Finding, known bool)) (warning string)
 	// OffNote returns the note that the user has turned announcements off, or "".
 	OffNote() string
 	// Ask has the OS ask whether to allow announcements, when it never has,
 	// without waiting for the answer. It returns a note to show, OffNote's when
 	// they are off, or a warning that it couldn't ask.
 	Ask() (note, warning string)
+}
+
+// Finding is what a run found of how the machine differs from the state repo,
+// for a user who isn't watching.
+type Finding struct {
+	// Title and Message say it as a notification does, and Line on one line of a
+	// terminal. All are "" when nothing differs.
+	Title, Message, Line string
+	// Unsettled is a run that couldn't tell, for a reason not worth saying yet,
+	// so what was announced stands.
+	Unsettled bool
+	// Overdue is when the next check is overdue.
+	Overdue time.Time
+	// StateDir is the folder of macelium's state.
+	StateDir string
 }
 
 var current *Platform
@@ -105,6 +130,7 @@ func Use(goos string) {
 	wording.SetMachine(current.Machine)
 	paths.SetIgnoreCase(current.IgnoreCase)
 	dotfiles.SetOS(current.OS)
+	dotfiles.SetLoadersAreAbsent(current.CreatesStartupFiles)
 	forge.SetSignInPerRepo(current.SignInPerRepo)
 	chezmoi.SetCommand(current.Chezmoi)
 	staterepo.ComputerName = current.ComputerName

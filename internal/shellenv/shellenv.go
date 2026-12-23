@@ -13,6 +13,7 @@ import (
 	"os/user"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/dbaggott/macelium/internal/run"
@@ -32,7 +33,7 @@ var processOnly = []string{"SHLVL", "_", "PWD", "OLDPWD"}
 // environment. accountShell returns the shell the system has for a user, for
 // a process with no $SHELL.
 func Read(accountShell func(username string) (string, error)) ([]string, error) {
-	shell, err := loginShell(accountShell)
+	shell, err := LoginShell(accountShell)
 	if err != nil {
 		return nil, err
 	}
@@ -57,6 +58,9 @@ func Read(accountShell func(username string) (string, error)) ([]string, error) 
 	defer errs.Close()
 	status, timedOut := run.Bounded(Timeout, func(cmd *exec.Cmd) {
 		cmd.Stdout, cmd.Stderr = out, errs
+		// Away from any terminal: an interactive shell in the background of one
+		// stops until it is brought to the front.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	}, shell, "-l", "-i", "-c", "printf %s "+marker+"; /usr/bin/env -0; printf %s "+marker)
 	switch {
 	case timedOut:
@@ -115,8 +119,9 @@ func Replace(env []string) {
 	}
 }
 
-// loginShell returns $SHELL, else the account's shell.
-func loginShell(accountShell func(username string) (string, error)) (string, error) {
+// LoginShell returns the user's login shell: $SHELL, else the one accountShell
+// returns, as Read takes it.
+func LoginShell(accountShell func(username string) (string, error)) (string, error) {
 	if shell := os.Getenv("SHELL"); shell != "" {
 		return shell, nil
 	}

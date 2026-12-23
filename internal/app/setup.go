@@ -1207,11 +1207,9 @@ func (u *setup) takeCheckout() {
 // far as a checkout and exits 0 ends by asking to allow notifications.
 func (u *setup) finish() int {
 	status := u.endHistory(u.ending())
-	if status == 0 {
-		u.clearNotifications()
-		if u.checkout != nil {
-			u.askToNotify()
-		}
+	u.updateAnnounced(status == 0)
+	if status == 0 && u.checkout != nil {
+		u.askToNotify()
 	}
 	return status
 }

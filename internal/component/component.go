@@ -149,6 +149,9 @@ type Item struct {
 	// FollowLabel and SkipLabel are the item's own words for giving this Mac
 	// the declared version and for skipping it, or "".
 	FollowLabel, SkipLabel string
+	// ShareLabel is the item's own words for saving this Mac's version in the
+	// state repo, or "".
+	ShareLabel string
 	// LinkedFolder is a symlink to a folder, which resolve asks about before
 	// anything under it, and In is the Target of the innermost such item that
 	// this item's Target is under, or "" (MarkIn).
@@ -434,7 +437,7 @@ func Indent(s string) string {
 // have this Mac follow the state repo, removing an item the repo does not have
 // (Decision.Removes), or go back to its recorded version, and runs jobs and
 // the upgrades decided to run. It changes nothing those decisions do not
-// call for. resolve runs each restorer in registry order, after writing
+// call for, but for macelium's own files on this Mac. resolve runs each restorer in registry order, after writing
 // this Mac's files. A restore goes on past what fails,
 // recording each failure and what it did not run for one, or returning an
 // error for resolve to record.

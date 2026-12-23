@@ -82,3 +82,17 @@ func (s Schedule) Due(last, now time.Time) bool {
 	}
 	return recent.After(last)
 }
+
+// Soon is the least time after a check that the next is overdue.
+const Soon = 2 * time.Hour
+
+// Overdue returns when, after a check that ended at ended, the next is overdue:
+// two of the schedule's periods later, by when what runs the checks has missed
+// one.
+func (s Schedule) Overdue(ended time.Time) time.Time {
+	period := 24 * time.Hour
+	if !s.daily {
+		period = time.Duration(s.hours) * time.Hour
+	}
+	return ended.Add(max(2*period, Soon))
+}

@@ -43,6 +43,8 @@ var sectionNames = map[string]struct{ title, one, many string }{
 	"macos":    {"macOS settings", "macOS setting", "macOS settings"},
 	"apps":     {"Apps", "app item", "app items"},
 	"guard":    {"Guard hooks", "guard hook", "guard hooks"},
+
+	"driftcheck": {"Drift check", "drift check item", "drift check items"},
 }
 
 func sectionTitle(component string) string {
@@ -109,17 +111,32 @@ func (s *Session) upgradeItems() []component.Item {
 	return items
 }
 
+// stays reports whether a silent item is one that installing can't change, so
+// that it is listed and never decided.
+func stays(item component.Item) bool {
+	return item.Compared != nil && !item.Compared.Allows(reconcile.Follow.Repo, reconcile.Follow.Mac)
+}
+
+func differs(n int) string {
+	if n == 1 {
+		return " differs"
+	}
+	return " differ"
+}
+
 // overview returns resolve's one line of what differs: each section's count,
 // the silent installs, the jobs and the upgrades, then each Summarizer's
 // sentence.
 func (s *Session) overview(secs []section, jobs, silent []component.Item, upgrades int) string {
 	var parts []string
 	for _, sec := range secs {
-		verb := " differ"
-		if len(sec.items) == 1 {
-			verb = " differs"
-		}
-		parts = append(parts, itemsPhrase(sec.component, len(sec.items))+verb)
+		parts = append(parts, itemsPhrase(sec.component, len(sec.items))+differs(len(sec.items)))
+	}
+	stuck := slices.DeleteFunc(slices.Clone(silent), func(item component.Item) bool { return !stays(item) })
+	silent = slices.DeleteFunc(slices.Clone(silent), stays)
+	// What fixes one is its component's own question, when it has one.
+	if len(stuck) > 0 && !slices.ContainsFunc(secs, func(sec section) bool { return sec.component == stuck[0].Component }) {
+		parts = append(parts, itemsPhrase(stuck[0].Component, len(stuck))+differs(len(stuck)))
 	}
 	installs := map[string]int{}
 	var order []string
@@ -622,13 +639,13 @@ func (r *Run) printSection(sec section) {
 }
 
 // printSectionHead prints a section's rule, and how many of its items need no
-// decision, by how this Mac treats them. The guard hooks, which are no shared
-// state, have no counts.
+// decision, by how this Mac treats them. The guard hooks and the drift check,
+// which are no shared state, have no counts.
 func (s *Session) printSectionHead(sec section) {
 	s.ui().Rule(sectionTitle(sec.component))
 	counts := map[component.Treatment]int{}
 	for _, c := range s.components {
-		if c.Name() != sec.component || c.Name() == "guard" {
+		if c.Name() != sec.component || c.Name() == "guard" || c.Name() == "driftcheck" {
 			continue
 		}
 		for _, check := range c.Checks() {
@@ -765,10 +782,20 @@ func (r *Run) printJobs(jobs []component.Item) {
 }
 
 // printSilent prints the silent items, which resolve installs without
-// asking, under a rule of their own, in a section's row style.
+// asking, under a rule of their own, in a section's row style: the guard hooks,
+// then each other component's under its section's title.
 func (r *Run) printSilent(silent []component.Item) {
 	r.ui().Rule(fmt.Sprintf("Installed without asking (%d)", len(silent)))
-	r.printNumbered(silent, r.listLine)
+	for _, c := range r.components {
+		items := slices.DeleteFunc(slices.Clone(silent), func(item component.Item) bool { return item.Component != c.Name() })
+		if len(items) == 0 {
+			continue
+		}
+		if c.Name() != "guard" {
+			r.println("\n" + r.ui().Strong(sectionTitle(c.Name())))
+		}
+		r.printNumbered(items, r.listLine)
+	}
 }
 
 // choice is a choice labelled label under key, in the color of the side it

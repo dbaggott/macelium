@@ -8,14 +8,16 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
+	"github.com/dbaggott/macelium/internal/component/driftcheck"
 	"github.com/dbaggott/macelium/internal/component/repo"
 	"github.com/dbaggott/macelium/internal/run"
+	"github.com/dbaggott/macelium/internal/shellenv"
 )
 
 const linuxGuardPath = "~/.local/bin"
 
-// linux manages dotfiles, the state repo and its guard hooks, and leaves the
-// state repo's other parts alone.
+// linux manages dotfiles, the state repo and its guard hooks, and the drift
+// check, and leaves the state repo's other parts alone.
 var linux = &Platform{
 	OS:            dotfiles.Linux,
 	Machine:       "machine",
@@ -24,14 +26,18 @@ var linux = &Platform{
 		dotfiles.New,
 		repo.New,
 		guardHooks(linuxGuardPath),
+		func() component.Component {
+			return driftcheck.New(func() (string, error) { return shellenv.LoginShell(linuxAccountShell) })
+		},
 	},
 
 	Unmet:           func() string { return "" },
 	Chezmoi:         "chezmoi",
 	GetChezmoi:      "see https://www.chezmoi.io/install/",
 	ConnectNote:     func() ([]string, string) { return nil, "" },
+	// Its component installs it, on the go-ahead.
 	StartDriftCheck: func(component.Executor, *component.Env) (bool, error) { return false, nil },
-	Drift:           silent{},
+	Drift:           shellMessage{},
 	ManualSteps: func(*component.Env) []string {
 		// The shell that ran setup started before chezmoi wrote its config.
 		return []string{"Run `exec $SHELL -l`, so this shell reads its new config."}
@@ -39,21 +45,57 @@ var linux = &Platform{
 
 	Logs:         ".local/state/macelium/logs",
 	GuardPath:    linuxGuardPath,
-	AccountShell: func(username string) (string, error) { return passwdShell("/etc/passwd", username) },
+	AccountShell: linuxAccountShell,
 	ComputerName: func() string {
 		name, _ := os.Hostname()
 		return name
 	},
-	OpenBrowser: openWithXDG,
+	OpenBrowser:         openWithXDG,
+	OwnFiles:            driftcheck.OwnFiles(),
+	CreatesStartupFiles: true,
 }
 
-// silent announces nothing.
-type silent struct{}
+// shellMessage announces drift as a line that new shells print, which can't be
+// turned off.
+type shellMessage struct{}
 
-func (silent) Announce(string, string) (notified, failure string) { return "off", "" }
-func (silent) Clear() (failure string)                            { return "" }
-func (silent) OffNote() string                                    { return "" }
-func (silent) Ask() (note, warning string)                        { return "", "" }
+func (shellMessage) Announce(f Finding) (notified, failure string) {
+	if failure = writeMessage(f); failure != "" {
+		return "failed", failure
+	}
+	if f.Line == "" {
+		return "no", ""
+	}
+	return "shell", ""
+}
+
+func (shellMessage) Update(_ bool, found func() (Finding, bool)) (warning string) {
+	f, known := found()
+	if !known {
+		return ""
+	}
+	if failure := writeMessage(f); failure != "" {
+		return "Couldn't update what new shells say of drift: " + failure
+	}
+	return ""
+}
+
+func writeMessage(f Finding) (failure string) {
+	m := driftcheck.Message{Line: f.Line, Overdue: f.Overdue}
+	if f.Unsettled {
+		last, _ := driftcheck.ReadMessage(f.StateDir)
+		m.Line = last.Line
+	}
+	if err := m.Write(f.StateDir); err != nil {
+		return run.OneLine(err.Error())
+	}
+	return ""
+}
+
+func (shellMessage) OffNote() string             { return "" }
+func (shellMessage) Ask() (note, warning string) { return "", "" }
+
+func linuxAccountShell(username string) (string, error) { return passwdShell("/etc/passwd", username) }
 
 // passwdShell returns the user's shell as the passwd database has it: getent's
 // answer, which covers users from a directory such as LDAP, or else the line of
