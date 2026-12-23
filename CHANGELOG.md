@@ -20,6 +20,11 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.13.1 — 2026-12-23
+
+* On Linux, macelium no longer leaves out the settings of AeroSpace, JankyBorders, Karabiner-Elements, skhd and yabai by itself. The one thing it takes to be for macOS only is `~/Library`. To leave another file off Linux, choose **Keep for macOS only** in `resolve`, or run `macelium config catalog os <path> macos`.
+* `docs/state-repo.md` says how to keep one copy of a file that an app reads from a different folder on macOS and on Linux, such as VS Code's settings.
+
 ## 3.13.0 — 2026-12-23
 
 - Say that a file or script is for macOS or Linux only, for all your machines:
