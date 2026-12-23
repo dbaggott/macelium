@@ -3,9 +3,9 @@ version: 2
 # Builds the binaries, and Macelium.app, which needs a Mac, and publishes the
 # GitHub Release, with install.sh attached. The macOS archives are the Homebrew
 # formula's. A Linux one is what install.sh and macelium's self-upgrade
-# (internal/release) install: macelium with the chezmoi it runs. The Homebrew formula is release.yml's: it carries a
-# service, which goreleaser's formulas are deprecated in favor of casks for,
-# and a cask cannot.
+# (internal/release) install: macelium with the chezmoi it runs. The Homebrew
+# formula is release.yml's: it carries a service, which goreleaser's formulas
+# are deprecated in favor of casks for, and a cask cannot.
 
 before:
   hooks:

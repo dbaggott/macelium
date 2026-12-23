@@ -334,6 +334,16 @@ test_linux_flow_without_gh_an_empty_github_repo_is_created_over_ssh() {
   assert_no_https_nor_gh
 }
 
+test_linux_flow_a_public_github_repo_named_over_ssh_is_said_to_be_public() {
+  github_over_ssh
+  rm -rf "$sandbox/state.git" "$state"
+  git init -q --bare "$sandbox/state.git"
+  # HTTPS reads it with no sign-in.
+  git config --global url."file://$sandbox/state.git".insteadOf https://github.com/me/macelium-state
+  run_tty "$clone" '' '' -- "$tool" setup "$ssh_url" "$clone"
+  assert_order "$out" "$ssh_url is public: anyone can read it" "$ssh_url is ready."
+}
+
 test_linux_flow_without_gh_what_needs_it_says_how_to_get_it() {
   github_over_ssh
   local needs="needs gh to sign in to GitHub: see https://cli.github.com. Or give setup the state repo's SSH URL."

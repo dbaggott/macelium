@@ -479,7 +479,8 @@ func runStdout(name string, args ...string) (string, int) {
 // no refs) or missing, and public when git reads it without a sign-in. On a
 // forge it reads anonymously, then, unless anonymous, signs in and asks the
 // forge; elsewhere it reads with git, and a repo git can't read stops the
-// run.
+// run. One read with git alone that is on a forge all the same is public when
+// an anonymous read there works too.
 func (u *setup) findRepo(anonymous bool) bool {
 	u.found, u.public = "missing", false
 	if u.forge != nil {
@@ -532,6 +533,9 @@ func (u *setup) findRepo(anonymous bool) bool {
 	u.found = "refs"
 	if refs == "" {
 		u.found = "empty"
+	}
+	if f := forge.ForHost(u.host); f != nil {
+		_, u.public = f.ReadRefs(u.repoPath, true)
 	}
 	return true
 }
@@ -726,10 +730,10 @@ func hasCommit(path string) bool {
 // visibility returns the state repo's, as staterepo.Review has it.
 func (u *setup) visibility() string {
 	switch {
-	case u.forge == nil:
-		return ""
 	case u.public:
 		return "PUBLIC"
+	case u.forge == nil:
+		return ""
 	}
 	return "PRIVATE"
 }

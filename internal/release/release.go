@@ -18,7 +18,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -241,8 +240,14 @@ func download(version string) ([]byte, error) {
 	return nil, errors.New("the download doesn't match the release's checksums")
 }
 
-// extract writes the files of a .tar.gz, which has no folders, to folder.
+// extract writes the files of a .tar.gz, which has no folders, to folder, and
+// nothing outside it, whatever their names.
 func extract(archive []byte, folder string) error {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
 	unzipped, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		return err
@@ -256,17 +261,17 @@ func extract(archive []byte, folder string) error {
 		if err != nil {
 			return err
 		}
-		if h.Typeflag != tar.TypeReg || h.Name != path.Base(h.Name) || h.Name == ".." {
-			return fmt.Errorf("it holds %s, which is not a file of a release", h.Name)
+		if h.Typeflag != tar.TypeReg {
+			return fmt.Errorf("it holds %s, which is not a file", h.Name)
 		}
-		if err := write(filepath.Join(folder, h.Name), h.FileInfo().Mode().Perm(), files); err != nil {
+		if err := write(root, h.Name, h.FileInfo().Mode().Perm(), files); err != nil {
 			return err
 		}
 	}
 }
 
-func write(path string, mode os.FileMode, from io.Reader) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+func write(root *os.Root, name string, mode os.FileMode, from io.Reader) error {
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 	if err != nil {
 		return err
 	}

@@ -190,7 +190,7 @@ func TestAnUpgradeThatFailsLeavesTheMaceliumThatRuns(t *testing.T) {
 		}, "the download could not be unpacked"},
 		"a path out of the folder": {func(t *testing.T, p *published, _ Places) {
 			p.publish("2.0.0", archived(t, map[string]string{"../macelium": ""}))
-		}, "which is not a file of a release"},
+		}, "path escapes from parent"},
 		"a macelium that doesn't run": {func(t *testing.T, p *published, _ Places) {
 			files := contents("2.0.0")
 			files["macelium"] = script("exit 1")
