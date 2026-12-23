@@ -91,6 +91,9 @@ type Component struct {
 	takeOvers     map[string]takeOver
 	keptOut       map[string]keptOut
 	ownersUnknown string
+	// appGone are the casks Homebrew counts as installed whose apps are gone
+	// (trashed), by the key of their item.
+	appGone map[string]trashedCask
 	// changesApps are the paths of the apps installed by hand that Homebrew takes
 	// over for a cask, by the key of its item.
 	changesApps map[string][]string
@@ -175,6 +178,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.full = full
 	c.edits = map[string]optionEdit{}
 	c.takeOvers, c.keptOut = map[string]takeOver{}, map[string]keptOut{}
+	c.appGone = map[string]trashedCask{}
 	c.heldLate, c.changesApps = map[string]string{}, map[string][]string{}
 	c.ownersUnknown = ""
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
@@ -246,7 +250,7 @@ func (c *Component) Check(env *component.Env, full bool) {
 		return
 	}
 	brewfiles := l.String()
-	missing, why := c.findMissing(env, d, brewfiles)
+	missing, why := c.findMissing(env, d, brewfiles, c.trashed(inv))
 	c.cs.addMissing(missing)
 	if why == "" {
 		why = c.missingIgnored(missing)
@@ -451,7 +455,8 @@ func readDeclarations(env *component.Env, l *listing) (declarations, error) {
 }
 
 // findMissing returns what either Brewfile lists that the machine lacks, or
-// why it could not tell.
+// why it could not tell. trashed are the casks whose apps are gone, which are
+// reported as brew bundle check reports a missing one.
 // brew bundle check exits 1 both for an entry the machine does not meet
 // and for a Brewfile it cannot read, so the output tells them apart:
 // --verbose prints a line per unmet entry, whatever it lacks (not
@@ -463,12 +468,17 @@ func readDeclarations(env *component.Env, l *listing) (declarations, error) {
 // An entry whose formula is not installed is one item, the formula's: brew
 // bundle check also reports its service as not started, which installing the
 // formula starts, and which can't run without it.
-func (c *Component) findMissing(env *component.Env, d declarations, brewfiles string) (items []component.Item, why string) {
+func (c *Component) findMissing(env *component.Env, d declarations, brewfiles string, trashed []trashedCask) (items []component.Item, why string) {
 	out, status := bundle(brewfiles, "check", "--no-upgrade", "--verbose", "--file=-")
 	switch {
-	case status == 0:
-	case status == 1 && unmetEntry.MatchString(out):
+	case status == 0 && len(trashed) == 0:
+	case status == 0, status == 1 && unmetEntry.MatchString(out):
 		lines := strings.Split(out, "\n")
+		for _, t := range trashed {
+			e := entry{"Cask", t.name}
+			lines = append(lines, "→ "+e.String()+" needs to be installed.")
+			c.appGone[e.key()] = t
+		}
 		c.reported = bundleEntries(lines)
 		src := newSources(env)
 		absent := map[string]bool{}
@@ -542,6 +552,7 @@ func (c *Component) addMissing(env *component.Env, inv *inventory, d declaration
 			m.CannotFollow = copies.cannot
 			// This Mac has the app, though not from its cask.
 			m.ByHand, m.Absent, m.Stays = copies.byHand, !copies.byHand, true
+			_, m.Recorded = c.appGone[item.Key]
 			// What removing the entry leaves to ignore is the copy.
 			if copies.record.Key != "" {
 				m.Copy, m.Ignore = true, copies.record
@@ -1219,12 +1230,13 @@ func mentions(text string, e entryRef) bool {
 // pinned. A step that fails stops none of the rest but the install that needs
 // it, the pin of what failed to install, and, when anything did, those last
 // uninstalls, since what failed to install may be what replaces a package to
-// uninstall.
+// uninstall. A cask whose app is gone is reinstalled first, and uninstalled
+// with the rest when nothing lists it any more.
 func (c *Component) Restore(x component.Executor, env *component.Env, decisions []component.Decision) error {
 	// Those brew pin restores, and those to uninstall.
 	var items, removing []component.Item
 	for _, d := range decisions {
-		if d.Removes() {
+		if d.Drops() {
 			removing = append(removing, d.Item)
 		} else {
 			items = append(items, d.Item)
@@ -1233,15 +1245,20 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 			x.Warn(why)
 		}
 	}
+	reinstalled := c.reinstall(x, decisions)
 	installing, removing, blocked := c.replace(x, c.alone(x, decisions), removing)
 	failed, ok := c.install(x, env, installing)
-	failed, ok = append(failed, blocked...), ok && len(blocked) == 0
+	failed, ok = append(failed, blocked...), ok && reinstalled && len(blocked) == 0
 	if err := pin(x, env, items, failed); err != nil {
 		x.FailedStep("brew pin", err.Error())
 	}
 	if !ok {
 		for _, item := range removing {
-			x.NotRun("uninstall " + item.Summary)
+			what := item.Summary
+			if t, gone := c.appGone[item.Key]; gone {
+				what = entryRef{"cask", t.name}.label()
+			}
+			x.NotRun("uninstall " + what)
 		}
 		return nil
 	}
@@ -1253,7 +1270,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 			if !ok || word == "vscode" || (word == "tap") != taps {
 				continue
 			}
-			uninstall(x, item)
+			c.uninstall(x, item)
 		}
 	}
 	return nil
@@ -1261,7 +1278,10 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 
 // uninstall uninstalls the formula or cask, or untaps the tap, that item is,
 // and reports whether it did.
-func uninstall(x component.Executor, item component.Item) bool {
+func (c *Component) uninstall(x component.Executor, item component.Item) bool {
+	if t, gone := c.appGone[item.Key]; gone && !t.readyToUninstall(x) {
+		return false
+	}
 	word, name, _ := itemEntry(item)
 	argv := []string{"brew", "uninstall", name}
 	switch word {

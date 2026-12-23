@@ -99,6 +99,10 @@ func (c *Component) settleMissing(d declarations, cs *census, item *component.It
 	if !ok || !strings.HasPrefix(item.Current, "not installed") {
 		return copies{}
 	}
+	if _, gone := c.appGone[item.Key]; gone {
+		c.keptOut[item.Key] = keepOutCask(name)
+		return copies{}
+	}
 	found := cs.copiesFor(d, entryRef{word, name})
 	if word == "mas" && len(found.apps) > 0 {
 		c.entryApps[item.Key] = found.apps[0]
