@@ -622,8 +622,9 @@ type Updater interface {
 	Update(env *Env) (pulled []string, err error)
 }
 
-// SelfUpgrader is the component through which macelium upgrades itself,
-// which resolve offers before it compares this Mac with the state repo.
+// SelfUpgrader is what macelium upgrades itself through, a component or the
+// platform's own, which resolve offers before it compares this Mac with the
+// state repo.
 type SelfUpgrader interface {
 	// UpdateReleases updates what is known of new releases, once a command,
 	// before the checks, which read it. When that fails, it returns why, and

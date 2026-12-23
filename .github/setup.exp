@@ -2,7 +2,7 @@
 # Runs its arguments, macelium setup or install.sh, answering each of
 # setup's questions by its text, and exits with the command's status.
 #
-# It answers "This Mac is already set up from …" by $SET_UP_AGAIN: 1, the
+# It answers "This (?:Mac|machine) is already set up from …" by $SET_UP_AGAIN: 1, the
 # default, to set it up again from there, 2 to use another state repo, which
 # it names by $STATE_URL, on a host other than GitHub, at the default path
 # or the clone already there. It gives a new state repo its git name and
@@ -46,7 +46,7 @@ expect {
       regsub -all {\x1b\[[0-9;?]*[A-Za-z]} $line {} line
       if {[regexp {^\S} $line] && !($lone && [string match "── *" $line])} {
         set question $line
-        set lone [regexp {^(── To run on this Mac|On this Mac, not in .+|Apps you installed yourself|In .+, not on this Mac|Different on this Mac) \(1\)} $line]
+        set lone [regexp {^(── To run on this (?:Mac|machine)|On this (?:Mac|machine), not in .+|Apps you installed yourself|In .+, not on this (?:Mac|machine)|Different on this (?:Mac|machine)) \(1\)} $line]
       }
       if {[regexp {^  .*  r$} $line]} { set updates 1 }
       if {[regexp {^  .*  m$} $line]} { set adds 1 }
@@ -57,20 +57,20 @@ expect {
     if {$answered} { exp_continue }
     set answered 1
     set lone 0
-    if {[regexp {^This Mac is already set up from } $question]} {
+    if {[regexp {^This (?:Mac|machine) is already set up from } $question]} {
       if {$env(SET_UP_AGAIN) == 1} { send "\r" } else { send "\033\[B\r" }
     } elseif {[regexp {^What source control provider do you use\?$} $question]} {
       send "\033\[B\r"
-    } elseif {[regexp {(Set up this Mac from that clone|Pull them now)\?$} $question] ||
+    } elseif {[regexp {(Set up this (?:Mac|machine) from that clone|Pull them now)\?$} $question] ||
               [regexp {^Commit this and push it to } $question]} {
       send "y"
     } elseif {[regexp {Sign in to GitHub\?$} $question]} {
       send "n"
-    } elseif {$adds && [info exists env(ADD)] && [regexp {^On this Mac, not in } $question]} {
+    } elseif {$adds && [info exists env(ADD)] && [regexp {^On this (?:Mac|machine), not in } $question]} {
       send "m"
-    } elseif {$updates && [regexp {^(── To run|In .+, not) on this Mac \(|^Different on this Mac \(} $question]} {
+    } elseif {$updates && [regexp {^(── To run|In .+, not) on this (?:Mac|machine) \(|^Different on this (?:Mac|machine) \(} $question]} {
       send "r"
-    } elseif {[regexp {^(── |On this Mac, not in |Apps you installed yourself \(|In .+, not on this Mac \(|Different on this Mac \()} $question]} {
+    } elseif {[regexp {^(── |On this (?:Mac|machine), not in |Apps you installed yourself \(|In .+, not on this (?:Mac|machine) \(|Different on this (?:Mac|machine) \()} $question]} {
       # Any other group's heading, an item's or the upgrades' rule: each
       # menu's "Skip for now".
       send "s"

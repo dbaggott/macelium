@@ -348,7 +348,7 @@ func readManifest(checkout string) (manifest, error) {
 	}
 	contract, err := strconv.Atoi(declared)
 	if err != nil || contract > KnownContract {
-		return manifest{}, newerContractError{fmt.Sprintf("%s is written to contract %s, and this macelium reads contract %d: upgrade macelium (`brew upgrade macelium`)", path, declared, KnownContract)}
+		return manifest{}, newerContractError{fmt.Sprintf(wording.Fill("%s is written to contract %s, and this macelium reads contract %d: upgrade macelium (`{upgrade}`)"), path, declared, KnownContract)}
 	}
 	f, errs, err := declare.Read(path, manifestDeclarations[contract])
 	if err != nil {

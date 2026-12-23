@@ -16,17 +16,27 @@ import (
 	"github.com/dbaggott/macelium/internal/run"
 )
 
+// Name is chezmoi's file name, and the command that runs the one on PATH.
+const Name = "chezmoi"
+
 // command is what runs chezmoi: its name on PATH, or its path.
-var command = "chezmoi"
+var command = Name
 
 // SetCommand sets what runs chezmoi.
 func SetCommand(c string) { command = c }
+
+// Runs reports whether the chezmoi at path runs here, and returns what it
+// printed.
+func Runs(path string) (string, bool) {
+	out, status := run.Capture(nil, path, "--version")
+	return out, status == 0
+}
 
 // Runner runs a command the way its caller runs commands that hold the
 // terminal or are logged as a step, and returns its exit status.
 type Runner func(name string, args ...string) int
 
-// Installed reports whether chezmoi is on PATH.
+// Installed reports whether there is a chezmoi to run.
 func Installed() bool { return run.Lookable(command) }
 
 // ConfiguredSource returns the source directory chezmoi's config names, and

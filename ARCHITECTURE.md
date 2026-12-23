@@ -178,9 +178,20 @@ components are the dotfiles, the state repo and its guard hooks, and the drift
 check (`internal/component/driftcheck`), and the state repo's `Brewfile`, `macos.sh` and `apps/` are as if it had none, so a dotfile
 an app lists is like any other. In each phase:
 
-- **PreFlight**: Homebrew is neither needed nor looked for, and no component
-  upgrades macelium, so no upgrade is offered.
-- **Finding the state repo**: signing in to GitHub leaves the user's global git
+- **PreFlight**: Homebrew is neither needed nor looked for. The chezmoi macelium
+  runs is the one beside its own binary, which it is released with, so setup's
+  need of one is met. A build with none beside it needs one on `PATH`. No
+  component upgrades macelium. `Platform` does (`internal/release`), with the
+  same question: it downloads the latest release, checks it, puts it in a folder
+  of its own in `~/.local/lib/macelium/`, and points the link
+  `~/.local/bin/macelium` at it, as `install.sh` does. A failure leaves the link
+  as it was. The version upgraded from stays, and older ones go. A development
+  build offers no upgrade. What is written to disk names the link, never a
+  version's folder.
+- **Finding the state repo**: a state repo named by an SSH URL is read with git
+  alone, whoever hosts it, so it needs no `gh`. A clone of it made over HTTPS is
+  given that URL, where git can read it. Signing in to GitHub without `gh`
+  stops, saying how to get it. Signing in to GitHub leaves the user's global git
   config as it is, and says so. Until there is a checkout, each git command
   that reads GitHub over HTTPS is given `gh`'s credential helper, and the clone,
   or the new repo, keeps it in its own config. Where `gh` isn't signed in, git

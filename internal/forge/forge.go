@@ -29,6 +29,8 @@ type Forge interface {
 	// SignUpURL is the page that creates an account.
 	SignUpURL() string
 
+	// HasCLI reports whether the forge's CLI, which signs in, is on PATH.
+	HasCLI() bool
 	// SignedIn reports whether the forge's CLI is signed in.
 	SignedIn() bool
 	// Login returns the account the forge's CLI is signed in as.

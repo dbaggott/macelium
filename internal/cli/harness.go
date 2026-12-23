@@ -85,6 +85,10 @@ func init() {
 			Use: "__record-sync", Hidden: true, Args: cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, args []string) error { return app.HarnessRecordSync() },
 		}
-		return []*cobra.Command{banner, step, spinner, installGuard, bootstrap, holdLock, recordSync}
+		serveReleases := &cobra.Command{
+			Use: "__serve-releases <folder> <URL file>", Hidden: true, Args: cobra.ExactArgs(2),
+			RunE: func(cmd *cobra.Command, args []string) error { return app.HarnessServeReleases(args[0], args[1]) },
+		}
+		return []*cobra.Command{banner, step, spinner, installGuard, bootstrap, holdLock, recordSync, serveReleases}
 	}
 }

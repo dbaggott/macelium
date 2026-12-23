@@ -160,6 +160,31 @@ func TestParseStateRepoTakesOwnerRepoOrAGitURL(t *testing.T) {
 	}
 }
 
+// On Linux an SSH URL is read with git alone, whoever hosts it, and names the
+// same repo as before.
+func TestParseStateRepoOnLinuxTakesAnSSHURLAsPlainGit(t *testing.T) {
+	t.Cleanup(func() { platform.Use("darwin") })
+	platform.Use("linux")
+	for arg, forged := range map[string]bool{
+		"me/state": true, "https://github.com/me/state": true,
+		"git@github.com:me/state": false, "ssh://git@github.com/me/state.git": false,
+	} {
+		r, ok := parseStateRepo(arg)
+		if !ok || (r.forge != nil) != forged || r.repoPath != "me/state" {
+			t.Errorf("%s: %v, %+v", arg, ok, r)
+		}
+		if !forged && r.name != arg {
+			t.Errorf("%s: named %s", arg, r.name)
+		}
+		if !r.names("https://github.com/ME/state") || r.names("https://github.com/me/other") || r.names("https://git.example.org/me/state") {
+			t.Errorf("%s: names compares GitHub's paths in any case, and only them", arg)
+		}
+	}
+	if _, ok := parseStateRepo("git@github.com:state"); ok {
+		t.Error("takes a path that is no GitHub repo's")
+	}
+}
+
 func TestForgeOfFindsGitHubInEachURLForm(t *testing.T) {
 	for url, want := range map[string]string{
 		"https://github.com/me/state":          "me/state",

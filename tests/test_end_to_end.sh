@@ -438,3 +438,18 @@ test_catalog_a3_macs_whose_folders_have_different_permissions() {
   assert_diff_clean
   assert_diff_clean
 }
+
+test_a_state_repo_created_on_linux_sets_a_mac_up_with_its_drift_check() {
+  macs
+  on_mac linux
+  MACELIUM_HARNESS_PLATFORM=linux run_tty '' '' '' -- "$harness" setup "$url"
+  assert_status 0
+  assert_contains "$out" "is ready."
+  [[ $(published) == 'brew "dbaggott/tap/macelium", trusted: true, restart_service: :always' ]] || fail "Brewfile: $(published)"
+  on_mac mac
+  echo dbaggott/tap/macelium >"$HOMEBREW_MAC/formulae"
+  run_tty -- "$harness" setup "$url"
+  assert_status 0
+  assert_order "$out" "==> Starting macelium's drift check" "macelium will check for drift in the background." "Setup complete."
+  assert_diff_clean
+}

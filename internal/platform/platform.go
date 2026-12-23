@@ -27,6 +27,9 @@ type Platform struct {
 	// SignInPerRepo is whether signing in to a forge sets git up for the state
 	// repo alone, rather than for every repo in the user's global git config.
 	SignInPerRepo bool
+	// SSHIsPlainGit is whether a state repo named by an SSH URL is read and
+	// pushed with git alone, even on a forge, so that it needs no sign-in to it.
+	SSHIsPlainGit bool
 	// Components are its built-in components, in order. The order is the
 	// scheduled check's log line's, so a new component goes last; within a stage
 	// it is also the order of diff's sections and of resolve's restores.
@@ -35,8 +38,15 @@ type Platform struct {
 	// Unmet returns why setup can't go on without something it needs of the
 	// machine, but for chezmoi, or "".
 	Unmet func() string
-	// Chezmoi is the command that runs chezmoi, and GetChezmoi how to install it.
-	Chezmoi, GetChezmoi string
+	// Chezmoi returns the command that runs chezmoi, and GetChezmoi is how to
+	// install it.
+	Chezmoi    func() string
+	GetChezmoi string
+	// SelfUpgrader returns what upgrades macelium, whose version is version, for
+	// the user whose home folder is home. It is nil where a component does.
+	SelfUpgrader func(home, version string) component.SelfUpgrader
+	// Upgrade is the command that upgrades macelium.
+	Upgrade string
 	// ConnectNote returns what setup says as it connects the machine, a line
 	// each, and the warning it recaps, or nothing.
 	ConnectNote func() (lines []string, warning string)
@@ -128,11 +138,12 @@ func For(goos string) *Platform {
 func Use(goos string) {
 	current = For(goos)
 	wording.SetMachine(current.Machine)
+	wording.SetUpgrade(current.Upgrade)
 	paths.SetIgnoreCase(current.IgnoreCase)
 	dotfiles.SetOS(current.OS)
 	dotfiles.SetLoadersAreAbsent(current.CreatesStartupFiles)
 	forge.SetSignInPerRepo(current.SignInPerRepo)
-	chezmoi.SetCommand(current.Chezmoi)
+	chezmoi.SetCommand(current.Chezmoi())
 	staterepo.ComputerName = current.ComputerName
 }
 

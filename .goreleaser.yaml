@@ -1,17 +1,22 @@
 version: 2
 
-# Builds the macOS binaries and Macelium.app, which needs a Mac, and publishes the GitHub Release, with
-# install.sh attached. The Homebrew formula is release.yml's: it carries a
-# service, which goreleaser's formulas are deprecated in favor of casks for,
-# and a cask cannot.
+# Builds the binaries, and Macelium.app, which needs a Mac, and publishes the
+# GitHub Release, with install.sh attached. The macOS archives are the Homebrew
+# formula's. A Linux one is what install.sh and macelium's self-upgrade
+# (internal/release) install: macelium with the chezmoi it runs. The Homebrew
+# formula is release.yml's: it carries a service, which goreleaser's formulas
+# are deprecated in favor of casks for, and a cask cannot.
 
 before:
   hooks:
     - go mod tidy
     - make notifier
+    - .github/fetch-chezmoi.sh amd64 .chezmoi/linux_amd64
+    - .github/fetch-chezmoi.sh arm64 .chezmoi/linux_arm64
 
 builds:
-  - id: macelium
+  - &build
+    id: macos
     main: .
     binary: macelium
     env:
@@ -20,14 +25,31 @@ builds:
     goarch: [amd64, arm64]
     ldflags:
       - -s -w -X github.com/dbaggott/macelium/internal/cli.Version={{ .Version }} -X github.com/dbaggott/macelium/internal/app.release=true
+  - <<: *build
+    id: linux
+    goos: [linux]
 
 archives:
-  - formats: [tar.gz]
+  - id: macos
+    ids: [macos]
+    formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
       - src: notifier/.build/Macelium.app
         dst: Macelium.app
+  - id: linux
+    ids: [linux]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - src: ".chezmoi/{{ .Os }}_{{ .Arch }}/*"
+        strip_parent: true
+
+# A release's version, as install.sh and the self-upgrade take no other.
+snapshot:
+  version_template: "{{ incpatch .Version }}"
 
 checksum:
   name_template: checksums.txt
