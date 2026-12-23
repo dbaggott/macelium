@@ -20,6 +20,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.15.1 — 2026-12-23
+
+- Choosing **Uninstall** in `resolve` for a pinned package now uninstalls it. Homebrew skips a pinned package without reporting a failure, so `resolve` said it had worked while the package was still there. macelium now unpins it first. If uninstalling it fails, or reinstalling a pinned app you dragged to the Trash does, a package that is still installed is pinned again.
+
 ## 3.15.0 — 2026-12-23
 
 - `macelium resolve` no longer points out lines that look like they're for the
