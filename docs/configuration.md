@@ -57,7 +57,7 @@ A git setting that only suits Macs, such as `helper = osxkeychain`, needs no suc
 ```ini
 [credential]
 	helper =
-	helper = store
+	helper = cache
 ```
 
 macelium doesn't look for lines that only work on one OS, or move them for you. Before contract 4, a file with such a name is an ordinary one.
