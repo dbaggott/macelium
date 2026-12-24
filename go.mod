@@ -3,7 +3,7 @@ module github.com/dbaggott/macelium
 go 1.26.0
 
 require (
-	github.com/betterleaks/betterleaks/v2 v2.0.0-rc.21
+	github.com/betterleaks/betterleaks/v2 v2.0.3
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
