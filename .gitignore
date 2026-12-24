@@ -1,7 +1,11 @@
 .idea
+*.iml
+*.ipr
+*.iws
 .worktrees/
 /macelium
 /dist/
 /tests/.build/
 /notifier/.build/
 /.chezmoi/
+.DS_Store
