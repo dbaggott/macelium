@@ -1,3 +1,4 @@
 - `macelium history` on a terminal now lists the changes macelium made to your files, newest first. Choose one to see what restoring the file would change, then restore it or delete the saved copy. With no terminal it prints its help, as before.
 - A new command, `macelium history forget`, scans the copies macelium keeps of files it changed for what look like secrets, with the secrets masked, and deletes the copies you choose. `macelium history forget <path> [<run>]` deletes a file's copies, and `--all` deletes every copy.
 - `macelium history local` names the files each run changed, when it prints to a terminal.
+- When `resolve` and `setup` look for secrets in a file the state repo does not have yet, they also go by its path, as the scan before a commit does. They now point out up front a password in a `NuGet.Config`, for example, that only the commit scan used to catch.

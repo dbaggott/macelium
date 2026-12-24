@@ -326,7 +326,7 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 	local := localOf(rel)
 	f.Shown = shownText(live)
 	f.content = strings.TrimRight(string(live), "\n")
-	move, fixed, scanErr := findSecrets(local.syntax, f.content)
+	move, fixed, scanErr := findSecrets(local.syntax, rel, f.content)
 	scanned = scanErr == nil
 	f.secrets = append(move, fixed...)
 	slices.Sort(f.secrets)
@@ -516,7 +516,7 @@ func readTaking(env *component.Env, rel string, data []byte, removes bool) (t Ta
 	}
 	content := strings.TrimRight(string(data), "\n")
 	// What a scan would have found must not be lost for want of one.
-	move, fixed, err := findSecrets(localFile.syntax, content)
+	move, fixed, err := findSecrets(localFile.syntax, rel, content)
 	if err != nil {
 		return t, err
 	}

@@ -45,13 +45,26 @@ func TestMaceliumRules(t *testing.T) {
 		"git clone ssh://git@github.com/me/x":                                     false,
 		"curl http://localhost:8080/me@example.com":                               false,
 	} {
-		found, err := InText(line)
+		found, err := InFile(".zshrc", line)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := len(found) > 0; got != want {
-			t.Errorf("InText(%q) = %+v", line, found)
+			t.Errorf("InFile(%q) = %+v", line, found)
 		}
+	}
+}
+
+// Some rules look only at files with certain names.
+func TestInFileGoesByThePath(t *testing.T) {
+	const text = `<add key="ClearTextPassword" value="kX9vQ2mWz7Lp" />`
+	for path, want := range map[string]int{".nuget/NuGet/NuGet.Config": 1, ".notes": 0} {
+		if found, err := InFile(path, text); err != nil || len(found) != want {
+			t.Errorf("%s: found %+v, %v", path, found, err)
+		}
+	}
+	if found, err := InFile(".certs/me.p12", "any"); err != nil || len(found) != 1 || found[0].First != 0 {
+		t.Errorf("a key file: found %+v, %v", found, err)
 	}
 }
 

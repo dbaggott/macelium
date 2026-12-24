@@ -221,7 +221,8 @@ func secretsIn(c history.Saved) ([]string, error) {
 			errs = append(errs, err)
 			continue
 		}
-		found, err := secrets.InText(string(data))
+		// The path the file had, not its copy's, for the rules that go by it.
+		found, err := secrets.InFile(c.Path+strings.TrimPrefix(file, c.At), string(data))
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -231,10 +232,17 @@ func secretsIn(c history.Saved) ([]string, error) {
 			in = rel + " "
 		}
 		for i, f := range found {
-			line := fmt.Sprintf("%sline %d  %s", in, f.First, f.Rule)
-			// A finding's line masks its own secret alone, so a line with
-			// another is not shown.
-			if !slices.ContainsFunc(slices.Delete(slices.Clone(found), i, i+1), func(o secrets.Finding) bool {
+			where := fmt.Sprintf("line %d", f.First)
+			switch {
+			case f.First == 0:
+				where = "the whole file"
+			case f.Last > f.First:
+				where = fmt.Sprintf("lines %d–%d", f.First, f.Last)
+			}
+			line := in + where + "  " + f.Rule
+			// A finding masks its own secret alone, so lines that may hold
+			// another are not shown.
+			if f.First > 0 && f.Last == f.First && !strings.Contains(f.Line, "\n") && !slices.ContainsFunc(slices.Delete(slices.Clone(found), i, i+1), func(o secrets.Finding) bool {
 				return o.First <= f.Last && f.First <= o.Last
 			}) {
 				line += "  " + term.Cut(f.Line, 100)

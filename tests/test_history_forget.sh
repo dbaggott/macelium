@@ -188,3 +188,18 @@ test_history_local_on_a_terminal_lists_a_command_with_a_newline_on_a_line() {
   assert_status 0
   assert_order "$out" "$older  history restore ~/.a b  1 replaced" "replaced   ~/.a"
 }
+
+test_forget_finds_secrets_by_the_files_own_path() {
+  past_run $older resolve "[$(changed .nuget/NuGet.Config replace asked true), $(changed .certs/me.p12 replace asked true), $(changed .kube/secret.yaml replace asked true)]"
+  echo '<add key="ClearTextPassword" value="kX9vQ2mWz7Lp" />' >"$(copy_of $older .nuget/NuGet.Config)"
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\ndata:\n  dsn: cG9zdGdyZXM6Ly9tZTpodW50ZXIyQGRiLzE=\n' >"$(copy_of $older .kube/secret.yaml)"
+  run history forget
+  assert_status 0
+  assert_contains "$out" "3 copies of 3 may hold secrets:"
+  assert_contains "$out" "the whole file  pkcs12-file"
+  assert_contains "$out" "nuget-config-password"
+  assert_contains "$out" "kubernetes-secret-yaml"
+  assert_not_contains "$out" kX9vQ2mWz7Lp
+  assert_not_contains "$out" cG9zdGdyZXM6
+  assert_not_contains "$out" "line 0"
+}
