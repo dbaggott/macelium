@@ -53,7 +53,11 @@ var linux = &Platform{
 			Link:     filepath.Join(home, linuxCommand),
 		}, version)
 	},
-	Upgrade:     "curl -fsSL " + release.URL + "/latest/download/install.sh | bash",
+	Upgrade: "curl -fsSL " + release.URL + "/latest/download/install.sh | bash",
+	HelpNote: `On Linux, macelium manages dotfiles only. What this help says of Homebrew, mise,
+packages, macOS settings and apps' hooks is for Macs, and in place of a
+notification, new shells print a line when this machine has drifted.
+`,
 	ConnectNote: func() ([]string, string) { return nil, "" },
 	// Its component installs it, on the go-ahead.
 	StartDriftCheck: func(component.Executor, *component.Env) (bool, error) { return false, nil },

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/dbaggott/macelium/internal/platform"
 	"github.com/dbaggott/macelium/internal/wording"
 )
 
@@ -293,7 +294,17 @@ Options:
 `,
 }
 
+// describesMacParts are the commands whose help describes what not every OS
+// has, "" being macelium's own.
+var describesMacParts = map[string]bool{
+	"": true, "setup": true, "diff": true, "resolve": true, "scheduled-check": true, "config ignored": true,
+}
+
 // printHelp prints a command's help, or macelium's for "".
 func printHelp(w io.Writer, command string) {
-	fmt.Fprintf(w, "Usage: macelium %s\n\n%s", synopsis(command), wording.Fill(helpText[command]))
+	fmt.Fprintf(w, "Usage: macelium %s\n\n", synopsis(command))
+	if note := platform.Current().HelpNote; note != "" && describesMacParts[command] {
+		fmt.Fprintf(w, "%s\n", note)
+	}
+	fmt.Fprint(w, wording.Fill(helpText[command]))
 }

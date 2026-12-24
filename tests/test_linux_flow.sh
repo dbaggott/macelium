@@ -71,6 +71,21 @@ test_linux_flow_setup_needs_no_homebrew() {
   assert_order "$out" "This machine is already set up from $state" "Setup complete."
 }
 
+test_linux_flow_help_says_what_is_for_macs() {
+  local command note="On Linux, macelium manages dotfiles only."
+  for command in "" setup diff resolve scheduled-check "config ignored"; do
+    # shellcheck disable=SC2086 # the command's words
+    MACELIUM_HARNESS_PLATFORM=darwin run help $command
+    assert_not_contains "$out" "On Linux"
+    # shellcheck disable=SC2086
+    MACELIUM_HARNESS_PLATFORM=linux run help $command
+    assert_contains "$out" "$note"
+    assert_not_contains "$out" "this Mac"
+  done
+  MACELIUM_HARNESS_PLATFORM=linux run help history
+  assert_not_contains "$out" "$note"
+}
+
 # Prints the line new shells print, or nothing.
 drift_line() { tail -n +2 "$HOME/.local/state/macelium/drift-check"; }
 

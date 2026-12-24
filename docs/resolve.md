@@ -140,6 +140,8 @@ Both commit and push the list alone, scanned for secrets but not shown for revie
 
 ## The drift check's schedule
 
+This section describes a Mac. On Linux, the schedule is the same, and [macelium on Linux](linux.md#when-this-machine-drifts) says how the check runs and how you hear of drift.
+
 The background Homebrew service runs on the hour and checks whenever a check is due (every 4 hours by default), finding what `macelium diff` finds. It posts a macOS notification if drift is found, and clears it once a check finds none. If your machine was asleep during a scheduled check, it runs a single catch-up check on wake.
 
 * **Change the schedule:** Run `macelium config set schedule every 2h` (1–24 hours) or `macelium config set schedule daily 9` (0–23 in local time). Go back with `macelium config unset schedule`.

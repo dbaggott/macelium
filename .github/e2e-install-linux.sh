@@ -2,7 +2,8 @@
 # Installs a release GoReleaser built with install.sh, as a new Linux user
 # does, in a container that has git, curl and none of Homebrew, chezmoi or gh,
 # as a user with no root, and sets the machine up from the example at a git URL.
-# Then again, with another chezmoi first on PATH.
+# Then again, with another chezmoi first on PATH. Then a dotfile changes: the
+# scheduled check finds it, a new shell says so, and resolve puts it back.
 #
 # The release is the one in <dist>, for this machine's architecture, or that
 # of $DOCKER_DEFAULT_PLATFORM. curl in the container takes it for GitHub's
@@ -19,7 +20,7 @@ if [[ ${1:-} != --inside ]]; then
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   dist=$(cd "$1" && pwd)
   case $2 in
-    alpine*) install='apk add --no-cache bash curl expect git && adduser -D me' ;;
+    alpine*) install='apk add --no-cache bash curl expect git && adduser -D -s /bin/bash me' ;;
     *) install='apt-get update -q && apt-get install -yq --no-install-recommends ca-certificates curl expect git && useradd -m -s /bin/bash me' ;;
   esac
   image=$(printf 'FROM %s\nRUN %s\nUSER me\nWORKDIR /home/me\n' "$2" "$install" | docker build -q -)
@@ -91,5 +92,20 @@ grep -qF " macelium: already installed, the latest version ($version)" again.log
 status=0
 macelium diff || status=$?
 [[ $status == [02] ]] || fail "diff exited $status"
+
+# Prints what a new shell says of drift, or nothing.
+new_shell_says() { bash -i <<<exit 2>&1 | grep '^macelium: ' || true; }
+
+plain=~/.config/macelium-example/plain
+cp "$plain" plain.shared
+echo changed >"$plain"
+status=0
+macelium scheduled-check --now || status=$?
+[[ $status == 2 ]] || fail "scheduled-check exited $status"
+[[ $(new_shell_says) == *" has drifted from state. "*" Run \`macelium resolve\`." ]] || fail "a new shell says: $(new_shell_says)"
+expect /macelium/.github/setup.exp macelium resolve | tee resolve.log
+cmp "$plain" plain.shared || fail "resolve left the dotfile as it was changed"
+macelium diff | tee diff.log || true
+if grep -qF macelium-example diff.log; then fail "diff still lists the dotfile"; fi
 [[ ! -e other/calls ]] || fail "it ran the other chezmoi: $(cat other/calls)"
 echo "ok: installed macelium $version, $(uname -m)"
