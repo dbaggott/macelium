@@ -241,7 +241,7 @@ test_history_lists_runs_in_the_order_they_started_whatever_their_names() {
 test_history_alone_lists_its_commands() {
   run history
   assert_status 0
-  assert_contains "$out" "Usage: macelium history <command>"
+  assert_contains "$out" "Usage: macelium history [<command>]"
   assert_contains "$out" "  restore  Put back a file macelium changed"
 }
 

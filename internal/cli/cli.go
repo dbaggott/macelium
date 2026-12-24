@@ -306,9 +306,12 @@ func newRoot() *cobra.Command {
 			}
 			return nil
 		},
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			printHelp(os.Stdout, "history")
-			return nil
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !app.Interactive() {
+				printHelp(os.Stdout, "history")
+				return nil
+			}
+			return gated(always, func(s *app.Session, _ []string) int { return s.Browse() })(cmd, args)
 		},
 	}
 	local := &cobra.Command{
@@ -327,7 +330,24 @@ func newRoot() *cobra.Command {
 		ValidArgsFunction: recorded,
 		RunE:              gated(always, func(s *app.Session, args []string) int { return s.Restore(args) }),
 	}
-	history.AddCommand(local, restore)
+	var forgetAll, forgetYes bool
+	forget := &cobra.Command{
+		Use: "forget", Short: "Delete copies of files macelium changed, such as those with secrets",
+		Args: func(cmd *cobra.Command, args []string) error {
+			switch {
+			case forgetAll && len(args) > 0:
+				return unexpected("history forget", args[0])
+			case forgetYes && !forgetAll && len(args) == 0:
+				return &usageError{"history forget", "--yes needs a path or --all"}
+			}
+			return maxArgs(2)(cmd, args)
+		},
+		ValidArgsFunction: recorded,
+		RunE:              gated(always, func(s *app.Session, args []string) int { return s.Forget(args, forgetAll, forgetYes) }),
+	}
+	forget.Flags().BoolVar(&forgetAll, "all", false, "Delete every copy")
+	forget.Flags().BoolVar(&forgetYes, "yes", false, "Delete without asking")
+	history.AddCommand(local, restore, forget)
 
 	help := &cobra.Command{
 		Use: "help", Short: "Show the help for macelium or one of its commands",

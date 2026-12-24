@@ -129,8 +129,8 @@ test_the_completion_completes_commands_options_and_paths() {
   [[ $(offers di) == diff ]] || fail "macelium di: $(offers di)"
   [[ -z $(offers diff --n) ]] || fail "diff --n: $(offers diff --n)"
   [[ $(offers help res) == resolve ]] || fail "help res: $(offers help res)"
-  [[ $(offers help history '') == $'local\nrestore' ]] || fail "help history: $(offers help history '')"
-  [[ $(offers history '') == $'local\nrestore' ]] || fail "history: $(offers history '')"
+  [[ $(offers help history '') == $'local\nrestore\nforget' ]] || fail "help history: $(offers help history '')"
+  [[ $(offers history '') == $'local\nrestore\nforget' ]] || fail "history: $(offers history '')"
   [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
     fail "setup me/state a-: not left to the shell's path completion"
   [[ $(offers config '' | paste -sd ' ' -) == "catalog get ignored set unset" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"
@@ -164,7 +164,7 @@ test_the_completion_completes_the_catalogs_commands() {
 
 test_the_help_never_says_retired() {
   local command
-  for command in '' config 'config get' 'config set' 'config unset' 'config ignored' 'config catalog' resolve diff setup history 'history local' 'history restore'; do
+  for command in '' config 'config get' 'config set' 'config unset' 'config ignored' 'config catalog' resolve diff setup history 'history local' 'history restore' 'history forget'; do
     # shellcheck disable=SC2086 # a command and its subcommand, two words
     run help $command
     assert_not_contains "$out" retired

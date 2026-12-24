@@ -129,9 +129,9 @@ func (c *Component) baseFile(env *component.Env, target, source string) (path st
 	return syncedFile(env, entry, target, rel)
 }
 
-// diffFiles returns what changed from file a to file b, its hunks only,
+// DiffFiles returns what changed from file a to file b, its hunks only,
 // with the lines each adds and removes counted.
-func diffFiles(a, b string) (gitdiff.File, error) {
+func DiffFiles(a, b string) (gitdiff.File, error) {
 	a, b = filePath(a), filePath(b)
 	out, errs, status := run.Split("git", "diff", "--no-index", "--no-color", "--no-ext-diff", "-U3", "--", a, b)
 	if status > 1 {

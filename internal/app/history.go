@@ -13,6 +13,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component/dotfiles"
 	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/machine"
+	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/wording"
 )
 
@@ -37,13 +38,15 @@ func (s *Session) History(args []string) int {
 }
 
 // listRuns prints each run: its name, command, what it changed and whether
-// it ended badly.
+// it ended badly. On a terminal, the paths it changed follow it; elsewhere
+// each run stays one line, for scripts.
 func (s *Session) listRuns(runs []history.Run) {
 	if len(runs) == 0 {
 		s.println(wording.Fill("macelium has no record of changing a file on this {machine}."))
 		return
 	}
-	w := tabwriter.NewWriter(s.Out, 0, 0, 2, ' ', 0)
+	var table strings.Builder
+	w := tabwriter.NewWriter(&table, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "RUN\tCOMMAND\tCHANGED")
 	for _, run := range runs {
 		counts := map[history.Effect]int{}
@@ -73,6 +76,25 @@ func (s *Session) listRuns(runs []history.Run) {
 		fmt.Fprintf(w, "%s\t%s\t%s\n", run.Name, run.Command, line)
 	}
 	_ = w.Flush()
+	f := s.outFile()
+	if f == nil || !term.IsTerminal(f) {
+		s.printf("%s", table.String())
+		return
+	}
+	// The header, then a line for each run.
+	for i, line := range strings.Split(strings.TrimSuffix(table.String(), "\n"), "\n") {
+		s.println(line)
+		if i == 0 {
+			continue
+		}
+		var rows [][]string
+		for _, e := range runs[i-1].Entries {
+			if e.Outcome == history.Changed {
+				rows = append(rows, []string{pastTense(e.Effect), s.tilde(filepath.Join(s.home, e.Path))})
+			}
+		}
+		s.ui().Rows(rows)
+	}
 }
 
 // listEntries prints each run's entry for rel, a path from the home folder,
@@ -100,6 +122,8 @@ func (s *Session) listEntries(runs []history.Run, rel string) {
 			copy = "inside " + s.tilde(filepath.Join(s.home, c.Of)) + " (symlink)"
 		case c.Expired:
 			copy = "expired"
+		case c.Deleted:
+			copy = "deleted"
 		case c.Path != "":
 			copy = "kept"
 		}
@@ -347,7 +371,7 @@ func isRestore(run history.Run) bool {
 func (s *Session) copyToRestore(runs []history.Run, rel string, keys []string, args []string) (history.Run, string, history.Copy, error) {
 	shown := s.tilde(filepath.Join(s.home, rel))
 	var had []string
-	expired := false
+	expired, deleted := false, false
 	for _, run := range runs {
 		key, _, ok := holding(run, keys)
 		if !ok {
@@ -364,6 +388,8 @@ func (s *Session) copyToRestore(runs []history.Run, rel string, keys []string, a
 			had = append(had, run.Name)
 		case c.Expired:
 			expired = true
+		case c.Deleted:
+			deleted = true
 		}
 	}
 	switch {
@@ -379,6 +405,8 @@ func (s *Session) copyToRestore(runs []history.Run, rel string, keys []string, a
 			return history.Run{}, "", history.Copy{}, fmt.Errorf("the copy of %s expired: copies are kept for %d days (macelium config get %s)", shown, days, historyDaysKey)
 		}
 		return history.Run{}, "", history.Copy{}, fmt.Errorf("the copy of %s expired", shown)
+	case deleted:
+		return history.Run{}, "", history.Copy{}, fmt.Errorf("the copy of %s was deleted with `macelium history forget`", shown)
 	}
 	return history.Run{}, "", history.Copy{}, errors.New("macelium kept no copy of " + shown)
 }

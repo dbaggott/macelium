@@ -12,7 +12,7 @@ import (
 var commands = map[string][]string{
 	"":        {"setup", "diff", "resolve", "config", "history", "help"},
 	"config":  {"get", "set", "unset", "ignored", "catalog"},
-	"history": {"local", "restore"},
+	"history": {"local", "restore", "forget"},
 }
 
 // synopsis returns a command's synopsis, the arguments after `macelium`, or
@@ -42,11 +42,13 @@ func synopsis(command string) string {
 	case "config catalog":
 		return "config catalog [add <path>|remove <path>|os <path> macos|linux|both]"
 	case "history":
-		return "history <command>"
+		return "history [<command>]"
 	case "history local":
 		return "history local [<path>]"
 	case "history restore":
 		return "history restore <path> [<run>]"
+	case "history forget":
+		return "history forget [<path> [<run>]|--all] [--yes]"
 	case "help":
 		return "help [<command>]"
 	}
@@ -234,19 +236,22 @@ Options:
   -h, --help  Show this help
 `,
 	"history": `See what macelium changed in your home folder, and put back what was
-there before.
+there before. With no command, on a terminal, choose from the changes, newest
+first, to see what restoring the file would change, then restore it or delete
+the copy. Files are shown as they are, secrets included.
 
 Commands:
   local    List what macelium changed in your home folder on this {machine}
   restore  Put back a file macelium changed
+  forget   Delete copies of files macelium changed, such as those with secrets
 
 Options:
   -h, --help  Show this help
 `,
 	"history local": `List the runs that changed files in your home folder on this {machine}, newest
-first: each run's name, its command, and what it changed. With <path>, list
-each run that changed that file, how, who decided it, and whether a copy of
-what was there is kept.
+first: each run's name, its command, and what it changed, naming the files on
+a terminal. With <path>, list each run that changed that file, how, who decided
+it, and whether a copy of what was there is kept.
 
 Copies are kept for the days macelium config get history-days shows, and the
 record of each run for as long, and at least a year.
@@ -262,6 +267,22 @@ It changes this {machine} only, never the state repo. The next macelium resolve
 shows a restored dotfile as edited on this {machine}.
 
 Options:
+  -h, --help  Show this help
+`,
+	"history forget": `Delete copies macelium keeps of files it changed. With no arguments, scan them
+all for what look like secrets, list what it finds with the secrets masked, and
+on a terminal choose which copies to delete. A scan can miss a secret.
+
+With <path>, delete the copy of it from <run>, or from every run. A folder's
+copy is deleted only whole. It asks first, unless given --yes.
+
+A deleted copy can't be restored. Your files, and the record of what each run
+changed, stay as they are. A backup may still hold what was deleted, so change
+any password or key that was in it.
+
+Options:
+      --all   Delete every copy
+      --yes   Delete without asking
   -h, --help  Show this help
 `,
 	"help": `Show the help for macelium, or for <command>.
