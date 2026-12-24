@@ -79,10 +79,12 @@ type Session struct {
 
 	// pick asks a question with a fixed set of answers on the terminal,
 	// which hasTerminal says there is, check asks which of a checklist's
-	// items to take, each asks for an answer for each of a list's rows, and
-	// prompt asks for a reply. Tests replace them.
+	// items to take, pickRow asks for one item of a list, each asks for an
+	// answer for each of a list's rows, and prompt asks for a reply. Tests
+	// replace them.
 	pick        func(m term.Menu) (int, bool)
 	check       func(c term.Checklist) ([]bool, bool)
+	pickRow     func(l term.List) (int, bool)
 	each        func(l term.AnswerList) ([]byte, bool)
 	prompt      func(question string) (string, bool)
 	hasTerminal func() bool
@@ -100,7 +102,7 @@ func NewSession(sub, version string) *Session {
 	s := &Session{
 		Sub: sub, Version: version, Out: os.Stdout, Err: os.Stderr,
 		home: home, history: rec, tick: 5 * time.Second,
-		pick: term.Select, check: term.SelectMany, each: term.SelectEach, prompt: term.Prompt, hasTerminal: term.Usable,
+		pick: term.Select, check: term.SelectMany, pickRow: term.SelectOne, each: term.SelectEach, prompt: term.Prompt, hasTerminal: term.Usable,
 		components: newComponents(),
 	}
 	rec.Days = s.historyDays
@@ -286,6 +288,9 @@ func (r *Run) endWith(status int, lines ...string) {
 var interactive = func() bool {
 	return term.IsTerminal(os.Stdin) && term.IsTerminal(os.Stdout)
 }
+
+// Interactive reports whether someone at a terminal can answer a question.
+func Interactive() bool { return interactive() }
 
 // requireTerminal fails, having recorded why, unless stdin and stdout are a
 // terminal.

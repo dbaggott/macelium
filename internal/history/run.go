@@ -160,8 +160,9 @@ type Copy struct {
 	Path string
 	// Of is the path, from the home folder, of the entry whose copy holds it.
 	Of string
-	// Expired is a copy deleted for its age.
-	Expired bool
+	// Expired is a copy deleted for its age, and Deleted one the user had
+	// deleted (Saved.Delete).
+	Expired, Deleted bool
 	// Link is a copy of a symlink that held path, which holds the link and
 	// not path.
 	Link bool
@@ -177,6 +178,9 @@ func (run Run) CopyOf(path string) Copy {
 	files := filepath.Join(run.folder, "files")
 	if _, err := os.Lstat(files); errors.Is(err, os.ErrNotExist) {
 		return Copy{Of: e.Path, Expired: true}
+	}
+	if absent(filepath.Join(files, e.Path)) {
+		return Copy{Of: e.Path, Deleted: true}
 	}
 	// A symlink on the way, the saved one or one inside it, holds the link
 	// and not path.

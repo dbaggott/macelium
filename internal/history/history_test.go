@@ -243,7 +243,7 @@ func TestCopyBytesKeepsTheMode(t *testing.T) {
 	if err := copyBytes(from, to); err != nil {
 		t.Fatal(err)
 	}
-	if !same(to, from) {
+	if !Same(to, from) {
 		t.Error("the copy differs")
 	}
 }

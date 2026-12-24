@@ -58,11 +58,11 @@ func (c *Component) compareSides(env *component.Env, it component.Item) bool {
 		}
 		if base, remove, ok := c.baseFile(env, it.Target, it.Source); ok {
 			defer remove()
-			mac, err := diffFiles(base, it.Target)
+			mac, err := DiffFiles(base, it.Target)
 			if err != nil {
 				return false
 			}
-			repo, err := diffFiles(base, it.Source)
+			repo, err := DiffFiles(base, it.Source)
 			if err != nil {
 				return false
 			}
@@ -136,10 +136,10 @@ func (m Merging) Against(result []byte) (mac, repo gitdiff.File, err error) {
 			return mac, repo, err
 		}
 	}
-	if mac, err = diffFiles(filepath.Join(dir, "mac"), filepath.Join(dir, "result")); err != nil {
+	if mac, err = DiffFiles(filepath.Join(dir, "mac"), filepath.Join(dir, "result")); err != nil {
 		return mac, repo, err
 	}
-	repo, err = diffFiles(filepath.Join(dir, "repo"), filepath.Join(dir, "result"))
+	repo, err = DiffFiles(filepath.Join(dir, "repo"), filepath.Join(dir, "result"))
 	return mac, repo, err
 }
 

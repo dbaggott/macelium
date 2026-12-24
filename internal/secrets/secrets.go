@@ -36,10 +36,11 @@ var scanner = sync.OnceValues(func() (*scan.Scanner, error) {
 type Finding struct {
 	Rule string
 	// File is the path in the repo, and Commit the commit that adds it, ""
-	// for text, or for staged changes.
+	// for a file's content, or for staged changes.
 	File, Commit string
-	First, Last  int
-	// Line is the line the secret is on, with the secret masked.
+	// First and Last are 0 when the file itself is the secret, as a key file.
+	First, Last int
+	// Line is the line the secret is on, or lines, with the secret masked.
 	Line string
 }
 
@@ -49,9 +50,11 @@ func (f Finding) Fingerprint() string {
 	return fmt.Sprintf("%s:%s:%d", f.File, f.Rule, f.First)
 }
 
-// InText returns what look like secrets in text.
-func InText(text string) ([]Finding, error) {
-	return find(&sources.Reader{Content: strings.NewReader(text)})
+// InFile returns what look like secrets in text, the content of the file at
+// path, which some rules go by, as they do in a patch. path is from the home
+// folder or the repo's root.
+func InFile(path, text string) ([]Finding, error) {
+	return find(&sources.Reader{Content: strings.NewReader(text), Attributes: map[string]string{sources.AttrPath: path}})
 }
 
 // InPatch returns what look like secrets in the lines a patch adds, as

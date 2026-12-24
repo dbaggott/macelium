@@ -113,7 +113,7 @@ func editsSince(env *component.Env, entry syncrecord.Entry, target string) (gitd
 		return gitdiff.File{}, false
 	}
 	defer remove()
-	d, err := diffFiles(base, target)
+	d, err := DiffFiles(base, target)
 	return d, err == nil
 }
 

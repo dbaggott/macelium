@@ -133,11 +133,11 @@ func TestDiffFilesKeepsTheHunksAndCountsTheLines(t *testing.T) {
 	dir := t.TempDir()
 	componenttest.Write(t, dir+"/a", "one\ntwo\n")
 	componenttest.Write(t, dir+"/b", "one\nTWO\nthree\n")
-	d, err := diffFiles(dir+"/a", dir+"/b")
+	d, err := DiffFiles(dir+"/a", dir+"/b")
 	if err != nil || d.Added != 2 || d.Removed != 1 || len(d.Lines) == 0 || d.Lines[0][:2] != "@@" {
 		t.Errorf("got %+v, %v", d, err)
 	}
-	same, err := diffFiles(dir+"/a", dir+"/a")
+	same, err := DiffFiles(dir+"/a", dir+"/a")
 	if err != nil || len(same.Lines) != 0 {
 		t.Errorf("same files: %+v, %v", same, err)
 	}

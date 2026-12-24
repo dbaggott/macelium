@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
@@ -72,13 +71,7 @@ func newAnswerState(l AnswerList) *answerState {
 	l.Rows = slices.Clone(l.Rows)
 	st := &answerState{rowCursor: rowCursor{n: len(l.Rows)}, l: l}
 	for i, r := range l.Rows {
-		// A row takes one line, whatever a setting's value in it holds.
-		l.Rows[i].Item = strings.Map(func(c rune) rune {
-			if unicode.IsControl(c) {
-				return ' '
-			}
-			return c
-		}, r.Item)
+		l.Rows[i].Item = OneLine(r.Item)
 		st.answers = append(st.answers, r.Start)
 	}
 	return st

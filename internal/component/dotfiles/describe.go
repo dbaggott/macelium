@@ -70,7 +70,7 @@ func diffLinked(target, rel string, repo []byte) (gitdiff.File, error) {
 	if err := os.WriteFile(tmp, repo, 0o600); err != nil {
 		return gitdiff.File{}, err
 	}
-	f, err := diffFiles(target, tmp)
+	f, err := DiffFiles(target, tmp)
 	f.Path = rel
 	return f, err
 }

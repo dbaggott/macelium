@@ -15,11 +15,12 @@ import (
 
 var sectionHeader = regexp.MustCompile(`^[[:space:]]*\[`)
 
-// findSecrets returns the numbers of the lines that look like secrets, those
+// findSecrets returns the numbers of the lines of content, the file at rel's
+// from the home folder, that look like secrets, those
 // that can be moved to another file apart from those that can't, such as a key
 // that spans lines.
-func findSecrets(s syntax, content string) (movable, fixed []int, err error) {
-	found, err := secrets.InText(content)
+func findSecrets(s syntax, rel, content string) (movable, fixed []int, err error) {
+	found, err := secrets.InFile(rel, content)
 	if err != nil {
 		return nil, nil, err
 	}

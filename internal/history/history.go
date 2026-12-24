@@ -2,7 +2,8 @@
 // of each path it changed, how and why, with a copy of what was at the path
 // before, in a folder of the run's own under macelium's state folder. A copy
 // stays only when what is at its path changed. Copies are deleted after the
-// days a Record's Days gives, and the record after RecordDays of those.
+// days a Record's Days gives, or when the user says, and the record after
+// RecordDays of those.
 package history
 
 import (
@@ -283,9 +284,9 @@ func (r *Record) unchanged(path string) bool {
 		switch {
 		case link != "":
 			// What is at path is as it was while the symlink holding it is.
-			return same(filepath.Join(r.files(), link), filepath.Join(r.home, link))
+			return Same(filepath.Join(r.files(), link), filepath.Join(r.home, link))
 		case !absent(copy):
-			return same(copy, path)
+			return Same(copy, path)
 		}
 	}
 	return absent(path)
@@ -350,7 +351,7 @@ func (r *Record) End(status Status) (Copies, error) {
 		}
 		path := r.path(*e)
 		copy := r.copyOf(path)
-		if !same(copy, path) {
+		if !Same(copy, path) {
 			n, err := count(copy)
 			copies.Files += n
 			errs = append(errs, err)
@@ -399,7 +400,8 @@ type runEnd struct {
 }
 
 // Prune deletes the copies of runs more than days days before now, and the
-// runs' folders more than RecordDays(days) days before, by their names.
+// runs' folders more than RecordDays(days) days before, by their names. It also
+// finishes any Delete that was cut short.
 func Prune(stateDir string, now time.Time, days int) error {
 	dir := Dir(stateDir)
 	entries, err := os.ReadDir(dir)
@@ -409,6 +411,9 @@ func Prune(stateDir string, now time.Time, days int) error {
 	var errs []error
 	for _, entry := range entries {
 		made, err := time.ParseInLocation(runName, entry.Name(), time.Local)
+		if err == nil {
+			errs = append(errs, finishDeleting(filepath.Join(dir, entry.Name())))
+		}
 		switch {
 		case err != nil:
 		case made.Before(now.AddDate(0, 0, -RecordDays(days))):
@@ -580,10 +585,10 @@ func copyBytes(from, to string) error {
 	return errors.Join(err, out.Chmod(info.Mode()), out.Close())
 }
 
-// same reports whether what is at path is what copyTree copied to copy: the
+// Same reports whether what is at path is what copyTree copied to copy: the
 // same files, with their modes and contents, and symlinks leading to the same
 // places. A folder's own mode isn't compared, since its copy's is always 700.
-func same(copy, path string) bool {
+func Same(copy, path string) bool {
 	c, err := os.Lstat(copy)
 	if err != nil {
 		return false
@@ -600,7 +605,7 @@ func same(copy, path string) bool {
 		}
 		got, err := copied(path)
 		return err == nil && slices.Equal(want, got) && !slices.ContainsFunc(want, func(name string) bool {
-			return !same(filepath.Join(copy, name), filepath.Join(path, name))
+			return !Same(filepath.Join(copy, name), filepath.Join(path, name))
 		})
 	case c.Mode().Type() == fs.ModeSymlink:
 		a, errA := os.Readlink(copy)
