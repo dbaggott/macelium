@@ -2,8 +2,9 @@
 # Installs a release GoReleaser built with install.sh, as a new Linux user
 # does, in a container that has git, curl and none of Homebrew, chezmoi or gh,
 # as a user with no root, and sets the machine up from the example at a git URL.
-# Then again, with another chezmoi first on PATH. Then a dotfile changes: the
-# scheduled check finds it, a new shell says so, and resolve puts it back.
+# Then again, with another chezmoi first on PATH. Then
+# another clone changes a dotfile: the scheduled check finds it, a new shell says
+# so, and once resolve has updated the machine nothing differs.
 #
 # The release is the one in <dist>, for this machine's architecture, or that
 # of $DOCKER_DEFAULT_PLATFORM. curl in the container takes it for GitHub's
@@ -66,6 +67,8 @@ git config --global init.defaultBranch main
 git config --global url."file://$HOME/state.git".insteadOf "$url"
 git init -q --bare state.git
 cp -R /macelium/example src
+mkdir -p src/home/private_Library
+echo "for a Mac" >src/home/private_Library/left-off
 git -C src init -q
 git -C src add -A
 git -C src commit -q -m example
@@ -88,24 +91,30 @@ export PATH=$HOME/other:$HOME/.local/bin:$PATH
 "$HOME/.local/lib/macelium/$version/chezmoi" --version
 run_install again.log
 grep -qF " macelium: already installed, the latest version ($version)" again.log || fail "it doesn't say it is installed"
-# It exits 2 for the user's own startup files, which nothing shares.
-status=0
-macelium diff || status=$?
-[[ $status == [02] ]] || fail "diff exited $status"
+[[ ! -e ~/Library ]] || fail "it wrote ~/Library"
+
+# The user's own files, which the state repo lacks, so that nothing differs.
+mkdir -p ~/.config/macelium
+printf 'file:%s\n' .bashrc .profile .bash_logout .gitconfig >~/.config/macelium/ignored
+macelium diff || fail "diff exited $? with nothing changed"
 
 # Prints what a new shell says of drift, or nothing.
 new_shell_says() { bash -i <<<exit 2>&1 | grep '^macelium: ' || true; }
+[[ -z $(new_shell_says) ]] || fail "with nothing changed, a new shell says: $(new_shell_says)"
 
-plain=~/.config/macelium-example/plain
-cp "$plain" plain.shared
-echo changed >"$plain"
+plain=home/dot_config/macelium-example/plain
+git -C src pull -q --rebase "$url" main
+echo "from another machine" >>"src/$plain"
+git -C src commit -qam change
+git -C src push -q "$url" HEAD:main
 status=0
 macelium scheduled-check --now || status=$?
 [[ $status == 2 ]] || fail "scheduled-check exited $status"
-[[ $(new_shell_says) == *" has drifted from state. "*" Run \`macelium resolve\`." ]] || fail "a new shell says: $(new_shell_says)"
-expect /macelium/.github/setup.exp macelium resolve | tee resolve.log
-cmp "$plain" plain.shared || fail "resolve left the dotfile as it was changed"
-macelium diff | tee diff.log || true
-if grep -qF macelium-example diff.log; then fail "diff still lists the dotfile"; fi
+[[ $(new_shell_says) == *" has drifted from state. 1 file differs. Run \`macelium resolve\`." ]] || fail "a new shell says: $(new_shell_says)"
+expect /macelium/.github/setup.exp macelium resolve
+cmp ~/.config/macelium-example/plain "src/$plain" || fail "resolve didn't update the dotfile"
+macelium diff || fail "diff exited $? after resolve"
+[[ -z $(new_shell_says) ]] || fail "after resolve, a new shell says: $(new_shell_says)"
+[[ ! -e ~/Library ]] || fail "resolve wrote ~/Library"
 [[ ! -e other/calls ]] || fail "it ran the other chezmoi: $(cat other/calls)"
 echo "ok: installed macelium $version, $(uname -m)"

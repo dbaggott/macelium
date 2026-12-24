@@ -46,7 +46,7 @@ The checks log to `~/.local/state/macelium/logs/drift.log`. They run without you
 
 ## Files that differ between macOS and Linux
 
-* **A file for one OS only:** Run `macelium config catalog os <path> macos` (or `linux`), or choose it in `macelium resolve`. macelium leaves the file off the other OS.
+* **A file for one OS only:** Run `macelium config catalog os <path> macos` (or `linux`), or choose **Keep for macOS only** (or **Linux**) in `macelium resolve`. macelium leaves the file off the other OS. chezmoi run by hand doesn't know of this, or of `~/Library`, and writes every file.
 * **A few lines for one OS:** Put them under a check of the OS, or in a file such as `~/.zprofile.macos` (see [Lines for one OS](configuration.md)).
 * **The same file in two places**, such as VS Code's settings: See [One file in two places](state-repo.md#one-file-in-two-places).
 

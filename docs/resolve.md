@@ -94,6 +94,8 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 * **Add to `macelium-state`, including those lines:** The commit's review lists them, and defaults to no. Their fingerprints go into `.gitleaksignore`.
 * **Ignore on this machine:** Stops suggesting it.
 
+**When your state repo is used with Linux**, a new file can also be added for this machine's OS alone (**Add to `macelium-state`, for Linux only**), and one already in the state repo can be marked (**Keep for Linux only**, or **Keep for macOS only**). Machines running the other OS then leave it alone. See [Files that differ between macOS and Linux](linux.md#files-that-differ-between-macos-and-linux).
+
 What looks like a secret is whatever [betterleaks](https://github.com/betterleaks/betterleaks) finds, a value given to a name with `PASSWORD` in it, a URL with a password, such as `https://me:secret@example.com`, and a git `extraHeader` with an `Authorization:` value. One that is only a variable or a command, such as `$(security find-generic-password …)`, isn't one.
 
 **Skip for now** leaves any item as it is, to show again next time. Whatever goes to `macelium-state` is scanned for secrets, committed and pushed.
