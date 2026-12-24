@@ -47,6 +47,9 @@ type Platform struct {
 	SelfUpgrader func(home, version string) component.SelfUpgrader
 	// Upgrade is the command that upgrades macelium.
 	Upgrade string
+	// HelpNote says which of what the commands' help describes this OS doesn't
+	// have, or is "" where it has it all.
+	HelpNote string
 	// ConnectNote returns what setup says as it connects the machine, a line
 	// each, and the warning it recaps, or nothing.
 	ConnectNote func() (lines []string, warning string)

@@ -33,6 +33,8 @@ brew install dbaggott/tap/macelium && macelium setup
 curl -fsSL https://github.com/dbaggott/macelium/releases/latest/download/install.sh | bash
 ```
 
+**On Linux (dotfiles only):** the second command installs macelium without Homebrew. Your dotfiles come along from the same state repo; packages and system settings stay with your Macs. See [macelium on Linux](docs/linux.md).
+
 ## How it works
 
 1. **Set up (once):** Run `macelium setup` on the machine you have today. It creates a personal Git state repo with almost nothing in it, then goes through what this machine has, and you choose what goes in.
@@ -51,4 +53,5 @@ curl -fsSL https://github.com/dbaggott/macelium/releases/latest/download/install
 | [Triage and the drift check](docs/resolve.md) | Triage in `resolve`, files of your own, what `diff` shows, and the drift check's schedule and notifications. |
 | [The state repo](docs/state-repo.md) | Inside the state repo, macelium's own files, shared and local values, settings, and secret scanning and guard hooks. |
 | [Configuration reference](docs/configuration.md) | `macelium.conf`, `.macelium-catalog`, `macos.sh`, `~/.config/macelium/`, app hooks, and Chezmoi and Brewfile internals. |
+| [macelium on Linux](docs/linux.md) | What it manages there, how to install it, how it tells you of drift, and files that differ between macOS and Linux. |
 | [Development and releasing](docs/development.md) | Go and shell tests, linting, local CI checks, `Macelium.app`, and how releases are cut. |

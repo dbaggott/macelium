@@ -1,16 +1,17 @@
 #!/usr/bin/expect -f
-# Runs its arguments, macelium setup or install.sh, answering each of
-# setup's questions by its text, and exits with the command's status.
+# Runs its arguments, macelium setup or resolve, or install.sh, answering each
+# of their questions by its text, and exits with the command's status.
 #
 # It answers "This (?:Mac|machine) is already set up from …" by $SET_UP_AGAIN: 1, the
 # default, to set it up again from there, 2 to use another state repo, which
 # it names by $STATE_URL, on a host other than GitHub, at the default path
-# or the clone already there. It gives a new state repo its git name and
-# email, declines the GitHub sign-in, which would open a browser, and
-# updates this Mac from an existing state repo in each group of a section that
-# offers it. With $ADD set, it adds what only this Mac has to the state repo, but
-# for the apps installed by hand. It skips the other groups, the upgrades and
-# any item asked about on its own, then goes ahead, and commits and pushes.
+# or the clone already there. It goes on without upgrading macelium. It gives a
+# new state repo its git name and email, declines the GitHub sign-in, which
+# would open a browser, and updates this Mac from an existing state repo in each
+# group of a section that offers it. With $ADD set, it adds what only this Mac
+# has to the state repo, but for the apps installed by hand. It skips the other
+# groups, the upgrades and any item asked about on its own, then goes ahead, and
+# commits and pushes.
 #
 # A menu is answered once its hint line is drawn, by its question: the last
 # line before its choices that starts with no space, which for an item's
@@ -64,6 +65,8 @@ expect {
     } elseif {[regexp {(Set up this (?:Mac|machine) from that clone|Pull them now)\?$} $question] ||
               [regexp {^Commit this and push it to } $question]} {
       send "y"
+    } elseif {[regexp {^macelium .+ available\.$} $question]} {
+      send "p"
     } elseif {[regexp {Sign in to GitHub\?$} $question]} {
       send "n"
     } elseif {$adds && [info exists env(ADD)] && [regexp {^On this (?:Mac|machine), not in } $question]} {

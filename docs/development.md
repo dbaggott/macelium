@@ -15,7 +15,7 @@ macelium builds on macOS and Linux with the Go version pinned in [`.tool-version
 | `make notifier` | Builds `Macelium.app`. `.github/verify-notifier.sh notifier/.build/Macelium.app` checks its signature, architectures and notification status. |
 | `.github/check.sh [<range>]` | Every check CI runs locally except the end-to-end jobs: static checks (`.github/static.sh`: gitleaks over `<range>`, Go version pin, release-script tests, changelog check, shellcheck, lint), Go tests, `Macelium.app` build and checks, and shell tests. It needs `gitleaks`, `shellcheck`, `golangci-lint` and `jq` on `PATH`, and exits 2 naming any that is missing. |
 
-`e2e-bootstrap` and `e2e-install` run only in CI, since they run `install.sh` and `setup` against this machine. `e2e-install-linux` runs in a container, so it runs anywhere with Docker: `goreleaser release --snapshot --clean` builds the release into `dist/`, and `.github/e2e-install-linux.sh dist ubuntu:24.04` installs it. `make build` builds `./macelium` and `make clean` removes build output.
+`e2e-bootstrap` and `e2e-install` run only in CI, since they run `install.sh` and `setup` against this machine. `e2e-install-linux` runs in a container, so it runs anywhere with Docker: `goreleaser release --snapshot --clean` builds the release into `dist/`, and `.github/e2e-install-linux.sh dist ubuntu:24.04` installs it, then has a dotfile drift and resolves it. The test build, `tests/.build/macelium-harness`, runs as on another OS with `MACELIUM_HARNESS_PLATFORM` set to `linux` or `darwin`. `make build` builds `./macelium` and `make clean` removes build output.
 
 ### The chezmoi for Linux
 

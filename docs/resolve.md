@@ -94,6 +94,8 @@ A `mise` tool is asked about once, whatever versions it has. With several missin
 * **Add to `macelium-state`, including those lines:** The commit's review lists them, and defaults to no. Their fingerprints go into `.gitleaksignore`.
 * **Ignore on this machine:** Stops suggesting it.
 
+**When your state repo is used with Linux**, a new file can also be added for this machine's OS alone (**Add to `macelium-state`, for Linux only**), and one already in the state repo can be marked (**Keep for Linux only**, or **Keep for macOS only**). Machines running the other OS then leave it alone. See [Files that differ between macOS and Linux](linux.md#files-that-differ-between-macos-and-linux).
+
 What looks like a secret is whatever [betterleaks](https://github.com/betterleaks/betterleaks) finds, a value given to a name with `PASSWORD` in it, a URL with a password, such as `https://me:secret@example.com`, and a git `extraHeader` with an `Authorization:` value. One that is only a variable or a command, such as `$(security find-generic-password …)`, isn't one.
 
 **Skip for now** leaves any item as it is, to show again next time. Whatever goes to `macelium-state` is scanned for secrets, committed and pushed.
@@ -139,6 +141,8 @@ Both commit and push the list alone, scanned for secrets but not shown for revie
 * **macOS settings you changed:** Besides the settings your lists declare, `diff` shows common ones, such as the Dock's and Finder's, that this machine has at a value other than macOS's default: `Show the path bar in Finder: on (macOS default: off)`. Some, such as key repeat and the Dock's size, have no default macelium can trust, and show whenever this machine has them set: `Dock size: 36`. Those are settings that macOS was found not to set by itself, so one that is set was most likely chosen by you. In `resolve`, save each in `<repo>`, or in `macos.local.sh` for this machine only. One whose value has your home folder's path inside it, such as a `file://` URL, can't be saved in `<repo>`, and neither can Finder's "another folder" for new windows when that folder is such a URL. This needs a settings list (`macos.sh`) in the state repo, which `setup` creates. The [catalog](../internal/catalog/entries.go) started from [OpenBoot](https://github.com/openbootdotdev/openboot)'s (MIT).
 
 ## The drift check's schedule
+
+This section describes a Mac. On Linux, the schedule is the same, and [macelium on Linux](linux.md#when-this-machine-drifts) says how the check runs and how you hear of drift.
 
 The background Homebrew service runs on the hour and checks whenever a check is due (every 4 hours by default), finding what `macelium diff` finds. It posts a macOS notification if drift is found, and clears it once a check finds none. If your machine was asleep during a scheduled check, it runs a single catch-up check on wake.
 
