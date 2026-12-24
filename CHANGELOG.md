@@ -20,6 +20,15 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.17.0 — 2026-12-24
+
+- **macelium now manages your dotfiles on Linux**, from the same state repo your
+  Macs use. One command installs it, with no root and no Homebrew. A check runs
+  in the background, and new shells say when the machine has drifted. It leaves
+  packages, system settings and app hooks to your Macs. See
+  [macelium on Linux](https://github.com/dbaggott/macelium/blob/main/docs/linux.md).
+  On a Mac, nothing changes.
+
 ## 3.16.0 — 2026-12-24
 
 - `macelium history` on a terminal now lists the changes macelium made to your files, newest first. Choose one to see what restoring the file would change, then restore it or delete the saved copy. With no terminal it prints its help, as before.
