@@ -273,8 +273,9 @@ Options:
 all for what look like secrets, list what it finds with the secrets masked, and
 on a terminal choose which copies to delete. A scan can miss a secret.
 
-With <path>, delete the copy of it from <run>, or from every run. A folder's
-copy is deleted only whole. It asks first, unless given --yes.
+With <path>, delete the copies of it, and of anything in it, from <run>, or from
+every run. A folder's copy is deleted only whole. It asks first, unless given
+--yes.
 
 A deleted copy can't be restored. Your files, and the record of what each run
 changed, stay as they are. A backup may still hold what was deleted, so change

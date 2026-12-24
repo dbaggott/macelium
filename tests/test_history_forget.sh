@@ -123,7 +123,7 @@ test_history_on_a_terminal_shows_a_change_and_restores_it() {
   past_run $older resolve "[$(changed .edited replace asked true), $(changed .new create asked false)]"
   run_tty "" --after "Restore ~/.edited as it was before this" r --after "Restored ~/.edited" "$esc" -- "$tool" history
   assert_status 0
-  assert_order "$out" "replaced" "~/.edited" "created    ~/.new" "Restoring would change what is there now" "-old" "+$older" "Restored ~/.edited as it was before resolve"
+  assert_order "$out" "replaced   ~/.edited" "created    ~/.new" "Restoring would change what is there now" "-old" "+$older" "Restored ~/.edited as it was before resolve"
   assert_file .edited $older
   [[ $(newest .command) == "\"history restore ~/.edited $older\"" ]] || fail "the run: $(newest .)"
   [[ $(cat "$(copy_of "$(runs | tail -1)" .edited)") == old ]] || fail "no copy of what was there"
@@ -156,4 +156,35 @@ test_history_local_names_the_files_on_a_terminal_alone() {
   assert_order "$out" "$older  resolve  1 replaced · 1 created" "replaced   ~/.a" "created    ~/.b"
   run history local
   assert_not_contains "$out" "~/.a"
+}
+
+test_forget_a_path_says_when_a_folders_copy_still_holds_it() {
+  runs_with_secrets
+  past_run 2026-12-10-101500 resolve "[$(changed .app/env replace asked true)]"
+  run history forget "~/.app/env" --yes
+  assert_status 1
+  assert_contains "$out" "Deleted 1 copy."
+  assert_contains "$err" "another copy stays, in that of ~/.app, which is deleted only whole: forget ~/.app too"
+  # And a folder's takes the copies of what is in it.
+  past_run 2026-12-10-101500 resolve "[$(changed .app/env replace asked true)]"
+  run history forget "~/.app" --yes
+  assert_status 0
+  assert_contains "$out" "Deleted 2 copies."
+}
+
+test_forget_refuses_an_empty_path() {
+  past_run $older resolve "[$(changed .dir/a replace asked true)]"
+  mkdir "$HOME/.dir"
+  cd "$HOME/.dir" || fail "no ~/.dir"
+  run history forget "" --yes
+  assert_status 1
+  assert_contains "$err" "no path given"
+  [[ -e $(copy_of $older .dir/a) ]] || fail "deleted the working directory's copies"
+}
+
+test_history_local_on_a_terminal_lists_a_command_with_a_newline_on_a_line() {
+  past_run $older 'history restore ~/.a\nb' "[$(changed .a replace asked true)]"
+  run_tty -- "$tool" history local
+  assert_status 0
+  assert_order "$out" "$older  history restore ~/.a b  1 replaced" "replaced   ~/.a"
 }

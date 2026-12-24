@@ -400,7 +400,8 @@ type runEnd struct {
 }
 
 // Prune deletes the copies of runs more than days days before now, and the
-// runs' folders more than RecordDays(days) days before, by their names.
+// runs' folders more than RecordDays(days) days before, by their names. It also
+// finishes any Delete that was cut short.
 func Prune(stateDir string, now time.Time, days int) error {
 	dir := Dir(stateDir)
 	entries, err := os.ReadDir(dir)
@@ -410,6 +411,9 @@ func Prune(stateDir string, now time.Time, days int) error {
 	var errs []error
 	for _, entry := range entries {
 		made, err := time.ParseInLocation(runName, entry.Name(), time.Local)
+		if err == nil {
+			errs = append(errs, finishDeleting(filepath.Join(dir, entry.Name())))
+		}
 		switch {
 		case err != nil:
 		case made.Before(now.AddDate(0, 0, -RecordDays(days))):

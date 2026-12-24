@@ -71,7 +71,7 @@ func newAnswerState(l AnswerList) *answerState {
 	l.Rows = slices.Clone(l.Rows)
 	st := &answerState{rowCursor: rowCursor{n: len(l.Rows)}, l: l}
 	for i, r := range l.Rows {
-		l.Rows[i].Item = oneLine(r.Item)
+		l.Rows[i].Item = OneLine(r.Item)
 		st.answers = append(st.answers, r.Start)
 	}
 	return st

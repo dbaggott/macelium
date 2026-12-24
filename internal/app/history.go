@@ -73,7 +73,8 @@ func (s *Session) listRuns(runs []history.Run) {
 		case run.Status != nil && run.Status.State == history.Stopped:
 			line += "   stopped"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\n", run.Name, run.Command, line)
+		// A command names paths, which can hold a newline or a tab.
+		fmt.Fprintf(w, "%s\t%s\t%s\n", run.Name, term.OneLine(run.Command), line)
 	}
 	_ = w.Flush()
 	f := s.outFile()
@@ -90,7 +91,7 @@ func (s *Session) listRuns(runs []history.Run) {
 		var rows [][]string
 		for _, e := range runs[i-1].Entries {
 			if e.Outcome == history.Changed {
-				rows = append(rows, []string{pastTense(e.Effect), s.tilde(filepath.Join(s.home, e.Path))})
+				rows = append(rows, []string{pastTense(e.Effect), term.OneLine(s.tilde(filepath.Join(s.home, e.Path)))})
 			}
 		}
 		s.ui().Rows(rows)
@@ -476,6 +477,9 @@ func holding(run history.Run, keys []string) (string, history.Entry, bool) {
 func (s *Session) fromHome(arg string) (string, error) {
 	path := arg
 	switch {
+	case path == "":
+		// Abs would make it the working directory.
+		return "", errors.New("no path given")
 	case path == "~":
 		path = s.home
 	case strings.HasPrefix(path, "~/"):

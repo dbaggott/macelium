@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 // at returns the run and path of each copy.
@@ -78,5 +79,28 @@ func TestADeletedCopyIsToldFromAnExpiredOne(t *testing.T) {
 	}
 	if c := run.CopyOf(".config/app/conf"); !c.Expired || c.Deleted {
 		t.Errorf("once expired, the copy is %+v", c)
+	}
+}
+
+// A copy half deleted under its own name could be put back in part.
+func TestADeleteCutShortIsNoCopyAndIsFinishedLater(t *testing.T) {
+	for name, finish := range map[string]func(state string) error{
+		"by AllSaved": func(state string) error { _, err := AllSaved(state); return err },
+		"by Prune":    func(state string) error { return Prune(state, time.Now(), 36500) },
+	} {
+		state := t.TempDir()
+		folder := filepath.Join(Dir(state), "2026-12-08-153012")
+		write(t, filepath.Join(folder, "run.json"), `{"entries": [{"path": ".folder", "copy": true}]}`)
+		write(t, filepath.Join(folder, "files/.other"), "kept")
+		write(t, filepath.Join(folder, deleting, "a"), "left")
+		if err := finish(state); err != nil {
+			t.Fatal(err)
+		}
+		if !absent(filepath.Join(folder, deleting)) {
+			t.Errorf("%s: what was left is there", name)
+		}
+		if saved, err := AllSaved(state); err != nil || !slices.Equal(at(saved), []string{"2026-12-08-153012 .other"}) {
+			t.Errorf("%s: saved %q, %v", name, at(saved), err)
+		}
 	}
 }

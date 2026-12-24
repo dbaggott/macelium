@@ -60,14 +60,14 @@ func newListState(l List) *listState {
 		st.cur = l.Start
 	}
 	for _, item := range l.Items {
-		st.items = append(st.items, oneLine(item))
+		st.items = append(st.items, OneLine(item))
 	}
 	return st
 }
 
-// oneLine returns s with each control character a space, so that a row takes
+// OneLine returns s with each control character a space, so that a row takes
 // one line whatever a path or a value in it holds.
-func oneLine(s string) string {
+func OneLine(s string) string {
 	return strings.Map(func(c rune) rune {
 		if unicode.IsControl(c) {
 			return ' '

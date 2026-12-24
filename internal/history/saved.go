@@ -25,9 +25,18 @@ type Saved struct {
 	files string
 }
 
+// deleting is the folder, in a run's, that a copy moves to before it is
+// deleted, so that one half deleted is never taken for a copy.
+const deleting = "deleting"
+
+// finishDeleting deletes what a Delete that was cut short left in a run's
+// folder.
+func finishDeleting(folder string) error { return os.RemoveAll(filepath.Join(folder, deleting)) }
+
 // AllSaved returns every copy on disk, the newest run's first. It goes by what
-// is there, not by the records, so that no copy is missed. What can't be read
-// is in the error, and the rest are returned.
+// is there, not by the records, so that no copy is missed. It first finishes any
+// Delete that was cut short, so the caller holds macelium's lock. What can't be
+// read or deleted is in the error, and the rest are returned.
 func AllSaved(stateDir string) ([]Saved, error) {
 	dir := Dir(stateDir)
 	folders, err := os.ReadDir(dir)
@@ -48,6 +57,7 @@ func AllSaved(stateDir string) ([]Saved, error) {
 		if _, err := time.ParseInLocation(runName, folder.Name(), time.Local); err != nil {
 			continue
 		}
+		errs = append(errs, finishDeleting(filepath.Join(dir, folder.Name())))
 		files := filepath.Join(dir, folder.Name(), "files")
 		if absent(files) {
 			continue
@@ -94,11 +104,15 @@ func (s Saved) Files() ([]string, error) {
 // Delete deletes the copy, and the folders made only to hold it. The folder of
 // the run's copies stays, which is how CopyOf tells it from an expired one.
 func (s Saved) Delete() error {
-	if err := os.RemoveAll(s.At); err != nil {
+	folder := filepath.Dir(s.files)
+	if err := finishDeleting(folder); err != nil {
+		return err
+	}
+	if err := os.Rename(s.At, filepath.Join(folder, deleting)); err != nil {
 		return err
 	}
 	for dir := filepath.Dir(s.At); dir != s.files && os.Remove(dir) == nil; {
 		dir = filepath.Dir(dir)
 	}
-	return nil
+	return finishDeleting(folder)
 }

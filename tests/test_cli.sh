@@ -130,7 +130,7 @@ test_the_completion_completes_commands_options_and_paths() {
   [[ -z $(offers diff --n) ]] || fail "diff --n: $(offers diff --n)"
   [[ $(offers help res) == resolve ]] || fail "help res: $(offers help res)"
   [[ $(offers help history '') == $'local\nrestore\nforget' ]] || fail "help history: $(offers help history '')"
-  [[ $(offers history '') == $'local\nrestore\nforget' ]] || fail "history: $(offers history '')"
+  [[ $(offers history '') == $'forget\nlocal\nrestore' ]] || fail "history: $(offers history '')"
   [[ -z $(offers setup me/state a-) && $(directive setup me/state a-) == :0 ]] ||
     fail "setup me/state a-: not left to the shell's path completion"
   [[ $(offers config '' | paste -sd ' ' -) == "catalog get ignored set unset" && $(directive config '') == :4 ]] || fail "config: $(offers config '')"

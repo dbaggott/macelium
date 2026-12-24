@@ -24,13 +24,17 @@ func (s *Session) Forget(args []string, all, yes bool) int {
 
 func (r *Run) forget(args []string, all, yes bool) int {
 	saved, err := history.AllSaved(r.stateDir())
-	status := r.warnUnread(err)
+	status := r.warnLeft(err)
 	switch {
 	case all:
 	case len(args) > 0:
-		if saved, err = r.savedOf(saved, args); err != nil {
+		var holders []string
+		if saved, holders, err = r.savedOf(saved, args); err != nil {
 			r.printError(err.Error())
 			return 1
+		}
+		if len(holders) > 0 {
+			status = r.warnLeft(fmt.Errorf("another copy stays, in that of %s, which is deleted only whole: forget %s too", strings.Join(holders, " and "), strings.Join(holders, " and ")))
 		}
 		for _, c := range saved {
 			r.println(r.savedLine(c))
@@ -59,9 +63,9 @@ func (r *Run) forget(args []string, all, yes bool) int {
 	return max(status, r.deleteSaved(saved))
 }
 
-// warnUnread warns of what in the history couldn't be read, and returns the
-// exit status that makes: a copy it hides may hold a secret.
-func (s *Session) warnUnread(err error) int {
+// warnLeft warns of what a scan or a delete couldn't cover, and returns the
+// exit status that makes: a copy left may hold a secret.
+func (s *Session) warnLeft(err error) int {
 	if err == nil {
 		return 0
 	}
@@ -69,44 +73,50 @@ func (s *Session) warnUnread(err error) int {
 	return 1
 }
 
-// savedOf returns the copies of the path args names, from the run it names or
-// from every run.
-func (s *Session) savedOf(saved []history.Saved, args []string) ([]history.Saved, error) {
+// savedOf returns the copies of the path args names, and of what is in it, from
+// the run it names or from every run; and the folders whose copies, among
+// those, hold the path too.
+func (s *Session) savedOf(saved []history.Saved, args []string) (found []history.Saved, holders []string, err error) {
 	rel, err := s.fromHome(args[0])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	shown := s.tilde(filepath.Join(s.home, rel))
 	keys := s.lookups(rel)
-	var found []history.Saved
-	holder := ""
 	for _, c := range saved {
 		if len(args) > 1 && c.Run != args[1] {
 			continue
 		}
 		for _, key := range keys {
-			switch {
-			case c.Path == key:
+			if c.Path == key || strings.HasPrefix(c.Path, key+"/") {
 				found = append(found, c)
-			case strings.HasPrefix(key, c.Path+"/"):
-				holder = s.tilde(filepath.Join(s.home, c.Path))
+				break
+			}
+			// A symlink's copy holds the link alone.
+			in, ok := strings.CutPrefix(key, c.Path+"/")
+			if ok && kindOf(c.At) == folder && kindOf(filepath.Join(c.At, in)) != missing {
+				holders = append(holders, s.tilde(filepath.Join(s.home, c.Path)))
+				break
 			}
 		}
 	}
+	slices.Sort(holders)
+	holders = slices.Compact(holders)
 	switch {
 	case len(found) > 0:
-		return found, nil
-	case holder != "":
-		return nil, fmt.Errorf("%s is in the copy of %s, which is deleted only whole: forget %s instead", shown, holder, holder)
+		return found, holders, nil
+	case len(holders) > 0:
+		in := strings.Join(holders, " and ")
+		return nil, nil, fmt.Errorf("%s is in the copy of %s, which is deleted only whole: forget %s instead", shown, in, in)
 	case len(args) > 1:
-		return nil, fmt.Errorf("%s has no copy of %s: `macelium history local %s` lists the runs with one", args[1], shown, shown)
+		return nil, nil, fmt.Errorf("%s has no copy of %s: `macelium history local %s` lists the runs with one", args[1], shown, shown)
 	}
 	// Runs' own error is in AllSaved's, which is given already.
 	runs, _ := history.Runs(s.stateDir())
 	if slices.ContainsFunc(runs, func(run history.Run) bool { _, _, ok := holding(run, keys); return ok }) {
-		return nil, errors.New("macelium keeps no copy of " + shown)
+		return nil, nil, errors.New("macelium keeps no copy of " + shown)
 	}
-	return nil, errors.New(s.noRecord(runs, rel))
+	return nil, nil, errors.New(s.noRecord(runs, rel))
 }
 
 // savedLine names a copy on a line: its path, its run, and what it is when not
@@ -158,7 +168,7 @@ func (r *Run) forgetSecrets(saved []history.Saved) int {
 			}
 		}
 	})
-	status := r.warnUnread(errors.Join(errs...))
+	status := r.warnLeft(errors.Join(errs...))
 	if len(suspect) == 0 {
 		r.println("Found nothing that looks like a secret in " + counted(len(saved), "copy") + ".")
 		r.println("A scan can miss one: `macelium history forget <path>` deletes a file's copies.")
