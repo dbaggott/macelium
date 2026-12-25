@@ -423,6 +423,52 @@ func TestTendBoundsItsPush(t *testing.T) {
 	}
 }
 
+// signWith has git sign every commit with a program that runs script.
+func signWith(t *testing.T, state, script string) {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "signer")
+	if err := os.WriteFile(program, []byte("#!/bin/bash\n"+script+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, state, "config", "gpg.program", program)
+	gitIn(t, state, "config", "commit.gpgsign", "true")
+}
+
+func TestTheScheduledCheckNeverWaitsForASigner(t *testing.T) {
+	r, out, state := tendSession(t)
+	asked := filepath.Join(t.TempDir(), "asked")
+	signWith(t, state, "touch "+asked+"; sleep 20; exit 1")
+	if status := r.ScheduledCheck(true); status != 2 {
+		t.Errorf("status %d, want 2\n%s", status, out)
+	}
+	if !strings.Contains(out.String(), " tended=tended notified=yes") {
+		t.Errorf("log line:\n%s", out)
+	}
+	if _, err := os.Stat(asked); err == nil {
+		t.Error("the signer was asked")
+	}
+	if _, pushed := checkoutHead(t, state); !pushed {
+		t.Error("the commit was not pushed")
+	}
+	if status := gitIn(t, state, "status", "--porcelain"); status != "" {
+		t.Errorf("left behind:\n%s", status)
+	}
+}
+
+func TestACommitForTheUsersCommandIsSignedAsGitsConfigSays(t *testing.T) {
+	r, out, state := tendSession(t)
+	signWith(t, state, `cat >/dev/null; echo "[GNUPG:] SIG_CREATED " >&2; echo signature`)
+	run := r.newRun()
+	run.current = true
+	run.findCheckout()
+	if err := run.pushStateFiles(map[string][]byte{"macelium.conf": []byte("contract 1\n# edited\n")}, "edit"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if commit := gitIn(t, state, "cat-file", "commit", "HEAD"); !strings.Contains(commit, "gpgsig signature") {
+		t.Errorf("not signed:\n%s", commit)
+	}
+}
+
 // Tend failing changes nothing the scheduled check finds or says, but what
 // tended= says.
 func TestATendThatFailsLeavesTheScheduledCheckAsItWas(t *testing.T) {

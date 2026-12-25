@@ -160,7 +160,8 @@ func (r *Run) tend() {
 		r.tended = "skipped:" + skipped
 		return
 	}
-	err := r.publishStateFiles(files, "update its files for "+r.Version, tendPushTimeout)
+	// Unsigned: a signer can wait for an approval that nobody is there to give.
+	err := r.publishStateFiles(files, "update its files for "+r.Version, tendPushTimeout, true)
 	var failed *stateFilesError
 	switch {
 	case errors.As(err, &failed) && failed.kept:

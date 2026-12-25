@@ -596,7 +596,7 @@ func (s *Session) latestCheckout() error {
 // fails. When it fails the checkout is as it was, unless the commit could be
 // neither pushed nor undone.
 func (r *Run) pushStateFiles(files map[string][]byte, change string) error {
-	err := r.publishStateFiles(files, change, 0)
+	err := r.publishStateFiles(files, change, 0, false)
 	var failed *stateFilesError
 	if !errors.As(err, &failed) {
 		return err
@@ -628,10 +628,11 @@ func (e *stateFilesError) Unwrap() error { return e.err }
 
 // publishStateFiles commits files, the state repo's files by path with their
 // data, alone, with no review, and pushes them, within pushTimeout when it is
-// set, undoing the commit when the push fails. It prints nothing: a
+// set, undoing the commit when the push fails. The commit is unsigned with
+// noSign, and otherwise as git's config says. It prints nothing: a
 // *stateFilesError holds what it would have printed. When it fails the
 // checkout is as it was, unless the error says the commit was kept.
-func (r *Run) publishStateFiles(files map[string][]byte, change string, pushTimeout time.Duration) error {
+func (r *Run) publishStateFiles(files map[string][]byte, change string, pushTimeout time.Duration, noSign bool) error {
 	var printed strings.Builder
 	quiet := r.child(&printed)
 	failed := func(err error, kept bool) error {
@@ -655,7 +656,7 @@ func (r *Run) publishStateFiles(files map[string][]byte, change string, pushTime
 		return rels, nil
 	})
 	if err == nil {
-		err = cs.Commit(staterepo.Commit{Message: "macelium: " + change, Target: r.stateRepoName(), Resume: "run the command again", Validate: validateStateFiles})
+		err = cs.Commit(staterepo.Commit{Message: "macelium: " + change, Target: r.stateRepoName(), Resume: "run the command again", Validate: validateStateFiles, NoSign: noSign})
 	}
 	if err != nil {
 		return failed(errors.Join(err, cs.Discard()), false)
