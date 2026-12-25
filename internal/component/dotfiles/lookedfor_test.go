@@ -124,15 +124,46 @@ func TestLookedForIsSortedByName(t *testing.T) {
 	}
 }
 
+func TestBuiltInHasEveryFileLookedForAtTheDefaultFolders(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	var got, want []string
+	for _, a := range BuiltIn() {
+		got = append(got, a.Files...)
+	}
+	for _, a := range lookedFor {
+		for _, f := range a.files {
+			want = append(want, f.path)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestDnbgSettingsFollowXDGConfigHome(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", "")
-	for _, c := range []struct{ name, xdg, wantPrefix string }{
-		{"unset or empty", "", ".config/dnbg-plugins/"},
-		{"in the home folder", filepath.Join(home, "xdg"), "xdg/dnbg-plugins/"},
-		{"outside the home folder", filepath.Join(filepath.Dir(home), "elsewhere"), ""},
-		{"relative", "xdg", ""},
+	for _, c := range []struct {
+		name, xdg string
+		want      []string
+	}{
+		{"unset or empty", "", []string{
+			".config/dnbg-plugins/config.json",
+			".config/dnbg-plugins/reviewer/config.json",
+			".config/dnbg-plugins/author/config.json",
+			".config/dnbg-plugins/orchestrator/config.json",
+		}},
+		{"in the home folder", filepath.Join(home, "xdg"), []string{
+			"xdg/dnbg-plugins/config.json",
+			"xdg/dnbg-plugins/reviewer/config.json",
+			"xdg/dnbg-plugins/author/config.json",
+			"xdg/dnbg-plugins/orchestrator/config.json",
+		}},
+		{"outside the home folder", filepath.Join(filepath.Dir(home), "elsewhere"), nil},
+		{"relative", "xdg", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", c.xdg)
@@ -142,22 +173,11 @@ func TestDnbgSettingsFollowXDGConfigHome(t *testing.T) {
 					got = append(got, a.Files...)
 				}
 			}
-			if c.wantPrefix == "" {
-				if len(got) != 0 {
-					t.Errorf("looked for at %q, want none", got)
-				}
-			} else {
-				if len(got) == 0 {
-					t.Fatalf("no dnbg plugins files returned, want prefix %q", c.wantPrefix)
-				}
-				for _, f := range got {
-					if !strings.HasPrefix(f, c.wantPrefix) {
-						t.Errorf("got %q, want prefix %q", f, c.wantPrefix)
-					}
-				}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("looked for at %q, want %q", got, c.want)
 			}
 			def := ".config/dnbg-plugins/config.json"
-			if IsBuiltIn(def) != (c.wantPrefix == ".config/dnbg-plugins/") {
+			if IsBuiltIn(def) != slices.Contains(c.want, def) {
 				t.Errorf("IsBuiltIn(%q) = %t", def, IsBuiltIn(def))
 			}
 		})

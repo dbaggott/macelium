@@ -149,15 +149,24 @@ type BuiltInApp struct {
 	Files []string
 }
 
-// configDirs are the apps whose config folder can be moved, each with what says
-// where it is for the home folder home. lookedFor holds their files at the
-// default folder.
-var configDirs = map[string]func(home string) string{
-	"mise": func(home string) string {
+// configDir is an app's config folder that can be moved.
+type configDir struct {
+	// byDefault is where it is unless moved, from the home directory.
+	byDefault string
+	// in returns where it is for the home folder home.
+	in func(home string) string
+}
+
+// configDirs are the apps whose config folder can be moved. lookedFor holds
+// their files at the default folder.
+var configDirs = map[string]configDir{
+	"mise": {".config/mise", func(home string) string {
 		dir, _ := miseconfig.Dir(home)
 		return dir
-	},
-	"dnbg plugins": func(home string) string { return filepath.Join(xdgConfigHome(home), "dnbg-plugins") },
+	}},
+	"dnbg plugins": {".config/dnbg-plugins", func(home string) string {
+		return filepath.Join(xdgConfigHome(home), "dnbg-plugins")
+	}},
 }
 
 // xdgConfigHome returns XDG_CONFIG_HOME, or its default when it is unset or
@@ -177,12 +186,12 @@ func BuiltIn() []BuiltInApp {
 	var apps []BuiltInApp
 	for _, a := range lookedFor {
 		b := BuiltInApp{Name: a.name}
-		configDir := configDirs[a.name]
+		dir, movable := configDirs[a.name]
 		for _, f := range a.files {
 			rel := f.path
-			if configDir != nil {
+			if movable {
 				var err error
-				rel, err = filepath.Rel(home, filepath.Join(configDir(home), path.Base(f.path)))
+				rel, err = filepath.Rel(home, filepath.Join(dir.in(home), strings.TrimPrefix(f.path, dir.byDefault)))
 				if err != nil || !filepath.IsLocal(rel) {
 					continue
 				}
