@@ -133,8 +133,10 @@ The state repo holds two things: the user's state, which only the user's
 decisions change, and macelium's own files, in `.macelium/`, which macelium
 keeps equal to what the running macelium writes, as it keeps its logs and
 caches. Tend is that upkeep: where `.macelium/`'s text, the version stamp
-aside, differs from this macelium's, it commits `.macelium/` alone and pushes
-it, the push bounded by a timeout, and undoes the commit when the push fails.
+aside, differs from this macelium's, it commits `.macelium/` alone, unsigned
+whatever git's config says, since a signer can wait for an approval nobody is
+there to give, and pushes it, the push bounded by a timeout, and undoes the
+commit when the push fails.
 It skips a development build (one not built for a release), a `.macelium/`
 a newer macelium wrote or that holds a link, and a checkout whose state its
 commit could disturb: unpushed commits, behind its
