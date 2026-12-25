@@ -20,6 +20,11 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.17.9 — 2026-12-25
+
+- A question a program asks during a step, such as `ssh`'s in a chezmoi script for a key's passphrase or about a new host, stays on screen, and the step says it waits for your answer. The status line used to erase it, so the run looked stuck. On Linux, `ssh`'s question about a new host can still be erased.
+- A Homebrew step no longer hangs forever when `git` or `ssh` has a question, as for a tap in a private repo over SSH. Homebrew doesn't let them ask, so macelium ends them, and says how to give them access before you try again.
+
 ## 3.17.8 — 2026-12-25
 
 - The drift check no longer gets stuck waiting for you to approve a commit signature, as with 1Password: macelium's own updates to its guides in the state repo are now committed unsigned, even if your git signs every commit. The commits you make through `resolve` are still signed as your git config says.
