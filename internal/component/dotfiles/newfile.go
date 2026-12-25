@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -20,32 +19,39 @@ import (
 	"github.com/dbaggott/macelium/internal/wording"
 )
 
-var (
-	userHeader = regexp.MustCompile(`^[[:space:]]*\[user\][[:space:]]*$`)
-	nameKey    = regexp.MustCompile(`^[[:space:]]*name[[:space:]]*=`)
-	emailKey   = regexp.MustCompile(`^[[:space:]]*email[[:space:]]*=`)
-)
-
-// gitconfigWith returns a gitconfig with its [user] name and email replaced,
-// each written as git reads it back, and loading ~/.gitconfig.local last.
-func gitconfigWith(content, name, email string) string {
-	var out []string
-	user := false
-	for _, line := range strings.Split(content, "\n") {
-		lower := strings.ToLower(line)
-		switch {
-		case sectionHeader.MatchString(line):
-			user = userHeader.MatchString(lower)
-			out = append(out, line)
-		case user && nameKey.MatchString(lower):
-			out = append(out, line[:len(nameKey.FindString(lower))]+" "+gitValue(name))
-		case user && emailKey.MatchString(lower):
-			out = append(out, line[:len(emailKey.FindString(lower))]+" "+gitValue(email))
-		default:
-			out = append(out, line)
+// gitconfigWith returns a gitconfig with each [user] name and email it sets
+// replaced, by git, and no trailing newlines.
+func gitconfigWith(content, name, email string) (edited string, err error) {
+	// The content can hold secrets, and MkdirTemp's directory is this user's
+	// alone.
+	dir, err := os.MkdirTemp("", "macelium-gitconfig-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	file := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		return "", err
+	}
+	for _, set := range []struct{ key, value string }{{"user.name", name}, {"user.email", email}} {
+		out, status := run.Capture(nil, "git", "config", "--file", file, "--get-all", set.key)
+		// git exits 1 for a key the file does not set. Rewriting a value that is
+		// already right would lose its line's layout and comment.
+		if status == 1 || status == 0 && out == set.value {
+			continue
+		}
+		if status == 0 {
+			out, status = run.Capture(nil, "git", "config", "--file", file, "--replace-all", set.key, set.value)
+		}
+		if status != 0 {
+			return "", errors.New(run.Failure("git config", out, status))
 		}
 	}
-	return localOf(gitconfigPath).loadedBy(strings.Join(out, "\n"))
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(string(text), "\n"), nil
 }
 
 // ownerOnly reports whether a file or directory gives no one but its owner
@@ -140,7 +146,8 @@ type NewFile struct {
 	// git name or email.
 	Loader        string
 	KeepsIdentity bool
-	// The file's text, without its trailing newlines.
+	// The file's text, a gitconfig's with the state repo's git name and email,
+	// without its trailing newlines.
 	content string
 	state   string
 	secrets []int
@@ -326,6 +333,13 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 	local := localOf(rel)
 	f.Shown = shownText(live)
 	f.content = strings.TrimRight(string(live), "\n")
+	if name, email, ok := identityData(env.Repo); ok && rel == gitconfigPath {
+		// This can add and remove lines, and the numbers of the lines that look
+		// like secrets are those in the state repo's file.
+		if f.content, err = gitconfigWith(f.content, name, email); err != nil {
+			return f, false, false, false, err
+		}
+	}
 	move, fixed, scanErr := findSecrets(local.syntax, rel, f.content)
 	scanned = scanErr == nil
 	f.secrets = append(move, fixed...)
@@ -347,9 +361,6 @@ func readNew(env *component.Env, rel string) (f NewFile, movable, changesIdentit
 		if rel != gitconfigPath {
 			*v.to = addedFile{source: asFile(source, live), local: v.local}
 			continue
-		}
-		if name, email, ok := identityData(env.Repo); ok {
-			source = gitconfigWith(v.content, name, email)
 		}
 		*v.to = addedFile{source: asFile(source, live), local: v.local}
 		text, err := component.ReadText(filepath.Join(env.Home, local.path))

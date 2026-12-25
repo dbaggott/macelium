@@ -1,0 +1,1 @@
+- Sharing a `~/.gitconfig` puts the state repo's git name and email into the shared copy however the file writes them. A name on the `[user]` line itself was left as it was, and one continued on the next line with a `\` left a stray setting behind.
