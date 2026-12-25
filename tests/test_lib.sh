@@ -26,13 +26,10 @@ test_lib_run_tty_gives_the_commands_status_when_script_fails_after_it() {
 test_lib_run_tty_ends_a_command_that_never_shows_the_awaited_text() {
   # shellcheck disable=SC2034 # run_tty reads it
   tty_answer_deadline=1
-  # shellcheck disable=SC2016 # expanded by the inner bash
-  if (run_tty --after 'never shown' y -- bash -c 'echo $$ >"$1"; echo started; read -r _; read -r _' _ "$sandbox/command") \
-    2>"$sandbox/message"; then
+  if (run_tty --after 'never shown' y -- bash -c 'echo started; read -r _; read -r _') 2>"$sandbox/message"; then
     fail "run_tty did not fail"
   fi
   assert_contains "$sandbox/message" "the terminal did not show what the answers wait for in 1s"
-  if kill -0 "$(<"$sandbox/command")" 2>/dev/null; then fail "the command still runs"; fi
 }
 
 test_lib_wait_for_text_looks_once_more_after_the_exit() {

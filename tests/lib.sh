@@ -135,8 +135,8 @@ run_due_check() {
 # terminal, setting status, and out to the file holding what the terminal
 # showed. The status is the one the command's own shell records, since script
 # exits 1, saying "write master: Input/output error", when it passes on input
-# just as the command exits. The answers wait until the command has written to the terminal,
-# since a terminal that script has just opened drops what arrives before the
+# just as the command exits. The answers wait until the command has written to
+# the terminal, since a terminal that script has just opened drops what arrives before the
 # command starts; script -F flushes its typescript after each write, so what
 # the command writes is visible while it runs. With --after, they wait for the
 # prompt's text instead, so their echo follows that prompt. A command that has
@@ -314,8 +314,8 @@ other_source() {
 }
 
 # Sets listing to every path under the sandbox but the stub log, the output,
-# run_tty's typescript, pid and status files, and macelium's lock, which a refused run
-# took first, with its folders, to compare before and after a refusal.
+# run_tty's typescript, pid and status files, and macelium's lock, which a
+# refused run took first, with its folders, to compare before and after a refusal.
 listing_now() {
   listing=$(cd "$sandbox" && find . ! -path ./calls.log ! -path ./out ! -path ./err ! -path ./typescript ! -path ./tty-pid ! -path ./tty-status \
     ! -path ./home/.local ! -path ./home/.local/state ! -path ./home/.local/state/macelium ! -path ./home/.local/state/macelium/lock | sort)
