@@ -1,1 +1,0 @@
-- The drift check no longer gets stuck waiting for you to approve a commit signature, as with 1Password: macelium's own updates to its guides in the state repo are now committed unsigned, even if your git signs every commit. The commits you make through `resolve` are still signed as your git config says.
