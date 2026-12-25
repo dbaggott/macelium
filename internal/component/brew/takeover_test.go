@@ -44,7 +44,7 @@ esac`)
 	var apps []string
 	for _, name := range []string{"one", "two", "store"} {
 		item := component.Item{Key: "brew:cask:" + name, Current: "not installed"}
-		c.settleMissing(declarations{shared: parseBrewfile(""), local: parseBrewfile("")}, cs, &item)
+		c.settleMissing(declarations{shared: parseBrewfile(""), local: parseBrewfile("")}, &inventory{}, cs, &item)
 		apps = append(apps, c.ChangesApps(item)...)
 	}
 	if !slices.Equal(apps, []string{filepath.Join(Applications, "One.app")}) {

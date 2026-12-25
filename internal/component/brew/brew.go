@@ -538,10 +538,12 @@ func (c *Component) addMissing(env *component.Env, inv *inventory, d declaration
 			c.edits[item.Key], item.Current = edit, current
 			keep, share = true, d.keepAll(entryRef{word, name}, edit)
 		}
-		copies := c.settleMissing(d, c.cs, &item)
+		copies := c.settleMissing(d, inv, c.cs, &item)
 		m := inv.unmet(item, absent, keep, share)
 		if absent {
-			m.CannotFollow = copies.cannot
+			if item.SwitchFrom == "" {
+				m.CannotFollow = copies.cannot
+			}
 			// This Mac has the app, though not from its cask.
 			m.ByHand, m.Absent, m.Stays = copies.byHand, !copies.byHand, true
 			_, m.Recorded = c.appGone[item.Key]
@@ -1089,13 +1091,14 @@ func (c *Component) installTogether(x component.Executor, env *component.Env, it
 // restoring returns those of decisions that Restore has brew bundle
 // restore: the missing and changed entries and the upgrades, but for those
 // every brew bundle leaves out and the casks whose apps TakeOver installs,
-// each by a brew bundle of its own.
+// each by a brew bundle of its own. A cask that takes another's place is among
+// them, since it is only left out until it is chosen (replace).
 func (c *Component) restoring(decisions []component.Decision) []component.Item {
 	var items []component.Item
 	for _, d := range decisions {
 		_, kept := c.keptOut[d.Key]
 		_, taken := c.takeOvers[d.Key]
-		if !kept && !taken && !d.Removes() && (d.Kind == component.Missing || d.Kind == component.Modified || d.Kind == component.Outdated) {
+		if (!kept || d.SwitchFrom != "") && !taken && !d.Removes() && (d.Kind == component.Missing || d.Kind == component.Modified || d.Kind == component.Outdated) {
 			items = append(items, d.Item)
 		}
 	}
@@ -1237,7 +1240,7 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 		}
 	}
 	reinstalled := c.reinstall(x, decisions)
-	installing, removing, blocked := c.replace(x, c.alone(x, decisions), removing)
+	installing, removing, blocked := c.replace(x, env, c.alone(x, decisions), removing)
 	failed, ok := c.install(x, env, installing)
 	failed, ok = append(failed, blocked...), ok && reinstalled && len(blocked) == 0
 	if err := pin(x, env, items, failed); err != nil {

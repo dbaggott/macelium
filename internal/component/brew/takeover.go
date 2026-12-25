@@ -61,12 +61,14 @@ func keepOutCask(name string) keptOut {
 // copies is what this Mac's own copies of the app of an entry that Homebrew
 // has not installed come to: the apps, whether they are the App Store's own of
 // an App Store entry, whether Homebrew would take them over, and how ignoring
-// them is then recorded, or why the entry can't be installed.
+// them is then recorded, or why the entry can't be installed. switchFrom is
+// the installed cask that provides them all and that no Brewfile names, or "".
 type copies struct {
 	apps        []macApp
 	own, byHand bool
 	record      component.Ignored
 	cannot      string
+	switchFrom  string
 }
 
 // copiesFor returns the copies of the app of an entry not installed.
@@ -93,8 +95,9 @@ func (cs *census) copiesFor(d declarations, e entryRef) copies {
 
 // settleMissing decides what becomes of item, an entry brew bundle check found
 // missing, when this Mac has its app. What this Mac ignores is not one. One
-// that can't be installed gets a question with no restore.
-func (c *Component) settleMissing(d declarations, cs *census, item *component.Item) copies {
+// that can't be installed gets a question with no restore, unless uninstalling a
+// cask no Brewfile lists is all it needs (Item.SwitchFrom).
+func (c *Component) settleMissing(d declarations, inv *inventory, cs *census, item *component.Item) copies {
 	word, name, ok := itemEntry(*item)
 	if !ok || !strings.HasPrefix(item.Current, "not installed") {
 		return copies{}
@@ -110,6 +113,10 @@ func (c *Component) settleMissing(d declarations, cs *census, item *component.It
 	switch {
 	case found.cannot != "":
 		item.Alone, item.Question = true, found.cannot
+		if from := inv.unlistedCask(found.switchFrom); from != "" {
+			item.SwitchFrom = from
+			item.Question = found.switchFrom + " already provides " + appName(found.apps[0].path) + ", and Homebrew can't install " + name + " beside it."
+		}
 		c.keptOut[item.Key] = keepOutCask(name)
 		if word == "mas" {
 			c.keptOut[item.Key] = keptOut{entryRef{"mas", name}, masSkip, cs.masID(name)}
@@ -184,6 +191,9 @@ func (cs *census) caskCopies(name string) copies {
 			toSwitch = " To switch, uninstall " + by + " and skip this, then run `macelium resolve` again."
 		}
 		found := copies{apps: apps, cannot: name + " can't be installed: " + by + " already provides " + appName(apps[i].path) + "." + toSwitch}
+		if toSwitch != "" && !slices.ContainsFunc(apps, func(a macApp) bool { return a.cask != by }) {
+			found.switchFrom = by
+		}
 		found.keep()
 		return found
 	}

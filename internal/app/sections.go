@@ -1304,6 +1304,9 @@ func (s *Session) printReady(decisions []component.Decision) {
 			if loses := s.loses(d); loses != "" {
 				name += " " + s.ui().Warning(loses)
 			}
+			if reconcile.Switches(d) {
+				name += " " + s.ui().Warning("uninstalls "+d.SwitchFrom)
+			}
 			if d.WithSecrets {
 				name += " " + s.ui().Warning("includes "+staterepo.SecretsPhrase(len(d.Secrets)))
 			}

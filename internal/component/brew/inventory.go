@@ -545,6 +545,17 @@ func (inv *inventory) addUnlisted(m component.Entry, item component.Item) {
 	inv.shown = append(inv.shown, component.Shown{ID: m.ID, Item: item})
 }
 
+// unlistedCask returns the installed cask of the token given that no Brewfile
+// lists, by the name its item has, or "" when there is none.
+func (inv *inventory) unlistedCask(token string) string {
+	for _, s := range inv.shown {
+		if name, ok := caskOfItem(s.Item); ok && inv.unlisted[s.ID] && skipName(name) == token {
+			return name
+		}
+	}
+	return ""
+}
+
 // compare returns what comparing the two sides found: what no Brewfile
 // lists, and the rest.
 func (inv *inventory) compare() (unlisted, listed []component.Compared) {

@@ -411,29 +411,45 @@ test_takeover_provided_both() {
   assert_not_contains "$(local_brewfile)" example-app
 }
 
-test_takeover_switches_casks_in_two_runs() {
+# Takes the answers. The shared cask's app is example-app@beta's, which no
+# Brewfile lists and which is asked about first.
+takeover_switch() {
   make_state macelium.conf $'contract 1\n' Brewfile $'cask "example-app"\n'
   example_app 5.3.0 5.4.0
-  local apps=$STUB_BREW_CASK_APPS
   STUB_BREW_CASK_APPS+=$'\n--installed=example-app@beta Example App.app'
   export STUB_BREW_UNLISTED_CASKS=example-app@beta
-  # The installed cask is asked about first.
-  run_tty u s y -- "$harness" resolve
+  run_tty "$@" -- "$harness" resolve
+}
+
+takeover_switches() {
+  takeover_switch "$1" r y
   assert_status 0
-  # shellcheck disable=SC2016 # literal backticks
-  assert_contains "$out" 'To switch, uninstall example-app@beta and skip this, then run `macelium resolve` again.'
-  assert_contains "$STUB_LOG" "brew uninstall --cask example-app@beta"
-  assert_not_contains "$out" "Warning:"
-  assert_not_installed
-  # What that uninstall leaves.
-  rm -r "$MACELIUM_HARNESS_APPLICATIONS/Example App.app"
-  STUB_BREW_CASK_APPS=$apps
-  unset STUB_BREW_UNLISTED_CASKS
-  : >"$STUB_BREW_STDIN"
-  run_tty r y -- "$harness" resolve
-  assert_status 0
-  assert_not_contains "$out" "can't be installed"
+  assert_order "$out" "example-app@beta already provides Example App, and Homebrew can't install example-app beside it." \
+    "Uninstall example-app@beta and install  r" "Ignore on this Mac  i" "Remove from state  m" "Skip for now  s" \
+    "── Ready to apply" "Cask example-app needs to be installed. ⚠ uninstalls example-app@beta" "Changes applied."
+  assert_order "$STUB_LOG" "brew fetch --cask example-app" "brew uninstall --cask example-app@beta" "brew bundle --file=-"
+  assert_not_contains "$STUB_LOG" "HOMEBREW_BUNDLE_CASK_SKIP"
+  [[ $(grep -c "brew uninstall" "$STUB_LOG") == 1 ]] || fail "uninstalled twice: $(cat "$STUB_LOG")"
   [[ $(brew_bundle_stdin 1) == 'cask "example-app"' ]] || fail "shared bundle: $(brew_bundle_stdin 1)"
+}
+test_takeover_switches_casks_in_one_run() { takeover_switches u; }
+test_takeover_switches_from_a_cask_skipped_before() { takeover_switches s; }
+
+test_takeover_switch_skipped_keeps_the_old_cask() {
+  takeover_switch s s
+  assert_status 0
+  assert_contains "$out" "No changes made."
+  assert_not_contains "$STUB_LOG" "brew uninstall"
+  assert_not_contains "$STUB_LOG" "brew fetch"
+}
+
+test_takeover_switch_keeps_an_old_cask_kept_in_the_same_run() {
+  takeover_switch l r y
+  assert_status 1
+  assert_contains "$out" "cask example-app@beta provides the same app, and a Brewfile lists it now"
+  assert_contains "$(local_brewfile)" 'cask "example-app@beta"'
+  assert_not_contains "$STUB_LOG" "brew uninstall"
+  assert_not_contains "$STUB_LOG" "brew fetch"
 }
 
 # Takes the cask's version as example_app has it, its app being the App
