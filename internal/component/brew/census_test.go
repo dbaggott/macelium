@@ -125,12 +125,17 @@ func checkAll(t *testing.T, env *component.Env) (*Component, []component.Item) {
 	return c, componenttest.Items(c)
 }
 
-const toSwitch = " To switch, uninstall example-app@beta and skip this, then run `macelium resolve` again."
+// What a cask asks while example-app@beta provides its app, when a Brewfile
+// lists that one and when none does.
+const (
+	keptByOther = "example-app can't be installed: example-app@beta already provides Example App."
+	canSwitch   = "example-app@beta already provides Example App, and Homebrew can't install example-app beside it."
+)
 
-func TestSaysHowToSwitchFromACaskNoBrewfileLists(t *testing.T) {
+func TestSwitchesOnlyFromACaskNoBrewfileLists(t *testing.T) {
 	fakeMac(t)
 	for _, tt := range []struct{ name, shared, local, want string }{
-		{"unlisted", "", "", toSwitch},
+		{"unlisted", "", "", "example-app@beta"},
 		{"shared", "cask \"example-app@beta\"\n", "", ""},
 		{"shared, by its tapped name", "cask \"me/tap/example-app@beta\"\n", "", ""},
 		{"shared, by its tapped name in a Ruby list", "%w[me/tap/example-app@beta].each { |c| cask c }\n", "", ""},
@@ -146,9 +151,12 @@ func TestSaysHowToSwitchFromACaskNoBrewfileLists(t *testing.T) {
 			if i < 0 {
 				t.Fatalf("example-app is not asked about: %v", items)
 			}
-			want := "example-app can't be installed: example-app@beta already provides Example App." + tt.want
-			if items[i].Question != want {
-				t.Errorf("got %q\nwant %q", items[i].Question, want)
+			want := keptByOther
+			if tt.want != "" {
+				want = canSwitch
+			}
+			if items[i].Question != want || items[i].SwitchFrom != tt.want {
+				t.Errorf("got %q, switching from %q\nwant %q, from %q", items[i].Question, items[i].SwitchFrom, want, tt.want)
 			}
 		})
 	}
@@ -160,7 +168,6 @@ func TestSaysHowToSwitchOnlyWhenEachOfACasksAppsCanGo(t *testing.T) {
 		second macApp
 		want   bool
 	}{
-		{"same cask's", macApp{cask: "one@beta"}, true},
 		{"by hand", macApp{}, true},
 		{"another unlisted cask's", macApp{cask: "two@beta"}, true},
 		{"a listed cask's", macApp{cask: "two"}, false},
@@ -237,7 +244,7 @@ func TestOneAppHoweverListedIgnoredAndInstalled(t *testing.T) {
 						case "by hand":
 							want = append(want, missingCask+replace)
 						case "another cask's":
-							want = append(want, missingCask+": example-app can't be installed: example-app@beta already provides Example App."+toSwitch)
+							want = append(want, missingCask+": "+canSwitch)
 							never = append(never, "example-app")
 						default:
 							want = append(want, missingCask+": example-app can't be installed: the App Store already provides Example App.")

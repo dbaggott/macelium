@@ -81,6 +81,42 @@ func TestRestoreKeepsTheOldCaskWhenTheNewOneCannotBeInstalled(t *testing.T) {
 	}
 }
 
+// A cask that takes the place of another, which provides the same app and may
+// declare no conflict, uninstalls it though no decision does.
+func TestRestoreSwitchesCasksOfTheSameApp(t *testing.T) {
+	for _, c := range []struct {
+		failing, listed string
+		calls           []string
+	}{
+		{"nothing", "", []string{"fetch --cask new", "uninstall --cask old", "bundle new"}},
+		{"fetch", "", []string{"fetch --cask new"}},
+		{"nothing", "cask \"me/tap/old\"\n", nil},
+	} {
+		dir := t.TempDir()
+		env := &component.Env{Home: t.TempDir(), Brewfile: filepath.Join(dir, "Brewfile")}
+		componenttest.Write(t, env.Brewfile, "cask \"new\"\n"+c.listed)
+		log := filepath.Join(dir, "log")
+		componenttest.Write(t, log, "")
+		componenttest.Stub(t, "brew", `case "$1" in
+info) echo '{"casks": [{"token": "new"}]}'; exit ;;
+list) exit ;;
+bundle) echo "bundle $(grep -o '"[a-z]*"' | tr -d '"')" >>`+log+` ;;
+*) echo "$*" >>`+log+` ;;
+esac
+case "$*" in "`+c.failing+`"*) exit 1 ;; esac`)
+		item := component.Item{Component: "brew", Kind: component.Missing, Key: "brew:cask:new", Summary: "cask new", SwitchFrom: "old"}
+		comp := &Component{keptOut: map[string]keptOut{item.Key: keepOutCask("new")}}
+		x := &componenttest.Executor{}
+		if err := comp.Restore(x, env, []component.Decision{{Item: item}}); err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(log)
+		if calls := strings.Split(strings.TrimSpace(string(data)), "\n"); !slices.Equal(calls, append(c.calls, make([]string, max(0, 1-len(c.calls)))...)) {
+			t.Errorf("%s fails, %q listed: calls %q", c.failing, c.listed, calls)
+		}
+	}
+}
+
 func TestConflictsWithIgnoresTheTap(t *testing.T) {
 	var c cask
 	c.Conflicts.Cask = []string{"a/tap/old"}

@@ -147,6 +147,9 @@ type Item struct {
 	// AddedQuestion about it once adding the item is chosen; any other's
 	// Question does.
 	Replace, AddedQuestion string
+	// SwitchFrom is the installed cask that installing the item uninstalls
+	// first, since it provides the same app, or "".
+	SwitchFrom string
 	// Pattern is the catalog pattern, as shown, that took in a file the state
 	// repo lacks, or "". resolve asks about a pattern's files together.
 	Pattern string

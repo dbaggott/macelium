@@ -183,7 +183,7 @@ func Update(item component.Item) (component.Decision, bool) {
 	for _, d := range Offers(item) {
 		recorded := item.Compared != nil && isLocal(item.Compared)
 		if d.Run || d.Outcome == Recorded || d.Outcome == Follow && !recorded {
-			return d, !item.Destructive && !item.Prompts && (d.Run || !uninstalls(d))
+			return d, !item.Destructive && !item.Prompts && (d.Run || !uninstalls(d) && !Switches(d))
 		}
 	}
 	return component.Decision{}, false
@@ -392,8 +392,17 @@ func Label(d component.Decision, repo string, width int) string {
 	case o == Share:
 		return shareLabel(d, repo, width)
 	}
+	if Switches(d) {
+		first := "Uninstall " + item.SwitchFrom + " and "
+		install := restoreLabel(d, repo, width-len(first))
+		return first + strings.ToLower(install[:1]) + install[1:]
+	}
 	return restoreLabel(d, repo, width)
 }
+
+// Switches reports whether d uninstalls the cask that provides an item's app to
+// install the item's own.
+func Switches(d component.Decision) bool { return d.SwitchFrom != "" && d.Restores() && !d.Drops() }
 
 func localLabel(d component.Decision) string {
 	switch {
