@@ -43,7 +43,7 @@ case "$1 $2" in
   printf '{"casks": ['
   for c; do
     installed=null; has "$c" && installed='"2.0"'
-    printf '%s{"token": "%s", "version": "2.0", "installed": %s, "artifacts": [{"app": ["Example App.app"]}]}' "$sep" "$c" "$installed"
+    printf '%s{"token": "%s", "version": "2.0", "installed": %s, "old_tokens": ["%s-old"], "artifacts": [{"app": ["Example App.app"]}]}' "$sep" "$c" "$installed" "$c"
     sep=,
   done
   printf ']}' ;;
@@ -162,12 +162,25 @@ func TestSwitchesOnlyFromACaskNoBrewfileLists(t *testing.T) {
 	}
 }
 
+func TestOffersNoSwitchFromACaskListedByItsOldName(t *testing.T) {
+	fakeMac(t)
+	env, _ := oneApp(t, "cask", "", "another cask's")
+	componenttest.Write(t, env.Brewfile, "cask \"example-app\"\ncask \"example-app@beta-old\"\n")
+	_, items := checkAll(t, env)
+	for _, item := range items {
+		if item.SwitchFrom != "" {
+			t.Errorf("%s switches from %s", item.Key, item.SwitchFrom)
+		}
+	}
+}
+
 func TestSaysHowToSwitchOnlyWhenEachOfACasksAppsCanGo(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		second macApp
 		want   bool
 	}{
+		{"same cask's", macApp{cask: "one@beta"}, true},
 		{"by hand", macApp{}, true},
 		{"another unlisted cask's", macApp{cask: "two@beta"}, true},
 		{"a listed cask's", macApp{cask: "two"}, false},

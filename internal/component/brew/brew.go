@@ -538,10 +538,10 @@ func (c *Component) addMissing(env *component.Env, inv *inventory, d declaration
 			c.edits[item.Key], item.Current = edit, current
 			keep, share = true, d.keepAll(entryRef{word, name}, edit)
 		}
-		copies := c.settleMissing(d, c.cs, &item)
+		copies := c.settleMissing(d, inv, c.cs, &item)
 		m := inv.unmet(item, absent, keep, share)
 		if absent {
-			if copies.switchFrom == "" {
+			if item.SwitchFrom == "" {
 				m.CannotFollow = copies.cannot
 			}
 			// This Mac has the app, though not from its cask.

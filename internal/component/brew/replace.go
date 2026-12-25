@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/ignored"
 	"github.com/dbaggott/macelium/internal/wording"
 )
 
@@ -43,6 +44,8 @@ func (c *Component) replace(x component.Executor, env *component.Env, installing
 		}
 	}
 	infos := c.describe(casks)
+	// The casks uninstalled, which another of casks may take the place of too.
+	var gone []component.Item
 	for _, name := range casks {
 		var old []component.Item
 		for _, item := range remove {
@@ -50,36 +53,43 @@ func (c *Component) replace(x component.Executor, env *component.Env, installing
 				old = append(old, item)
 			}
 		}
+		entry, from := entryRef{"cask", name}, switches[name]
 		if len(old) == 0 {
+			if from != "" && !slices.ContainsFunc(gone, func(r component.Item) bool { return isCask(r, from) }) {
+				x.NotRun("install " + entry.label())
+				failed = append(failed, entry)
+			}
 			continue
 		}
-		entry := entryRef{"cask", name}
 		if why := c.cannotInstall(infos[name], removing); why != "" {
 			x.FailedStep("install "+entry.label(), why)
 			failed = append(failed, entry)
 			continue
 		}
-		ok := x.LoggedStep("brew fetch --cask "+name, "brew", "fetch", "--cask", name) == 0
+		ok := x.LoggedStep("brew fetch --cask "+name, "brew", "fetch", "--cask", name) == 0 && (from == "" || c.forgetApps(x, env, from))
 		for _, item := range old {
 			if !ok {
 				break
 			}
-			ok = c.uninstall(x, item)
+			if ok = c.uninstall(x, item); ok {
+				gone = append(gone, item)
+			}
 			remove = slices.DeleteFunc(remove, func(r component.Item) bool { return r.Key == item.Key })
 		}
 		if !ok {
 			x.NotRun("install " + entry.label())
 			failed = append(failed, entry)
-			continue
-		}
-		if switches[name] != "" {
-			c.unskip([]entryRef{entry})
 		}
 	}
 	install = slices.DeleteFunc(slices.Clone(installing), func(item component.Item) bool {
 		word, name, ok := leaveEntry(item)
 		return ok && slices.ContainsFunc(failed, entryRef{word, name}.skippedAs)
 	})
+	for _, item := range install {
+		if name, ok := caskOfItem(item); ok && item.SwitchFrom != "" {
+			c.unskip([]entryRef{{"cask", name}})
+		}
+	}
 	return install, remove, failed
 }
 
@@ -104,18 +114,33 @@ func (c *Component) cannotInstall(info cask, removing []component.Item) string {
 	return ""
 }
 
-// listedNow returns why the cask named, given without its tap, is not to be
-// uninstalled: a Brewfile lists it, as once the run has added it, or can't be
-// read. It is "" when none does.
+// listedNow returns why the cask named, which no Brewfile listed when this Mac
+// was compared, is not to be uninstalled: the run has listed it since, or the
+// Brewfiles can't be read. It is "" when neither is so.
 func listedNow(env *component.Env, name string) string {
 	text, err := listedText(env)
 	if err != nil {
 		return err.Error()
 	}
-	if wholeName(name).MatchString(tapPrefix.ReplaceAllString(withoutComments(text), "")) {
+	if mentions(text, entryRef{"cask", name}) {
 		return "cask " + name + " provides the same app, and a Brewfile lists it now"
 	}
 	return ""
+}
+
+// forgetApps deletes the records of the ignored apps that the installed cask
+// named provides, which would have this Mac ignore the cask that takes its
+// place while neither is installed. It reports whether it could.
+func (c *Component) forgetApps(x component.Executor, env *component.Env, name string) bool {
+	keys := c.appRecords["brew:cask:"+name]
+	if len(keys) == 0 {
+		return true
+	}
+	if err := ignored.Remove(x.History(), env.Home, keys); err != nil {
+		x.FailedStep("no longer ignore the app of cask "+name, err.Error())
+		return false
+	}
+	return true
 }
 
 // isCask reports whether item is the entry of the cask named. Either name may
