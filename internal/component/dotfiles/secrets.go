@@ -86,9 +86,8 @@ func lineNumbers(found []secrets.Finding) []int {
 	return slices.Compact(numbers)
 }
 
-// A line that stands on its own in a shell's file, when it closes what it opens and
-// nothing continues it: an unindented assignment, export or alias, or a
-// comment. An indented one may be all a function or an if holds.
+// A line a shell's file can hold on its own: an unindented assignment, export
+// or alias, or a comment.
 var shellStatement = regexp.MustCompile(`^(export[ \t]+|alias[ \t]+)?[[:alnum:]_.-]+=|^[ \t]*#`)
 
 // standsAlone reports whether line n of a file in syntax s can be moved
@@ -101,8 +100,7 @@ func standsAlone(s syntax, lines []string, n int) bool {
 	if s == gitconfigSyntax {
 		return true
 	}
-	return shellStatement.MatchString(line) && closed(line) &&
-		!leavesOpen(s, lines[:n-1]) && !leavesOpen(s, lines[:n])
+	return shellStatement.MatchString(line) && !leavesOpen(s, lines[:n-1]) && !leavesOpen(s, lines[:n])
 }
 
 // leavesOpen reports whether the lines that begin a file in a shell's syntax
@@ -134,19 +132,6 @@ func continues(s syntax, line string) bool {
 	}
 	line = strings.TrimRight(line, " \t")
 	return s != gitconfigSyntax && (strings.HasSuffix(line, "|") || strings.HasSuffix(line, "&&"))
-}
-
-// closed reports whether a shell line closes every quote, substitution,
-// array and block it opens, and starts no heredoc. It counts characters
-// without parsing them, so it also refuses a line with a quoted "(".
-func closed(line string) bool {
-	for _, quote := range []string{`"`, "'", "`"} {
-		if strings.Count(line, quote)%2 != 0 {
-			return false
-		}
-	}
-	return strings.Count(line, "(") == strings.Count(line, ")") &&
-		strings.Count(line, "{") == strings.Count(line, "}") && !strings.Contains(line, "<<")
 }
 
 // splitLines returns the content without the lines numbered, or those lines
