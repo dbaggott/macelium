@@ -20,6 +20,12 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.18.0 — 2026-12-25
+
+- `resolve` switches between two casks of the same app, such as from
+  `iterm2@beta` to `iterm2`, in one run: it downloads the new one, uninstalls
+  the old one, then installs. It took two runs.
+
 ## 3.17.10 — 2026-12-25
 
 - `macelium config catalog add` no longer says that a pattern matches no file,
