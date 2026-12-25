@@ -58,6 +58,10 @@ func shellsHome(t *testing.T) *component.Env {
 		".zshenv": "skip_global_compinit=1\n",
 		".zshrc":  rcs, ".bashrc": rcs, ".profile": rcs,
 		".config/fish/config.fish": "set -g fish_greeting\nset -g fish_history ''\nfunction fish_prompt; echo -n '" + prompt + "'; end\n",
+		// Without its folder, the first here or in newer versions the second, fish
+		// starts a program that fills it from the man pages, and can outlive fish.
+		".local/share/fish/generated_completions/.keep": "",
+		".cache/fish/generated_completions/.keep":       "",
 	})
 	restore(t, c, env)
 	macelium := filepath.Join(env.Home, places.Command)
