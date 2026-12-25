@@ -267,6 +267,68 @@ test_setup_signs_in_before_the_clone_when_github_refuses_an_anonymous_read() {
   assert_not_contains "$STUB_LOG" "Setting up this Mac from"
 }
 
+# A token in the state repo's URL.
+
+# Checks that neither what the run printed nor what macelium keeps on this Mac
+# holds the token.
+assert_token_not_shown() {
+  assert_not_contains "$out" tok123
+  local held
+  held=$(grep -rl tok123 "$HOME/Library/Logs" "$HOME/.local/state" 2>/dev/null)
+  [[ -z $held ]] || fail "the token is in $held"
+}
+
+test_setup_never_shows_a_token_in_the_url_and_gives_it_to_git() {
+  cloneable_state
+  local url=https://me:tok123@git.example.org/me/state
+  git config --global --add url."file://$sandbox/state.git".insteadOf "$url"
+  run_tty -- macelium-setup "$url" "$sandbox/clone"
+  assert_status 0
+  assert_contains "$out" "==> Cloning https://git.example.org/me/state to $sandbox/clone"
+  assert_token_not_shown
+  [[ $(git -C "$sandbox/clone" config remote.origin.url) == "$url" ]] || fail "git did not get the URL as typed"
+
+  run_tty -- macelium-setup "$url" "$sandbox/clone"
+  assert_status 0
+  assert_contains "$out" "is already a clone of https://git.example.org/me/state"
+  assert_token_not_shown
+
+  chezmoi_config "$sandbox/clone"
+  run_tty '' -- macelium-setup
+  assert_status 0
+  assert_contains "$out" "This Mac is already set up from $sandbox/clone (https://git.example.org/me/state)."
+  assert_token_not_shown
+}
+
+test_setup_never_shows_a_token_in_the_url_of_a_clone_it_finds() {
+  cloneable_state
+  git clone -q "$sandbox/state.git" "$HOME/git/state"
+  git -C "$HOME/git/state" remote set-url origin https://tok123@git.example.org/me/state
+  run_tty '' -- macelium-setup
+  assert_status 0
+  assert_contains "$out" "Found your state repo at $HOME/git/state (https://git.example.org/me/state)."
+  assert_token_not_shown
+}
+
+test_setup_never_shows_a_token_in_the_url_when_it_fails() {
+  cloneable_state
+  local url=https://me:tok123@git.example.org/me/gone
+  git config --global url."file://$sandbox/gone.git".insteadOf "$url"
+  run_tty -- macelium-setup "$url" "$sandbox/clone"
+  assert_status 3
+  assert_contains "$out" "stopped: git clone https://git.example.org/me/gone failed"
+  assert_token_not_shown
+
+  run_setup http://me:tok123@git.example.org/me/state
+  assert_status 1
+  assert_contains "$err" "the state repo given is neither <owner>/<repo> nor a git URL"
+  assert_not_contains "$err" tok123
+
+  run_setup me/state "$sandbox/clone" "$url"
+  assert_status 1
+  assert_contains "$err" "unexpected argument 'https://git.example.org/me/gone'"
+}
+
 # The no-argument form.
 
 # A Mac for the no-argument form, on top of cloneable_state's. GitHub's

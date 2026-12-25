@@ -13,6 +13,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/app"
 	"github.com/dbaggott/macelium/internal/component/guard"
+	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/wording"
 )
 
@@ -28,7 +29,8 @@ type usageError struct {
 	msg     string
 }
 
-func (e *usageError) Error() string { return e.msg }
+// Error leaves out the credentials of a URL among the arguments it names.
+func (e *usageError) Error() string { return run.HideCredentials(e.msg) }
 
 func unexpected(command, arg string) error {
 	if strings.HasPrefix(arg, "-") {
@@ -126,7 +128,7 @@ func newRoot() *cobra.Command {
 				return unexpected("setup", args[2])
 			}
 			if len(args) > 0 && !app.NamesStateRepo(args[0]) {
-				return &usageError{"setup", "'" + args[0] + "' is neither <owner>/<repo> nor a git URL"}
+				return &usageError{"setup", "the state repo given is neither <owner>/<repo> nor a git URL"}
 			}
 			return nil
 		},
@@ -466,7 +468,7 @@ func usage(w io.Writer, e *usageError) int {
 		name += " " + e.command
 		run += e.command + " "
 	}
-	fmt.Fprintf(w, "%s: %s\n", name, e.msg)
+	fmt.Fprintf(w, "%s: %s\n", name, e.Error())
 	fmt.Fprintf(w, "Usage: macelium %s\n", synopsis(e.command))
 	fmt.Fprintf(w, "Run `%s--help` for more.\n", run)
 	return 1

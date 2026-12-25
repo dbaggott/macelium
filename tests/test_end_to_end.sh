@@ -150,6 +150,22 @@ test_a2_one_setup_run_asks_a_second_mac_about_each_group() {
     fail "it has what the first Mac kept to itself"
 }
 
+# With a token in the URL, through the clone, the commit and the push. The
+# clone's own git config is where git keeps the URL.
+test_setup_never_shows_a_token_in_the_url_through_a_whole_run() {
+  first_mac
+  on_mac second
+  printf 'wget\nhello\ndbaggott/tap/macelium\n' >"$HOMEBREW_MAC/formulae"
+  local token_url=https://me:tok123@git.example.org/me/new held
+  git config --global --add url."file://$sandbox/new.git".insteadOf "$token_url"
+  run_tty --after "── Files ─" r m r r y y -- "$harness" setup "$token_url"
+  assert_status 0
+  assert_order "$out" "push it to https://git.example.org/me/new" "Setup complete"
+  assert_not_contains "$out" tok123
+  held=$(grep -rl tok123 "$HOME")
+  [[ $held == */new/.git/config ]] || fail "the token is in: $held"
+}
+
 # Takes the answers to setup's questions on a second Mac with its own, older
 # Example App, after those about files and what the repo has.
 second_mac_with_its_own_copy() {
