@@ -65,10 +65,7 @@ func (c *Component) fetch(env *component.Env, attempts int) bool {
 			return true
 		}
 		if attempt >= attempts {
-			// The cause is the last thing said before git's fixed advice. ssh
-			// ends its lines with \r\n.
-			cause, _, _ := strings.Cut(strings.ReplaceAll(out, "\r\n", "\n"), "\nfatal: Could not read from remote repository.")
-			c.behind.Fail(run.Failure("git fetch", cause, status))
+			c.behind.Fail(run.Failure("git fetch", out, status))
 			c.behind.FetchFailed = true
 			return false
 		}

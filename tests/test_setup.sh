@@ -719,6 +719,15 @@ test_setup_guided_clones_from_another_host_to_the_path_given() {
   assert_not_contains "$STUB_LOG" "gh "
 }
 
+test_setup_guided_says_nothing_of_https_for_an_ssh_url_git_cannot_read() {
+  guided_mac
+  git config --global url."file://$sandbox/missing.git".insteadOf git@git.example.org:me/missing
+  run_tty "$down" git@git.example.org:me/missing "$eof" "$eof" -- macelium-setup
+  assert_status 3
+  assert_contains "$out" "stopped: git can't read git@git.example.org:me/missing."
+  assert_not_contains "$out" "HTTPS"
+}
+
 test_setup_guided_stops_at_another_host_git_cannot_read() {
   guided_mac
   git config --global url."file://$sandbox/missing.git".insteadOf https://git.example.org/me/missing
