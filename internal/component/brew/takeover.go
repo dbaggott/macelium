@@ -162,9 +162,15 @@ func (c *Component) ProtectIgnored(env *component.Env) error {
 
 // caskCopies returns the copies of the app of the cask named. One whose app is
 // another cask's or the App Store's can't be installed, and says how to switch
-// when no Brewfile names that other cask.
+// when no Brewfile names that other cask. Nor can one whose app may be another
+// cask's, when brew info can't say whose it is: Homebrew would take it over.
 func (cs *census) caskCopies(name string) copies {
-	apps := cs.of(cs.infos[name])
+	why, _, _ := strings.Cut(cs.ownersUnknown, "\n")
+	info, known := cs.infos[name]
+	if cs.ownersUnknown != "" && !known && len(cs.apps) > 0 {
+		return copies{cannot: name + " can't be installed yet: Homebrew can't describe it or list the installed casks (" + why + "), so it could take over an app that another cask provides."}
+	}
+	apps := cs.of(info)
 	if len(apps) == 0 {
 		return copies{}
 	}
@@ -180,6 +186,9 @@ func (cs *census) caskCopies(name string) copies {
 		found := copies{apps: apps, cannot: name + " can't be installed: " + by + " already provides " + appName(apps[i].path) + "." + toSwitch}
 		found.keep()
 		return found
+	}
+	if cs.ownersUnknown != "" {
+		return copies{apps: apps, cannot: name + " can't be installed yet: another cask may provide " + appName(apps[0].path) + ", and Homebrew can't list the installed casks (" + why + ")."}
 	}
 	found := copies{apps: apps, byHand: true}
 	found.keep()
@@ -201,14 +210,9 @@ func (c *copies) keep() {
 // by hand. One whose app is of another version, or of one it can't compare,
 // gets the question whether to replace it. One of the same version stays as it
 // is, for TakeOver to adopt, and one that updates itself is left to brew
-// bundle, which adopts any version of it. So is any when brew info can't say
-// whose the apps are.
+// bundle, which adopts any version of it.
 func (c *Component) settleByHand(cs *census, name string, apps []macApp, item *component.Item) {
 	c.changesApps[item.Key] = pathsOf(apps)
-	if cs.ownersUnknown != "" {
-		c.ownersUnknown = cs.ownersUnknown
-		return
-	}
 	if info := cs.infos[name]; !info.AutoUpdates {
 		askIfDifferent(item, apps, info.Version)
 		c.takeOvers[item.Key] = takeOver{name, pathsOf(apps)}

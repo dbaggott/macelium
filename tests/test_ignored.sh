@@ -322,6 +322,27 @@ test_removing_a_casks_line_warns_when_its_app_cannot_be_looked_up() {
   [[ ! -e $(record) ]] || fail "recorded: $(cat "$(record)")"
 }
 
+test_removing_a_casks_line_records_an_app_store_app_when_owners_are_unknown() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
+  example_app
+  mkdir "$MACELIUM_HARNESS_APPLICATIONS/Example App.app/Contents/_MASReceipt"
+  export STUB_BREW_INFO_INSTALLED_ERROR='no list'
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  assert_not_contains "$out" "Warning:"
+  assert_app_recorded
+}
+
+test_removing_a_casks_line_warns_of_an_app_another_cask_may_provide() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'
+  example_app
+  export STUB_BREW_INFO_INSTALLED_ERROR='no list'
+  run_tty m y y -- "$harness" resolve
+  assert_status 0
+  assert_contains "$out" "another cask may provide Example App: Error: no list"
+  [[ ! -e $(record) ]] || fail "recorded: $(cat "$(record)")"
+}
+
 # The cask's record already keeps its app from being offered.
 test_ignoring_a_missing_cask_records_the_cask_and_no_app() {
   make_state macelium.conf $'contract 1\n' Brewfile $'brew "hello"\ncask "example-app"\n'

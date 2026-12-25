@@ -86,11 +86,9 @@ type Component struct {
 	// takeOvers are the casks whose apps this Mac has that TakeOver handles,
 	// missing ones and those of the apps found installed by hand, by the key
 	// of their item. keptOut are the entries every brew bundle leaves out,
-	// those casks among them. ownersUnknown is why it could not tell which
-	// apps the installed casks provide, when it could not.
-	takeOvers     map[string]takeOver
-	keptOut       map[string]keptOut
-	ownersUnknown string
+	// those casks among them.
+	takeOvers map[string]takeOver
+	keptOut   map[string]keptOut
 	// appGone are the casks Homebrew counts as installed whose apps are gone
 	// (trashed), by the key of their item.
 	appGone map[string]trashedCask
@@ -146,17 +144,12 @@ func (c *Component) Checks() []*component.Check {
 }
 
 // Warnings warns that the outdated check read the metadata the last
-// update left, when brew update failed, that brew info could not say whose a
-// missing cask's app is, when this Mac has the app without an App Store
-// receipt, and that the VS Code extensions were not checked, when brew could
-// not list them.
+// update left, when brew update failed, and that the VS Code extensions were
+// not checked, when brew could not list them.
 func (c *Component) Warnings() []string {
 	var warnings []string
 	if c.updateFailed != "" && c.full {
 		warnings = append(warnings, "brew update failed, so the Homebrew sections are as of its last update: "+c.updateFailed)
-	}
-	if c.ownersUnknown != "" {
-		warnings = append(warnings, wording.Fill("could not tell which apps the installed casks provide, so Homebrew may refuse a missing cask whose app this {machine} has: ")+strings.SplitN(c.ownersUnknown, "\n", 2)[0])
 	}
 	if c.extensionsFailed != "" {
 		warnings = append(warnings, "could not check for VS Code extensions no Brewfile lists: "+c.extensionsFailed)
@@ -180,7 +173,6 @@ func (c *Component) Check(env *component.Env, full bool) {
 	c.takeOvers, c.keptOut = map[string]takeOver{}, map[string]keptOut{}
 	c.appGone = map[string]trashedCask{}
 	c.heldLate, c.changesApps = map[string]string{}, map[string][]string{}
-	c.ownersUnknown = ""
 	c.storeIDs, c.entryApps = map[string]string{}, map[string]macApp{}
 	c.extensionsFailed = ""
 	c.cs, c.onMac, c.covered, c.appRecords = nil, nil, nil, map[string][]string{}
