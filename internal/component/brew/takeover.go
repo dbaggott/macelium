@@ -122,20 +122,13 @@ func (c *Component) settleMissing(d declarations, cs *census, item *component.It
 
 // unknownBeside returns why the missing cask named must not be installed,
 // when brew info can't describe it and this Mac has its own copy of an
-// ignored app, or apps that another cask may provide, or "".
+// ignored app, or "".
 func (cs *census) unknownBeside(name string) string {
-	if _, known := cs.infos[name]; known {
+	app := cs.ignoredCopy()
+	if _, known := cs.infos[name]; known || app == "" {
 		return ""
 	}
-	var over string
-	if app := cs.ignoredCopy(); app != "" {
-		over = wording.Fill("an app this {machine} ignores, such as ") + app
-	} else if cs.ownersUnknown != "" && len(cs.apps) > 0 {
-		over = "an app that another cask provides"
-	} else {
-		return ""
-	}
-	return "Homebrew can't describe it, so it could take over " + over + ". To see why, run `brew info --cask " + name + "`."
+	return wording.Fill("Homebrew can't describe it, so it could take over an app this {machine} ignores, such as ") + app + ". To see why, run `brew info --cask " + name + "`."
 }
 
 var _ component.IgnoredProtector = (*Component)(nil)
@@ -172,7 +165,12 @@ func (c *Component) ProtectIgnored(env *component.Env) error {
 // when no Brewfile names that other cask. Nor can one whose app may be another
 // cask's, when brew info can't say whose it is: Homebrew would take it over.
 func (cs *census) caskCopies(name string) copies {
-	apps := cs.of(cs.infos[name])
+	why, _, _ := strings.Cut(cs.ownersUnknown, "\n")
+	info, known := cs.infos[name]
+	if cs.ownersUnknown != "" && !known && len(cs.apps) > 0 {
+		return copies{cannot: name + " can't be installed yet: Homebrew can't describe it or list the installed casks (" + why + "), so it could take over an app that another cask provides."}
+	}
+	apps := cs.of(info)
 	if len(apps) == 0 {
 		return copies{}
 	}
@@ -190,7 +188,7 @@ func (cs *census) caskCopies(name string) copies {
 		return found
 	}
 	if cs.ownersUnknown != "" {
-		return copies{apps: apps, cannot: name + " can't be installed yet: Homebrew can't say whether another cask provides " + appName(apps[0].path) + ". To see why, run `brew info --cask --json=v2 --installed`."}
+		return copies{apps: apps, cannot: name + " can't be installed yet: another cask may provide " + appName(apps[0].path) + ", and Homebrew can't list the installed casks (" + why + ")."}
 	}
 	found := copies{apps: apps, byHand: true}
 	found.keep()

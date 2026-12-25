@@ -462,7 +462,7 @@ takeover_owners_unknown() {
   export STUB_BREW_INFO_INSTALLED_ERROR='no list'
   run_tty u s y -- "$harness" resolve
   assert_status 0
-  assert_contains "$out" "example-app can't be installed yet: Homebrew can't say whether another cask provides Example App."
+  assert_contains "$out" "example-app can't be installed yet: another cask may provide Example App, and Homebrew can't list the installed casks (Error: no list)."
   assert_not_contains "$out" "Replace it"
   assert_not_installed
   assert_rest_ran
@@ -476,9 +476,19 @@ test_takeover_owners_unknown_and_the_cask_not_described() {
   export STUB_BREW_INFO_ERROR='no info'
   run_tty u s y -- "$harness" resolve
   assert_status 0
-  assert_contains "$out" "example-app can't be installed yet: Homebrew can't describe it, so it could take over an app that another cask provides."
+  assert_contains "$out" "example-app can't be installed yet: Homebrew can't describe it or list the installed casks (Error: no info), so it could take over an app that another cask provides."
   assert_not_installed
   assert_rest_ran
+}
+
+test_takeover_owners_unknown_holds_back_no_cask_that_installs_elsewhere() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "example-app", args: { appdir: "~/Applications" }\n'
+  example_app 5.2.0 5.3.0
+  export STUB_BREW_INFO_ERROR='no info'
+  run_tty r y -- "$harness" resolve
+  assert_status 0
+  assert_not_contains "$out" "can't"
+  [[ $(brew_bundle_stdin 1) == *'cask "example-app"'* ]] || fail "shared bundle: $(brew_bundle_stdin 1)"
 }
 
 test_takeover_goes_ahead_once_owners_are_known() {
