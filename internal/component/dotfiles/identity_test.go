@@ -91,7 +91,10 @@ func TestGitconfigWithKeepsIdentity(t *testing.T) {
 		{name: "Repo Name", email: "repo@example.com", line: "\tname = Repo Name\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			content := gitconfigWith("[user]\n\tname = Them\n\temail = them@example.com\n", c.name, c.email)
+			content, err := gitconfigWith("[user]\n\tname = Them\n\temail = them@example.com\n", c.name, c.email)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if c.line != "" && !strings.Contains(content, c.line) {
 				t.Errorf("gitconfig:\n%s\nwant the line %q", content, c.line)
 			}
@@ -109,5 +112,34 @@ func TestGitconfigWithKeepsIdentity(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// However a gitconfig writes its name and email, git reads the new ones from
+// the edited file, and otherwise the settings it had, and its comments stay.
+func TestGitconfigWithReadsAsGit(t *testing.T) {
+	for _, c := range []struct{ name, content, want string }{
+		{"on the header's line", "# mine\n[user] name = Them\n\temail = them@example.com\n[core]\n\teditor = vim # best",
+			"# mine\n[user]\n\tname = Me\n\temail = me@example.com\n[core]\n\teditor = vim # best"},
+		{"continued", "[user]\n\t# who\n\tname = Some \\\nOne\n\temail = them@example.com\n\tsigningKey = ABC",
+			"[user]\n\t# who\n\tname = Me\n\temail = me@example.com\n\tsigningKey = ABC"},
+		{"after a header with a comment", "[user] # me\n\tname = Them", "[user] # me\n\tname = Me"},
+		{"in two sections", "[user]\n\tname = A\n\tsigningKey = ABC\n[core]\n\tpager = cat\n[user]\n\tname = B",
+			"[user]\n\tsigningKey = ABC\n[core]\n\tpager = cat\n[user]\n\tname = Me"},
+		{"neither", "[user]\n\tsigningKey = ABC\n[user \"sub\"]\n\tname = Sub", "[user]\n\tsigningKey = ABC\n[user \"sub\"]\n\tname = Sub"},
+		{"right already", "[user]\n  name=Me # me\n  email = \"me@example.com\"", "[user]\n  name=Me # me\n  email = \"me@example.com\""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := gitconfigWith(c.content, "Me", "me@example.com")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != c.want {
+				t.Errorf("gitconfig:\n%s\nwant:\n%s", got, c.want)
+			}
+		})
+	}
+	if got, err := gitconfigWith("[user\n", "Me", "me@example.com"); err == nil {
+		t.Errorf("a file git can't read became %q", got)
 	}
 }

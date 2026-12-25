@@ -109,6 +109,22 @@ test_new_dotfiles_each_file_is_skipped_then_added_then_clean() {
   [[ $(git config --get alias.ps) == "!docker ps --format '{{.Names}}'" ]] || fail "alias: $(git config --get alias.ps)"
 }
 
+# git writes each of these on other lines than the file had, and the lines that
+# look like secrets are after them.
+test_new_dotfiles_a_gitconfig_gets_the_repos_identity_however_it_is_written() {
+  new_mac
+  home_file .gitconfig $'# mine\n[user] name = My Name\n\temail = me@\\\nexample.com\n[github]\n\ttoken = '"$token"$'\n'
+  local before
+  before=$(identity)
+  run_tty a y y -- "$tool" resolve
+  assert_status 0
+  local want=$'# mine\n[user]\n\tname = Repo Name\n\temail = repo@example.com\n[github]\n\ttoken = '"$token"$'\n\n[include]\n\tpath = ~/.gitconfig.local'
+  [[ $(in_repo home/dot_gitconfig) == "$want" ]] || fail "the state repo's: $(in_repo home/dot_gitconfig)"
+  [[ $(identity) == "$before" ]] || fail "the identity was $before, and is $(identity)"
+  assert_never_pushed "My Name"
+  assert_clean
+}
+
 test_new_dotfiles_each_file_is_ignored_then_clean() {
   new_mac
   home_file .zshrc $'a=1\n'
