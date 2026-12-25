@@ -101,8 +101,8 @@ func text(t *testing.T, env *component.Env, rel string) string {
 
 func TestWhatIsMissingIsInstalledAndPutBack(t *testing.T) {
 	c, env := machine(t, "/usr/bin/zsh", map[string]string{".zshrc": "mine\n", ".bashrc": "mine\n"})
-	timer, zsh := "drift timer | missing", "drift message | missing from new zsh shells"
-	expect(t, "at first", found(t, c, env), zsh, "drift message | missing from new bash shells", timer)
+	timer, zsh := "drift timer | missing", "drift message in zsh | missing"
+	expect(t, "at first", found(t, c, env), zsh, "drift message in bash | missing", timer)
 	for _, item := range c.check.Items {
 		if !item.Silent || item.Kind != component.Missing {
 			t.Errorf("%s: %+v", item.Key, item)
@@ -123,7 +123,7 @@ func TestWhatIsMissingIsInstalledAndPutBack(t *testing.T) {
 	}
 
 	componenttest.Write(t, filepath.Join(env.Home, partsDir, "drift.zsh"), "an older macelium's\n")
-	expect(t, "with an older part", found(t, c, env), "drift message | out of date in new zsh shells")
+	expect(t, "with an older part", found(t, c, env), "drift message in zsh | out of date")
 	restore(t, c, env)
 
 	if err := os.Remove(filepath.Join(os.Getenv("UNITS"), "active")); err != nil {
@@ -142,8 +142,8 @@ func TestWhatIsInstalledFollowsWhereMaceliumIs(t *testing.T) {
 	restore(t, c, env)
 	c.places = Places{Command: "elsewhere/macelium", Logs: "its/logs"}
 	expect(t, "once macelium moved", found(t, c, env),
-		"drift message | out of date in new zsh shells", "drift message | out of date in new bash shells",
-		"drift message | out of date in new fish shells", "drift timer | out of date")
+		"drift message in zsh | out of date", "drift message in bash | out of date",
+		"drift message in fish | out of date", "drift timer | out of date")
 	restore(t, c, env)
 	expect(t, "once installed again", found(t, c, env))
 	for rel, home := range map[string]string{
@@ -173,7 +173,7 @@ func TestBashLoadsItInTheLoginFileItReads(t *testing.T) {
 	expect(t, "with .profile", found(t, c, env))
 	// As a run that writes the state repo's does before this component's Restore.
 	componenttest.Write(t, filepath.Join(env.Home, ".bash_profile"), "new\n")
-	expect(t, "with a .bash_profile since", found(t, c, env), "drift message | missing from new bash shells")
+	expect(t, "with a .bash_profile since", found(t, c, env), "drift message in bash | missing")
 	restore(t, c, env)
 	expect(t, "once put back", found(t, c, env))
 	if got := text(t, env, ".bash_profile"); !strings.Contains(got, ".bash_profile.local") {
@@ -209,7 +209,7 @@ func TestASharedStartupFileIsLeftToTheStateRepo(t *testing.T) {
 		t.Errorf(".zshrc: %q", got)
 	}
 	expect(t, "with the part installed", found(t, c, env),
-		"drift message | not loaded: ~/.zshrc doesn't load ~/.zshrc.local",
+		"drift message in zsh | not loaded: ~/.zshrc doesn't load ~/.zshrc.local",
 		"~/.zshrc | doesn't load ~/.zshrc.local")
 	stuck, asked := c.check.Items[0], c.check.Items[1]
 	if !stuck.Silent || componenttest.Offers(stuck) != "" {
@@ -247,7 +247,7 @@ func TestWithNoSystemdSessionThereIsNoTimer(t *testing.T) {
 	if err := os.Remove(os.Getenv("UNITS")); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, "at first", found(t, c, env), "drift message | missing from new zsh shells")
+	expect(t, "at first", found(t, c, env), "drift message in zsh | missing")
 	restore(t, c, env)
 	expect(t, "once installed", found(t, c, env))
 	if _, err := os.Stat(filepath.Join(env.Home, unitDir)); err == nil {

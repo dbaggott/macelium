@@ -416,13 +416,22 @@ func (u *setup) askPath(question string) bool {
 	}
 }
 
-// tellSignIn prints the line saying how a host other than GitHub signs in,
-// once a run.
-func (u *setup) tellSignIn(host string) {
-	if u.toldSign {
+// signInNote says how a host other than GitHub signs in over HTTPS, and is ""
+// for an SSH URL.
+func (u *setup) signInNote() string {
+	if !overHTTPS(u.url) {
+		return ""
+	}
+	return u.host + " sign-in: " + signInNeeds
+}
+
+// tellSignIn prints signInNote, once a run.
+func (u *setup) tellSignIn() {
+	note := u.signInNote()
+	if note == "" || u.toldSign {
 		return
 	}
-	u.ui().Note(host + " sign-in: " + signInNeeds)
+	u.ui().Note(note)
 	u.toldSign = true
 }
 
@@ -524,10 +533,10 @@ func (u *setup) findRepo(anonymous bool) bool {
 		u.public = repo.Visibility == "PUBLIC"
 		return true
 	}
-	u.tellSignIn(u.host)
+	u.tellSignIn()
 	refs, status := runStdout("git", "ls-remote", u.url)
 	if status != 0 {
-		u.stopFor("git can't read " + u.url + ". " + u.host + " sign-in: " + signInNeeds)
+		u.stopFor(strings.TrimSpace("git can't read " + u.url + ". " + u.signInNote()))
 		return false
 	}
 	u.found = "refs"
@@ -876,7 +885,6 @@ func (u *setup) guided() {
 		return
 	}
 	if choice == 1 {
-		u.tellSignIn("Git host")
 		u.askRepo("The state repo's git URL", "that is not a git URL")
 		return
 	}
@@ -1200,7 +1208,7 @@ func (u *setup) findStateRepo(args []string) {
 	// and gh's sign-in both use.
 	if u.forge == nil {
 		if !cloned {
-			u.tellSignIn(u.host)
+			u.tellSignIn()
 		}
 	} else if _, ok := u.forge.ReadRefs(u.repoPath, false); ok {
 		u.ui().Done("git can read " + u.name)

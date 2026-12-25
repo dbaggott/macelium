@@ -89,16 +89,17 @@ func (c *Component) Check(env *component.Env, _ bool) {
 			c.check.Fail(err.Error())
 			return
 		}
+		message := messageItem + " in " + sh.name
 		switch how := s.condition(); how {
 		case missing:
-			silent("message:"+sh.name, messageItem, "missing from new "+sh.name+" shells", how, "")
+			silent("message:"+sh.name, message, "missing", how, "")
 		case outdated:
-			silent("message:"+sh.name, messageItem, "out of date in new "+sh.name+" shells", how, "")
+			silent("message:"+sh.name, message, "out of date", how, "")
 		}
 		for _, f := range s.files {
 			lacks := fmt.Sprintf("~/%s doesn't load ~/%s", f.Rel, f.Local)
 			if !f.Loads && isStateRepos(f) {
-				silent("loads:"+f.Rel, messageItem, "not loaded: "+lacks, outdated, "only the state repo's version can load it")
+				silent("loads:"+f.Rel, message, "not loaded: "+lacks, outdated, "only the state repo's version can load it")
 			}
 			if f.Source == "" {
 				continue

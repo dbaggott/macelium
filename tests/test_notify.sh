@@ -25,6 +25,24 @@ run_notify_with_the_fetch_failing() {
   assert_contains "$out" 'behind_error=\`git\ fetch\`'
 }
 
+# GitLab's refusal over SSH, which has a warning above it and a frame around it.
+test_the_log_line_of_a_failed_fetch_holds_its_cause() {
+  make_state macelium.conf $'contract 1\n'
+  git -C "$state" remote set-url origin git@git.example.org:me/state
+  cat >"$sandbox/bin/ssh" <<'EOF'
+#!/bin/bash
+printf '%s\r\n' "Warning: Permanently added 'git.example.org' (ED25519) to the list of known hosts." >&2
+printf 'remote: %s\n' "" "=====" "" "ERROR: The project could not be found." "" "=====" "" >&2
+exit 255
+EOF
+  chmod +x "$sandbox/bin/ssh"
+  unset GIT_SSH GIT_SSH_COMMAND
+  tool=$harness run_due_check
+  assert_contains "$out" " behind=error "
+  assert_contains "$out" 'ERROR:\ The\ project\ could\ not\ be\ found.'
+  [[ $(grep -c "behind_error=" "$out") == 1 ]] || fail "not one line: $(cat "$out")"
+}
+
 fetch_failing_since() { echo "$HOME/.local/state/macelium/fetch-failing-since"; }
 
 # Takes how long ago fetches began failing and, optionally, how long ago the

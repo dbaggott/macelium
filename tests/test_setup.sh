@@ -709,7 +709,7 @@ test_setup_guided_clones_from_another_host_to_the_path_given() {
   # shellcheck disable=SC2088 # the answer's ~, for setup to expand
   run_tty "$down" https://git.example.org/me/state '~/elsewhere/state' '' -- macelium-setup
   assert_status 0
-  assert_order "$out" "Git host sign-in: needs a personal access token or a registered SSH key" "The state repo's git URL:"
+  assert_order "$out" "The state repo's git URL:" "git.example.org sign-in: needs a personal access token or a registered SSH key"
   assert_contains "$out" "Where do you want to clone the state repo? [$HOME/.local/share/macelium/state]:"
   assert_contains "$out" "The path $HOME/elsewhere does not exist, should I create it?"
   assert_contains "$out" "==> Cloning https://git.example.org/me/state to $HOME/elsewhere/state"
@@ -717,6 +717,15 @@ test_setup_guided_clones_from_another_host_to_the_path_given() {
   [[ -f $HOME/elsewhere/state/macelium.conf ]] || fail "not cloned"
   assert_contains "$STUB_LOG" "Setting up this Mac from $HOME/elsewhere/state tty=yes"
   assert_not_contains "$STUB_LOG" "gh "
+}
+
+test_setup_guided_says_nothing_of_https_for_an_ssh_url_git_cannot_read() {
+  guided_mac
+  git config --global url."file://$sandbox/missing.git".insteadOf git@git.example.org:me/missing
+  run_tty "$down" git@git.example.org:me/missing "$eof" "$eof" -- macelium-setup
+  assert_status 3
+  assert_contains "$out" "stopped: git can't read git@git.example.org:me/missing."
+  assert_not_contains "$out" "HTTPS"
 }
 
 test_setup_guided_stops_at_another_host_git_cannot_read() {

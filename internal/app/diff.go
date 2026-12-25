@@ -13,7 +13,6 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/machine"
 	"github.com/dbaggott/macelium/internal/platform"
-	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/schedule"
 	"github.com/dbaggott/macelium/internal/wording"
 )
@@ -263,18 +262,18 @@ func (r *Run) printLogLine() {
 	switch {
 	case r.machineRefusal != nil:
 		line += " mac_contract=error"
-		errors = " mac_contract_error=" + shellQuote(run.OneLine(r.machineRefusal.Error()))
+		errors = " mac_contract_error=" + shellQuote(onOneLine(r.machineRefusal.Error()))
 	case r.manifestFailed:
 		line += " manifest=error"
-		errors = " manifest_error=" + shellQuote(run.OneLine(r.repoDetail))
+		errors = " manifest_error=" + shellQuote(onOneLine(r.repoDetail))
 	case r.repo == "":
 		line += " checkout=error"
-		errors = " checkout_error=" + shellQuote(run.OneLine(r.repoDetail))
+		errors = " checkout_error=" + shellQuote(onOneLine(r.repoDetail))
 	default:
 		for _, c := range r.checkTable() {
 			line += " " + c.Name + "=" + string(c.Result)
 			if c.Detail != "" {
-				errors += " " + c.Name + "_error=" + shellQuote(run.OneLine(c.Detail))
+				errors += " " + c.Name + "_error=" + shellQuote(onOneLine(c.Detail))
 			}
 		}
 	}
@@ -293,6 +292,10 @@ func (r *Run) printLogLine() {
 	}
 	r.println(line)
 }
+
+// onOneLine returns all of an error on one line. Which of its lines holds the
+// cause differs by tool, and for a git host's by the host.
+func onOneLine(detail string) string { return strings.Join(strings.Fields(detail), " ") }
 
 // shellQuote quotes s as /bin/bash's printf %q does in the C locale that
 // launchd runs the service in, so the log line reads as it always has.
