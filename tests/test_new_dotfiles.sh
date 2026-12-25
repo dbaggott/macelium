@@ -459,6 +459,21 @@ test_new_dotfiles_warns_of_lines_the_repos_version_would_lose() {
     "Update this Mac from state  r" "Update state from this Mac, including that line  a" "Ignore on this Mac  i" "Skip for now  s"
 }
 
+test_new_dotfiles_never_offers_to_move_a_line_out_of_a_block() {
+  new_mac
+  home_file .bashrc $'if true; then\nexport DB_PASSWORD=hunter2\nfi\n'
+  run_tty s -- "$tool" resolve
+  assert_order "$out" "⚠ This line looks like a secret" "      export DB_PASSWORD=…" "including that line  a" "Skip for now  s"
+  assert_not_contains "$out" "moved to ~/.bashrc.local"
+}
+
+test_new_dotfiles_warns_of_an_unindented_line_in_a_block_the_repos_version_would_lose() {
+  new_mac home/dot_bashrc $'theirs=1\n'
+  home_file .bashrc $'if true; then\nexport DB_PASSWORD=hunter2\nfi\n'
+  run_tty s -- "$tool" resolve
+  assert_order "$out" "⚠ Updating this Mac loses 1 line that looks like a secret and can't be moved safely:" "      export DB_PASSWORD=…"
+}
+
 test_new_dotfiles_a_declined_commit_leaves_no_source_behind() {
   new_mac
   home_file .config/mise/config.toml $'[tools]\n'
