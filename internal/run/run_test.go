@@ -10,6 +10,8 @@ func TestHideCredentials(t *testing.T) {
 		"could not read Password for 'https://tok123@a.org': x": "could not read Password for 'https://a.org': x",
 		"https://a.org/x and https://me:tok123@b.org/y":         "https://a.org/x and https://b.org/y",
 		"ssh://git@git.example.org/me/state":                    "ssh://git@git.example.org/me/state",
+		"ssh://me:hunter2@git.example.org:2222/me/state":        "ssh://me@git.example.org:2222/me/state",
+		"ssh://git.example.org:2222/me/state":                   "ssh://git.example.org:2222/me/state",
 		"git@git.example.org:me/state":                          "git@git.example.org:me/state",
 		"https://git.example.org/@me/state":                     "https://git.example.org/@me/state",
 	} {

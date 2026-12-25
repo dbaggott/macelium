@@ -147,15 +147,16 @@ func Status(err error) int {
 	return 127
 }
 
-// credentials matches the user name and password in an http or https URL. A
-// password can hold an @, so they end at the last one before the path.
-var credentials = regexp.MustCompile(`(?i)\b(https?://)[^/\s]*@`)
+// credentials matches the user name and password in an http or https URL, and
+// the password in an ssh one. A password can hold an @, so it ends at the last
+// one before the path.
+var credentials = regexp.MustCompile(`(?i)\b(?:(https?://)[^/\s]*@|(ssh://[^/\s:@]*):[^/\s]*(@))`)
 
-// HideCredentials returns text with the user name and password taken out of
-// each http and https URL in it, either of which can be a token. An SSH URL's
-// user name is no secret, and stays.
+// HideCredentials returns text with the credentials taken out of each URL in
+// it: the password, and over HTTP the user name too, which can be a token. An
+// SSH URL's user name is no secret, and stays.
 func HideCredentials(text string) string {
-	return credentials.ReplaceAllString(text, "$1")
+	return credentials.ReplaceAllString(text, "$1$2$3")
 }
 
 // Failure describes a command that failed: its name, its exit status, then

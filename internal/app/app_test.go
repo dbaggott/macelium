@@ -143,6 +143,7 @@ func TestParseStateRepoTakesOwnerRepoOrAGitURL(t *testing.T) {
 		{"ssh://git@git.example.org:2222/me/state", true, false, "git.example.org", "me/state", "ssh://git@git.example.org:2222/me/state", "ssh://git@git.example.org:2222/me/state"},
 		{"https://me:tok123@git.example.org/me/state.git", true, false, "git.example.org", "me/state", "https://me:tok123@git.example.org/me/state.git", "https://git.example.org/me/state.git"},
 		{"https://tok123@github.com/me/state", true, true, "github.com", "me/state", "https://tok123@github.com/me/state", "me/state"},
+		{"https://me:my secret@git.example.org/me/state", false, false, "", "", "", ""},
 		{"state", false, false, "", "", "", ""},
 		{"https://github.com/me/state/extra", false, true, "", "", "", ""},
 		{"ftp://git.example.org/me/state", false, false, "", "", "", ""},

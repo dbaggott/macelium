@@ -323,6 +323,10 @@ test_setup_never_shows_a_token_in_the_url_when_it_fails() {
   assert_status 1
   assert_contains "$err" "the state repo given is neither <owner>/<repo> nor a git URL"
   assert_not_contains "$err" tok123
+
+  run_setup me/state "$sandbox/clone" "$url"
+  assert_status 1
+  assert_contains "$err" "unexpected argument 'https://git.example.org/me/gone'"
 }
 
 # The no-argument form.

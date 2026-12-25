@@ -1,1 +1,1 @@
-- `macelium setup` no longer shows a password or token that is in the state repo's URL, in its messages or its log. git still gets the URL as typed.
+- `macelium setup` no longer shows a password or token that is in the state repo's URL, in its messages or its log. git still gets the URL as typed, and its own password prompt still names the user in it, so a token given as the user name shows there.

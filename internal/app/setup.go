@@ -33,7 +33,7 @@ import (
 const signInNeeds = "needs a personal access token or a registered SSH key, since account passwords are refused over HTTPS; git asks for what it needs"
 
 var (
-	gitURLRe = regexp.MustCompile(`^(https|ssh)://([^/@]+@)?([^/@:]+)(:[0-9]+)?/(.*)$`)
+	gitURLRe = regexp.MustCompile(`^(https|ssh)://([^/@\s]+@)?([^/@:]+)(:[0-9]+)?/(.*)$`)
 	scpURLRe = regexp.MustCompile(`^([^/@:]+@)?([^/@:]+):(.*)$`)
 )
 
