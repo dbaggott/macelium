@@ -358,8 +358,10 @@ func plural(n int, noun string) string {
 func (r *Run) addFile(line dotfiles.Line) error {
 	rel := line.File()
 	line = dotfiles.FileLine(rel, false)
+	already := "~/" + rel + " is already in the catalog."
 	if dotfiles.IsBuiltIn(rel) {
-		return r.alreadyInCatalog(rel)
+		r.println(already)
+		return r.stopIgnoring(rel)
 	}
 	if err := r.cannotCatalog(rel); err != nil {
 		return err
@@ -368,12 +370,13 @@ func (r *Run) addFile(line dotfiles.Line) error {
 	if err != nil {
 		return err
 	}
-	if dotfiles.NewCatalog(list.Lines).Has(rel) {
-		return r.alreadyInCatalog(rel)
-	}
 	elsewhere, err := r.sharedElsewhere(rel)
 	if err != nil {
 		return err
+	}
+	if dotfiles.NewCatalog(list.Lines).Has(rel) {
+		r.println(strings.TrimSpace(already + " " + elsewhere))
+		return r.stopIgnoring(rel)
 	}
 	if at := list.Lines.Index(line.Path); at >= 0 {
 		list.Lines = slices.Delete(list.Lines, at, at+1)
@@ -397,17 +400,6 @@ func (r *Run) addFile(line dotfiles.Line) error {
 		r.println(r.stateRepoName() + " is public: anyone can read this path.")
 	}
 	return err
-}
-
-// alreadyInCatalog says that the catalog has the file rel, which this machine
-// no longer ignores.
-func (r *Run) alreadyInCatalog(rel string) error {
-	elsewhere, err := r.sharedElsewhere(rel)
-	if err != nil {
-		return err
-	}
-	r.println(strings.TrimSpace("~/" + rel + " is already in the catalog. " + elsewhere))
-	return r.stopIgnoring(rel)
 }
 
 // sharedElsewhere returns where to share the file rel from when it is for
