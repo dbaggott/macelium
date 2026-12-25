@@ -20,6 +20,16 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.17.2 — 2026-12-25
+
+- macelium now offers the settings files of the dnbg plugins' reviewer, author
+  and orchestrator (`~/.config/dnbg-plugins/<role>/config.json`) when your state
+  repo lacks them. It listed `~/.config/dnbg-plugins/config.json` four times
+  instead. A bot's private key stays on its own machine: on another machine
+  that gets one of these files, that bot can't post until you run
+  `/dnbg-workflow:reviewer-setup` there and name its role, such as
+  `/dnbg-workflow:reviewer-setup author`.
+
 ## 3.17.1 — 2026-12-25
 
 - `resolve` no longer offers to move a line that looks like a secret out of an `if`, a loop, a function or a heredoc in a shell's startup file, which could change what the file does or stop bash from reading it. Such a line can be included or the file skipped, and `resolve` warns when taking the state repo's version would lose it. To tell, macelium has bash or zsh read the file without running it. It also now offers to move a line whose quoted value holds a lone bracket or quote, such as `export PW='a(b'`, which it used to refuse.
