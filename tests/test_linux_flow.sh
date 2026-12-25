@@ -52,7 +52,7 @@ test_linux_flow_diff_and_scheduled_check_compare_dotfiles_alone() {
   run diff
   assert_status 2
   assert_contains "$out" "already on this machine, differs from state"
-  assert_order "$out" "Installed without asking (2)" "Drift check" "drift message   missing from new zsh shells" "drift message   not loaded: ~/.zshrc doesn't load ~/.zshrc.local"
+  assert_order "$out" "Installed without asking (2)" "Drift check" "drift message in zsh   missing" "drift message in zsh   not loaded: ~/.zshrc doesn't load ~/.zshrc.local"
   assert_macs_parts_left_alone
   run_due_check
   assert_status 2
@@ -93,7 +93,7 @@ test_linux_flow_setup_installs_the_drift_check_on_the_go_ahead_alone() {
   linux_state
   export STUB_SYSTEMD=$sandbox/systemd
   run_tty s n -- "$harness" __bootstrap "$state"
-  assert_order "$out" "2 drift check items need installing." "Ready to apply" "Install" "drift message" "drift timer" "No changes made."
+  assert_order "$out" "2 drift check items need installing." "Ready to apply" "Install" "drift message in zsh" "drift timer" "No changes made."
   [[ $(cat "$HOME/.zshrc") == mine ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
   local rel
   for rel in .zshrc.local .config/systemd .local/state/macelium/shell; do
@@ -112,6 +112,14 @@ test_linux_flow_setup_installs_the_drift_check_on_the_go_ahead_alone() {
   [[ $(drift_line) == "macelium: this machine has drifted from state. "*" Run \`macelium resolve\`." ]] || fail "the line: $(drift_line)"
 }
 
+test_linux_flow_the_summary_names_each_shell_of_the_drift_message() {
+  linux_state
+  export STUB_SYSTEMD=$sandbox/systemd
+  printf 'mine\n' >"$HOME/.bashrc"
+  run_tty s s n -- "$harness" __bootstrap "$state"
+  assert_order "$out" "Ready to apply" "Install" "drift message in zsh" "drift message in bash" "drift timer" "No changes made."
+}
+
 test_linux_flow_the_line_that_loads_the_message_goes_in_the_state_repo() {
   linux_state
   unset STUB_CHEZMOI_STATUS
@@ -123,7 +131,7 @@ test_linux_flow_the_line_that_loads_the_message_goes_in_the_state_repo() {
   [[ $(cat "$HOME/.zshrc") == shared ]] || fail ".zshrc: $(cat "$HOME/.zshrc")"
   run diff
   assert_status 2
-  assert_order "$out" "load ~/.zshrc.local (asked on its own)" "drift message   not loaded: ~/.zshrc doesn't load ~/.zshrc.local"
+  assert_order "$out" "load ~/.zshrc.local (asked on its own)" "drift message in zsh   not loaded: ~/.zshrc doesn't load ~/.zshrc.local"
   # Skipped again, there is nothing to go ahead with.
   run_tty s -- "$tool" resolve
   assert_contains "$out" "No changes made."
@@ -331,7 +339,8 @@ test_linux_flow_without_gh_a_private_github_repo_is_read_over_ssh() {
   github_over_ssh
   run_tty -- "$tool" setup "$ssh_url" "$clone"
   assert_status 0
-  assert_order "$out" "github.com sign-in: needs a personal access token or a registered SSH key" "==> Cloning $ssh_url" "Setup complete."
+  assert_order "$out" "==> Cloning $ssh_url" "Setup complete."
+  assert_not_contains "$out" "HTTPS"
   assert_no_https_nor_gh
 }
 

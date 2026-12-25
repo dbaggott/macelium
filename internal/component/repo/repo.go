@@ -65,7 +65,9 @@ func (c *Component) fetch(env *component.Env, attempts int) bool {
 			return true
 		}
 		if attempt >= attempts {
-			c.behind.Fail(run.Failure("git fetch", out, status))
+			// The cause is the last thing said before git's fixed advice.
+			cause, _, _ := strings.Cut(out, "\nfatal: Could not read from remote repository.")
+			c.behind.Fail(run.Failure("git fetch", cause, status))
 			c.behind.FetchFailed = true
 			return false
 		}

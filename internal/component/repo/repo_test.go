@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/componenttest"
+	"github.com/dbaggott/macelium/internal/run"
 )
 
 func git(t *testing.T, dir string, args ...string) {
@@ -51,5 +53,32 @@ func TestBehindItemsCarryEveryFieldAndUpdatePullsThem(t *testing.T) {
 	pulled, err = c.Update(env)
 	if len(pulled) != 2 || !strings.HasSuffix(pulled[0], " fourth") || !strings.HasSuffix(pulled[1], " third") || err != nil || c.Behind() {
 		t.Errorf("second update: pulled %q, err %v, still behind %v", pulled, err, c.Behind())
+	}
+}
+
+// An ssh that prints a warning, then why it failed, to which git adds its own
+// advice.
+func TestAFailedFetchsOneLineHoldsTheCause(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	git(t, dir, "remote", "add", "origin", "git@git.example.org:me/state")
+	ssh := filepath.Join(dir, "ssh")
+	componenttest.Write(t, ssh, `#!/bin/sh
+echo "Warning: Permanently added 'git.example.org' (ED25519) to the list of known hosts." >&2
+echo "git@git.example.org: Permission denied (publickey)." >&2
+exit 255
+`)
+	if err := os.Chmod(ssh, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_SSH_COMMAND", ssh)
+	c := New().(*Component)
+	c.Check(&component.Env{Repo: dir}, false)
+	want := "`git fetch` exited 128: git@git.example.org: Permission denied (publickey)."
+	if got := run.OneLine(c.behind.Detail); got != want {
+		t.Errorf("one line %q, want %q", got, want)
+	}
+	if !strings.Contains(c.behind.Detail, "Warning: Permanently added") {
+		t.Errorf("detail %q", c.behind.Detail)
 	}
 }

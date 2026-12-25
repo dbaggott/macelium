@@ -709,7 +709,7 @@ test_setup_guided_clones_from_another_host_to_the_path_given() {
   # shellcheck disable=SC2088 # the answer's ~, for setup to expand
   run_tty "$down" https://git.example.org/me/state '~/elsewhere/state' '' -- macelium-setup
   assert_status 0
-  assert_order "$out" "Git host sign-in: needs a personal access token or a registered SSH key" "The state repo's git URL:"
+  assert_order "$out" "The state repo's git URL:" "git.example.org sign-in: needs a personal access token or a registered SSH key"
   assert_contains "$out" "Where do you want to clone the state repo? [$HOME/.local/share/macelium/state]:"
   assert_contains "$out" "The path $HOME/elsewhere does not exist, should I create it?"
   assert_contains "$out" "==> Cloning https://git.example.org/me/state to $HOME/elsewhere/state"
