@@ -20,6 +20,13 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.17.10 — 2026-12-25
+
+- `macelium config catalog add` no longer says that a pattern matches no file,
+  and to run `resolve`, when the files it matches are for the other OS, such as
+  `~/.zsh*.macos` on Linux. It says to share them from a Mac, or from a Linux
+  machine for files that are for Linux.
+
 ## 3.17.9 — 2026-12-25
 
 - A question a program asks during a step, such as `ssh`'s in a chezmoi script for a key's passphrase or about a new host, stays on screen, and the step says it waits for your answer. The status line used to erase it, so the run looked stuck. On Linux, `ssh`'s question about a new host can still be erased.
