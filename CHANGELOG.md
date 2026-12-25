@@ -20,6 +20,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.17.5 — 2026-12-25
+
+- `macelium setup` no longer shows a password or token that is in the state repo's URL, in its messages or its log. git still gets the URL as typed, and its own password prompt still names the user in it, so a token given as the user name shows there.
+
 ## 3.17.4 — 2026-12-25
 
 - When a scheduled check fails, its line in `drift.log` holds the whole error,
