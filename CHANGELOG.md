@@ -20,6 +20,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.17.1 — 2026-12-25
+
+- `resolve` no longer offers to move a line that looks like a secret out of an `if`, a loop, a function or a heredoc in a shell's startup file, which could change what the file does or stop bash from reading it. Such a line can be included or the file skipped, and `resolve` warns when taking the state repo's version would lose it. To tell, macelium has bash or zsh read the file without running it. It also now offers to move a line whose quoted value holds a lone bracket or quote, such as `export PW='a(b'`, which it used to refuse.
+
 ## 3.17.0 — 2026-12-24
 
 - **macelium now manages your dotfiles on Linux**, from the same state repo your
