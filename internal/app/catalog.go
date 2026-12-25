@@ -370,8 +370,12 @@ func (r *Run) addFile(line dotfiles.Line) error {
 	if err != nil {
 		return err
 	}
+	elsewhere, err := r.sharedElsewhere(rel)
+	if err != nil {
+		return err
+	}
 	if dotfiles.NewCatalog(list.Lines).Has(rel) {
-		r.println(already)
+		r.println(strings.TrimSpace(already + " " + elsewhere))
 		return r.stopIgnoring(rel)
 	}
 	if at := list.Lines.Index(line.Path); at >= 0 {
@@ -383,7 +387,9 @@ func (r *Run) addFile(line dotfiles.Line) error {
 	}
 	target := filepath.Join(r.home, rel)
 	next := "Run `macelium resolve` to add the file to " + r.stateRepoName() + "."
-	if dotfiles.Manages(target) {
+	if elsewhere != "" {
+		next = elsewhere
+	} else if dotfiles.Manages(target) {
 		next = r.stateRepoName() + " already has the file."
 	} else if !paths.IsFile(target) {
 		next = wording.Fill("The file isn't on this {machine}.")
@@ -394,6 +400,16 @@ func (r *Run) addFile(line dotfiles.Line) error {
 		r.println(r.stateRepoName() + " is public: anyone can read this path.")
 	}
 	return err
+}
+
+// sharedElsewhere returns where to share the file rel from when it is for
+// another OS, so that resolve says nothing of it here, or "".
+func (r *Run) sharedElsewhere(rel string) (string, error) {
+	o, err := dotfiles.OtherOSOf(r.env(), rel)
+	if err != nil || o == "" {
+		return "", err
+	}
+	return "It is for " + o.Only() + ", so it can only be shared from " + o.Machine() + ": create or change it on one, then run `macelium resolve` there.", nil
 }
 
 func (r *Run) removeFromCatalog(given string) error {

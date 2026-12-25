@@ -49,6 +49,14 @@ func (o OS) Only() string {
 	return string(o) + " only"
 }
 
+// Machine is how a machine running o, one OS, is named.
+func (o OS) Machine() string {
+	if o == MacOS {
+		return "a Mac"
+	}
+	return "a " + string(o) + " machine"
+}
+
 // Marks are the user's marks, one a path.
 type Marks []Mark
 
@@ -123,6 +131,16 @@ func (r osRules) osOf(rel string) OS {
 func (r osRules) forOtherOS(rel string) bool {
 	o := r.osOf(rel)
 	return o != "" && o != thisOS
+}
+
+// OtherOSOf returns the other OS when rel, a target from the home directory, is
+// for that one alone (osRules), or "".
+func OtherOSOf(env *component.Env, rel string) (OS, error) {
+	rules, err := readOSRules(env)
+	if err != nil || !rules.forOtherOS(rel) {
+		return "", err
+	}
+	return rules.osOf(rel), nil
 }
 
 // fixedOS returns the OS that where rel is, or its name, says it is for,
