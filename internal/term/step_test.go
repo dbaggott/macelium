@@ -141,6 +141,29 @@ func TestStepClearsItsStatusAfterASudoThatNeverPrompted(t *testing.T) {
 	}
 }
 
+func TestStepPointsAtEachProgramThatAsks(t *testing.T) {
+	var out strings.Builder
+	asking := false
+	v := &StepView{Name: "step", OnTTY: true, Downloads: NewDownloads(""), Tick: time.Second, Out: &out,
+		Root: 500, ProcessTree: func() string { return "" }, Asking: func() bool { return asking }, start: time.Now()}
+	for prompt := 1; prompt <= 2; prompt++ {
+		asking = false
+		v.doTick()
+		out.Reset()
+		asking = true
+		v.doTick()
+		v.doFrame()
+		if out.String() != "" {
+			t.Fatalf("prompt %d: wrote %q over it", prompt, out.String())
+		}
+		v.doTick()
+		v.doTick()
+		if got, want := out.String(), "\n"+waitingHint+bell+"\n"; got != want {
+			t.Errorf("prompt %d: wrote %q, want %q", prompt, got, want)
+		}
+	}
+}
+
 func TestEverySpinnerFrameIsAsWideAsTheStatusItReplaces(t *testing.T) {
 	for _, f := range Spinner {
 		if len(f) != 3 {

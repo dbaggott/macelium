@@ -17,7 +17,7 @@ import (
 // SudoPrompt is the prompt sudo shows for a password on macOS.
 const SudoPrompt = "Password:"
 
-const waitingHint = "  ... waiting for input above (likely a password): type it and press Return"
+const waitingHint = "  ... waiting for input above, such as a password: type it and press Return"
 
 // bell has the terminal call for attention, in whatever way it does.
 const bell = "\a"
@@ -185,9 +185,10 @@ func PromptingSudo(ps string, root int) string {
 // elsewhere it is a line each minute. It is the only writer to Out while it
 // runs.
 //
-// sudo writes its prompt with no newline, at the end of the status line, so
-// while a sudo below this process asks, nothing clears a line: each write
-// starts on a new one, and no status is drawn.
+// A program writes its prompt with no newline, at the end of the status line,
+// so while one asks, nothing clears a line: each write starts on a new one,
+// and no status is drawn. A sudo below Root asks, and so does whatever Asking
+// sees.
 type StepView struct {
 	Name      string
 	OnTTY     bool
@@ -198,6 +199,8 @@ type StepView struct {
 	// processes are listed.
 	Root        int
 	ProcessTree func() string
+	// Whether a program other than sudo asks, or nil to look for sudo alone.
+	Asking func() bool
 
 	statusLine string
 	columns    int
@@ -246,8 +249,17 @@ func (v *StepView) Run(lines <-chan string) {
 	}
 }
 
-func (v *StepView) sudo() string {
-	return PromptingSudo(v.ProcessTree(), v.Root)
+// asker returns what is asking: a sudo's pid, "tty" for another program, or
+// "" for none. The sudo is looked for even though most turn the echo off,
+// since one that waits for Touch ID leaves the terminal as it was.
+func (v *StepView) asker() string {
+	if pid := PromptingSudo(v.ProcessTree(), v.Root); pid != "" {
+		return pid
+	}
+	if v.Asking != nil && v.Asking() {
+		return "tty"
+	}
+	return ""
 }
 
 // draw prints the status at the cursor, the spinner's frame in place of its
@@ -259,13 +271,13 @@ func (v *StepView) draw() {
 }
 
 // doFrame draws the spinner's next frame over the drawn status's. Once a
-// sudo has asked, the frames stop until the status is drawn again, since the
+// program has asked, the frames stop until the status is drawn again, since the
 // cursor may have left its row.
 func (v *StepView) doFrame() {
 	if !v.drawn || v.frozen {
 		return
 	}
-	if v.sudo() != "" {
+	if v.asker() != "" {
 		v.frozen = true
 		return
 	}
@@ -273,13 +285,16 @@ func (v *StepView) doFrame() {
 	Frame(v.Out, v.frame)
 }
 
-// doTick updates the status and draws it, unless a sudo is asking, which it
-// points at once the same sudo has asked for a tick.
+// doTick updates the status and draws it, unless a program is asking, which
+// it points at once the same one has asked for a tick.
 func (v *StepView) doTick() {
 	seconds := int(time.Since(v.start).Seconds())
 	tickSeconds := max(int(v.Tick/time.Second), 1)
 	v.statusLine = v.Downloads.Status(v.Name, seconds, v.n, tickSeconds)
-	v.waiting = v.sudo()
+	v.waiting = v.asker()
+	if v.waiting == "" {
+		v.hinted = ""
+	}
 	switch {
 	case v.waiting != "":
 		// The status stays drawn: a sudo that goes without a Return reaching
@@ -309,14 +324,14 @@ func (v *StepView) doTick() {
 }
 
 // clear leaves the cursor, on a terminal, at the start of a line holding no
-// status, clearing the status line unless a sudo may have written its
+// status, clearing the status line unless a program may have written its
 // prompt on the cursor's line.
 func (v *StepView) clear() {
 	if !v.OnTTY {
 		return
 	}
 	if v.drawn || v.waiting != "" {
-		v.waiting = v.sudo()
+		v.waiting = v.asker()
 	}
 	if v.waiting != "" {
 		fmt.Fprint(v.Out, "\n")

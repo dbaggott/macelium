@@ -7,3 +7,9 @@ const (
 	getTermios = unix.TIOCGETA
 	setTermios = unix.TIOCSETA
 )
+
+// statusKey reports whether a key asks the terminal for a status line.
+func statusKey(t unix.Termios) bool {
+	const disabled = 0xff // _POSIX_VDISABLE
+	return t.Cc[unix.VSTATUS] != disabled
+}

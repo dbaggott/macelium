@@ -7,3 +7,7 @@ const (
 	getTermios = unix.TCGETS
 	setTermios = unix.TCSETS
 )
+
+// statusKey reports whether a key asks the terminal for a status line, which
+// Linux has none of.
+func statusKey(unix.Termios) bool { return false }

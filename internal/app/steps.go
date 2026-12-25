@@ -168,6 +168,8 @@ func (r *Run) runStep(name string, st step) (status int, text, why string) {
 	if st.stdin != nil {
 		cmd.Stdin = st.stdin
 	}
+	// Read before the command can change it.
+	mode := term.ReadMode()
 	err = cmd.Start()
 	pw.Close()
 	if err != nil {
@@ -207,6 +209,7 @@ func (r *Run) runStep(name string, st step) (status int, text, why string) {
 	view := &term.StepView{
 		Name: name, OnTTY: onTTY, Downloads: term.NewDownloads(cache), Tick: r.tick,
 		Out: r.Out, Root: os.Getpid(), ProcessTree: term.ProcessTree,
+		Asking: mode.Asking,
 	}
 	view.Run(lines)
 	pr.Close()
