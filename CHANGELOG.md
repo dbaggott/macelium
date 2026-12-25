@@ -20,6 +20,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.17.6 — 2026-12-25
+
+- Sharing a `~/.gitconfig` puts the state repo's git name and email into the shared copy however the file writes them. A name on the `[user]` line itself was left as it was, and one continued on the next line with a `\` left a stray setting behind.
+
 ## 3.17.5 — 2026-12-25
 
 - `macelium setup` no longer shows a password or token that is in the state repo's URL, in its messages or its log. git still gets the URL as typed, and its own password prompt still names the user in it, so a token given as the user name shows there.
