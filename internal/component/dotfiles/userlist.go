@@ -257,3 +257,25 @@ func (c Catalog) Matches(env *component.Env) ([]Match, error) {
 	}
 	return found, nil
 }
+
+// OtherOSOf returns the other OS when every file on this machine that the
+// pattern line p matches and the catalog takes in is for that one alone
+// (osRules), so that Matches has none of them, or "", as when there is no such
+// file.
+func (c Catalog) OtherOSOf(env *component.Env, p string) (OS, error) {
+	rules, err := readOSRules(env)
+	if err != nil {
+		return "", err
+	}
+	var other OS
+	for _, rel := range matchFiles(env, p) {
+		switch {
+		case !c.Has(rel):
+		case !rules.forOtherOS(rel):
+			return "", nil
+		default:
+			other = rules.osOf(rel)
+		}
+	}
+	return other, nil
+}
