@@ -143,37 +143,29 @@ test_logged_step_leaves_a_sudo_prompt_on_screen() {
 test_logged_step_stops_its_spinner_while_a_sudo_asks() {
   mkdir -p "$sandbox/standin"
   ln -s /bin/bash "$sandbox/standin/sudo"
-  # The sudo starts once the status is drawn, between the step's ticks.
+  mkfifo "$sandbox/answer"
+  # The sudo starts once the spinner has turned, and is answered once the
+  # step has pointed at it, which takes two ticks that find it asking. The
+  # wait for that is outside the sudo, since one with a child is not asking,
+  # and the last wait keeps bash from becoming the sudo, and so its parent.
   # shellcheck disable=SC2016 # expanded by the inner bash
-  logged_step_on_tty bash -c 'sleep 0.5; exec "$1" -c "printf Password: >/dev/tty; read -r _ </dev/tty; echo answered >/dev/tty"' \
-    _ "$sandbox/standin/sudo"
+  logged_step_on_tty bash -c 'source "$1"
+    wait_for_text "$2" "$3" "$4"
+    { wait_for_text "$2" "$5" "$4"; echo >"$6"; } &
+    "$7" -c "printf Password: >/dev/tty; read -r _ <\"\$0\"; echo answered >/dev/tty" "$6"
+    wait' \
+    _ "$root/tests/lib.sh" "$sandbox/out" $'\0337' "$sandbox/no-pid" "$waiting_hint_text" "$sandbox/answer" "$sandbox/standin/sudo"
   assert_status 0
   local raw waited frames
   raw=$(cat "$out")
   [[ $raw == *$'\0337'*Password:* ]] || fail "no spinner frame before the prompt"
   waited=${raw#*Password:}
   waited=${waited%%answered*}
+  [[ $waited == *"$waiting_hint_text"* ]] || fail "the sudo was answered before the step pointed at it"
   # One frame may fall between its sudo check and the prompt.
   frames=${waited//$'\0337'/$'\001'}
   frames=${frames//[!$'\001']/}
   ((${#frames} <= 1)) || fail "the spinner turned ${#frames} times while the sudo asked"
-}
-
-test_logged_step_clears_the_status_after_a_sudo_that_never_prompted() {
-  mkdir -p "$sandbox/standin"
-  ln -s /bin/bash "$sandbox/standin/sudo"
-  mkfifo "$sandbox/answer"
-  # Only the tick at 1 s sees the sudo, so no hint moves the cursor off the
-  # status line. The output line comes once it has gone, with no Return typed.
-  # shellcheck disable=SC2016 # expanded by the inner bash
-  logged_step_on_tty bash -c 'sleep 0.5; { sleep 1; echo >"$2"; } & "$1" -c "read -r _ <\"\$0\"" "$2"; echo "Installing b"' \
-    _ "$sandbox/standin/sudo" "$sandbox/answer"
-  assert_status 0
-  local raw before
-  raw=$(cat "$out")
-  [[ $raw == *"Installing b"* ]] || fail "no output line"
-  before=${raw%%Installing b*}
-  [[ $before == *$'\033[K' || $before == *$'\n' ]] || fail "the output line follows status text"
 }
 
 test_logged_step_starts_each_output_line_on_a_clear_line() {

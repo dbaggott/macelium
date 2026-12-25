@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -115,6 +116,28 @@ func TestPromptingSudoIgnoresASudoWithAChildOrOutsideTheRoot(t *testing.T) {
 	}
 	if got := PromptingSudo(strings.Join(lines, "\n"), 500); got != "" {
 		t.Errorf("found %s, a sudo running a command, or one outside the tree", got)
+	}
+}
+
+func TestStepClearsItsStatusAfterASudoThatNeverPrompted(t *testing.T) {
+	var out strings.Builder
+	processes := ""
+	v := &StepView{Name: "step", OnTTY: true, Downloads: NewDownloads(""), Tick: time.Second, Out: &out,
+		Root: 500, ProcessTree: func() string { return processes }, start: time.Now()}
+	v.doTick()
+	if !strings.Contains(out.String(), "step, 0 s") {
+		t.Fatalf("no status drawn: %q", out.String())
+	}
+	out.Reset()
+	processes = ps
+	v.doTick()
+	if out.String() != "" {
+		t.Fatalf("wrote %q while a sudo may be asking", out.String())
+	}
+	processes = ""
+	v.clear()
+	if got, want := out.String(), "\r\033[K"; got != want {
+		t.Errorf("cleared the status with %q, want %q", got, want)
 	}
 }
 

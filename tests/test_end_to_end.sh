@@ -214,10 +214,8 @@ test_a3_one_choice_a_section_sets_up_a_new_mac_past_a_cask_that_fails() {
   assert_diff_clean
 }
 
-# Prints what the last run asked, from its first section to its end, without
-# the terminal's echo of the end-of-file run_tty sends after the answers, which
-# a run still busy a second after its last answer shows and one done doesn't.
-asked() { sed -n '/^── Files ─/,/^No changes made/p' "$out" | sed $'s/\\^D\b\b//g'; }
+# Prints what the last run asked, from its first section to its end.
+asked() { sed -n '/^── Files ─/,/^No changes made/p' "$out"; }
 
 test_a4_setup_and_resolve_ask_the_same() {
   first_mac
@@ -226,11 +224,14 @@ test_a4_setup_and_resolve_ask_the_same() {
   hand_app Second com.example.second 1.0
   finder ShowPathbar false
   finder ShowStatusBar true
-  local by_setup
-  run_tty --after "── Files ─" s s s s s s -- "$harness" setup "$url"
+  # Without the terminal's echo, which shows a key wherever the output has got
+  # to when it arrives before a menu reads it.
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  local by_setup without_echo=(/bin/bash -c 'stty -echo; exec "$@"' _)
+  run_tty --after "── Files ─" s s s s s s -- "${without_echo[@]}" "$harness" setup "$url"
   assert_status 0
   by_setup=$(asked)
-  run_tty --after "── Files ─" s s s s s s -- "$harness" resolve
+  run_tty --after "── Files ─" s s s s s s -- "${without_echo[@]}" "$harness" resolve
   assert_status 0
   [[ $by_setup == *"formula wget"*"app Second"*"Cask example-app"*"Different on this Mac (1)"* ]] || fail "setup asked: $by_setup"
   [[ $by_setup == "$(asked)" ]] || fail "they differ: $(diff <(printf '%s\n' "$by_setup") <(asked))"
