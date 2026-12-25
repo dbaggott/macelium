@@ -64,8 +64,8 @@ func TestAFailedFetchsOneLineHoldsTheCause(t *testing.T) {
 	git(t, dir, "remote", "add", "origin", "git@git.example.org:me/state")
 	ssh := filepath.Join(dir, "ssh")
 	componenttest.Write(t, ssh, `#!/bin/sh
-echo "Warning: Permanently added 'git.example.org' (ED25519) to the list of known hosts." >&2
-echo "git@git.example.org: Permission denied (publickey)." >&2
+printf '%s\r\n' "Warning: Permanently added 'git.example.org' (ED25519) to the list of known hosts." >&2
+printf '%s\r\n' "git@git.example.org: Permission denied (publickey)." >&2
 exit 255
 `)
 	if err := os.Chmod(ssh, 0o755); err != nil {
