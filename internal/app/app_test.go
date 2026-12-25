@@ -210,28 +210,31 @@ func TestBrewFailureHintsNameAppManagementAndTheLeftoverCopy(t *testing.T) {
 		name   string
 		output []string
 		want   []string
+		ended  []string
 	}{
-		{"an unrelated failure", []string{"Upgrading wget", "Error: wget: Download failed"}, nil},
+		{"an unrelated failure", []string{"Upgrading wget", "Error: wget: Download failed"}, nil, nil},
 		{"a refused delete", []string{
 			"chown: /Applications/Shottr.app/Contents: Operation not permitted",
 			"Error: shottr: Permission denied @ apply2files - /Applications/Shottr.app/Contents/CodeResources",
-		}, []string{"App Management"}},
+		}, []string{"App Management"}, nil},
 		{"a leftover copy", []string{
 			"Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app'.",
-		}, []string{"mv /opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app ~/.Trash/"}},
+		}, []string{"mv /opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app ~/.Trash/"}, nil},
 		{"two leftover copies, one twice", []string{
 			"Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app'.",
 			"Error: tom: It seems there is already an App at '/opt/homebrew/Caskroom/tom/1.0/Tom's App.app'.",
 			"Error: shottr: It seems there is already an App at '/opt/homebrew/Caskroom/shottr/1.10.0/Shottr.app'.",
-		}, []string{"Shottr.app ~/.Trash/", `Tom\'s\ App.app ~/.Trash/`}},
+		}, []string{"Shottr.app ~/.Trash/", `Tom\'s\ App.app ~/.Trash/`}, nil},
 		{"a permission failure outside /Applications", []string{
 			"Error: Permission denied @ rb_sysopen - /opt/homebrew/var/x",
 			"xattr: /System/Applications/Mail.app: Operation not permitted",
 			"chown: /Users/me/Applications/x.app: Operation not permitted",
-		}, nil},
+		}, nil, nil},
+		{"a stopped ssh", nil, []string{"ssh-add"}, []string{"git", "ssh"}},
+		{"another stopped program", nil, []string{"vim needed an answer"}, []string{"vim"}},
 	}
 	for _, c := range cases {
-		got := brewFailureHints(c.output, func() string { return "Ghostty" })
+		got := brewFailureHints(c.output, c.ended, func() string { return "Ghostty" })
 		if len(got) != len(c.want) {
 			t.Errorf("%s: hints %q, want %d", c.name, got, len(c.want))
 			continue

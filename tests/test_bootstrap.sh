@@ -166,6 +166,18 @@ test_logged_step_leaves_an_echoed_question_on_screen() {
   assert_step_leaves_a_prompt status undef
 }
 
+# Homebrew runs its commands in the background, where one that changes the
+# terminal to ask is stopped for good.
+test_logged_step_ends_what_homebrew_leaves_stopped() {
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  printf '#!/bin/bash\n[[ $1 == --cache ]] && exit\nset -m\nstty -echo </dev/tty &\nwait $!\nwhile jobs -s | grep -q .; do sleep 0.2; done\necho "Error: tap failed"\nexit 1\n' >"$sandbox/brew"
+  chmod +x "$sandbox/brew"
+  PATH=$sandbox:$PATH logged_step_on_tty brew bundle
+  assert_status 1
+  assert_contains "$out" "ended stty"
+  assert_contains "$out" "stty needed an answer from you"
+}
+
 test_logged_step_stops_its_spinner_while_a_sudo_asks() {
   mkdir -p "$sandbox/standin"
   ln -s /bin/bash "$sandbox/standin/sudo"

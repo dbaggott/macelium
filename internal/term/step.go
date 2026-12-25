@@ -5,11 +5,10 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -132,54 +131,6 @@ func duration(s int) string {
 	return fmt.Sprintf("%d min", s/60)
 }
 
-// ProcessTree returns every process as `ps -A -o pid=,ppid=,comm=` lists
-// them.
-func ProcessTree() string {
-	out, _ := exec.Command("ps", "-A", "-o", "pid=,ppid=,comm=").Output()
-	return string(out)
-}
-
-// PromptingSudo takes a process list, as ProcessTree gives it, and a pid,
-// and returns the pid of a sudo below that pid with no child process, which
-// is a sudo waiting for a password: one running a command waits for it as
-// its child. It returns "" when there is none.
-func PromptingSudo(ps string, root int) string {
-	parent := map[int]int{}
-	children := map[int]int{}
-	var sudos []int
-	for _, line := range strings.Split(ps, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		pid, err1 := strconv.Atoi(fields[0])
-		ppid, err2 := strconv.Atoi(fields[1])
-		if err1 != nil || err2 != nil {
-			continue
-		}
-		parent[pid] = ppid
-		children[ppid]++
-		comm := strings.Join(fields[2:], " ")
-		if filepath.Base(comm) == "sudo" {
-			sudos = append(sudos, pid)
-		}
-	}
-	for _, pid := range sudos {
-		if children[pid] > 0 {
-			continue
-		}
-		// The depth bounds a cycle that reused pids could make in the list.
-		p, ok := parent[pid]
-		for depth := 0; ok && depth < 100; depth++ {
-			if p == root {
-				return strconv.Itoa(pid)
-			}
-			p, ok = parent[p]
-		}
-	}
-	return ""
-}
-
 // StepView draws a logged step's status while its command runs. On a
 // terminal the status is one line redrawn in place, led by the spinner;
 // elsewhere it is a line each minute. It is the only writer to Out while it
@@ -199,8 +150,15 @@ type StepView struct {
 	// processes are listed.
 	Root        int
 	ProcessTree func() string
-	// Whether a program other than sudo asks, or nil to look for sudo alone.
-	Asking func() bool
+	// What a program other than sudo asks for, as Mode.Asking says it, or nil
+	// to look for sudo alone.
+	Asking func() string
+	// EndStopped ends each process group stopped below Root, for a command
+	// that never continues one, such as brew: it runs its commands in the
+	// background, where the terminal stops one that asks. Ended gets their
+	// programs' names.
+	EndStopped func(group int)
+	Ended      []string
 
 	statusLine string
 	columns    int
@@ -232,6 +190,7 @@ func (v *StepView) Run(lines <-chan string) {
 		select {
 		case <-tick.C:
 			v.n++
+			v.endStopped()
 			v.doTick()
 		case <-frames:
 			v.doFrame()
@@ -249,17 +208,37 @@ func (v *StepView) Run(lines <-chan string) {
 	}
 }
 
-// asker returns what is asking: a sudo's pid, "tty" for another program, or
-// "" for none. The sudo is looked for even though most turn the echo off,
+// asker returns what is asking: a sudo's pid, what another program asks for,
+// or "" for none. The sudo is looked for even though most turn the echo off,
 // since one that waits for Touch ID leaves the terminal as it was.
 func (v *StepView) asker() string {
 	if pid := PromptingSudo(v.ProcessTree(), v.Root); pid != "" {
 		return pid
 	}
-	if v.Asking != nil && v.Asking() {
-		return "tty"
+	if v.Asking != nil {
+		return v.Asking()
 	}
 	return ""
+}
+
+func (v *StepView) endStopped() {
+	if v.EndStopped == nil {
+		return
+	}
+	groups, names := StoppedGroups(v.ProcessTree(), v.Root)
+	if len(groups) == 0 {
+		return
+	}
+	for _, g := range groups {
+		v.EndStopped(g)
+	}
+	for _, name := range names {
+		if !slices.Contains(v.Ended, name) {
+			v.Ended = append(v.Ended, name)
+		}
+	}
+	v.clear()
+	fmt.Fprintf(v.Out, "  ... ended %s, stopped on a question that could not be asked\n", strings.Join(names, " and "))
 }
 
 // draw prints the status at the cursor, the spinner's frame in place of its

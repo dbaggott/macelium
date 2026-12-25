@@ -13,21 +13,21 @@ func TestATerminalAsksWhenItsEchoGoesOffWhileItTakesLines(t *testing.T) {
 	for _, c := range []struct {
 		name        string
 		before, now unix.Termios
-		want        bool
+		want        string
 	}{
-		{"unchanged", lines, lines, false},
-		{"a secret", lines, secret, true},
-		{"echo off from the start", secret, secret, false},
-		{"raw mode", lines, raw, false},
+		{"unchanged", lines, lines, ""},
+		{"a secret", lines, secret, "a secret"},
+		{"echo off from the start", secret, secret, ""},
+		{"raw mode", lines, raw, ""},
 	} {
 		if got := asks(c.before, c.now); got != c.want {
-			t.Errorf("%s: asks %v, want %v", c.name, got, c.want)
+			t.Errorf("%s: asks for %q, want %q", c.name, got, c.want)
 		}
 	}
 }
 
 func TestNoTerminalNeverAsks(t *testing.T) {
-	if (Mode{}).Asking() {
+	if (Mode{}).Asking() != "" {
 		t.Error("asks with no terminal")
 	}
 }

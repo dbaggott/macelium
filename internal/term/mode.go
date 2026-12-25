@@ -26,23 +26,29 @@ func ReadMode() Mode {
 	return Mode{t}
 }
 
-// Asking reports whether a program has changed the terminal, since m was
-// read, to take an answer from the user.
-func (m Mode) Asking() bool {
+// Asking returns what a program has changed the terminal to take from the
+// user since m was read: "a secret", "an answer", or "" for nothing.
+func (m Mode) Asking() string {
 	now := ReadMode()
-	return m.termios != nil && now.termios != nil && asks(*m.termios, *now.termios)
+	if m.termios == nil || now.termios == nil {
+		return ""
+	}
+	return asks(*m.termios, *now.termios)
 }
 
-// asks reports whether a terminal that went from before to now is taking a
-// typed line for a program that asked: its echo went off, for a secret, or its
-// status key did, which macOS's readpassphrase turns off for an answer it
-// echoes too, such as ssh's about a host key. A terminal that takes no lines
-// is in raw mode, as sudo keeps it while a command runs on a terminal of its
-// own.
-func asks(before, now unix.Termios) bool {
-	if now.Lflag&unix.ICANON == 0 {
-		return false
+// asks is Asking for a terminal that went from before to now. A program turns
+// the echo off for a secret, and macOS's readpassphrase turns the status key
+// off even for an answer it echoes, such as ssh's about a host key. A terminal
+// that takes no lines is in raw mode, as sudo keeps it while a command runs on
+// a terminal of its own.
+func asks(before, now unix.Termios) string {
+	switch {
+	case now.Lflag&unix.ICANON == 0:
+		return ""
+	case before.Lflag&unix.ECHO != 0 && now.Lflag&unix.ECHO == 0:
+		return "a secret"
+	case statusKey(before) && !statusKey(now):
+		return "an answer"
 	}
-	return before.Lflag&unix.ECHO != 0 && now.Lflag&unix.ECHO == 0 ||
-		statusKey(before) && !statusKey(now)
+	return ""
 }
