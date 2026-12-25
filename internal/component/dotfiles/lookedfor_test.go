@@ -104,7 +104,11 @@ func TestLooksForTheSettingsOfCommonTools(t *testing.T) {
 	for _, path := range startup {
 		l := localOf(path)
 		want := "[ ! -r ~/" + path + ".local ] || . ~/" + path + ".local"
-		if l.path != path+".local" || l.loads() != want || l.syntax != shellSyntax {
+		syntax := bashSyntax
+		if strings.HasPrefix(path, ".z") {
+			syntax = zshSyntax
+		}
+		if l.path != path+".local" || l.loads() != want || l.syntax != syntax {
 			t.Errorf("%s has %+v", path, l)
 		}
 	}

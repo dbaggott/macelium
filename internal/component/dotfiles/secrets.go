@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dbaggott/macelium/internal/component"
+	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/secrets"
 )
 
@@ -97,7 +98,32 @@ func standsAlone(s syntax, lines []string, n int) bool {
 	if continues(s, line) || (n > 1 && continues(s, lines[n-2])) {
 		return false
 	}
-	return s == gitconfigSyntax || (shellStatement.MatchString(line) && closed(line))
+	if s == gitconfigSyntax {
+		return true
+	}
+	return shellStatement.MatchString(line) && closed(line) &&
+		!leavesOpen(s, lines[:n-1]) && !leavesOpen(s, lines[:n])
+}
+
+// leavesOpen reports whether the lines that begin a file in a shell's syntax
+// end inside a block, a heredoc or anything else that later lines close, or
+// can't be read by that shell, which runs none of them.
+func leavesOpen(s syntax, lines []string) bool {
+	shell := []string{"bash", "-O", "extglob", "-n"}
+	if s == zshSyntax {
+		shell = []string{"zsh", "-fn"}
+	}
+	reads := func(text string) bool {
+		_, status := run.Capture(strings.NewReader(text), shell[0], shell[1:]...)
+		return status == 0
+	}
+	var text string
+	for _, line := range lines {
+		text += line + "\n"
+	}
+	// A shell accepts a heredoc that nothing ends, and only in one is a lone )
+	// no error.
+	return !reads(text) || reads(text+")")
 }
 
 // continues reports whether the line after this one in a file in syntax s
@@ -107,7 +133,7 @@ func continues(s syntax, line string) bool {
 		return true
 	}
 	line = strings.TrimRight(line, " \t")
-	return s == shellSyntax && (strings.HasSuffix(line, "|") || strings.HasSuffix(line, "&&"))
+	return s != gitconfigSyntax && (strings.HasSuffix(line, "|") || strings.HasSuffix(line, "&&"))
 }
 
 // closed reports whether a shell line closes every quote, substitution,

@@ -15,7 +15,8 @@ import (
 type syntax int
 
 const (
-	shellSyntax syntax = iota
+	bashSyntax syntax = iota
+	zshSyntax
 	gitconfigSyntax
 )
 
@@ -51,11 +52,11 @@ var lookedFor = []app{
 	{"Alacritty", plain(".config/alacritty/alacritty.toml", ".alacritty.toml")},
 	{"Atuin", plain(".atuin/config.toml", ".config/atuin/config.toml")},
 	{"Bash", []dotfile{
-		{path: ".bashrc", local: dotLocal{".bashrc.local", shellSyntax}},
-		{path: ".bash_profile", local: dotLocal{".bash_profile.local", shellSyntax}},
-		{path: ".bash_login", local: dotLocal{".bash_login.local", shellSyntax}},
-		{path: ".profile", local: dotLocal{".profile.local", shellSyntax}},
-		{path: ".bash_logout", local: dotLocal{".bash_logout.local", shellSyntax}},
+		{path: ".bashrc", local: dotLocal{".bashrc.local", bashSyntax}},
+		{path: ".bash_profile", local: dotLocal{".bash_profile.local", bashSyntax}},
+		{path: ".bash_login", local: dotLocal{".bash_login.local", bashSyntax}},
+		{path: ".profile", local: dotLocal{".profile.local", bashSyntax}},
+		{path: ".bash_logout", local: dotLocal{".bash_logout.local", bashSyntax}},
 	}},
 	{"bat", plain(".config/bat/config")},
 	{"btop", plain(".config/btop/btop.conf")},
@@ -124,11 +125,11 @@ var lookedFor = []app{
 	{"Zed", plain(".config/zed/keymap.json")},
 	{"Zellij", plain(".config/zellij/config.kdl")},
 	{"Zsh", []dotfile{
-		{path: ".zshenv", local: dotLocal{".zshenv.local", shellSyntax}},
-		{path: ".zprofile", local: dotLocal{".zprofile.local", shellSyntax}},
-		{path: ".zshrc", local: dotLocal{".zshrc.local", shellSyntax}},
-		{path: ".zlogin", local: dotLocal{".zlogin.local", shellSyntax}},
-		{path: ".zlogout", local: dotLocal{".zlogout.local", shellSyntax}},
+		{path: ".zshenv", local: dotLocal{".zshenv.local", zshSyntax}},
+		{path: ".zprofile", local: dotLocal{".zprofile.local", zshSyntax}},
+		{path: ".zshrc", local: dotLocal{".zshrc.local", zshSyntax}},
+		{path: ".zlogin", local: dotLocal{".zlogin.local", zshSyntax}},
+		{path: ".zlogout", local: dotLocal{".zlogout.local", zshSyntax}},
 	}},
 }
 
