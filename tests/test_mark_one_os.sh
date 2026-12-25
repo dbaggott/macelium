@@ -283,6 +283,49 @@ test_mark_one_os_adding_a_file_for_the_other_os_says_where_to_share_it() {
   assert_not_contains "$out" "can only be shared"
 }
 
+test_mark_one_os_adding_a_pattern_for_the_other_os_says_where_to_share_its_files() {
+  local pattern
+  local from_a_mac='The files it matches on this machine are for macOS only, so they can only be shared from a Mac: create or change them on one, then run `macelium resolve` there.'
+  local from_linux='The files it matches on this Mac are for Linux only, so they can only be shared from a Linux machine: create or change them on one, then run `macelium resolve` there.'
+  machines 4 .macelium-catalog $'macos ~/.d/marked\n'
+  on linux
+  mkdir -p "$HOME/.d" "$HOME/Library/x"
+  echo x | tee "$HOME/.zshrc.macos" "$HOME/.d/marked" "$HOME/Library/x/a" >"$HOME/.d/plain"
+  # By its name, by the user's mark, and in the Library.
+  for pattern in "~/.zshrc.m*" "~/.d/m*" "~/Library/x/*"; do
+    run config catalog add "$pattern"
+    assert_status 0
+    [[ $(cat "$out") == "Added $pattern to the catalog. $from_a_mac" ]] || fail "said: $(cat "$out")"
+    run config catalog add "$pattern"
+    assert_status 0
+    [[ $(cat "$out") == "$pattern is already in the catalog. $from_a_mac" ]] || fail "said: $(cat "$out")"
+  done
+  assert_no_diff
+  # With a file for this OS too, there is one for resolve to offer.
+  run config catalog add "~/.d/*"
+  assert_status 0
+  assert_order "$out" "~/.d/* matches 1 file on this machine:" "  ~/.d/plain" 'Run `macelium resolve` to add the files'
+  assert_not_contains "$out" "marked"
+  assert_not_contains "$out" "can only be shared"
+  # No machine shares a file an exclusion takes out.
+  run config catalog add '!~/.zshrc.macos'
+  assert_status 0
+  assert_not_contains "$out" "can only be shared"
+  run config catalog add "~/.zshrc.m*"
+  [[ $(cat "$out") == "~/.zshrc.m* is already in the catalog." ]] || fail "said: $(cat "$out")"
+
+  # The pattern saved on Linux is what has a Mac offer the files.
+  on darwin
+  mkdir -p "$HOME/.d"
+  echo x | tee "$HOME/.d/marked" >"$HOME/.zprofile.linux"
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  [[ $(pushed home/dot_d/marked) == x ]] || fail "the Mac didn't share it"
+  run config catalog add "~/.zprofile.l*"
+  assert_status 0
+  [[ $(cat "$out") == "Added ~/.zprofile.l* to the catalog. $from_linux" ]] || fail "said: $(cat "$out")"
+}
+
 test_mark_one_os_adding_a_companion_below_contract_4_says_to_resolve() {
   machines 3
   on linux

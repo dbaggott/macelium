@@ -267,7 +267,11 @@ func (r *Run) addToCatalog(given string) error {
 	}
 	at := list.Lines.Index(line.Path)
 	if at >= 0 && list.Lines[at].Exclude == line.Exclude {
-		r.println(line.Shown() + " is already in the catalog.")
+		elsewhere, err := r.patternSharedElsewhere(list, line)
+		if err != nil {
+			return err
+		}
+		r.println(strings.TrimSpace(line.Shown() + " is already in the catalog. " + elsewhere))
 		return r.stopIgnoringPattern(line)
 	}
 	before, err := dotfiles.NewCatalog(list.Lines).Matches(r.env())
@@ -298,7 +302,11 @@ func (r *Run) addToCatalog(given string) error {
 		}
 	}
 	slices.Sort(files)
-	if !r.previewLine(line, files) {
+	elsewhere, err := r.patternSharedElsewhere(list, line)
+	if err != nil {
+		return err
+	}
+	if elsewhere == "" && !r.previewLine(line, files) {
 		r.println("Nothing was changed.")
 		return nil
 	}
@@ -306,9 +314,12 @@ func (r *Run) addToCatalog(given string) error {
 	if err := r.pushCatalog(list, change); err != nil {
 		return err
 	}
-	if line.Exclude {
+	switch {
+	case line.Exclude:
 		r.println("Added " + line.Shown() + " to the catalog: macelium no longer looks at what it matches.")
-	} else {
+	case elsewhere != "":
+		r.println("Added " + line.Shown() + " to the catalog. " + elsewhere)
+	default:
 		r.println("Added " + line.Shown() + " to the catalog. Run `macelium resolve` to add the files " + r.stateRepoName() + " lacks.")
 	}
 	err = r.stopIgnoringPattern(line)
@@ -410,6 +421,20 @@ func (r *Run) sharedElsewhere(rel string) (string, error) {
 		return "", err
 	}
 	return "It is for " + o.Only() + ", so it can only be shared from " + o.Machine() + ": create or change it on one, then run `macelium resolve` there.", nil
+}
+
+// patternSharedElsewhere is sharedElsewhere for the files on this machine that
+// line, a pattern in list, matches, when they are all for another OS. It
+// returns "" for an exclusion.
+func (r *Run) patternSharedElsewhere(list dotfiles.SharedList, line dotfiles.Line) (string, error) {
+	if line.Exclude {
+		return "", nil
+	}
+	o, err := dotfiles.NewCatalog(list.Lines).OtherOSOf(r.env(), line.Path)
+	if err != nil || o == "" {
+		return "", err
+	}
+	return wording.Fill("The files it matches on this {machine} are for ") + o.Only() + ", so they can only be shared from " + o.Machine() + ": create or change them on one, then run `macelium resolve` there.", nil
 }
 
 func (r *Run) removeFromCatalog(given string) error {
