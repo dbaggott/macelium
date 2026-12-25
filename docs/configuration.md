@@ -50,7 +50,7 @@ From contract 4, each file with a `.local` file, such as `~/.zprofile` or `~/.gi
 
 `~/.gitconfig` loads each with an `[include]` section.
 
-To share a file for one OS, create it on a machine running that OS, run `macelium config catalog add '~/.zprofile.macos'` with its name, then `macelium resolve`, and share it together with the change to the file that loads it. A machine never offers to add a file named for the other OS.
+To share a file for one OS, create it on a machine running that OS, run `macelium config catalog add '~/.zprofile.macos'` with its name, then `macelium resolve`, and share it together with the change to the file that loads it. A machine never offers to add a file named for the other OS. There, `catalog add` saves the line and says which machine to share the file from.
 
 A git setting that only suits Macs, such as `helper = osxkeychain`, needs no such file. Override it on your Linux machine, in `~/.gitconfig.local`, where the empty line clears the shared one:
 

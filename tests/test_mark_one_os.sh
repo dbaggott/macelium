@@ -247,6 +247,54 @@ test_mark_one_os_a_companion_is_written_on_its_os_and_local_wins() {
   done
 }
 
+from_a_mac='It is for macOS only, so it can only be shared from a Mac: create or change it on one, then run `macelium resolve` there.'
+from_linux='It is for Linux only, so it can only be shared from a Linux machine: create or change it on one, then run `macelium resolve` there.'
+
+test_mark_one_os_adding_a_file_for_the_other_os_says_where_to_share_it() {
+  machines 4 .macelium-catalog $'macos ~/.tool\n'
+  on linux
+  echo x | tee "$HOME/.gitconfig.macos" "$HOME/.tool" >"$HOME/.zshrc.linux"
+  run config catalog add "~/.gitconfig.macos"
+  assert_status 0
+  [[ $(head -n 1 "$out") == "Added ~/.gitconfig.macos to the catalog. $from_a_mac" ]] || fail "said: $(cat "$out")"
+  run config catalog add "~/.gitconfig.macos"
+  assert_status 0
+  [[ $(head -n 1 "$out") == "~/.gitconfig.macos is already in the catalog. $from_a_mac" ]] || fail "said: $(cat "$out")"
+  # The user's mark and the Library say it as a name does.
+  run config catalog add "~/.tool"
+  assert_contains "$out" "Added ~/.tool to the catalog. $from_a_mac"
+  run config catalog add "~/Library/x"
+  assert_contains "$out" "Added ~/Library/x to the catalog. $from_a_mac"
+  run config catalog add "~/.zshrc.linux"
+  assert_contains "$out" 'Added ~/.zshrc.linux to the catalog. Run `macelium resolve` to add the file to'
+  assert_not_contains "$out" "can only be shared"
+
+  # The line saved on Linux is what has a Mac offer the file.
+  on darwin
+  echo x | tee "$HOME/.gitconfig.macos" "$HOME/.zprofile.macos" >"$HOME/.zprofile.linux"
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  [[ $(pushed home/dot_gitconfig.macos) == x ]] || fail "the Mac didn't share it"
+  run config catalog add "~/.zprofile.linux"
+  assert_status 0
+  [[ $(head -n 1 "$out") == "Added ~/.zprofile.linux to the catalog. $from_linux" ]] || fail "said: $(cat "$out")"
+  run config catalog add "~/.zprofile.macos"
+  assert_contains "$out" 'Added ~/.zprofile.macos to the catalog. Run `macelium resolve` to add the file to'
+  assert_not_contains "$out" "can only be shared"
+}
+
+test_mark_one_os_adding_a_companion_below_contract_4_says_to_resolve() {
+  machines 3
+  on linux
+  echo x >"$HOME/.gitconfig.macos"
+  run config catalog add "~/.gitconfig.macos"
+  assert_status 0
+  assert_contains "$out" 'Added ~/.gitconfig.macos to the catalog. Run `macelium resolve` to add the file to'
+  run_tty m y y -- "$tool" resolve
+  assert_status 0
+  [[ $(pushed home/dot_gitconfig.macos) == x ]] || fail "it wasn't shared"
+}
+
 test_mark_one_os_a_name_means_nothing_below_contract_4() {
   machines 3 home/dot_zshrc.linux $'export L=1\n' home/dot_tool $'tool\n'
   on darwin

@@ -358,10 +358,8 @@ func plural(n int, noun string) string {
 func (r *Run) addFile(line dotfiles.Line) error {
 	rel := line.File()
 	line = dotfiles.FileLine(rel, false)
-	already := "~/" + rel + " is already in the catalog."
 	if dotfiles.IsBuiltIn(rel) {
-		r.println(already)
-		return r.stopIgnoring(rel)
+		return r.alreadyInCatalog(rel)
 	}
 	if err := r.cannotCatalog(rel); err != nil {
 		return err
@@ -371,8 +369,11 @@ func (r *Run) addFile(line dotfiles.Line) error {
 		return err
 	}
 	if dotfiles.NewCatalog(list.Lines).Has(rel) {
-		r.println(already)
-		return r.stopIgnoring(rel)
+		return r.alreadyInCatalog(rel)
+	}
+	elsewhere, err := r.sharedElsewhere(rel)
+	if err != nil {
+		return err
 	}
 	if at := list.Lines.Index(line.Path); at >= 0 {
 		list.Lines = slices.Delete(list.Lines, at, at+1)
@@ -383,7 +384,9 @@ func (r *Run) addFile(line dotfiles.Line) error {
 	}
 	target := filepath.Join(r.home, rel)
 	next := "Run `macelium resolve` to add the file to " + r.stateRepoName() + "."
-	if dotfiles.Manages(target) {
+	if elsewhere != "" {
+		next = elsewhere
+	} else if dotfiles.Manages(target) {
 		next = r.stateRepoName() + " already has the file."
 	} else if !paths.IsFile(target) {
 		next = wording.Fill("The file isn't on this {machine}.")
@@ -394,6 +397,27 @@ func (r *Run) addFile(line dotfiles.Line) error {
 		r.println(r.stateRepoName() + " is public: anyone can read this path.")
 	}
 	return err
+}
+
+// alreadyInCatalog says that the catalog has the file rel, which this machine
+// no longer ignores.
+func (r *Run) alreadyInCatalog(rel string) error {
+	elsewhere, err := r.sharedElsewhere(rel)
+	if err != nil {
+		return err
+	}
+	r.println(strings.TrimSpace("~/" + rel + " is already in the catalog. " + elsewhere))
+	return r.stopIgnoring(rel)
+}
+
+// sharedElsewhere returns where to share the file rel from when it is for
+// another OS, so that resolve says nothing of it here, or "".
+func (r *Run) sharedElsewhere(rel string) (string, error) {
+	o, err := dotfiles.OtherOSOf(r.env(), rel)
+	if err != nil || o == "" {
+		return "", err
+	}
+	return "It is for " + o.Only() + ", so it can only be shared from " + o.Machine() + ": create or change it on one, then run `macelium resolve` there.", nil
 }
 
 func (r *Run) removeFromCatalog(given string) error {
