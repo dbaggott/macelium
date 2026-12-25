@@ -104,6 +104,12 @@ test_mac_contract_newer_exits_changing_nothing_and_a_pinned_macelium_stops() {
   run_tty -- "$tool" diff
   assert_status 3
   assert_order "$out" "macelium diff: ~/.config/macelium/contract $newer_refusal" "macelium is pinned"
+
+  # The command to run again, without the token in the URL it was given.
+  run_tty -- "$tool" setup https://me:tok123@git.example.org/me/state
+  assert_status 3
+  assert_contains "$out" "then run macelium setup https://git.example.org/me/state again."
+  assert_not_contains "$out" tok123
 }
 
 test_mac_contract_that_is_not_a_number_stops_with_no_upgrade_offer() {

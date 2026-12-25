@@ -43,7 +43,8 @@ var (
 	ErrFound = errors.New("betterleaks found what look like secrets")
 )
 
-// PushError is a git push that failed, with what git printed.
+// PushError is a git push that failed, with what git printed, with no URL's
+// credentials.
 type PushError struct{ Target, Output string }
 
 func (e *PushError) Error() string {
@@ -1101,7 +1102,7 @@ func (c *ChangeSet) publish(before func() error) error {
 	}
 	c.ui.UI().Step("Pushing " + c.Root + " to " + c.target)
 	if out, status := c.push(); status != 0 {
-		return &PushError{c.target, out}
+		return &PushError{c.target, run.HideCredentials(out)}
 	}
 	return nil
 }

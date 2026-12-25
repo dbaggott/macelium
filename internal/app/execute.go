@@ -662,7 +662,7 @@ func adoptReview(cs *staterepo.ChangeSet) *staterepo.Review { return reviewOf(cs
 // remote, as adoptReview describes it.
 func reviewOf(root, remote string) *staterepo.Review {
 	url := pushURL(root, remote)
-	return &staterepo.Review{Target: url, KnownOnly: true, Visibility: visibility(url)}
+	return &staterepo.Review{Target: run.HideCredentials(url), KnownOnly: true, Visibility: visibility(url)}
 }
 
 // visibility returns the visibility of the repo at url as its forge reports

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -146,12 +147,23 @@ func Status(err error) int {
 	return 127
 }
 
+// credentials matches the user name and password in an http or https URL. A
+// password can hold an @, so they end at the last one before the path.
+var credentials = regexp.MustCompile(`(?i)\b(https?://)[^/\s]*@`)
+
+// HideCredentials returns text with the user name and password taken out of
+// each http and https URL in it, either of which can be a token. An SSH URL's
+// user name is no secret, and stays.
+func HideCredentials(text string) string {
+	return credentials.ReplaceAllString(text, "$1")
+}
+
 // Failure describes a command that failed: its name, its exit status, then
-// whatever it printed.
+// whatever it printed, with no URL's credentials.
 func Failure(command, out string, status int) string {
 	s := fmt.Sprintf("`%s` exited %d", command, status)
 	if out != "" {
-		s += ":\n" + out
+		s += ":\n" + HideCredentials(out)
 	}
 	return s
 }

@@ -96,6 +96,29 @@ stops_when_git_cannot_push() {
 }
 test_one_flow_stops_when_git_cannot_push() { each_command stops_when_git_cannot_push; }
 
+# git names the token itself when it is the user name in the URL.
+stops_without_the_token_git_prints() {
+  differing
+  git -C "$state" config remote.origin.pushurl https://tok123@git.example.com/me/state
+  local real
+  real=$(PATH=${PATH#"$sandbox/bin:"} command -v git)
+  cat >"$sandbox/bin/git" <<EOF
+#!/bin/bash
+if [[ \$* == *"push --dry-run"* ]]; then
+  echo "fatal: could not read Password for 'https://tok123@git.example.com': terminal prompts disabled" >&2
+  exit 128
+fi
+exec $real "\$@"
+EOF
+  chmod +x "$sandbox/bin/git"
+  run_as
+  rm "$sandbox/bin/git"
+  unconnected=1 assert_stopped_before "stopped: git can't push to https://git.example.com/me/state" \
+    "could not read Password for 'https://git.example.com'"
+  assert_not_contains "$out" tok123
+}
+test_one_flow_stops_without_the_token_git_prints() { each_command stops_without_the_token_git_prints; }
+
 # Has git refuse a push to GitHub, until gh has signed in, as it does over
 # HTTPS with no credentials.
 github_refuses_pushes() {

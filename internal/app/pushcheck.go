@@ -143,7 +143,7 @@ func (s *Session) tryPush(remote, url string) (string, int) {
 		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	}
 	out, err := cmd.CombinedOutput()
-	return strings.TrimSpace(string(out)), run.Status(err)
+	return run.HideCredentials(strings.TrimSpace(string(out))), run.Status(err)
 }
 
 // cannotPushError is a state repo at url that git can't push to.
@@ -159,7 +159,7 @@ func overHTTPS(url string) bool { return strings.HasPrefix(url, "https://") }
 
 func cannotPush(url, detail string) error {
 	host, path, _ := parseGitURL(url)
-	name := hidePassword.ReplaceAllString(url, "$1")
+	name := run.HideCredentials(url)
 	if f, _ := forgeOf(url); f != nil {
 		name = path
 	}
@@ -172,9 +172,6 @@ func cannotPush(url, detail string) error {
 	}
 	return &cannotPushError{&stopError{"git can't push to " + name, detail, fix}, url}
 }
-
-// hidePassword matches the user name and password in a URL.
-var hidePassword = regexp.MustCompile(`^(https?://)[^/@]*@`)
 
 // signInConfig returns the git config that has git use its forge's sign-in for
 // url (forge.Forge's GitConfig), or none for a URL that takes no such sign-in.

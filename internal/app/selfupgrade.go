@@ -11,6 +11,7 @@ import (
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/machine"
 	"github.com/dbaggott/macelium/internal/platform"
+	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/runlock"
 	"github.com/dbaggott/macelium/internal/term"
 )
@@ -255,7 +256,7 @@ func (r *Run) offerSelfUpgrade(refusal string) bool {
 	case release.Newer == "":
 		return false
 	case release.Pinned && refusal != "":
-		return stop(fmt.Sprintf("macelium %s → %s is available, but macelium is pinned. Unpin it (`brew unpin macelium`, and remove `pin: true` from its Brewfile entry if it has one), then run macelium %s again.", release.Installed, release.Newer, shellWords(r.argv)))
+		return stop(fmt.Sprintf("macelium %s → %s is available, but macelium is pinned. Unpin it (`brew unpin macelium`, and remove `pin: true` from its Brewfile entry if it has one), then run macelium %s again.", release.Installed, release.Newer, run.HideCredentials(shellWords(r.argv))))
 	case release.Pinned:
 		r.println(availableLine(release) + ".")
 		return false

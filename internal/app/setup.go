@@ -56,7 +56,8 @@ func parseGitURL(u string) (host, path string, ok bool) {
 
 // stateRepo is the state repo setup works with: its host, the forge it is read
 // and signed in to through, nil for plain git, its path there, the URL to clone,
-// and how to name it.
+// as it was given, and how to name it. The URL is for git: a message says name,
+// or shownURL.
 type stateRepo struct {
 	host     string
 	forge    forge.Forge
@@ -64,6 +65,9 @@ type stateRepo struct {
 	url      string
 	name     string
 }
+
+// shownURL is the URL as a message shows it.
+func (r stateRepo) shownURL() string { return run.HideCredentials(r.url) }
 
 // parseStateRepo takes <owner>/<repo>, on the default forge, or a git URL.
 func parseStateRepo(arg string) (stateRepo, bool) {
@@ -76,7 +80,7 @@ func parseStateRepo(arg string) (stateRepo, bool) {
 	} else {
 		return r, false
 	}
-	r.name = r.url
+	r.name = r.shownURL()
 	if r.forge == nil {
 		return r, true
 	}
@@ -228,7 +232,7 @@ func (c stateClone) String() string {
 	if !c.pushed {
 		return c.path + " (not pushed yet)"
 	}
-	return c.path + " (" + c.origin + ")"
+	return c.path + " (" + run.HideCredentials(c.origin) + ")"
 }
 
 // macOS asks before a terminal app reads inside these, and no state repo
@@ -536,7 +540,7 @@ func (u *setup) findRepo(anonymous bool) bool {
 	u.tellSignIn()
 	refs, status := runStdout("git", "ls-remote", u.url)
 	if status != 0 {
-		u.stopFor(strings.TrimSpace("git can't read " + u.url + ". " + u.signInNote()))
+		u.stopFor(strings.TrimSpace("git can't read " + u.shownURL() + ". " + u.signInNote()))
 		return false
 	}
 	u.found = "refs"
@@ -563,7 +567,7 @@ func (u *setup) cloneAndUse(cloned bool) {
 			args = append(args, "-c", c)
 		}
 		if os.MkdirAll(dirname(u.path), 0o755) != nil || u.interactive("git", append(args, u.url, u.path)...) != 0 {
-			u.stopFor("git clone " + u.url + " failed")
+			u.stopFor("git clone " + u.shownURL() + " failed")
 			return
 		}
 	}
@@ -595,7 +599,7 @@ func (u *setup) setOrigin() error {
 	was := originOf(u.path)
 	if was == "" {
 		if u.interactive("git", "-C", u.path, "remote", "add", "origin", u.url) != 0 {
-			return errors.New("git remote add origin " + u.url + " failed")
+			return errors.New("git remote add origin " + u.shownURL() + " failed")
 		}
 		return nil
 	}
@@ -606,9 +610,9 @@ func (u *setup) setOrigin() error {
 		return nil
 	}
 	if u.interactive("git", "-C", u.path, "remote", "set-url", "origin", u.url) != 0 {
-		return errors.New("git remote set-url origin " + u.url + " failed")
+		return errors.New("git remote set-url origin " + u.shownURL() + " failed")
 	}
-	u.ui().Note(u.path + " now uses " + u.url + " in place of " + hidePassword.ReplaceAllString(was, "$1"))
+	u.ui().Note(u.path + " now uses " + u.shownURL() + " in place of " + run.HideCredentials(was))
 	return nil
 }
 
@@ -919,9 +923,9 @@ func (u *setup) guided() {
 	}
 	switch u.found {
 	case "refs":
-		u.ui().Done("Found " + u.url + ".")
+		u.ui().Done("Found " + u.shownURL() + ".")
 	case "empty":
-		u.ui().Done("Found " + u.url + ", with nothing in it yet.")
+		u.ui().Done("Found " + u.shownURL() + ", with nothing in it yet.")
 	default:
 		choice, ok := u.choose("No macelium-state repo found for "+u.login+". Is this your first time, or is your repo named something else?", 0,
 			"First time: create "+u.login+"/macelium-state", "Something else: give its name or URL")
@@ -950,7 +954,7 @@ func (u *setup) fromThisMac() (done bool) {
 		if checkout, err := chezmoiCheckout(); err == nil {
 			current, origin := checkout, originOf(checkout)
 			if origin != "" {
-				current += " (" + origin + ")"
+				current += " (" + run.HideCredentials(origin) + ")"
 			}
 			choice, ok := u.choose(wording.Fill("This {machine} is already set up from ")+current+".", 0,
 				"Set it up again from there", "Use a different state repo")
@@ -1092,9 +1096,9 @@ func (u *setup) askUsername() (goOn bool) {
 // confirmFound takes the state repo findRepo found, guessed from the
 // username: it confirms it, then goes on from it, or asks for another repo.
 func (u *setup) confirmFound() {
-	question := "Found " + u.url + wording.Fill(". Set up this {machine} from it?")
+	question := "Found " + u.shownURL() + wording.Fill(". Set up this {machine} from it?")
 	if u.found != "refs" {
-		question = "Found " + u.url + ", with nothing in it yet. Use it as your state repo?"
+		question = "Found " + u.shownURL() + ", with nothing in it yet. Use it as your state repo?"
 	}
 	yes, ok := u.askYes(question, true)
 	if !ok {

@@ -126,7 +126,7 @@ func newRoot() *cobra.Command {
 				return unexpected("setup", args[2])
 			}
 			if len(args) > 0 && !app.NamesStateRepo(args[0]) {
-				return &usageError{"setup", "'" + args[0] + "' is neither <owner>/<repo> nor a git URL"}
+				return &usageError{"setup", "the state repo given is neither <owner>/<repo> nor a git URL"}
 			}
 			return nil
 		},
