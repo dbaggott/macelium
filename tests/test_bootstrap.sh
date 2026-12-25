@@ -110,8 +110,8 @@ test_banner_ends_on_a_blank_line() {
     fail "no blank line after the banner"
 }
 
-# A logged step's display, its sudo detection, and its output. Its status
-# line and the sudo detection on their own are internal/term's tests.
+# A logged step's display, its detection of a prompt, and its output. Its
+# status line and the detection on their own are internal/term's tests.
 
 # Takes a step's command. Runs it as a logged step on a terminal, with a
 # tick of a second, keeping what the terminal showed as raw bytes.
@@ -119,7 +119,7 @@ logged_step_on_tty() {
   run_tty_raw 4 "$harness" __logged-step --tick 1 step "$@"
 }
 
-waiting_hint_text='waiting for input above (likely a password)'
+waiting_hint_text='waiting for input above, such as a password'
 
 test_logged_step_leaves_a_sudo_prompt_on_screen() {
   # ps names a symlink by its own name, where the sudo stub is /bin/bash.
@@ -138,6 +138,44 @@ test_logged_step_leaves_a_sudo_prompt_on_screen() {
   [[ $waited != *$'\033[K'* && $waited != *" step,"* ]] || fail "the status was drawn while sudo waited"
   [[ $(grep -cF "$waiting_hint_text" "$out") == 1 ]] || fail "the waiting line is not shown once"
   [[ $(tr -cd '\a' <"$out" | wc -c) -eq 1 ]] || fail "the bell did not ring once"
+}
+
+# Takes the stty setting a program changes before it asks. Checks that the
+# step leaves the program's prompt on screen and points at it.
+assert_step_leaves_a_prompt() {
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  logged_step_on_tty /bin/bash -c 'stty "$@" </dev/tty; printf Question: >/dev/tty
+    read -r _ </dev/tty; echo answered >/dev/tty; stty sane </dev/tty' _ "$@"
+  assert_status 0
+  local waited
+  waited=$(cat "$out")
+  [[ $waited == *Question:* ]] || fail "no prompt"
+  waited=${waited#*Question:}
+  waited=${waited%%answered*}
+  [[ $waited != *$'\033[K'* && $waited != *" step,"* ]] || fail "the status was drawn while a program asked"
+  [[ $waited == *"$waiting_hint_text"* ]] || fail "the step did not point at the prompt"
+}
+
+test_logged_step_leaves_a_passphrase_prompt_on_screen() {
+  assert_step_leaves_a_prompt -echo
+}
+
+# As ssh asks about a host key on macOS.
+test_logged_step_leaves_an_echoed_question_on_screen() {
+  [[ $(uname) == Darwin ]] || return 0
+  assert_step_leaves_a_prompt status undef
+}
+
+# Homebrew runs its commands in the background, where one that changes the
+# terminal to ask is stopped for good.
+test_logged_step_ends_what_homebrew_leaves_stopped() {
+  # shellcheck disable=SC2016 # expanded by the inner bash
+  printf '#!/bin/bash\n[[ $1 == --cache ]] && exit\nset -m\nstty -echo </dev/tty &\nwait $!\nwhile jobs -s | grep -q .; do sleep 0.2; done\necho "Error: tap failed"\nexit 1\n' >"$sandbox/brew"
+  chmod +x "$sandbox/brew"
+  PATH=$sandbox:$PATH logged_step_on_tty brew bundle
+  assert_status 1
+  assert_contains "$out" "ended stty"
+  assert_contains "$out" "stty needed an answer from you"
 }
 
 test_logged_step_stops_its_spinner_while_a_sudo_asks() {

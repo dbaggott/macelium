@@ -168,6 +168,8 @@ func (r *Run) runStep(name string, st step) (status int, text, why string) {
 	if st.stdin != nil {
 		cmd.Stdin = st.stdin
 	}
+	// Read before the command can change it.
+	mode := term.ReadMode()
 	err = cmd.Start()
 	pw.Close()
 	if err != nil {
@@ -207,6 +209,10 @@ func (r *Run) runStep(name string, st step) (status int, text, why string) {
 	view := &term.StepView{
 		Name: name, OnTTY: onTTY, Downloads: term.NewDownloads(cache), Tick: r.tick,
 		Out: r.Out, Root: os.Getpid(), ProcessTree: term.ProcessTree,
+		Asking: mode.Asking,
+	}
+	if len(st.argv) > 0 && st.argv[0] == "brew" {
+		view.EndStopped = term.EndGroup
 	}
 	view.Run(lines)
 	pr.Close()
@@ -236,7 +242,7 @@ func (r *Run) runStep(name string, st step) (status int, text, why string) {
 		r.println(l)
 	}
 	if len(st.argv) > 0 && st.argv[0] == "brew" {
-		for _, hint := range brewFailureHints(all, terminalApp) {
+		for _, hint := range brewFailureHints(all, view.Ended, terminalApp) {
 			r.println("")
 			r.println(hint)
 		}
@@ -294,9 +300,10 @@ var (
 )
 
 // brewFailureHints returns what to do about each failure in a brew step's
-// output it recognises. Unless the terminal has App Management, macOS
+// output it recognises, and about ended, the programs macelium ended because
+// Homebrew left them stopped on a question. Unless the terminal has App Management, macOS
 // refuses any process, root included, a change to another developer's app.
-func brewFailureHints(output []string, terminal func() string) []string {
+func brewFailureHints(output, ended []string, terminal func() string) []string {
 	refused := false
 	var leftovers []string
 	for _, l := range output {
@@ -306,6 +313,13 @@ func brewFailureHints(output []string, terminal func() string) []string {
 		refused = refused || applicationsPath.MatchString(l) && refusal.MatchString(l)
 	}
 	var hints []string
+	if len(ended) > 0 {
+		hint := strings.Join(ended, " and ") + " needed an answer from you, and Homebrew doesn't let the programs it runs ask, so macelium ended what was stuck."
+		if slices.Contains(ended, "ssh") {
+			hint += " Connect to the same host once with ssh, to accept it and to see what it asks, load a key that has a passphrase with ssh-add, then try again."
+		}
+		hints = append(hints, hint)
+	}
 	if refused {
 		hints = append(hints, "macOS refused a change to an app in /Applications: give "+terminal()+
 			" App Management ("+appManagementSettings+"), quit and reopen it, then try again.")

@@ -3,6 +3,7 @@ package term
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -93,13 +94,26 @@ func TestStatusWithNoCacheShowsTheStep(t *testing.T) {
 	}
 }
 
-const ps = `    1     0 /sbin/launchd
-  500     1 /bin/zsh
-  600   500 /bin/bash
-  601   600 /usr/bin/sudo
-  602   600 /usr/bin/sudo
-  603   602 /usr/sbin/installer
-  700     1 /usr/bin/sudo`
+const ps = `    1     0     1 Ss   /sbin/launchd
+  500     1   500 S+   /bin/zsh
+  600   500   500 S+   /bin/bash
+  601   600   500 S+   /usr/bin/sudo
+  602   600   500 S+   /usr/bin/sudo
+  603   602   500 S+   /usr/sbin/installer
+  700     1   700 S    /usr/bin/sudo`
+
+func TestStoppedGroupsFindsWhatIsStoppedInTheBackgroundBelowTheRoot(t *testing.T) {
+	list := ps + `
+  604   600   604 TN   /usr/bin/git
+  605   604   604 T    /usr/bin/ssh
+  606   600   606 S    /usr/bin/git
+  607   600   500 T+   /usr/bin/ruby
+  701     1   701 T    /usr/bin/vim`
+	groups, names := StoppedGroups(list, 500)
+	if !slices.Equal(groups, []int{604}) || !slices.Equal(names, []string{"git", "ssh"}) {
+		t.Errorf("got %v %q, want group 604's git and ssh", groups, names)
+	}
+}
 
 func TestPromptingSudoFindsAChildlessSudoBelowTheRoot(t *testing.T) {
 	if got := PromptingSudo(ps, 500); got != "601" {
@@ -138,6 +152,34 @@ func TestStepClearsItsStatusAfterASudoThatNeverPrompted(t *testing.T) {
 	v.clear()
 	if got, want := out.String(), "\r\033[K"; got != want {
 		t.Errorf("cleared the status with %q, want %q", got, want)
+	}
+}
+
+func TestStepPointsAtEachQuestionInTurn(t *testing.T) {
+	var out strings.Builder
+	asking := ""
+	v := &StepView{Name: "step", OnTTY: true, Downloads: NewDownloads(""), Tick: time.Second, Out: &out,
+		Root: 500, ProcessTree: func() string { return "" }, Asking: func() string { return asking }, start: time.Now()}
+	v.doTick()
+	// The second comes with no tick between it and the first, and the third
+	// asks for the same as the second, after a tick that finds none.
+	for _, question := range []string{"an answer", "a secret", "", "a secret"} {
+		asking = question
+		if question == "" {
+			v.doTick()
+			continue
+		}
+		out.Reset()
+		v.doTick()
+		v.doFrame()
+		if out.String() != "" {
+			t.Fatalf("%s: wrote %q over it", question, out.String())
+		}
+		v.doTick()
+		v.doTick()
+		if got, want := out.String(), "\n"+waitingHint+bell+"\n"; got != want {
+			t.Errorf("%s: wrote %q, want %q", question, got, want)
+		}
 	}
 }
 
