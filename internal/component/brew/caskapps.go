@@ -187,7 +187,9 @@ func caskInfo(args ...string) ([]cask, string) {
 // leftovers returns the apps this Mac has of the casks and App Store entries
 // that items, missing ones, no longer declare, less an app that a Brewfile still names, or an
 // entry this Mac ignores, that an installed cask provides, as a cask's beta
-// may, or that has no bundle ID to record it by.
+// may, or that has no bundle ID to record it by. When brew info can't say what
+// the installed casks provide, it returns only those with an App Store
+// receipt, and an error naming the rest.
 func (c *Component) leftovers(env *component.Env, items []component.Item) ([]component.Ignored, error) {
 	listed, err := listedText(env)
 	if err != nil {
@@ -224,15 +226,16 @@ func (c *Component) leftovers(env *component.Env, items []component.Item) ([]com
 		return nil, errors.Join(failed...)
 	}
 	cs := takeCensus(env, listed)
-	if cs.ownersUnknown != "" {
-		return nil, errors.Join(append(failed, errors.New(cs.ownersUnknown))...)
-	}
 	for _, info := range casks {
 		apps = append(apps, cs.of(info)...)
 	}
 	var out []component.Ignored
 	for _, a := range apps {
-		if a.id != "" && a.cask == "" && !cs.names(a) {
+		switch {
+		case a.id == "" || a.cask != "" || cs.names(a):
+		case cs.ownersUnknown != "" && !a.receipt:
+			failed = append(failed, errors.New("another cask may provide "+appName(a.path)+": "+cs.ownersUnknown))
+		default:
 			out = append(out, a.asIgnored())
 		}
 	}

@@ -454,17 +454,42 @@ takeover_store_app_owners_unknown() {
 test_takeover_store_app_owners_unknown() { takeover_store_app_owners_unknown 5.4.0; }
 test_takeover_store_app_owners_unknown_auto_updates() { takeover_store_app_owners_unknown '5.4.0 auto_updates'; }
 
-test_takeover_leaves_an_app_without_a_receipt_to_brew_bundle_when_owners_are_unknown() {
-  make_state macelium.conf $'contract 1\n' Brewfile $'cask "example-app"\n'
-  example_app 5.2.0 5.3.0
+# Takes the cask's version as example_app has it. Its app may be another
+# cask's, since brew can't list the installed ones.
+takeover_owners_unknown() {
+  listed_in shared
+  example_app 5.2.0 "$1"
   export STUB_BREW_INFO_INSTALLED_ERROR='no list'
+  run_tty u s y -- "$harness" resolve
+  assert_status 0
+  assert_contains "$out" "example-app can't be installed yet: Homebrew can't say whether another cask provides Example App."
+  assert_not_contains "$out" "Replace it"
+  assert_not_installed
+  assert_rest_ran
+}
+test_takeover_owners_unknown() { takeover_owners_unknown 5.3.0; }
+test_takeover_owners_unknown_auto_updates() { takeover_owners_unknown '5.3.0 auto_updates'; }
+
+test_takeover_owners_unknown_and_the_cask_not_described() {
+  listed_in shared
+  example_app 5.2.0 5.3.0
+  export STUB_BREW_INFO_ERROR='no info'
+  run_tty u s y -- "$harness" resolve
+  assert_status 0
+  assert_contains "$out" "example-app can't be installed yet: Homebrew can't describe it, so it could take over an app that another cask provides."
+  assert_not_installed
+  assert_rest_ran
+}
+
+test_takeover_goes_ahead_once_owners_are_known() {
+  make_state macelium.conf $'contract 1\n' Brewfile $'cask "example-app"\n'
+  example_app 5.2.0 '5.3.0 auto_updates'
+  STUB_BREW_INFO_INSTALLED_ERROR='no list' run_tty s -- "$harness" resolve
+  assert_contains "$out" "can't be installed yet"
   run_tty r y -- "$harness" resolve
   assert_status 0
-  assert_contains "$out" "could not tell which apps the installed casks provide"
-  assert_contains "$out" "Error: no list"
   assert_not_contains "$out" "can't"
   [[ $(brew_bundle_stdin 1) == 'cask "example-app"' ]] || fail "shared bundle: $(brew_bundle_stdin 1)"
-  assert_not_installed
 }
 
 test_takeover_is_asked_by_setup() {
