@@ -1,1 +1,0 @@
-- When Homebrew can't list the installed casks, `resolve` no longer lets a missing cask take over an app that another cask may provide: it says the cask can't be installed yet, and goes on with the rest. Removing a cask from the state repo then still ignores this machine's App Store copy of its app.

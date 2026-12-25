@@ -20,6 +20,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.17.7 — 2026-12-25
+
+- When Homebrew can't list the installed casks, `resolve` no longer lets a missing cask take over an app that another cask may provide: it says the cask can't be installed yet, and goes on with the rest. Removing a cask from the state repo then still ignores this machine's App Store copy of its app.
+
 ## 3.17.6 — 2026-12-25
 
 - Sharing a `~/.gitconfig` puts the state repo's git name and email into the shared copy however the file writes them. A name on the `[user]` line itself was left as it was, and one continued on the next line with a `\` left a stray setting behind.
