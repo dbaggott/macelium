@@ -133,7 +133,9 @@ run_due_check() {
 # Takes --after and a prompt's text, optionally, then the answers to give, a
 # line each, then --, then the command and its arguments. Runs it on a
 # terminal, setting status, and out to the file holding what the terminal
-# showed. The answers wait until the command has written to the terminal,
+# showed. The status is the one the command's own shell records, since script
+# exits 1, saying "write master: Input/output error", when it passes on input
+# just as the command exits. The answers wait until the command has written to the terminal,
 # since a terminal that script has just opened drops what arrives before the
 # command starts; script -F flushes its typescript after each write, so what
 # the command writes is visible while it runs. With --after, they wait for the
@@ -150,7 +152,7 @@ run_due_check() {
 # hold the answers after it until the terminal shows that text, as an Enter
 # meant for the question after a letter's needs.
 run_tty() {
-  local typescript=$sandbox/typescript unsent=$sandbox/tty-unsent pid=$sandbox/tty-pid i waited
+  local typescript=$sandbox/typescript unsent=$sandbox/tty-unsent pid=$sandbox/tty-pid exited=$sandbox/tty-status i waited
   local -a answers=('') afters=('')
   while [[ $1 != -- ]]; do
     if [[ $1 == --after ]]; then
@@ -168,7 +170,7 @@ run_tty() {
   done
   shift
   out=$sandbox/out err=$sandbox/out
-  rm -f "$typescript" "$unsent" "$pid"
+  rm -f "$typescript" "$unsent" "$pid" "$exited"
   {
     for i in "${!answers[@]}"; do
       [[ -n ${answers[i]} ]] || continue
@@ -190,7 +192,8 @@ run_tty() {
     # A menu reads its keys in raw mode, where script sends no end-of-file
     # when its input ends, so the end of the answers is sent as a key.
     printf '%s' "$eof"
-  } | bash -c 'echo $$ >"$1"; shift; exec script -q -F "$@"' _ "$pid" "$typescript" "$@" >/dev/null
+  } | bash -c 'echo $$ >"$1"; shift; exec script -q -F "$@"' _ "$pid" "$typescript" \
+    /bin/bash -c '"${@:2}"; echo $? >"$1"' _ "$exited" "$@" >/dev/null
   status=${PIPESTATUS[1]}
   [[ -e $typescript ]] || fail "script exited $status before writing its typescript"
   # Colors and cursor movements are left out of $out, so that text they
@@ -198,6 +201,8 @@ run_tty() {
   # starts a line of its own; $typescript keeps them.
   tr -d '\r' <"$typescript" | perl -pe 's/\e\[\d*A/\n/g; s/\e\[[0-9;?]*[A-Za-z]//g' >"$out"
   [[ ! -e $unsent ]] || fail "$(<"$unsent"), so they were not all sent"
+  [[ -s $exited ]] || fail "script exited $status before the command did"
+  status=$(<"$exited")
 }
 
 tty_answer_deadline=30
@@ -309,10 +314,10 @@ other_source() {
 }
 
 # Sets listing to every path under the sandbox but the stub log, the output,
-# run_tty's typescript and pid file, and macelium's lock, which a refused run
+# run_tty's typescript, pid and status files, and macelium's lock, which a refused run
 # took first, with its folders, to compare before and after a refusal.
 listing_now() {
-  listing=$(cd "$sandbox" && find . ! -path ./calls.log ! -path ./out ! -path ./err ! -path ./typescript ! -path ./tty-pid \
+  listing=$(cd "$sandbox" && find . ! -path ./calls.log ! -path ./out ! -path ./err ! -path ./typescript ! -path ./tty-pid ! -path ./tty-status \
     ! -path ./home/.local ! -path ./home/.local/state ! -path ./home/.local/state/macelium ! -path ./home/.local/state/macelium/lock | sort)
 }
 
