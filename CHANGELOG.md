@@ -20,6 +20,10 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.17.8 — 2026-12-25
+
+- The drift check no longer gets stuck waiting for you to approve a commit signature, as with 1Password: macelium's own updates to its guides in the state repo are now committed unsigned, even if your git signs every commit. The commits you make through `resolve` are still signed as your git config says.
+
 ## 3.17.7 — 2026-12-25
 
 - When Homebrew can't list the installed casks, `resolve` no longer lets a missing cask take over an app that another cask may provide: it says the cask can't be installed yet, and goes on with the rest. Removing a cask from the state repo then still ignores this machine's App Store copy of its app.
