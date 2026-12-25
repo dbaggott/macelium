@@ -378,7 +378,7 @@ takeover_provided() {
   STUB_BREW_CASK_APPS+=$'\n--installed=example-app@beta Example App.app'
   run_tty u "${@:3}" -- "$harness" resolve
   assert_status 0
-  assert_contains "$out" "example-app@beta already provides Example App, and Homebrew can't install example-app beside it."
+  assert_contains "$out" "example-app can't be installed: example-app@beta already provides Example App."
   assert_not_contains "$out" "Replace it"
   assert_not_installed
   assert_rest_ran
