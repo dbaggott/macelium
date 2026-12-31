@@ -17,7 +17,7 @@ import (
 	"github.com/dbaggott/macelium/internal/wording"
 )
 
-// History lists the runs that changed the home folder, newest first, or with
+// History lists the runs that have a record, newest first, or with
 // a path, each run's entry for it, and returns history's exit status.
 func (s *Session) History(args []string) int {
 	runs, err := history.Runs(s.stateDir())
@@ -35,6 +35,42 @@ func (s *Session) History(args []string) int {
 	}
 	s.listEntries(runs, rel)
 	return 0
+}
+
+// warnOfCutOff warns that the last run to apply changes was cut off, when it
+// was and no run has told the user (tellCutOff), and returns that run. The
+// caller's command holds macelium's lock.
+func (r *Run) warnOfCutOff() (history.Run, bool) {
+	last, ok := history.CutOff(r.stateDir())
+	if ok {
+		r.warn(cutOffLine(last))
+	}
+	return last, ok
+}
+
+// tellCutOff is warnOfCutOff for a command that settles what differs: the run
+// it warns of isn't warned of again.
+func (r *Run) tellCutOff() {
+	last, ok := r.warnOfCutOff()
+	if !ok {
+		return
+	}
+	if err := last.MarkTold(); err != nil {
+		r.warn("could not record that you were told of it: " + err.Error())
+	}
+}
+
+// cutOffLine says that run was cut off, when it started, and what it was
+// doing.
+func cutOffLine(run history.Run) string {
+	doing := "applying changes"
+	if run.Step != nil {
+		doing = "running " + run.Step.Name
+		if len(run.Step.Packages) > 0 {
+			doing += ": " + strings.Join(run.Step.Packages, ", ")
+		}
+	}
+	return term.OneLine("The last " + run.Command + ", on " + run.Started.Local().Format("Jan 2 at 15:04") + ", was cut off while " + doing + ".")
 }
 
 // listRuns prints each run: its name, command, what it changed and whether
@@ -64,6 +100,10 @@ func (s *Session) listRuns(runs []history.Run) {
 		line := strings.Join(changed, " · ")
 		if line == "" {
 			line = "nothing changed"
+			if run.Applying != nil {
+				// It may have changed packages or settings.
+				line = "no files changed"
+			}
 		}
 		switch {
 		case run.Interrupted():

@@ -84,3 +84,20 @@ macfuse requires a kernel extension to work.
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestGivenPackagesAreTheBrewfilesEntriesOrTheArguments(t *testing.T) {
+	for _, tc := range []struct {
+		argv     []string
+		brewfile string
+		want     []string
+	}{
+		{[]string{"brew", "bundle", "--force", "--file=-"}, "cask \"orbstack\", args: { appdir: \"/x\" }\nbrew \"a/b/c\"\ncask \"orbstack\"\n", []string{"orbstack", "a/b/c"}},
+		{[]string{"brew", "fetch", "--cask", "iterm2"}, "", []string{"iterm2"}},
+		{[]string{"brew", "unpin", "--formula", "hello"}, "", []string{"hello"}},
+		{[]string{"brew", "update"}, "", nil},
+	} {
+		if got := GivenPackages(tc.argv, tc.brewfile); !slices.Equal(got, tc.want) {
+			t.Errorf("%v was given %q, not %q", tc.argv, got, tc.want)
+		}
+	}
+}

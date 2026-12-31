@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dbaggott/macelium/internal/paths"
 )
 
 // recordFile is the name of a run's record, in its folder.
@@ -25,6 +27,12 @@ type Run struct {
 	Repo    Repo       `json:"repo"`
 	Status  *Status    `json:"status,omitempty"`
 	Entries []Entry    `json:"entries"`
+	// Applying is when the run began to apply changes, if it did, and Step the
+	// logged step in progress when the record was written.
+	Applying *time.Time `json:"applying,omitempty"`
+	Step     *Step      `json:"step,omitempty"`
+	// Told is whether the user was told that the run was cut off.
+	Told bool `json:"told,omitempty"`
 
 	folder string
 }
@@ -34,6 +42,13 @@ type Run struct {
 type Repo struct {
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
+}
+
+// Step is a logged step: its command, and the packages the command was given,
+// if any.
+type Step struct {
+	Name     string   `json:"name"`
+	Packages []string `json:"packages,omitempty"`
 }
 
 // Status is how a run ended: Finished, Stopped with Reason, or Failed with
@@ -135,6 +150,40 @@ func Runs(stateDir string) ([]Run, error) {
 		return strings.Compare(b.Name, a.Name)
 	})
 	return runs, errors.Join(errs...)
+}
+
+// CutOff returns the last run to apply changes when it was cut off before it
+// ended and the user wasn't told, or false. The last is by when it began to
+// apply them, since a run can wait for macelium's lock while one started
+// after it goes first. A run still going looks cut off, so the caller holds
+// the lock. A record that can't be read is as if there were none.
+func CutOff(stateDir string) (Run, bool) {
+	runs, _ := Runs(stateDir)
+	var last Run
+	for _, run := range runs {
+		if run.Applying != nil && (last.Applying == nil || run.Applying.After(*last.Applying)) {
+			last = run
+		}
+	}
+	if last.Applying == nil || last.Ended != nil || last.Told {
+		return Run{}, false
+	}
+	return last, true
+}
+
+// MarkTold records that the user was told the run was cut off.
+func (run Run) MarkTold() error {
+	run.Told = true
+	return writeRun(run.folder, run)
+}
+
+// writeRun writes run's record in folder, its own.
+func writeRun(folder string, run Run) error {
+	data, err := json.MarshalIndent(run, "", "  ")
+	if err != nil {
+		return err
+	}
+	return paths.WriteAtomic(filepath.Join(folder, recordFile), append(data, '\n'), 0o600)
 }
 
 // Interrupted reports whether the run was killed before it ended, or before

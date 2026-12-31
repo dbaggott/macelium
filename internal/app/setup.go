@@ -1155,7 +1155,8 @@ func (u *setup) setUpFromCheckout() int {
 
 // preFlight is setup's PreFlight: it needs a terminal, chezmoi, and what
 // this Mac ignores, readable, offers a newer macelium, and refuses a chezmoi
-// setup that is not macelium's. Its result is ready.
+// setup that is not macelium's. It tells of a run that was cut off
+// (tellCutOff). Its result is ready.
 func (u *setup) preFlight() {
 	if !u.requireTerminal() {
 		return
@@ -1170,6 +1171,7 @@ func (u *setup) preFlight() {
 	if !u.requireIgnored() || u.setupSelfUpgrade() || !u.refuseForeignChezmoi() {
 		return
 	}
+	u.tellCutOff()
 	u.ready = true
 }
 

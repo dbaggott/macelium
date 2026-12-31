@@ -69,6 +69,9 @@ func (r *Run) carryOut(decisions []component.Decision) bool {
 	e := &execution{Run: r, decisions: only(decisions, decided), upgrades: only(upgrades, decided),
 		published: map[string]bool{}, saved: map[string]bool{}, leftOut: map[string]bool{}, settled: map[string]bool{},
 		restored: map[component.Component]bool{}, changed: map[component.Component]bool{}}
+	if len(e.decisions)+len(e.upgrades) > 0 {
+		r.history.Applying()
+	}
 	if !e.publish() {
 		return false
 	}

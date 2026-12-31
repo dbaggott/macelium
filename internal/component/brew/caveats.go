@@ -36,6 +36,23 @@ func StepPackages(argv []string, brewfile, output string, status int) (formulae,
 	return nil, nil
 }
 
+// GivenPackages returns the names of the packages a brew command, argv, was
+// given: for brew bundle --file=-, the entries of brewfile, what it reads on
+// stdin; for any other, those it names.
+func GivenPackages(argv []string, brewfile string) []string {
+	if !slices.Contains(argv, "--file=-") {
+		formulae, casks := installNamed(argv[2:])
+		return append(formulae, casks...)
+	}
+	var names []string
+	for _, e := range listedEntries(brewfile) {
+		if !slices.Contains(names, e.name) {
+			names = append(names, e.name)
+		}
+	}
+	return names
+}
+
 // bundleInstalled is StepPackages for brew bundle. Bundle names a cask
 // without its tap and a formula's tap without homebrew-, so an entry is
 // matched by the name bundle knows it by. An entry of another kind with the

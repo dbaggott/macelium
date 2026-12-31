@@ -1,13 +1,12 @@
-// Package history keeps, for each run that changes the home folder, a record
-// of each path it changed, how and why, with a copy of what was at the path
-// before, in a folder of the run's own under macelium's state folder. A copy
-// stays only when what is at its path changed. Copies are deleted after the
-// days a Record's Days gives, or when the user says, and the record after
-// RecordDays of those.
+// Package history keeps, for each run that applies changes or changes the home
+// folder, a record of how it went and of each path it changed, how and why,
+// with a copy of what was at the path before, in a folder of the run's own
+// under macelium's state folder. A copy stays only when what is at its path
+// changed. Copies are deleted after the days a Record's Days gives, or when
+// the user says, and the record after RecordDays of those.
 package history
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,8 +17,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/dbaggott/macelium/internal/paths"
 )
 
 // MinRecordDays is the fewest days a run's record is kept, however few its
@@ -50,11 +47,15 @@ type Record struct {
 	// home is the home folder as given, and real with its symlinks followed.
 	home, real, dir string
 	started         time.Time
-	// folder is the run's, once it has an entry; saved are the paths copied
-	// into its files folder.
+	// folder is the run's, once it has an entry or is applying; saved are the
+	// paths copied into its files folder.
 	folder  string
 	saved   []string
 	entries []Entry
+	// applying is when Applying was called, if it was, and step the logged step
+	// in progress since.
+	applying *time.Time
+	step     *Step
 	// err is why the record could not be written since End last returned.
 	err error
 }
@@ -151,10 +152,41 @@ func (r *Record) Save(changes ...Change) Unsaved {
 	}
 	// A record that can't be written loses nothing a copy would keep, so End
 	// says so rather than the change waiting on it.
+	r.update()
+	return unsaved
+}
+
+// Applying records that the run is about to apply changes, whether or not a
+// file will be among them, so that a run cut off from here on is known by a
+// record with no end (CutOff). End says when it can't be written.
+func (r *Record) Applying() {
+	now := time.Now()
+	r.applying = &now
+	r.update()
+}
+
+// StartStep records the logged step in progress, for a run that is applying.
+func (r *Record) StartStep(step Step) {
+	if r.applying != nil {
+		r.step = &step
+		r.update()
+	}
+}
+
+// EndStep records that no logged step is in progress.
+func (r *Record) EndStep() {
+	if r.step != nil {
+		r.step = nil
+		r.update()
+	}
+}
+
+// update writes the record of a run still going, keeping why it can't for
+// End.
+func (r *Record) update() {
 	if err := r.write(nil); err != nil {
 		r.err = err
 	}
-	return unsaved
 }
 
 // Left records that the change at path was not made, for reason, on the
@@ -163,9 +195,7 @@ func (r *Record) Left(path, reason string) {
 	for i := len(r.entries) - 1; i >= 0; i-- {
 		if r.path(r.entries[i]) == path {
 			r.entries[i].Outcome, r.entries[i].Reason = Left, reason
-			if err := r.write(nil); err != nil {
-				r.err = err
-			}
+			r.update()
 			return
 		}
 	}
@@ -327,6 +357,7 @@ type Copies struct {
 // the run's end with status, and returns what is kept. What is saved after it
 // goes in a new folder.
 func (r *Record) End(status Status) (Copies, error) {
+	defer func() { r.applying = nil }()
 	if r.folder == "" {
 		err := r.err
 		r.entries, r.err = nil, nil
@@ -382,16 +413,12 @@ func (r *Record) write(end *runEnd) error {
 	}
 	run := Run{
 		Command: r.Command, Version: r.Version, Started: r.started, Repo: r.Repo,
-		Entries: r.entries,
+		Entries: r.entries, Applying: r.applying, Step: r.step,
 	}
 	if end != nil {
 		run.Ended, run.Status = &end.at, &end.status
 	}
-	data, err := json.MarshalIndent(run, "", "  ")
-	if err != nil {
-		return err
-	}
-	return paths.WriteAtomic(filepath.Join(r.folder, recordFile), append(data, '\n'), 0o600)
+	return writeRun(r.folder, run)
 }
 
 type runEnd struct {

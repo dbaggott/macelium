@@ -102,7 +102,7 @@ phase's messages are recorded and not shown.
 
 | Phase | Input | Result | Asks | Changes |
 |---|---|---|---|---|
-| PreFlight | the command line | the checkout (`diff`, `resolve`, the scheduled check), or `ready` (`setup`) | whether to upgrade macelium, first; for a state repo written to a newer contract, only whether to upgrade it | macelium, after its question; `resolve` prunes the history's old copies |
+| PreFlight | the command line | the checkout (`diff`, `resolve`, the scheduled check), or `ready` (`setup`) | whether to upgrade macelium, first; for a state repo written to a newer contract, only whether to upgrade it | macelium, after its question; `resolve` prunes the history's old copies; `resolve` and `setup` mark a cut-off run as told |
 | Connect | the checkout | `current` | whether to commit, stash or push what was never committed or pushed, to regenerate a stale chezmoi config, to upgrade macelium to read a state repo the pull brought to a newer contract; on a read-only connection, only that upgrade, where the run offers one | the checkout, after its questions, and its pull; on a new connection, chezmoi's config, the guard hooks and the drift check; on a read-only connection, only the checkout's fast-forward |
 | Tend | `current` | none | nothing | `.macelium/` in the state repo, the user's `README.md` and its images while unchanged, and on its first run the user's `AGENTS.md` and `CLAUDE.md` where missing, committed and pushed alone |
 | Inspect | `current` | `checked` | nothing | nothing |
@@ -128,6 +128,18 @@ and found this Mac was set up, before it acts on anything else that lookup
 found and before anything else that could fail for want of one. Connect
 offers it again only to read a state repo the pull brought to a newer
 contract, with no going on.
+
+The history (`internal/history`) has a record of every run that applies
+changes. Apply opens it before its first change, whether or not a file will
+change, unless nothing was decided, with when it began to apply; each logged
+step is in it while its command runs; and Finish closes it. So one still open,
+when a later command holds macelium's lock, is of a run that was cut off.
+PreFlight of `resolve`, `setup` and `diff` warns of it when no run began to
+apply after it, with the step it was in. `resolve` and `setup` then mark it as
+told, so it is said once; `diff` settles nothing, and says it each time. The
+scheduled check says nothing of it. The history also has records of runs that
+changed a file without applying decisions, such as `config`'s, which are never
+warned of.
 
 The state repo holds two things: the user's state, which only the user's
 decisions change, and macelium's own files, in `.macelium/`, which macelium
@@ -260,7 +272,7 @@ names the OS, as a `GOOS`.
    regenerating chezmoi's config, upgrading macelium) or as the command's
    purpose (the pull; on `setup`, connecting this Mac: chezmoi's config, the
    guard hooks and the drift check). Macelium's own state, its logs,
-   the history's old copies, and `.macelium/` in the state repo, is outside
+   the history, and `.macelium/` in the state repo, is outside
    this, as are the user's `README.md` and images Tend keeps up to date and
    the `AGENTS.md` and `CLAUDE.md` it first adds beside it. Reconcile and Apply are divided by
    the go-ahead.

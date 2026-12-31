@@ -117,6 +117,8 @@ To undo an Ignore, run `macelium config ignored`, which lists everything this ma
 
 Use `↑` / `↓` and `Enter` (or press a choice's shortcut letter) to navigate prompts, and `Esc` to quit at any time.
 
+If a `resolve` or `setup` is cut off while it applies changes, for example because its terminal closes, the next one says so once at the start, with what it was running and the packages that step was given. `macelium diff` says so too, until then. Nothing is undone or run again by itself: the run checks this machine as usual, and shows what still differs.
+
 ## Files of your own
 
 macelium looks for the settings files of common tools. To have it look for another file, such as a script of your own, add it to the catalog:

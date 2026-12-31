@@ -56,7 +56,8 @@ func (s *Session) Resolve() int {
 // this Mac is connected to, with a manifest this macelium reads, offering a
 // newer macelium as it finds it (findAndOffer), and what this Mac ignores,
 // readable. It deletes the history's old copies of replaced files that are
-// past keeping. Its result is the checkout.
+// past keeping, and tells of a run that was cut off (tellCutOff). Its result
+// is the checkout.
 func (r *Run) resolvePreFlight() {
 	if !r.requireTerminal() {
 		return
@@ -77,6 +78,7 @@ func (r *Run) resolvePreFlight() {
 	} else if err := history.Prune(r.stateDir(), time.Now(), days); err != nil {
 		r.warn("could not delete old copies of replaced files: " + err.Error())
 	}
+	r.tellCutOff()
 	checkout := r.repo
 	r.checkout = &checkout
 }
