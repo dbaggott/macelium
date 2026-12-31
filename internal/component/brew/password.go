@@ -2,10 +2,8 @@ package brew
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/dbaggott/macelium/internal/component"
 )
@@ -154,13 +152,6 @@ func oneOrMore(raw json.RawMessage) []string {
 // present reports whether this Mac has a path matching pattern, a glob that
 // may start with ~.
 func present(pattern string) bool {
-	if rest, ok := strings.CutPrefix(pattern, "~/"); ok {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return false
-		}
-		pattern = filepath.Join(home, rest)
-	}
-	found, _ := filepath.Glob(pattern)
+	found, _ := filepath.Glob(expandHome(pattern))
 	return len(found) > 0
 }

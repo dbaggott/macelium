@@ -1,6 +1,7 @@
 # shellcheck shell=bash disable=SC2154 # tests/lib.sh sets tool, harness, sandbox, state, out, err and status
-# A cask whose app was dragged to the Trash, which Homebrew still counts as
-# installed: diff reports it, and each choice settles it.
+# A cask whose app was dragged to the Trash, or lost to an upgrade cut off
+# partway, which Homebrew still counts as installed: diff reports it, and each
+# choice settles it.
 
 local_brewfile() { echo "$HOME/.config/macelium/Brewfile.local"; }
 
@@ -22,6 +23,28 @@ trashed_in() {
 installed_cask() {
   mkdir -p "$STUB_BREW_CASKROOM/$1/1.0"
   ln -s "$2" "$STUB_BREW_CASKROOM/$1/1.0/$(basename "$2")"
+}
+
+# Takes a cask, the app artifacts of its receipt as JSON, and the folder it was
+# told to install apps in, if any. Writes Homebrew's record of installing it.
+record_install() {
+  local metadata=$STUB_BREW_CASKROOM/$1/.metadata explicit=
+  [[ -z ${3:-} ]] || explicit="\"appdir\": \"$3\""
+  mkdir -p "$metadata"
+  printf '{"uninstall_artifacts": [%s]}\n' "$2" >"$metadata/INSTALL_RECEIPT.json"
+  printf '{"default": {"appdir": "%s"}, "env": {}, "explicit": {%s}}\n' "$sandbox/Applications" "$explicit" >"$metadata/config.json"
+}
+
+# Takes where the cask is listed, shared or local. Does as trashed_in does, but
+# with the app lost to an upgrade cut off once the old version was back in the
+# Caskroom.
+cut_off_in() {
+  trashed_in "$1"
+  export STUB_BREW_APPDIR=$sandbox/Applications
+  leftover=$STUB_BREW_CASKROOM/example-app/1.0/"Example App.app"
+  rm "$leftover"
+  mkdir -p "$leftover/Contents"
+  record_install example-app '{"app": ["Example App.app"]}'
 }
 
 assert_diff_reports() {
@@ -79,6 +102,7 @@ test_trashed_app_removed_from_the_shared_brewfile() {
   trashed_in shared
   run_tty m y y -- "$harness" resolve
   assert_line_removed "$state/Brewfile" "Remove from state  m"
+  assert_not_contains "$STUB_LOG" "--force"
 }
 
 test_trashed_app_removed_from_brewfile_local() {
@@ -103,7 +127,7 @@ test_trashed_app_put_back_while_the_rest_installs_is_kept() {
   mv "$sandbox/bin/brew" "$sandbox/bin/brew-stub"
   # shellcheck disable=SC2016 # the script expands them
   printf '#!/bin/bash\n[[ "$*" != "bundle --file=-" ]] || mkdir -p "%s"\nexec "%s" "$@"\n' \
-    "$sandbox/Applications/Example App.app" "$sandbox/bin/brew-stub" >"$sandbox/bin/brew"
+    "$sandbox/Applications/Example App.app/Contents" "$sandbox/bin/brew-stub" >"$sandbox/bin/brew"
   chmod +x "$sandbox/bin/brew"
   run_tty m o y y -- "$harness" resolve
   assert_contains "$out" "example-app was not uninstalled: its app may be back."
@@ -178,7 +202,7 @@ test_trashed_app_is_not_uninstalled_when_another_install_fails() {
 
 test_app_not_known_to_be_gone_is_not_reported() {
   trashed_in shared
-  mkdir -p "$sandbox/Applications/Example App.app"
+  mkdir -p "$sandbox/Applications/Example App.app/Contents"
   # The newest version names another app, which this Mac lacks.
   export STUB_BREW_CASK_APPS='example-app Renamed.app'
   assert_diff_quiet
@@ -197,5 +221,100 @@ test_app_in_another_folder_is_reported_only_while_the_folder_is_there() {
 test_cask_with_no_app_is_not_reported() {
   trashed_in shared
   rm "$STUB_BREW_CASKROOM"/example-app/1.0/*
+  assert_diff_quiet
+}
+
+test_app_lost_to_a_cut_off_upgrade_is_reported_from_either_brewfile() {
+  cut_off_in shared
+  assert_diff_reports
+}
+
+test_app_lost_to_a_cut_off_upgrade_is_reported_from_brewfile_local() {
+  cut_off_in local
+  assert_diff_reports
+}
+
+test_app_lost_to_a_cut_off_upgrade_is_reported_with_an_empty_copy_left() {
+  cut_off_in shared
+  rmdir "$leftover/Contents"
+  assert_diff_reports
+}
+
+test_app_emptied_by_a_cut_off_upgrade_is_reported() {
+  cut_off_in shared
+  mkdir "$sandbox/Applications/Example App.app"
+  assert_diff_reports
+}
+
+test_app_lost_to_a_cut_off_upgrade_is_missing_to_the_scheduled_check() {
+  cut_off_in shared
+  run_due_check
+  assert_status 2
+  assert_contains "$out" " missing=drift "
+}
+
+test_app_lost_to_a_cut_off_upgrade_installed_again() {
+  cut_off_in shared
+  run_tty r y -- "$harness" resolve
+  assert_status 0
+  assert_contains "$STUB_LOG" "brew reinstall --cask example-app"
+  [[ -d "$sandbox/Applications/Example App.app/Contents" ]] || fail "the app is not back"
+  assert_diff_quiet
+}
+
+test_app_lost_to_a_cut_off_upgrade_that_fails_to_reinstall_is_still_reported() {
+  cut_off_in shared
+  export STUB_BREW_REINSTALL_FAILS=1
+  run_tty r y -- "$harness" resolve
+  assert_status 1
+  assert_diff_reports
+}
+
+test_app_lost_to_a_cut_off_upgrade_removed_from_the_shared_brewfile() {
+  cut_off_in shared
+  run_tty m y y -- "$harness" resolve
+  assert_line_removed "$state/Brewfile" "Remove from state  m"
+}
+
+test_app_lost_to_a_cut_off_upgrade_removed_from_brewfile_local() {
+  cut_off_in local
+  run_tty l y -- "$harness" resolve
+  assert_line_removed "$(local_brewfile)" "Remove from Brewfile.local  l"
+}
+
+test_app_from_a_subfolder_lost_to_a_cut_off_upgrade_removed_from_the_shared_brewfile() {
+  cut_off_in shared
+  mkdir "$STUB_BREW_CASKROOM/example-app/1.0/mac"
+  mv "$leftover" "$STUB_BREW_CASKROOM/example-app/1.0/mac/"
+  record_install example-app '{"app": ["mac/Example App.app"]}'
+  run_tty m y y -- "$harness" resolve
+  assert_line_removed "$state/Brewfile" "Remove from state  m"
+}
+
+test_app_here_with_a_copy_left_in_the_caskroom_is_not_reported() {
+  cut_off_in shared
+  mkdir -p "$sandbox/Applications/Example App.app/Contents"
+  assert_diff_quiet
+}
+
+test_cask_that_uses_an_app_from_the_caskroom_is_not_reported() {
+  cut_off_in shared
+  record_install example-app '{"uninstall": [{"quit": "com.example.app"}]}'
+  assert_diff_quiet
+}
+
+test_app_is_looked_for_in_the_folder_its_cask_was_told_to_use() {
+  cut_off_in shared
+  mkdir -p "$sandbox/Applications/Example App.app/Contents" "$sandbox/Own"
+  record_install example-app '{"app": ["Example App.app"]}' "$sandbox/Own"
+  assert_diff_reports
+  mkdir -p "$sandbox/Own/Example App.app/Contents"
+  assert_diff_quiet
+}
+
+test_renamed_app_put_in_place_by_an_upgrade_cut_off_later_is_not_reported() {
+  cut_off_in shared
+  mkdir -p "$sandbox/Applications/Renamed.app/Contents" "$STUB_BREW_CASKROOM/example-app/2.0"
+  ln -s "$sandbox/Applications/Renamed.app" "$STUB_BREW_CASKROOM/example-app/2.0/Renamed.app"
   assert_diff_quiet
 }
