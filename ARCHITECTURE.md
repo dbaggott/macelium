@@ -131,11 +131,11 @@ contract, with no going on.
 
 The history (`internal/history`) has a record of every run that applies
 changes. Apply opens it before its first change, whether or not a file will
-change, unless nothing was decided, and marks it as applying; each logged step
-is in it while its command runs; and Finish closes it. So one still open, when
-a later command holds macelium's lock, is of a run that was cut off. PreFlight
-of `resolve`, `setup` and `diff` warns of it when it is the newest run marked
-as applying, with the step it was in. `resolve` and `setup` then mark it as
+change, unless nothing was decided, with when it began to apply; each logged
+step is in it while its command runs; and Finish closes it. So one still open,
+when a later command holds macelium's lock, is of a run that was cut off.
+PreFlight of `resolve`, `setup` and `diff` warns of it when no run began to
+apply after it, with the step it was in. `resolve` and `setup` then mark it as
 told, so it is said once; `diff` settles nothing, and says it each time. The
 scheduled check says nothing of it. The history also has records of runs that
 changed a file without applying decisions, such as `config`'s, which are never

@@ -48,7 +48,7 @@ record_of() {
   mkdir -p "$folder"
   jq -n --argjson applying "$2" --argjson ended "$3" \
     '{command: "resolve", version: "1.0.0", started: "2026-12-08T09:12:05Z", repo: {}, entries: []}
-      + (if $applying then {applying: true} else {} end) + (if $ended then {ended: "2026-12-08T09:13:05Z"} else {} end)' >"$folder/run.json"
+      + (if $applying then {applying: "2026-12-08T09:12:35Z"} else {} end) + (if $ended then {ended: "2026-12-08T09:13:05Z"} else {} end)' >"$folder/run.json"
 }
 
 test_cut_off_during_brew_bundle_is_told_by_diff_until_a_resolve_tells_it_once() {
@@ -122,7 +122,7 @@ test_cut_off_says_nothing_after_a_run_that_stopped_with_a_reason() {
   chmod +x "$sandbox/state.git/hooks/pre-receive"
   run_tty m y y -- "$tool" resolve
   assert_status 1
-  [[ $(jq -r '[.applying, .status.state] | join(" ")' "$HOME"/.local/state/macelium/history/*/run.json) == "true stopped" ]] ||
+  [[ $(jq -r '[(.applying != null | tostring), .status.state] | join(" ")' "$HOME"/.local/state/macelium/history/*/run.json) == "true stopped" ]] ||
     fail "the record: $(cat "$HOME"/.local/state/macelium/history/*/run.json)"
   run diff
   assert_not_contains "$err" "cut off"

@@ -27,10 +27,10 @@ type Run struct {
 	Repo    Repo       `json:"repo"`
 	Status  *Status    `json:"status,omitempty"`
 	Entries []Entry    `json:"entries"`
-	// Applying is whether the run got as far as applying changes, and Step the
+	// Applying is when the run began to apply changes, if it did, and Step the
 	// logged step in progress when the record was written.
-	Applying bool  `json:"applying,omitempty"`
-	Step     *Step `json:"step,omitempty"`
+	Applying *time.Time `json:"applying,omitempty"`
+	Step     *Step      `json:"step,omitempty"`
 	// Told is whether the user was told that the run was cut off.
 	Told bool `json:"told,omitempty"`
 
@@ -152,17 +152,23 @@ func Runs(stateDir string) ([]Run, error) {
 	return runs, errors.Join(errs...)
 }
 
-// CutOff returns the newest run that applied changes when it was cut off
-// before it ended and the user wasn't told, or false. A run still going looks
-// the same, so the caller holds macelium's lock. A record that can't be read
-// is as if there were none.
+// CutOff returns the last run to apply changes when it was cut off before it
+// ended and the user wasn't told, or false. The last is by when it began to
+// apply them, since a run can wait for macelium's lock while one started
+// after it goes first. A run still going looks cut off, so the caller holds
+// the lock. A record that can't be read is as if there were none.
 func CutOff(stateDir string) (Run, bool) {
 	runs, _ := Runs(stateDir)
-	i := slices.IndexFunc(runs, func(run Run) bool { return run.Applying })
-	if i < 0 || runs[i].Ended != nil || runs[i].Told {
+	var last Run
+	for _, run := range runs {
+		if run.Applying != nil && (last.Applying == nil || run.Applying.After(*last.Applying)) {
+			last = run
+		}
+	}
+	if last.Applying == nil || last.Ended != nil || last.Told {
 		return Run{}, false
 	}
-	return runs[i], true
+	return last, true
 }
 
 // MarkTold records that the user was told the run was cut off.

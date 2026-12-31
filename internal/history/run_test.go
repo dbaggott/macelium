@@ -266,7 +266,7 @@ func TestCutOffIsTheNewestApplyingRunWithNoEndUntilTold(t *testing.T) {
 	if run, ok := CutOff(state); ok {
 		t.Errorf("told, but cut off: %+v", run)
 	}
-	if run := onlyRun(t, home); !run.Interrupted() || !run.Applying || run.Command != "resolve" {
+	if run := onlyRun(t, home); !run.Interrupted() || run.Applying == nil || run.Command != "resolve" {
 		t.Errorf("told, the run is %+v", run)
 	}
 }
@@ -285,13 +285,28 @@ func TestCutOffIsNoOlderRunThanTheLastToApply(t *testing.T) {
 	}
 }
 
+func TestCutOffGoesByWhenRunsAppliedAndNotWhenTheyStarted(t *testing.T) {
+	waited, home := newRecord(t)
+	state := filepath.Join(home, ".local/state/macelium")
+	waited.Command = "resolve"
+	overtook := New(home, state)
+	overtook.Applying()
+	if _, err := overtook.End(Status{State: Finished}); err != nil {
+		t.Fatal(err)
+	}
+	waited.Applying()
+	if run, ok := CutOff(state); !ok || run.Command != "resolve" {
+		t.Errorf("cut off: %+v, %v", run, ok)
+	}
+}
+
 func TestAnApplyingRunThatChangedNoFileEnds(t *testing.T) {
 	r, home := newRecord(t)
 	r.Applying()
 	if copies, err := r.End(Status{State: Finished}); err != nil || copies != (Copies{}) {
 		t.Fatalf("copies %+v, %v", copies, err)
 	}
-	if run := onlyRun(t, home); run.Ended == nil || !run.Applying || run.Interrupted() || len(run.Entries) != 0 {
+	if run := onlyRun(t, home); run.Ended == nil || run.Applying == nil || run.Interrupted() || len(run.Entries) != 0 {
 		t.Errorf("the run is %+v", run)
 	}
 }

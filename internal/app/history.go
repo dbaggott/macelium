@@ -100,7 +100,7 @@ func (s *Session) listRuns(runs []history.Run) {
 		line := strings.Join(changed, " · ")
 		if line == "" {
 			line = "nothing changed"
-			if run.Applying {
+			if run.Applying != nil {
 				// It may have changed packages or settings.
 				line = "no files changed"
 			}

@@ -52,9 +52,9 @@ type Record struct {
 	folder  string
 	saved   []string
 	entries []Entry
-	// applying is whether Applying was called, and step the logged step in
-	// progress since.
-	applying bool
+	// applying is when Applying was called, if it was, and step the logged step
+	// in progress since.
+	applying *time.Time
 	step     *Step
 	// err is why the record could not be written since End last returned.
 	err error
@@ -160,13 +160,14 @@ func (r *Record) Save(changes ...Change) Unsaved {
 // file will be among them, so that a run cut off from here on is known by a
 // record with no end (CutOff). End says when it can't be written.
 func (r *Record) Applying() {
-	r.applying = true
+	now := time.Now()
+	r.applying = &now
 	r.update()
 }
 
 // StartStep records the logged step in progress, for a run that is applying.
 func (r *Record) StartStep(step Step) {
-	if r.applying {
+	if r.applying != nil {
 		r.step = &step
 		r.update()
 	}
@@ -356,7 +357,7 @@ type Copies struct {
 // the run's end with status, and returns what is kept. What is saved after it
 // goes in a new folder.
 func (r *Record) End(status Status) (Copies, error) {
-	defer func() { r.applying = false }()
+	defer func() { r.applying = nil }()
 	if r.folder == "" {
 		err := r.err
 		r.entries, r.err = nil, nil
