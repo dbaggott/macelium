@@ -94,6 +94,18 @@ test_cut_off_setup_is_told_by_the_next_resolve() {
   assert_says_cut_off "running brew bundle: hello" "[a-z_]*(setup|bootstrap)[^,]*"
 }
 
+test_cut_off_is_told_once_by_setup() {
+  make_state macelium.conf $'contract 1\n'
+  record_of 2026-12-08-091205 true false
+  chezmoi_config "$state"
+  run_tty '' -- "$tool" setup
+  assert_status 0
+  assert_says_cut_off "applying changes"
+  run diff
+  assert_status 0
+  assert_not_contains "$err" "cut off"
+}
+
 test_cut_off_says_nothing_after_a_run_that_ended() {
   upgrade_due
   # Declined at the go-ahead, failed, then finished.
@@ -167,6 +179,7 @@ test_cut_off_a_malformed_record_stops_nothing() {
   assert_status 0
   run_tty -- "$tool" resolve
   assert_status 0
-  run_tty -- "$harness" __bootstrap "$state"
+  chezmoi_config "$state"
+  run_tty '' -- "$tool" setup
   assert_status 0
 }

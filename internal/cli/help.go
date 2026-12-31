@@ -251,8 +251,9 @@ Options:
 `,
 	"history local": `List the runs that applied changes, or changed files in your home folder, on
 this {machine}, newest first: each run's name, its command, and which files it
-changed, named on a terminal, and whether it was interrupted or failed. With <path>, list each run that changed that file, how, who decided
-it, and whether a copy of what was there is kept.
+changed, named on a terminal, and whether it was interrupted or failed. With
+<path>, list each run that changed that file, how, who decided it, and whether
+a copy of what was there is kept.
 
 Copies are kept for the days macelium config get history-days shows, and the
 record of each run for as long, and at least a year.
