@@ -20,6 +20,12 @@ macelium refuses a state repo written to a newer contract than its own.
 
 <!-- releases below -->
 
+## 3.19.1 — 2026-12-31
+
+- `diff`, `resolve` and the scheduled check notice an app that a Homebrew
+  upgrade removed and, cut off partway, never put back. They took it for
+  installed.
+
 ## 3.19.0 — 2026-12-31
 
 - When a `resolve` or `setup` is cut off while it applies changes, such as by its
