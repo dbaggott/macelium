@@ -15,6 +15,7 @@ import (
 
 	"github.com/dbaggott/macelium/internal/component"
 	"github.com/dbaggott/macelium/internal/component/brew"
+	"github.com/dbaggott/macelium/internal/history"
 	"github.com/dbaggott/macelium/internal/run"
 	"github.com/dbaggott/macelium/internal/term"
 	"github.com/dbaggott/macelium/internal/ui"
@@ -35,6 +36,21 @@ func command(argv ...string) step { return step{argv: argv} }
 
 func (st step) String() string {
 	return strings.Join(st.argv, " ")
+}
+
+// inProgress is the step named name as the run's record has it while it runs:
+// Homebrew's and mise's by their command and the packages they were given,
+// brewfile being what brew bundle reads, and any other by its name.
+func (st step) inProgress(name, brewfile string) history.Step {
+	switch {
+	case st.argv[0] == "brew" && len(st.argv) > 1:
+		return history.Step{Name: "brew " + st.argv[1], Packages: brew.GivenPackages(st.argv, brewfile)}
+	case st.argv[0] == "mise":
+		if i := slices.Index(st.argv, "install"); i > 0 {
+			return history.Step{Name: "mise install", Packages: st.argv[i+1:]}
+		}
+	}
+	return history.Step{Name: name}
 }
 
 func (r *Run) recordStep(name, result string) {
@@ -170,9 +186,11 @@ func (r *Run) runStep(name string, st step) (status int, text, why string) {
 	}
 	// Read before the command can change it.
 	mode := term.ReadMode()
+	r.history.StartStep(st.inProgress(name, brewfile))
 	err = cmd.Start()
 	pw.Close()
 	if err != nil {
+		r.history.EndStep()
 		code := 1
 		if errors.Is(err, exec.ErrNotFound) {
 			code = 127
@@ -217,6 +235,7 @@ func (r *Run) runStep(name string, st step) (status int, text, why string) {
 	view.Run(lines)
 	pr.Close()
 	code := <-ended
+	r.history.EndStep()
 	formulae, casks := brew.StepPackages(st.argv, brewfile, output.String(), code)
 	r.showCaveats(log, formulae, casks)
 	if code == 0 {

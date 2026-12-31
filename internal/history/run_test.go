@@ -3,6 +3,7 @@ package history
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -238,5 +239,59 @@ func TestPutFolderThatFailsLeavesWhatWasThere(t *testing.T) {
 	}
 	if to, err := os.Readlink(path); err != nil || to != "nowhere" {
 		t.Errorf("%s leads to %q, %v", path, to, err)
+	}
+}
+
+func TestCutOffIsTheNewestApplyingRunWithNoEndUntilTold(t *testing.T) {
+	r, home := newRecord(t)
+	state := filepath.Join(home, ".local/state/macelium")
+	r.Command = "resolve"
+	r.StartStep(Step{Name: "before applying"})
+	if runs, err := Runs(state); len(runs) != 0 || err != nil {
+		t.Fatalf("a run not applying recorded a step: %+v, %v", runs, err)
+	}
+	r.Applying()
+	r.StartStep(Step{Name: "brew bundle", Packages: []string{"orbstack"}})
+	run, ok := CutOff(state)
+	if !ok || run.Command != "resolve" || run.Step == nil || run.Step.Name != "brew bundle" || !slices.Equal(run.Step.Packages, []string{"orbstack"}) {
+		t.Fatalf("cut off in a step: %+v, %v", run, ok)
+	}
+	r.EndStep()
+	if run, ok = CutOff(state); !ok || run.Step != nil {
+		t.Fatalf("cut off between steps: %+v, %v", run, ok)
+	}
+	if err := run.MarkTold(); err != nil {
+		t.Fatal(err)
+	}
+	if run, ok := CutOff(state); ok {
+		t.Errorf("told, but cut off: %+v", run)
+	}
+	if run := onlyRun(t, home); !run.Interrupted() || !run.Applying || run.Command != "resolve" {
+		t.Errorf("told, the run is %+v", run)
+	}
+}
+
+func TestCutOffIsNoOlderRunThanTheLastToApply(t *testing.T) {
+	first, home := newRecord(t)
+	first.Applying()
+	state := filepath.Join(home, ".local/state/macelium")
+	second := New(home, state)
+	second.Applying()
+	if _, err := second.End(Status{State: Finished}); err != nil {
+		t.Fatal(err)
+	}
+	if run, ok := CutOff(state); ok {
+		t.Errorf("cut off: %+v", run)
+	}
+}
+
+func TestAnApplyingRunThatChangedNoFileEnds(t *testing.T) {
+	r, home := newRecord(t)
+	r.Applying()
+	if copies, err := r.End(Status{State: Finished}); err != nil || copies != (Copies{}) {
+		t.Fatalf("copies %+v, %v", copies, err)
+	}
+	if run := onlyRun(t, home); run.Ended == nil || !run.Applying || run.Interrupted() || len(run.Entries) != 0 {
+		t.Errorf("the run is %+v", run)
 	}
 }

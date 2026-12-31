@@ -368,12 +368,14 @@ func (s *Session) Diff() int {
 
 // diffPreFlight is diff's PreFlight: the checkout this Mac is connected to,
 // with a manifest this macelium reads, offering a newer macelium as it finds
-// it (findAndOffer). Its result is the checkout.
+// it (findAndOffer), and warns of a run that was cut off (warnOfCutOff). Its
+// result is the checkout.
 func (r *Run) diffPreFlight() {
 	r.upgradedFrom()
 	if !r.findAndOffer(r.diffSelfUpgrade) {
 		return
 	}
+	r.warnOfCutOff()
 	checkout := r.repo
 	r.checkout = &checkout
 }

@@ -64,7 +64,7 @@ test_history_records_a_failed_apply_as_left_with_its_reason() {
   assert_entry .edited "replace asked left false chezmoi apply failed"
   [[ $(newest '.status | [.state, .failed[0]]') == '["failed","chezmoi apply ~/.edited"]' ]] || fail "the run: $(newest .)"
   run history local
-  assert_contains "$out" "resolve  nothing changed   failed"
+  assert_contains "$out" "resolve  no files changed   failed"
 }
 
 test_history_records_a_failed_apply_of_a_new_file_in_a_new_folder() {
@@ -100,7 +100,7 @@ test_history_a_killed_run_leaves_a_pending_entry_and_shows_as_interrupted() {
   assert_entry .edited "replace asked pending true"
   [[ $(newest .ended) == null ]] || fail "the run ended: $(newest .)"
   run history local
-  assert_contains "$out" "resolve  nothing changed   interrupted"
+  assert_contains "$out" "resolve  no files changed   interrupted"
 }
 
 test_history_unignoring_a_mise_tool_records_an_edit_by_mise() {
