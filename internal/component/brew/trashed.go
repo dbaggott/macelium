@@ -66,7 +66,7 @@ func (c *Component) trashed(inv *inventory) []trashedCask {
 // install an app of another name.
 func appsGone(folder string) bool {
 	apps := installedApps(folder)
-	return len(apps) > 0 && !slices.ContainsFunc(slices.Concat(apps, linkedApps(folder)), mayBeHere)
+	return len(apps) > 0 && !slices.ContainsFunc(apps, mayBeHere) && !slices.ContainsFunc(linkedApps(folder), mayBeHere)
 }
 
 // mayBeHere reports whether an app is at path, or may be: one whose own folder
@@ -85,11 +85,32 @@ func mayBeHere(path string) bool {
 // copyLeft reports whether the Caskroom folder given holds an app itself, and
 // not a link to one, as a cut-off upgrade leaves it.
 func copyLeft(folder string) bool {
-	apps, _ := filepath.Glob(filepath.Join(folder, "*", "*.app"))
-	return slices.ContainsFunc(apps, func(app string) bool {
-		info, err := os.Lstat(app)
-		return err == nil && info.IsDir()
+	copies, _ := caskroomApps(folder)
+	return len(copies) > 0
+}
+
+// caskroomApps returns the apps in the Caskroom folder given, and the links
+// there named as apps. Homebrew keeps an app where its download has it, which
+// may be folders down, or inside an installer that is itself an app.
+func caskroomApps(folder string) (copies, links []string) {
+	// The folder of a renamed cask may be a link, which WalkDir doesn't follow.
+	root, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return nil, nil
+	}
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || filepath.Ext(path) != ".app" {
+			return nil //nolint:nilerr // what can't be read is passed over
+		}
+		switch {
+		case entry.IsDir():
+			copies = append(copies, path)
+		case entry.Type()&fs.ModeSymlink != 0:
+			links = append(links, path)
+		}
+		return nil
 	})
+	return copies, links
 }
 
 // installedApps returns where Homebrew put each app of the cask whose Caskroom
@@ -156,19 +177,16 @@ func expandHome(path string) string {
 }
 
 // linkedApps returns where Homebrew put each app of the cask whose Caskroom
-// folder is given, from the link it leaves there to each app it moved.
+// folder is given, from the link it leaves there to each app it moved. A
+// relative link is none of those: it is a bundle's own, to an app within it.
 func linkedApps(folder string) []string {
-	links, _ := filepath.Glob(filepath.Join(folder, "*", "*.app"))
+	_, links := caskroomApps(folder)
 	var apps []string
 	for _, link := range links {
 		app, err := os.Readlink(link)
-		if err != nil {
-			continue
+		if err == nil && filepath.IsAbs(app) {
+			apps = append(apps, app)
 		}
-		if !filepath.IsAbs(app) {
-			app = filepath.Join(filepath.Dir(link), app)
-		}
-		apps = append(apps, app)
 	}
 	return apps
 }

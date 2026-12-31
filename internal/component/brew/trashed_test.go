@@ -14,7 +14,9 @@ func TestAppsGoneFollowsHomebrewsRecord(t *testing.T) {
 		receipt, config string
 		// The apps that are here, and folders with nothing in them.
 		here, empty []string
-		want        bool
+		// Links in the cask's folder, and what each leads to.
+		links map[string]string
+		want  bool
 	}{
 		"gone":                      {receipt: app, config: config, empty: []string{"default"}, want: true},
 		"here":                      {receipt: app, config: config, here: []string{"default/A.app"}},
@@ -47,6 +49,20 @@ func TestAppsGoneFollowsHomebrewsRecord(t *testing.T) {
 		"explicit goes before env": {
 			receipt: app, config: `{"default": {}, "env": {"appdir": "ROOT/env"}, "explicit": {"appdir": "~/Applications"}}`,
 			here: []string{"env/A.app"}, empty: []string{"home/Applications"}, want: true,
+		},
+		"renamed since, linked from a subfolder, here": {
+			receipt: app, config: config, here: []string{"default/B.app"},
+			links: map[string]string{"2.0/Sub/B.app": "ROOT/default/B.app"},
+		},
+		"renamed since, linked from inside an installer, here": {
+			receipt: app, config: config, here: []string{"default/B.app"},
+			links: map[string]string{"2.0/Installer.app/Contents/B.app": "ROOT/default/B.app"},
+		},
+		"gone, and the copy left links to an app within it": {
+			receipt: app, config: config, empty: []string{"default"},
+			here:  []string{"cask/1.0/A.app/Contents/Helpers/Updater.app"},
+			links: map[string]string{"1.0/A.app/Contents/Updater.app": "Helpers/Updater.app"},
+			want:  true,
 		},
 		"no app artifact":       {receipt: `{"uninstall_artifacts": [{"uninstall": [{"quit": "a"}]}, {"preflight": null}]}`, config: config},
 		"an unreadable receipt": {receipt: `{`, config: config, empty: []string{"default"}},
@@ -82,6 +98,12 @@ func TestAppsGoneFollowsHomebrewsRecord(t *testing.T) {
 			}
 			for _, path := range tc.empty {
 				mkdir(path)
+			}
+			for link, target := range tc.links {
+				mkdir(filepath.Join("cask", filepath.Dir(link)))
+				if err := os.Symlink(strings.ReplaceAll(target, "ROOT", root), filepath.Join(root, "cask", link)); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if got := appsGone(filepath.Join(root, "cask")); got != tc.want {
 				t.Errorf("gone: %v, want %v", got, tc.want)

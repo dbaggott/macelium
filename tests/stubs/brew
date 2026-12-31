@@ -252,12 +252,11 @@ case ${1:-} in
       exit 1
     fi
     if [[ $2 == --cask && -n ${STUB_BREW_CASKROOM:-} && " $* " != *" --force "* ]]; then
-      for copy in "$STUB_BREW_CASKROOM/${3##*/}"/*/*.app; do
-        if [[ -d $copy && ! -L $copy ]]; then
-          echo "Error: It seems there is already an App at '$copy'." >&2
-          exit 1
-        fi
-      done
+      copy=$(find "$STUB_BREW_CASKROOM/${3##*/}" -type d -name '*.app' 2>/dev/null | head -n 1)
+      if [[ -n $copy ]]; then
+        echo "Error: It seems there is already an App at '$copy'." >&2
+        exit 1
+      fi
     fi
     echo "$package" >>"$STUB_LOG.uninstalled$kind"
     [[ $2 != --cask || -z ${STUB_BREW_CASKROOM:-} ]] || rm -rf "${STUB_BREW_CASKROOM:?}/${3##*/}"

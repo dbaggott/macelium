@@ -282,6 +282,15 @@ test_app_lost_to_a_cut_off_upgrade_removed_from_brewfile_local() {
   assert_line_removed "$(local_brewfile)" "Remove from Brewfile.local  l"
 }
 
+test_app_from_a_subfolder_lost_to_a_cut_off_upgrade_removed_from_the_shared_brewfile() {
+  cut_off_in shared
+  mkdir "$STUB_BREW_CASKROOM/example-app/1.0/mac"
+  mv "$leftover" "$STUB_BREW_CASKROOM/example-app/1.0/mac/"
+  record_install example-app '{"app": ["mac/Example App.app"]}'
+  run_tty m y y -- "$harness" resolve
+  assert_line_removed "$state/Brewfile" "Remove from state  m"
+}
+
 test_app_here_with_a_copy_left_in_the_caskroom_is_not_reported() {
   cut_off_in shared
   mkdir -p "$sandbox/Applications/Example App.app/Contents"
