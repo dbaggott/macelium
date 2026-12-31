@@ -1,6 +1,8 @@
 package brew
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -15,9 +17,11 @@ import (
 
 // Homebrew counts a cask as installed while its record in the Caskroom
 // exists, so brew bundle check never finds that its app was dragged to the
-// Trash, and brew bundle can't put the app back. macelium finds such a cask
-// itself and treats it as missing: reinstalling it is a step of its own
-// (Restore), and nothing listing it any more uninstalls the record.
+// Trash, or lost to an upgrade cut off between removing the old version and
+// putting the new one in place, and brew bundle can't put the app back.
+// macelium finds such a cask itself and treats it as missing: reinstalling it
+// is a step of its own (Restore), and nothing listing it any more uninstalls
+// the record.
 
 // trashedCask is such a cask, as the Brewfiles name it, and its folder in the
 // Caskroom.
@@ -57,13 +61,91 @@ func (c *Component) trashed(inv *inventory) []trashedCask {
 }
 
 // appsGone reports whether every app Homebrew installed for the cask whose
-// Caskroom folder is given is gone, from the link Homebrew leaves there to
-// each app it moved. An app whose own folder is missing too, as on a drive
-// that isn't connected, may not be gone. brew info can't tell: it names the
-// apps of the newest version, not of the one installed.
+// Caskroom folder is given is gone. An empty folder is no app: an upgrade
+// empties the old version's before it moves the new one in. An app whose own
+// folder is missing too, as on a drive that isn't connected, may not be gone.
 func appsGone(folder string) bool {
+	apps := installedApps(folder)
+	for _, app := range apps {
+		if paths.EmptyDir(app) {
+			continue
+		}
+		// Lstat, since the app may itself be a link to such a drive.
+		if _, err := os.Lstat(app); !errors.Is(err, fs.ErrNotExist) || !paths.IsDir(filepath.Dir(app)) {
+			return false
+		}
+	}
+	return len(apps) > 0
+}
+
+// installedApps returns where Homebrew put each app of the cask whose Caskroom
+// folder is given, from its record of the installation, or none when it can't
+// tell. brew info can't: it names the apps of the newest version, not of the
+// one installed.
+func installedApps(folder string) []string {
+	var receipt struct {
+		Artifacts []map[string]json.RawMessage `json:"uninstall_artifacts"`
+	}
+	err := readJSON(filepath.Join(folder, ".metadata", "INSTALL_RECEIPT.json"), &receipt)
+	if errors.Is(err, fs.ErrNotExist) {
+		return linkedApps(folder)
+	}
+	if err != nil {
+		return nil
+	}
+	var apps []string
+	for _, artifact := range receipt.Artifacts {
+		if artifact["app"] == nil {
+			continue
+		}
+		app := resolveTarget(folder, appTarget(artifact))
+		if app == "" {
+			return nil
+		}
+		apps = append(apps, app)
+	}
+	return apps
+}
+
+// resolveTarget returns the full path of target, which appTarget returned for
+// the cask whose Caskroom folder is given, or "" when it can't tell.
+func resolveTarget(folder, target string) string {
+	if target = expandHome(target); target == "" || filepath.IsAbs(target) {
+		return target
+	}
+	type dirs struct {
+		App string `json:"appdir"`
+	}
+	var config struct{ Explicit, Env, Default dirs }
+	if readJSON(filepath.Join(folder, ".metadata", "config.json"), &config) != nil {
+		return ""
+	}
+	appdir := expandHome(cmp.Or(config.Explicit.App, config.Env.App, config.Default.App))
+	if !filepath.IsAbs(appdir) {
+		return ""
+	}
+	return filepath.Join(appdir, target)
+}
+
+// expandHome returns path with a leading "~" as the home folder, or "" when
+// that isn't known.
+func expandHome(path string) string {
+	if path != "~" && !strings.HasPrefix(path, "~/") {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, path[1:])
+}
+
+// linkedApps returns where Homebrew put each app of a cask it kept no receipt
+// for, as an old version didn't, from the link it leaves in the Caskroom to
+// each app it moved.
+func linkedApps(folder string) []string {
 	links, _ := filepath.Glob(filepath.Join(folder, "*", "*.app"))
-	found := false
+	var apps []string
 	for _, link := range links {
 		app, err := os.Readlink(link)
 		if err != nil {
@@ -72,13 +154,17 @@ func appsGone(folder string) bool {
 		if !filepath.IsAbs(app) {
 			app = filepath.Join(filepath.Dir(link), app)
 		}
-		// Lstat, since the app may itself be a link to such a drive.
-		if _, err := os.Lstat(app); !errors.Is(err, fs.ErrNotExist) || !paths.IsDir(filepath.Dir(app)) {
-			return false
-		}
-		found = true
+		apps = append(apps, app)
 	}
-	return found
+	return apps
+}
+
+func readJSON(path string, into any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, into)
 }
 
 // reinstall reinstalls the casks among decisions whose apps are gone, and

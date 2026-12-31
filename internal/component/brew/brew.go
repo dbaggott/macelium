@@ -807,16 +807,26 @@ func runs(command, p string) bool {
 
 // appBundle returns the name of the app bundle a cask's artifact installs,
 // such as "Google Chrome.app", or "" for an artifact that is not an app.
-// An app artifact lists the bundle in the cask, optionally then where it
-// goes, and brew info adds that target in full for an installed cask.
 func appBundle(artifact map[string]json.RawMessage) string {
+	if target := appTarget(artifact); target != "" {
+		return filepath.Base(target)
+	}
+	return ""
+}
+
+// appTarget returns where a cask's artifact installs its app, or "" for an
+// artifact that is not an app: a name or path in the folder Homebrew installs
+// apps in, a path that starts with "~", or a full one. An app artifact lists
+// the bundle in the cask, optionally then where it goes, and brew info adds
+// that target in full for an installed cask.
+func appTarget(artifact map[string]json.RawMessage) string {
 	raw, ok := artifact["app"]
 	if !ok {
 		return ""
 	}
 	var target string
 	if json.Unmarshal(artifact["target"], &target) == nil && target != "" {
-		return filepath.Base(target)
+		return target
 	}
 	var app []json.RawMessage
 	if json.Unmarshal(raw, &app) != nil || len(app) == 0 {
@@ -826,10 +836,10 @@ func appBundle(artifact map[string]json.RawMessage) string {
 		Target string `json:"target"`
 	}
 	if len(app) > 1 && json.Unmarshal(app[1], &to) == nil && to.Target != "" {
-		return filepath.Base(to.Target)
+		return to.Target
 	}
 	var source string
-	if json.Unmarshal(app[0], &source) != nil {
+	if json.Unmarshal(app[0], &source) != nil || source == "" {
 		return ""
 	}
 	return filepath.Base(source)
@@ -1273,7 +1283,8 @@ func (c *Component) Restore(x component.Executor, env *component.Env, decisions 
 // uninstall uninstalls the formula or cask, or untaps the tap, that item is,
 // and reports whether it did.
 func (c *Component) uninstall(x component.Executor, item component.Item) bool {
-	if t, gone := c.appGone[item.Key]; gone && !t.readyToUninstall(x) {
+	t, gone := c.appGone[item.Key]
+	if gone && !t.readyToUninstall(x) {
 		return false
 	}
 	word, name, _ := itemEntry(item)
@@ -1281,6 +1292,11 @@ func (c *Component) uninstall(x component.Executor, item component.Item) bool {
 	switch word {
 	case "cask":
 		argv = []string{"brew", "uninstall", "--cask", name}
+		if gone {
+			// Homebrew otherwise refuses when a cut-off upgrade left a copy
+			// of the app in the Caskroom.
+			argv = append(argv, "--force")
+		}
 	case "tap":
 		argv = []string{"brew", "untap", name}
 	}

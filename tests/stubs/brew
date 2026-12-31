@@ -13,8 +13,9 @@
 # installing a cask it reads when $STUB_BREW_INSTALL_FAILS holds the cask, or --force for a `bundle --force` and
 # --adopt for any other, as `install` does, and fails when $STUB_BREW_BUNDLE_FAILS is set. `upgrade --dry-run` prints $STUB_BREW_DRY_RUN, and fails when $STUB_BREW_DRY_RUN_FAILS is set; any
 # other `upgrade` fails when $STUB_BREW_UPGRADE_FAILS is set, `--prefix` prints $STUB_BREW_PREFIX, `--caskroom` $STUB_BREW_CASKROOM, a folder holding
-# one for each cask installed, which `bundle dump` lists, `reinstall --cask` puts the apps its links lead to back unless
-# $STUB_BREW_REINSTALL_FAILS is set, and `uninstall --cask` deletes the cask's folder there, `--cache`
+# one for each cask installed, which `bundle dump` lists, `reinstall --cask` puts the apps its links lead to back, and
+# into $STUB_BREW_APPDIR the apps it has copies of, unless $STUB_BREW_REINSTALL_FAILS is set, which empties those
+# copies, and `uninstall --cask` deletes the cask's folder there, refusing without --force when it has such a copy, `--cache`
 # prints $STUB_BREW_CACHE, and `bundle dump` prints $STUB_BREW_DUMP first. `update` fails when $STUB_BREW_UPDATE_FAILS
 # is set. `outdated <formula>` prints its JSON, listing the formula as outdated when $STUB_BREW_SELF_OUTDATED
 # holds its installed and newest versions, "<installed> <newest>", and then exits 1, as Homebrew does for a
@@ -225,23 +226,40 @@ case ${1:-} in
     ;;
   reinstall)
     refuse_pinned --cask "$3"
+    for copy in "${STUB_BREW_CASKROOM:?}/${3##*/}"/*/*.app; do
+      [[ -d $copy && ! -L $copy ]] || continue
+      rm -rf "$copy"
+      if [[ -n ${STUB_BREW_REINSTALL_FAILS:-} ]]; then
+        mkdir "$copy"
+      else
+        ln -s "${STUB_BREW_APPDIR:?}/$(basename "$copy")" "$copy"
+      fi
+    done
     if [[ -n ${STUB_BREW_REINSTALL_FAILS:-} ]]; then
       echo "Error: the reinstall failed" >&2
       exit 1
     fi
-    for link in "${STUB_BREW_CASKROOM:?}/${3##*/}"/*/*.app; do
-      mkdir -p "$(readlink "$link")"
+    for link in "$STUB_BREW_CASKROOM/${3##*/}"/*/*.app; do
+      mkdir -p "$(readlink "$link")/Contents"
     done
     ;;
   uninstall)
-    kind=--formula
-    [[ $2 != --cask ]] || kind=--cask
-    refuse_pinned "$kind" "${!#}"
+    kind=--formula package=$2
+    [[ $2 != --cask ]] || kind=--cask package=$3
+    refuse_pinned "$kind" "$package"
     if [[ -n ${STUB_BREW_UNINSTALL_FAILS:-} ]]; then
       echo "Error: the uninstall failed" >&2
       exit 1
     fi
-    echo "${!#}" >>"$STUB_LOG.uninstalled$kind"
+    if [[ $2 == --cask && -n ${STUB_BREW_CASKROOM:-} && " $* " != *" --force "* ]]; then
+      for copy in "$STUB_BREW_CASKROOM/${3##*/}"/*/*.app; do
+        if [[ -d $copy && ! -L $copy ]]; then
+          echo "Error: It seems there is already an App at '$copy'." >&2
+          exit 1
+        fi
+      done
+    fi
+    echo "$package" >>"$STUB_LOG.uninstalled$kind"
     [[ $2 != --cask || -z ${STUB_BREW_CASKROOM:-} ]] || rm -rf "${STUB_BREW_CASKROOM:?}/${3##*/}"
     ;;
   upgrade)
