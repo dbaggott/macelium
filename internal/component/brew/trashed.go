@@ -61,21 +61,35 @@ func (c *Component) trashed(inv *inventory) []trashedCask {
 }
 
 // appsGone reports whether every app Homebrew installed for the cask whose
-// Caskroom folder is given is gone. An empty folder is no app: an upgrade
-// empties the old version's before it moves the new one in. An app whose own
-// folder is missing too, as on a drive that isn't connected, may not be gone.
+// Caskroom folder is given is gone. An app the Caskroom links to counts too:
+// an upgrade links the new version's before it records that version, which may
+// install an app of another name.
 func appsGone(folder string) bool {
 	apps := installedApps(folder)
-	for _, app := range apps {
-		if paths.EmptyDir(app) {
-			continue
-		}
-		// Lstat, since the app may itself be a link to such a drive.
-		if _, err := os.Lstat(app); !errors.Is(err, fs.ErrNotExist) || !paths.IsDir(filepath.Dir(app)) {
-			return false
-		}
+	return len(apps) > 0 && !slices.ContainsFunc(slices.Concat(apps, linkedApps(folder)), mayBeHere)
+}
+
+// mayBeHere reports whether an app is at path, or may be: one whose own folder
+// is missing too, as on a drive that isn't connected, may not be gone. An empty
+// folder is no app: an upgrade empties the old version's before it moves the
+// new one in.
+func mayBeHere(path string) bool {
+	if paths.EmptyDir(path) {
+		return false
 	}
-	return len(apps) > 0
+	// Lstat, since the app may itself be a link to such a drive.
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist) || !paths.IsDir(filepath.Dir(path))
+}
+
+// copyLeft reports whether the Caskroom folder given holds an app itself, and
+// not a link to one, as a cut-off upgrade leaves it.
+func copyLeft(folder string) bool {
+	apps, _ := filepath.Glob(filepath.Join(folder, "*", "*.app"))
+	return slices.ContainsFunc(apps, func(app string) bool {
+		info, err := os.Lstat(app)
+		return err == nil && info.IsDir()
+	})
 }
 
 // installedApps returns where Homebrew put each app of the cask whose Caskroom
@@ -88,6 +102,7 @@ func installedApps(folder string) []string {
 	}
 	err := readJSON(filepath.Join(folder, ".metadata", "INSTALL_RECEIPT.json"), &receipt)
 	if errors.Is(err, fs.ErrNotExist) {
+		// An old version of Homebrew kept none.
 		return linkedApps(folder)
 	}
 	if err != nil {
@@ -140,9 +155,8 @@ func expandHome(path string) string {
 	return filepath.Join(home, path[1:])
 }
 
-// linkedApps returns where Homebrew put each app of a cask it kept no receipt
-// for, as an old version didn't, from the link it leaves in the Caskroom to
-// each app it moved.
+// linkedApps returns where Homebrew put each app of the cask whose Caskroom
+// folder is given, from the link it leaves there to each app it moved.
 func linkedApps(folder string) []string {
 	links, _ := filepath.Glob(filepath.Join(folder, "*", "*.app"))
 	var apps []string

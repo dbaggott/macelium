@@ -102,6 +102,7 @@ test_trashed_app_removed_from_the_shared_brewfile() {
   trashed_in shared
   run_tty m y y -- "$harness" resolve
   assert_line_removed "$state/Brewfile" "Remove from state  m"
+  assert_not_contains "$STUB_LOG" "--force"
 }
 
 test_trashed_app_removed_from_brewfile_local() {
@@ -299,5 +300,12 @@ test_app_is_looked_for_in_the_folder_its_cask_was_told_to_use() {
   record_install example-app '{"app": ["Example App.app"]}' "$sandbox/Own"
   assert_diff_reports
   mkdir -p "$sandbox/Own/Example App.app/Contents"
+  assert_diff_quiet
+}
+
+test_renamed_app_put_in_place_by_an_upgrade_cut_off_later_is_not_reported() {
+  cut_off_in shared
+  mkdir -p "$sandbox/Applications/Renamed.app/Contents" "$STUB_BREW_CASKROOM/example-app/2.0"
+  ln -s "$sandbox/Applications/Renamed.app" "$STUB_BREW_CASKROOM/example-app/2.0/Renamed.app"
   assert_diff_quiet
 }

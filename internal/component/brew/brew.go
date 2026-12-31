@@ -1292,9 +1292,9 @@ func (c *Component) uninstall(x component.Executor, item component.Item) bool {
 	switch word {
 	case "cask":
 		argv = []string{"brew", "uninstall", "--cask", name}
-		if gone {
-			// Homebrew otherwise refuses when a cut-off upgrade left a copy
-			// of the app in the Caskroom.
+		// Homebrew refuses to overwrite the copy without --force, and with it
+		// says nothing of a cask it can't find.
+		if gone && copyLeft(t.folder) {
 			argv = append(argv, "--force")
 		}
 	case "tap":
